@@ -164,6 +164,8 @@ export interface ReachableSourceScan {
 
 /** The resolver and pass a reachability scan reads through. */
 export interface ReachableIslandScanOptions {
+  /** Public files produced by the current Phase 1, relative to the output directory. */
+  readonly publicFiles?: readonly string[] | undefined;
   /**
    * The BUNDLER's resolver (the build hook's own `this.resolve`, handed down by
    * the client build entry). Required as soon as the app has a traversal root —
@@ -230,10 +232,16 @@ export async function findReachableIslandTags(
     ]);
   });
 
-  // A rendered HTML file is delivery evidence with no module graph involved
-  // (the SSG output of a previous pass in the same project tree).
-  for (const entry of walkHtmlFileEntries(resolve(root, outDir))) {
-    recordTags(extractCustomElementTags(readFileSync(entry.absolutePath, 'utf8')));
+  // Production builds scan the current public inventory. The working directory
+  // can still hold a removed route's SSG output until Phase 3 prunes it.
+  const outputDir = resolve(root, outDir);
+  const htmlFiles =
+    options.publicFiles
+      ?.filter((file) => file.endsWith('.html'))
+      .map((file) => resolve(outputDir, file)) ??
+    walkHtmlFileEntries(outputDir).map((entry) => entry.absolutePath);
+  for (const file of htmlFiles) {
+    recordTags(extractCustomElementTags(readFileSync(file, 'utf8')));
   }
 
   // The traversal roots: the page route modules the server renders plus the
@@ -340,7 +348,11 @@ export async function findReachableIslandTags(
   // A project without route metadata can still call buildClient() directly
   // (used by adapter integrations). In that case preserve admitted entries;
   // normal app builds always have HTML or route sources to establish reachability.
-  if ((ctx.phase1.cachedRoutes ?? []).length === 0 && reachable.size === 0) {
+  if (
+    options.publicFiles === undefined &&
+    (ctx.phase1.cachedRoutes ?? []).length === 0 &&
+    reachable.size === 0
+  ) {
     return { tags: new Set(allowed), sourceFiles: visitedSourceFiles };
   }
   return { tags: reachable, sourceFiles: visitedSourceFiles };

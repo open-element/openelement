@@ -18,6 +18,7 @@ import { createLogger } from '@openelement/element';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import { clientEntryHasClientJs, generateClientEntry } from '../vite/internal/ssg/index.ts';
 import { buildClientIslandEntries } from '../vite/internal/ssg/client-island-entries.ts';
+import { invalidateClientReports } from '../vite/internal/client-output.ts';
 import { createIslandActivationModules } from '../vite/internal/ssg/entry-client-codegen.ts';
 import type { ClientIslandDeliveryEntry } from '../vite/internal/ssg/delivery.ts';
 import type { ClientAssetIslandInput } from '../vite/client-asset-manifest.ts';
@@ -48,7 +49,6 @@ import {
   deliveryTagsForPackage,
   findReachableIslandTags,
   packageIslandIdentity,
-  removeClientDeliveryArtifacts,
   serverRenderedSeeds,
   type DeliveryIslandRecord,
 } from './build-client-graph.ts';
@@ -125,9 +125,10 @@ export async function prepareClientBuild(
     readonly resolve: ModuleWalkResolver;
     readonly sources: ModuleScanSources;
     readonly stylePlan: ResolvedStyleSelection | undefined;
+    readonly publicFiles: readonly string[] | undefined;
   },
 ): Promise<ClientBuildState | null> {
-  const { resolve: resolveModule, sources, stylePlan } = options;
+  const { resolve: resolveModule, sources, stylePlan, publicFiles } = options;
   const root = ctx.phase3.root || process.cwd();
   const outDir = ctx.phase3.outDir || DEFAULT_OUT_DIR;
   const islandsDir = ctx.phase3.islandsDir || DEFAULT_ISLANDS_DIR;
@@ -220,6 +221,7 @@ export async function prepareClientBuild(
   const reachableScan = await findReachableIslandTags(ctx, root, outDir, candidateTags, {
     resolve: resolveModule,
     sources,
+    publicFiles,
   });
 
   // The server-rendered roots this build must serve (S-C1.4). They are the
@@ -277,7 +279,7 @@ export async function prepareClientBuild(
     !stylePlan &&
     !hasServerRenderedRoots
   ) {
-    await removeClientDeliveryArtifacts(root, outDir);
+    invalidateClientReports(resolve(root, outDir));
     log.info('No admitted reachable islands - zero client JS output');
     return null;
   }

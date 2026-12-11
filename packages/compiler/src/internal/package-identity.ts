@@ -77,9 +77,15 @@ function toPlatformPath(path: string): string {
   return PATH_SEPARATOR === '/' ? path.replaceAll('\\', '/') : path.replaceAll('/', '\\');
 }
 
+/** Remove the Windows namespace prefix from drive and UNC file paths. */
+function withoutWindowsNamespace(path: string): string {
+  if (PATH_SEPARATOR === '/') return path;
+  return path.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\(?=[a-z]:\\)/i, '');
+}
+
 /** Convert a host path back to the POSIX spelling every answer uses. */
 function toAnswerPath(path: string): string {
-  return PATH_SEPARATOR === '/' ? path : path.replaceAll('\\', '/');
+  return PATH_SEPARATOR === '/' ? path : withoutWindowsNamespace(path).replaceAll('\\', '/');
 }
 
 /**
@@ -133,22 +139,25 @@ function hostResolvedPackageJson(specifier: string, base: URL): string | undefin
  * against it, so an answer is re-anchored on the caller's spelling when the
  * host returned a real path for the same location.
  */
-function restoreSpelling(answer: string, inputDirectory: string): string {
+function restoreSpelling(packageJson: string, inputDirectory: string): string {
+  // Normalize before dirname so a namespaced UNC share keeps its root boundary.
+  const answer = dirname(withoutWindowsNamespace(packageJson));
+  const input = toPlatformPath(inputDirectory);
   let realInput: string;
   try {
-    realInput = realpathSync(toPlatformPath(inputDirectory));
+    realInput = withoutWindowsNamespace(realpathSync(input));
   } catch {
     return toAnswerPath(answer);
   }
   const platformAnswer = toPlatformPath(answer);
   if (platformAnswer === realInput || platformAnswer.startsWith(realInput + PATH_SEPARATOR)) {
-    return toAnswerPath(toPlatformPath(inputDirectory) + platformAnswer.slice(realInput.length));
+    return toAnswerPath(input + platformAnswer.slice(realInput.length));
   }
   // The answer is an ancestor of the caller's real path: map the same ancestor
   // back onto the caller's spelling.
   if (realInput.startsWith(platformAnswer + PATH_SEPARATOR)) {
     const relative = realInput.slice(platformAnswer.length + 1).split(PATH_SEPARATOR);
-    let ancestor = toPlatformPath(inputDirectory);
+    let ancestor = input;
     for (let level = 0; level < relative.length; level += 1) ancestor = dirname(ancestor);
     return toAnswerPath(ancestor);
   }
@@ -189,7 +198,7 @@ export function owningPackageName(file: string): string | undefined {
 export function nearestPackageRoot(file: string): string | undefined {
   const scoped = hostScopeOfFile(file);
   if (scoped === undefined) return undefined;
-  return restoreSpelling(dirname(scoped), dirname(toPlatformPath(file)));
+  return restoreSpelling(scoped, dirname(toPlatformPath(file)));
 }
 
 /**
@@ -242,9 +251,7 @@ export function installedPackageRoot(
   packageName: string,
 ): string | undefined {
   const packageJson = hostResolvedPackageJson(packageName, baseUrlIn(startDirectory));
-  return packageJson === undefined
-    ? undefined
-    : restoreSpelling(dirname(packageJson), startDirectory);
+  return packageJson === undefined ? undefined : restoreSpelling(packageJson, startDirectory);
 }
 
 /**

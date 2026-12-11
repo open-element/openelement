@@ -273,11 +273,19 @@ export interface BuildOutcome {
 }
 
 /** Run the INSTALLED Router's own build CLI in the app (one process per run). */
-export function runStockBuild(appRoot: string, args: string[] = []): BuildOutcome {
+export function runStockBuild(
+  appRoot: string,
+  args: string[] = [],
+  options?: { readonly preload: string; readonly env: NodeJS.ProcessEnv },
+): BuildOutcome {
   const result = spawnSync(
     process.execPath,
-    [join(appRoot, 'node_modules/@openelement/router/src/cli/build.js'), ...args],
-    { cwd: appRoot, encoding: 'utf8', timeout: 4 * 60_000 },
+    [
+      ...(options === undefined ? [] : ['--import', options.preload]),
+      join(appRoot, 'node_modules/@openelement/router/src/cli/build.js'),
+      ...args,
+    ],
+    { cwd: appRoot, encoding: 'utf8', timeout: 4 * 60_000, env: options?.env },
   );
   const stderr = result.stderr ?? '';
   return { ok: result.status === 0, output: `${result.stdout ?? ''}\n${stderr}`, stderr };

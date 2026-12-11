@@ -150,12 +150,13 @@ async function runClientIslandBuild(
   ctx: OpenElementBuildContext,
   resolve: ModuleWalkResolver,
   stylePlan: ResolvedStyleSelection | undefined,
+  publicFiles: readonly string[],
   project?: CompilerProject,
 ) {
   log.info('[2/3] Client island build...');
   try {
     const { buildClient } = await import('../cli/build-client.ts');
-    const result = await buildClient(ctx, resolve, stylePlan, project);
+    const result = await buildClient(ctx, resolve, stylePlan, project, publicFiles);
     ctx.clientAssetManifest = result?.delivery?.manifest ?? null;
     ctx.markComplete(2);
     log.info('[2/3] Client island build - complete');
@@ -287,6 +288,16 @@ export function buildPlugin(
         ctx.phase3.root || process.cwd(),
         ctx.phase3.outDir || DEFAULT_OUT_DIR,
       );
+      const authored =
+        config.build.copyPublicDir && config.publicDir && existsSync(config.publicDir)
+          ? authoredPublicPaths(config.publicDir)
+          : [];
+      const phase1PublicFiles = [
+        ...new Set([
+          ...authored,
+          ...[...emittedPhase1Files].filter((name) => !isReservedPublicPath(name)),
+        ]),
+      ];
 
       // A route with no client JS can still need authored stylesheet emission.
       // Phase 2 decides whether to ship a client entry from the reachable graph.
@@ -305,7 +316,13 @@ export function buildPlugin(
         ctx.phase1.packageIslandDecls.length > 0 ||
         ctx.phase1.cachedRoutes.some((route) => route.type === 'page');
       const clientOutput = needsClientBuild
-        ? await runClientIslandBuild(ctx, resolveModule, stylePlan, compilerProject)
+        ? await runClientIslandBuild(
+            ctx,
+            resolveModule,
+            stylePlan,
+            phase1PublicFiles,
+            compilerProject,
+          )
         : null;
       if (!needsClientBuild) {
         const { invalidateClientReports } = await import('./internal/client-output.ts');
@@ -352,14 +369,9 @@ export function buildPlugin(
       }
 
       log.info('Build complete.');
-      const authored =
-        config.build.copyPublicDir && config.publicDir && existsSync(config.publicDir)
-          ? authoredPublicPaths(config.publicDir)
-          : [];
       const { pages, viewTransitionStyle } = readSsgOutputManifest(outputDir);
       const publicFiles = [
-        ...authored,
-        ...[...emittedPhase1Files].filter((name) => !isReservedPublicPath(name)),
+        ...phase1PublicFiles,
         ...(clientOutput?.files ?? []),
         ...islandManifestFiles,
         ...pages,

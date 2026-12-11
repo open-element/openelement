@@ -140,7 +140,7 @@ function unwrap(expression: ts.Expression): ts.Expression {
   return expression;
 }
 
-/** Inspect direct module expressions and variable initializers. */
+/** Inspect direct module expressions, default exports, and variable initializers. */
 function findModuleExpressions(
   input: string | ts.SourceFile,
   matches: (expression: ts.Expression) => boolean,
@@ -155,7 +155,12 @@ function findModuleExpressions(
     ts.forEachChild(node, visit);
   };
   for (const statement of source.statements) {
-    if (ts.isExpressionStatement(statement)) visit(statement.expression);
+    if (
+      ts.isExpressionStatement(statement) ||
+      (ts.isExportAssignment(statement) && !statement.isExportEquals)
+    ) {
+      visit(statement.expression);
+    }
     if (ts.isVariableStatement(statement)) {
       for (const declaration of statement.declarationList.declarations) {
         if (declaration.initializer !== undefined) visit(declaration.initializer);

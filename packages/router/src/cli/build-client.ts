@@ -36,6 +36,7 @@ async function buildClient(
   resolve: ModuleWalkResolver,
   stylePlan: ResolvedStyleSelection | undefined,
   project?: CompilerProject,
+  publicFiles?: readonly string[],
 ): Promise<ClientBuildResult | null> {
   // DUP-02: ONE pass-scoped source/parse memo for the whole client build
   // lifecycle. The reachability walk (before Vite starts) and the build's own
@@ -43,7 +44,12 @@ async function buildClient(
   // authored modules; the pass makes that one read and one analysis per module
   // per build, and its lifetime ends when this function returns.
   const scanPass = createScanPass(scanSourcesForProject(project));
-  const state = await prepareClientBuild(ctx, { resolve, stylePlan, sources: scanPass });
+  const state = await prepareClientBuild(ctx, {
+    resolve,
+    stylePlan,
+    publicFiles,
+    sources: scanPass,
+  });
   if (state === null) return null;
 
   // The runtime define seam: the production client build injects the element

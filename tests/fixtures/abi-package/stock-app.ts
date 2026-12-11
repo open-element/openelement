@@ -11,7 +11,7 @@
  * exactly one owner.
  */
 
-import { readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   REPO_ROOT,
@@ -24,7 +24,6 @@ import {
   recordRow,
   restoreInstalledPackage,
   runStockBuild,
-  sha256File,
   type StockApp,
 } from './stock-consumer-support.ts';
 
@@ -73,12 +72,34 @@ export function assertInstallBoundary(app: StockApp): void {
 
 export function assertGreenBuild(app: StockApp): void {
   rmSync(join(app.root, 'dist'), { recursive: true, force: true });
-  const installedLeafHash = sha256File(app.leafModuleFile);
-  const outcome = runStockBuild(app.root);
-  must(
-    outcome.ok,
-    `the stock build failed:\n${outcome.output.replace(/\s+/g, ' ').slice(0, 2500)}`,
-  );
+  const installedLeaf = readFileSync(app.leafModuleFile);
+  const captureDir = mkdtempSync(join(app.root, '../production-transform-'));
+  const capture = join(captureDir, 'leaf.js');
+  try {
+    const outcome = runStockBuild(app.root, [], {
+      preload: new URL('./observe-production-leaf.ts', import.meta.url).href,
+      env: { ...process.env, OE_ABI_PRODUCTION_CAPTURE: capture },
+    });
+    must(
+      outcome.ok,
+      `the stock build failed:\n${outcome.output.replace(/\s+/g, ' ').slice(0, 2500)}`,
+    );
+    must(existsSync(capture), 'the stock Phase 2 build did not observe the installed Leaf module');
+    must(
+      readFileSync(capture).equals(installedLeaf),
+      'the stock Phase 2 build recompiled or rewrote the installed Leaf module',
+    );
+    must(
+      readFileSync(app.leafModuleFile).equals(installedLeaf),
+      'the stock production build changed the installed Leaf module on disk',
+    );
+    record(
+      'production: installed Leaf JS passes through stock Phase 2 unchanged',
+      'the transform hook saw the exact installed module bytes after Router transforms',
+    );
+  } finally {
+    rmSync(captureDir, { recursive: true, force: true });
+  }
   const html = readFileSync(join(app.root, 'dist/index.html'), 'utf8');
   for (const expected of [
     '<p class="leaf">',
@@ -107,11 +128,6 @@ export function assertGreenBuild(app: StockApp): void {
       ),
     `the production client graph does not carry the installed Leaf module (graph: ${graph.reason ?? graph.status})`,
   );
-  must(
-    installedLeafHash === sha256File(app.leafModuleFile),
-    'the stock production build changed the installed Leaf module on disk',
-  );
-  record('production: client bundle uses the installed Leaf module and leaves its file unchanged');
   must(
     !chunk.includes('__vite-browser-external'),
     'the client bundle contains a browser-external stub',

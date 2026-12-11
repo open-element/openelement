@@ -5,6 +5,7 @@ import { afterAll, expect, test } from 'vitest';
 import { checkPublishOutput } from '../src/vite/internal/publish-manifest.ts';
 import {
   GRAPH_ASSET,
+  ISLAND_CLASS,
   makeRouterFixture,
   runRouterBuild,
   teardownSuite,
@@ -80,4 +81,116 @@ test('an API-only build retires its previous client output with emptyOutDir disa
   const report = /build manifest: phase 3 .*$/m;
   expect(clean.output.match(report)?.[0]).toContain('JS 0 B (gzip 0 B)');
   expect(rebuilt.output.match(report)?.[0]).toBe(clean.output.match(report)?.[0]);
+}, 120_000);
+
+test('the first API-only rebuild ignores the removed page while its island source remains', async () => {
+  const root = await makeRouterFixture();
+  const config = join(root, 'vite.config.ts');
+  await writeFixtureFile(
+    config,
+    (await readFile(config, 'utf8')).replace(
+      "base: '/'",
+      "base: '/', build: { emptyOutDir: false }",
+    ),
+  );
+  const dist = join(root, 'dist');
+  const evidence = join(root, '.openElement', 'build-artifacts.json');
+  const clientBudget = /^.*build manifest: phase 3 .*?\| (JS .*?\)) \|/m;
+  await writeFixtureFile(
+    join(root, 'app/islands/probe-counter.tsx'),
+    ISLAND_CLASS.replace("  styles: ['./probe-counter.css'],\n", ''),
+  );
+
+  const interactive = await runRouterBuild(root);
+  expect(interactive.code, interactive.output).toBe(0);
+  const interactivePublish = checkPublishOutput(dist).files;
+  expect(interactivePublish.has('index.html')).toBe(true);
+  expect(interactivePublish.has('client/islands/client.js')).toBe(true);
+  const unownedHtml = '<probe-counter></probe-counter>';
+  await writeFixtureFile(join(dist, 'host-note.html'), unownedHtml);
+
+  await rm(join(root, 'app/routes/index.tsx'));
+  await writeFixtureFile(
+    join(root, 'app/routes/api/probe.ts'),
+    "export default { GET: () => new Response('api only') };",
+  );
+  const first = await runRouterBuild(root);
+  expect(first.code, first.output).toBe(0);
+  expect(first.output.match(clientBudget)?.[1], first.output).toBe('JS 0 B (gzip 0 B)');
+  expect([...checkPublishOutput(dist).files.keys()]).toEqual([]);
+  const firstEvidence = await readFile(evidence, 'utf8');
+  expect(JSON.parse(firstEvidence)).toMatchObject({
+    clientAssets: [],
+    pages: [],
+    manifest: { routes: [{ kind: 'api', path: '/api/probe' }] },
+  });
+  await expect(readFile(join(dist, 'host-note.html'), 'utf8')).resolves.toBe(unownedHtml);
+  for (const report of [GRAPH_ASSET, '.vite/manifest.json']) {
+    expect(existsSync(join(dist, 'client', report)), report).toBe(false);
+  }
+  expect(existsSync(join(dist, 'index.html'))).toBe(false);
+
+  const second = await runRouterBuild(root);
+  expect(second.code, second.output).toBe(0);
+  expect(second.output.match(clientBudget)?.[1], second.output).toBe('JS 0 B (gzip 0 B)');
+  expect([...checkPublishOutput(dist).files.keys()]).toEqual([]);
+  await expect(readFile(evidence, 'utf8')).resolves.toBe(firstEvidence);
+
+  await rm(dist, { recursive: true });
+  const clean = await runRouterBuild(root);
+  expect(clean.code, clean.output).toBe(0);
+  expect(clean.output.match(clientBudget)?.[1], clean.output).toBe('JS 0 B (gzip 0 B)');
+  expect([...checkPublishOutput(dist).files.keys()]).toEqual([]);
+  await expect(readFile(evidence, 'utf8')).resolves.toBe(firstEvidence);
+}, 120_000);
+
+test('current public and Vite entry HTML can each reach an island without page routes', async () => {
+  const root = await makeRouterFixture();
+  const config = join(root, 'vite.config.ts');
+  await writeFixtureFile(
+    config,
+    (await readFile(config, 'utf8')).replace(
+      "base: '/'",
+      "base: '/', build: { rollupOptions: { input: ['vite-page.html'] } }",
+    ),
+  );
+  await rm(join(root, 'app/routes/index.tsx'));
+  await writeFixtureFile(
+    join(root, 'app/routes/api/probe.ts'),
+    "export default { GET: () => new Response('api only') };",
+  );
+  await writeFixtureFile(
+    join(root, 'app/islands/vite-counter.tsx'),
+    ISLAND_CLASS.replace("tag: 'probe-counter'", "tag: 'vite-counter'"),
+  );
+  for (const [path, tag] of [
+    ['public/public-page.html', 'probe-counter'],
+    ['vite-page.html', 'vite-counter'],
+  ] as const) {
+    await writeFixtureFile(
+      join(root, path),
+      `<!doctype html><html><head></head><body><${tag}></${tag}></body></html>`,
+    );
+  }
+
+  const result = await runRouterBuild(root);
+  expect(result.code, result.output).toBe(0);
+  const publicFiles = checkPublishOutput(join(root, 'dist')).files;
+  for (const name of ['public-page.html', 'vite-page.html', 'client/islands/client.js']) {
+    expect(publicFiles.has(name), name).toBe(true);
+  }
+  const manifests = await Promise.all(
+    [...publicFiles.keys()]
+      .filter((name) => name.startsWith('island-manifests/'))
+      .map(async (name) => JSON.parse(await readFile(join(root, 'dist-public', name), 'utf8'))),
+  );
+  expect(manifests).toHaveLength(2);
+  for (const [route, tagName] of [
+    ['/public-page', 'probe-counter'],
+    ['/vite-page', 'vite-counter'],
+  ] as const) {
+    const manifest = manifests.find((item) => item.route === route);
+    expect(manifest).toMatchObject({ islands: [{ tagName, chunkUrl: expect.any(String) }] });
+    expect(publicFiles.has(manifest.islands[0].chunkUrl.slice(1))).toBe(true);
+  }
 }, 120_000);

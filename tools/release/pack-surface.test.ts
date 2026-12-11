@@ -175,6 +175,34 @@ test('pack surface: scanPackedPackage reads the archive shape npm installs', () 
   ]);
 });
 
+test('pack surface: default export expressions are scanned for import-time side effects', () => {
+  const packageName = '@openelement/element';
+  const files = new Map([
+    ['package/package.json', JSON.stringify(manifest(packageName))],
+    ['package/src/install.js', 'export default\ninstallClaimExecutor();'],
+    ['package/src/write.js', 'export default\nglobalThis.oe = true;'],
+    [
+      'package/src/deferred.js',
+      'export default () => (installClaimExecutor(), globalThis.oe = true);',
+    ],
+    ['package/src/generated.js', 'export default `installClaimExecutor(); globalThis.oe = true;`;'],
+  ]);
+  expect(scanPackedPackage(packageName, files)).toEqual([
+    {
+      packageName,
+      path: 'src/install.js',
+      message: expect.stringContaining('tree-shaken away: installClaimExecutor()'),
+    },
+    {
+      packageName,
+      path: 'src/write.js',
+      message: expect.stringContaining(
+        'module-scope global write contradicts "sideEffects": false: globalThis.oe = true',
+      ),
+    },
+  ]);
+});
+
 test('pack surface: a missing packed manifest fails closed', () => {
   const violations = scanPackedPackage('@openelement/element', new Map());
   expect(violations.length).toEqual(1);

@@ -74,7 +74,13 @@ async function closeProject(
     expect(plugin.name).toBe('open:build');
     const configure = plugin.configResolved as (config: unknown) => void;
     const close = plugin.closeBundle as () => Promise<void>;
-    configure({ command, root, base });
+    configure({
+      command,
+      root,
+      base,
+      publicDir: join(root, 'public'),
+      build: { copyPublicDir: true },
+    });
     const ssg = vi.mocked(buildSSG).mockReset();
     if (command === 'serve') {
       await close();
