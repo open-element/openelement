@@ -20,11 +20,10 @@ export const projections: ReturnType<typeof claim>[] = [];
 export const ranges: ReturnType<typeof claimRange>[] = [];
 const bindingsByOwner = new Map<LifetimeScope, number>();
 
-export function bindSignalWrites(...args: Parameters<typeof bind>) {
-  const unsubscribe = bind(...args);
+export function bindSignalWrites(...args: Parameters<typeof bind>): void {
+  bind(...args);
   const [owner] = args;
   bindingsByOwner.set(owner, (bindingsByOwner.get(owner) ?? 0) + 1);
-  return unsubscribe;
 }
 
 export function subscriptionsUnder(owner: LifetimeScope): number {

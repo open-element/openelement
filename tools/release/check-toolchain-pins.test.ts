@@ -1,16 +1,16 @@
 import { glob, readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { satisfies } from 'semver';
 import { expect, test } from 'vitest';
 import { loadRootDevPin } from '../lib/root-dev-pins.ts';
 
 const root = resolve(import.meta.dirname, '../..');
-const require = createRequire(resolve(root, 'package.json'));
 
 test('CI qualifies the workspace with the repository toolchain pins', async () => {
   const nodeVersion = (await readFile(resolve(root, '.node-version'), 'utf8')).trim();
-  const { packageManager, engines } = require('./package.json');
+  const { packageManager, engines } = JSON.parse(
+    await readFile(resolve(root, 'package.json'), 'utf8'),
+  ) as { packageManager: string; engines: { node: string } };
   const playwright = loadRootDevPin('playwright');
   expect(nodeVersion).toMatch(/^\d+\.\d+\.\d+$/u);
   expect(satisfies(nodeVersion, engines.node), '.node-version must satisfy engines.node').toBe(
@@ -19,8 +19,12 @@ test('CI qualifies the workspace with the repository toolchain pins', async () =
   expect(packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/u);
   expect(playwright).toMatch(/^\d+\.\d+\.\d+$/u);
   expect(loadRootDevPin('@playwright/test')).toBe(playwright);
-  expect(require('playwright/package.json').version).toBe(playwright);
-  expect(require('@playwright/test/package.json').version).toBe(playwright);
+  for (const name of ['playwright', '@playwright/test']) {
+    const { version } = JSON.parse(
+      await readFile(resolve(root, 'node_modules', name, 'package.json'), 'utf8'),
+    ) as { version: string };
+    expect(version, name).toBe(playwright);
+  }
 
   const paths = glob(['.github/workflows/*.{yml,yaml}', '.github/actions/*/action.{yml,yaml}'], {
     cwd: root,
