@@ -5,19 +5,11 @@
  * PACKAGE, so a partial state (element/create/ui on 0.43.3 while Router has no
  * 0.43.x) can never again be represented as one shared four-package version.
  *
- * Offline runs — the `tools/repo#release:state-machine:check` task, which
- * passes `--offline` — validate structure + source versions + Site copy
- * consistency + the www source-line anchor (www/app/data/version.ts must keep
- * OPENELEMENT_VERSION derived from the generated release-line module, and that
- * module must mirror release-state.json); it is explicitly NOT registry proof.
- * The release/candidate phase runs the registry drift check, which queries npm
- * read-only and fails closed. The "common complete version" is computed from
- * the live registry as the intersection of stable versions across every
- * published package; a tracked value must equal that intersection, and no three-package
- * fallback is ever accepted. The checker never publishes or moves a dist-tag.
+ * This offline check validates structure, workspace versions, and the Site
+ * projection. The release gate checks the live registry through
+ * tools/release/registry-drift-check.ts.
  */
 
-import { compare } from 'semver';
 import { readdir, readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
@@ -29,7 +21,6 @@ import {
   VERSION_SOURCE_WWW,
   wwwReleaseAnchorFailures,
 } from './www-release-anchor.ts';
-import { spawnCommand } from './node-command.ts';
 
 export type RegistryTags = Record<string, string>;
 
@@ -65,13 +56,6 @@ export interface ReleaseStateV4 {
   };
 }
 
-export interface RegistryEvidence {
-  /** Package name -> versions visible on the registry. */
-  versions: Record<string, string[]>;
-  /** Package name -> dist-tag -> version. */
-  distTags: Record<string, RegistryTags>;
-}
-
 const STABLE_VERSION = /^\d+\.\d+\.\d+$/u;
 
 /** Offline structural + Site-copy validation. Not registry proof. */
@@ -100,6 +84,11 @@ export function validateReleaseState(
         failures.push(
           `${entry.name} is unpublished and must not carry a registry object ` +
             '(fabricated dist-tags are a P6 violation)',
+        );
+      }
+      if (state.latestPrerelease.publishedPackages.includes(entry.name)) {
+        failures.push(
+          `${entry.name} is unpublished but listed in latestPrerelease.publishedPackages`,
         );
       }
       continue;
@@ -179,105 +168,6 @@ export function validateReleaseState(
   return failures;
 }
 
-/** Latest stable version present in every package, or null. */
-export function commonStableVersion(
-  versions: Record<string, string[]>,
-  packageNames: readonly string[],
-): string | null {
-  const sets = packageNames.map((name) => new Set(versions[name] ?? []));
-  if (sets.some((set) => set.size === 0)) return null;
-  const [first, ...rest] = sets;
-  const intersection = [...first].filter(
-    (version) => STABLE_VERSION.test(version) && rest.every((set) => set.has(version)),
-  );
-  if (intersection.length === 0) return null;
-  // compare() parses its string operands; STABLE_VERSION above already
-  // guaranteed plain x.y.z shapes, so an invalid version cannot reach here.
-  intersection.sort((a, b) => compare(b, a));
-  return intersection[0];
-}
-
-/**
- * Fail-closed comparison of tracked registry state against read-only npm
- * evidence. Every recorded dist-tag must match; the tracked common complete
- * version must equal the live four-package stable intersection; a tracked
- * value present in only three packages is rejected.
- */
-export function validateRegistryEvidence(
-  state: ReleaseStateV4,
-  evidence: RegistryEvidence,
-): string[] {
-  const failures: string[] = [];
-  for (const entry of state.packages) {
-    // An unpublished package has no registry truth to compare: its absence is
-    // the tracked state (schema v4). The npm view for a fresh name fails, and
-    // treating that failure as drift would make the first-publish train
-    // unprovable; the flip to "published" is where proof resumes.
-    if (entry.status !== 'published') continue;
-    if (!entry.registry) {
-      failures.push(`${entry.name} is published but carries no registry record`);
-      continue;
-    }
-    const versions = evidence.versions[entry.name];
-    const distTags = evidence.distTags[entry.name];
-    if (!versions || !distTags) {
-      failures.push(`registry evidence missing for ${entry.name}`);
-      continue;
-    }
-    for (const [tag, version] of Object.entries(entry.registry)) {
-      if (distTags[tag] !== version) {
-        failures.push(
-          `${entry.name} dist-tag ${tag}: tracked ${version}, registry ${
-            distTags[tag] ?? 'absent'
-          }`,
-        );
-      }
-    }
-    if (!versions.includes(entry.registry.latest)) {
-      failures.push(
-        `${entry.name} recorded latest ${entry.registry.latest} is not among registry versions`,
-      );
-    }
-    const prerelease = state.latestPrerelease;
-    if (prerelease.missingPackages.includes(entry.name) && versions.includes(prerelease.version)) {
-      failures.push(
-        `${entry.name} is recorded as missing at ${prerelease.version} but is published`,
-      );
-    }
-    if (
-      prerelease.publishedPackages.includes(entry.name) &&
-      !versions.includes(prerelease.version)
-    ) {
-      failures.push(
-        `${entry.name} is recorded as published at ${prerelease.version} but is absent`,
-      );
-    }
-  }
-
-  // The common complete version is computed from the live registry, never
-  // inferred from a three-package majority.
-  const computedCommon = commonStableVersion(
-    evidence.versions,
-    state.packages.map((entry) => entry.name),
-  );
-  if (state.commonCompleteVersion !== computedCommon) {
-    failures.push(
-      `commonCompleteVersion: tracked ${state.commonCompleteVersion ?? 'null'}, ` +
-        `registry published-package stable intersection ${computedCommon ?? 'null'}`,
-    );
-  }
-  if (state.commonCompleteVersion !== null) {
-    for (const entry of state.packages) {
-      if (!(evidence.versions[entry.name] ?? []).includes(state.commonCompleteVersion)) {
-        failures.push(
-          `commonCompleteVersion ${state.commonCompleteVersion} is absent from ${entry.name}`,
-        );
-      }
-    }
-  }
-  return failures;
-}
-
 async function readState(): Promise<ReleaseStateV4> {
   return JSON.parse(await readFile('docs/release/release-state.json', 'utf8')) as ReleaseStateV4;
 }
@@ -299,7 +189,6 @@ async function workspaceVersions(): Promise<Map<string, string>> {
 }
 
 async function main(): Promise<void> {
-  const offline = process.argv.slice(2).includes('--offline');
   const state = await readState();
   const versions = await workspaceVersions();
   const siteVersionSource = await readFile(VERSION_SOURCE_WWW, 'utf8');
@@ -307,35 +196,6 @@ async function main(): Promise<void> {
   const failures = validateReleaseState(state, versions, releaseLineSource);
   // The current source version must also stay derived from the same module.
   failures.push(...wwwReleaseAnchorFailures(state, siteVersionSource, releaseLineSource));
-
-  if (!offline) {
-    const evidence: RegistryEvidence = { versions: {}, distTags: {} };
-    for (const entry of state.packages) {
-      if (entry.status !== 'published') continue;
-      const versionsResult = await spawnCommand('npm', {
-        args: ['view', entry.name, 'versions', '--json'],
-        stdout: 'piped',
-        stderr: 'piped',
-      });
-      if (!versionsResult.success) {
-        failures.push(`npm view ${entry.name} versions failed (fail closed)`);
-        continue;
-      }
-      const parsed = JSON.parse(new TextDecoder().decode(versionsResult.stdout));
-      evidence.versions[entry.name] = Array.isArray(parsed) ? parsed.map(String) : [String(parsed)];
-      const tagsResult = await spawnCommand('npm', {
-        args: ['view', entry.name, 'dist-tags', '--json'],
-        stdout: 'piped',
-        stderr: 'piped',
-      });
-      if (!tagsResult.success) {
-        failures.push(`npm view ${entry.name} dist-tags failed (fail closed)`);
-        continue;
-      }
-      evidence.distTags[entry.name] = JSON.parse(new TextDecoder().decode(tagsResult.stdout));
-    }
-    failures.push(...validateRegistryEvidence(state, evidence));
-  }
 
   if (failures.length > 0) {
     console.error('Release state check failed:');

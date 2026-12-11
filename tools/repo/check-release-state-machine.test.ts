@@ -1,12 +1,6 @@
 import { expect, test } from 'vitest';
 import { ADMITTED_ACTIVE_TARGET, ADMITTED_ACTIVE_VERSION } from './release-admitted-target.ts';
-import {
-  commonStableVersion,
-  type RegistryEvidence,
-  type ReleaseStateV4,
-  validateRegistryEvidence,
-  validateReleaseState,
-} from './check-release-state-machine.ts';
+import { type ReleaseStateV4, validateReleaseState } from './check-release-state-machine.ts';
 
 const PINNED_STATE: ReleaseStateV4 = {
   schemaVersion: 4,
@@ -58,23 +52,6 @@ const VERSIONS = new Map([
   ['@openelement/ui', ADMITTED_ACTIVE_VERSION],
 ]);
 
-function evidence(): RegistryEvidence {
-  return {
-    versions: {
-      '@openelement/element': ['0.43.2', '0.43.3', '0.44.0-beta.2.2'],
-      '@openelement/router': ['0.41.0-alpha.6', '0.41.0-alpha.8'],
-      '@openelement/create': ['0.43.2', '0.43.3', '0.44.0-beta.2.2'],
-      '@openelement/ui': ['0.43.2', '0.43.3', '0.44.0-beta.2.2'],
-    },
-    distTags: {
-      '@openelement/element': { latest: '0.43.3', beta: '0.44.0-beta.2.2' },
-      '@openelement/router': { latest: '0.41.0-alpha.6' },
-      '@openelement/create': { latest: '0.43.3', beta: '0.44.0-beta.2.2' },
-      '@openelement/ui': { latest: '0.43.3', beta: '0.44.0-beta.2.2' },
-    },
-  };
-}
-
 test('release state: the pinned per-package model validates offline', () => {
   expect(validateReleaseState(PINNED_STATE, VERSIONS, SITE_SOURCE)).toEqual([]);
 });
@@ -88,6 +65,15 @@ test('release state: an unpublished package with a fabricated registry is reject
   expect(
     failures.some((f) => f.includes('is unpublished and must not carry a registry object')),
   ).toEqual(true);
+});
+
+test('release state: a never-published package cannot count as a published prerelease', () => {
+  const document = structuredClone(PINNED_STATE);
+  document.latestPrerelease.publishedPackages.push('@openelement/protocol');
+  document.latestPrerelease.missingPackages = ['@openelement/router'];
+  expect(validateReleaseState(document, VERSIONS, SITE_SOURCE)).toEqual([
+    '@openelement/protocol is unpublished but listed in latestPrerelease.publishedPackages',
+  ]);
 });
 
 test('release state: the site unpublished list must match the tracked set', () => {
@@ -127,91 +113,4 @@ test('release state: per-package Site latest must match the tracked dist-tags', 
       f.includes('PUBLISHED_LATEST must record @openelement/router v0.41.0-alpha.6'),
     ),
   ).toEqual(true);
-});
-
-test('registry drift: the per-package model matches live evidence', () => {
-  expect(validateRegistryEvidence(PINNED_STATE, evidence())).toEqual([]);
-});
-
-test('registry drift: three-package 0.43.3 is not a common complete version', () => {
-  // Router lacks 0.43.3, so the live published-package stable intersection is
-  // none (the unpublished protocol entry has no versions at all).
-  const wrong = structuredClone(PINNED_STATE);
-  wrong.commonCompleteVersion = '0.43.3';
-  const failures = validateRegistryEvidence(wrong, evidence());
-  expect(
-    failures.some((f) =>
-      f.includes(
-        'commonCompleteVersion: tracked 0.43.3, registry published-package stable intersection null',
-      ),
-    ),
-  ).toEqual(true);
-});
-
-test('registry drift: only three packages containing the target fails', () => {
-  const threeOfFour = evidence();
-  threeOfFour.versions['@openelement/element'] = ['0.43.3'];
-  threeOfFour.versions['@openelement/create'] = ['0.43.3'];
-  threeOfFour.versions['@openelement/ui'] = ['0.43.3'];
-  threeOfFour.versions['@openelement/router'] = ['0.41.0-alpha.6'];
-  const wrong = structuredClone(PINNED_STATE);
-  wrong.commonCompleteVersion = '0.43.3';
-  const failures = validateRegistryEvidence(wrong, threeOfFour);
-  expect(failures.some((f) => f.includes('commonCompleteVersion'))).toEqual(true);
-});
-
-test('commonStableVersion computes the four-package stable intersection', () => {
-  expect(
-    commonStableVersion(
-      {
-        a: ['0.43.2', '0.43.3'],
-        b: ['0.43.2', '0.43.3'],
-        c: ['0.43.2'],
-        d: ['0.43.2', '0.43.3'],
-      },
-      ['a', 'b', 'c', 'd'],
-    ),
-  ).toEqual('0.43.2');
-  expect(
-    commonStableVersion({ a: ['0.43.3'], b: ['0.43.3'], c: ['0.43.3'], d: [] }, [
-      'a',
-      'b',
-      'c',
-      'd',
-    ]),
-  ).toEqual(null);
-  // Prereleases never count as a common complete version.
-  expect(
-    commonStableVersion(
-      { a: ['1.0.0-alpha.1'], b: ['1.0.0-alpha.1'], c: ['1.0.0-alpha.1'], d: ['1.0.0-alpha.1'] },
-      ['a', 'b', 'c', 'd'],
-    ),
-  ).toEqual(null);
-});
-
-test('registry drift: a moved dist-tag fails closed', () => {
-  const moved = evidence();
-  moved.distTags['@openelement/element'].beta = '0.44.0-beta.2.1';
-  const failures = validateRegistryEvidence(PINNED_STATE, moved);
-  expect(failures.some((f) => f.includes('dist-tag beta'))).toEqual(true);
-});
-
-test('registry drift: Router absent at the prerelease is accepted', () => {
-  const failures = validateRegistryEvidence(PINNED_STATE, evidence());
-  expect(failures).toEqual([]);
-});
-
-test('registry drift: a tracked-but-absent latest fails', () => {
-  const absent = evidence();
-  absent.versions['@openelement/router'] = ['0.41.0-alpha.8'];
-  const failures = validateRegistryEvidence(PINNED_STATE, absent);
-  expect(failures.some((f) => f.includes('recorded latest 0.41.0-alpha.6'))).toEqual(true);
-});
-
-test('registry drift: a claimed-but-absent package fails closed', () => {
-  const absent = evidence();
-  absent.versions['@openelement/element'] = ['0.43.3'];
-  absent.distTags['@openelement/element'] = { latest: '0.43.3', beta: '0.44.0-beta.2.2' };
-  const failures = validateRegistryEvidence(PINNED_STATE, absent);
-  expect(failures.some((f) => f.includes('recorded as published'))).toEqual(true);
 });

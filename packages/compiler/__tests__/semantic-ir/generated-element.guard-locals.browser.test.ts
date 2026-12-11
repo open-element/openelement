@@ -11,6 +11,7 @@ import { typeCheckEmittedModule } from '../../src/internal/compiler/semantic-cor
 import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { useBrowserPages } from './testlib/generated-element-browser.ts';
 
 const TAG = 'oe-guard-locals';
 const AUTHORED = `
@@ -133,6 +134,8 @@ const engines =
     ? Object.values(browsers)
     : [matrix === 'firefox' || matrix === 'webkit' ? browsers[matrix] : chromium];
 
+const newPage = useBrowserPages();
+
 test.each(engines.map((engine) => [engine.name(), engine] as const))(
   '%s guard continuation takes ordered local snapshots when entered in SSR, mount and claim',
   async (_name, engine) => {
@@ -166,9 +169,8 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
         'alternate:get:SSR',
       ]);
 
-      const browser = await engine.launch();
+      const page = await newPage(engine);
       try {
-        const page = await browser.newPage();
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
@@ -255,7 +257,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
           claimedUpdate: { text: 'SSR/updated', trace: [] },
         });
       } finally {
-        await browser.close();
+        await page.close();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -304,9 +306,8 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
       expect(markup).toContain('id="continuation"');
       expect(server.GuardLocals__ssrHost({ a: true, flags: { b: true } })).toContain('id="early"');
 
-      const browser = await engine.launch();
+      const page = await newPage(engine);
       try {
-        const page = await browser.newPage();
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
@@ -371,7 +372,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
           text: 'both',
         });
       } finally {
-        await browser.close();
+        await page.close();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -413,9 +414,8 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
       const markup = server.GuardLocals__ssrHost({ mode: 'A', label: '', empty: false });
       expect(markup).toContain('prefix-A');
 
-      const browser = await engine.launch();
+      const page = await newPage(engine);
       try {
-        const page = await browser.newPage();
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
@@ -453,7 +453,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
         expect(result.returned).toBe('prefix-A');
         expect(errors).toEqual([]);
       } finally {
-        await browser.close();
+        await page.close();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -522,9 +522,8 @@ test.each(
       expect(server.GuardLocals__ssrHost({ active: '', fallback: 'waiting' })).toContain('outer');
       expect(server.trace.splice(0)).toEqual([]);
 
-      const browser = await engine.launch();
+      const page = await newPage(engine);
       try {
-        const page = await browser.newPage();
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
@@ -587,7 +586,7 @@ test.each(
           });
         }
       } finally {
-        await browser.close();
+        await page.close();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -627,9 +626,8 @@ export default function GuardLocals(props: { mode: string; label: string; empty:
       server.GuardLocals__ssr({ ...props, mode: 'normal' });
       expect(server.trace.splice(0)).toEqual(full);
 
-      const browser = await engine.launch();
+      const page = await newPage(engine);
       try {
-        const page = await browser.newPage();
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
@@ -683,7 +681,7 @@ export default function GuardLocals(props: { mode: string; label: string; empty:
           afterTrace: [],
         });
       } finally {
-        await browser.close();
+        await page.close();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

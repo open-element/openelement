@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import {
   assertPublishedStarterInstall,
@@ -21,7 +22,6 @@ import {
   NODE_RUNTIME_SMOKE_SOURCE,
   nodeConsumerManifest,
   npmAvailabilityDecision,
-  parseConsumerSmokeOptions,
   parseQualificationOptions,
   pass,
   type RegistryFetcher,
@@ -75,61 +75,26 @@ test('runtime-mode node-consumer manifest pins vite explicitly (router/vite need
   expect(manifest.devDependencies.vite).toEqual('8.0.16');
 });
 
-test('consumer-smoke options: --local smokes the workspace with no CDN or Nitro probes', () => {
-  expect(parseConsumerSmokeOptions(['--smoke', '--local'], '1.0.0-alpha.1')).toEqual({
-    local: true,
-    version: '1.0.0-alpha.1',
-    versionProvided: false,
-    runJsDelivr: false,
-    runNitro: false,
-  });
+test('published-consumer qualification normalizes a version tag', () => {
+  expect(parseQualificationOptions(['--version', 'v1.0.0-alpha.1'], {}).version).toEqual(
+    '1.0.0-alpha.1',
+  );
 });
 
-test('consumer-smoke options: an explicit version enables CDN and Nitro probes unless local', () => {
-  expect(parseConsumerSmokeOptions(['--smoke', '--version', '1.0.0-alpha.1'], '0.0.0')).toEqual({
-    local: false,
-    version: '1.0.0-alpha.1',
-    versionProvided: true,
-    runJsDelivr: true,
-    runNitro: true,
-  });
+test('published-consumer qualification uses the configured version for an empty workflow input', () => {
   expect(
-    parseConsumerSmokeOptions(['--smoke', '--local', '--version', '1.0.0-alpha.1'], '0.0.0'),
-  ).toEqual({
-    local: true,
-    version: '1.0.0-alpha.1',
-    versionProvided: true,
-    runJsDelivr: false,
-    runNitro: false,
-  });
+    parseQualificationOptions(['--version', ''], {
+      OPEN_ELEMENT_PUBLISHED_VERSION: '1.0.0-alpha.18',
+    }).version,
+  ).toEqual('1.0.0-alpha.18');
 });
 
-test('consumer-smoke options: a leading v is the tag spelling, not the version', () => {
-  expect(parseConsumerSmokeOptions(['--smoke', '--version', 'v1.0.0-alpha.1'], '0.0.0')).toEqual({
-    local: false,
-    version: '1.0.0-alpha.1',
-    versionProvided: true,
-    runJsDelivr: true,
-    runNitro: true,
-  });
-});
-
-test('consumer-smoke options: an empty --version falls back to the workspace version', () => {
-  // Unset workflow inputs arrive as an empty string and must not count as an
-  // explicit npm version.
-  expect(parseConsumerSmokeOptions(['--smoke', '--version', ''], '1.0.0-alpha.1')).toEqual({
-    local: false,
-    version: '1.0.0-alpha.1',
-    versionProvided: false,
-    runJsDelivr: false,
-    runNitro: false,
-  });
-  // Explicit probe flags still apply without a version.
-  expect(
-    parseConsumerSmokeOptions(['--smoke', '--version', '', '--jsdelivr'], '1.0.0-alpha.1')
-      .runJsDelivr,
-  ).toEqual(true);
-});
+test.each(['--smoke', '--local', '--jsdelivr', '--nitro'])(
+  'published qualification rejects retired option %s',
+  (flag) => {
+    expect(() => parseQualificationOptions([flag], {})).toThrow(flag);
+  },
+);
 
 // Canonical release-gate verdict contract tests (#1216, A10.8). Only PASS
 // admits a release; UNKNOWN (infra uncertainty) and FAIL always fail closed;
@@ -166,7 +131,7 @@ test('gate-verdict: decisions carry a human-readable reason', () => {
   expect(skipAllowed('s').reason).toEqual('s');
 });
 
-// Hostile decision-logic tests for the consumer smoke (#1216, A10.8 / H6).
+// Hostile decision-logic tests for the published consumer checks (#1216, A10.8 / H6).
 // Only a CONFIRMED registry 200 whose
 // body confirms the exact version may admit the release. Confirmed absence
 // (404) is FAIL; every infra uncertainty — timeout, DNS/network exception,
@@ -185,7 +150,7 @@ function fetcherThrowing(error: Error): RegistryFetcher {
   return () => Promise.reject(error);
 }
 
-test('consumer-smoke registry probe: confirmed 200 with matching version is the only PASS', async () => {
+test('published qualification registry probe: confirmed 200 with matching version is the only PASS', async () => {
   const decision = await npmAvailabilityDecision(
     NAME,
     VERSION,
@@ -196,13 +161,13 @@ test('consumer-smoke registry probe: confirmed 200 with matching version is the 
   expect(releaseGateExitCode(decision)).toEqual(0);
 });
 
-test('consumer-smoke registry probe: confirmed 404 is FAIL (not a silent skip)', async () => {
+test('published qualification registry probe: confirmed 404 is FAIL (not a silent skip)', async () => {
   const decision = await npmAvailabilityDecision(NAME, VERSION, fetcherReturning(404, '{}'));
   expect(decision.verdict).toEqual('FAIL');
   expect(releaseGateExitCode(decision)).toEqual(1);
 });
 
-test('consumer-smoke registry probe: 5xx is UNKNOWN and fails closed', async () => {
+test('published qualification registry probe: 5xx is UNKNOWN and fails closed', async () => {
   for (const status of [500, 502, 503]) {
     const decision = await npmAvailabilityDecision(
       NAME,
@@ -214,7 +179,7 @@ test('consumer-smoke registry probe: 5xx is UNKNOWN and fails closed', async () 
   }
 });
 
-test('consumer-smoke registry probe: redirects and other statuses are UNKNOWN', async () => {
+test('published qualification registry probe: redirects and other statuses are UNKNOWN', async () => {
   for (const status of [301, 403, 418]) {
     const decision = await npmAvailabilityDecision(NAME, VERSION, fetcherReturning(status, ''));
     expect(decision.verdict, `status ${status}`).toEqual('UNKNOWN');
@@ -222,7 +187,7 @@ test('consumer-smoke registry probe: redirects and other statuses are UNKNOWN', 
   }
 });
 
-test('consumer-smoke registry probe: DNS/network exception is UNKNOWN and fails closed', async () => {
+test('published qualification registry probe: DNS/network exception is UNKNOWN and fails closed', async () => {
   const decision = await npmAvailabilityDecision(
     NAME,
     VERSION,
@@ -232,7 +197,7 @@ test('consumer-smoke registry probe: DNS/network exception is UNKNOWN and fails 
   expect(releaseGateExitCode(decision)).toEqual(1);
 });
 
-test('consumer-smoke registry probe: timeout is UNKNOWN and fails closed', async () => {
+test('published qualification registry probe: timeout is UNKNOWN and fails closed', async () => {
   const decision = await npmAvailabilityDecision(
     NAME,
     VERSION,
@@ -242,7 +207,7 @@ test('consumer-smoke registry probe: timeout is UNKNOWN and fails closed', async
   expect(releaseGateExitCode(decision)).toEqual(1);
 });
 
-test('consumer-smoke registry probe: malformed JSON on 200 is UNKNOWN, never PASS', async () => {
+test('published qualification registry probe: malformed JSON on 200 is UNKNOWN, never PASS', async () => {
   const decision = await npmAvailabilityDecision(
     NAME,
     VERSION,
@@ -252,7 +217,7 @@ test('consumer-smoke registry probe: malformed JSON on 200 is UNKNOWN, never PAS
   expect(releaseGateExitCode(decision)).toEqual(1);
 });
 
-test('consumer-smoke registry probe: 200 whose payload does not confirm the version is UNKNOWN', async () => {
+test('published qualification registry probe: 200 whose payload does not confirm the version is UNKNOWN', async () => {
   for (const body of ['{}', JSON.stringify({ version: '0.0.0-other' }), '[]', '"ok"', '42']) {
     const decision = await npmAvailabilityDecision(NAME, VERSION, fetcherReturning(200, body));
     expect(decision.verdict, `body ${body}`).toEqual('UNKNOWN');
@@ -260,7 +225,7 @@ test('consumer-smoke registry probe: 200 whose payload does not confirm the vers
   }
 });
 
-test('consumer-smoke registry classification: pure classifier mirrors the probe verdicts', () => {
+test('published qualification registry classification: pure classifier mirrors the probe verdicts', () => {
   expect(
     classifyRegistryResponse(NAME, VERSION, 200, JSON.stringify({ version: VERSION })).verdict,
   ).toEqual('PASS');
@@ -269,13 +234,13 @@ test('consumer-smoke registry classification: pure classifier mirrors the probe 
   expect(classifyRegistryResponse(NAME, VERSION, 200, 'not json').verdict).toEqual('UNKNOWN');
 });
 
-test('consumer-smoke CDN probe: package published but CDN artifact missing is FAIL', async () => {
+test('published qualification CDN probe: package published but CDN artifact missing is FAIL', async () => {
   const decision = await cdnAvailabilityDecision(VERSION, fetcherReturning(404, 'Not found'));
   expect(decision.verdict).toEqual('FAIL');
   expect(releaseGateExitCode(decision)).toEqual(1);
 });
 
-test('consumer-smoke CDN probe: CDN 5xx / network failure is UNKNOWN and fails closed', async () => {
+test('published qualification CDN probe: CDN 5xx / network failure is UNKNOWN and fails closed', async () => {
   const serverError = await cdnAvailabilityDecision(VERSION, fetcherReturning(503, ''));
   expect(serverError.verdict).toEqual('UNKNOWN');
   expect(releaseGateExitCode(serverError)).toEqual(1);
@@ -288,9 +253,14 @@ test('consumer-smoke CDN probe: CDN 5xx / network failure is UNKNOWN and fails c
   expect(releaseGateExitCode(networkError)).toEqual(1);
 });
 
-test('consumer-smoke CDN probe: confirmed 200 with a non-empty export is PASS; empty body is FAIL', async () => {
-  const ok = await cdnAvailabilityDecision(VERSION, fetcherReturning(200, 'export{/* esm */};'));
+test('published qualification CDN probe: confirmed 200 with a non-empty export is PASS; empty body is FAIL', async () => {
+  const body = 'export{/* 模块 */};';
+  const ok = await cdnAvailabilityDecision(VERSION, (url) => {
+    expect(url).toEqual(`https://cdn.jsdelivr.net/npm/@openelement/element@${VERSION}/+esm`);
+    return Promise.resolve({ status: 200, body });
+  });
   expect(ok.verdict).toEqual('PASS');
+  expect(ok.reason).toContain(`(${Buffer.byteLength(body)} bytes)`);
   expect(releaseGateExitCode(ok)).toEqual(0);
 
   const empty = await cdnAvailabilityDecision(VERSION, fetcherReturning(200, '   \n '));
@@ -298,7 +268,7 @@ test('consumer-smoke CDN probe: confirmed 200 with a non-empty export is PASS; e
   expect(releaseGateExitCode(empty)).toEqual(1);
 });
 
-test('consumer-smoke: no hostile registry input maps to PASS or SKIP — every uncertainty exits non-zero', async () => {
+test('published qualification: no hostile registry input maps to PASS or SKIP — every uncertainty exits non-zero', async () => {
   const hostile: Array<[string, RegistryFetcher]> = [
     ['404', fetcherReturning(404, '{}')],
     ['500', fetcherReturning(500, '')],
@@ -316,7 +286,7 @@ test('consumer-smoke: no hostile registry input maps to PASS or SKIP — every u
   }
 });
 
-test('consumer-smoke: no hostile CDN input maps to PASS or SKIP — every uncertainty exits non-zero', async () => {
+test('published qualification: no hostile CDN input maps to PASS or SKIP — every uncertainty exits non-zero', async () => {
   // The CDN serves JS text, not JSON: body shape is not evidence. Only status,
   // non-emptiness and probe success classify the verdict.
   const hostile: Array<[string, RegistryFetcher]> = [
@@ -342,6 +312,7 @@ test('published Node smoke sources use the cross-release public runtime surface'
     !NODE_RUNTIME_SMOKE_SOURCE.includes('router/vite'),
     'node smoke imports router/vite',
   ).toBeTruthy();
+  expect(NODE_ELEMENT_SMOKE_SOURCE).not.toMatch(/from ['"]@openelement\/router/);
   expect(!NODE_RUNTIME_SMOKE_SOURCE.includes('Deno'), 'node smoke references Deno').toBeTruthy();
   expect(
     NODE_RUNTIME_SMOKE_SOURCE.includes("from '@openelement/router'"),
@@ -384,9 +355,35 @@ test('published Node smoke sources use the cross-release public runtime surface'
   ).toBeTruthy();
 });
 
-// Scaffold package-manager-neutrality guard (alpha15+): both starter legs run
-// `pnpm install` inside the scaffolded project, so the harness must know the
-// shipped form before it runs anything. The Vite+ catalog form is retired —
+test('Element-only Node ESM probe rejects a Router or Vite dependency in the install', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'pcq-element-only-'));
+  try {
+    const source = NODE_ELEMENT_SMOKE_SOURCE.replace(
+      "'@openelement/element'",
+      JSON.stringify(import.meta.resolve('@openelement/element')),
+    );
+    await writeFile(join(cwd, 'smoke.mjs'), source);
+    const run = () => spawnSync(process.execPath, ['smoke.mjs'], { cwd, encoding: 'utf8' });
+    const lockfile = join(cwd, 'package-lock.json');
+    const element = 'node_modules/@openelement/element';
+    await writeFile(lockfile, JSON.stringify({ packages: { [element]: {} } }));
+    const valid = run();
+    expect(valid.status, valid.stderr).toEqual(0);
+
+    for (const name of ['@openelement/router', 'vite']) {
+      const dependency = `${element}/node_modules/${name}`;
+      await writeFile(lockfile, JSON.stringify({ packages: { [element]: {}, [dependency]: {} } }));
+      const invalid = run();
+      expect(invalid.status).toEqual(1);
+      expect(invalid.stderr).toContain(`unexpected runtime dependency at ${dependency}`);
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+// Scaffold package-manager-neutrality guard (alpha15+): the harness checks
+// the shipped form before installing the scaffold under pnpm and npm. The Vite+ catalog form is retired —
 // the scaffold pins `vite` itself (at its own release's version), declares no
 // `packageManager`, carries no pnpm-only `catalog:`/`vite-plus` specifier, and
 // keeps workspace settings limited to overrides. A create-side regression makes

@@ -56,7 +56,7 @@ test('fixture build: the probe chunk stays a dynamic import', () => {
   // After #1544 the shared element runtime rides its own named chunk
   // (element-runtime-*.js), so the carrier island no longer needs to be
   // client.js's static import for the shared helpers to stay loadable.
-  const islandsDir = new URL('../dist/client/islands/', import.meta.url);
+  const islandsDir = new URL('../../dist/client/islands/', import.meta.url);
   const files = readdirSync(islandsDir);
   const probe = files.find((name) => name.startsWith('island-open-light-probe-'));
   if (!probe) throw new Error('fixture island chunks missing; build first');
@@ -99,7 +99,7 @@ test.describe('light-mode in-place activation', () => {
       // deadlock this test. Module scripts still evaluate before
       // DOMContentLoaded, so the click capture listener is installed either
       // way.
-      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      await page.goto('light-probe', { waitUntil: 'domcontentloaded' });
 
       // client.js has evaluated by the load event (module scripts block it):
       // the click capture listener is installed and the chunk import is in

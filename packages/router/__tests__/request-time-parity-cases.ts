@@ -1,54 +1,21 @@
-/**
- * @openelement/router — dev (hono) vs build (Nitro) semantic parity
- * contract test (0.42.0-alpha.5 TP-5.5, issue #557, VERSION_PLAN test matrix:
- * "Contract: dev (hono) vs build (Nitro) semantic parity").
- *
- * Boots BOTH servers against the same fixture and asserts the request-time
- * protocol is semantically identical:
- *   - dev:   vite dev server (@hono/vite-dev-server over the same virtual
- *            entry codegen as the build) serving the request-time fixture
- *   - build: the generated dist/server/index.js default export (the Nitro
- *            production entry) served through the shipped node:http adapter
- *            (packages/router/src/internal/node-http.ts)
- *
- * Status codes and the listed headers must match exactly; bodies may differ
- * in dev-only details (client script injection, stack traces) — the test
- * asserts shape, not bytes.
- *
- * The fixture also configures `middleware.use` (ADR-0123 item 2, #858): the
- * last step asserts the fetch middleware chain runs in onion order with
- * identical short-circuit semantics on both runtimes.
- *
- * Prerequisite: the fixture must be built first —
- *   pnpm --dir tests/fixtures/router-request-time run build
- */
+/** Request-time contracts shared by the Vite and production Nitro HTTP doors. */
 
 import { readFile, writeFile } from 'node:fs/promises';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { join } from 'node:path';
-import {
-  fixtureDir,
-  formBody,
-  startParityServers,
-  type ServerHandle,
-} from './request-time-parity-testlib.ts';
+import { expect, test } from 'vitest';
 
-describe('request-time parity: dev (hono) vs build (Nitro)', () => {
-  const both: Record<'dev' | 'build', string> = { dev: '', build: '' };
-  let dev: ServerHandle | undefined;
-  let build: ServerHandle | undefined;
+function formBody(fields: Record<string, string>): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields),
+    redirect: 'manual',
+  };
+}
 
-  beforeAll(async () => {
-    ({ dev, build } = await startParityServers());
-    both.dev = dev.base;
-    both.build = build.base;
-  }, 600_000);
-
-  afterAll(async () => {
-    await dev?.close();
-    await build?.close();
-  });
-
+export function registerRequestTimeParityCases(
+  both: Readonly<Record<'dev' | 'build', string>>,
+  sharedPagePath: () => string,
+) {
   test('GET /live → 200, loader data present, Cache-Control: private,no-cache (#943)', async () => {
     for (const [name, base] of Object.entries(both)) {
       const response = await fetch(`${base}/live?x=parity`);
@@ -531,10 +498,9 @@ describe('request-time parity: dev (hono) vs build (Nitro)', () => {
   test('oversized action POST → 413, fetch channel speaks problem+json', async () => {
     // #568 sets a 10 MiB action limit; the fetch channel parses every
     // action error as RFC 9457 problem+json (same fork as the CSRF 403),
-    // while the native form channel keeps the plain-text 413. The full
-    // fork is asserted on the build server, which bundles the entry from
-    // workspace source; the dev server boots the plugin copy resolved
-    // from node_modules, so it is pinned on the channel-invariant part.
+    // while the native form channel keeps the plain-text 413. Check the
+    // shared status and cache policy at both doors, and the production
+    // problem response below.
     const oversized = new Uint8Array(11 * 1024 * 1024);
     const post = (base: string, headers: Record<string, string>) =>
       fetch(`${base}/form`, {
@@ -558,7 +524,7 @@ describe('request-time parity: dev (hono) vs build (Nitro)', () => {
       await plain.body?.cancel();
     }
 
-    const json = await post(build.base, { 'x-openelement-action': 'true' });
+    const json = await post(both.build, { 'x-openelement-action': 'true' });
     expect(json.headers.get('content-type') ?? '', 'build: fetch 413 content-type').toContain(
       'application/problem+json',
     );
@@ -797,28 +763,30 @@ describe('request-time parity: dev (hono) vs build (Nitro)', () => {
   });
 
   test('dev SSR reloads an edited imported component on the next request (#1091)', async () => {
-    // v0.44: the /shared route's markup lives in the imported compiled
-    // page element module; the edit exercises the same SSR-runner
-    // invalidation chain for compiled modules.
-    const componentPath = join(fixtureDir, 'app/components/page-shared.tsx');
+    const url = `${both.dev}/shared`;
+    const warm = await fetch(url);
+    expect(warm.status).toBe(200);
+    expect(await warm.text()).toContain('Shared submit');
+
+    // Edit the temporary app's compiled page import after the SSR runner
+    // has cached it. Teardown discards the edited app.
+    const componentPath = sharedPagePath();
     const original = await readFile(componentPath, 'utf8');
     const changed = original.replace('Shared submit', 'Fresh SSR dependency');
-    expect(changed !== original, 'fixture replacement sentinel was not found').toBeTruthy();
-    try {
-      await writeFile(componentPath, changed);
-      const deadline = Date.now() + 5000;
-      while (true) {
-        const response = await fetch(`${dev.base}/shared`);
-        const body = await response.text();
-        if (body.includes('Fresh SSR dependency')) break;
-        if (Date.now() > deadline) {
-          throw new Error('dev SSR kept serving the stale imported component after 5s');
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(changed).not.toBe(original);
+    await writeFile(componentPath, changed);
+
+    const deadline = AbortSignal.timeout(5000);
+    while (!deadline.aborted) {
+      const response = await fetch(url, { signal: deadline });
+      const body = await response.text();
+      if (body.includes('Fresh SSR dependency')) {
+        expect(response.status).toBe(200);
+        return;
       }
-    } finally {
-      await writeFile(componentPath, original);
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    throw new Error('dev SSR kept serving the stale imported component after 5s');
   });
 
   // R6 characterization (C1): HEAD at the not-found terminal answers the
@@ -894,4 +862,4 @@ describe('request-time parity: dev (hono) vs build (Nitro)', () => {
       });
     }
   });
-});
+}

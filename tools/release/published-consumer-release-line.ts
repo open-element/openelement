@@ -5,8 +5,7 @@
  *
  * The release line is read from the release tag's own copy of the create
  * template (fails closed when a checkout cannot read it); the shipped form is
- * then checked to be package-manager neutral before install, so the matrix and
- * the smoke can never disagree about what the scaffold is.
+ * then checked against that template before the starter is installed.
  */
 
 import { readStarterPnpmOverrides } from '../repo/starter-pnpm-config.ts';
@@ -239,11 +238,7 @@ export function assertPackageManagerNeutralManifest(
 
 /**
  * The whole neutrality contract for one scaffolded starter directory: manifest
- * form plus the workspace settings carried by the tagged release. Both entry surfaces call
- * this single function, so the matrix and the smoke can never disagree about
- * what the shipped form is. Both also resolve `releaseVite` from the release
- * they are qualifying, so neither compares a published artifact with this
- * checkout's toolchain (#1717).
+ * form plus the workspace settings carried by the tagged release (#1717).
  */
 export async function assertStarterIsPackageManagerNeutral(
   starterDir: string,

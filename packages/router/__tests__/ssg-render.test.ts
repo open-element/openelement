@@ -5,7 +5,7 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expect, onTestFinished, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { ssgRender } from '../src/vite/internal/ssg/index.ts';
 import { SERVER_MANIFEST_VERSION } from '../src/vite/internal/ssg/ssg-render.ts';
@@ -19,6 +19,14 @@ import {
 import { checkPublishOutput, writePublishOutput } from '../src/vite/internal/publish-manifest.ts';
 import type { SsgPageOutput, SsrBundle } from '../src/vite/internal/ssg/index.ts';
 import { createMockBundle, pathExists } from './ssg-render-testlib.ts';
+
+const BLOG_ROUTE = {
+  path: '/blog/:slug',
+  tagName: 'blog-page',
+  isDynamic: true,
+  paramNames: ['slug'],
+};
+const LOCALES = { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } };
 
 async function renderProject() {
   const root = await mkdtemp(join(tmpdir(), 'oe-ssg-render-'));
@@ -120,21 +128,26 @@ test('ssgRender - getStaticPaths failure aborts build under fail policy (default
 });
 
 test('ssgRender - getStaticPaths failure logs and continues under warn policy', async () => {
-  const { options } = await renderProject();
-  const bundle = createMockBundle({
-    routeInfo: [
-      { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
-    ],
-    renderRoute: (() =>
-      Promise.resolve({
-        html: '<html><body>test</body></html>',
-        errors: [],
-        componentCount: 0,
-        renderTimeMs: 0,
-      } as SsgPageOutput)) as SsrBundle['renderRoute'],
-    getStaticPaths: (() => Promise.reject(new Error('fail'))) as SsrBundle['getStaticPaths'],
+  const { options, outDir } = await renderProject();
+  const getStaticPaths = vi.fn(() => Promise.reject(new Error('paths exploded')));
+  const renderRoute = vi.fn();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => {
+    warn.mockRestore();
   });
-  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' });
+  const bundle = createMockBundle({
+    routeInfo: [BLOG_ROUTE],
+    renderRoute,
+    getStaticPaths,
+  });
+  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' }, LOCALES);
+  expect(getStaticPaths.mock.calls).toHaveLength(2);
+  expect(renderRoute).not.toHaveBeenCalled();
+  expect(warn.mock.calls.flat().join('\n')).toContain(
+    'i18n: getStaticPaths for /blog/:slug failed',
+  );
+  expect(await pathExists(join(outDir, 'blog'))).toBe(false);
+  expect(await pathExists(join(outDir, 'zh', 'blog'))).toBe(false);
 });
 
 test('ssgRender - handles empty getStaticPaths gracefully', async () => {
@@ -162,17 +175,18 @@ test('ssgRender - getStaticPaths runs once per dynamic route across dynamic and 
   const root = await mkdtemp(join(tmpdir(), 'oe-ssg-static-paths-'));
   try {
     const calls: string[] = [];
+    const renderRoute: NonNullable<SsrBundle['renderRoute']> = (_path, opts) =>
+      Promise.resolve({
+        html: `<html><head><title>${opts?.title ?? 'Route Title'}</title></head><body>dynamic</body></html>`,
+        errors: [],
+        componentCount: 0,
+        renderTimeMs: 0,
+      });
     const bundle = createMockBundle({
       routeInfo: [
         { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
       ],
-      renderRoute: (() =>
-        Promise.resolve({
-          html: '<html><body>dynamic</body></html>',
-          errors: [],
-          componentCount: 0,
-          renderTimeMs: 0,
-        } as SsgPageOutput)) as SsrBundle['renderRoute'],
+      renderRoute,
       getStaticPaths: ((path: string) => {
         calls.push(path);
         return Promise.resolve([{ slug: 'a' }]);
@@ -180,12 +194,15 @@ test('ssgRender - getStaticPaths runs once per dynamic route across dynamic and 
     });
     await ssgRender(
       bundle,
-      { root, outDir: 'dist', viewTransition: false },
-      { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
+      { root, outDir: 'dist', viewTransition: false, html: { title: 'Global Title' } },
+      LOCALES,
     );
     expect(calls).toEqual(['/blog/:slug']);
-    expect(await pathExists(join(root, 'dist', 'blog/a/index.html'))).toEqual(true);
-    expect(await pathExists(join(root, 'dist', 'zh/blog/a/index.html'))).toEqual(true);
+    for (const path of ['blog/a/index.html', 'zh/blog/a/index.html']) {
+      const html = await readFile(join(root, 'dist', path), 'utf8');
+      expect(html).toContain('<title>Route Title</title>');
+    }
+    expect(await pathExists(join(root, 'dist', 'en/blog/a/index.html'))).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -536,8 +553,31 @@ test('ssgRender - dynamic-route defined 500 output fails the pipeline and writes
   expect(await pathExists(`${outDir}/blog/a/index.html`)).toEqual(false);
 });
 
+test.each([
+  { params: { slug: 'broken' }, reason: 'render exploded' },
+  { params: { slug: '../outside' }, reason: 'Unsafe value for route parameter' },
+  { params: {}, reason: 'Missing value for route parameter' },
+])('ssgRender rejects invalid dynamic output: $reason', async ({ params, reason }) => {
+  const { options, outDir } = await renderProject();
+  const bundle = createMockBundle({
+    routeInfo: [BLOG_ROUTE],
+    getStaticPaths: () => Promise.resolve([params as Record<string, string>]),
+    renderRoute: () => Promise.reject(new Error('render exploded')),
+  });
+  await expect(ssgRender(bundle, options, LOCALES)).rejects.toMatchObject({
+    code: 'OE_SSG_RENDER_FAILED',
+    message: expect.stringContaining(reason),
+  });
+  expect(await pathExists(join(outDir, 'blog'))).toBe(false);
+  expect(await pathExists(join(outDir, 'zh', 'blog'))).toBe(false);
+});
+
 test('ssgRender - dynamic-route failure in warn mode skips the failed page', async () => {
   const { options, outDir } = await renderProject();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => {
+    warn.mockRestore();
+  });
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] },
@@ -550,8 +590,9 @@ test('ssgRender - dynamic-route failure in warn mode skips the failed page', asy
     ],
     renderRoute: ((_path: string, opts?: Record<string, unknown>) => {
       const slug = (opts?.params as Record<string, string>).slug;
+      if (slug === 'c' && opts?.locale !== 'zh') throw new Error('render exploded');
       return Promise.resolve(
-        slug === 'a'
+        slug === 'a' || opts?.locale === 'zh'
           ? ({
               html: '<html><body>ok</body></html>',
               errors: [],
@@ -576,13 +617,24 @@ test('ssgRender - dynamic-route failure in warn mode skips the failed page', asy
             } as SsgPageOutput),
       );
     }) as SsrBundle['renderRoute'],
-    getStaticPaths: (() =>
-      Promise.resolve([{ slug: 'a' }, { slug: 'b' }])) as SsrBundle['getStaticPaths'],
+    getStaticPaths: () =>
+      Promise.resolve([{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }, { slug: '../outside' }]),
   });
 
-  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' });
-  expect(await pathExists(`${outDir}/blog/a/index.html`)).toEqual(true);
-  expect(await pathExists(`${outDir}/blog/b/index.html`)).toEqual(false);
+  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' }, LOCALES);
+  for (const path of ['blog/a', 'zh/blog/a', 'zh/blog/b', 'zh/blog/c']) {
+    expect(await pathExists(join(outDir, path, 'index.html')), path).toBe(true);
+  }
+  for (const path of ['blog/b', 'blog/c', 'outside', 'zh/outside']) {
+    expect(await pathExists(join(outDir, path, 'index.html')), path).toBe(false);
+  }
+  const unsafe = warn.mock.calls
+    .map((args) => args.join(' '))
+    .filter((line) => line.includes('unresolvable static-path params'));
+  expect(unsafe).toHaveLength(2);
+  expect(unsafe[0]).toContain('Unsafe value for route parameter');
+  expect(unsafe[0]).toContain('../outside');
+  expect(unsafe[1]).toContain('i18n: dynamic route /blog/:slug');
 });
 
 test('ssgRender - request-time routes skip prerender and emit server artifacts', async () => {

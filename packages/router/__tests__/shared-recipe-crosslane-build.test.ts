@@ -201,9 +201,8 @@ async function runBuild(
 
 let app: string;
 let build: { code: number; output: string };
-let serverDiagnosticApp: string;
+let handler: ReturnType<typeof createFetchHandler>;
 let serverDiagnosticBuild: { code: number; output: string };
-let refusedShapeApp: string;
 let refusedShapeBuild: { code: number; output: string };
 
 beforeAll(async () => {
@@ -211,13 +210,29 @@ beforeAll(async () => {
   await write(join(app, 'app', 'components', 'probe-shared.tsx'), SHARED_CHILD);
   await write(join(app, 'app', 'islands', 'probe-live.tsx'), ISLAND);
   await write(join(app, 'app', 'routes', 'index.tsx'), ROUTE);
+  await write(
+    join(app, 'app/routes/generic.tsx'),
+    `import { definePage } from '@openelement/router';
+type User = { name: string };
+export function Table<T extends { name: string }>(props: { row: T }) {
+  return <p>{props.row.name}</p>;
+}
+export function Page() { return <Table<User> row={{ name: 'Ada' }} />; }
+export default definePage(Page, { renderIntent: { mode: 'static' } });
+`,
+  );
+  await writeTypedRecipeRoute(app, true);
   build = await runBuild(app);
+  expect(build.code, build.output).toBe(0);
+  const distDir = join(app, 'dist');
+  const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
+  handler = createFetchHandler({ distDir, serverMod } as never);
 
-  serverDiagnosticApp = await createApp('oe-crosslane-server-diag-');
+  const serverDiagnosticApp = await createApp('oe-crosslane-server-diag-');
   await write(join(serverDiagnosticApp, 'app', 'routes', 'index.tsx'), SERVER_SPREAD_ROUTE);
   serverDiagnosticBuild = await runBuild(serverDiagnosticApp);
 
-  refusedShapeApp = await createApp('oe-crosslane-refused-shape-');
+  const refusedShapeApp = await createApp('oe-crosslane-refused-shape-');
   await write(join(refusedShapeApp, 'app', 'components', 'probe-shared.tsx'), CONDITIONAL_CHILD);
   await write(join(refusedShapeApp, 'app', 'islands', 'probe-live.tsx'), ISLAND);
   await write(join(refusedShapeApp, 'app', 'routes', 'index.tsx'), ROUTE);
@@ -238,22 +253,8 @@ test('the shared recipe child builds through the recipe lane, not the server lan
   expect(build.output).not.toContain('spread attributes are not supported');
 });
 
-test('a bounded generic server route builds through style discovery and renders its row', async () => {
-  const genericApp = await createApp('oe-crosslane-generic-');
-  await write(
-    join(genericApp, 'app/routes/index.tsx'),
-    `import { definePage } from '@openelement/router';
-type User = { name: string };
-export function Table<T extends { name: string }>(props: { row: T }) {
-  return <p>{props.row.name}</p>;
-}
-export function Page() { return <Table<User> row={{ name: 'Ada' }} />; }
-export default definePage(Page, { renderIntent: { mode: 'static' } });
-`,
-  );
-  const result = await runBuild(genericApp);
-  expect(result.code, result.output).toBe(0);
-  const html = await readFile(join(genericApp, 'dist/index.html'), 'utf8');
+test('a bounded generic server route builds through style discovery and prerenders its row', async () => {
+  const html = await readFile(join(app, 'dist/generic/index.html'), 'utf8');
   expect(html).toContain('<p>Ada</p>');
 });
 
@@ -280,74 +281,68 @@ test('an unbounded generic server route reports its authored Phase 2 diagnostic 
   expect(result.output).not.toContain('[3/3]');
 });
 
-test.each(['resolved', 'missing'] as const)(
-  'a cross-file typed recipe spread uses the project declaration (%s)',
-  async (declaration) => {
-    const recipeApp = await createApp('oe-crosslane-typed-recipe-');
-    await write(
-      join(recipeApp, 'app/components/child.tsx'),
-      `import type { ChildProps } from './input';
+async function writeTypedRecipeRoute(
+  recipeApp: string,
+  includeDeclaration: boolean,
+): Promise<void> {
+  await write(
+    join(recipeApp, 'app/components/child.tsx'),
+    `import type { ChildProps } from './input';
 export function Child(props: ChildProps) { return <span {...props}>child</span>; }
 `,
-    );
-    if (declaration === 'resolved') {
-      await write(
-        join(recipeApp, 'app/components/input.ts'),
-        'export interface ChildProps { title: string }',
-      );
-    }
+  );
+  if (includeDeclaration) {
     await write(
-      join(recipeApp, 'app/islands/probe-recipe.tsx'),
-      `import { defineIslandConfig } from '@openelement/router';
+      join(recipeApp, 'app/components/input.ts'),
+      'export interface ChildProps { title: string }',
+    );
+  }
+  await write(
+    join(recipeApp, 'app/islands/probe-recipe.tsx'),
+    `import { defineIslandConfig } from '@openelement/router';
 import { Child } from '../components/child.tsx';
 export const openElement = defineIslandConfig({tag: 'probe-recipe', root: 'shadow', hydrate: 'load'});
 export default function Panel() {
   return <section><Child title="recipe-title" /></section>;
 }
 `,
-    );
-    await write(
-      join(recipeApp, 'app/routes/index.tsx'),
-      `import { definePage } from '@openelement/router';
+  );
+  await write(
+    join(recipeApp, 'app/routes/typed.tsx'),
+    `import { definePage } from '@openelement/router';
 import Panel from '../islands/probe-recipe.tsx';
 export default definePage(Panel, { renderIntent: { mode: 'dynamic' }});
 `,
-    );
-    const result = await runBuild(recipeApp, '--diagnostics=json');
-    if (declaration === 'missing') {
-      expect(result.code, result.output).toBe(1);
-      const report = result.output.split('\n').find((line) => line.startsWith('{"format":'));
-      expect(report, result.output).toBeDefined();
-      const diagnostics = JSON.parse(report!).diagnostics as Array<{ code: string }>;
-      expect(
-        diagnostics.filter(
-          ({ code }) => code === 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED',
-        ),
-      ).toEqual([
-        expect.objectContaining({ file: 'app/islands/probe-recipe.tsx', line: 5, column: 19 }),
-      ]);
-      expect(result.output).not.toContain('[3/3]');
-      return;
-    }
-    expect(result.code, result.output).toBe(0);
-    const distDir = join(recipeApp, 'dist');
-    const serverMod = await importRequestTimeServer(join(distDir, 'server/index.js'));
-    const response = await createFetchHandler({ distDir, serverMod } as never)(
-      new Request('http://localhost/'),
-    );
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain('<span title="recipe-title">child</span>');
-    const graph = await readFile(join(distDir, 'client/.vite/oe-browser-entry-graph.json'), 'utf8');
-    expect(graph).toContain('app/components/child.tsx');
-    expect(graph).not.toContain('app/components/input.ts');
-  },
-);
+  );
+}
+
+test('a cross-file typed recipe spread uses the project declaration', async () => {
+  const distDir = join(app, 'dist');
+  const response = await handler(new Request('http://localhost/typed'));
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain('<span title="recipe-title">child</span>');
+  const graph = await readFile(join(distDir, 'client/.vite/oe-browser-entry-graph.json'), 'utf8');
+  expect(graph).toContain('app/components/child.tsx');
+  expect(graph).not.toContain('app/components/input.ts');
+});
+
+test('a missing project declaration rejects the cross-file typed recipe spread', async () => {
+  const recipeApp = await createApp('oe-crosslane-typed-recipe-');
+  await writeTypedRecipeRoute(recipeApp, false);
+  const result = await runBuild(recipeApp, '--diagnostics=json');
+  expect(result.code, result.output).toBe(1);
+  const report = result.output.split('\n').find((line) => line.startsWith('{"format":'));
+  expect(report, result.output).toBeDefined();
+  const diagnostics = JSON.parse(report!).diagnostics as Array<{ code: string }>;
+  expect(
+    diagnostics.filter(({ code }) => code === 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED'),
+  ).toEqual([
+    expect.objectContaining({ file: 'app/islands/probe-recipe.tsx', line: 5, column: 19 }),
+  ]);
+  expect(result.output).not.toContain('[3/3]');
+});
 
 test('SSR renders the server-function page and the composed recipe child', async () => {
-  expect(build.code, build.output).toBe(0);
-  const distDir = join(app, 'dist');
-  const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
-  const handler = createFetchHandler({ distDir, serverMod } as never);
   const response = await handler(new Request('http://localhost/'));
   expect(response.status).toBe(200);
   const html = await response.text();
@@ -368,12 +363,8 @@ test('SSR renders the server-function page and the composed recipe child', async
 });
 
 test('the composed page claims, updates and disposes in Chromium', async () => {
-  expect(build.code, build.output).toBe(0);
   const { chromium } = await import('@playwright/test');
   const browser = await chromium.launch();
-  const distDir = join(app, 'dist');
-  const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
-  const handler = createFetchHandler({ distDir, serverMod } as never);
   const server = serveFetch({ hostname: '127.0.0.1', port: 0, handler });
   try {
     await new Promise<void>((resolve, reject) => {
@@ -498,7 +489,7 @@ test('an unsupported recipe-child shape still refuses with the recipe-lane code'
   expect(refusedShapeBuild.output).not.toContain('OEC9011');
 });
 
-test('a block arrow page typechecks and builds escaped static HTML without a client graph', async () => {
+test('a block arrow and a composed server quote typecheck and render without a client graph', async () => {
   const root = await createApp('oe-server-guard-arrow-');
   const authored = join(root, 'app/routes/index.tsx');
   await write(
@@ -516,7 +507,43 @@ export default definePage(Page, {
 });
 `,
   );
-  const program = ts.createProgram([authored], {
+  const terms = join(root, 'app/components/terms.tsx');
+  const quote = join(root, 'app/quote.ts');
+  const route = join(root, 'app/routes/quote.tsx');
+  await write(
+    terms,
+    `
+export default function Terms(props: { product: string }) {
+  return <section><h2>Terms</h2><p>{props.product} ships in five business days.</p></section>;
+}
+`,
+  );
+  await write(
+    quote,
+    `
+export const unitPrice = 25;
+export function calculate(price: number, quantity: number): number {
+  return price * quantity;
+}
+`,
+  );
+  await write(
+    route,
+    `
+import { definePage } from '@openelement/router';
+import Terms from '../components/terms.tsx';
+import { calculate, unitPrice } from '../quote.ts';
+
+export function loader() { return { product: 'Notebook', price: unitPrice, quantity: 1 }; }
+export function Page(props: { product: string; price: number; quantity: number }) {
+  if (props.quantity < 1) return <main><h1>Invalid quote</h1></main>;
+  const total = calculate(props.price, props.quantity);
+  return <main><h1>Read-only quote</h1><p>{props.product}</p><p>Total: {total}</p><Terms product={props.product} /></main>;
+}
+export default definePage(Page);
+`,
+  );
+  const program = ts.createProgram([authored, terms, quote, route], {
     strict: true,
     noEmit: true,
     skipLibCheck: true,
@@ -536,4 +563,8 @@ export default definePage(Page, {
   const html = await readFile(join(root, 'dist/index.html'), 'utf8');
   expect(html).toContain('<main title="&lt;quote&gt;">&lt;order&gt;</main>');
   expect(html).not.toMatch(/<script\b|modulepreload/);
-}, 60_000);
+  const quoteHtml = await readFile(join(root, 'dist/quote/index.html'), 'utf8');
+  expect(quoteHtml).toContain('<p>Total: 25</p>');
+  expect(quoteHtml).toContain('<h2>Terms</h2><p>Notebook ships in five business days.</p>');
+  expect(quoteHtml).not.toMatch(/<script\b|modulepreload|data-open-island-prefetch/);
+}, 120_000);

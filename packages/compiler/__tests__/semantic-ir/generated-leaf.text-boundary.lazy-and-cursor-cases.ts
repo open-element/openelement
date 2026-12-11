@@ -1,28 +1,9 @@
-/**
- * M08 text boundary — lazy insert failure containment, shared cursor,
- * parser-context text and parser-normalized values (real Chromium, LOCAL).
- *
- * Split from `generated-leaf.text-boundary.browser.test.ts` (Alpha18 wave 3b):
- * the describe area keeps its original name and its seven tests are moved
- * verbatim, so the registered test ids are unchanged. Shared helpers live in
- * `generated-leaf.text-boundary-testlib.ts`.
- */
-
-import { describe, expect, test, beforeAll, afterAll } from 'vitest';
+/** Lazy insertion, claim cursor and parser cases share the text-boundary browser fixture. */
+import { expect, test } from 'vitest';
 import { signal } from '../../../element/src/internal/signal/framework.ts';
-import {
-  SETUPSUITE_TIMEOUT,
-  page,
-  prepare,
-  setupSuite,
-  ssr,
-  teardownSuite,
-} from './generated-leaf.text-boundary-testlib.ts';
+import { page, prepare, ssr } from './generated-leaf.text-boundary-testlib.ts';
 
-beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
-afterAll(teardownSuite);
-
-describe('M08 text boundary — Chromium parse and claim', () => {
+export function describeLazyAndCursorCases() {
   test('a failure after a child lazy insert is queued away and keeps borrowed nodes', async () => {
     const { generated } = await prepare();
     const childHtml = ssr(generated.loaded, 'ChildSlot')({ text: '' }, { bindings: {} });
@@ -629,4 +610,4 @@ describe('M08 text boundary — Chromium parse and claim', () => {
     expect(result.nul.text).toBe('a\0b');
     await page.close();
   });
-});
+}

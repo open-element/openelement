@@ -1,8 +1,12 @@
 /** Dist-tags a verified publish may update, and the corresponding recovery drift. */
 import { compare } from 'semver';
-import { npmPublishTag, prereleaseChannel } from '../lib/version.ts';
-import { type PackedCandidate, alreadyPublished } from './publish-npm-candidate.ts';
-import type { RegistryEvidence, ReleaseStatePackageEntry } from './registry-sync.ts';
+import { npmPublishTag, parseLineVersion, prereleaseChannel } from '../lib/version.ts';
+import type { PackedCandidate } from './publish-npm-candidate.ts';
+import type {
+  RegistryEvidence,
+  ReleaseStateDocument,
+  ReleaseStatePackageEntry,
+} from './registry-sync.ts';
 
 export function primaryPublishTag(version: string): string {
   return prereleaseChannel(version) ? npmPublishTag(version) : 'latest';
@@ -57,25 +61,25 @@ export function registryTagDifferences(
   );
 }
 
-/**
- * Undo only the authorized candidate's own registry changes in the read-only
- * gate view. The existing checks still compare both tracked truth and display
- * to the resulting snapshot. An absent historical name stays absent in that view.
- */
-export async function restorePrepublishEvidence(
-  entry: ReleaseStatePackageEntry,
-  observed: RegistryEvidence,
-  candidate: PackedCandidate,
-  isPublished = alreadyPublished,
-): Promise<RegistryEvidence | null> {
-  const { name, version } = candidate.manifest;
-  if (name !== entry.name)
-    throw new Error(`recovery evidence names the wrong package for ${entry.name}`);
+/** Compare against the ledger as it stood before the verified candidate upload. */
+export async function restorePrepublishEvidence({
+  entry,
+  observed,
+  version,
+  document,
+  verifyCandidate,
+}: {
+  entry: ReleaseStatePackageEntry;
+  observed: RegistryEvidence;
+  version: string;
+  document: Pick<ReleaseStateDocument, 'commonCompleteVersion' | 'latestPrerelease'>;
+  verifyCandidate: () => Promise<boolean>;
+}): Promise<RegistryEvidence | null> {
+  const { name } = entry;
   const baseline = entry.registry ?? {};
   const tags = registryTagDifferences(baseline, observed.distTags);
   const allowed = candidateTags(version);
   const recoveredTags = { ...observed.distTags };
-  let recovered = false;
   for (const tag of tags) {
     const current = observed.distTags[tag];
     const previous = baseline[tag];
@@ -85,12 +89,28 @@ export async function restorePrepublishEvidence(
       );
     }
     assertTagCanAdvance(name, tag, previous, version);
-    recovered = true;
     if (previous === undefined) delete recoveredTags[tag];
     else recoveredTags[tag] = previous;
   }
-  if (!recovered && entry.status === 'published') return observed;
-  if (!observed.versions.includes(version) || !(await isPublished(candidate))) {
+
+  const hasVersion = observed.versions.includes(version);
+  const { commonCompleteVersion: common, latestPrerelease } = document;
+  const recordedMissing =
+    version === latestPrerelease.version &&
+    latestPrerelease.missingPackages.includes(name) &&
+    !latestPrerelease.publishedPackages.includes(name);
+  const couldChangeStableIntersection =
+    parseLineVersion(version).prerelease === undefined &&
+    (common === null || compare(version, common) > 0);
+  const hideCandidateVersion =
+    hasVersion &&
+    !Object.values(baseline).includes(version) &&
+    (recordedMissing || couldChangeStableIntersection);
+
+  if (tags.length === 0 && entry.status === 'published' && !hideCandidateVersion) {
+    return observed;
+  }
+  if (!hasVersion || !(await verifyCandidate())) {
     throw new Error(`registry drift: ${name}@${version} has no verified candidate tarball`);
   }
   if (entry.status === 'unpublished') {
@@ -101,5 +121,10 @@ export async function restorePrepublishEvidence(
     }
     return null;
   }
-  return { ...observed, distTags: recoveredTags };
+  return {
+    distTags: recoveredTags,
+    versions: hideCandidateVersion
+      ? observed.versions.filter((observedVersion) => observedVersion !== version)
+      : observed.versions,
+  };
 }

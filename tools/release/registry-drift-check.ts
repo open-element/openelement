@@ -1,45 +1,14 @@
 /**
- * www registry-drift assertion (alpha.13 E3): the site's displayed version
- * values must equal what the registry actually serves, checked against the
- * live registry at gate time instead of only asserted in prose ("sourced from
- * truth" becomes a machine guard).
- *
- * What it compares, and why both layers:
- *   - DISPLAY layer (the E3-2 assertion): `PUBLISHED_LATEST` in
- *     the generated release-line module — the per-package values the homepage version
- *     block and the changelog register render — must equal the registry's
- *     `latest` dist-tag for each package, and a package named in
- *     `UNRELEASED_PACKAGES` must NOT be known to the registry. This is the
- *     alpha.12 failure mode exactly: the site displayed alpha.11 while npm
- *     served alpha.12.
- *   - TRACKED layer: docs/release/release-state.json's registry block must
- *     agree with the same answers (its tracked tags must match; its `latest`
- *     must be among the registry's versions). release:registry-check does the
- *     full structural comparison offline-wired; this layer keeps the drift
- *     check honest on its own, so a green drift run cannot be produced by a
- *     display that happens to match while the record does not.
- *
- * Failure semantics (release evidence, not a best-effort local check):
- *   - any proven display/tracked drift is a red, non-zero exit;
- *   - any registry query failure is a red, non-zero exit. A package that
- *     cannot be queried is unverified, and an unverified display must never
- *     pass a gate. This includes network failures (ENOTFOUND / EAI_AGAIN /
- *     ETIMEDOUT / ECONNREFUSED / ENETUNREACH / ECONNRESET / getaddrinfo),
- *     auth/HTTP failures (E403 etc.) and malformed answers;
- *   - the only way to turn an unreachable registry into exit 0 is the explicit
- *     `--allow-offline` flag. It is a NON-QUALIFYING local run: the output says
- *     so, and the release workflow/gate never passes it. Without the flag the
- *     same offline answer is a loud FAIL naming the reason and the counts of
- *     verified / unverified distinct packages.
- *
- * Findings always win over a skip: a confirmed drift proved by the packages
- * that DID answer is a red even when another package is unreachable, so a
- * later network blip can never erase a proven divergence.
+ * Compare the generated Site version display and the tracked release ledger
+ * with one read-only npm observation per package. The gate fails closed on
+ * registry errors. An explicit local offline run can only skip when no
+ * observation already proves drift.
  */
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
+import { compare } from 'semver';
 import {
   readDisplayProjection,
   RELEASE_LINE_GENERATED,
@@ -47,14 +16,14 @@ import {
 } from '../repo/www-release-anchor.ts';
 import {
   RELEASE_STATE_PATH,
-  type RegistryEvidence,
+  type RegistryEvidenceQuery,
   type ReleaseStateDocument,
 } from './registry-sync.ts';
 import { candidateRecoveryQuery } from './registry-publish-recovery.ts';
 import { registryTagDifferences } from './publish-npm-tags.ts';
 
 /** The read-only query surface (shared with the sync: one implementation). */
-export type DriftQuery = (packageName: string) => Promise<RegistryEvidence>;
+export type DriftQuery = RegistryEvidenceQuery;
 
 const NETWORK_MARKERS = [
   'ENOTFOUND',
@@ -82,178 +51,147 @@ export function isMissingPackageFailure(message: string): boolean {
 
 export { readDisplayProjection, type DisplayProjection } from '../repo/www-release-anchor.ts';
 
-/**
- * Where a network failure is recorded instead of aborting the run (see
- * {@link runRegistryDriftCheck}): the finding list keeps what it already
- * proved, and the caller decides — failures first, SKIP only when nothing
- * diverged and something was unreachable.
- */
-export interface DriftTolerance {
-  onOffline: (message: string, packageName: string) => void;
-  /** Record that a package's query answered (counted by distinct name). */
-  onVerified?: (packageName: string) => void;
-}
-
-async function queryOrSkip(
-  name: string,
-  query: DriftQuery,
-  tolerance?: DriftTolerance,
-): Promise<RegistryEvidence | undefined> {
-  try {
-    const evidence = await query(name);
-    tolerance?.onVerified?.(name);
-    return evidence;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (tolerance && isOfflineFailure(message)) {
-      tolerance.onOffline(message, name);
-      return undefined;
-    }
-    throw error;
-  }
-}
-
-/** One line per package that diverges from the live registry. */
-export async function displayDriftFailures(
-  display: DisplayProjection,
-  query: DriftQuery,
-  tolerance?: DriftTolerance,
-): Promise<string[]> {
-  const failures: string[] = [];
-  for (const [name, displayed] of Object.entries(display.publishedLatest)) {
-    const evidence = await queryOrSkip(name, query, tolerance);
-    if (!evidence) continue;
-    const observed = evidence.distTags.latest;
-    const expected = displayed.replace(/^v/u, '');
-    if (observed !== expected) {
-      failures.push(
-        `display drift: ${name} shows v${expected} but the registry's latest is ` +
-          `${observed ?? '<none>'}`,
-      );
-    }
-  }
-  for (const name of display.unreleased) {
-    try {
-      const { distTags } = await query(name);
-      tolerance?.onVerified?.(name);
-      failures.push(
-        `display drift: ${name} is named as never-published but the registry serves ` +
-          `${Object.values(distTags).join(', ') || '<no tags>'}`,
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (isMissingPackageFailure(message)) {
-        // The registry confirming the name is absent is the expected answer,
-        // i.e. this package was verified clean.
-        tolerance?.onVerified?.(name);
-        continue;
-      }
-      if (tolerance && isOfflineFailure(message)) {
-        tolerance.onOffline(message, name);
-        continue;
-      }
-      throw error;
-    }
-  }
-  return failures;
-}
-
-/** One line per tracked registry entry that diverges from the live registry. */
-export async function registryDriftFailures(
-  document: ReleaseStateDocument,
-  query: DriftQuery,
-  tolerance?: DriftTolerance,
-): Promise<string[]> {
-  const failures: string[] = [];
-  for (const entry of document.packages) {
-    if (entry.status === 'unpublished') {
-      if (entry.registry !== undefined) {
-        failures.push(`${entry.name} is unpublished but carries a registry block`);
-      }
-      continue;
-    }
-    const evidence = await queryOrSkip(entry.name, query, tolerance);
-    if (!evidence) continue;
-    const { distTags, versions } = evidence;
-    if (!entry.registry) {
-      failures.push(`${entry.name} is published but carries no registry block`);
-      continue;
-    }
-    for (const tag of registryTagDifferences(entry.registry, distTags)) {
-      failures.push(
-        `registry drift: ${entry.name} dist-tag ${tag} tracked as ${entry.registry[tag] ?? 'absent'}, ` +
-          `registry says ${distTags[tag] ?? 'absent'}`,
-      );
-    }
-    if (!versions.includes(entry.registry.latest ?? '')) {
-      failures.push(
-        `registry drift: ${entry.name} tracked latest ${entry.registry.latest ?? '<none>'} ` +
-          'is not among the registry versions',
-      );
-    }
-  }
-  return failures;
+/** Newest stable version present in every retained package, or null. */
+export function commonStableVersion(
+  versions: ReadonlyMap<string, ReadonlySet<string>>,
+): string | null {
+  const [first, ...rest] = versions.values();
+  return (
+    [...(first ?? [])]
+      .filter(
+        (version) => /^\d+\.\d+\.\d+$/u.test(version) && rest.every((set) => set.has(version)),
+      )
+      .toSorted((a, b) => compare(b, a))[0] ?? null
+  );
 }
 
 export interface DriftCheckResult {
   failures: string[];
-  /** True when at least one package could not be queried (loud skip, not a pass). */
   skipped: boolean;
-  /** The offline reason, when skipped. */
   reason?: string;
-  /**
-   * How many DISTINCT packages had at least one probe answered. A package can
-   * be probed by both layers (the display projection and the tracked registry
-   * block), so this is a package count, never a query/answer count. It is not
-   * disjoint from {@link unverifiedPackages}: one layer may answer while the
-   * other is offline.
-   */
   verifiedPackages: number;
-  /** How many distinct packages a network failure left with an unverified probe. */
   unverifiedPackages: number;
 }
 
-/**
- * Run both layers. A package whose query fails for a network reason is counted
- * as unverified and skipped — but findings already established from the
- * packages that DID answer are never discarded: the caller fails closed on any
- * failure first, and only reports SKIP when nothing diverged and something
- * could not be reached. (Discarding results on the first hiccup would let a
- * confirmed drift be erased by a later blip, which is the "green that means
- * nothing" this check exists to prevent.) Any non-network query failure is
- * rethrown so it fails closed.
- */
-export async function runRegistryDriftCheck(options: {
+/** Check display, dist-tags and version history against the same npm answers. */
+export async function runRegistryDriftCheck({
+  document,
+  display,
+  query,
+}: {
   document: ReleaseStateDocument;
   display: DisplayProjection;
   query: DriftQuery;
 }): Promise<DriftCheckResult> {
-  const offlineReasons: string[] = [];
-  const verifiedNames = new Set<string>();
-  const unverifiedNames = new Set<string>();
-  const tolerance: DriftTolerance = {
-    onOffline: (message, packageName) => {
-      unverifiedNames.add(packageName);
-      offlineReasons.push(message);
-    },
-    onVerified: (packageName) => {
-      verifiedNames.add(packageName);
-    },
-  };
-  const failures = [
-    ...(await displayDriftFailures(options.display, options.query, tolerance)),
-    ...(await registryDriftFailures(options.document, options.query, tolerance)),
-  ];
-  // `verifiedPackages` is a DISTINCT package count (the same name can be
-  // probed by both layers). A name may appear in both sets when one layer
-  // answered and the other was offline; the two counters answer different
-  // questions and are deliberately not a partition.
+  const failures: string[] = [];
+  const offline = new Map<string, string>();
+  const observedVersions = new Map<string, ReadonlySet<string>>();
+  const entries = new Map(document.packages.map((entry) => [entry.name, entry]));
+  const prerelease = document.latestPrerelease;
+  const common = document.commonCompleteVersion;
+  const unreleased = new Set(display.unreleased);
+  const names = new Set([
+    ...Object.keys(display.publishedLatest),
+    ...unreleased,
+    ...entries.keys(),
+  ]);
+  let verifiedPackages = 0;
+
+  for (const name of names) {
+    const entry = entries.get(name);
+    const published = entry?.status === 'published';
+    const displayed = display.publishedLatest[name]?.replace(/^v/u, '');
+    const expectedAbsent = entry?.status === 'unpublished' || unreleased.has(name);
+    if (entry?.status === 'unpublished' && entry.registry !== undefined) {
+      failures.push(`${name} is unpublished but carries a registry block`);
+    }
+
+    let evidence: Awaited<ReturnType<DriftQuery>>;
+    try {
+      evidence = await query(name);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        expectedAbsent &&
+        !published &&
+        displayed === undefined &&
+        isMissingPackageFailure(message)
+      ) {
+        verifiedPackages++;
+        if (prerelease.publishedPackages.includes(name)) {
+          failures.push(`${name} is recorded as published at ${prerelease.version} but is absent`);
+        }
+        if (entry) {
+          observedVersions.set(name, new Set());
+          if (common !== null) {
+            failures.push(`commonCompleteVersion ${common} is absent from ${name}`);
+          }
+        }
+        continue;
+      }
+      if (!isOfflineFailure(message)) throw error;
+      offline.set(name, message);
+      continue;
+    }
+    verifiedPackages++;
+
+    const { distTags, versions } = evidence;
+    if (displayed !== undefined && displayed !== distTags.latest) {
+      failures.push(
+        `display drift: ${name} shows v${displayed} but the registry's latest is ${distTags.latest ?? '<none>'}`,
+      );
+    }
+    if (expectedAbsent) {
+      failures.push(
+        `display drift: ${name} is named as never-published but the registry serves ` +
+          `${Object.values(distTags).join(', ') || '<no tags>'}`,
+      );
+    }
+    if (!entry || !published) continue;
+
+    const versionSet = new Set(versions);
+    observedVersions.set(name, versionSet);
+    if (!entry.registry?.latest) {
+      failures.push(`${name} is published but carries no registry.latest`);
+      continue;
+    }
+    for (const tag of registryTagDifferences(entry.registry, distTags)) {
+      failures.push(
+        `registry drift: ${name} dist-tag ${tag} tracked as ${entry.registry[tag] ?? 'absent'}, ` +
+          `registry says ${distTags[tag] ?? 'absent'}`,
+      );
+    }
+    if (!versionSet.has(entry.registry.latest)) {
+      failures.push(
+        `registry drift: ${name} recorded latest ${entry.registry.latest} is not among registry versions`,
+      );
+    }
+    if (prerelease.publishedPackages.includes(name) && !versionSet.has(prerelease.version)) {
+      failures.push(`${name} is recorded as published at ${prerelease.version} but is absent`);
+    }
+    if (prerelease.missingPackages.includes(name) && versionSet.has(prerelease.version)) {
+      failures.push(`${name} is recorded as missing at ${prerelease.version} but is published`);
+    }
+    if (common !== null && !versionSet.has(common)) {
+      failures.push(`commonCompleteVersion ${common} is absent from ${name}`);
+    }
+  }
+
+  if (observedVersions.size === entries.size) {
+    const computed = commonStableVersion(observedVersions);
+    if (common !== computed) {
+      failures.push(
+        `commonCompleteVersion: tracked ${common}, registry stable intersection ${computed}`,
+      );
+    }
+  }
+  const [reason] = offline.values();
   return {
     failures,
-    skipped: unverifiedNames.size > 0,
-    ...(offlineReasons.length > 0 ? { reason: offlineReasons[0]! } : {}),
-    verifiedPackages: verifiedNames.size,
-    unverifiedPackages: unverifiedNames.size,
+    skipped: offline.size > 0,
+    ...(reason === undefined ? {} : { reason }),
+    verifiedPackages,
+    unverifiedPackages: offline.size,
   };
 }
 
@@ -281,7 +219,7 @@ export function driftVerdict(
       status: 'fail',
       exitCode: 1,
       lines: [
-        'registry-drift: FAIL — the site displays version values the registry does not serve:',
+        'registry-drift: FAIL — the release ledger or Site display differs from the registry:',
         ...result.failures.map((failure) => `- ${failure}`),
         "Land the publish train's registry-sync output (docs/release/release-state.json) " +
           'and regenerate the release-line module.',
@@ -323,7 +261,7 @@ export function driftVerdict(
 }
 
 /** Read the tracked registry state and the generated site projection. */
-export async function readTrackedTruth(root: string): Promise<{
+async function readTrackedTruth(root: string): Promise<{
   document: ReleaseStateDocument;
   display: DisplayProjection;
 }> {
@@ -336,8 +274,8 @@ export async function readTrackedTruth(root: string): Promise<{
 
 export const USAGE = `usage: node tools/release/registry-drift-check.ts [--allow-offline]
 
-Compares the site's displayed version values and the tracked registry block with
-the live npm registry. Any proven drift exits 1; any query failure exits 1 too,
+Compares the Site display, tracked dist-tags and version history with the live
+npm registry. Any proven drift exits 1; any query failure exits 1 too,
 unless --allow-offline is passed. That flag is an explicit NON-QUALIFYING local
 mode for an unreachable registry; it never turns a proven drift green and is
 never used by gate:release.`;

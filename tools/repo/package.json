@@ -15,7 +15,7 @@
     "workspace:links:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-workspace-links.ts",
     "interface:snapshot": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-public-interface-snapshot.ts",
     "interface:snapshot:write": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-public-interface-snapshot.ts --write",
-    "release:state-machine:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-release-state-machine.ts --offline",
+    "release:state-machine:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-release-state-machine.ts",
     "retired-api:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-retired-api-refs.ts",
     "signals:check-protocol-boundary": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-signal-protocol-boundary.ts",
     "seams:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-seams.ts",
@@ -41,7 +41,6 @@
     "gate:source": "node ../../tools/repo/gate.ts --descriptor source",
     "gate:release": "node ../../tools/repo/gate.ts --descriptor release",
     "typecheck": "node ../../tools/repo/run-in.ts --root ../.. -- tsc --noEmit -p tools/tsconfig.json && tsc -p ../../tests/fixtures/abi-package/tsconfig.json && tsc -p ../../tests/fixtures/abi-matrix/tsconfig.json",
-    "release:registry-check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-release-state-machine.ts",
     "component-abi:stock-consumer:check": "node ../../tools/repo/run-in.ts --root ../.. -- node --test tests/fixtures/abi-package/stock-browser-lifecycle.test.ts && node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-package/run-stock-consumer.ts --evidence .tmp/component-abi-stock-evidence.json",
     "component-abi:matrix:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-matrix/run-matrix.ts --evidence .tmp/component-abi-matrix-evidence.json"
   },

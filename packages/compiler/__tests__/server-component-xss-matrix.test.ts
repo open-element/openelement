@@ -3,10 +3,8 @@
  * component compile entry.
  */
 
-import { execFile } from 'node:child_process';
-import { rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import ts from 'typescript';
@@ -50,7 +48,6 @@ function diagnosticsOf(source: string): Array<{ code: string; message: string }>
 
 // ─── Execution harness: transpile + import the REAL generated module ────
 
-const execFileAsync = promisify(execFile);
 let scratch: string;
 let serial = 0;
 /**
@@ -72,9 +69,7 @@ beforeAll(async () => {
   // breaks the `../../packages/...` brand import below and puts the walk-up
   // out of reach of the repo's own links.
   const root = join(import.meta.dirname, '..', '..', '..');
-  scratch = join(root, 'node_modules', '.oe-server-component-matrix');
-  await rm(scratch, { recursive: true, force: true });
-  await execFileAsync('mkdir', ['-p', scratch]);
+  scratch = await mkdtemp(join(root, 'node_modules', '.oe-server-component-matrix-'));
   // The brand must be minted in the SAME native module instance the executed
   // temp module sees (the test file's own module runner carries a different
   // brand WeakSet), so it is loaded through the identical scratch channel.

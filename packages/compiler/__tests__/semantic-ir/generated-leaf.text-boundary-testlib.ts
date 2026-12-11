@@ -1,4 +1,4 @@
-/** Shared helpers for the M08 text-boundary browser suites. */
+/** Shared helpers for the M08 text-boundary browser suite. */
 import {
   compileFixture,
   createClaimSuite,
@@ -7,9 +7,9 @@ import {
 export { ssr, SETUPSUITE_TIMEOUT } from './testlib/m08-browser-harness.ts';
 import type { Page } from 'playwright';
 
-export const FILE = '/proj/src/text-boundary-browser.tsx';
+const FILE = '/proj/src/text-boundary-browser.tsx';
 
-export const SOURCE = `import { signal } from '@openelement/element';
+const SOURCE = `import { signal } from '@openelement/element';
 function Adjacent(props) {
   return <p>{props.a}: {props.b}</p>;
 }
@@ -47,20 +47,17 @@ function TableCell(props) {
 }
 `;
 
-export function fixture(source = SOURCE): Fixture {
-  return compileFixture(source, FILE);
-}
-
 const suite = createClaimSuite('M08-text-boundary');
 export const { setupSuite, teardownSuite } = suite;
 export let page: Page;
+let generated: Fixture | undefined;
 
 export interface Prepared {
   readonly generated: Fixture;
 }
 
 export async function prepare(): Promise<Prepared> {
-  const generated = fixture();
+  generated ??= compileFixture(SOURCE, FILE);
   page = await suite.newPage(generated);
   return { generated };
 }

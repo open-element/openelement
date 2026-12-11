@@ -130,11 +130,24 @@ test.describe('with JavaScript disabled', () => {
 /** Read chunks until the accumulated text contains `needle`; return it. */
 
 const catalogueType = 'application/open-islands+json';
+const lightProbeIslandTags = [
+  'gen-light-probe',
+  'light-probe-card',
+  'light-probe-runtime-carrier',
+  'open-light-probe',
+  'probe-shadow-card',
+  'semantics-probe',
+] as const;
 
 test('one bootstrap consumes a route-local catalogue and replays a click before upgrade', async ({
   page,
   request,
 }, testInfo) => {
+  const requestedScripts = new Set<string>();
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.endsWith('.js')) requestedScripts.add(pathname);
+  });
   const urls = new Map<string, number>();
   const pending: Promise<void>[] = [];
   page.on('response', (response) => {
@@ -186,16 +199,23 @@ test('one bootstrap consumes a route-local catalogue and replays a click before 
   const graph = JSON.parse(
     readFileSync(new URL('client/.vite/oe-browser-entry-graph.json', DIST), 'utf8'),
   ) as BrowserEntryGraphArtifact;
-  const loaded = graph.chunks.filter((chunk) => urls.has(`${BASE}/client/${chunk.file}`));
-  expect(
-    loaded.some((chunk) =>
-      chunk.modules.some((module) =>
-        /(?:app\/islands\/|virtual:open-island-activation:)subpage-(?:other|native)(?:\.|$)/.test(
-          module.id,
-        ),
-      ),
-    ),
-  ).toBe(false);
+  const requestedChunks = graph.chunks.filter((chunk) =>
+    requestedScripts.has(`${BASE}/client/${chunk.file}`),
+  );
+  const unrelatedTags = [
+    ...lightProbeIslandTags,
+    'subpage-native',
+    'subpage-other',
+    'subpage-styled',
+  ];
+  const unrelatedModule = new RegExp(
+    `(?:app/base-path/islands/|virtual:open-island-activation:)(?:${unrelatedTags.join('|')})(?:\\.|$)`,
+  );
+  const unrelatedRequests = requestedChunks
+    .flatMap((chunk) => chunk.modules)
+    .filter(({ id }) => unrelatedModule.test(id))
+    .map(({ id }) => id);
+  expect(unrelatedRequests).toEqual([]);
   expect(urls.has(`${BASE}/client/${graph.entry.chunkFile}`)).toBe(true);
   await testInfo.attach('route-browser-js-gzip', {
     contentType: 'application/json',
@@ -211,6 +231,7 @@ test('an opaque native module can append an island in its open root and receives
     (await page.locator(`script[type="${catalogueType}"]`).textContent())!,
   );
   expect(catalogue.map(([tag]: [string]) => tag)).toEqual([
+    ...lightProbeIslandTags,
     'subpage-card',
     'subpage-late',
     'subpage-native',

@@ -18,8 +18,8 @@
  *   3. no emitted asset references a relative path that only existed in the
  *      source tree, and no stylesheet request 404s.
  *
- * Run: pnpm --dir tests/fixtures/site-light-probe run build
- *      pnpm --dir tests/fixtures/site-light-probe run e2e:browsers
+ * Run: pnpm --dir tests/fixtures/router-static-only run build:base-path
+ *      pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -29,7 +29,7 @@ import { expect, test } from '@playwright/test';
 const CARD_TAG = 'light-probe-card';
 const SHADOW_TAG = 'probe-shadow-card';
 
-const DIST = new URL('../dist/', import.meta.url);
+const DIST = new URL('../../dist/', import.meta.url);
 const CLIENT_ASSETS_DIR = new URL('client/assets/', DIST);
 
 interface EmittedAsset {
@@ -42,8 +42,8 @@ function emittedStyleAssets(): Map<string, EmittedAsset> {
   const assets = new Map<string, EmittedAsset>();
   for (const name of readdirSync(CLIENT_ASSETS_DIR)) {
     if (!name.endsWith('.css')) continue;
-    assets.set(`/client/assets/${name}`, {
-      href: `/client/assets/${name}`,
+    assets.set(`/sub/client/assets/${name}`, {
+      href: `/sub/client/assets/${name}`,
       css: readFileSync(new URL(name, CLIENT_ASSETS_DIR), 'utf8'),
     });
   }
@@ -101,7 +101,7 @@ test('the light card paints its own asset and loads its own font', async ({ page
   page.on('response', (response) => {
     if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`);
   });
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, CARD_TAG, {
     timeout: 30_000,
   });
@@ -144,7 +144,7 @@ test('the shadow card parses an inlined import and a resolved image', async ({ p
   page.on('response', (response) => {
     if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`);
   });
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, SHADOW_TAG, {
     timeout: 30_000,
   });
@@ -210,7 +210,7 @@ test.describe('resolved resources without client JavaScript', () => {
     page.on('response', (response) => {
       if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`);
     });
-    await page.goto('/');
+    await page.goto('light-probe');
 
     const measured = await page.evaluate(
       ([cardTag, shadowTag]) => {

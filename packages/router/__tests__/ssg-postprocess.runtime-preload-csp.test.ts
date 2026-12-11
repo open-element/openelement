@@ -134,17 +134,24 @@ test('#1544/B2: in a mixed app a native-only page receives no Element runtime pr
   }
 });
 
-test('injectCspMeta adds CSP meta tag to HTML files', () => {
+test('injectCspMeta adds a head policy and preserves declarative shadow DOM', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
-    writeFileSync(htmlPath, '<html><head></head><body></body></html>');
+    const body =
+      '<body><docs-home><template shadowrootmode="open"><app-layout>' +
+      '<template shadowrootmode="open"><nav>Home</nav></template></app-layout>' +
+      '</template></docs-home></body></html>';
+    writeFileSync(htmlPath, `<!DOCTYPE html><html><head></head>${body}`);
 
-    injectCspMeta(tmp, "default-src 'self'");
+    injectCspMeta(tmp, "default-src 'self'; script-src 'self'");
 
     const content = readFileSync(htmlPath, 'utf8');
-    expect(content).toContain('Content-Security-Policy');
-    expect(content).toContain("default-src 'self'");
+    expect(content.slice(0, content.indexOf('</head>'))).toContain(
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'">',
+    );
+    expect(content.slice(content.indexOf('<body>'))).toBe(body);
+    expect(content).not.toContain('<script');
   } finally {
     cleanup(tmp);
   }

@@ -300,7 +300,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 - 退役条件：**已执行**。删除旧 ID，不设别名。构建按入口元数据和引用关系
   移除空触发器及其独立 source map，保留同名前缀的业务文件。
 - 证据：`packages/router/__tests__/plugin.test.ts` 验证命令隔离和旧 ID 拒绝解析。
-  `packages/router/__tests__/dev-nonroot-base.test.ts` 和
+  `packages/router/__tests__/dev-authored-css.test.ts` 和
   `packages/router/__tests__/dev-descriptor-rescan-recovery-events.test.ts` 验证真实
   SSR 加载及变更恢复。`packages/router/__tests__/build-trigger-artifact.test.ts`
   检查 Router CLI 和 Vite CLI 构建后的 manifest、业务文件和公开产物。
@@ -359,7 +359,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 - 所有者：Router 客户端构建的观察者是唯一写者。工具使用同一个工件读取器和 Router 的图判定。
 - 方向：客户端构建 → `<clientOutDir>/.vite/oe-browser-entry-graph.json` → `test:p1` 检查 Site 和 SaaS 的 MET/VIOLATED/UNPROVEN。参考 starter 的发布检查测量实际交付字节，打包 UI 检查保留其构造器归属断言。
 - 存在原因：当前检查从入口和岛激活点沿静态、动态和隐式边追踪可达 chunk。可达 chunk 含 `hono` 包模块时为 VIOLATED。仅解析而未打入可达 chunk 的 Hono 模块只报告。完整且通过检查的图为 MET，缺失、损坏或版本不符的图为 UNPROVEN。
-- 历史兼容：2026-12-08 退役旧执行器判定。v1 保留空表和摘要以识别旧工件，旧表触发 `gate-list-drift`，结果为 UNPROVEN。
+- 格式升级：v2 移除已退役执行器的空表、摘要和版本摘要。v1 工件返回 UNPROVEN（`unsupported-schema-version`），重建应用可生成 v2 工件。
 - 退役条件：替代检查在 Site 和 SaaS 实际构建上重放三种判定后，删除重复 CLI。工件为 Git-ignored 构建输出。
 - 处置：**条件到即删**。当前 `test:p1` 仍通过该 CLI 验证两份图。
 

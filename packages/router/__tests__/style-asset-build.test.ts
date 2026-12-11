@@ -36,7 +36,9 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { styleAssetFileName } from '../src/vite/internal/style-assets.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
@@ -303,8 +305,10 @@ test('island chunks carry no component CSS text — only sheet-adapter reference
   const chunks = (await readdir(islandsDir)).filter((file) => file.endsWith('.js'));
   expect(chunks.length).toBeGreaterThan(0);
   const cssMarkers = ['display: grid', 'display: block', 'color: red', 'color: blue'];
-  for (const chunk of chunks) {
-    const code = await readFile(join(islandsDir, chunk), 'utf8');
+  const codeByChunk = await Promise.all(
+    chunks.map(async (chunk) => [chunk, await readFile(join(islandsDir, chunk), 'utf8')] as const),
+  );
+  for (const [chunk, code] of codeByChunk) {
     for (const marker of cssMarkers) {
       expect(
         code.includes(marker),
@@ -315,10 +319,7 @@ test('island chunks carry no component CSS text — only sheet-adapter reference
   // The styled islands' chunks reference the emitted assets through the
   // sheet adapters' rewritten file URLs (quoting varies under minification;
   // `new CSSStyleSheet` loses its call parens).
-  const styled = await Promise.all(
-    chunks.map((chunk) => readFile(join(islandsDir, chunk), 'utf8')),
-  );
-  const joined = styled.join('\n');
+  const joined = codeByChunk.map(([, code]) => code).join('\n');
   expect(joined).toContain('new CSSStyleSheet');
   expect(joined).toMatch(/new URL\((["'`])\.\.\/assets\/[0-9a-f]{12}\.css\1, ?import\.meta\.url\)/);
 });
@@ -357,19 +358,24 @@ test('the emitted .css assets carry the authored rules at content-addressed name
  * nothing rendered the tag: admission is resource-level, the declarative
  * `<link>` stays per rendered instance.
  */
-test('an island the SSR entry imports but no page references still emits its sheet', async () => {
-  const assetsDir = join(appDir, 'dist', 'client', 'assets');
+test('the client asset module records the emitted styles, including the unreferenced server island', async () => {
+  const dist = join(appDir, 'dist');
+  const assetsDir = join(dist, 'client', 'assets');
   const cssFiles = (await readdir(assetsDir)).filter((file) => file.endsWith('.css'));
   const bodies = await Promise.all(cssFiles.map((file) => readFile(join(assetsDir, file), 'utf8')));
   const unreferenced = bodies.find((body) => body.includes('.d-rule'));
   expect(unreferenced, 'the unreferenced island sheet is emitted').toBeDefined();
 
-  const moduleText = await readFile(join(appDir, 'dist', 'server', 'client-assets.js'), 'utf8');
-  const body = moduleText.replace('export const clientAssets', 'const clientAssets');
-  const manifest = new Function(`${body}; return clientAssets;`)() as {
-    islands: Record<string, unknown>;
-    styles: string[];
+  const assetsModule = join(dist, 'server', 'client-assets.js');
+  const data = (await import(pathToFileURL(assetsModule).href)) as {
+    clientAssets: ClientAssetManifest;
   };
+  expect(Object.keys(data)).toEqual(['clientAssets']);
+  expect(await readFile(assetsModule, 'utf8')).not.toContain('clientScriptSrc');
+  const manifest = data.clientAssets;
+  expect(manifest.entry).toBe('/sub/client/islands/client.js');
+  expect(manifest.styles).toEqual(cssFiles.sort().map((name) => `/sub/client/assets/${name}`));
+  expect(manifest.styles).toHaveLength(3);
   expect(manifest.islands).not.toHaveProperty('oe-style-d');
   const serverBundle = await readFile(join(appDir, 'dist', 'server', 'entry.js'), 'utf8');
   expect(serverBundle).toContain('d-rule');
@@ -402,24 +408,6 @@ test('an island the SSR entry imports but no page references still emits its she
       expect.objectContaining({ tagName: 'oe-style-page', source: 'nested' }),
     ]),
   );
-});
-
-test('the client asset manifest records the deduplicated styles preload URLs', async () => {
-  const moduleText = await readFile(join(appDir, 'dist', 'server', 'client-assets.js'), 'utf8');
-  const body = moduleText.replace('export const clientAssets', 'const clientAssets');
-  const manifest = new Function(`${body}; return clientAssets;`)() as {
-    entry: string;
-    styles: string[];
-  };
-  expect(manifest.entry).toBe('/sub/client/islands/client.js');
-  // Three distinct sheets (the shared sheet appears once, and the
-  // declared-but-unreferenced island's sheet is admitted like any other), one
-  // URL each — every URL base-prefixed and present on disk.
-  expect(manifest.styles).toHaveLength(3);
-  for (const href of manifest.styles) {
-    expect(href).toMatch(/^\/sub\/client\/assets\/[0-9a-f]{12}\.css$/);
-    await readFile(join(appDir, 'dist', href.slice('/sub/'.length)), 'utf8');
-  }
 });
 
 test('the prerendered DSD declares the emitted assets as external resources (S5-C)', async () => {

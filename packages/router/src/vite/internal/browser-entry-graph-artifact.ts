@@ -1,40 +1,19 @@
-// Module split (ADR-0189): the artifact contract's four concerns now live in sibling modules — schema vocabulary, id normalization + the v1 compatibility digest, summary recomputation, shape admission and the structural evaluator — while this entry keeps the one import path and the export surface every writer, checker and test already consumes; the v1 artifact shape is shared by every consumer. This entry additionally owns the live predicate the browser graph is judged by — Hono absence (see `isHonoBrowserEntryGraphModuleId` below) — because the predicate must be derivable at EVALUATION time from the artifact's own chunk facts and must never add a stored schema field.
 /**
  * browser-entry-graph-artifact.ts — the M10-P1 browser-entry module-graph
  * artifact contract and its ONE evaluator.
  *
- * This module owns three facts and nothing else:
- *
- * 1. **The retired executor-entry predicate.** The historical P1 claim under
- *    test was the plan §12a wording: no production browser entry LOADS the
- *    generic Part Program executor. Six entry modules used to name that load
- *    surface (later four, after the class-lane retirement); all of them were
- *    deleted with the executor in Alpha17. The table RETIRED empty on
- *    2026-12-08 (audit RK-01): a denylist naming deleted modules can never
- *    match, so its `MET` was vacuous. The artifact keeps the field and the
- *    digest as a FAIL-CLOSED revision marker: a pre-retirement artifact is
- *    `UNPROVEN` (`gate-list-drift`), never read as `MET`. The surviving
- *    report-only categories (executor support, server-private, authoring,
- *    generated-leaf surface) are listed so the evidence record shows what the
- *    sanctioned paths still ship, but a loaded support module can never turn
- *    the verdict red or green. The LIVE gating predicate is Hono absence
- *    (below).
- *
- * 2. **The artifact schema** (`schemaVersion: 1`). The writer
+ * - **The artifact schema** (`schemaVersion: 2`). The writer
  *    (`browser-entry-graph.ts`, mounted in the router client build) writes one
  *    deterministic, machine-path-free document under
  *    `<clientOutDir>/.vite/oe-browser-entry-graph.json`; this module owns the
  *    shape, the id normalization rule, and the serializer so the writer and
  *    the checker cannot drift.
  *
- * 3. **The evaluator** (`evaluateBrowserEntryGraphArtifact`). The checker
- *    recomputes the report summary from the artifact's emitted chunk/module
- *    facts instead of trusting the writer's summary, refuses a pre-retirement
- *    executor-entry table/digest, and derives the Hono-absence verdict from the
- *    same facts. A missing, malformed, incomplete, self-inconsistent, or
- *    structurally untrustworthy artifact is `UNPROVEN` (exit 2) — never a
- *    silent MET. The same function feeds the writer's own summary so both
- *    sides agree byte for byte.
+ * - **The evaluator** (`evaluateBrowserEntryGraphArtifact`). The checker
+ *    verifies the schema and graph structure, recomputes the report-only
+ *    diagnostics, and derives the Hono-absence verdict from the emitted facts.
+ *    Missing, unsupported, malformed, incomplete or self-inconsistent
+ *    evidence yields `UNPROVEN` (exit 2).
  *
  * Hard boundaries (deliberate):
  *
@@ -47,8 +26,7 @@
  *   the evidence record (owner/review), not of this module; there is no
  *   hard-coded app list, no baseline, and no `--all`.
  * - **Report, never fail the build.** The writer only reads the emitted
- *   bundle. Violations may be expected (the tree is red today); the audit is
- *   produced, not enforced.
+ *   bundle. The checker separately enforces the Hono-absence verdict.
  * - **The artifact is trusted build output, not authenticated JSON.** The
  *   checker's recomputation catches writer bugs, truncated/partial captures,
  *   structural forgery of the chunk table, and non-canonical spellings that
@@ -69,7 +47,7 @@
  * @module ./browser-entry-graph-artifact.ts
  */
 
-import { evaluateBrowserEntryGraphArtifact as evaluateP1Artifact } from './browser-entry-graph-artifact-evaluate.ts';
+import { evaluateBrowserEntryGraphStructure } from './browser-entry-graph-artifact-evaluate.ts';
 import { parseArtifact } from './browser-entry-graph-artifact-parse.ts';
 import { deriveModuleReport } from './browser-entry-graph-artifact-summary.ts';
 import {
@@ -104,15 +82,12 @@ export type {
   BrowserEntryGraphIsland,
   BrowserEntryGraphModule,
   BrowserEntryGraphModuleCategory,
-  BrowserEntryGraphPredicate,
   BrowserEntryGraphProducer,
-  BrowserEntryGraphSummary,
   BrowserEntryGraphUnprovenReason,
   BrowserEntryGraphVerdict,
   BrowserEntryGraphViolation,
 } from './browser-entry-graph-artifact-schema.ts';
 export {
-  browserEntryGraphGateListDigest,
   classifyBrowserEntryGraphModule,
   isBrowserEntryGraphAppRoot,
   isNormalizedBrowserEntryGraphModuleId,
@@ -121,7 +96,7 @@ export {
   normalizeBrowserEntryGraphModuleId,
 } from './browser-entry-graph-artifact-identity.ts';
 export {
-  deriveBrowserEntryGraphSummary,
+  deriveBrowserEntryGraphDiagnostics,
   serializeBrowserEntryGraphArtifact,
 } from './browser-entry-graph-artifact-summary.ts';
 
@@ -201,7 +176,7 @@ export function isHonoBrowserEntryGraphModuleId(moduleId: unknown): boolean {
   return owningPackageOf(path) === HONO_PACKAGE_NAME;
 }
 
-/** The Hono half of the evaluation: the gating list and the report-only list. */
+/** The Hono modules used for the verdict and the parsed-only report. */
 export interface BrowserEntryGraphHonoReport {
   /** Hono modules RENDERED into a chunk the browser can reach (gating). */
   loadedViolations: BrowserEntryGraphViolation[];
@@ -211,12 +186,9 @@ export interface BrowserEntryGraphHonoReport {
 
 /**
  * Recompute the Hono predicate from a structurally valid core, using the same
- * reachability and "rendered" rules as the P1 summary (`renderedLength > 0` in
+ * reachability and "rendered" rules as the diagnostics (`renderedLength > 0` in
  * a chunk reachable from the entry or an island activation root over
  * `imports`, `dynamicImports` AND `implicitlyLoadedBefore` edges).
- *
- * Nothing here is stored in the artifact: the schema stays at `schemaVersion:
- * 1`, so an artifact written by any revision is judged by the same rule.
  */
 export function deriveBrowserEntryGraphHonoReport(
   core: BrowserEntryGraphCore,
@@ -229,40 +201,15 @@ export function deriveBrowserEntryGraphHonoReport(
 }
 
 /**
- * The P1 evaluation plus the Hono-absence predicate's two named lists. Both
- * are derived, never stored, and the parsed-only list is REPORT-ONLY: a Hono
- * module the build parsed but rendered into no browser-reachable chunk never
- * changes a verdict, exactly like `parsedOnlyExecutorResidues`.
+ * Verify the graph before evaluating Hono reachability. A valid graph with
+ * reachable rendered Hono is VIOLATED (exit 1). Parsed-only Hono modules are
+ * listed in the report and do not affect the verdict.
  */
-export interface BrowserEntryGraphHonoEvaluation extends BrowserEntryGraphEvaluation {
-  /** Loaded Hono modules; a non-empty list makes the artifact VIOLATED. */
-  honoViolations: BrowserEntryGraphViolation[];
-  /** Report-only: parsed Hono modules rendered into no reachable chunk. */
-  parsedOnlyHonoResidues: string[];
-}
-
-/**
- * The checker's ONE evaluator: the structural evaluator (which also refuses a
- * pre-retirement executor-entry table/digest) plus the LIVE Hono-absence
- * predicate, both recomputed from the artifact's own chunk facts. The
- * executor-entry predicate itself retired empty on 2026-12-08 (audit RK-01) —
- * the generic executor it named was deleted in Alpha17, so a loaded
- * executor-entry violation no longer exists as a possible state.
- *
- * A structurally untrustworthy artifact stays UNPROVEN (exit 2) and is never
- * judged by the Hono predicate; an artifact that carries the claim and loads a
- * Hono module into a browser-reachable chunk is VIOLATED (exit 1). Nothing is
- * silently hidden: a parsed-only Hono module is reported by name.
- */
-export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryGraphHonoEvaluation {
+export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryGraphEvaluation {
   const parsed = parseArtifact(value);
-  if (!parsed.ok) {
-    return { ...parsed.evaluation, honoViolations: [], parsedOnlyHonoResidues: [] };
-  }
-  const evaluation = evaluateP1Artifact(parsed.artifact);
-  if (evaluation.verdict === 'UNPROVEN') {
-    return { ...evaluation, honoViolations: [], parsedOnlyHonoResidues: [] };
-  }
+  if (!parsed.ok) return parsed.evaluation;
+  const evaluation = evaluateBrowserEntryGraphStructure(parsed.artifact);
+  if (evaluation.verdict === 'UNPROVEN') return evaluation;
   const hono = deriveBrowserEntryGraphHonoReport(parsed.artifact);
   return {
     ...evaluation,

@@ -75,7 +75,7 @@ function scriptsAt(path: string): Record<string, string> {
 
 test('verify checks tracked outputs before the site build and retains standalone coverage', () => {
   const scripts = scriptsAt('../../package.json');
-  const root = gateStepLists(scripts, ['verify', 'saas:verify', 'site:build']);
+  const root = gateStepLists(scripts, ['check', 'verify', 'saas:verify', 'site:build']);
   const source = gateStepLists(scriptsAt('./package.json'), ['gate:source']).get('gate:source')!;
   const standalone = [...source, ...root.get('saas:verify')!];
   const projects = rootTestProjects(
@@ -98,7 +98,9 @@ test('verify checks tracked outputs before the site build and retains standalone
     expect(standalone).toContain(step);
     return step;
   });
-  covered.push(theme, generate);
+  const markdown = '@openelement/tools-repo#lint:markdown';
+  expect(root.get('check')).toContain(markdown);
+  covered.push(theme, generate, markdown);
   expect(root.get('verify')).toEqual([
     'check',
     '@openelement/ui#ui-manifest:check',

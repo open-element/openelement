@@ -6,25 +6,16 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { parseArgs } from 'node:util';
 import { formatJson } from '@openelement/element/build-utils';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { CREATE_BIN } from './npm-manifest.ts';
-import { normalizeVersion } from './published-consumer-gate.ts';
+import { type GateDecision, normalizeVersion } from './published-consumer-gate.ts';
 
 // ---------------------------------------------------------------------------
 // Published-consumer qualification matrix
 // ---------------------------------------------------------------------------
 
 export type QualificationMode = 'starter' | 'runtime' | 'all';
-
-/**
- * The create npm bin the qualification executes: the packed manifest declares
- * the bins (both spellings point at the same entry), and the sorted-first
- * name keeps the choice deterministic.
- */
-export function createBinName(): string {
-  return Object.keys(CREATE_BIN).sort()[0];
-}
 
 export interface QualificationOptions {
   mode: QualificationMode;
@@ -43,6 +34,7 @@ export interface StepReport {
 }
 
 export interface QualificationReport {
+  availability?: { npm: GateDecision; jsDelivr?: GateDecision };
   environment: Record<string, string>;
   mode: QualificationMode;
   platform: { arch: string; os: string };
@@ -55,19 +47,23 @@ export function parseQualificationOptions(
   args: readonly string[],
   environment: Record<string, string | undefined> = process.env,
 ): QualificationOptions {
-  const read = (flag: string): string | undefined => {
-    const index = args.indexOf(flag);
-    return index >= 0 ? args[index + 1] : undefined;
-  };
-  const mode = read('--mode') ?? 'all';
+  const { values } = parseArgs({
+    args: [...args],
+    options: {
+      mode: { type: 'string' },
+      report: { type: 'string' },
+      version: { type: 'string' },
+    },
+  });
+  const mode = values.mode ?? 'all';
   if (mode !== 'starter' && mode !== 'runtime' && mode !== 'all') {
     throw new Error(`--mode must be starter, runtime, or all; received ${mode}`);
   }
   return {
     mode,
-    reportPath: read('--report') ?? 'published-consumer-report.json',
+    reportPath: values.report ?? 'published-consumer-report.json',
     version: normalizeVersion(
-      read('--version') || environment.OPEN_ELEMENT_PUBLISHED_VERSION || PACKAGE_VERSION,
+      values.version || environment.OPEN_ELEMENT_PUBLISHED_VERSION || PACKAGE_VERSION,
     ),
   };
 }

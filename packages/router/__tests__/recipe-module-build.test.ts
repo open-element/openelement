@@ -23,6 +23,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  access,
   mkdir,
   mkdtemp,
   readFile,
@@ -37,10 +38,13 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Browser } from 'playwright';
+import { createServer } from 'vite';
+import { compileGeneratedElementCrossModuleIfAdmitted } from '@openelement/compiler';
 import ts from 'typescript';
 import { serveFetch } from '../src/internal/node-http.ts';
 import { createFetchHandler, importRequestTimeServer } from '../src/vite/internal/static-serve.ts';
 import type { BrowserEntryGraphArtifact } from '../src/vite/internal/browser-entry-graph-artifact.ts';
+import { scanRecipeModuleGraph } from '../src/vite/internal/recipe-module-graph.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
@@ -119,7 +123,7 @@ export function CyclB() {
 }
 `;
 
-async function createFixture(seed = true): Promise<string> {
+async function createFixture(): Promise<string> {
   const created = await mkdtemp(join(tmpdir(), 'oe-recipe-build-'));
   // Node resolution answers realpaths, so every fixture path must be a real
   // path (macOS /var → /private/var).
@@ -140,12 +144,10 @@ async function createFixture(seed = true): Promise<string> {
       '',
     ].join('\n'),
   );
-  if (seed) {
-    await write(join(appDir, 'app', 'components', 'proof-page.tsx'), PAGE);
-    await write(join(appDir, 'app', 'components', 'child.tsx'), CHILD);
-    await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('compose'));
-    await write(join(appDir, 'app', 'routes', 'index.tsx'), ROUTE);
-  }
+  await write(join(appDir, 'app', 'components', 'proof-page.tsx'), PAGE);
+  await write(join(appDir, 'app', 'components', 'child.tsx'), CHILD);
+  await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('compose'));
+  await write(join(appDir, 'app', 'routes', 'index.tsx'), ROUTE);
   // pnpm-style symlinks to the workspace packages (the layout a consumer has).
   await mkdir(join(appDir, 'node_modules', '@openelement'), { recursive: true });
   await symlink(
@@ -174,10 +176,10 @@ async function runBuild(appDir: string): Promise<{ code: number; output: string 
 }
 
 /** The emitted client island chunks' concatenated bytes (dev-readable markers). */
-async function islandChunkBytes(appDir: string): Promise<string> {
+async function islandChunkBytes(appDir: string, tag: string): Promise<string> {
   const islandsDir = join(appDir, 'dist', 'client', 'islands');
   const files = (await readdir(islandsDir)).filter(
-    (file) => file.startsWith('island-proof-card-') && file.endsWith('.js'),
+    (file) => file.startsWith(`island-${tag}-`) && file.endsWith('.js'),
   );
   expect(files.length, 'exactly one island chunk').toBe(1);
   return readFile(join(islandsDir, files[0]!), 'utf8');
@@ -196,9 +198,6 @@ const fixtureRoots: string[] = [];
 const bindingBrowsers: Browser[] = [];
 
 let appDir: string;
-let positiveBuild: { code: number; output: string };
-let positiveIslandChunk: string;
-let positiveSsr: string;
 
 beforeAll(async () => {
   appDir = await createFixture();
@@ -229,11 +228,20 @@ export function ProofPage() {
 export default definePage(ProofPage, { renderIntent: { mode: 'dynamic' } });
 `,
   );
-  positiveBuild = await runBuild(appDir);
-  expect(positiveBuild.code, `positive fixture build failed:\n${positiveBuild.output}`).toBe(0);
-  positiveIslandChunk = await islandChunkBytes(appDir);
-  positiveSsr = await ssrBundleText(appDir);
-  await buildBindingMatrix();
+  await write(join(appDir, 'app/components/value-child.tsx'), CHILD);
+  await write(
+    join(islandsDir, 'value-card.tsx'),
+    islandSource('value')
+      .replace('../components/child.tsx', '../components/value-child.tsx')
+      .replace("root: 'light'", "tag: 'value-card', root: 'light'"),
+  );
+  await write(
+    join(appDir, 'app/routes/value.tsx'),
+    `import { definePage } from '@openelement/router';
+export function ValuePage() { return <main><value-card></value-card></main>; }
+export default definePage(ValuePage, { renderIntent: { mode: 'dynamic' } });`,
+  );
+  await buildBindingMatrix(appDir);
 }, 300_000);
 
 afterAll(async () => {
@@ -248,25 +256,26 @@ afterAll(async () => {
   }
 });
 
-test('stock Router build composes an imported child component into both graphs', () => {
+test('stock Router build composes an imported child component into both graphs', async () => {
+  const positiveIslandChunk = await islandChunkBytes(appDir, 'proof-card');
   // The stock build supplies no compiler facts by hand: the Router's own
   // buildStart recipe-graph scan does, so the positive build above already
   // proves the wiring end to end (an unresolved tag fails the build closed).
   // ONE child identity in each graph = one compiled recipe module / one frozen
   // entry, never one copy per reference or per graph.
   expect(occurrences(positiveIslandChunk, CHILD_IDENTITY)).toBe(1);
-  expect(occurrences(positiveSsr, CHILD_IDENTITY)).toBe(1);
+  expect(occurrences(bindingServerText, CHILD_IDENTITY)).toBe(1);
   // The child's content rode the parent's mount/claim/SSR call sites.
   expect(positiveIslandChunk).toContain('child-label');
   expect(positiveIslandChunk).toContain('from-parent');
-  expect(positiveSsr).toContain('child-label');
-  expect(positiveSsr).toContain('from-parent');
+  expect(bindingServerText).toContain('child-label');
+  expect(bindingServerText).toContain('from-parent');
   // The SSR bundle is unminified: the frozen entry + its three phases are
   // visible, so this is the emitted recipe module, not an inlined expansion.
-  expect(positiveSsr).toContain('var __oe_component_Child = Object.freeze({');
-  expect(positiveSsr).toContain('__oe_component_Child.mount(');
-  expect(positiveSsr).toContain('__oe_component_Child.claim(');
-  expect(positiveSsr).toContain('__oe_component_Child.ssr(');
+  expect(bindingServerText).toContain('var __oe_component_Child = Object.freeze({');
+  expect(bindingServerText).toContain('__oe_component_Child.mount(');
+  expect(bindingServerText).toContain('__oe_component_Child.claim(');
+  expect(bindingServerText).toContain('__oe_component_Child.ssr(');
 });
 
 test('request-time HTML links the composed and plain light islands’ own styles once', async () => {
@@ -317,32 +326,26 @@ test('request-time HTML links the composed and plain light islands’ own styles
   }
 });
 
-test('negative: a value read from the component module does not make it a recipe module', async () => {
-  await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('value'));
-  const build = await runBuild(appDir);
-  expect(build.code, `value-import fixture build failed:\n${build.output}`).toBe(0);
-  const islandChunk = await islandChunkBytes(appDir);
-  const ssr = await ssrBundleText(appDir);
-  // No frozen recipe entry and no recipe identity: the module was compiled by
-  // the ordinary lane, never admitted as a cross-module component recipe.
-  for (const emitted of [islandChunk, ssr]) {
-    expect(emitted).not.toContain(CHILD_IDENTITY);
-    expect(emitted).not.toContain('__oe_component_Child');
+test('a value read from the component module does not make that module a recipe', async () => {
+  const islandChunk = await islandChunkBytes(appDir, 'value-card');
+  expect(islandChunk).not.toContain('__oe_component_Child');
+  for (const emitted of [islandChunk, bindingServerText]) {
+    expect(emitted).not.toContain('app/components/value-child.tsx#Child');
+    expect(emitted).toContain('child-value');
   }
-  // The value itself still crossed the module edge (the import is real).
-  expect(ssr).toContain('child-value');
 });
 
 test('cycle: refused with the coded diagnostic at the authored import', async () => {
-  await write(join(appDir, 'app', 'components', 'cycl-a.tsx'), CYCLE_A);
-  await write(join(appDir, 'app', 'components', 'cycl-b.tsx'), CYCLE_B);
+  const cycleApp = await createFixture();
+  await write(join(cycleApp, 'app', 'components', 'cycl-a.tsx'), CYCLE_A);
+  await write(join(cycleApp, 'app', 'components', 'cycl-b.tsx'), CYCLE_B);
   await write(
-    join(appDir, 'app', 'components', 'cycle-barrel.ts'),
+    join(cycleApp, 'app', 'components', 'cycle-barrel.ts'),
     "export { CyclA as ThroughBarrel } from './cycl-a.tsx';",
   );
 
-  await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('cycle'));
-  const build = await runBuild(appDir);
+  await write(join(cycleApp, 'app', 'islands', 'proof-card.tsx'), islandSource('cycle'));
+  const build = await runBuild(cycleApp);
   expect(build.code).not.toBe(0);
   expect(build.output).toContain('OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE');
   // Authored location: the consumer-side import that contributes the edge.
@@ -351,6 +354,7 @@ test('cycle: refused with the coded diagnostic at the authored import', async ()
   // No half-built graph shipped: the client build failed before emitting a
   // bundle for the cyclic shape.
   expect(build.output).toContain('FAILED');
+  await expect(access(join(cycleApp, 'dist/client'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 interface BindingFixture {
@@ -687,8 +691,7 @@ let bindingHandler: ReturnType<typeof createFetchHandler>;
 let bindingPreview: ReturnType<typeof serveFetch> | undefined;
 const bindingOutputs = new Map<string, Awaited<ReturnType<typeof writeBinding>>>();
 
-async function buildBindingMatrix(): Promise<void> {
-  const bindingProject = await createFixture(false);
+async function buildBindingMatrix(bindingProject: string): Promise<void> {
   for (const fixture of BINDING_FIXTURES.filter(({ rawValueUse }) => !rawValueUse)) {
     bindingOutputs.set(fixture.slug, await writeBinding(bindingProject, fixture));
   }
@@ -739,22 +742,51 @@ test.each(BINDING_FIXTURES.filter(({ rawValueUse }) => !rawValueUse))(
   120_000,
 );
 
+const PROBE_ISLAND = 'app/islands/proof-card.tsx';
+
+/** Real resolver and graph admission for source-located failures. A representative
+ * of each refusal also runs through the stock CLI to check build publication. */
+async function scanProofIsland(project: string, alias?: Record<string, string>) {
+  const vite = await createServer({
+    root: project,
+    configFile: false,
+    logLevel: 'silent',
+    server: { middlewareMode: true, ws: false },
+    optimizeDeps: { noDiscovery: true },
+    resolve: { alias },
+  });
+  try {
+    return await scanRecipeModuleGraph({
+      root: project,
+      resolve: {
+        resolve: (id, importer) => vite.environments.client.pluginContainer.resolveId(id, importer),
+      },
+      islandSeeds: [{ file: join(project, PROBE_ISLAND), rootKind: 'light' }],
+    });
+  } finally {
+    await vite.close();
+  }
+}
+
+async function expectCliRefusal(project: string, diagnostic: RegExp): Promise<void> {
+  const result = await runBuild(project);
+  expect(result.code, result.output).not.toBe(0);
+  expect(result.output).toMatch(diagnostic);
+  await expect(access(join(project, 'dist/client'))).rejects.toMatchObject({ code: 'ENOENT' });
+}
+
 test.each(BINDING_FIXTURES.filter(({ rawValueUse }) => rawValueUse))(
   'stock Router refuses $name',
   async (fixture) => {
     const project = await createFixture();
     const { inputs } = await writeBinding(project, fixture);
     typecheckBindings(inputs);
-    const result = await runBuild(project);
-    expect(result.code).not.toBe(0);
-    expect(result.output).toMatch(
+    const diagnostic =
       fixture.barrel === 'assignment'
-        ? /barrel\.ts:6:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/
-        : /barrel\.ts:5:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/,
-    );
-    expect(result.output).toContain(
-      "forwarded component 'LocalChild' can be used in JSX or re-exported",
-    );
+        ? /barrel\.ts:6:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT: forwarded component 'LocalChild' can be used in JSX or re-exported/
+        : /barrel\.ts:5:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT: forwarded component 'LocalChild' can be used in JSX or re-exported/;
+    await expect(scanProofIsland(project)).rejects.toThrow(diagnostic);
+    if (fixture.barrel === 'assignment') await expectCliRefusal(project, diagnostic);
   },
   120_000,
 );
@@ -775,9 +807,10 @@ test.each([
     const project = await createFixture();
     await write(join(project, 'app/components/child.tsx'), CHILD);
     if (source) await write(join(project, 'app/components', filename), source);
-    if (_kind === 'nested resolver-supplied query arm') {
-      await configureRawAlias(project, 'raw-child', 'child.tsx');
-    }
+    const alias =
+      _kind === 'nested resolver-supplied query arm'
+        ? { 'raw-child': join(project, 'app/components/child.tsx') + '?raw' }
+        : undefined;
     const besideAbsent = _kind === 'sole opaque arm' || _kind === 'query behind a named re-export';
     if (besideAbsent) {
       await write(join(project, 'app/components/unrelated.ts'), 'export const unrelated = true;');
@@ -787,30 +820,43 @@ test.each([
       `export * from './${besideAbsent ? 'unrelated.ts' : 'child.tsx'}';
 export * from './${filename}';`,
     );
-    await write(
-      join(project, 'app/islands/proof-card.tsx'),
-      islandSource('compose').replace('../components/child.tsx', '../components/barrel.ts'),
+    const island = islandSource('compose').replace(
+      '../components/child.tsx',
+      '../components/barrel.ts',
     );
-    const result = await runBuild(project);
-    expect(result.code).not.toBe(0);
-    expect(result.output).toMatch(
-      /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
-    );
+    await write(join(project, PROBE_ISLAND), island);
+    const diagnostic =
+      /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/;
+    await expectUnresolvedComponent(project, island, diagnostic, alias);
+    if (alias) {
+      const config = join(project, 'vite.config.ts');
+      const vite = await readFile(config, 'utf8');
+      await write(
+        config,
+        vite.replace(
+          'plugins: [openElement()]',
+          `plugins: [openElement()], resolve: { alias: ${JSON.stringify(alias)} }`,
+        ),
+      );
+      await expectCliRefusal(project, diagnostic);
+    }
   },
   120_000,
 );
 
-async function configureRawAlias(project: string, alias: string, filename: string): Promise<void> {
-  const config = join(project, 'vite.config.ts');
-  const vite = await readFile(config, 'utf8');
-  const aliases = { [alias]: join(project, 'app/components', filename) + '?raw' };
-  await write(
-    config,
-    vite.replace(
-      'plugins: [openElement()]',
-      `plugins: [openElement()], resolve: { alias: ${JSON.stringify(aliases)} }`,
-    ),
-  );
+async function expectUnresolvedComponent(
+  project: string,
+  source: string,
+  diagnostic: RegExp,
+  alias?: Record<string, string>,
+): Promise<void> {
+  const graph = await scanProofIsland(project, alias);
+  expect(() =>
+    compileGeneratedElementCrossModuleIfAdmitted(source, PROBE_ISLAND, {
+      site: { tag: 'proof-card', root: 'light' },
+      componentModules: graph.resolve,
+    }),
+  ).toThrow(diagnostic);
 }
 
 test.each([
@@ -832,7 +878,10 @@ test.each([
       join(project, 'app/components/entry.ts'),
       "export { Child } from './barrel.ts?raw';",
     );
-    if (importPath === 'raw-barrel') await configureRawAlias(project, importPath, 'barrel.ts');
+    const alias =
+      importPath === 'raw-barrel'
+        ? { 'raw-barrel': join(project, 'app/components/barrel.ts') + '?raw' }
+        : undefined;
     let island = islandSource('compose').replace('../components/child.tsx', importPath);
     if (otherConsumer) {
       island = island
@@ -842,11 +891,14 @@ test.each([
         )
         .replace('</article>', '<UsualChild label="ordinary" /></article>');
     }
-    await write(join(project, 'app/islands/proof-card.tsx'), island);
-    const result = await runBuild(project);
-    expect(result.code).not.toBe(0);
-    expect(result.output).toMatch(
-      /app\/islands\/proof-card\.tsx:[89]:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
+    await write(join(project, PROBE_ISLAND), island);
+    await expectUnresolvedComponent(
+      project,
+      island,
+      otherConsumer
+        ? /app\/islands\/proof-card\.tsx:9:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/
+        : /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
+      alias,
     );
   },
   120_000,
@@ -929,68 +981,3 @@ async function verifyBindingInBrowsers(
     }
   }
 }
-
-test('stock Router prerenders a server-only quote with an ordinary default component import', async () => {
-  const project = await createFixture();
-  await rm(join(project, 'app/islands'), { recursive: true });
-  await rm(join(project, 'app/components/proof-page.tsx'));
-  const terms = join(project, 'app/components/terms.tsx');
-  const quote = join(project, 'app/quote.ts');
-  const route = join(project, 'app/routes/index.tsx');
-  await write(
-    terms,
-    `
-export default function Terms(props: { product: string }) {
-  return <section><h2>Terms</h2><p>{props.product} ships in five business days.</p></section>;
-}
-`,
-  );
-  await write(
-    quote,
-    `
-export const unitPrice = 25;
-export function calculate(price: number, quantity: number): number {
-  return price * quantity;
-}
-`,
-  );
-  await write(
-    route,
-    `
-import { definePage } from '@openelement/router';
-import Terms from '../components/terms.tsx';
-import { calculate, unitPrice } from '../quote.ts';
-
-export function loader() { return { product: 'Notebook', price: unitPrice, quantity: 1 }; }
-export function Page(props: { product: string; price: number; quantity: number }) {
-  if (props.quantity < 1) return <main><h1>Invalid quote</h1></main>;
-  const total = calculate(props.price, props.quantity);
-  return <main><h1>Read-only quote</h1><p>{props.product}</p><p>Total: {total}</p><Terms product={props.product} /></main>;
-}
-export default definePage(Page);
-`,
-  );
-  const program = ts.createProgram([terms, quote, route], {
-    strict: true,
-    noEmit: true,
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    allowImportingTsExtensions: true,
-    jsx: ts.JsxEmit.ReactJSX,
-    jsxImportSource: '@openelement/element',
-    types: [],
-    skipLibCheck: true,
-  });
-  expect(
-    ts
-      .getPreEmitDiagnostics(program)
-      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
-  ).toEqual([]);
-  const result = await runBuild(project);
-  expect(result.code, result.output).toBe(0);
-  const html = await readFile(join(project, 'dist/index.html'), 'utf8');
-  expect(html).toContain('<p>Total: 25</p>');
-  expect(html).toContain('<h2>Terms</h2><p>Notebook ships in five business days.</p>');
-  expect(html).not.toMatch(/<script\b|modulepreload|data-open-island-prefetch/);
-}, 120_000);

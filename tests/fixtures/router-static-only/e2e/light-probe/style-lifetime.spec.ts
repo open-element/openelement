@@ -17,14 +17,14 @@
  * NOT MEASURED here (reported as such): JS heap growth — no portable API, and a
  * noisy signal whose stylesheet-specific part IS covered by the object counts.
  *
- * Run: pnpm --dir tests/fixtures/site-light-probe run build
- *      pnpm --dir tests/fixtures/site-light-probe run e2e:browsers
+ * Run: pnpm --dir tests/fixtures/router-static-only run build:base-path
+ *      pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
-const DIST = new URL('../dist/', import.meta.url);
+const DIST = new URL('../../dist/', import.meta.url);
 
 interface CycleCounts {
   /** Parsed document stylesheets (the head links + adopted document sheets). */
@@ -69,22 +69,21 @@ async function readCounts(page: import('@playwright/test').Page): Promise<CycleC
   };
 }
 
-/** Every emitted stylesheet href the fixture's build produced. */
+const html = readFileSync(new URL('light-probe/index.html', DIST), 'utf8');
+/** The emitted sheets declared in this route's head and shadow templates. */
 const declaredAssets = new Set(
-  readdirSync(new URL('client/assets/', DIST))
-    .filter((name) => name.endsWith('.css'))
-    .map((name) => `/client/assets/${name}`),
+  [...html.matchAll(/href="(\/sub\/client\/assets\/[a-f0-9]{12}\.css)"/g)].map(
+    (match) => match[1]!,
+  ),
 );
-
-const html = readFileSync(new URL('index.html', DIST), 'utf8');
+if (declaredAssets.size === 0) throw new Error('the probe route declared no component sheets');
 const transitionLinks = [
-  ...html.matchAll(/href="(\/assets\/open-view-transition-[a-f0-9]{12}\.css)"/g),
+  ...html.matchAll(/href="(\/sub\/assets\/open-view-transition-[a-f0-9]{12}\.css)"/g),
 ];
 if (transitionLinks.length !== 1)
   throw new Error('expected one emitted view-transition stylesheet');
-const transitionAsset = transitionLinks[0]![1]!;
-readFileSync(new URL(transitionAsset.slice(1), DIST));
-declaredAssets.add(transitionAsset);
+declaredAssets.add(transitionLinks[0]![1]!);
+for (const href of declaredAssets) readFileSync(new URL(href.slice('/sub/'.length), DIST));
 
 let cssResponses: string[] = [];
 const observedUrls = new Set<string>();
@@ -104,7 +103,7 @@ test('repeated navigation does not accumulate sheets or stylesheet requests', as
   const cycles: CycleCounts[] = [];
   for (let cycle = 0; cycle < 5; cycle++) {
     cssResponses = [];
-    await page.goto('/');
+    await page.goto('light-probe');
     await page.waitForLoadState('load');
     cycles.push(await readCounts(page));
     for (const href of cssResponses) {
@@ -140,7 +139,7 @@ test('repeated navigation does not accumulate sheets or stylesheet requests', as
 });
 
 test('disconnect/reconnect cycles do not accumulate sheets', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForLoadState('load');
   const baseline = await readCounts(page);
 
@@ -180,13 +179,13 @@ test('a second document owns its own counts (multi-document isolation)', async (
   page,
   context,
 }) => {
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForLoadState('load');
   const first = await readCounts(page);
 
   const second = await context.newPage();
   try {
-    await second.goto('/');
+    await second.goto('light-probe');
     await second.waitForLoadState('load');
     const secondCounts = await readCounts(second);
     expect(secondCounts.documentSheets, 'the second document re-delivers its own sheets').toEqual(

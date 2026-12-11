@@ -1,4 +1,4 @@
-// Root route for the light-mode probe fixture (#1148 / ADR-0142).
+// Static light-mode probe route at /sub/light-probe (#1148 / ADR-0142).
 //
 // The page COMPONENT lives here (F16), as a SERVER FUNCTION PAGE that declares its
 // own sheet. It cannot be a generated page ROOT: `root: 'light'` is the whole point
@@ -68,6 +68,6 @@ export default definePage(LightProbePage, {
   head: {
     title: 'Light-mode activation probe',
     description: 'Internal end-to-end probe for the compiled light-root rendering path.',
-    canonical: 'https://fixture.example.test/',
+    canonical: 'https://fixture.example.test/sub/light-probe',
   },
 });

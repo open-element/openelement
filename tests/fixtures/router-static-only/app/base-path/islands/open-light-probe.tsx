@@ -7,7 +7,7 @@
  * surviving DOM in place — node identity, focus, selection, live form values,
  * and a pre-upgrade click all preserved.
  *
- * Driven by tests/fixtures/site-light-probe/e2e/light-mode-activation.spec.ts
+ * Driven by e2e/light-probe/light-mode-activation.spec.ts in this fixture.
  * on Chromium, Firefox, and WebKit; rendered by the fixture's root route.
  *
  * Island config: `ssr: true` admits the host to the SSR renderable set;

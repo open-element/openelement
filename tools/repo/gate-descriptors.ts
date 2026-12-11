@@ -53,7 +53,12 @@ const RELEASE = {
   phases: [
     {
       name: 'release-line',
-      steps: [...TRACKED_CHECKS, '@openelement/tools-repo#generate:all'],
+      steps: [
+        ...TRACKED_CHECKS,
+        '@openelement/tools-repo#generate:all',
+        '@openelement/tools-repo#release:state-machine:check',
+        '@openelement/tools-release#registry-drift:check',
+      ],
     },
     {
       name: 'generated-surfaces',
@@ -75,8 +80,6 @@ const RELEASE = {
         '@openelement/tools-repo#esm:boundary-check',
         '@openelement/tools-repo#export-files:check',
         '@openelement/tools-repo#url-pattern-list:provenance',
-        '@openelement/tools-repo#release:state-machine:check',
-        '@openelement/tools-release#registry-drift:check',
         '@openelement/tools-repo#signals:check-protocol-boundary',
         '@openelement/tools-repo#assets:check-provenance',
         '@openelement/tools-repo#workspace:links:check',
@@ -122,7 +125,6 @@ const RELEASE = {
         '@openelement/fixture-router-static-only#gate',
         '@openelement/fixture-router-native-framework#gate',
         '@openelement/fixture-router-ui-dogfood#gate',
-        '@openelement/fixture-site-light-probe#gate',
         '@openelement/fixture-web-component-interop#typecheck',
         '@openelement/fixture-web-component-interop#test',
       ],
@@ -185,23 +187,16 @@ const SOURCE = {
     },
     {
       name: 'fixtures-browser',
-      // Alpha18 fixtures-reducibility S3 merged `router-base-path` into
-      // `router-static-only`: one fixture package now builds twice (root build
-      // for the zero-island check, `/sub/` build for `base-path.spec.ts`), and
-      // the merged `@openelement/fixture-router-static-only#gate` (release
-      // `fixtures` phase) runs both builds plus the three-engine base-path
-      // browser proof. The former `@openelement/fixture-router-base-path#gate`
-      // row is retired with the package; its coverage has one owner, the
-      // merged static-only gate.
       steps: ['@openelement/fixture-router-request-time#gate', '@openelement/element#browser:gate'],
     },
   ],
 } as const satisfies GateDescriptor;
 
-// Root test builds the site (including generate:all) and runs the element,
-// router and SaaS Node projects. Keep the independent gates complete.
+// Root check runs Markdown lint, then root test builds the site (including
+// generate:all) and runs the element, router and SaaS Node projects.
 const COVERED_BEFORE_SOURCE = new Set<string>([
   ...TRACKED_CHECKS,
+  '@openelement/tools-repo#lint:markdown',
   '@openelement/tools-repo#generate:all',
   '@openelement/element#test',
   '@openelement/router#test',

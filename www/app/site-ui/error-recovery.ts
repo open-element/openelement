@@ -577,7 +577,13 @@ export const runtimeStages: Readonly<Record<string, keyof typeof stages>> = {
 
 export function recoveryFor(code: string, family: string, locale: SiteLocale) {
   const specific = family === 'compiler' ? compilerRecovery[code] : runtimeSpecific[code];
-  const stage = stages[runtimeStages[family] ?? 'compiler'];
+  const stageName = runtimeStages[family] ?? 'compiler';
+  const stage = stages[stageName];
   const [meaning, nextStep] = specific?.[locale] ?? ['', stage.nextStep[locale]];
-  return { meaning, nextStep, guide: recoveryGuides[specific?.guide ?? stage.guide][locale] };
+  return {
+    meaning,
+    nextStep,
+    guide: recoveryGuides[specific?.guide ?? stage.guide][locale],
+    fallbackStage: specific ? undefined : stageName,
+  };
 }

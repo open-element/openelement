@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 // These cases boot real Vite dev servers and wait on file-watcher/transform
 // round-trips; the 5 s default times out under the coverage gate's load.
@@ -120,71 +120,113 @@ test('standalone Vite resolves an imported props alias without loading its runti
   }
 });
 
-test.each([
-  [
-    'inline JSDoc',
-    '{ label: string }',
-    'export default function Counter(props) { return <button>{props.label}</button>; }',
-  ],
-  [
-    'a JavaScript typedef',
-    "import('./input.js').Input",
-    'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
-  ],
-])('Vite uses project types for JSX props from %s', async (mode, type, component) => {
-  const { root, entry, config } = writeFixture('counter.jsx');
-  const declaration = join(root, 'input.js');
-  writeFileSync(
-    declaration,
-    '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
-  );
-  writeFileSync(
-    join(root, 'tsconfig.json'),
-    JSON.stringify({
-      compilerOptions: {
-        allowJs: true,
-        checkJs: true,
-        strict: true,
-        module: 'ESNext',
-        moduleResolution: 'Bundler',
-        jsx: 'preserve',
-      },
-      files: ['counter.jsx', 'input.js'],
-    }),
-  );
-  writeFileSync(
-    entry,
-    `
-export const openElement = { tag: 'proof-counter', root: 'shadow', properties: { label: {} } };
+describe('Vite uses project types for JSX props', () => {
+  const forms = [
+    [
+      'inline.jsx',
+      '{ label: string }',
+      'export default function Counter(props) { return <button>{props.label}</button>; }',
+    ],
+    [
+      'typedef.jsx',
+      "import('./input.js').Input",
+      'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
+    ],
+  ] as const;
+  let root: string;
+  let declaration: string;
+  let config: ReturnType<typeof writeFixture>['config'];
+  let builtEntries: Map<string, string[]>;
+
+  beforeAll(async () => {
+    ({ root, config } = writeFixture('inline.jsx'));
+    declaration = join(root, 'input.js');
+    writeFileSync(
+      declaration,
+      '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
+    );
+    writeFileSync(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          allowJs: true,
+          checkJs: true,
+          strict: true,
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          jsx: 'preserve',
+        },
+        files: [...forms.map(([file]) => file), 'input.js'],
+      }),
+    );
+    config.plugins = [
+      element({
+        generatedElementSite: (id) =>
+          forms.some(([file]) => file === id)
+            ? { tag: 'proof-' + id.slice(0, -4), root: 'shadow' }
+            : null,
+      }),
+    ];
+    for (const [file, type, component] of forms) {
+      writeFileSync(
+        join(root, file),
+        `
+export const openElement = { tag: 'proof-${file.slice(0, -4)}', root: 'shadow', properties: { label: {} } };
 /** @param {${type}} props */
 ${component}
 `,
-  );
-  try {
-    const buildOptions = { write: false, minify: false, rolldownOptions: { input: entry } };
-    for (const ssr of [false, entry]) {
-      const result = await build({ ...config, build: { ...buildOptions, ssr } });
-      const outputs = Array.isArray(result) ? result : [result];
-      const chunks = outputs
+      );
+    }
+    builtEntries = new Map(forms.map(([file]) => [join(root, file), []]));
+    for (const ssr of [false, true]) {
+      const result = await build({
+        ...config,
+        build: {
+          ssr,
+          write: false,
+          minify: false,
+          rolldownOptions: { input: [...builtEntries.keys()] },
+        },
+      });
+      const chunks = (Array.isArray(result) ? result : [result])
         .flatMap((output) => ('output' in output ? output.output : []))
         .filter((item) => item.type === 'chunk');
-      expect(chunks.map((chunk) => chunk.code).join('\n')).toMatch(
-        /name: "label",[\s\S]*?type: "string"/u,
-      );
       expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(declaration);
+      for (const chunk of chunks) {
+        if (chunk.facadeModuleId) builtEntries.get(chunk.facadeModuleId)?.push(chunk.code);
+      }
     }
-    if (mode === 'a JavaScript typedef') {
-      // A19-01: `label?: string` is now ADMITTED (the string parameter-default row
-      // is the runtime's missing-preserving carrier), so the source/location proof
-      // uses a member shape this lane still refuses.
-      writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
-      await expect(build({ ...config, build: buildOptions })).rejects.toThrow(
-        /input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u,
-      );
+  });
+
+  afterAll(() => {
+    if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  test.each([
+    ['inline JSDoc', 'inline.jsx'],
+    ['a JavaScript typedef', 'typedef.jsx'],
+  ])('builds the client and SSR outputs from %s', (_, file) => {
+    const outputs = builtEntries.get(join(root, file)) ?? [];
+    expect(outputs).toHaveLength(2);
+    for (const code of outputs) {
+      expect(code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
+
+  test('reports a refused JSX prop carrier at the JavaScript declaration', async () => {
+    // A19-01 admits optional strings via the runtime's missing-preserving carrier.
+    writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
+    await expect(
+      build({
+        ...config,
+        build: {
+          write: false,
+          minify: false,
+          rolldownOptions: { input: join(root, 'typedef.jsx') },
+        },
+      }),
+    ).rejects.toThrow(/input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u);
+  });
 });
 
 test('self-contained primitive props do not require a project revision', () => {
@@ -221,29 +263,7 @@ test('self-contained primitive props do not require a project revision', () => {
   expect(projectMembers).toHaveBeenCalledTimes(5);
 });
 
-test('the compiler project capability supplies imported props before a Vite transform', () => {
-  const { root, entry } = writeFixture();
-  const imported = join(root, 'input.ts');
-  writeFileSync(imported, 'export type Input = { label: string };');
-  const source = readFileSync(entry, 'utf8');
-  const project = compiledElementPlugin().api.openElementProject;
-  const options = {
-    site: { tag: 'proof-counter', root: 'shadow' },
-    componentModules: null,
-  } as const;
-  try {
-    const compile = () =>
-      project.compileGeneratedElement(source, 'counter.tsx', entry, options, { root });
-    expect(compile()?.code).toMatch(/name: "label", attribute: "label", type: "string"/u);
-    writeFileSync(imported, 'export type Input = { label: number };');
-    project.invalidate(imported);
-    expect(compile()?.code).toMatch(/name: "label", attribute: "label", type: "number"/u);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('compiler phases can adopt the project owner and invalidate its same revision', () => {
+test('the project capability compiles imported props before Vite and shares invalidation across phases', () => {
   const { root, entry } = writeFixture();
   const imported = join(root, 'input.ts');
   const source = readFileSync(entry, 'utf8');
@@ -256,14 +276,18 @@ test('compiler phases can adopt the project owner and invalidate its same revisi
   const args = [source, 'counter.tsx', entry, options, { root }] as const;
   try {
     writeFileSync(imported, 'export type Input = { label: string };');
-    expect(discovery.compileGeneratedElement(...args).code).toContain('type: "string"');
+    expect(discovery.compileGeneratedElement(...args).code).toMatch(
+      /name: "label", attribute: "label", type: "string"/u,
+    );
     expect(emission.adoptProjectFrom({})).toBe(false);
     expect(emission.adoptProjectFrom(discovery)).toBe(true);
 
     writeFileSync(imported, 'export type Input = { label: number };');
     expect(emission.compileGeneratedElement(...args).code).toContain('type: "string"');
     emission.invalidate(imported);
-    expect(discovery.compileGeneratedElement(...args).code).toContain('type: "number"');
+    expect(discovery.compileGeneratedElement(...args).code).toMatch(
+      /name: "label", attribute: "label", type: "number"/u,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -850,13 +874,13 @@ test('a solution project uses a uniquely owning configuration and reloads its op
 });
 
 test.each([
-  [false, 'd.ts', false],
-  [true, 'd.ts', false],
-  [false, 'ts', false],
-  [true, 'ts', true],
-] as const)(
-  'ambient project declarations invalidate both Vite owners (HMR %s, %s, augmentation %s)',
-  async (hmr, extension, augmentation) => {
+  { hmr: false, extension: 'd.ts', augmentation: false, checkLifecycle: true },
+  { hmr: true, extension: 'd.ts', augmentation: false, checkLifecycle: false },
+  { hmr: false, extension: 'ts', augmentation: false, checkLifecycle: true },
+  { hmr: true, extension: 'ts', augmentation: true, checkLifecycle: true },
+])(
+  'ambient $extension invalidates both Vite owners (HMR $hmr, augmentation $augmentation)',
+  async ({ hmr, extension, augmentation, checkLifecycle }) => {
     const { root, entry, config } = writeFixture();
     const global = join(root, `global.${extension}`);
     const added = join(root, `added.${extension}`);
@@ -909,6 +933,13 @@ test.each([
       );
     try {
       expect(await types()).toEqual(['string', 'string']);
+      if (!checkLifecycle) {
+        // The HMR-off declaration case checks the full lifecycle. Here the edit
+        // exercises the HMR-enabled hooks with the same two transform caches.
+        writeFileSync(global, declare('label: number'));
+        await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
+        return;
+      }
       await vi.waitFor(() => expect(server.watcher.getWatched()[root]).toContain('unrelated.ts'));
       let sawUnrelated = false;
       server.watcher.on('change', (file) => {

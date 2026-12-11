@@ -24,10 +24,6 @@ const ROOTS = ['packages', 'apps', 'tools', 'www'] as const;
 /** Reviewed non-ancestry harnesses whose loops the detector matches by shape only. */
 const ALLOWED = new Map<string, string>([
   [
-    'tools/release/consumer-packed-dev-signal.ts',
-    'packed consumer harness: install-tree climb for a dev-signal probe (not package identity)',
-  ],
-  [
     'tools/release/check-package-graph.ts',
     'release gate: reads workspace manifests/configs; its dirname loop is a directory listing, not ancestry',
   ],

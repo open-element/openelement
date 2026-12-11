@@ -362,16 +362,16 @@ jobs:
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www test
       - name: Site E2E (chromium only in the base layer; 3-engine runs in e2e-full)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www e2e:chromium
-      - name: Light-probe E2E (build fixture first)
+      - name: Static Router light-probe E2E (Chromium)
         run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-site-light-probe typecheck
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-site-light-probe build
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-site-light-probe e2e
+          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only typecheck
+          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only build:base-path
+          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only e2e e2e/light-probe/
       - name: Web component interop
         run: vp run --no-cache --fail-if-no-match --filter @openelement/fixture-web-component-interop test
 
   # ── Job 4: Pack & Consumer Verification ────────────────────────────────
-  # 40 minutes (measured): the starter smoke alone runs pack, scaffold,
+  # 40 minutes (measured): this job runs pack, starter scaffold,
   # install, SSG build and the bfcache probe; shared runners need 2-3x the
   # local wall clock (runs timed out at exactly 15, then at 25). The pack job
   # also carries the TPL-03 fresh-scaffold quality gate (create -> typecheck ->
@@ -392,12 +392,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-workspace
       - uses: ./.github/actions/install-browsers
-      - name: Pack dry-run
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
+      - name: Pack and exercise npm publish dry-run
+        id: pack-dry-run
+        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run --record-packed
       - name: Prepacked artifact check (publint + attw)
         # The release train's gate:packed checks the tarball surface with
         # publint/attw; the Full path previously never inspected the published
         # artifact shape. Needs the tarballs the dry-run wrote above.
+        env:
+          OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release package-artifacts:check:prepacked
       - name: Pack surface check
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack-surface:check
@@ -407,9 +410,9 @@ jobs:
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/tools-release graph:check
           vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo export-files:check
-      - name: Publish dry-run (no-op against real registry)
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run
       - name: Starter smoke (needs packed workspace)
+        env:
+          OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
         run: vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke gate
       - name: Starter quality gate (create -> typecheck -> lint -> test -> build -> smoke)
         # TPL-03: the template regression contract. The step above created the
@@ -508,12 +511,9 @@ jobs:
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-native-framework gate
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-ui-dogfood gate
+          # The static Router gate checks the root build and serves the shared
+          # /sub/ build for the base-path and light-probe browser cases.
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only gate
-          # The former router-base-path row retired in the Alpha18 fixtures
-          # reducibility S3: that package merged into router-static-only, whose
-          # gate above now builds the `/sub/` base-path app and runs
-          # `e2e/base-path.spec.ts` on all three engines. Its coverage owner is
-          # the merged `@openelement/fixture-router-static-only#gate`.
           #
           # The request-time gate: a source-mode gate that had no CI path at
           # all (typecheck + build + the 3-engine browser proof). The suite

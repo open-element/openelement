@@ -46,11 +46,12 @@ export function bundleSsrIsland(
   compiled: CompiledGeneratedElement,
   name: string,
   format: 'es' | 'iife' = 'iife',
+  extraExports: readonly string[] = [],
 ): Promise<string> {
   if (typeof compiled.ssrHostExport !== 'string') {
     return Promise.reject(new Error('the island must emit an SSR host producer'));
   }
-  return bundleGeneratedIsland(compiled, name, format);
+  return bundleGeneratedIsland(compiled, name, format, extraExports);
 }
 
 /** Bundle through the real element runtime, with a producer when the island has one. */
@@ -58,6 +59,7 @@ export async function bundleGeneratedIsland(
   compiled: CompiledGeneratedElement,
   name: string,
   format: 'es' | 'iife' = 'iife',
+  extraExports: readonly string[] = [],
 ): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'oe-generated-island-'));
   try {
@@ -65,7 +67,10 @@ export async function bundleGeneratedIsland(
     const entry = join(dir, 'entry.js');
     writeFileSync(
       entry,
-      `export { default as Element${compiled.ssrHostExport === null ? '' : `, ${compiled.ssrHostExport} as ssrHost`} } from './island.js';`,
+      [
+        `export { default as Element${compiled.ssrHostExport === null ? '' : `, ${compiled.ssrHostExport} as ssrHost`} } from './island.js';`,
+        ...extraExports,
+      ].join('\n'),
     );
     const chunk = await buildGeneratedChunk(dir, entry, format === 'iife' ? name : undefined);
     return chunk.code;

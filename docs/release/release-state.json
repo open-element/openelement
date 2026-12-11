@@ -60,7 +60,7 @@
     }
   ],
   "commonCompleteVersion": null,
-  "commonCompleteVersionNote": "There is no stable release shared by all six packages. Any non-null value here must be present in every published package and is verified by release:registry-check.",
+  "commonCompleteVersionNote": "There is no stable release shared by all six packages. Any non-null value here must be present in every published package and is verified by registry-drift:check.",
   "latestPrerelease": {
     "version": "1.0.0-alpha.18",
     "distTag": "latest",

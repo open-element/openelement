@@ -539,7 +539,7 @@ test('with no tailwind key the dev document is unchanged (#1582 constraint)', as
   expect(doc, 'OFF stays OFF: byte-identical document').toEqual(controlDoc);
 });
 
-test('the component sheet replaces edited classes and drops an emptied registration', async () => {
+test('the component sheet follows class edits, an empty declaration and module deletion', async () => {
   const handle = await bootDev(openElement(TAILWIND_ON));
   handles.push(handle);
   const cardPath = join(FIXTURE_DIR, 'app/islands/oe-dev-card.tsx');
@@ -571,31 +571,23 @@ test('the component sheet replaces edited classes and drops an emptied registrat
       },
       { timeout: 5_000, interval: 100 },
     );
-  } finally {
+    // Repopulate the same registration before deleting it. The positive
+    // observation makes the deletion check fail if its watch event is lost.
     await writeFile(cardPath, original);
-  }
-});
-
-test('a deleted component module stops contributing its candidates (defect C)', async () => {
-  const handle = await bootDev(openElement(TAILWIND_ON));
-  handles.push(handle);
-  const cardPath = join(FIXTURE_DIR, 'app/islands/oe-dev-card.tsx');
-
-  // Prime through a real render (the versioned URL is a cache-buster; the
-  // middleware recompiles for the CURRENT candidate set on every request).
-  const href = await declaredComponentSheetHref(handle);
-  expect(await fetchEntryCss(handle, '', href), 'the initial sheet carries p-8').toMatch(
-    /\.p-8\s*\{/,
-  );
-
-  const original = await readFile(cardPath, 'utf8');
-  try {
+    await vi.waitFor(
+      async () => {
+        const css = await fetchEntryCss(handle, '', href);
+        expect(css).toMatch(/\.p-8\s*\{/);
+        expect(css).toMatch(/\.rounded-xl\s*\{/);
+      },
+      { timeout: 5_000, interval: 100 },
+    );
     rmSync(cardPath);
     await expect
       .poll(
         async () => {
-          const served = await fetchEntryCss(handle, '', href);
-          return served.match(/\.(?:p-8|rounded-xl)\s*\{/g) ?? [];
+          const css = await fetchEntryCss(handle, '', href);
+          return css.match(/\.(?:p-8|rounded-xl)\s*\{/g) ?? [];
         },
         { message: 'the deleted module contributes neither rule', timeout: 5_000 },
       )

@@ -1,47 +1,31 @@
 /** Shared request-time fixtures and loopback dev/build servers. */
 
-import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import process from 'node:process';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createServer as createNodeServer } from 'node:http';
-import { afterAll, beforeAll, expect } from 'vitest';
+import { createServer as createNodeServer, type Server } from 'node:http';
+import { afterAll, beforeAll } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { ViteDevServer } from 'vite';
 
-export const fixtureDir = join(import.meta.dirname!, '../../../tests/fixtures/router-request-time');
-const serverEntryPath = join(fixtureDir, 'dist/server/index.js');
-
 export type ServerHandle = { base: string; close: () => Promise<void> };
 
-export type ParityServers = { dev: ServerHandle; build: ServerHandle };
-
-async function bootBuildServer(): Promise<ServerHandle> {
-  const entry = await import(pathToFileURL(serverEntryPath).href);
-  const handle = entry.default as (event: { req: Request }) => Promise<Response>;
-  // The same node:http ↔ fetch adapter the start CLI uses in production
-  // (packages/router/src/internal/node-http.ts) — the oracle pins semantic
-  // parity, so the harness bridge must be the shipped one.
+export async function bootNitroServer(
+  handle: (event: { req: Request }) => Promise<Response>,
+): Promise<ServerHandle> {
+  // Exercise the same Node HTTP adapter as oe start, including the streaming
+  // request body path that a direct Request invocation would bypass.
   const { serveFetch } = await import('../src/internal/node-http.ts');
-  const server = serveFetch({
-    hostname: '127.0.0.1',
-    port: 0,
-    handler: (request) => handle({ req: request }),
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once('listening', resolve);
-    server.once('error', reject);
-  });
-  const addr = server.address() as { port: number };
-  return {
-    base: `http://127.0.0.1:${addr.port}`,
-    close: async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
-  };
+  return waitForLoopbackServer(
+    serveFetch({
+      hostname: '127.0.0.1',
+      port: 0,
+      handler: (request) => handle({ req: request }),
+    }),
+  );
 }
 
-export async function bootDevServer(appRoot = fixtureDir): Promise<ServerHandle> {
+export async function bootDevServer(appRoot: string): Promise<ServerHandle> {
   // The dev (hono) SSR entry imports the ADR-0044 customElements polyfill as
   // its first module (plugin.ts virtual:open-ssr-polyfill) so the dev SSR
   // runtime always has customElements defined on every route.
@@ -50,8 +34,10 @@ export async function bootDevServer(appRoot = fixtureDir): Promise<ServerHandle>
   // fixture directory — the dev command runs from the app root, and the tests
   // mirror that shape.
   const previousCwd = process.cwd();
+  const ambientNodeEnv = process.env.NODE_ENV;
   process.chdir(appRoot);
-  let server;
+  process.env.NODE_ENV = 'development';
+  let server: ViteDevServer;
   try {
     server = await createServer({
       root: appRoot,
@@ -92,6 +78,8 @@ export async function bootDevServer(appRoot = fixtureDir): Promise<ServerHandle>
     });
   } finally {
     process.chdir(previousCwd);
+    if (ambientNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = ambientNodeEnv;
   }
   return listenDevServer(server);
 }
@@ -104,79 +92,50 @@ async function listenDevServer(server: ViteDevServer): Promise<ServerHandle> {
     });
   });
   try {
-    await new Promise<void>((resolve, reject) => {
-      httpServer.once('error', reject);
-      httpServer.listen(0, '127.0.0.1', resolve);
-    });
+    httpServer.listen(0, '127.0.0.1');
+    const handle = await waitForLoopbackServer(httpServer);
+    return {
+      base: handle.base,
+      close: async () => {
+        try {
+          await handle.close();
+        } finally {
+          await server.close();
+        }
+      },
+    };
   } catch (error) {
     await server.close();
     throw error;
   }
-  const address = httpServer.address();
-  expect(
-    address && typeof address === 'object',
-    'vite dev server did not bind a port',
-  ).toBeTruthy();
-  expect(address.address, 'vite dev server must stay on loopback').toEqual('127.0.0.1');
-  return {
-    base: `http://127.0.0.1:${address.port}`,
-    close: async () => {
-      try {
-        await new Promise<void>((resolve, reject) => {
-          httpServer.close((error) => (error ? reject(error) : resolve()));
-          // A failed streaming probe can leave a request waiting for its producer.
-          httpServer.closeAllConnections();
-        });
-      } finally {
-        await server.close();
-      }
-    },
-  };
 }
 
-export function formBody(fields: Record<string, string>): RequestInit {
-  return {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(fields),
-    redirect: 'manual',
-  };
-}
+async function waitForLoopbackServer(server: Server): Promise<ServerHandle> {
+  async function close(): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') {
+          reject(error);
+        } else {
+          resolve();
+        }
+      });
+      // A failed streaming probe can leave a request waiting for its producer.
+      server.closeAllConnections();
+    });
+  }
 
-/** Builds the fixture on demand, then boots the build door and the dev door. */
-export async function startParityServers(): Promise<ParityServers> {
-  // The fixture dist is not committed, and the coverage/test gates run
-  // before any build gate, so this builds it on demand. It builds
-  // unconditionally: "the entry exists" is not evidence that it matches the
-  // sources around it, and a stale entry makes the suite assert a past build
-  // while reporting on the working tree (2026-09-17: a fixture dist and a
-  // shadowing node_modules copy each hid the same stale codegen).
-  //
-  // The build runs with NODE_ENV removed. Vitest sets NODE_ENV=test for its
-  // workers, and Vite derives the SSR bundle's `import.meta.env.PROD` from
-  // the ambient NODE_ENV — inheriting it inlined `PROD=false` into the
-  // generated server entry, so the fixture left on disk answered with
-  // development error details. The e2e suite serves the same dist, and its
-  // production-scrubbing assertion then failed on every engine: the
-  // intermittent full-suite failure (one per engine) was this unit test
-  // rewriting the shared artifact in test semantics. Build with the
-  // documented environment (no NODE_ENV), so the artifact this suite
-  // validates against dev is the production build the e2e suite runs on.
-  const buildEnv = { ...process.env };
-  delete buildEnv.NODE_ENV;
-  const fixtureBuild = spawnSync(
-    'pnpm',
-    ['--dir', 'tests/fixtures/router-request-time', 'run', 'build'],
-    {
-      cwd: join(fixtureDir, '../../..'),
-      env: buildEnv,
-      stdio: 'inherit',
-    },
-  );
-  if ((fixtureBuild.status ?? -1) !== 0) throw new Error('fixture build failed');
-  const build = await bootBuildServer();
-  const dev = await bootDevServer();
-  return { dev, build };
+  try {
+    await once(server, 'listening', { signal: AbortSignal.timeout(10_000) });
+    const address = server.address();
+    if (!address || typeof address === 'string' || address.address !== '127.0.0.1') {
+      throw new Error('Expected a loopback HTTP server');
+    }
+    return { base: `http://127.0.0.1:${address.port}`, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 export const I18N = { locales: ['en', 'zh'], defaultLocale: 'en' };

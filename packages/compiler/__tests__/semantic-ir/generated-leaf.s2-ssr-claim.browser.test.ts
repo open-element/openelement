@@ -1,42 +1,190 @@
 /**
- * The Board runs through SSR, parsed claim, keyed updates and both dispose modes.
- * This vertical checks the exact server wire, one-shot request bindings and
- * preservation of a live draft node, its focus and selection. The claim seed
- * matrix lives in generated-leaf.s2-ssr-claim.claim-negatives.browser.test.ts.
+ * Generated Board SSR and Chromium claim through matching, changed and corrupt
+ * seeds. Each browser test opens a fresh page within the same suite.
  */
-
-import { describe, expect, test, beforeAll, afterAll } from 'vitest';
+import type { Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { signal as nodeSignal } from '../../../element/src/internal/signal/framework.ts';
 import { runtimeProbe } from '../../../element/src/internal/compiled/runtime/observability.ts';
 import { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
+import type { PageModule, RuntimePage } from './generated-leaf.claim-list-testlib.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 import {
-  BOARD_FIXTURE,
-  BOARD_LOADED,
-  ENTRY_LOCAL_SIGNAL,
-  FILE,
-  FOCUS_CARRIER,
-  INPUT_CARRIER,
-  ROW_PRIVATE_DRAFT,
-  S2_INITIAL,
-  S2_SSR,
-  SETUPSUITE_TIMEOUT,
-  UNSUPPORTED_KEY,
-  VOID_INPUT,
-  compile,
-  extractExportedFunction,
-  newPage,
-  probe,
-  renderS2,
-  requestHost,
-  requestSignal,
-  setupSuite,
+  compileFixture,
+  createClaimSuite,
   ssr,
-  teardownSuite,
-} from './generated-leaf.s2-ssr-claim-testlib.ts';
-import type { BrowserBoardResult } from './generated-leaf.s2-ssr-claim-testlib.ts';
+  SETUPSUITE_TIMEOUT,
+  type CompiledFixture as Fixture,
+} from './testlib/m08-browser-harness.ts';
+import { S2_BOARD } from './testlib/s2-board.ts';
+
+const FILE = '/proj/src/m08-s2-acceptance.tsx';
+
+const S2_INITIAL = [
+  { id: 'a', label: 'A' },
+  { id: 'c', label: 'C' },
+];
+
+const S2_WIRE =
+  '<section><!--oe:when--><p class="on">open</p><!--oe:/when--><ul><!--oe:each--><!--oe:k:s:61--><li><!--oe:t:0-->A<!--oe:/t:0-->: <!--oe:t:1-->0<!--oe:/t:1--></li><!--oe:k:s:63--><li><!--oe:t:0-->C<!--oe:/t:0-->: <!--oe:t:1-->0<!--oe:/t:1--></li><!--oe:/each--></ul>';
+
+const FOCUS_CARRIER = '<p id="draft" contenteditable="true">note</p>';
+
+const INPUT_CARRIER = '<input id="board-field" type="text" value="server">';
+
+const S2_SSR = `${S2_WIRE}${FOCUS_CARRIER}${INPUT_CARRIER}</section>`;
+
+const ENTRY_LOCAL_SIGNAL = `import { signal } from '@openelement/element';
+function Rows(props) {
+  const items = signal([{ id: 'a' }]);
+  return <ul>{items.value.map((item) => { const draft = signal(item.id); return <li key={item.id}>{draft.value}</li>; })}</ul>;
+}
+`;
+
+const VOID_INPUT = `function InputFocus(props) {
+  return <section><p id="draft" contenteditable="true">note</p><input id="field" /><span>x</span></section>;
+}
+`;
+
+const ROW_PRIVATE_DRAFT = `import { signal } from '@openelement/element';
+function Row(props) { const draft = signal(props.item.id); return <li>{draft.value}</li>; }
+function Rows(props) { const items = signal([{ id: 'a' }]); return <ul>{items.value.map((item) => <Row key={item.id} item={item} />)}</ul>; }
+`;
+
+const UNSUPPORTED_KEY = `import { signal } from '@openelement/element';
+function Unsupported(props) {
+  const items = signal([{ id: 'a', label: 'A' }]);
+  return <ul>{items.value.map((item) => <li key={item.id}>{item.label}</li>)}</ul>;
+}
+function UnsupportedObject(props) {
+  const items = signal([{ id: {}, label: 'A' }]);
+  return <ul>{items.value.map((item) => <li key={item}>{item.label}</li>)}</ul>;
+}
+`;
+
+function compile(authoredSource: string): Fixture {
+  return compileFixture(authoredSource, FILE);
+}
+
+function extractExportedFunction(module: string, name: string): string {
+  const marker = `function ${name}(`;
+  const start = module.indexOf(marker);
+  if (start < 0) throw new Error(`missing exported function ${name}`);
+  let depth = 0;
+  let opened = false;
+  for (let index = start; index < module.length; index++) {
+    const char = module[index]!;
+    if (char === '{') {
+      depth += 1;
+      opened = true;
+    } else if (char === '}') {
+      depth -= 1;
+      if (opened && depth === 0) return module.slice(start, index + 1);
+    }
+  }
+  throw new Error(`unterminated exported function ${name}`);
+}
+
+interface Probe {
+  readonly projections: number;
+  readonly regions: number;
+  readonly owners: number;
+  readonly nodes: number;
+  readonly rangeCleanups: number;
+  readonly subscriptions: number;
+  readonly unsubscribed: number;
+  readonly lineageAccepted: number;
+  readonly lineageRejected: number;
+  readonly disposed: number;
+}
+
+function probe(): Probe {
+  return runtimeProbe.snapshot() as Probe;
+}
+
+interface RequestSignal<T> {
+  readonly value: T;
+}
+
+function requestSignal<T>(initial: T): {
+  signal: RequestSignal<T>;
+  subscribes: () => number;
+} {
+  const inner = nodeSignal(initial);
+  let subscribeCount = 0;
+  const signal: RequestSignal<T> = {
+    get value(): T {
+      return inner.value;
+    },
+    set value(next: T) {
+      inner.value = next;
+    },
+    subscribe(): () => void {
+      subscribeCount += 1;
+      throw new Error('SSR must not subscribe to a request binding');
+    },
+  } as RequestSignal<T> & { subscribe(): () => void };
+  return { signal, subscribes: () => subscribeCount };
+}
+
+interface RequestHost {
+  readonly host: {
+    readonly bindings: Record<string, unknown>;
+    connect(): void;
+    onConnect(): void;
+    disconnect(): void;
+  };
+  readonly reads: Record<string, number>;
+  readonly connectCalls: readonly string[];
+}
+
+function requestHost(values: Record<string, unknown>): RequestHost {
+  const reads: Record<string, number> = {};
+  const bindings: Record<string, unknown> = {};
+  const connectCalls: string[] = [];
+  for (const [name, value] of Object.entries(values)) {
+    Object.defineProperty(bindings, name, {
+      enumerable: true,
+      configurable: false,
+      get() {
+        const count = (reads[name] ?? 0) + 1;
+        reads[name] = count;
+        if (count > 1) throw new Error(`one-shot request binding "${name}" read twice`);
+        return value;
+      },
+    });
+  }
+  const host = {
+    bindings,
+    connect: () => {
+      connectCalls.push('connect');
+    },
+    onConnect: () => {
+      connectCalls.push('onConnect');
+    },
+    disconnect: () => {
+      connectCalls.push('disconnect');
+    },
+  };
+  return { host, reads, connectCalls };
+}
+
+const BOARD_FIXTURE = compile(S2_BOARD);
+
+const BOARD_LOADED = BOARD_FIXTURE.loaded;
+
+function renderS2(items: readonly unknown[] = S2_INITIAL, open = true, count = 0): string {
+  const request = requestHost({
+    open: requestSignal(open).signal,
+    items: requestSignal(items).signal,
+    count: requestSignal(count).signal,
+  });
+  return ssr(BOARD_LOADED, 'Board')({}, request.host);
+}
+
+const { setupSuite, teardownSuite, newPage } = createClaimSuite('M08-S2');
 
 beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
 afterAll(teardownSuite);
@@ -166,484 +314,549 @@ describe('M08 S2 acceptance — S: request-time SSR boundary', () => {
   });
 });
 
-describe('M08 S2 acceptance — K/U/D: real Chromium claim, update and dispose', () => {
-  test('equal seed, private draft, keyed reorder, same-key replacement, insert/delete, dispose modes', async () => {
-    const generated = BOARD_FIXTURE;
-    const html = renderS2();
-    const page = await newPage(generated);
+interface BoardSeed {
+  html: string;
+  items: readonly { id: string; label: string }[];
+  count?: number;
+  followup?: 'unsupported update' | 'reclaim';
+}
 
-    const result = (await page.evaluate(async (serverHtml) => {
-      interface Runtime {
-        readonly claimRecipe: (
-          owner: unknown,
-          recipe: unknown,
-          parent: Node,
-        ) => { readonly nodes: readonly Node[]; dispose(detach?: boolean): void };
-        readonly LifetimeScope: new () => { dispose(detach?: boolean): void };
-        readonly signal: <T>(value: T) => { value: T };
-        readonly runtimeProbe: {
-          reset(): void;
-          snapshot(): {
-            projections: number;
-            regions: number;
-            owners: number;
-            nodes: number;
-            rangeCleanups: number;
-            subscriptions: number;
-            unsubscribed: number;
-            lineageAccepted: number;
-            lineageRejected: number;
-            disposed: number;
-          };
+async function inspectClaim(seed: BoardSeed, existingPage?: Page) {
+  const page = existingPage ?? (await newPage(BOARD_FIXTURE));
+  try {
+    return await page.evaluate(
+      async ({ html, items: initialItems, count: initialCount, followup }) => {
+        const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+          __oeRuntime: RuntimePage;
+          __oeModule: PageModule;
         };
-      }
-      interface Factories {
-        readonly createBoardRecipe: (owner: unknown, host: unknown) => unknown;
-      }
-      interface Probe {
-        projections: number;
-        regions: number;
-        owners: number;
-        nodes: number;
-        rangeCleanups: number;
-        subscriptions: number;
-        unsubscribed: number;
-        lineageAccepted: number;
-        lineageRejected: number;
-        disposed: number;
-      }
-      const runtime = (window as unknown as { __oeRuntime: Runtime }).__oeRuntime;
-      const factories = (window as unknown as { __oeModule: Factories }).__oeModule;
-      const probe = (): Probe => runtime.runtimeProbe.snapshot();
-      const delta = (before: Probe, after: Probe): Probe => ({
-        projections: after.projections - before.projections,
-        regions: after.regions - before.regions,
-        owners: after.owners - before.owners,
-        nodes: after.nodes - before.nodes,
-        rangeCleanups: after.rangeCleanups - before.rangeCleanups,
-        subscriptions: after.subscriptions - before.subscriptions,
-        unsubscribed: after.unsubscribed - before.unsubscribed,
-        lineageAccepted: after.lineageAccepted - before.lineageAccepted,
-        lineageRejected: after.lineageRejected - before.lineageRejected,
-        disposed: after.disposed - before.disposed,
-      });
-      const flush = async (): Promise<void> => {
-        await Promise.resolve();
-        await Promise.resolve();
-        await Promise.resolve();
-      };
-      const collect = (observer: MutationObserver, pending: readonly string[]): string[] => {
-        const out = [...pending];
-        for (const record of observer.takeRecords()) out.push(record.type);
-        return out;
-      };
-      const comments = (root: ParentNode): string[] => {
-        const walker = document.createTreeWalker(root as Node, NodeFilter.SHOW_COMMENT);
-        const found: string[] = [];
-        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-          found.push((node as Comment).nodeValue ?? '');
-        }
-        return found;
-      };
-      const sameNodes = (before: readonly Node[], after: readonly Node[]): boolean =>
-        before.length === after.length && before.every((node, index) => node === after[index]);
-      const sameNodeLists = (
-        before: readonly (readonly Node[])[],
-        after: readonly (readonly Node[])[],
-      ): boolean =>
-        before.length === after.length &&
-        before.every((nodes, index) => {
-          const next = after[index];
-          return next !== undefined && sameNodes(nodes, next);
+        const host = document.createElement('div');
+        host.innerHTML = html;
+        document.body.append(host);
+        const list = host.querySelector('ul')!;
+        const rows = () => Array.from(list.querySelectorAll('li'));
+        const texts = () => rows().map((row) => row.textContent);
+        const markers = () =>
+          Array.from(list.childNodes).flatMap((node) =>
+            node instanceof Comment ? [node.data] : [],
+          );
+        const scope = new runtime.LifetimeScope();
+        const open = runtime.signal(true);
+        const items = runtime.signal<readonly { id: unknown; label: string }[]>(initialItems);
+        const count = runtime.signal(initialCount ?? 0);
+        const recipeFor = (owner: unknown) =>
+          factories.createBoardRecipe!(owner, {
+            props: {},
+            bindings: { open, items, count },
+            propsChanged: runtime.signal(0),
+          });
+        const observed: string[] = [];
+        const observer = new MutationObserver((records) => {
+          for (const record of records) observed.push(record.type);
         });
+        observer.observe(host, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+        const mutations = () => [
+          ...observed.splice(0),
+          ...observer.takeRecords().map((record) => record.type),
+        ];
+        const flush = async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+          await Promise.resolve();
+        };
+        const beforeHtml = host.innerHTML;
+        const beforeRows = rows();
+        const beforeSection = host.firstChild;
+        const beforeChildren = Array.from(beforeSection!.childNodes);
+        const sameNodes = (before: readonly Node[], after: readonly Node[]) =>
+          before.length === after.length && before.every((node, index) => node === after[index]);
+        const failureDetails = (error: unknown) => {
+          const failure = error as { code?: string; message?: string };
+          return { code: failure.code, message: failure.message ?? String(error) };
+        };
 
-      document.body.innerHTML = '<div id="host"></div>';
-      const host = document.getElementById('host') as HTMLElement;
-      host.innerHTML = serverHtml;
-      const section = host.firstChild as Element;
-      const ul = section.querySelector('ul') as Element;
-      const draftEl = section.querySelector('#draft') as HTMLElement;
-      const branch = section.querySelector('p.on') as Element;
-      const lis = [...ul.querySelectorAll('li')];
-      const serverTexts = lis.map((li) => li.textContent);
-      const sectionNodes = [...section.childNodes];
-      const ulNodes = [...ul.childNodes];
-      const liNodes = lis.map((li) => [...li.childNodes]);
-      const draftText = draftEl.firstChild as Text;
+        runtime.runtimeProbe.reset();
+        let projection: ReturnType<RuntimePage['claimRecipe']> | undefined;
+        let failure: ReturnType<typeof failureDetails> | undefined;
+        try {
+          projection = runtime.claimRecipe(scope, recipeFor(scope), host);
+        } catch (error) {
+          failure = failureDetails(error);
+        }
+        await flush();
+        const claim = {
+          failure,
+          retained: rows().map((row) => beforeRows.indexOf(row)),
+          texts: texts(),
+          markers: markers(),
+          mutations: mutations(),
+          probe: runtime.runtimeProbe.snapshot(),
+          domSame:
+            host.firstChild === beforeSection &&
+            host.innerHTML === beforeHtml &&
+            sameNodes(beforeChildren, Array.from(beforeSection!.childNodes)),
+        };
 
-      draftEl.focus();
-      const range = document.createRange();
-      range.setStart(draftText, 1);
-      range.setEnd(draftText, 4);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      const focusBefore = document.activeElement === draftEl;
-      const selectionBefore =
-        selection?.anchorNode === draftText &&
-        selection.anchorOffset === 1 &&
-        selection.focusOffset === 4;
+        let update;
+        let reclaim;
+        if (projection && followup === 'unsupported update') {
+          const retainedRows = rows();
+          const claimedHtml = host.innerHTML;
+          let failure: ReturnType<typeof failureDetails> | undefined;
+          try {
+            items.value = [{ id: {}, label: 'X' }];
+          } catch (error) {
+            failure = failureDetails(error);
+          }
+          await flush();
+          const rejected = {
+            failure,
+            mutations: mutations(),
+            domSame: host.innerHTML === claimedHtml && sameNodes(retainedRows, rows()),
+            probe: runtime.runtimeProbe.snapshot(),
+          };
+          items.value = initialItems;
+          await flush();
+          update = {
+            rejected,
+            keptRows: sameNodes(retainedRows, rows()),
+            texts: texts(),
+            probe: runtime.runtimeProbe.snapshot(),
+          };
+        }
+        if (projection && followup === 'reclaim') {
+          const retainedRows = rows();
+          projection.dispose(false);
+          const released = runtime.runtimeProbe.snapshot().unsubscribed;
+          scope.dispose(false);
+          mutations();
+          runtime.runtimeProbe.reset();
+          const nextOwner = new runtime.LifetimeScope();
+          const next = runtime.claimRecipe(nextOwner, recipeFor(nextOwner), host);
+          await flush();
+          const reclaimed = {
+            released,
+            keptRows: sameNodes(retainedRows, rows()),
+            texts: texts(),
+            markers: markers(),
+            mutations: mutations(),
+            probe: runtime.runtimeProbe.snapshot(),
+          };
+          next.dispose(true);
+          nextOwner.dispose(false);
+          reclaim = { ...reclaimed, childrenAfterDetach: host.childNodes.length };
+        } else {
+          projection?.dispose(true);
+          scope.dispose(false);
+        }
+        observer.disconnect();
+        host.remove();
+        return { claim, update, reclaim };
+      },
+      seed,
+    );
+  } finally {
+    if (existingPage === undefined) await page.close();
+  }
+}
 
-      const open = runtime.signal(true);
-      const items = runtime.signal([
-        { id: 'a', label: 'A' },
-        { id: 'c', label: 'C' },
-      ]);
-      const count = runtime.signal(0);
-      const scope = new runtime.LifetimeScope();
-      const recipe = factories.createBoardRecipe(scope, {
-        props: {},
-        bindings: { open, items, count },
-        propsChanged: runtime.signal(0),
-      });
+const ONLY_A = S2_INITIAL.slice(0, 1);
+const SECOND_A = { id: 'a', label: 'A2' };
+const EXTRA_B = { id: 'b', label: 'B' };
+const KEY_A = 'oe:k:s:61';
+const KEY_C = 'oe:k:s:63';
 
-      const pending: string[] = [];
-      const observer = new MutationObserver((records) => {
-        for (const record of records) pending.push(record.type);
-      });
-      observer.observe(host, {
-        subtree: true,
-        childList: true,
-        characterData: true,
-        attributes: true,
-      });
+function expectCleanClaim(claim: Awaited<ReturnType<typeof inspectClaim>>['claim']) {
+  expect(claim.failure).toBeUndefined();
+  expect(claim.mutations).toEqual([]);
+  expect(claim.probe).toMatchObject({ owners: 1, projections: 1, unsubscribed: 0 });
+  expect(claim.probe.subscriptions).toBe(claim.texts.length + 2);
+}
 
-      runtime.runtimeProbe.reset();
-      const projection = runtime.claimRecipe(scope, recipe, host);
-      const claimMutations = collect(observer, pending.splice(0));
-      const claimProbe = probe();
-      const afterClaimLis = [...ul.querySelectorAll('li')];
-      const claim = {
-        mutations: claimMutations,
-        probe: claimProbe,
-        focusPreserved:
-          focusBefore &&
-          selectionBefore &&
-          document.activeElement === draftEl &&
-          selection?.anchorNode === draftText &&
-          selection.anchorOffset === 1 &&
-          selection.focusOffset === 4,
-        selectionPreserved:
-          selection?.anchorNode === draftText &&
-          selection.anchorOffset === 1 &&
-          selection.focusOffset === 4,
-        nodeIdentity:
-          host.firstChild === section &&
-          sameNodes(sectionNodes, [...section.childNodes]) &&
-          section.querySelector('ul') === ul &&
-          sameNodes(ulNodes, [...ul.childNodes]) &&
-          sameNodeLists(
-            liNodes,
-            afterClaimLis.map((li) => [...li.childNodes]),
-          ),
-        branchIdentity: section.querySelector('p.on') === branch,
-        draftIdentity:
-          section.querySelector('#draft') === draftEl && draftEl.firstChild === draftText,
-        classification: {
-          structure: 'equal',
-          values: serverTexts.every((text, index) => text === afterClaimLis[index]?.textContent)
-            ? 'equal'
-            : 'different',
-          clean: claimMutations.length === 0,
-        },
-      };
-
-      let before = probe();
-      count.value = 9;
-      await flush();
-      const draft = {
-        mutations: collect(observer, pending.splice(0)),
-        probe: delta(before, probe()),
-        liSame: afterClaimLis.every((li, index) => [...ul.querySelectorAll('li')][index] === li),
-        texts: [...ul.querySelectorAll('li')].map((li) => li.textContent),
-      };
-
-      before = probe();
-      items.value = [
-        { id: 'c', label: 'C' },
-        { id: 'a', label: 'A' },
-      ];
-      await flush();
-      const reordered = [...ul.querySelectorAll('li')];
-      const reorder = {
-        mutations: collect(observer, pending.splice(0)),
-        probe: delta(before, probe()),
-        sameObjects: reordered[0] === lis[1] && reordered[1] === lis[0],
-        texts: reordered.map((li) => li.textContent),
-        markers: comments(ul),
-      };
-
-      before = probe();
-      items.value = [
-        { id: 'a', label: 'A2' },
-        { id: 'c', label: 'C' },
-      ];
-      await flush();
-      const replaced = [...ul.querySelectorAll('li')];
-      const replacement = {
-        mutations: collect(observer, pending.splice(0)),
-        probe: delta(before, probe()),
-        sameObjects: replaced[0] === lis[0] && replaced[1] === lis[1],
-        texts: replaced.map((li) => li.textContent),
-      };
-
-      before = probe();
-      items.value = [
-        { id: 'a', label: 'A2' },
-        { id: 'b', label: 'B' },
-        { id: 'c', label: 'C' },
-      ];
-      await flush();
-      const inserted = [...ul.querySelectorAll('li')];
-      const insert = {
-        mutations: collect(observer, pending.splice(0)),
-        probe: delta(before, probe()),
-        kept: inserted[0] === lis[0] && inserted[2] === lis[1],
-        count: inserted.length,
-        texts: inserted.map((li) => li.textContent),
-      };
-
-      before = probe();
-      items.value = [
-        { id: 'a', label: 'A2' },
-        { id: 'c', label: 'C' },
-      ];
-      await flush();
-      const removed = [...ul.querySelectorAll('li')];
-      const remove = {
-        mutations: collect(observer, pending.splice(0)),
-        probe: delta(before, probe()),
-        kept: removed[0] === lis[0] && removed[1] === lis[1],
-        count: removed.length,
-        texts: removed.map((li) => li.textContent),
-      };
-
-      before = probe();
-      open.value = false;
-      await flush();
-      const toggle = {
-        mutations: collect(observer, pending.splice(0)),
-        probe: delta(before, probe()),
-        branchReplaced:
-          section.querySelector('p.on') === null && section.querySelector('em.off') !== null,
-        sectionSame: host.firstChild === section,
-        listSame: section.querySelector('ul') === ul,
-        draftSame: section.querySelector('#draft') === draftEl,
-      };
-
-      const liveBefore = probe().subscriptions - probe().unsubscribed;
-      const beforeDispose = probe();
-      projection.dispose(false);
-      const defaultDelta = delta(beforeDispose, probe());
-      const detachedStillThere = host.contains(section);
-      projection.dispose(true);
-      const stillThereAfterNoopDetach = host.contains(section);
-
-      // A fresh claim of the same server bytes must account from zero, not add
-      // a second copy of the disposed projection's subscriptions.
-      open.value = true;
-      items.value = [
-        { id: 'a', label: 'A' },
-        { id: 'c', label: 'C' },
-      ];
-      count.value = 0;
-      host.innerHTML = serverHtml;
-      const section2 = host.firstChild as Element;
-      const ul2 = section2.querySelector('ul') as Element;
-      const draft2 = section2.querySelector('#draft') as HTMLElement;
-      const draftText2 = draft2.firstChild as Text;
-      draft2.focus();
-      const range2 = document.createRange();
-      range2.setStart(draftText2, 1);
-      range2.setEnd(draftText2, 4);
-      selection?.removeAllRanges();
-      selection?.addRange(range2);
-      const lis2 = [...ul2.querySelectorAll('li')];
-      const pending2: string[] = [];
-      const observer2 = new MutationObserver((records) => {
-        for (const record of records) pending2.push(record.type);
-      });
-      observer2.observe(host, {
-        subtree: true,
-        childList: true,
-        characterData: true,
-        attributes: true,
-      });
-      runtime.runtimeProbe.reset();
-      const scope2 = new runtime.LifetimeScope();
-      const recipe2 = factories.createBoardRecipe(scope2, {
-        props: {},
-        bindings: { open, items, count },
-        propsChanged: runtime.signal(0),
-      });
-      const projection2 = runtime.claimRecipe(scope2, recipe2, host);
-      const reclaimMutations = collect(observer2, pending2.splice(0));
-      const reclaimProbe = probe();
-      const reclaim = {
-        probe: reclaimProbe,
-        mutations: reclaimMutations,
-        identity:
-          host.firstChild === section2 &&
-          section2.querySelector('ul') === ul2 &&
-          [...ul2.querySelectorAll('li')].every((li, index) => li === lis2[index]) &&
-          draft2.firstChild === draftText2,
-      };
-      observer2.disconnect();
-
-      const beforeDetach = probe();
-      projection2.dispose(true);
-      const detachDelta = delta(beforeDetach, probe());
-      const childrenAfterDetach = host.childNodes.length;
-      observer.disconnect();
-
-      return {
-        claim,
-        draft,
-        reorder,
-        replacement,
-        insert,
-        remove,
-        toggle,
-        dispose: {
-          liveBefore,
-          defaultDelta,
-          detachedStillThere: detachedStillThere && stillThereAfterNoopDetach,
-          reclaimProbe,
-          reclaimMutations,
-          reclaimIdentity: reclaim.identity,
-          detachDelta,
-          childrenAfterDetach,
-        },
-      };
-    }, html)) as BrowserBoardResult;
-
-    expect(result.claim.mutations).toEqual([]);
-    expect(result.claim.probe).toMatchObject({
-      owners: 1,
-      projections: 1,
-      regions: 1,
-      rangeCleanups: 1,
-      unsubscribed: 0,
-      disposed: 0,
-    });
-    const claimSubscriptions = result.claim.probe.subscriptions;
-    expect(claimSubscriptions).toBeGreaterThanOrEqual(2);
-    expect(result.claim.focusPreserved).toBe(true);
-    expect(result.claim.selectionPreserved).toBe(true);
-    expect(result.claim.nodeIdentity).toBe(true);
-    expect(result.claim.branchIdentity).toBe(true);
-    expect(result.claim.draftIdentity).toBe(true);
-    // Explicit permitted-seed classification for the equal case: the SSR text
-    // values equal the post-claim values and the claim made no DOM mutation.
-    expect(result.claim.classification).toEqual({
-      structure: 'equal',
-      values: 'equal',
-      clean: true,
-    });
-
-    expect(result.draft.mutations).toEqual(['characterData', 'characterData']);
-    expect(result.draft.probe).toEqual({
-      projections: 0,
-      regions: 0,
-      owners: 0,
-      nodes: 0,
-      rangeCleanups: 0,
-      subscriptions: 0,
-      unsubscribed: 0,
-      lineageAccepted: 0,
-      lineageRejected: 0,
-      disposed: 0,
-    });
-    expect(result.draft.liSame).toBe(true);
-    expect(result.draft.texts).toEqual(['A: 9', 'C: 9']);
-
-    expect(result.reorder.probe.subscriptions).toBe(0);
-    expect(result.reorder.probe.unsubscribed).toBe(0);
-    expect(result.reorder.probe.owners).toBe(0);
-    expect(result.reorder.mutations).toContain('childList');
-    expect(result.reorder.mutations).not.toContain('characterData');
-    expect(result.reorder.sameObjects).toBe(true);
-    expect(result.reorder.texts).toEqual(['C: 9', 'A: 9']);
-    // The list-level wire is anchor + one key per entry + end, in moved order.
-    // Text pairs live inside each li; they are not list-level markers.
-    expect(
-      result.reorder.markers.filter(
-        (marker) => marker === 'oe:each' || marker === 'oe:/each' || marker.startsWith('oe:k:'),
-      ),
-    ).toEqual(['oe:each', 'oe:k:s:63', 'oe:k:s:61', 'oe:/each']);
-
-    expect(result.replacement.probe.subscriptions).toBe(0);
-    expect(result.replacement.probe.unsubscribed).toBe(0);
-    expect(result.replacement.sameObjects).toBe(true);
-    expect(result.replacement.texts).toEqual(['A2: 9', 'C: 9']);
-
-    expect(result.insert.probe.subscriptions).toBe(1);
-    expect(result.insert.probe.unsubscribed).toBe(0);
-    expect(result.insert.kept).toBe(true);
-    expect(result.insert.count).toBe(3);
-    expect(result.insert.texts).toEqual(['A2: 9', 'B: 9', 'C: 9']);
-
-    expect(result.remove.probe.subscriptions).toBe(0);
-    expect(result.remove.probe.unsubscribed).toBe(1);
-    expect(result.remove.kept).toBe(true);
-    expect(result.remove.count).toBe(2);
-    expect(result.remove.texts).toEqual(['A2: 9', 'C: 9']);
-
-    expect(result.toggle.probe.subscriptions).toBe(0);
-    expect(result.toggle.probe.unsubscribed).toBe(0);
-    expect(result.toggle.branchReplaced).toBe(true);
-    expect(result.toggle.sectionSame).toBe(true);
-    expect(result.toggle.listSame).toBe(true);
-    expect(result.toggle.draftSame).toBe(true);
-
-    for (const phase of [
-      result.draft,
-      result.reorder,
-      result.replacement,
-      result.insert,
-      result.remove,
-      result.toggle,
-    ]) {
-      expect(phase.probe.owners).toBe(0);
-      expect(phase.probe.projections).toBe(0);
-      expect(phase.probe.disposed).toBe(0);
+test('mismatched Board seeds preserve borrowed DOM and can be followed by a clean claim', async () => {
+  const page = await newPage(BOARD_FIXTURE);
+  try {
+    const valid = renderS2();
+    for (const [label, html, items] of [
+      ['server-only entry', valid, ONLY_A],
+      ['duplicate wire over client', renderS2([...ONLY_A, SECOND_A]), ONLY_A],
+      ['missing key marker', valid.replace(`<!--${KEY_A}-->`, ''), S2_INITIAL],
+      ['missing list end', valid.replace('<!--oe:/each-->', ''), S2_INITIAL],
+      ['extra tail node', valid.replace('</ul>', '</ul><i>extra</i>'), S2_INITIAL],
+      ['condition branch mismatch', renderS2(S2_INITIAL, false), S2_INITIAL],
+    ] as const) {
+      const { claim } = await inspectClaim({ html, items }, page);
+      expect(claim.failure?.code, label).toBe('OEIR_LEAF_CLAIM_MISMATCH');
+      expect(claim.probe, label).toMatchObject({ subscriptions: 0, unsubscribed: 0 });
+      expect(claim.mutations, label).toEqual([]);
+      expect(claim.domSame, label).toBe(true);
     }
 
-    expect(result.dispose.liveBefore).toBe(claimSubscriptions);
-    expect(result.dispose.defaultDelta).toMatchObject({
-      subscriptions: 0,
-      unsubscribed: claimSubscriptions,
-      disposed: 1,
-    });
-    expect(result.dispose.detachedStillThere).toBe(true);
-    expect(result.dispose.reclaimMutations).toEqual([]);
-    expect(result.dispose.reclaimProbe).toMatchObject({
+    const { claim } = await inspectClaim({ html: valid, items: S2_INITIAL }, page);
+    expectCleanClaim(claim);
+    expect(claim.domSame).toBe(true);
+    expect(claim.texts).toEqual(['A: 0', 'C: 0']);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Board claim activates value changes without replacing keyed nodes', async () => {
+  const { claim } = await inspectClaim({ html: renderS2(), items: S2_INITIAL, count: 7 });
+  expect(claim.failure).toBeUndefined();
+  expect(claim.retained).toEqual([0, 1]);
+  expect(claim.mutations).toEqual(['characterData', 'characterData']);
+  expect(claim.texts).toEqual(['A: 7', 'C: 7']);
+  expect(claim.probe.subscriptions).toBe(claim.texts.length + 2);
+});
+
+test.each([
+  {
+    label: 'inserts a client-only key',
+    server: S2_INITIAL,
+    items: [...ONLY_A, EXTRA_B, S2_INITIAL[1]!],
+    retained: [0, -1, 1],
+    texts: ['A: 0', 'B: 0', 'C: 0'],
+    markers: ['oe:each', KEY_A, 'oe:k:s:62', KEY_C, 'oe:/each'],
+  },
+  {
+    label: 'reorders duplicate-key occurrences',
+    server: [...ONLY_A, SECOND_A, S2_INITIAL[1]!],
+    items: [S2_INITIAL[1]!, ...ONLY_A, SECOND_A],
+    retained: [2, 0, 1],
+    texts: ['C: 0', 'A: 0', 'A2: 0'],
+    markers: ['oe:each', KEY_C, KEY_A, KEY_A, 'oe:/each'],
+  },
+])('Board claim $label', async ({ server, items, retained, texts, markers }) => {
+  const { claim } = await inspectClaim({ html: renderS2(server), items });
+  expect(claim.failure).toBeUndefined();
+  expect(claim.retained).toEqual(retained);
+  expect(claim.texts).toEqual(texts);
+  expect(claim.markers).toEqual(markers);
+  expect(claim.mutations).toContain('childList');
+  expect(claim.mutations).not.toContain('characterData');
+  expect(claim.probe).toMatchObject({ subscriptions: texts.length + 2, unsubscribed: 0 });
+});
+
+test('Board claim-inserted duplicate reclaims with the same subscription count', async () => {
+  const { claim, reclaim } = await inspectClaim({
+    html: renderS2(ONLY_A),
+    items: [...ONLY_A, SECOND_A],
+    followup: 'reclaim',
+  });
+  expect(claim.failure).toBeUndefined();
+  expect(claim.retained).toEqual([0, -1]);
+  expect(claim.markers).toEqual(['oe:each', KEY_A, KEY_A, 'oe:/each']);
+  expect(claim.probe.subscriptions).toBe(4);
+  expect(reclaim).toEqual({
+    released: 4,
+    keptRows: true,
+    texts: ['A: 0', 'A2: 0'],
+    markers: ['oe:each', KEY_A, KEY_A, 'oe:/each'],
+    mutations: [],
+    probe: expect.objectContaining({
       owners: 1,
       projections: 1,
-      subscriptions: claimSubscriptions,
+      subscriptions: 4,
       unsubscribed: 0,
-      disposed: 0,
-    });
-    expect(result.dispose.reclaimProbe.subscriptions).not.toBe(claimSubscriptions * 2);
-    expect(result.dispose.reclaimIdentity).toBe(true);
-    expect(result.dispose.detachDelta).toMatchObject({
-      subscriptions: 0,
-      unsubscribed: claimSubscriptions,
-      disposed: 1,
-    });
-    expect(result.dispose.childrenAfterDetach).toBe(0);
+    }),
+    childrenAfterDetach: 0,
+  });
+});
 
-    console.log(
-      `[M08-S2] claim subs=${result.claim.probe.subscriptions} owners=${result.claim.probe.owners} projections=${result.claim.probe.projections} rangeCleanups=${result.claim.probe.rangeCleanups}; ` +
-        `draft Δsubs=${result.draft.probe.subscriptions} Δowners=${result.draft.probe.owners}; ` +
-        `reorder Δsubs=${result.reorder.probe.subscriptions} Δowners=${result.reorder.probe.owners}; ` +
-        `replace Δsubs=${result.replacement.probe.subscriptions} Δowners=${result.replacement.probe.owners}; ` +
-        `insert Δsubs=${result.insert.probe.subscriptions} Δowners=${result.insert.probe.owners}; ` +
-        `remove Δsubs=${result.remove.probe.subscriptions} Δunsub=${result.remove.probe.unsubscribed}; ` +
-        `dispose(false) Δunsub=${result.dispose.defaultDelta.unsubscribed}; reclaim subs=${result.dispose.reclaimProbe.subscriptions} owners=${result.dispose.reclaimProbe.owners}; ` +
-        `dispose(true) Δunsub=${result.dispose.detachDelta.unsubscribed} children=${result.dispose.childrenAfterDetach}`,
+test('an unsupported Board update rolls back without writes and the next update recovers', async () => {
+  const { claim, update } = await inspectClaim({
+    html: renderS2(),
+    items: S2_INITIAL,
+    followup: 'unsupported update',
+  });
+  expectCleanClaim(claim);
+  expect(update).toEqual({
+    rejected: {
+      failure: {
+        code: 'OEIR_LEAF_UNSUPPORTED_KEY',
+        message: expect.stringContaining('list key must be'),
+      },
+      mutations: [],
+      domSame: true,
+      probe: expect.objectContaining({ subscriptions: 4, unsubscribed: 0 }),
+    },
+    keptRows: true,
+    texts: ['A: 0', 'C: 0'],
+    probe: expect.objectContaining({ subscriptions: 4, unsubscribed: 0 }),
+  });
+});
+
+test('a clean Board claim preserves the draft and balances keyed updates and disposal', async () => {
+  const label = '<tag>&';
+  const initial = [{ id: 'a', label }, S2_INITIAL[1]!];
+  const html = renderS2(initial);
+  const page = await newPage(BOARD_FIXTURE);
+  try {
+    const result = await page.evaluate(
+      async ({ html, initial }) => {
+        const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+          __oeRuntime: Omit<RuntimePage, 'runtimeProbe'> & {
+            runtimeProbe: typeof runtimeProbe;
+          };
+          __oeModule: PageModule;
+        };
+        const host = document.createElement('div');
+        document.body.append(host);
+        host.innerHTML = html;
+        const section = host.firstElementChild!;
+        const list = section.querySelector('ul')!;
+        const branch = section.querySelector('p.on');
+        const draft = section.querySelector<HTMLElement>('#draft')!;
+        const draftText = draft.firstChild!;
+        const selection = document.getSelection()!;
+        draft.focus();
+        selection.setBaseAndExtent(draftText, 1, draftText, 4);
+        const keepsDraftSelection = () =>
+          document.activeElement === draft &&
+          selection.anchorNode === draftText &&
+          selection.anchorOffset === 1 &&
+          selection.focusNode === draftText &&
+          selection.focusOffset === 4;
+        const beforeSelection = keepsDraftSelection();
+
+        const rows = () => [...list.querySelectorAll('li')];
+        const borrowedRows = rows();
+        const serverTexts = borrowedRows.map((row) => row.textContent);
+        const originalNodes = [...host.querySelectorAll('*')].flatMap((node) => [
+          node,
+          ...node.childNodes,
+        ]);
+        const sameNodes = (before: readonly Node[], after: readonly Node[]) =>
+          before.length === after.length &&
+          before.every((node, position) => node === after[position]);
+
+        const open = runtime.signal(true);
+        const items = runtime.signal(initial);
+        const count = runtime.signal(0);
+        const recipe = (owner: unknown) =>
+          factories.createBoardRecipe!(owner, {
+            props: {},
+            bindings: { open, items, count },
+            propsChanged: runtime.signal(0),
+          });
+
+        const mountHost = document.createElement('div');
+        const mountScope = new runtime.LifetimeScope();
+        const mounted = runtime.insertRecipe(mountScope, recipe(mountScope), mountHost);
+        const mountedHtml = mountHost.innerHTML;
+        mounted.dispose(true);
+        mountScope.dispose(false);
+
+        const claimWithoutCreatingNodes = (scope: InstanceType<typeof runtime.LifetimeScope>) => {
+          const methods = ['createElement', 'createTextNode', 'createComment'] as const;
+          for (const method of methods) {
+            Object.defineProperty(document, method, {
+              configurable: true,
+              value: () => {
+                throw new Error(`clean claim called document.${method}`);
+              },
+            });
+          }
+          try {
+            return runtime.claimRecipe(scope, recipe(scope), host);
+          } finally {
+            for (const method of methods) Reflect.deleteProperty(document, method);
+          }
+        };
+
+        const observed: string[] = [];
+        const observer = new MutationObserver((records) => {
+          observed.push(...records.map(({ type }) => type));
+        });
+        observer.observe(host, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+        const mutations = () => [
+          ...observed.splice(0),
+          ...observer.takeRecords().map(({ type }) => type),
+        ];
+        const probe = () => runtime.runtimeProbe.snapshot();
+        const scope = new runtime.LifetimeScope();
+        runtime.runtimeProbe.reset();
+        const projection = claimWithoutCreatingNodes(scope);
+        const claim = {
+          mutations: mutations(),
+          probe: probe(),
+          keepsDraftSelection: beforeSelection && keepsDraftSelection(),
+          branchSame: section.querySelector('p.on') === branch,
+          draftSame: section.querySelector('#draft') === draft && draft.firstChild === draftText,
+          sameNodes: sameNodes(
+            originalNodes,
+            [...host.querySelectorAll('*')].flatMap((node) => [node, ...node.childNodes]),
+          ),
+          texts: rows().map((row) => row.textContent),
+        };
+
+        const mutationsFor = async (update: () => void) => {
+          update();
+          await Promise.resolve();
+          await Promise.resolve();
+          await Promise.resolve();
+          return {
+            mutations: mutations(),
+            probe: probe(),
+            retained: rows().map((row) => borrowedRows.indexOf(row)),
+            texts: rows().map((row) => row.textContent),
+          };
+        };
+        const first = initial[0]!;
+        const second = initial[1]!;
+        const edited = { id: first.id, label: 'A2' };
+        const textUpdate = await mutationsFor(() => {
+          count.value = 9;
+        });
+        const reorder = await mutationsFor(() => {
+          items.value = [second, first];
+        });
+        const markers = [...list.childNodes].flatMap((node) =>
+          node instanceof Comment ? [node.data] : [],
+        );
+        const replacement = await mutationsFor(() => {
+          items.value = [edited, second];
+        });
+        const insert = await mutationsFor(() => {
+          items.value = [edited, { id: 'b', label: 'B' }, second];
+        });
+        const remove = await mutationsFor(() => {
+          items.value = [edited, second];
+        });
+        const toggle = {
+          ...(await mutationsFor(() => {
+            open.value = false;
+          })),
+          replacedBranch:
+            section.querySelector('p.on') === null && section.querySelector('em.off') !== null,
+          siblingsSame:
+            host.firstElementChild === section &&
+            section.querySelector('ul') === list &&
+            section.querySelector('#draft') === draft,
+        };
+
+        projection.dispose(false);
+        const dispose = probe();
+        const detachedStillThere = host.contains(section);
+        projection.dispose(true);
+        const repeatedDisposeKeepsDom = host.contains(section);
+
+        open.value = true;
+        items.value = initial;
+        count.value = 0;
+        host.innerHTML = html;
+        mutations();
+        const reclaimNodes = [...host.querySelectorAll('*')].flatMap((node) => [
+          node,
+          ...node.childNodes,
+        ]);
+        runtime.runtimeProbe.reset();
+        const nextScope = new runtime.LifetimeScope();
+        const reclaimed = claimWithoutCreatingNodes(nextScope);
+        const reclaim = {
+          probe: probe(),
+          mutations: mutations(),
+          sameNodes: sameNodes(
+            reclaimNodes,
+            [...host.querySelectorAll('*')].flatMap((node) => [node, ...node.childNodes]),
+          ),
+        };
+        observer.disconnect();
+        reclaimed.dispose(true);
+        return {
+          mountedHtml,
+          serverTexts,
+          claim,
+          textUpdate,
+          reorder,
+          markers,
+          replacement,
+          insert,
+          remove,
+          toggle,
+          dispose,
+          detachedStillThere,
+          repeatedDisposeKeepsDom,
+          reclaim,
+          detach: probe(),
+          childrenAfterDetach: host.childNodes.length,
+        };
+      },
+      { html, initial },
     );
 
+    expect(html).toContain('&lt;tag&gt;&amp;');
+    expect(result.mountedHtml).toBe(html);
+    expect(result.serverTexts).toEqual([`${label}: 0`, 'C: 0']);
+    expect(result.claim).toMatchObject({
+      mutations: [],
+      keepsDraftSelection: true,
+      branchSame: true,
+      draftSame: true,
+      sameNodes: true,
+      texts: result.serverTexts,
+      probe: {
+        owners: 1,
+        projections: 1,
+        regions: 1,
+        rangeCleanups: 1,
+        unsubscribed: 0,
+        disposed: 0,
+      },
+    });
+    const active = result.claim.probe;
+    expect(active.subscriptions).toBe(4);
+    expect(result.textUpdate).toEqual({
+      retained: [0, 1],
+      texts: [`${label}: 9`, 'C: 9'],
+      mutations: ['characterData', 'characterData'],
+      probe: active,
+    });
+    expect(result.reorder.mutations).toContain('childList');
+    expect(result.reorder.mutations).not.toContain('characterData');
+    expect(result.markers).toEqual(['oe:each', KEY_C, KEY_A, 'oe:/each']);
+    expect(result.reorder).toMatchObject({ retained: [1, 0], texts: ['C: 9', `${label}: 9`] });
+    expect(result.replacement).toMatchObject({ retained: [0, 1], texts: ['A2: 9', 'C: 9'] });
+    expect(result.insert).toMatchObject({ retained: [0, -1, 1], texts: ['A2: 9', 'B: 9', 'C: 9'] });
+    expect(result.remove).toMatchObject({ retained: [0, 1], texts: ['A2: 9', 'C: 9'] });
+    expect(result.toggle).toMatchObject({ replacedBranch: true, siblingsSame: true });
+    for (const [phase, subscriptions, unsubscribed] of [
+      [result.reorder, 4, 0],
+      [result.replacement, 4, 0],
+      [result.insert, 5, 0],
+      [result.remove, 5, 1],
+      [result.toggle, 5, 1],
+    ] as const) {
+      expect(phase.probe).toMatchObject({
+        owners: 1,
+        projections: 1,
+        disposed: 0,
+        subscriptions,
+        unsubscribed,
+      });
+    }
+    expect(result.dispose).toMatchObject({ subscriptions: 5, unsubscribed: 5, disposed: 1 });
+    expect(result.detachedStillThere).toBe(true);
+    expect(result.repeatedDisposeKeepsDom).toBe(true);
+    expect(result.reclaim).toMatchObject({
+      mutations: [],
+      sameNodes: true,
+      probe: { owners: 1, projections: 1, subscriptions: 4, unsubscribed: 0, disposed: 0 },
+    });
+    expect(result.detach).toMatchObject({ subscriptions: 4, unsubscribed: 4, disposed: 1 });
+    expect(result.childrenAfterDetach).toBe(0);
+  } finally {
     await page.close();
-  }, 120_000);
-});
+  }
+}, 120_000);

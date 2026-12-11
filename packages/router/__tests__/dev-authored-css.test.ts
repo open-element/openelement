@@ -23,7 +23,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'nod
 import { createServer as createHttpServer } from 'node:http';
 import { join } from 'node:path';
 import process from 'node:process';
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test } from 'vitest';
 import {
   chromium,
   firefox,
@@ -37,8 +37,11 @@ import type { ViteDevServer } from 'vite';
 import { styleRequestModuleId } from '../src/vite/internal/style-requests.ts';
 import { styleAssetGraphId } from '../src/vite/internal/style-assets.ts';
 import { openElement } from '../src/vite/app-vite.ts';
+import { VIRTUAL_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
+import { STYLE_SHEET_READY } from '@openelement/protocol/style-sheet';
 
 const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/dev-authored-css');
+const SUBPATH = '/sub/';
 
 /** The 1×1 PNG the authored sheet references through `url('./card.png')`. */
 const CARD_PNG_BASE64 =
@@ -129,7 +132,7 @@ export const openElement = defineIslandConfig({
 
 export default function DevCssCard(props: { label: string }) {
   return (
-    <article class='card card-extra'>
+    <article class='card card-extra px-4'>
       <span class='card-inner'>{props.label ?? ''}</span>
       <span class='card-relative'></span>
     </article>
@@ -151,7 +154,7 @@ export const openElement = defineIslandConfig({
 });
 
 export default function DevCssLightCard(props: { label: string }) {
-  return <section class='light-card'>{props.label ?? ''}</section>;
+  return <section class='light-card m-2'>{props.label ?? ''}</section>;
 }
 `;
 
@@ -165,7 +168,7 @@ import '../islands/dev-css-light-card.tsx';
 
 export function DevCssPage() {
   return (
-    <main id='dev-css-page'>
+    <main id='dev-css-page' class='p-6'>
       <p class='light-card-shared' id='unrelated'>unrelated document text</p>
       <dev-css-card label='one'></dev-css-card>
       <dev-css-card label='two'></dev-css-card>
@@ -192,10 +195,7 @@ function writeFixture(): void {
   writeFileSync(join(FIXTURE_DIR, 'app/islands/card-extra.css'), CARD_EXTRA_CSS, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/card.css'), CARD_CSS, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/light-card.css'), LIGHT_CARD_CSS, 'utf8');
-  // The public asset the authored sheet points at with a base-absolute URL,
-  // and the sibling the relative reference names (never requested in dev: the
-  // dev-server integration claims source-relative paths — the probe is the
-  // REWRITE, which is what makes both deliveries resolve the same resource).
+  // The stylesheet exercises both a public URL and a source-relative asset.
   writeFileSync(join(FIXTURE_DIR, 'public/card.png'), Buffer.from(CARD_PNG_BASE64, 'base64'));
   writeFileSync(
     join(FIXTURE_DIR, 'app/islands/card-sibling.png'),
@@ -216,6 +216,7 @@ function writeFixture(): void {
 }
 
 const CARD_CSS_PATH = join(FIXTURE_DIR, 'app/islands/card.css');
+const LIGHT_CARD_CSS_PATH = join(FIXTURE_DIR, 'app/islands/light-card.css');
 
 // ─── Dev server harness ─────────────────────────────────────────────────────
 
@@ -230,10 +231,15 @@ interface DevHandle {
   close: () => Promise<void>;
 }
 
-async function bootDev(options: Record<string, unknown> = {}, base = '/'): Promise<DevHandle> {
+async function bootDev(base: '/' | typeof SUBPATH): Promise<DevHandle> {
   const { createServer } = await import('vite');
   let server: ViteDevServer;
-  let httpServer: ReturnType<typeof createHttpServer> | undefined;
+  const httpServer = createHttpServer((request, response) => {
+    server.middlewares(request, response, () => {
+      response.statusCode = 404;
+      response.end('not found');
+    });
+  });
   // Vite derives `import.meta.env.DEV`/`PROD` from NODE_ENV when it resolves
   // the config. An ambient `NODE_ENV=production` (CI shells, release tooling)
   // would silently serve the PROD branches of the generated entry — no island
@@ -243,15 +249,9 @@ async function bootDev(options: Record<string, unknown> = {}, base = '/'): Promi
   const ambientNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'development';
   try {
-    httpServer = createHttpServer((request, response) => {
-      server.middlewares(request, response, () => {
-        response.statusCode = 404;
-        response.end('not found');
-      });
-    });
     await new Promise<void>((resolve, reject) => {
-      httpServer!.once('error', reject);
-      httpServer!.listen(0, '127.0.0.1', resolve);
+      httpServer.once('error', reject);
+      httpServer.listen(0, '127.0.0.1', resolve);
     });
     server = await createServer({
       root: FIXTURE_DIR,
@@ -261,21 +261,20 @@ async function bootDev(options: Record<string, unknown> = {}, base = '/'): Promi
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
       // The browser tests need the real HMR channel, so the dev server owns
       // the WebSocket on the harness's own HTTP server.
-      server: { middlewareMode: true, hmr: { server: httpServer! } },
+      server: { middlewareMode: true, hmr: { server: httpServer } },
       plugins: openElement({
         routesDir: 'app/routes',
         islandsDir: 'app/islands',
         layout: false,
-        ...options,
+        ...(base === SUBPATH ? { tailwind: {} } : {}),
       }),
     });
+  } catch (error) {
+    httpServer.close();
+    throw error;
   } finally {
     if (ambientNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = ambientNodeEnv;
-    // The fixture stays the process cwd for the whole file (see beforeAll):
-    // the dev island client's load() hook scans from process.cwd() at REQUEST
-    // time, so a cwd restored after createServer serves an island-free client
-    // entry and nothing hydrates (#951).
   }
   const hotPayloads: DevHandle['hotPayloads'] = [];
   const hot = server.environments.client.hot;
@@ -295,7 +294,8 @@ async function bootDev(options: Record<string, unknown> = {}, base = '/'): Promi
     close: async () => {
       try {
         await new Promise<void>((resolve, reject) => {
-          httpServer!.close((error) => (error ? reject(error) : resolve()));
+          httpServer.close((error) => (error ? reject(error) : resolve()));
+          httpServer.closeAllConnections();
         });
       } finally {
         await server.close();
@@ -317,8 +317,8 @@ interface FetchedResource {
 }
 
 async function fetchResource(handle: DevHandle, path: string): Promise<FetchedResource> {
-  const response = await fetch(`${handle.base}${path}`, {
-    headers: { accept: 'text/css,*/*;q=0.1' },
+  const response = await fetch(new URL(path, handle.origin), {
+    headers: { accept: 'text/css,*/*;q=0.1', 'sec-fetch-dest': 'style' },
   });
   return {
     status: response.status,
@@ -327,7 +327,7 @@ async function fetchResource(handle: DevHandle, path: string): Promise<FetchedRe
   };
 }
 
-/** The authored stylesheet resource URLs a served document declares. */
+/** The static stylesheet resource URLs a served document declares. */
 function declaredStyleLinks(doc: string): string[] {
   return [...doc.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles \/>/g)].map(
     (match) => match[1]!,
@@ -350,29 +350,30 @@ async function cardResourceUrl(handle: DevHandle, doc: string): Promise<string> 
   );
 }
 
-const handles: DevHandle[] = [];
-let previousCwd = '';
+let subpathHandle: DevHandle | undefined;
+let rootHandle: DevHandle | undefined;
 
-beforeAll(() => {
-  writeFixture();
-  // The dev island client's load() hook scans from process.cwd() at request
-  // time (#951), so the fixture is the process cwd for this file's whole run.
-  previousCwd = process.cwd();
-  process.chdir(FIXTURE_DIR);
-});
+async function rootDev(): Promise<DevHandle> {
+  return (rootHandle ??= await bootDev('/'));
+}
 
-afterEach(async () => {
-  for (const handle of handles.splice(0)) await handle.close();
-});
+async function subpathDev(): Promise<DevHandle> {
+  return (subpathHandle ??= await bootDev(SUBPATH));
+}
 
-afterAll(() => {
-  process.chdir(previousCwd);
-  rmSync(FIXTURE_DIR, { recursive: true, force: true });
+// Keep the Vite root distinct from process.cwd() for both configurations.
+beforeAll(writeFixture);
+
+afterAll(async () => {
+  try {
+    await Promise.all([rootHandle?.close(), subpathHandle?.close()]);
+  } finally {
+    rmSync(FIXTURE_DIR, { recursive: true, force: true });
+  }
 });
 
 test('dev SSR and the adapter share external authored CSS resources', async () => {
-  const handle = await bootDev();
-  handles.push(handle);
+  const handle = await rootDev();
   const doc = await fetchDocument(handle);
 
   const cardUrl = await cardResourceUrl(handle, doc);
@@ -453,65 +454,6 @@ test('dev SSR and the adapter share external authored CSS resources', async () =
   );
 });
 
-// ─── 4. HMR over the resource ───────────────────────────────────────────────
-
-test('a CSS-only edit updates the resource and sends a module update, not a reload', async () => {
-  const handle = await bootDev();
-  handles.push(handle);
-  // Prime the module graphs as a browsing client would: the SSR document was
-  // rendered, and the client holds the island module and its edge adapter.
-  await fetchDocument(handle);
-  const cardImporter = join(FIXTURE_DIR, 'app/islands/dev-css-card.tsx');
-  await handle.server.environments.client.transformRequest(cardImporter);
-  await handle.server.environments.client.transformRequest(
-    styleAssetGraphId(cardEdgeKey('dev-css-card.tsx', './card.css')),
-  );
-  const original = readFileSync(CARD_CSS_PATH, 'utf8');
-  // Only the payloads the EDIT produces are in scope: priming a client graph
-  // by hand can trip Vite's dependency optimizer, which reloads on its own.
-  handle.hotPayloads.length = 0;
-
-  try {
-    writeFileSync(CARD_CSS_PATH, original.replace('rgb(11, 22, 33)', 'rgb(44, 55, 66)'), 'utf8');
-    // The dev server's file watcher is asynchronous: give it a bounded window
-    // to move the served bytes.
-    const deadline = Date.now() + 10_000;
-    let updated = false;
-    while (Date.now() < deadline) {
-      const doc = await fetchDocument(handle);
-      const url = await cardResourceUrl(handle, doc);
-      const fetched = await fetchResource(handle, url);
-      if (fetched.body.includes('rgb(44, 55, 66)')) {
-        updated = true;
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    expect(updated, 'the served resource carries the edit').toBe(true);
-    // The update payload is pushed by the file-change cycle, which can settle
-    // just after the resource's bytes move: give it a bounded window.
-    const payloadDeadline = Date.now() + 5_000;
-    while (
-      Date.now() < payloadDeadline &&
-      !handle.hotPayloads.some((payload) => payload.type === 'update')
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    expect(
-      handle.hotPayloads.filter((payload) => payload.type === 'full-reload'),
-      'a CSS-only edit never full-reloads the page',
-    ).toEqual([]);
-    expect(
-      handle.hotPayloads.flatMap((payload) => payload.updates ?? []).map((entry) => entry.type),
-      'the edited edge receives a module update',
-    ).toContain('js-update');
-  } finally {
-    writeFileSync(CARD_CSS_PATH, original, 'utf8');
-  }
-});
-
-// ─── 5. Real browsers ───────────────────────────────────────────────────────
-
 const ENGINE_FACTORIES: Array<[string, BrowserEngine]> = [
   ['chromium', chromium],
   ['firefox', firefox],
@@ -581,38 +523,47 @@ function readPageState(page: Page): Promise<PageState> {
 async function openPages(
   browser: Browser,
   base: string,
-): Promise<{ context: BrowserContext; page: Page; requested: string[] }> {
+): Promise<{ context: BrowserContext; page: Page; served: Set<string>; failed: string[] }> {
   const context = await browser.newContext();
-  const page = await context.newPage();
-  const requested: string[] = [];
-  page.on('response', (response) => {
-    const url = response.url();
-    if (url.includes('.css') || url.includes('card.png'))
-      requested.push(`${response.status()} ${url}`);
-  });
-  await page.addInitScript(() => {
-    (window as unknown as { __devCssLoads: number }).__devCssLoads = 0;
-    window.addEventListener('load', () => {
-      (window as unknown as { __devCssLoads: number }).__devCssLoads += 1;
+  try {
+    const page = await context.newPage();
+    const served = new Set<string>();
+    const failed: string[] = [];
+    page.on('response', (response) => {
+      if (response.status() >= 400) failed.push(`${response.status()} ${response.url()}`);
+      else served.add(response.url());
     });
-  });
-  await page.goto(`${base}/`, { waitUntil: 'load' });
-  await page.waitForFunction(
-    () =>
-      customElements.get('dev-css-card') !== undefined &&
-      customElements.get('dev-css-light-card') !== undefined,
-    undefined,
-    { timeout: 30_000 },
-  );
-  return { context, page, requested };
+    const aborted: string[] = [];
+    page.on('requestfailed', (request) => aborted.push(request.url()));
+    await page.addInitScript(() => {
+      (window as unknown as { __devCssLoads: number }).__devCssLoads = 0;
+      window.addEventListener('load', () => {
+        (window as unknown as { __devCssLoads: number }).__devCssLoads += 1;
+      });
+    });
+    await page.goto(`${base}/`, { waitUntil: 'load' });
+    await page.waitForFunction(
+      () =>
+        customElements.get('dev-css-card') !== undefined &&
+        customElements.get('dev-css-light-card') !== undefined,
+      undefined,
+      { timeout: 30_000 },
+    );
+    // A Vite transform superseded during the initial module load may abort,
+    // but every requested URL still needs a successful response.
+    failed.push(...aborted.filter((url) => !served.has(url)));
+    return { context, page, served, failed };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
 }
 
 for (const [name, engine] of ENGINE_FACTORIES) {
   test(`[${name}] authored CSS is delivered from the external dev resources`, async () => {
-    const handle = await bootDev();
-    handles.push(handle);
+    const handle = await rootDev();
     const browser = await browserFor(name, engine);
-    const { context, page, requested } = await openPages(browser, handle.base);
+    const { context, page, served } = await openPages(browser, handle.base);
     try {
       const state = await readPageState(page);
       expect(state.shadowColor, 'the shadow component is styled from its sheet').toBe(
@@ -636,15 +587,12 @@ for (const [name, engine] of ENGINE_FACTORIES) {
       expect(state.relativeBackground, 'the rewritten relative url() reached the sheet').toContain(
         '/app/islands/card-sibling.png',
       );
+      expect(served, 'the browser fetched the referenced asset').toContain(
+        `${handle.origin}/card.png`,
+      );
       expect(
-        requested.some((entry) => entry.includes('200') && entry.endsWith('/card.png')),
-        `the browser fetched the referenced asset (${requested.join(', ')})`,
-      ).toBe(true);
-      expect(
-        requested.some(
-          (entry) => entry.includes('200') && entry.includes('.openElement/authored-css.'),
-        ),
-        `the browser fetched the external stylesheet resource (${requested.join(', ')})`,
+        [...served].some((url) => url.includes('.openElement/authored-css.')),
+        'the browser fetched the external stylesheet resource',
       ).toBe(true);
       // Delivery form: no node, and the shared live sheet is adopted.
       expect(state.runtimeNodes, 'no framework stylesheet node exists').toEqual(0);
@@ -657,85 +605,8 @@ for (const [name, engine] of ENGINE_FACTORIES) {
     }
   });
 
-  test(`[${name}] a CSS-only edit updates computed styles without a reload`, async () => {
-    const handle = await bootDev();
-    handles.push(handle);
-    const browser = await browserFor(name, engine);
-    const { context, page } = await openPages(browser, handle.base);
-    const original = readFileSync(CARD_CSS_PATH, 'utf8');
-    try {
-      const before = await readPageState(page);
-      expect(before.shadowColor).toBe('rgb(11, 22, 33)');
-      // The sheet reference must be compared IN the page: a value returned
-      // from evaluate() is serialized, so identity cannot survive the trip.
-      await page.evaluate(() => {
-        (window as unknown as { __devCssSheet?: unknown }).__devCssSheet =
-          document.querySelector('dev-css-card')?.shadowRoot?.adoptedStyleSheets?.[0] ?? null;
-      });
-      writeFileSync(CARD_CSS_PATH, original.replace('rgb(11, 22, 33)', 'rgb(77, 88, 99)'), 'utf8');
-      await page.waitForFunction(
-        () => {
-          const article = document
-            .querySelector('dev-css-card')
-            ?.shadowRoot?.querySelector('.card');
-          return !!article && getComputedStyle(article).color === 'rgb(77, 88, 99)';
-        },
-        undefined,
-        { timeout: 30_000 },
-      );
-      const after = await readPageState(page);
-      const sheetSame = await page.evaluate(
-        () =>
-          (window as unknown as { __devCssSheet?: unknown }).__devCssSheet ===
-          (document.querySelector('dev-css-card')?.shadowRoot?.adoptedStyleSheets?.[0] ?? null),
-      );
-      // Dev dual delivery, measured: the SSR link keeps the copy it parsed
-      // (the browser never re-fetches a `<link>` whose href did not change),
-      // while the live adopted sheet is the edit. The two copies diverge for
-      // exactly this window, and the live one is what the page shows — the
-      // adopted sheet is ordered after the document's own sheets, so a tie
-      // resolves to the newer content, never to the stale one.
-      const divergence = await page.evaluate(() => {
-        const root = document.querySelector('dev-css-card')?.shadowRoot;
-        const link = root?.querySelector('link[data-oe-static-styles]');
-        const linked = link?.sheet;
-        const linkedText =
-          linked === null || linked === undefined
-            ? 'no-link'
-            : [...linked.cssRules].map((rule) => rule.cssText).join('\n');
-        const live = root?.adoptedStyleSheets?.[0];
-        return {
-          linkedText,
-          liveText:
-            live === undefined ? '' : [...live.cssRules].map((rule) => rule.cssText).join('\n'),
-        };
-      });
-      expect(divergence.linkedText, 'the linked copy is a real parsed stylesheet').toContain(
-        'rgb(11, 22, 33)',
-      );
-      expect(
-        divergence.linkedText,
-        'the linked copy is stale until the document renders again',
-      ).not.toContain('rgb(77, 88, 99)');
-      expect(divergence.liveText, 'the live copy carries the edit').toContain('rgb(77, 88, 99)');
-      expect(
-        after.loadCount,
-        `no page reload happened (payloads: ${JSON.stringify(
-          handle.hotPayloads.map((payload) => payload.type),
-        )})`,
-      ).toEqual(1);
-      expect(after.runtimeNodes, 'the update created no node').toEqual(0);
-      expect(sheetSame, 'the update re-filled the SAME sheet object').toBe(true);
-      expect(after.letterSpacing, 'the rest of the sheet is intact').toBe('3px');
-    } finally {
-      writeFileSync(CARD_CSS_PATH, original, 'utf8');
-      await context.close();
-    }
-  });
-
   test(`[${name}] the dev realm cache keeps one sheet per edge and rejects a stale refill`, async () => {
-    const handle = await bootDev();
-    handles.push(handle);
+    const handle = await rootDev();
     const browser = await browserFor(name, engine);
     const { context, page } = await openPages(browser, handle.base);
     try {
@@ -750,70 +621,69 @@ for (const [name, engine] of ENGINE_FACTORIES) {
       );
       expect(adapterUrl, 'the edge adapter module was loaded').not.toBe('');
 
-      const result = await page.evaluate(async (url) => {
-        const text = await fetch(url, { cache: 'no-store' }).then((response) => response.text());
-        const holder = (
-          globalThis as unknown as {
-            __openElementDevStyleSheets?: Map<string, { sheet: CSSStyleSheet }>;
-          }
-        ).__openElementDevStyleSheets;
-        if (holder === undefined) throw new Error('the realm sheet cache is missing');
-        const before = holder.size;
-        const realFetch = window.fetch.bind(window);
-        let call = 0;
-        // Two evaluations of the SAME adapter: the first response is delayed
-        // and stale, the second is immediate and fresh. Only the fresh one may
-        // reach the sheet.
-        window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-          const target = String(input);
-          if (!target.includes('.openElement/authored-css.')) return realFetch(input, init);
-          call += 1;
-          const stale = call === 1;
-          const css = stale
-            ? '.stale-refill-probe{color:rgb(1,2,3)}'
-            : '.fresh-refill-probe{color:rgb(4,5,6)}';
-          return new Promise((resolve) =>
-            setTimeout(
-              () =>
-                resolve(
-                  new Response(css, {
-                    status: 200,
-                    headers: { 'content-type': 'text/css; charset=utf-8' },
-                  }),
-                ),
-              stale ? 600 : 0,
-            ),
-          );
-        };
-        // Built at runtime: a literal `import()` inside an evaluate() body is
-        // rewritten by the test runner's own transform.
-        const loadModule = new Function('url', 'return import(url)') as (
-          url: string,
-        ) => Promise<{ default: CSSStyleSheet }>;
-        const evaluate = async (suffix: string) => {
-          // The blob module has no hierarchical base, so Vite's client import
-          // (the HMR socket, irrelevant to the cache seam under test) is
-          // dropped instead of resolved.
-          const body = text.replace(/^import[^\n]*@vite\/client[^\n]*\n/m, '');
-          const moduleUrl = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+      const result = await page.evaluate(
+        async ({ url, readyKey }) => {
+          const text = await fetch(url, { cache: 'no-store' }).then((response) => response.text());
+          const holder = (
+            globalThis as unknown as {
+              __openElementDevStyleSheets?: Map<string, { sheet: CSSStyleSheet }>;
+            }
+          ).__openElementDevStyleSheets;
+          if (holder === undefined) throw new Error('the realm sheet cache is missing');
+          const before = holder.size;
+          const realFetch = window.fetch.bind(window);
+          let call = 0;
+          const delayed = Promise.withResolvers<Response>();
+          const cssResponse = (css: string) =>
+            new Response(css, { headers: { 'content-type': 'text/css; charset=utf-8' } });
+          window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+            if (!String(input).includes('.openElement/authored-css.'))
+              return realFetch(input, init);
+            return ++call === 1
+              ? delayed.promise
+              : Promise.resolve(cssResponse('.fresh-refill-probe{color:rgb(4,5,6)}'));
+          };
+          // Built at runtime: a literal `import()` inside an evaluate() body is
+          // rewritten by the test runner's own transform.
+          const loadModule = new Function('url', 'return import(url)') as (
+            url: string,
+          ) => Promise<{ default: CSSStyleSheet }>;
+          const evaluate = async (suffix: string) => {
+            // The blob module has no hierarchical base, so Vite's client import
+            // (the HMR socket, irrelevant to the cache seam under test) is
+            // dropped instead of resolved.
+            const body = text.replace(/^import[^\n]*@vite\/client[^\n]*\n/m, '');
+            const moduleUrl = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+            try {
+              return await loadModule(`${moduleUrl}${suffix}`);
+            } finally {
+              URL.revokeObjectURL(moduleUrl);
+            }
+          };
           try {
-            return await loadModule(`${moduleUrl}${suffix}`);
+            const first = await evaluate('#stale');
+            const staleReady = (first.default as unknown as Record<string, unknown>)[readyKey];
+            if (!(staleReady instanceof Promise))
+              throw new Error('the first sheet has no readiness promise');
+            const second = await evaluate('#fresh');
+            const freshReady = (second.default as unknown as Record<string, unknown>)[readyKey];
+            if (!(freshReady instanceof Promise))
+              throw new Error('the second sheet has no readiness promise');
+            await freshReady;
+            delayed.resolve(cssResponse('.stale-refill-probe{color:rgb(1,2,3)}'));
+            await staleReady;
+            return {
+              before,
+              after: holder.size,
+              sameSheet: first.default === second.default,
+              rules: [...second.default.cssRules].map((rule) => rule.cssText).join('\n'),
+            };
           } finally {
-            URL.revokeObjectURL(moduleUrl);
+            window.fetch = realFetch;
           }
-        };
-        const first = await evaluate('#stale');
-        const second = await evaluate('#fresh');
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        window.fetch = realFetch;
-        const rules = second.default.cssRules;
-        return {
-          before,
-          after: holder.size,
-          sameSheet: first.default === second.default,
-          rules: [...rules].map((rule) => rule.cssText).join('\n'),
-        };
-      }, adapterUrl);
+        },
+        { url: adapterUrl, readyKey: STYLE_SHEET_READY },
+      );
 
       expect(result.before, 'one entry per registered edge').toBeGreaterThan(0);
       expect(result.after, 'evaluating an edge again adds no entry').toEqual(result.before);
@@ -828,8 +698,7 @@ for (const [name, engine] of ENGINE_FACTORIES) {
   });
 
   test(`[${name}] an unfetchable authored resource is reported, never inlined`, async () => {
-    const handle = await bootDev();
-    handles.push(handle);
+    const handle = await rootDev();
     const browser = await browserFor(name, engine);
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -863,8 +732,7 @@ for (const [name, engine] of ENGINE_FACTORIES) {
   });
 
   test(`[${name}] a JavaScript-disabled document is styled by the SSR links`, async () => {
-    const handle = await bootDev();
-    handles.push(handle);
+    const handle = await rootDev();
     const browser = await browserFor(name, engine);
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
@@ -891,19 +759,198 @@ for (const [name, engine] of ENGINE_FACTORIES) {
   });
 }
 
-test('a non-root Vite base keeps resource identity and asset resolution', async () => {
-  const handle = await bootDev({}, '/sub/');
-  handles.push(handle);
-  // The dev integration answers the DOCUMENT on the bare origin (its own
-  // pre-existing base handling), while every URL the framework produces
-  // carries the configured base — which is what this test pins.
+test('light and shadow CSS edits update the same base deployment in every engine', async () => {
+  await rootHandle?.close();
+  rootHandle = undefined;
+  const handle = await subpathDev();
+  const sessions: Array<{
+    name: string;
+    page: Page;
+    documentSheets: number;
+    shadowSheets: number;
+    timeOrigin: number;
+  }> = [];
+  const contexts: BrowserContext[] = [];
+  const cardCss = readFileSync(CARD_CSS_PATH, 'utf8');
+  const lightCss = readFileSync(LIGHT_CARD_CSS_PATH, 'utf8');
+  try {
+    for (const [name, engine] of ENGINE_FACTORIES) {
+      const browser = await browserFor(name, engine);
+      const { context, page, served, failed } = await openPages(browser, handle.base);
+      contexts.push(context);
+      const before = await readPageState(page);
+      const styles = await page.evaluate(() => {
+        const card = document.querySelector('dev-css-card');
+        const sheets = card?.shadowRoot?.adoptedStyleSheets;
+        const authoredSheet = sheets?.find((sheet) =>
+          [...sheet.cssRules].some((rule) => rule.cssText.includes('--card-tone')),
+        );
+        if (authoredSheet === undefined) throw new Error('missing adopted authored sheet');
+        // Keep the object in its own realm so the post-edit check compares identity.
+        (window as unknown as { __devCssSheet: CSSStyleSheet }).__devCssSheet = authoredSheet;
+        return {
+          timeOrigin: performance.timeOrigin,
+          shadowPadding: getComputedStyle(card!.shadowRoot!.querySelector('.card')!).paddingLeft,
+          lightMargin: getComputedStyle(document.querySelector('.light-card')!).marginTop,
+          pagePadding: getComputedStyle(document.getElementById('dev-css-page')!).paddingTop,
+        };
+      });
+      sessions.push({
+        name,
+        page,
+        documentSheets: before.documentSheets,
+        shadowSheets: before.shadowSheets,
+        timeOrigin: styles.timeOrigin,
+      });
+      expect(before.shadowColor).toBe('rgb(11, 22, 33)');
+      expect(before.lightColor).toBe('rgb(0, 0, 200)');
+      expect(before.hostDisplay).toBe('block');
+      expect(before.runtimeNodes).toBe(0);
+      expect(before.shadowSheets).toBeGreaterThan(0);
+      expect(before.documentSheets).toBeGreaterThan(0);
+      expect(styles.shadowPadding, `${name}: Tailwind in shadow DOM`).toBe('16px');
+      expect(styles.lightMargin, `${name}: Tailwind in light DOM`).toBe('8px');
+      expect(styles.pagePadding, `${name}: Tailwind on the document`).toBe('24px');
+      const asset = `${handle.base}/app/islands/card-sibling.png`;
+      expect(before.relativeBackground, `${name}: the sheet resolves the base asset`).toContain(
+        asset,
+      );
+      expect(served, `${name}: the browser fetched the stylesheet's relative asset`).toContain(
+        asset,
+      );
+      expect(failed, `${name}: every requested module and resource is served`).toEqual([]);
+      expect(served.size, `${name}: the client module graph requested resources`).toBeGreaterThan(
+        10,
+      );
+    }
+
+    handle.hotPayloads.length = 0;
+    writeFileSync(
+      LIGHT_CARD_CSS_PATH,
+      lightCss.replace('rgb(0, 0, 200)', 'rgb(7, 70, 70)'),
+      'utf8',
+    );
+    for (const { name, page, documentSheets, timeOrigin } of sessions) {
+      await page.waitForFunction(
+        () => {
+          const section = document.querySelector('.light-card');
+          return section !== null && getComputedStyle(section).color === 'rgb(7, 70, 70)';
+        },
+        undefined,
+        { timeout: 20_000 },
+      );
+      const afterLight = await readPageState(page);
+      expect(afterLight.runtimeNodes, `${name}: the light edit creates no node`).toBe(0);
+      expect(afterLight.documentSheets, `${name}: the light edit preserves the sheet count`).toBe(
+        documentSheets,
+      );
+      expect(await page.evaluate(() => performance.timeOrigin), `${name}: light edit`).toBe(
+        timeOrigin,
+      );
+    }
+
+    writeFileSync(CARD_CSS_PATH, cardCss.replace('rgb(11, 22, 33)', 'rgb(77, 88, 99)'), 'utf8');
+    for (const { name, page, shadowSheets, timeOrigin } of sessions) {
+      await page.waitForFunction(
+        () => {
+          const article = document
+            .querySelector('dev-css-card')
+            ?.shadowRoot?.querySelector('.card');
+          return !!article && getComputedStyle(article).color === 'rgb(77, 88, 99)';
+        },
+        undefined,
+        { timeout: 15_000 },
+      );
+      const after = await readPageState(page);
+      // Dev dual delivery, measured: the SSR link keeps the copy it parsed
+      // (the browser never re-fetches a `<link>` whose href did not change),
+      // while the live adopted sheet is the edit. The two copies diverge for
+      // exactly this window, and the live one is what the page shows — the
+      // adopted sheet is ordered after the document's own sheets, so a tie
+      // resolves to the newer content, never to the stale one.
+      const divergence = await page.evaluate(() => {
+        const root = document.querySelector('dev-css-card')?.shadowRoot;
+        const link = root?.querySelector('link[data-oe-static-styles]');
+        const linked = link?.sheet;
+        const linkedText =
+          linked === null || linked === undefined
+            ? 'no-link'
+            : [...linked.cssRules].map((rule) => rule.cssText).join('\n');
+        const original = (window as unknown as { __devCssSheet?: CSSStyleSheet }).__devCssSheet;
+        const live = root?.adoptedStyleSheets.find((sheet) => sheet === original);
+        return {
+          linkedText,
+          liveText:
+            live === undefined ? '' : [...live.cssRules].map((rule) => rule.cssText).join('\n'),
+          sameSheet: live !== undefined,
+        };
+      });
+      expect(divergence.linkedText, 'the linked copy is a real parsed stylesheet').toContain(
+        'rgb(11, 22, 33)',
+      );
+      expect(
+        divergence.linkedText,
+        'the linked copy is stale until the document renders again',
+      ).not.toContain('rgb(77, 88, 99)');
+      expect(divergence.liveText, 'the live copy carries the edit').toContain('rgb(77, 88, 99)');
+      expect(
+        await page.evaluate(() => performance.timeOrigin),
+        `no page reload happened (payloads: ${JSON.stringify(
+          handle.hotPayloads.map((payload) => payload.type),
+        )})`,
+      ).toEqual(timeOrigin);
+      expect(after.runtimeNodes, name + ': ' + 'the update created no node').toEqual(0);
+      expect(after.shadowSheets, `${name}: the shadow edit preserves the sheet count`).toBe(
+        shadowSheets,
+      );
+      expect(divergence.sameSheet, `${name}: the update refilled the same sheet object`).toBe(true);
+      expect(after.letterSpacing, 'the rest of the sheet is intact').toBe('3px');
+    }
+    const updatedDocument = await fetchDocument(handle);
+    const href = await cardResourceUrl(handle, updatedDocument);
+    const resource = await fetchResource(handle, href);
+    expect(resource.body).toContain('rgb(77, 88, 99)');
+    expect(handle.hotPayloads.filter((payload) => payload.type === 'full-reload')).toEqual([]);
+    expect(
+      handle.hotPayloads.flatMap((payload) => payload.updates ?? []).map(({ type }) => type),
+    ).toContain('js-update');
+  } finally {
+    try {
+      await Promise.all(contexts.map((context) => context.close()));
+    } finally {
+      writeFileSync(CARD_CSS_PATH, cardCss, 'utf8');
+      writeFileSync(LIGHT_CARD_CSS_PATH, lightCss, 'utf8');
+    }
+  }
+});
+
+test('a non-root Vite base serves the app, Vite modules and linked styles', async () => {
+  const handle = await subpathDev();
+  const document = await fetch(`${handle.base}/`);
+  expect(document.status).toBe(200);
+  expect(document.headers.get('content-type')).toContain('text/html');
+  const html = await document.text();
+  expect(html).toContain(`${SUBPATH}client/islands/client.js`);
+  expect(html).toContain(`${SUBPATH}@vite/client`);
+  const viteClient = await fetch(`${handle.base}/@vite/client`);
+  expect(viteClient.status).toBe(200);
+  expect(viteClient.headers.get('content-type')).toMatch(/javascript/);
+  expect(await viteClient.text()).toContain('createHotContext');
+  const serverEntry = await handle.server.ssrLoadModule(VIRTUAL_ENTRY_ID);
+  expect(serverEntry.default.fetch).toBeTypeOf('function');
+
   const doc = await (await fetch(`${handle.origin}/`)).text();
-  const urls = [...new Set(declaredStyleLinks(doc))];
+  const links = [...new Set(declaredStyleLinks(doc))];
+  const urls = links.filter((href) => href.includes('/authored-css.'));
   expect(urls.length).toEqual(2);
+  expect([...new Set(declaredStyleLinks(html))]).toEqual(links);
   for (const href of urls) {
     expect(href, 'the dev resource URL carries the configured base').toMatch(
       /^\/sub\/\.openElement\/authored-css\.[0-9a-f]{16}\.css$/,
     );
+    const resource = await fetchResource(handle, href);
+    expect(resource.status, `GET ${href}`).toBe(200);
+    expect(resource.contentType).toContain('text/css');
   }
   const cardUrl = await cardResourceUrl(handle, doc);
   const resource = await fetchResource(handle, cardUrl);
@@ -912,7 +959,13 @@ test('a non-root Vite base keeps resource identity and asset resolution', async 
   expect(resource.body, 'asset references carry the base too').toMatch(
     /url\((['"]?)\/sub\/app\/islands\/card-sibling\.png\1\)/,
   );
-  // dev-nonroot-base.test.ts exercises the browser pipeline under this base.
+  const tailwind = [...html.matchAll(/<link rel="stylesheet" href="([^"]*tailwind[^"]*)"/g)];
+  expect(tailwind.length).toBeGreaterThan(0);
+  for (const [, href] of tailwind) {
+    const sheet = await fetchResource(handle, href!);
+    expect(sheet.status, `GET ${href}`).toBe(200);
+    expect(sheet.contentType, `GET ${href}`).toContain('text/css');
+  }
 });
 
 afterAll(async () => {

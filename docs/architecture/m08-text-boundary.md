@@ -122,7 +122,7 @@ refresh bindings. [List protocol](./m08-list-wire.md) ·
 - [Text wire compiler cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.text-boundary.test.ts)
   cover markers, normalization, source locations and parser admission.
   [Text claim cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.text-boundary.browser.test.ts)
-  and [lazy write and cursor cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.text-boundary.lazy-and-cursor.browser.test.ts)
+  and [lazy write and cursor cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.text-boundary.lazy-and-cursor-cases.ts)
   exercise empty/value transitions, zero mutation, rollback and parser behavior.
 - [Condition claim cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.claim-condition.browser.test.ts)
   cover setup snapshots, branch lifecycle, shared cursor and activation

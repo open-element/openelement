@@ -13,14 +13,14 @@
  * train red.
  *
  * Contract:
- *   - read-only against npm (`npm view <pkg> dist-tags --json` and
- *     `npm view <pkg> versions --json`); it never publishes or moves a tag.
+ *   - read-only against npm (`npm view <pkg> dist-tags versions --json`);
+ *     it never publishes or moves a tag.
  *   - the sync writes docs/release/release-state.json's registry sections
  *     and refreshes the site's ignored release-line module through its
  *     content generator. The checked-in site consumes this projection.
  *   - `commonCompleteVersion` (the stable intersection, needs full version
  *     sets and a release-admission decision) stays owned by
- *     release:registry-check and the maintainer; the sync never writes it.
+ *     the maintainer and is verified by registry-drift:check.
  *
  * What the sync does NOT do: commit or push. The Release workflow uploads the
  * updated release state as a `registry-release-state` artifact and a
@@ -34,12 +34,6 @@
  * The release train verifies candidate bytes and reconciles the selected
  * package tags before calling this writer. Its read-back fails if npm now
  * serves any unexpected tag, including a change to an unselected package.
- *
- * Relationship to release:registry-check (tools/repo/check-release-state-machine.ts):
- * that checker compares the tracked block against the live registry; this
- * module is the writer that keeps the block worth checking, and the www drift
- * check is the second reader (display vs registry). One authority, three
- * readers — not a second source of truth.
  */
 
 import { readFile, writeFile } from 'node:fs/promises';
@@ -66,6 +60,7 @@ export interface ReleaseStatePackageEntry {
 export interface ReleaseStateDocument {
   schemaVersion: number;
   sourceVersion: string;
+  commonCompleteVersion: string | null;
   packages: ReleaseStatePackageEntry[];
   latestPrerelease: {
     version: string;
@@ -94,26 +89,36 @@ function decode(value: Uint8Array): string {
   return new TextDecoder().decode(value);
 }
 
-async function npmViewJson(packageName: string, field: string): Promise<unknown> {
+/** Read both registry facts from a single npm view response. */
+export async function npmRegistryEvidence(packageName: string): Promise<RegistryEvidence> {
   const result = await spawnCommand('npm', {
-    args: ['view', packageName, field, '--json', '--prefer-online'],
+    args: ['view', packageName, 'dist-tags', 'versions', '--json', '--prefer-online'],
     stdin: 'null',
     stdout: 'piped',
     stderr: 'piped',
   });
   if (!result.success) {
-    throw new Error(`npm view ${packageName} ${field} failed: ${decode(result.stderr).trim()}`);
+    throw new Error(
+      `npm view ${packageName} dist-tags versions failed: ${decode(result.stderr).trim()}`,
+    );
   }
+  let answer: unknown;
   try {
-    return JSON.parse(decode(result.stdout)) as unknown;
+    answer = JSON.parse(decode(result.stdout));
   } catch (error) {
-    throw new Error(`npm view ${packageName} ${field} returned invalid JSON: ${String(error)}`);
+    throw new Error(
+      `npm view ${packageName} dist-tags versions returned invalid JSON: ${String(error)}`,
+    );
   }
-}
-
-/** The production query: dist-tags plus the version list, both read-only. */
-export async function npmRegistryEvidence(packageName: string): Promise<RegistryEvidence> {
-  const distTagsRaw = await npmViewJson(packageName, 'dist-tags');
+  if (
+    typeof answer !== 'object' ||
+    answer === null ||
+    !('dist-tags' in answer) ||
+    !('versions' in answer)
+  ) {
+    throw new Error(`npm view ${packageName} must return both dist-tags and versions`);
+  }
+  const distTagsRaw = answer['dist-tags'];
   if (typeof distTagsRaw !== 'object' || distTagsRaw === null || Array.isArray(distTagsRaw)) {
     throw new Error(`npm view ${packageName} dist-tags returned a non-object`);
   }
@@ -124,15 +129,9 @@ export async function npmRegistryEvidence(packageName: string): Promise<Registry
     }
     distTags[tag] = version;
   }
-  const versionsRaw = await npmViewJson(packageName, 'versions');
-  const versions =
-    typeof versionsRaw === 'string'
-      ? [versionsRaw]
-      : Array.isArray(versionsRaw)
-        ? versionsRaw.map(String)
-        : null;
-  if (versions === null) {
-    throw new Error(`npm view ${packageName} versions returned neither a list nor a string`);
+  const versions = typeof answer.versions === 'string' ? [answer.versions] : answer.versions;
+  if (!Array.isArray(versions) || versions.some((version) => typeof version !== 'string')) {
+    throw new Error(`npm view ${packageName} versions must contain version strings`);
   }
   return { distTags, versions };
 }

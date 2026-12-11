@@ -24,8 +24,8 @@
  *   6. a stylesheet asset that cannot be fetched is REPORTED (fail-closed)
  *      instead of silently injecting an inline fallback.
  *
- * Run: pnpm --dir tests/fixtures/site-light-probe run build
- *      pnpm --dir tests/fixtures/site-light-probe run e2e:browsers
+ * Run: pnpm --dir tests/fixtures/router-static-only run build:base-path
+ *      pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -56,7 +56,7 @@ const PROBE_COUNT_COLOR = 'rgb(0, 0, 200)';
 /** `.gen-probe-child`, declared by the generated light-root island only. */
 const GEN_CHILD_COLOR = 'rgb(9, 9, 9)';
 
-const DIST = new URL('../dist/', import.meta.url);
+const DIST = new URL('../../dist/', import.meta.url);
 const CLIENT_ASSETS_DIR = new URL('client/assets/', DIST);
 const RETIRED_SINK_MARKER = 'data-open-element-compiled-style';
 /** The form `scopeCompiledLightCss` produced — the runtime must not carry it. */
@@ -71,7 +71,10 @@ function emittedStyleAssets(): Map<string, string> {
   const assets = new Map<string, string>();
   for (const name of readdirSync(CLIENT_ASSETS_DIR)) {
     if (!name.endsWith('.css')) continue;
-    assets.set(`/client/assets/${name}`, readFileSync(new URL(name, CLIENT_ASSETS_DIR), 'utf8'));
+    assets.set(
+      `/sub/client/assets/${name}`,
+      readFileSync(new URL(name, CLIENT_ASSETS_DIR), 'utf8'),
+    );
   }
   return assets;
 }
@@ -145,7 +148,7 @@ function computedColor(
 }
 
 test('the build emits content-addressed scoped assets and declares them in the document head', () => {
-  const html = readDist('index.html');
+  const html = readDist('light-probe/index.html');
 
   const head = html.slice(0, html.indexOf('</head>'));
   for (const asset of [probeAsset, cardAsset, pageAsset, genAsset]) {
@@ -208,7 +211,7 @@ test('a light root inside a shadow template is declared, and styled, in THAT tre
   // stylesheet never matches elements inside a shadow tree, so a nested light
   // root must be reached from its ancestor's template — and the sheet it
   // declares there is the SAME marked link shape the document head uses.
-  await page.goto('/');
+  await page.goto('light-probe');
   const observed = await page.evaluate(() => {
     const host = document.querySelector('probe-shadow-card');
     const shadow = host?.shadowRoot ?? null;
@@ -236,7 +239,7 @@ test('a light root inside a shadow template is declared, and styled, in THAT tre
 });
 
 test('two component types and an unrelated element keep their own rules', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, CARD_TAG, {
     timeout: 30_000,
   });
@@ -255,7 +258,7 @@ test('two component types and an unrelated element keep their own rules', async 
 test('upgraded islands create no style node and do not re-deliver the linked sheet', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, PROBE_TAG, {
     timeout: 30_000,
   });
@@ -286,19 +289,19 @@ test('every emitted sheet is served under the immutable cache contract (S-C2/S-1
   const responses: Array<{ href: string; cacheControl: string }> = [];
   page.on('response', (response) => {
     const url = new URL(response.url());
-    if (url.pathname.startsWith('/client/assets/') && url.pathname.endsWith('.css')) {
+    if (url.pathname.includes('/client/assets/') && url.pathname.endsWith('.css')) {
       responses.push({
         href: url.pathname,
         cacheControl: response.headers()['cache-control'] ?? '',
       });
     }
   });
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForLoadState('load');
   expect(responses.length, 'the page loads its declared sheets').toBeGreaterThan(0);
   for (const { href, cacheControl } of responses) {
     expect(href, 'every requested stylesheet is a content-addressed asset').toMatch(
-      /^\/client\/assets\/[0-9a-f]{12}\.css$/,
+      /^\/sub\/client\/assets\/[0-9a-f]{12}\.css$/,
     );
     expect(cacheControl, `${href} must be immutable`).toContain('immutable');
     expect(cacheControl, `${href} must not require revalidation`).not.toContain('no-cache');
@@ -315,7 +318,7 @@ test('the link is the ONLY delivery: a reconnect adopts no second copy', async (
   // So the property worth pinning is the rule itself: a light-root generated island
   // has NO adoption source, therefore a reconnect cannot resurrect its styles behind
   // the document's back, and no inline `<style>` node appears either.
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, CARD_TAG, {
     timeout: 30_000,
   });
@@ -351,7 +354,7 @@ test('the link is the ONLY delivery: a reconnect adopts no second copy', async (
 test('the generated light-root island upgrades inside its document-linked sheet', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, GEN_TAG, {
     timeout: 30_000,
   });
@@ -394,7 +397,7 @@ test('an unfetchable asset is never papered over by an inline fallback', async (
   });
   await page.route(`**${cardAsset.href}`, (route) => route.abort());
 
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, CARD_TAG, {
     timeout: 30_000,
   });
@@ -434,7 +437,7 @@ test.describe('computed styles without client JavaScript', () => {
   test('the server-declared stylesheets style the light DOM with no JS at all', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('light-probe');
 
     expect(await computedColor(page, CARD_TAG, '.probe-shared')).toBe(CARD_COLOR);
     expect(await computedColor(page, PROBE_TAG, '.probe-shared')).toBe(PROBE_COLOR);

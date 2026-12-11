@@ -11,8 +11,7 @@ import {
   BROWSER_ENTRY_GRAPH_KIND,
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
   type BrowserEntryGraphCore,
-  browserEntryGraphGateListDigest,
-  deriveBrowserEntryGraphSummary,
+  deriveBrowserEntryGraphDiagnostics,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import type { PageIslandManifest } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
 import { type ClientManifestRecord, clientImportGraph, payloadClosure } from './payload-closure.ts';
@@ -197,11 +196,7 @@ test('packed starter checker rejects over-budget and missing emitted files', asy
     };
     const artifact = {
       ...core,
-      predicate: {
-        ...deriveBrowserEntryGraphSummary(core),
-        gateListDigest: browserEntryGraphGateListDigest(),
-        executorEntry: [],
-      },
+      diagnostics: deriveBrowserEntryGraphDiagnostics(core),
     };
     await Promise.all([
       writeFile(join(client, '.vite/manifest.json'), JSON.stringify(viteManifest)),

@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createDeterministicTarGz } from '../lib/deterministic-tar.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
   type PackedCandidate,
+  alreadyPublished,
   planPackedPublish,
   registryIntegrity,
   readPackedCandidate,
@@ -202,42 +203,134 @@ test('unrelated drift, newer tags and incorrect candidate bytes remain release f
   await expect(publishPackedRelease(packages, candidates, io)).rejects.toThrow('points to newer');
   expect(writes).toEqual([]);
 
-  const entry = {
-    name: protocol,
-    status: 'published' as const,
-    registry: { latest: previous, alpha: previous },
-  };
   await expect(
-    restorePrepublishEvidence(
-      entry,
-      {
+    restorePrepublishEvidence({
+      ...recoveryEvidence(),
+      observed: {
         distTags: { latest: version, alpha: previous, next: previous },
         versions: [previous, version],
       },
-      candidates[1]!,
-      () => Promise.resolve(true),
-    ),
+      verifyCandidate: () => Promise.resolve(true),
+    }),
   ).rejects.toThrow('dist-tag next');
-  await expect(
-    restorePrepublishEvidence(
-      entry,
-      {
-        distTags: { latest: version, alpha: previous },
-        versions: [previous, version],
+});
+
+function recoveryEvidence() {
+  return {
+    entry: {
+      name: protocol,
+      status: 'published' as const,
+      registry: { latest: previous, alpha: previous },
+    },
+    observed: {
+      distTags: { latest: version, alpha: previous },
+      versions: [previous, version],
+    },
+    version,
+    document: {
+      commonCompleteVersion: null as string | null,
+      latestPrerelease: {
+        version,
+        distTag: 'latest',
+        state: 'partial' as const,
+        publishedPackages: [router],
+        missingPackages: [protocol],
       },
-      candidates[1]!,
-      () => Promise.resolve(false),
-    ),
+    },
+  };
+}
+
+test('a verified partial retry restores own tags and an unrecorded prerelease', async () => {
+  const options = recoveryEvidence();
+  const verifyCandidate = vi.fn(() =>
+    alreadyPublished(candidates[1]!, () => Promise.resolve(integrity)),
+  );
+  await expect(restorePrepublishEvidence({ ...options, verifyCandidate })).resolves.toEqual({
+    distTags: options.entry.registry,
+    versions: [previous],
+  });
+  expect(verifyCandidate).toHaveBeenCalledOnce();
+  await expect(
+    restorePrepublishEvidence({ ...options, verifyCandidate: () => Promise.resolve(false) }),
   ).rejects.toThrow('no verified candidate tarball');
+});
+
+test('historical drift still verifies candidate bytes when tags did not change', async () => {
+  const options = recoveryEvidence();
+  const distTags = options.entry.registry;
+  options.observed = { ...options.observed, distTags };
+  const verifyCandidate = vi.fn(() =>
+    alreadyPublished(candidates[1]!, () => Promise.resolve(integrity)),
+  );
+  await expect(restorePrepublishEvidence({ ...options, verifyCandidate })).resolves.toEqual({
+    distTags,
+    versions: [previous],
+  });
+  expect(verifyCandidate).toHaveBeenCalledOnce();
+
   await expect(
-    restorePrepublishEvidence(
-      entry,
-      {
-        distTags: { latest: version, alpha: previous },
-        versions: [previous, version],
-      },
-      candidates[1]!,
-      () => Promise.resolve(true),
+    restorePrepublishEvidence({
+      ...options,
+      verifyCandidate: () =>
+        alreadyPublished(candidates[1]!, () => Promise.resolve('different integrity')),
+    }),
+  ).rejects.toThrow('integrity differs from candidate tarball');
+});
+
+test('a verified stable retry preserves the pre-publish stable intersection', async () => {
+  const options = recoveryEvidence();
+  const nextStable = '1.1.0';
+  const olderStable = '1.0.0';
+  options.document.commonCompleteVersion = olderStable;
+  const distTags = options.entry.registry;
+  const versions = [previous, olderStable, nextStable, '1.2.0-alpha.1'];
+  const verifyCandidate = vi.fn(() =>
+    alreadyPublished({ ...candidates[1]!, manifest: { name: protocol, version: nextStable } }, () =>
+      Promise.resolve(integrity),
     ),
-  ).resolves.toMatchObject({ distTags: entry.registry });
+  );
+  await expect(
+    restorePrepublishEvidence({
+      ...options,
+      version: nextStable,
+      observed: { distTags, versions },
+      verifyCandidate,
+    }),
+  ).resolves.toEqual({ distTags, versions: [previous, olderStable, '1.2.0-alpha.1'] });
+  expect(verifyCandidate).toHaveBeenCalledOnce();
+  expect(versions).toContain(nextStable);
+});
+
+test('a retry preserves versions already recorded by the ledger', async () => {
+  const options = recoveryEvidence();
+  const verifyCandidate = vi.fn(() => Promise.resolve(true));
+  const prior = {
+    ...options,
+    entry: { ...options.entry, registry: { latest: version, alpha: previous } },
+    verifyCandidate,
+  };
+  await expect(restorePrepublishEvidence(prior)).resolves.toBe(prior.observed);
+  expect(verifyCandidate).not.toHaveBeenCalled();
+
+  options.document.latestPrerelease.publishedPackages.push(protocol);
+  options.document.latestPrerelease.missingPackages = [];
+  await expect(restorePrepublishEvidence({ ...options, verifyCandidate })).resolves.toEqual({
+    distTags: options.entry.registry,
+    versions: [previous, version],
+  });
+  expect(verifyCandidate).toHaveBeenCalledOnce();
+  verifyCandidate.mockClear();
+
+  const stable = '1.1.0';
+  options.document.commonCompleteVersion = stable;
+  const stableEvidence = { distTags: options.entry.registry, versions: [previous, stable] };
+  await expect(
+    restorePrepublishEvidence({
+      ...options,
+      version: stable,
+      observed: stableEvidence,
+      verifyCandidate,
+    }),
+  ).resolves.toBe(stableEvidence);
+  expect(verifyCandidate).not.toHaveBeenCalled();
 });

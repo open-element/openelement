@@ -167,6 +167,8 @@ export interface DriverResult {
     readonly normalUnsubscribed: boolean;
   } | null;
   readonly emptyMountedChildCount: number | null;
+  readonly directMount: { detachedRoots: number; writes: number } | null;
+  readonly missingPropsChannel: string | null;
 }
 
 export async function runScenario(
@@ -181,6 +183,9 @@ export async function runScenario(
         readonly value: T;
         subscribe(fn: (value: T) => void): () => void;
       }
+      interface Recipe {
+        mount: (owner: unknown, props: object) => Node[];
+      }
       interface Runtime {
         createRecipe: unknown;
         insertRecipe: (
@@ -189,14 +194,14 @@ export async function runScenario(
           parent: Node,
           before?: Node | null,
         ) => { dispose(detach?: boolean): void; nodes: readonly Node[] };
-        LifetimeScope: new () => unknown;
+        LifetimeScope: new () => { dispose(): void };
         signal: <T>(value: T) => SignalLike<T> & { value: T };
         computed: <T>(fn: () => T) => SignalLike<T>;
       }
       const runtime = (window as unknown as { __oeRuntime: Runtime }).__oeRuntime;
       const factories = (
         window as unknown as {
-          __oeModule: Record<string, (owner: unknown, host: unknown) => unknown>;
+          __oeModule: Record<string, (owner: unknown, host: unknown) => Recipe>;
         }
       ).__oeModule;
       const host = document.getElementById('host') as HTMLElement;
@@ -221,6 +226,8 @@ export async function runScenario(
         afterDetachDispose: null,
         throwingCleanup: null,
         emptyMountedChildCount: null,
+        directMount: null,
+        missingPropsChannel: null,
       };
       const empty = snapshot();
       result.mounted = empty;
@@ -249,11 +256,32 @@ export async function runScenario(
 
       if (scenario === 'detach') {
         const count = runtime.signal(1);
-        const recipe = factories.createCounterRecipe!(scope, {
+        const hostValues = {
           props: { label: 'x' },
           bindings: { count, doubled: runtime.computed(() => count.value) },
+        };
+        try {
+          factories.createCounterRecipe!(scope, hostValues);
+        } catch (error) {
+          result.missingPropsChannel = (error as Error).message;
+        }
+        const recipe = factories.createCounterRecipe!(scope, {
+          ...hostValues,
           propsChanged: runtime.signal(0),
         });
+        const directOwner = new runtime.LifetimeScope();
+        const observer = new MutationObserver(() => {});
+        observer.observe(document.body, { childList: true, subtree: true });
+        try {
+          const roots = recipe.mount(directOwner, {});
+          result.directMount = {
+            detachedRoots: roots.filter((node) => node.parentNode === null).length,
+            writes: observer.takeRecords().length,
+          };
+        } finally {
+          observer.disconnect();
+          directOwner.dispose();
+        }
         const projection = runtime.insertRecipe(scope, recipe, host);
         result.mounted = snapshot();
         projection.dispose(true);

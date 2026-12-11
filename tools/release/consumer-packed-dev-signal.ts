@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { chromium, expect, firefox, webkit, type Page } from '@playwright/test';
+import { chromium, expect, firefox, webkit, type Browser, type Page } from '@playwright/test';
 import {
   DEV_SERVER_DEPENDENCY_OVERRIDES,
   DEV_SERVER_STARTER_PIN,
@@ -24,7 +24,7 @@ import {
   reservePort,
   runProcess,
 } from './consumer-packaged-process.ts';
-import { resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
+import { resolvePackedAppTarballs, type PackedAppTarball } from './consumer-packaged-tarballs.ts';
 
 const files = {
   'tsconfig.json': JSON.stringify({
@@ -66,10 +66,10 @@ export default function DevSignal() {
 
 async function verifyBrowser(
   origin: string,
-  browserType: typeof chromium,
+  browser: Browser,
   noDiscovery: boolean,
 ): Promise<void> {
-  const browser = await browserType.launch();
+  const browserName = browser.browserType().name();
   const errors: string[] = [];
   const events: object[] = [];
   function observe(page: Page, visit: string): void {
@@ -190,19 +190,24 @@ document.documentElement.setAttribute('data-packed-probe-same-signal', String(pu
     );
     assert.deepEqual(errors, []);
     console.log(
-      `${browserType.name()} ${browser.version()}: 25→75, cleanup/reconnect, repeat visit, shared runtime; ${optimized.length} prebundled script URLs, ${initialDocuments} initial document request(s)`,
+      `${browserName} ${browser.version()}: 25→75, cleanup/reconnect, repeat visit, shared runtime; ${optimized.length} prebundled script URLs, ${initialDocuments} initial document request(s)`,
     );
   } catch (cause) {
-    console.error(JSON.stringify({ browser: browserType.name(), noDiscovery, events }, null, 2));
+    console.error(JSON.stringify({ browser: browserName, noDiscovery, events }, null, 2));
     throw cause;
   } finally {
-    await browser.close();
+    // browser.newPage() creates a fresh context for each visit. Discard all of
+    // this cell's contexts before reusing the engine in the next Vite cell.
+    for (const context of browser.contexts()) await context.close();
   }
 }
 
-const tarballs = await resolvePackedAppTarballs();
-const initialRoot = process.cwd();
-for (const vite of [VITE_DEV_PIN, '8.0.0']) {
+async function verifyVite(
+  vite: string,
+  tarballs: readonly PackedAppTarball[],
+  browsers: Map<typeof chromium, Browser>,
+): Promise<void> {
+  const initialRoot = process.cwd();
   const root = await mkdtemp(join(tmpdir(), 'oe-packed-dev-signal-'));
   try {
     const dependencies = Object.fromEntries(
@@ -257,7 +262,12 @@ for (const vite of [VITE_DEV_PIN, '8.0.0']) {
         assert.equal(address.port, port);
         console.log(`Vite ${vite}, discovery ${noDiscovery ? 'disabled' : 'enabled'}`);
         for (const engine of [chromium, firefox, webkit]) {
-          await verifyBrowser(`http://127.0.0.1:${address.port}`, engine, noDiscovery);
+          let browser = browsers.get(engine);
+          if (!browser) {
+            browser = await engine.launch();
+            browsers.set(engine, browser);
+          }
+          await verifyBrowser(`http://127.0.0.1:${address.port}`, browser, noDiscovery);
         }
       } finally {
         await server.close();
@@ -267,4 +277,14 @@ for (const vite of [VITE_DEV_PIN, '8.0.0']) {
     process.chdir(initialRoot);
     await rm(root, { recursive: true, force: true });
   }
+}
+
+const tarballs = await resolvePackedAppTarballs();
+const browsers = new Map<typeof chromium, Browser>();
+try {
+  for (const vite of [VITE_DEV_PIN, '8.0.0']) {
+    await verifyVite(vite, tarballs, browsers);
+  }
+} finally {
+  await Promise.all([...browsers.values()].map((browser) => browser.close()));
 }

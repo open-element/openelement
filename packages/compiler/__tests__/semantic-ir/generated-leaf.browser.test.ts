@@ -46,8 +46,10 @@ for (const engine of engines()) {
       expect(engineVersion.length).toBeGreaterThan(0);
     });
 
-    test('detach dispose removes the region from the host', async () => {
+    test('direct mount returns detached roots and insertion owns removal', async () => {
       const result = await runScenario(page, generatedModule(COUNTER_SOURCE), 'detach');
+      expect(result.missingPropsChannel).toContain('OEIR_LEAF_MISSING_VALUE: propsChanged');
+      expect(result.directMount).toEqual({ detachedRoots: 1, writes: 0 });
       expect(result.mounted.childCount).toBe(1);
       expect(result.afterDetachDispose?.childCount).toBe(0);
     });

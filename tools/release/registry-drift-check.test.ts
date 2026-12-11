@@ -10,8 +10,9 @@
  * confirmed drift is not erased by a later network failure.
  */
 
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
+  commonStableVersion,
   driftVerdict,
   isMissingPackageFailure,
   isOfflineFailure,
@@ -39,6 +40,7 @@ function stateDocument(): ReleaseStateDocument {
   return {
     schemaVersion: 4,
     sourceVersion: VERSION,
+    commonCompleteVersion: null,
     packages: [
       {
         name: '@openelement/protocol',
@@ -59,7 +61,7 @@ function stateDocument(): ReleaseStateDocument {
       publishedPackages: ['@openelement/protocol', '@openelement/ui'],
       missingPackages: [],
     },
-  } as ReleaseStateDocument;
+  };
 }
 
 function evidence(latest = VERSION): RegistryEvidence {
@@ -96,13 +98,18 @@ async function run(answers: Record<string, RegistryEvidence | Error> = {}) {
 }
 
 test('registry drift: agreeing display and tracked block pass', async () => {
-  const result = await run({ '@openelement/legacy': e404 });
+  const query = vi.fn(queryFor({ '@openelement/legacy': e404 }));
+  const input = { document: stateDocument(), display: display(), query };
+  const result = await runRegistryDriftCheck(input);
   expect(result.failures).toEqual([]);
   expect(result.skipped).toEqual(false);
-  // Five probes, three distinct packages: protocol and ui are each queried by
-  // the display layer AND by the tracked registry block, legacy only by the
-  // display layer. The reported count is the package count, not the probe
-  // count.
+  expect(query.mock.calls.map(([name]) => name)).toEqual([
+    '@openelement/protocol',
+    '@openelement/ui',
+    '@openelement/legacy',
+  ]);
+  await runRegistryDriftCheck(input);
+  expect(query).toHaveBeenCalledTimes(6);
   expect(result.verifiedPackages).toEqual(3);
   expect(result.unverifiedPackages).toEqual(0);
   const verdict = driftVerdict(result, { allowOffline: false });
@@ -138,8 +145,7 @@ test('registry drift: an unreachable registry fails the release gate by default'
   const result = await run({ '@openelement/legacy': e404, '@openelement/ui': offline });
   expect(result.failures).toEqual([]);
   expect(result.skipped).toEqual(true);
-  // Distinct packages, not probes: ui failed both of its probes but counts
-  // once as unverified; protocol and legacy answered and are verified.
+  // Both layers use the same failed UI observation; it remains unverified.
   expect(result.verifiedPackages).toEqual(2);
   expect(result.unverifiedPackages).toEqual(1);
   expect(isOfflineFailure(offline.message)).toEqual(true);
@@ -182,6 +188,20 @@ test('registry drift: E404 for a tracked published package is a failure, not a s
   expect(isMissingPackageFailure(e404.message)).toEqual(true);
 });
 
+test('registry drift: confirmed package absence contradicts a published prerelease record', async () => {
+  const document = stateDocument();
+  document.latestPrerelease.publishedPackages.push('@openelement/legacy');
+  const result = await runRegistryDriftCheck({
+    document,
+    display: display(),
+    query: queryFor({ '@openelement/legacy': e404 }),
+  });
+  expect(result.failures).toEqual([
+    `@openelement/legacy is recorded as published at ${VERSION} but is absent`,
+  ]);
+  expect(driftVerdict(result, { allowOffline: false }).exitCode).toEqual(1);
+});
+
 test('registry drift: a missing display constant fails closed instead of an empty pass', () => {
   expect(() => readDisplayProjection('export const UNRELEASED_PACKAGES = [];')).toThrow(
     'PUBLISHED_LATEST declaration not found',
@@ -191,4 +211,69 @@ test('registry drift: a missing display constant fails closed instead of an empt
       'export const PUBLISHED_LATEST = {};\n' + 'export const UNRELEASED_PACKAGES = [];',
     ),
   ).toThrow('carries no entries');
+});
+
+test('new registry name cannot remain in the Site’s never-published set', async () => {
+  const result = await run();
+  expect(result.failures.join('\n')).toContain('@openelement/legacy is named as never-published');
+  expect(driftVerdict(result, { allowOffline: false }).exitCode).toBe(1);
+});
+
+test('the same observed versions verify tracked latest and prerelease membership', async () => {
+  const missing = await run({
+    '@openelement/legacy': e404,
+    '@openelement/protocol': { ...evidence(), versions: [PREVIOUS] },
+  });
+  expect(missing.failures.join('\n')).toContain('recorded latest');
+  expect(missing.failures.join('\n')).toContain('recorded as published');
+  const document = stateDocument();
+  document.latestPrerelease.publishedPackages = ['@openelement/protocol'];
+  document.latestPrerelease.missingPackages = ['@openelement/ui', '@openelement/legacy'];
+  document.latestPrerelease.state = 'partial';
+  const unexpected = await runRegistryDriftCheck({
+    document,
+    display: display(),
+    query: queryFor({ '@openelement/legacy': e404 }),
+  });
+  expect(unexpected.failures.join('\n')).toContain('recorded as missing');
+});
+
+test('the newest stable version must be present in every retained package', () => {
+  const versions = new Map([
+    ['protocol', new Set([VERSION, '0.43.3', '0.43.2'])],
+    ['element', new Set([VERSION, '0.43.2'])],
+    ['ui', new Set([VERSION, '0.43.3', '0.43.2'])],
+  ]);
+  expect(commonStableVersion(versions)).toBe('0.43.2');
+  versions.set('unpublished', new Set());
+  expect(commonStableVersion(versions)).toBeNull();
+  expect(commonStableVersion(new Map([['protocol', new Set([VERSION])]]))).toBeNull();
+});
+
+test('the live check refuses a forged common version despite an offline package', async () => {
+  const document = stateDocument();
+  document.commonCompleteVersion = '0.43.3';
+  const result = await runRegistryDriftCheck({
+    document,
+    display: display(),
+    query: queryFor({ '@openelement/legacy': e404, '@openelement/ui': offline }),
+  });
+  expect(result.failures.join('\n')).toContain('commonCompleteVersion 0.43.3 is absent');
+  expect(result.skipped).toBe(true);
+  expect(driftVerdict(result, { allowOffline: true }).exitCode).toBe(1);
+});
+
+test('the live check detects a common stable version missing from the ledger', async () => {
+  const document = stateDocument();
+  document.packages.pop();
+  const projection = display();
+  projection.unreleased = [];
+  const result = await runRegistryDriftCheck({
+    document,
+    display: projection,
+    query: queryFor({}, { ...evidence(), versions: [VERSION, PREVIOUS, '0.43.3'] }),
+  });
+  expect(result.failures).toContain(
+    'commonCompleteVersion: tracked null, registry stable intersection 0.43.3',
+  );
 });

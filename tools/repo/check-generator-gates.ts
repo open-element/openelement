@@ -40,8 +40,7 @@
  * scan still reports every affected ordering instead of silently repairing
  * it. The gate lists are owned by the release lane; the root
  * `release:check` aggregator is scanned for the same ordering alongside
- * gate:source and gate:release, because it runs its own generate:all before
- * delegating.
+ * gate:source and gate:release, including its delegation to gate:release.
  *
  * Orphan detection: every generate- or emit- script physically present in a
  * workspace's script locations must be referenced by some task; an
@@ -116,10 +115,8 @@ export function gateMember(
 /**
  * The layer lists whose ORDERING is reported. The two CI gates decide wiring
  * membership (GATE_LAYERS), while the root `release:check` aggregator is
- * scanned too: it runs `generate:all` before delegating to `gate:release`, so
- * a check placed after it there is the same self-comparison the CI layers are
- * held to. It is not a third wiring layer — a generator check is still
- * required to appear in gate:source or gate:release.
+ * scanned too, including its nested release generation. A generator check is
+ * still required to appear in gate:source or gate:release.
  */
 export function orderingGateLayers(
   repoTasks: Record<string, string>,
@@ -127,7 +124,13 @@ export function orderingGateLayers(
 ): Map<string, string[]> {
   const layers = gateStepLists(repoTasks);
   const releaseCheck = gateStepLists(rootTasks, ['release:check']).get('release:check')!;
-  layers.set('release:check', releaseCheck);
+  const releaseSteps = layers.get('gate:release')!;
+  layers.set(
+    'release:check',
+    releaseCheck.flatMap((step) =>
+      step === '@openelement/tools-repo#gate:release' ? releaseSteps : [step],
+    ),
+  );
   return layers;
 }
 

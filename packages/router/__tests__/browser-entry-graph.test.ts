@@ -1,30 +1,16 @@
 /**
  * @openelement/router — M10-P1 browser-entry module-graph evidence.
  *
- * The HISTORICAL claim under test (plan §12a, ADR-0174 scope) was: **no
- * production browser entry LOADS the generic Part Program executor**. Alpha17
- * deleted that executor, so the executor-entry table RETIRED empty on
- * 2026-12-08 (audit RK-01): a denylist of deleted modules can never match, and
- * its `MET` was vacuous. The artifact keeps the table/digest as a fail-closed
- * revision marker (a pre-retirement artifact is UNPROVEN `gate-list-drift`,
- * never MET). What still gates is the structural integrity chain plus the live
- * Hono-absence predicate.
- *
- *   T1  generated island built through the real Router CLI. The graph is
- *       normalized, includes its style asset, and meets the structural checks.
- *   T2  direct Vite build of the generated-element shell + neutral primitives
- *       (write:false) → MET; report categories still listed.
- *   T3  the retired executor-entry table names nothing: a forged retired id is
- *       inert (no violation, no residue) and the checker stays MET.
+ *   T1  real Router CLI: normalized graph with one active island and its
+ *       stylesheet. The second, SSR-only island renders but has no attribution.
+ *   T2  direct Vite build of the generated shell (write:false): MET, equal
+ *       chunks with and without observation, byte-identical repeated evidence.
  *   T4  exact identity: a `node_modules/probe/facade-host.ts` copy is not a
  *       classified element module (no suffix matching).
  *   T5  forged artifacts derived from T1/T2 (missing/malformed/incomplete/
- *       absolute/dangling/unreachable/self-inconsistent/pre-retirement table)
+ *       absolute/dangling/unreachable/self-inconsistent)
  *       → checker UNPROVEN exit 2; a forged "green" summary cannot hide a
- *       loaded violation.
- *   T6  observer purity: chunk file names, module ids, imports/dynamicImports
- *       and chunk code sha256 are identical with and without the plugin.
- *   T7  determinism: two plugin builds produce byte-identical artifacts.
+ *       loaded Hono violation.
  *
  * Fixtures are programmatic temp directories at the repo root (`.tmp-*`,
  * Git-ignored). They live INSIDE the workspace so the real router build finds
@@ -32,7 +18,6 @@
  * workspace-relative spelling — the artifact must never carry a machine path.
  */
 
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -40,22 +25,19 @@ import { expect, test, afterAll } from 'vitest';
 import { browserEntryGraphPlugin } from '../src/vite/internal/browser-entry-graph.ts';
 import {
   STYLE_ASSET_VIRTUAL_MODULE_PREFIX,
-  browserEntryGraphGateListDigest,
   deriveBrowserEntryGraphHonoReport,
-  deriveBrowserEntryGraphSummary,
+  deriveBrowserEntryGraphDiagnostics,
   evaluateBrowserEntryGraphArtifact,
   isNormalizedBrowserEntryGraphModuleId,
   type BrowserEntryGraphArtifact,
 } from '../src/vite/internal/browser-entry-graph-artifact.ts';
 import {
   GRAPH_ASSET,
-  ISLAND_HELPER,
   PAGE_SOURCE,
   REPO_ROOT,
   SHELL_ENTRY,
   directPluginOptions,
   islandSource,
-  linkRouterPackages,
   makeDirectFixture,
   makeRouterFixture,
   makeTempRoot,
@@ -75,8 +57,15 @@ let evidence: RealEvidence | undefined;
 test('T1 real router CLI build emits a normalized, MET browser-entry graph', async () => {
   const root = await makeRouterFixture();
   await writeFixtureFile(
+    join(root, 'app', 'islands', 'probe-ssr-only.tsx'),
+    islandSource('none', true, true).replace("tag: 'probe-counter'", "tag: 'probe-ssr-only'"),
+  );
+  await writeFixtureFile(
     join(root, 'app', 'routes', 'index.tsx'),
-    PAGE_SOURCE.replace('</main>', '<form data-open-enhance><button>Send</button></form></main>'),
+    PAGE_SOURCE.replace(
+      '</main>',
+      '<probe-ssr-only></probe-ssr-only><form data-open-enhance><button>Send</button></form></main>',
+    ),
   );
   const build = await runRouterBuild(root);
   expect(build.code, build.output).toBe(0);
@@ -99,6 +88,10 @@ test('T1 real router CLI build emits a normalized, MET browser-entry graph', asy
   expect(artifact.element.packageRoot).toBe('packages/element');
   expect(artifact.entry.moduleId).toBe('\0virtual:open-client-entry');
   expect(artifact.entry.chunkFile).toBe('islands/client.js');
+  // An SSR-only component is present in the rendered document and absent from
+  // browser attribution. Admitting it to the observer would make the graph incomplete.
+  const html = await readFile(join(root, 'dist', 'index.html'), 'utf8');
+  expect(html).toMatch(/<probe-ssr-only[^>]*><template shadowrootmode="open"/);
   expect(artifact.islands).toHaveLength(1);
   expect(artifact.islands[0]!.tag).toBe('probe-counter');
   expect(artifact.islands[0]!.moduleId).toMatch(
@@ -106,12 +99,6 @@ test('T1 real router CLI build emits a normalized, MET browser-entry graph', asy
   );
   expect(artifact.islands[0]!.chunkFile).toMatch(/^islands\/island-probe-counter/u);
   expect(artifact.parsedModuleIds.length).toBeGreaterThan(0);
-  // The executor-entry predicate RETIRED empty (audit RK-01): every artifact
-  // written at/after the retirement carries the empty table and its digest.
-  expect(artifact.predicate.executorEntry).toEqual([]);
-  expect(artifact.predicate.loadedViolations).toEqual([]);
-  expect(artifact.predicate.gateListDigest).toBe(browserEntryGraphGateListDigest());
-
   // Every module id in the artifact is normalized (no raw absolute ids).
   for (const chunk of artifact.chunks) {
     for (const moduleRecord of chunk.modules) {
@@ -172,8 +159,8 @@ test('T1 real router CLI build emits a normalized, MET browser-entry graph', asy
   }
 
   const evaluation = evaluateBrowserEntryGraphArtifact(artifact);
-  expect(evaluation.verdict, JSON.stringify(evaluation.violations, null, 2)).toBe('MET');
-  expect(evaluation.violations).toEqual([]);
+  expect(evaluation.verdict, JSON.stringify(evaluation.honoViolations, null, 2)).toBe('MET');
+  expect(evaluation.honoViolations).toEqual([]);
 
   const checked = await runChecker([relative(REPO_ROOT, artifactPath)]);
   expect(checked.code, checked.stderr).toBe(0);
@@ -182,9 +169,7 @@ test('T1 real router CLI build emits a normalized, MET browser-entry graph', asy
   checkCyclicAttribution(structuredClone(artifact));
 });
 
-// Hono attribution must agree through every edge type, including cycles. The
-// executor-entry half of the old attribution probe retired with its table
-// (RK-01); the summary it feeds is pinned empty below.
+// Hono attribution must agree through every edge type, including cycles.
 function checkCyclicAttribution(graph: BrowserEntryGraphArtifact) {
   const island = graph.islands[0]!;
   const root = graph.chunks.find((chunk) => chunk.file === island.chunkFile)!;
@@ -206,14 +191,9 @@ function checkCyclicAttribution(graph: BrowserEntryGraphArtifact) {
     root[edge].push(file);
     for (const renderedLength of [0, 1]) {
       for (const module of modules) module.renderedLength = renderedLength;
-      const summary = deriveBrowserEntryGraphSummary(graph);
       const report = deriveBrowserEntryGraphHonoReport(graph);
       const expected = (moduleId: string) =>
         renderedLength ? [{ moduleId, chunkFile: file, islands: [island.tag] }] : [];
-      // The retired executor-entry summary can never produce a violation or a
-      // residue, whatever the graph edges say.
-      expect(summary.loadedViolations).toEqual([]);
-      expect(summary.parsedOnlyExecutorResidues).toEqual([]);
       expect(report.loadedViolations).toEqual(expected(hono));
       expect(report.parsedOnlyResidues.includes(hono)).toBe(!renderedLength);
       graph.chunks.reverse();
@@ -222,12 +202,22 @@ function checkCyclicAttribution(graph: BrowserEntryGraphArtifact) {
   }
 }
 
-test('T2 real Vite build of the generated shell + neutral primitives is MET', async () => {
+test('the shell builds with a MET graph, identical observer-free chunks and stable evidence', async () => {
   const root = await makeDirectFixture('shell-met', SHELL_ENTRY);
+  const baseline = await runDirectBuild({ root, plugin: false });
   const build = await runDirectBuild({ root, plugin: true });
+  const repeat = await runDirectBuild({ root, plugin: true });
+  expect(build.chunks).toEqual(baseline.chunks);
+  expect(repeat.chunks.map((chunk) => chunk.fileName)).toEqual(
+    build.chunks.map((chunk) => chunk.fileName),
+  );
+  expect([...build.assets.keys()].filter((file) => !baseline.assets.has(file))).toEqual([
+    GRAPH_ASSET,
+  ]);
   const source = build.assets.get(GRAPH_ASSET);
   expect(source, 'the observer must emit its asset in a write:false build').toBeDefined();
   expect(source).not.toContain(REPO_ROOT);
+  expect(repeat.assets.get(GRAPH_ASSET)).toBe(source);
 
   const artifact = readGraphArtifact(source!, 'T2');
   expect(artifact.entry.chunkFile).toBe('islands/client.js');
@@ -236,7 +226,7 @@ test('T2 real Vite build of the generated shell + neutral primitives is MET', as
 
   const evaluation = evaluateBrowserEntryGraphArtifact(artifact);
   expect(evaluation.verdict, JSON.stringify(evaluation, null, 2)).toBe('MET');
-  expect(evaluation.violations).toEqual([]);
+  expect(evaluation.honoViolations).toEqual([]);
   // The report still shows what the sanctioned leaf path imports.
   expect(evaluation.diagnostics.leafSurface).toContain(
     'packages/element/src/internal/compiled/runtime/recipe.ts',
@@ -246,59 +236,6 @@ test('T2 real Vite build of the generated shell + neutral primitives is MET', as
   if (evidence !== undefined) {
     evidence.t2 = source!;
   }
-});
-
-test('T2b an SSR-only (hydrate:none) island is not an island-attribution input', async () => {
-  // A `hydrate: 'none'` island has NO module in the emitted client bundle by
-  // design: the generated entry emits no import for it. Feeding it to the
-  // island-attribution pass asked the writer to resolve a module that cannot
-  // exist there, and the writer's fail-closed contract turned the WHOLE
-  // artifact incomplete (`island-chunk-unresolved` / `module-not-in-chunk`),
-  // which the checker reports as UNPROVEN rather than a verdict. The build's
-  // own `strategy !== 'none'` filter keeps that artifact complete while the
-  // writer keeps refusing a genuinely absent island (next test).
-  const root = await makeTempRoot();
-  await writeFixtureFile(
-    join(root, 'package.json'),
-    JSON.stringify({ name: 'oe-browser-graph-ssr-only', private: true, type: 'module' }),
-  );
-  await writeFixtureFile(
-    join(root, 'vite.config.ts'),
-    [
-      "import { openElement } from '@openelement/router/vite';",
-      "import { defineConfig } from 'vite';",
-      '',
-      "export default defineConfig({ base: '/', plugins: [...openElement({ layout: false })] });",
-      '',
-    ].join('\n'),
-  );
-  await writeFixtureFile(
-    join(root, 'app', 'islands', 'probe-counter.tsx'),
-    islandSource('none', true, true),
-  );
-  await writeFixtureFile(join(root, 'app', 'islands', 'probe-helper.ts'), ISLAND_HELPER);
-  await writeFixtureFile(
-    join(root, 'app', 'islands', 'probe-counter.css'),
-    ':host { display: inline-block; }\n',
-  );
-  // The route is the same page as T1; only the island's strategy differs.
-  await writeFixtureFile(join(root, 'app', 'routes', 'index.tsx'), PAGE_SOURCE);
-  await linkRouterPackages(root);
-
-  const build = await runRouterBuild(root);
-  expect(build.code, build.output).toBe(0);
-  const artifactPath = join(root, 'dist', 'client', GRAPH_ASSET);
-  expect(existsSync(artifactPath), `artifact missing; build output:\n${build.output}`).toBe(true);
-  const artifact = JSON.parse(await readFile(artifactPath, 'utf8')) as BrowserEntryGraphArtifact;
-
-  // The capture completed and the SSR-only island is absent from the island
-  // list — not present-with-a-missing-chunk.
-  expect(artifact.status, JSON.stringify(artifact, null, 2)).toBe('complete');
-  expect(artifact.islands).toEqual([]);
-  // A complete capture is a verdict, not UNPROVEN, at the checker boundary.
-  const evaluation = evaluateBrowserEntryGraphArtifact(artifact);
-  expect(evaluation.reason, evaluation.detail ?? 'no detail').toBeNull();
-  expect(evaluation.islandCount).toBe(0);
 });
 
 test('T2c the writer still fails closed on a strategy-resolved island with no emitted module', () => {
@@ -351,37 +288,7 @@ test('T2c the writer still fails closed on a strategy-resolved island with no em
   expect(evaluateBrowserEntryGraphArtifact(artifact).verdict).toBe('UNPROVEN');
 });
 
-test('T3 the retired executor-entry table names nothing: a forged retired id is inert', async () => {
-  // RK-01: the table RETIRED empty because the generic executor it named was
-  // deleted in Alpha17. A module carrying one of the old ids is an ordinary
-  // unclassified module now — it can never be a violation or a residue, and the
-  // checker must not report one (that would re-create the vacuous gate).
-  const retiredId = 'packages/element/src/internal/compiled/runtime-program.ts';
-  const root = await makeDirectFixture('retired-table', SHELL_ENTRY);
-  const build = await runDirectBuild({ root, plugin: true });
-  const artifact = readGraphArtifact(build.assets.get(GRAPH_ASSET)!, 'T3');
-  expect(artifact.predicate.executorEntry).toEqual([]);
-
-  // Forge the retired id into BOTH the parse capture and a rendered chunk: even
-  // a "loaded" retired id must stay inert, because the predicate that would
-  // have named it no longer exists.
-  const entryChunk = artifact.chunks.find((chunk) => chunk.file === artifact.entry.chunkFile)!;
-  entryChunk.modules.push({ id: retiredId, renderedLength: 12 });
-  artifact.parsedModuleIds.push(retiredId);
-  Object.assign(artifact.predicate, deriveBrowserEntryGraphSummary(artifact));
-  const evaluation = evaluateBrowserEntryGraphArtifact(artifact);
-  expect(evaluation.verdict, JSON.stringify(evaluation, null, 2)).toBe('MET');
-  expect(evaluation.violations).toEqual([]);
-  expect(evaluation.parsedOnlyExecutorResidues).toEqual([]);
-
-  const artifactPath = join(root, 'retired-id.json');
-  await writeFile(artifactPath, JSON.stringify(artifact), 'utf8');
-  const checked = await runChecker([relative(REPO_ROOT, artifactPath)]);
-  expect(checked.code, checked.stderr).toBe(0);
-  expect(checked.stdout).toContain('MET');
-});
-
-test('T4 exact identity: a foreign same-named module is not the element executor entry', async () => {
+test('T4 exact identity: a foreign same-named module stays outside Element diagnostic categories', async () => {
   const root = await makeDirectFixture(
     'foreign-identity',
     [
@@ -406,7 +313,7 @@ test('T4 exact identity: a foreign same-named module is not the element executor
 
   const evaluation = evaluateBrowserEntryGraphArtifact(artifact);
   expect(evaluation.verdict, JSON.stringify(evaluation, null, 2)).toBe('MET');
-  expect(evaluation.violations).toEqual([]);
+  expect(evaluation.honoViolations).toEqual([]);
   const reported = [
     ...evaluation.diagnostics.executorSupport,
     ...evaluation.diagnostics.serverPrivate,
@@ -431,9 +338,7 @@ test('T5 forged/derived artifacts fail closed: UNPROVEN exit 2, never a green cl
     return relative(REPO_ROOT, path);
   };
 
-  // Put one rendered Hono module in a real island chunk. The retired
-  // executor-entry predicate cannot produce a VIOLATED state any more (RK-01);
-  // the live VIOLATED direction is the Hono-absence predicate.
+  // Put one rendered Hono module in a real island chunk.
   const honoModuleId = 'node_modules/hono/dist/index.js';
   const violationProbe = structuredClone(realEvidence.t1);
   const island = violationProbe.islands[0]!;
@@ -442,10 +347,7 @@ test('T5 forged/derived artifacts fail closed: UNPROVEN exit 2, never a green cl
   if (!violationProbe.parsedModuleIds.includes(honoModuleId)) {
     violationProbe.parsedModuleIds.push(honoModuleId);
   }
-  Object.assign(violationProbe.predicate, deriveBrowserEntryGraphSummary(violationProbe));
-  // The retired predicate's stored summary stays empty; the verdict is derived
-  // from the chunk facts at evaluation time.
-  expect(violationProbe.predicate.loadedViolations).toEqual([]);
+  violationProbe.diagnostics = deriveBrowserEntryGraphDiagnostics(violationProbe);
   expect(deriveBrowserEntryGraphHonoReport(violationProbe).loadedViolations).toEqual([
     { moduleId: honoModuleId, chunkFile: island.chunkFile, islands: [island.tag] },
   ]);
@@ -496,28 +398,15 @@ test('T5 forged/derived artifacts fail closed: UNPROVEN exit 2, never a green cl
     chunk.dynamicImports = chunk.dynamicImports.filter((file) => file !== hiddenChunk.file);
   }
   hiddenChunk.modules.push({ id: honoModuleId, renderedLength: 17 });
-  Object.assign(hiddenViolation.predicate, deriveBrowserEntryGraphSummary(hiddenViolation));
-  expect(hiddenViolation.predicate.loadedViolations).toEqual([]);
-  // 10. A stale artifact written against the pre-retirement executor table:
-  // the four deleted ids and the old digest. The retired predicate must refuse
-  // to judge it (UNPROVEN `gate-list-drift`), never read it as MET.
-  const drifted = cloneT1();
-  (drifted.predicate as { gateListDigest: string }).gateListDigest =
-    'sha256:db632836f1e28bbfd8f4b5c876bb4d8c1eceffe4ccdd25a90bff44c8548631b2';
-  (drifted.predicate as { executorEntry: string[] }).executorEntry = [
-    'packages/element/src/internal/compiled/runtime-program.ts',
-    'packages/element/src/internal/compiled/runtime/fresh-dom.ts',
-    'packages/element/src/internal/compiled/runtime/hydrate.ts',
-    'packages/element/src/internal/compiled/runtime/program-kernel.ts',
-  ];
-  // 11. Self-inconsistent summary (forged green): the chunk facts load no
+  hiddenViolation.diagnostics = deriveBrowserEntryGraphDiagnostics(hiddenViolation);
+  // 10. Self-inconsistent summary (forged green): the chunk facts load no
   // authoring module, so a summary that claims one must be caught rather than
   // reported as MET.
   const hiddenViolationSummary = cloneViolation();
-  (
-    hiddenViolationSummary.predicate as { diagnostics: { authoring: string[] } }
-  ).diagnostics.authoring = ['packages/element/src/index.ts'];
-  // 12. The bundler's opaque style-asset id (base64url of an absolute path)
+  (hiddenViolationSummary.diagnostics as { authoring: string[] }).authoring = [
+    'packages/element/src/index.ts',
+  ];
+  // 11. The bundler's opaque style-asset id (base64url of an absolute path)
   // must never be accepted as an artifact id: it is a machine-path carrier.
   const opaqueStyleId = `\0oe-style-asset:${Buffer.from(
     join(REPO_ROOT, 'packages', 'ui', 'src', 'open-button.css'),
@@ -529,7 +418,7 @@ test('T5 forged/derived artifacts fail closed: UNPROVEN exit 2, never a green cl
   (
     opaqueStyle.chunks as Array<{ modules: Array<{ id: string; renderedLength: number }> }>
   )[0]!.modules.push({ id: opaqueStyleId, renderedLength: 10 });
-  // 13. A non-canonical spelling of the loaded Hono id must not evade the
+  // 12. A non-canonical spelling of the loaded Hono id must not evade the
   // package-identity predicate.
   const nonCanonicalGate = cloneViolation();
   const nonCanonicalSpelling = honoModuleId.replace('node_modules/', 'node_modules//');
@@ -571,11 +460,10 @@ test('T5 forged/derived artifacts fail closed: UNPROVEN exit 2, never a green cl
       await writeForged('hidden-violation', hiddenViolation),
       'chunk-unreachable',
     ],
-    ['pre-retirement executor table', await writeForged('gate-drift', drifted), 'gate-list-drift'],
     [
       'hidden violation summary',
       await writeForged('hidden-violation-summary', hiddenViolationSummary),
-      'predicate-summary-mismatch',
+      'diagnostics-summary-mismatch',
     ],
     [
       'duplicate module chunk',
@@ -646,17 +534,13 @@ test('T5 forged/derived artifacts fail closed: UNPROVEN exit 2, never a green cl
     exitCode: number;
     artifacts: Array<{
       verdict: string;
-      violations: unknown[];
       honoViolations: Array<{ moduleId: string }>;
     }>;
     summary: { violated: number };
   };
-  expect(report.format).toBe('openelement.browser-entry-graph-check/1');
+  expect(report.format).toBe('openelement.browser-entry-graph-check/2');
   expect(report.exitCode).toBe(1);
   expect(report.artifacts[0]!.verdict).toBe('VIOLATED');
-  // The live VIOLATED list is the Hono one; the retired executor-entry list
-  // stays empty (RK-01).
-  expect(report.artifacts[0]!.violations).toEqual([]);
   expect(report.artifacts[0]!.honoViolations[0]!.moduleId).toBe(honoModuleId);
   expect(jsonChecked.stdout).not.toContain(REPO_ROOT);
 
@@ -664,58 +548,6 @@ test('T5 forged/derived artifacts fail closed: UNPROVEN exit 2, never a green cl
   const noArgs = await runChecker([]);
   expect(noArgs.code).toBe(2);
   expect(noArgs.stderr).toContain('no artifact supplied');
-});
-
-test('T6 observer purity: chunks are identical with and without the plugin', async () => {
-  const root = await makeDirectFixture('purity', SHELL_ENTRY);
-  const baseline = await runDirectBuild({ root, plugin: false });
-  const observed = await runDirectBuild({ root, plugin: true });
-
-  expect(baseline.chunks.map((chunk) => chunk.fileName)).toEqual(
-    observed.chunks.map((chunk) => chunk.fileName),
-  );
-  for (const [index, chunk] of baseline.chunks.entries()) {
-    const other = observed.chunks[index]!;
-    expect(other.moduleIds, chunk.fileName).toEqual(chunk.moduleIds);
-    expect(other.imports, chunk.fileName).toEqual(chunk.imports);
-    expect(other.dynamicImports, chunk.fileName).toEqual(chunk.dynamicImports);
-    expect(other.code.length, chunk.fileName).toBe(chunk.code.length);
-    const digest = (code: string) => createHash('sha256').update(code).digest('hex');
-    expect(digest(other.code), chunk.fileName).toBe(digest(chunk.code));
-  }
-  // The only output difference is the observer's own asset.
-  expect(baseline.assets.has(GRAPH_ASSET)).toBe(false);
-  expect(observed.assets.has(GRAPH_ASSET)).toBe(true);
-  expect([...observed.assets.keys()].filter((file) => !baseline.assets.has(file))).toEqual([
-    GRAPH_ASSET,
-  ]);
-});
-
-test('T7 determinism: two observer builds emit byte-identical artifacts', async () => {
-  const root = await makeDirectFixture('determinism', SHELL_ENTRY);
-  const first = await runDirectBuild({ root, plugin: true });
-  const second = await runDirectBuild({ root, plugin: true });
-  const firstSource = first.assets.get(GRAPH_ASSET);
-  const secondSource = second.assets.get(GRAPH_ASSET);
-  expect(firstSource).toBeDefined();
-  expect(secondSource).toBeDefined();
-  expect(secondSource).toEqual(firstSource);
-  const digest = (source: string) => createHash('sha256').update(source).digest('hex');
-  expect(digest(secondSource!)).toBe(digest(firstSource!));
-  // Same chunk identities in both builds (the artifact's chunk facts are the real ones).
-  expect(first.chunks.map((chunk) => chunk.fileName)).toEqual(
-    second.chunks.map((chunk) => chunk.fileName),
-  );
-});
-
-test('the v1 digest stays compatible with artifacts emitted since the executor retirement', () => {
-  expect(browserEntryGraphGateListDigest()).toBe(
-    'sha256:03dcdea31677715bfa8151a4a863c250ee03f66ce7977a2fa8f8c76406e12601',
-  );
-  // The pre-retirement digest (four deleted ids) must never come back.
-  expect(browserEntryGraphGateListDigest()).not.toBe(
-    'sha256:db632836f1e28bbfd8f4b5c876bb4d8c1eceffe4ccdd25a90bff44c8548631b2',
-  );
 });
 
 test('the observer has no graph-mutating hook and reports incomplete instead of failing the build', () => {

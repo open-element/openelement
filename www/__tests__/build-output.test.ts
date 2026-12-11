@@ -362,8 +362,7 @@ test('published site documents link stylesheets and keep inline scripts inert', 
 test('build output: the light-mode probe fixture stays out of the public Site (#1148)', () => {
   expect(existsSync(DIST), `Build output is missing: ${DIST}`).toBeTruthy();
 
-  // The probe moved to tests/fixtures/site-light-probe; a re-introduced Site
-  // route must fail loudly in every locale artifact and index.
+  // The probe lives in tests/fixtures/router-static-only/app/base-path/routes/light-probe.tsx.
   for (const path of [join(DIST, 'probe-light'), join(DIST, 'zh', 'probe-light')]) {
     expect(existsSync(path), `internal probe output must not ship: ${path}`).toEqual(false);
   }
@@ -407,12 +406,6 @@ test('build output: island runtime is shared and preloaded only by pages that re
     'open-source-toggle',
     'open-theme-toggle',
   ]);
-  expect(
-    graph.predicate.loadedViolations,
-    `B2 (a): the retired executor-entry predicate must report no loaded violation: ${graph.predicate.loadedViolations
-      .map((violation) => `${violation.moduleId} (chunk ${violation.chunkFile})`)
-      .join(', ')}`,
-  ).toEqual([]);
   // The bundled evaluator recomputes the report summary from the chunk/module
   // facts instead of trusting the writer's summary — the same recomputation the
   // checker runs, so a forger-of-summaries (or a writer bug) reds here too.
@@ -420,8 +413,6 @@ test('build output: island runtime is shared and preloaded only by pages that re
     evaluateBrowserEntryGraphArtifact(graph).verdict,
     'B2 (a): the recomputed browser-entry graph verdict must be MET (structurally complete, no Hono module)',
   ).toBe('MET');
-
-  expect(graph.predicate.executorEntry).toEqual([]);
 
   const chunksByFile = new Map(graph.chunks.map((chunk) => [chunk.file, chunk]));
   const staticClosure = (roots: readonly string[]): Set<string> => {

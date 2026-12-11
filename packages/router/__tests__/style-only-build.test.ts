@@ -36,14 +36,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, expect, test } from 'vitest';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
 const fixtureRoots: string[] = [];
-let appDir: string;
-let buildLogs = '';
 
 async function write(joinedPath: string, content: string): Promise<void> {
   await mkdir(joinedPath.slice(0, joinedPath.lastIndexOf('/')), { recursive: true });
@@ -146,19 +144,17 @@ async function buildFixture(cwd: string): Promise<string> {
   return logs;
 }
 
-beforeAll(async () => {
-  appDir = await createServerOnlyFixture(true);
-  buildLogs = await buildFixture(appDir);
-}, 240_000);
-
 afterAll(async () => {
   for (const root of fixtureRoots.splice(0)) {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test('an island-free app emits its server-rendered sheet as an external asset', async () => {
-  const assetsDir = join(appDir, 'site', 'dist', 'client', 'assets');
+test('a styled static site publishes CSS only, then an API-only rebuild retires the client output', async () => {
+  const cwd = await createServerOnlyFixture(true);
+  const buildLogs = await buildFixture(cwd);
+  const dist = join(cwd, 'site', 'dist');
+  const assetsDir = join(dist, 'client', 'assets');
   const cssFiles = (await readdir(assetsDir)).filter((name) => name.endsWith('.css'));
   expect(cssFiles, 'the server-rendered sheet was emitted').toHaveLength(1);
   const body = await readFile(join(assetsDir, cssFiles[0]!), 'utf8');
@@ -167,7 +163,7 @@ test('an island-free app emits its server-rendered sheet as an external asset', 
   );
   expect(body).toContain('.server-only-rule');
 
-  const html = await readFile(join(appDir, 'site', 'dist', 'index.html'), 'utf8');
+  const html = await readFile(join(dist, 'index.html'), 'utf8');
   const declared = [
     ...html.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles \/>/g),
   ].map((match) => match[1]!);
@@ -175,41 +171,17 @@ test('an island-free app emits its server-rendered sheet as an external asset', 
     `/client/assets/${cssFiles[0]!}`,
   );
   expect(html, 'no framework inline stylesheet').not.toContain('<style data-oe-static-styles>');
-});
-
-test('the style-only build ships no client JavaScript', () => {
+  expect(existsSync(join(dist, 'client', 'islands'))).toBe(false);
+  expect((await readdir(assetsDir)).filter((file) => /\.[cm]?js$/.test(file))).toEqual([]);
   expect(
-    existsSync(join(appDir, 'site', 'dist', 'client', 'islands')),
-    'no island bundle may be emitted for an island-free app',
-  ).toBe(false);
-  expect(
-    existsSync(join(appDir, 'site', 'dist', 'island-manifests')),
+    existsSync(join(dist, 'island-manifests')),
     'no island manifest pass runs without a client manifest',
   ).toBe(false);
   expect(buildLogs, 'the emission stage ran and reported itself').toContain(
     'Style-only emission complete',
   );
-});
 
-test('without a declared sheet a nested Vite root emits no client directory', async () => {
-  const cwd = await createServerOnlyFixture(false);
-  await buildFixture(cwd);
-
-  const dist = join(cwd, 'site', 'dist');
-  const html = await readFile(join(dist, 'index.html'), 'utf8');
-  expect(html).toContain('server only');
-  expect(html).not.toContain('<script');
-  expect(existsSync(join(dist, 'client'))).toBe(false);
-  expect(existsSync(join(dist, 'island-manifests'))).toBe(false);
-  expect(existsSync(join(cwd, 'dist'))).toBe(false);
-}, 120_000);
-
-test('rebuilding a site as API-only keeps the server and drops the previous client output', async () => {
-  const cwd = await createServerOnlyFixture(true);
-  await buildFixture(cwd);
-  const dist = join(cwd, 'site', 'dist');
   const routes = join(cwd, 'site', 'app', 'routes');
-  expect(existsSync(join(dist, 'client', 'assets'))).toBe(true);
   await rm(join(routes, 'index.tsx'));
   await write(
     join(routes, 'api', 'probe.ts'),
@@ -223,8 +195,23 @@ test('rebuilding a site as API-only keeps the server and drops the previous clie
   expect(existsSync(join(dist, 'index.html'))).toBe(false);
   const manifest = JSON.parse(await readFile(join(dist, 'server', 'server-manifest.json'), 'utf8'));
   expect(manifest.requestTimeRoutes).toEqual([{ path: '/api/probe', filePath: 'api/probe.ts' }]);
+  const assets = await import(pathToFileURL(join(dist, 'server', 'client-assets.js')).href);
+  expect(assets.clientAssets).toEqual({ entry: '', islands: {}, shared: [], styles: [] });
   const server = await import(pathToFileURL(join(dist, 'server', 'index.js')).href);
   const response = await server.default({ req: new Request('http://example.test/api/probe') });
   expect(response.status).toBe(200);
   expect(await response.text()).toBe('api only');
+}, 240_000);
+
+test('without a declared sheet a nested Vite root emits no client directory', async () => {
+  const cwd = await createServerOnlyFixture(false);
+  await buildFixture(cwd);
+
+  const dist = join(cwd, 'site', 'dist');
+  const html = await readFile(join(dist, 'index.html'), 'utf8');
+  expect(html).toContain('server only');
+  expect(html).not.toContain('<script');
+  expect(existsSync(join(dist, 'client'))).toBe(false);
+  expect(existsSync(join(dist, 'island-manifests'))).toBe(false);
+  expect(existsSync(join(cwd, 'dist'))).toBe(false);
 }, 120_000);

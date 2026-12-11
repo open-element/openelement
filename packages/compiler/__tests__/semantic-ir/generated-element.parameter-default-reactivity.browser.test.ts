@@ -4,10 +4,13 @@
  * A fresh element with the new value distinguishes a snapshot from a broken
  * property channel. Each observation uses its own Chromium page.
  */
-import { afterAll, beforeAll, expect, test } from 'vitest';
-import { chromium, type Browser } from 'playwright';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeAll, expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { bundleGeneratedIsland } from './testlib/generated-claim-bundle.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
+import { useGeneratedElementBrowser } from './testlib/generated-element-browser.ts';
 
 const shapes = {
   string: {
@@ -79,28 +82,33 @@ const snapshots: Case[] = [
   { key: 'guard-after', initial: 'x', next: 'q', mounted: 'Y', fresh: 'Q' },
 ];
 
-let browser: Browser;
-const bundles = new Map<string, string>();
+const withPage = useGeneratedElementBrowser();
+let code: string;
 
 beforeAll(async () => {
-  for (const [key, { parameter, body }] of Object.entries(shapes)) {
-    const tag = `proof-${key}`;
-    const source = `
-      export const openElement = { tag: "${tag}", root: "shadow", hydrate: "only", properties: { label: {} } };
-      export default function Counter(${parameter}) { ${body} }
-    `;
-    const compiled = compileGeneratedElementIfAdmitted(source, `/proj/${key}/counter.tsx`, {
-      site: { tag, root: 'shadow' },
+  const dir = mkdtempSync(join(tmpdir(), 'oe-parameter-default-'));
+  try {
+    const exports = Object.entries(shapes).map(([key, { parameter, body }]) => {
+      const tag = `proof-${key}`;
+      const source = `
+        export const openElement = { tag: "${tag}", root: "shadow", hydrate: "only", properties: { label: {} } };
+        export default function Counter(${parameter}) { ${body} }
+      `;
+      const compiled = compileGeneratedElementIfAdmitted(source, `/proj/${key}/counter.tsx`, {
+        site: { tag, root: 'shadow' },
+      });
+      if (!compiled) throw new Error(`${key}: expected generated-element admission`);
+      const moduleFile = `${key}.js`;
+      writeFileSync(join(dir, moduleFile), compiled.code);
+      return `export { default as ${key.replaceAll('-', '_')} } from './${moduleFile}';`;
     });
-    if (!compiled) throw new Error(`${key}: expected generated-element admission`);
-    bundles.set(key, await bundleGeneratedIsland(compiled, '__oeApi'));
+    const entry = join(dir, 'entry.js');
+    writeFileSync(entry, exports.join('\n'));
+    code = (await buildGeneratedChunk(dir, entry, '__oeApi')).code;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  browser = await chromium.launch();
 }, 300_000);
-
-afterAll(async () => {
-  await browser?.close();
-});
 
 const PAGE_SETUP = `
   window.__oeErrors = [];
@@ -121,20 +129,14 @@ interface Observation {
 
 /** Mount one element, write the property, and record what the shadow root shows. */
 async function observe(entry: Case, useAttribute: boolean): Promise<Observation> {
-  const code = bundles.get(entry.key);
-  if (code === undefined) throw new Error(`no bundle for ${entry.key}`);
-  const page = await browser.newPage();
-  const pageErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  try {
-    await page.setContent('<!doctype html><html><body></body></html>');
-    await page.addScriptTag({ content: code });
+  const { result, pageErrors } = await withPage(code, async (page) => {
     await page.addScriptTag({ content: PAGE_SETUP });
-    const result = (await page.evaluate(
-      async ({ tag, initial, hasInitial, next, useAttribute }) => {
-        const api = (window as unknown as { __oeApi: { Element: CustomElementConstructor } })
-          .__oeApi;
-        customElements.define(tag, api.Element);
+    return page.evaluate(
+      async ({ tag, shape, initial, hasInitial, next, useAttribute }) => {
+        const elements = (
+          window as unknown as { __oeApi: Record<string, CustomElementConstructor> }
+        ).__oeApi;
+        customElements.define(tag, elements[shape]!);
         const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
         const frames = (): Promise<void> =>
           new Promise((resolve) =>
@@ -176,16 +178,15 @@ async function observe(entry: Case, useAttribute: boolean): Promise<Observation>
       },
       {
         tag: `proof-${entry.key}`,
+        shape: entry.key.replaceAll('-', '_'),
         initial: entry.initial === undefined ? null : entry.initial,
         hasInitial: entry.initial !== undefined,
         next: entry.next,
         useAttribute,
       },
-    )) as Observation;
-    return { ...result, errors: [...result.errors, ...pageErrors] };
-  } finally {
-    await page.close();
-  }
+    );
+  });
+  return { ...result, errors: [...result.errors, ...pageErrors] };
 }
 
 for (const [contract, cases] of [
@@ -194,7 +195,7 @@ for (const [contract, cases] of [
 ] as const) {
   for (const entry of cases) {
     const channel = entry.attribute ? 'attribute' : 'property';
-    test(`${contract} ${entry.key}: ${channel} write from ${entry.initial} to ${entry.next} and fresh mount`, async () => {
+    test.concurrent(`${contract} ${entry.key}: ${channel} write from ${entry.initial} to ${entry.next} and fresh mount`, async () => {
       const seen = await observe(entry, channel === 'attribute');
       const expected = contract === 'live' ? entry.fresh : entry.mounted;
       expect(seen.errors).toEqual([]);

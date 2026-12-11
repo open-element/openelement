@@ -11,25 +11,30 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runWithOutput } from '../lib/process.ts';
+import { admitsRelease } from './published-consumer-gate.ts';
 import {
   type QualificationReport,
   type StepReport,
-  createBinName,
   nodeConsumerManifest,
   parseQualificationOptions,
   tail,
   writeReport,
 } from './published-consumer-options.ts';
+import { cdnAvailabilityDecision, npmAvailabilityDecision } from './published-consumer-registry.ts';
 import { releaseLineStarterContract } from './published-consumer-release-line.ts';
 import {
   assertPublishedStarterInstall,
   preparePublishedStarter,
   runtimeOnlyStarterManifest,
 } from './published-consumer-install.ts';
-import { NODE_RUNTIME_SMOKE_SOURCE, VITE_SMOKE_SOURCE } from './published-consumer-smoke.ts';
+import {
+  NODE_ELEMENT_SMOKE_SOURCE,
+  NODE_RUNTIME_SMOKE_SOURCE,
+  VITE_SMOKE_SOURCE,
+} from './published-consumer-runtime.ts';
 
-export async function qualificationMain(): Promise<void> {
-  const options = parseQualificationOptions(process.argv.slice(2));
+export async function qualificationMain(args: readonly string[]): Promise<void> {
+  const options = parseQualificationOptions(args);
   const report: QualificationReport = {
     environment: Object.fromEntries(
       ['CI', 'GITHUB_ACTIONS', 'GITHUB_RUN_ID', 'RUNNER_ARCH', 'RUNNER_OS'].flatMap((key) =>
@@ -66,32 +71,12 @@ export async function qualificationMain(): Promise<void> {
   try {
     const release = await releaseLineStarterContract(options.version);
     if (options.mode === 'starter' || options.mode === 'all') {
-      // The create package declares its npm bins in the packed manifest
-      // (npm-manifest.ts CREATE_BIN); the qualification installs the published
-      // package into the scratch root and runs the CLI through its real bin —
-      // `npm exec <bin>` resolves the local node_modules/.bin shim (which is
-      // why the install shares the exec cwd), never the entry file directly
-      // (same contract consumer-packaged-starter exercises).
-      await writeFile(
-        join(root, 'package.json'),
-        JSON.stringify({ private: true, type: 'module' }, null, 2),
-      );
-      await runStep(
-        'install the published create CLI',
-        'npm',
-        [
-          'install',
-          '--ignore-scripts',
-          '--no-audit',
-          '--no-fund',
-          `@openelement/create@${options.version}`,
-        ],
-        root,
-      );
+      // Exercise npm's initializer alias against the registry, then use its
+      // scaffold for the existing development and production installs.
       await runStep(
         'generate exact-version starter',
         'npm',
-        ['exec', createBinName(), '--', 'starter', '--no-install'],
+        ['create', `@openelement@${options.version}`, 'starter', '--yes', '--', '--no-install'],
         root,
       );
       const starter = join(root, 'starter');
@@ -131,6 +116,30 @@ export async function qualificationMain(): Promise<void> {
     }
 
     if (options.mode === 'runtime' || options.mode === 'all') {
+      const npm = await npmAvailabilityDecision('@openelement/element', options.version);
+      report.availability = { npm };
+      console.log(`[published-consumer] npm: ${npm.verdict}: ${npm.reason}`);
+      if (!admitsRelease(npm)) throw new Error(npm.reason);
+
+      const elementConsumer = join(root, 'element-consumer');
+      await mkdir(elementConsumer);
+      await writeFile(
+        join(elementConsumer, 'package.json'),
+        JSON.stringify({
+          private: true,
+          type: 'module',
+          dependencies: { '@openelement/element': options.version },
+        }),
+      );
+      await writeFile(join(elementConsumer, 'smoke.mjs'), NODE_ELEMENT_SMOKE_SOURCE);
+      await runStep(
+        'install Element-only Node ESM dependencies',
+        'npm',
+        ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
+        elementConsumer,
+      );
+      await runStep('Node ESM Element-only execution', 'node', ['smoke.mjs'], elementConsumer);
+
       const nodeConsumer = join(root, 'node-consumer');
       await mkdir(nodeConsumer);
       await writeFile(
@@ -152,6 +161,11 @@ export async function qualificationMain(): Promise<void> {
         ['vite-entry.mjs'],
         nodeConsumer,
       );
+
+      const cdn = await cdnAvailabilityDecision(options.version);
+      report.availability.jsDelivr = cdn;
+      console.log(`[published-consumer] jsDelivr: ${cdn.verdict}: ${cdn.reason}`);
+      if (!admitsRelease(cdn)) throw new Error(cdn.reason);
     }
   } finally {
     await writeReport(options.reportPath, report);
@@ -160,29 +174,3 @@ export async function qualificationMain(): Promise<void> {
 
   console.log(`[published-consumer] ${options.mode} qualification passed for ${options.version}`);
 }
-
-// ---------------------------------------------------------------------------
-// Pre-publish create-initializer alias probe (offline; local tarball)
-// ---------------------------------------------------------------------------
-//
-// The documented bootstrap is `npm create @openelement <name>`: npm's
-// initializer alias maps the bare scope to `@openelement/create` and installs
-// and runs that package's bin through npm exec. Two layers of that surface are
-// separable, and only one is coverable before the version is published:
-//
-// - Alias RESOLUTION (`@openelement` -> `@openelement/create@<tag>`): proven
-//   offline against a cold npm cache. The probe runs `npm create
-//   @openelement` with `--offline` and asserts the failed resolution NAMES
-//   `@openelement/create` — that is npm's alias mapping and nothing more.
-// - Alias EXECUTION cannot be covered pre-publish: npm resolves the package
-//   from the registry, so with the candidate version unpublished the only
-//   honest pre-publish outcome is the cold-cache failure the probe records
-//   (see the internal working ledger, not published). The post-publish smoke runs
-//   the real alias where the registry exists.
-// - Equivalent EXECUTION: `npm exec --yes --package=<local tarball> -- <bin>`
-//   is the install-and-run mechanism npm's own init uses, fed the packed
-//   candidate instead of a registry specifier. It runs fully offline and
-//   generates a real app from the artifact under qualification.
-// - Packed CLI + printed usage: the tarball is extracted and `node
-//   <tarball>/src/cli.js` runs with no arguments; its usage line must equal
-//   the canonical command string the create package exports (#1414).

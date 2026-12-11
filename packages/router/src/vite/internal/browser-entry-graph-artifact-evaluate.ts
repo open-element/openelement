@@ -1,17 +1,6 @@
-// Module split (ADR-0189): this module owns the artifact's ASSERTION — evaluating one admitted artifact to MET/VIOLATED/UNPROVEN by recomputing the report summary from the artifact's own chunk/module facts and cross-checking the writer's summary. The executor-entry predicate itself RETIRED empty (RK-01, 2026-12-08); what remains here is the structural integrity chain plus the fail-closed drift guards that refuse pre-retirement artifacts. The boundary is that it is read-only, never throws for bad input and never trusts the declared summary.
-/**
- * browser-entry-graph-artifact — the structural evaluator (and the retired
- * executor-entry predicate's fail-closed guards).
- *
- * Extracted from `browser-entry-graph-artifact.ts` (1424 lines) by the
- * Alpha18 size pass: the artifact/assertion contract is unchanged, only its
- * module boundary moved. See that entry module for the full contract.
- */
 import { ISLAND_ACTIVATION_PREFIX } from './ssg/document-island-catalogue.ts';
-import { browserEntryGraphGateListDigest } from './browser-entry-graph-artifact-identity.ts';
 import {
-  compareStrings,
-  deriveBrowserEntryGraphSummary,
+  deriveBrowserEntryGraphDiagnostics,
   reachableChunkFiles,
   sortedUnique,
 } from './browser-entry-graph-artifact-summary.ts';
@@ -19,44 +8,23 @@ import { type ParsedChunk, nameIds, unproven } from './browser-entry-graph-artif
 import type {
   BrowserEntryGraphArtifact,
   BrowserEntryGraphEvaluation,
-  BrowserEntryGraphSummary,
+  BrowserEntryGraphDiagnostics,
 } from './browser-entry-graph-artifact-schema.ts';
 
-/** Do two summary objects claim exactly the same thing (after normalization)? */
-function summariesEqual(left: BrowserEntryGraphSummary, right: BrowserEntryGraphSummary): boolean {
-  const key = (summary: BrowserEntryGraphSummary) =>
-    JSON.stringify({
-      loadedViolations: summary.loadedViolations,
-      parsedOnlyExecutorResidues: [...summary.parsedOnlyExecutorResidues].sort(compareStrings),
-      diagnostics: {
-        executorSupport: [...summary.diagnostics.executorSupport].sort(compareStrings),
-        serverPrivate: [...summary.diagnostics.serverPrivate].sort(compareStrings),
-        authoring: [...summary.diagnostics.authoring].sort(compareStrings),
-        leafSurface: [...summary.diagnostics.leafSurface].sort(compareStrings),
-      },
-    });
-  return key(left) === key(right);
+/** Compare each diagnostic category after parsing and derivation canonicalize the lists. */
+function diagnosticsEqual(
+  left: BrowserEntryGraphDiagnostics,
+  right: BrowserEntryGraphDiagnostics,
+): boolean {
+  return (Object.keys(left) as (keyof BrowserEntryGraphDiagnostics)[]).every((category) => {
+    const ids = left[category];
+    const declaredIds = right[category];
+    return ids.length === declaredIds.length && ids.every((id, index) => id === declaredIds[index]);
+  });
 }
 
-/**
- * Evaluate one browser-entry-graph artifact after structural validation.
- *
- * Returns the verdict for **this artifact alone**:
- * `MET` when the artifact's chunk facts are structurally trustworthy and carry
- * the current (retired-empty) executor-entry summary — the executor-entry
- * predicate itself retired on 2026-12-08 (audit RK-01) because the generic
- * executor it named was deleted in Alpha17, so no artifact can carry a
- * VIOLATED executor-entry verdict any more; the entry evaluator adds the live
- * Hono-absence predicate on top of this result;
- * `UNPROVEN` when the artifact cannot carry the claim (missing hook capture,
- * malformed shape, dangling chunk graph, unreachable chunk, ambiguous module
- * identity, a pre-retirement executor-entry table/digest — `gate-list-drift` —
- * or a self-inconsistent summary). Report-only categories never change the
- * verdict.
- *
- * The public entry validates the artifact before either predicate runs.
- */
-export function evaluateBrowserEntryGraphArtifact(
+/** Verify an admitted artifact's graph and diagnostics before the Hono check. */
+export function evaluateBrowserEntryGraphStructure(
   artifact: BrowserEntryGraphArtifact,
 ): BrowserEntryGraphEvaluation {
   const chunksByFile = new Map<string, ParsedChunk>();
@@ -200,35 +168,11 @@ export function evaluateBrowserEntryGraphArtifact(
     );
   }
 
-  // The executor-entry table RETIRED empty (audit RK-01, 2026-12-08): the
-  // generic executor it named was deleted in Alpha17. The digest and the table
-  // check stay as FAIL-CLOSED DRIFT GUARDS, not as a gate: a pre-retirement
-  // artifact names four deleted ids, so it is refused here as UNPROVEN and can
-  // never be read as MET.
-  const digest = browserEntryGraphGateListDigest();
-  if (artifact.predicate.gateListDigest !== digest) {
+  const diagnostics = deriveBrowserEntryGraphDiagnostics(artifact);
+  if (!diagnosticsEqual(diagnostics, artifact.diagnostics)) {
     return unproven(
-      'gate-list-drift',
-      `the artifact was written against a different executor-entry table revision (digest mismatch: expected ${digest}); that predicate was retired empty on 2026-12-08`,
-    );
-  }
-  if (artifact.predicate.executorEntry.length !== 0) {
-    return unproven(
-      'gate-list-drift',
-      'predicate.executorEntry must be empty: the executor-entry predicate was retired (2026-12-08) and names no modules',
-    );
-  }
-
-  const summary = deriveBrowserEntryGraphSummary(artifact);
-  const declared: BrowserEntryGraphSummary = {
-    loadedViolations: artifact.predicate.loadedViolations,
-    parsedOnlyExecutorResidues: artifact.predicate.parsedOnlyExecutorResidues,
-    diagnostics: artifact.predicate.diagnostics,
-  };
-  if (!summariesEqual(summary, declared)) {
-    return unproven(
-      'predicate-summary-mismatch',
-      "the writer's predicate summary disagrees with the one recomputed from the artifact's chunk facts",
+      'diagnostics-summary-mismatch',
+      "the writer's diagnostics disagree with the ones recomputed from the artifact's chunk facts",
     );
   }
 
@@ -238,19 +182,15 @@ export function evaluateBrowserEntryGraphArtifact(
     ),
   ).size;
 
-  // The retired predicate can no longer produce a loaded violation, so a
-  // structurally trustworthy artifact is MET here. The live VIOLATED direction
-  // is the Hono-absence predicate, applied by the entry evaluator.
   return {
     verdict: 'MET',
     reason: null,
     detail: null,
-    violations: summary.loadedViolations,
-    diagnostics: summary.diagnostics,
-    parsedOnlyExecutorResidues: summary.parsedOnlyExecutorResidues,
+    honoViolations: [],
+    parsedOnlyHonoResidues: [],
+    diagnostics,
     loadedModuleCount,
     chunkCount: artifact.chunks.length,
     islandCount: artifact.islands.length,
-    gateListDigest: digest,
   };
 }

@@ -15,26 +15,26 @@
  * the whole gate decorative.
  */
 
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as nodeCommand from '../repo/node-command.ts';
 import {
   type RegistryEvidence,
   REGISTRY_METHOD,
   RELEASE_STATE_PATH,
   calendarDateStamp,
+  npmRegistryEvidence,
   registryLineTag,
   rewriteRegistryBlock,
   syncRegistryState,
   SITE_CONTENT_GENERATOR,
 } from './registry-sync.ts';
 import {
-  displayDriftFailures,
   isMissingPackageFailure,
   isOfflineFailure,
   readDisplayProjection,
-  registryDriftFailures,
   runRegistryDriftCheck,
   type DriftQuery,
 } from './registry-drift-check.ts';
@@ -287,57 +287,21 @@ test('the sync writes registry readback before running the site generator', asyn
   }
 });
 
-test('the drift check fails closed on a block that diverges from the registry', async () => {
-  const document = stateDocument();
-  // Tracked block says alpha.12 everywhere; the registry serves alpha.13.
-  const query: DriftQuery = () => Promise.resolve(evidence(VERSION));
-  const failures = await registryDriftFailures(document, query);
-  expect(failures.length).toBeGreaterThan(0);
-  expect(failures.join('\n')).toContain('@openelement/element');
-  expect(failures.join('\n')).toContain(VERSION);
-  expect(failures.join('\n')).toContain(PREVIOUS);
-});
-
-test('the drift check passes when the tracked block matches the registry', async () => {
+test('the drift check accepts the read-back as the new ledger and display', async () => {
   const document = stateDocument();
   const answers: Record<string, RegistryEvidence> = {};
   for (const entry of document.packages) answers[entry.name] = evidence(VERSION);
   const synced = rewriteRegistryBlock(document, answers, '2026-10-09');
-  const query: DriftQuery = () => Promise.resolve(evidence(VERSION));
-  expect(await registryDriftFailures(synced, query)).toEqual([]);
-});
-
-test('the display layer fails when the page shows a version the registry no longer serves', async () => {
-  // The alpha.12 failure mode, exactly: the site shows alpha.11 (last read
-  // back) while npm already serves alpha.12.
-  const display = {
-    publishedLatest: { '@openelement/element': `v${PREVIOUS}` },
-    unreleased: ['@openelement/protocol'],
-  };
-  const query: DriftQuery = (name) =>
-    Promise.resolve(
-      name === '@openelement/protocol'
-        ? evidence(VERSION) // named never-published, but the registry knows it
-        : evidence(VERSION),
-    );
-  const failures = await displayDriftFailures(display, query);
-  expect(failures.join('\n')).toContain('shows v1.0.0-alpha.12');
-  expect(failures.join('\n')).toContain("registry's latest is 1.0.0-alpha.13");
-  expect(failures.join('\n')).toContain('never-published');
-});
-
-test('the display layer accepts a matching page and an absent never-published name', async () => {
-  const display = {
-    publishedLatest: { '@openelement/element': `v${VERSION}` },
-    unreleased: ['@openelement/protocol'],
-  };
-  const query: DriftQuery = (name) => {
-    if (name === '@openelement/protocol') {
-      return Promise.reject(new Error('npm error code E404\nnpm error 404 Not Found'));
-    }
-    return Promise.resolve(evidence(VERSION));
-  };
-  expect(await displayDriftFailures(display, query)).toEqual([]);
+  const result = await runRegistryDriftCheck({
+    document: synced,
+    display: {
+      publishedLatest: Object.fromEntries(synced.packages.map(({ name }) => [name, `v${VERSION}`])),
+      unreleased: [],
+    },
+    query: (name) => Promise.resolve(answers[name]!),
+  });
+  expect(result.failures).toEqual([]);
+  expect(result.verifiedPackages).toBe(synced.packages.length);
 });
 
 test('an offline run is a loud skip, never a pass, and a real failure still throws', async () => {
@@ -397,22 +361,54 @@ test('a clean run with an unreachable package is a skip, and counts what it veri
   const document = stateDocument();
   const display = readDisplayProjection(
     [
-      `export const PUBLISHED_LATEST = {"@openelement/element":"v${VERSION}"};`,
+      `export const PUBLISHED_LATEST = {"@openelement/element":"v${PREVIOUS}"};`,
       'export const UNRELEASED_PACKAGES = [];',
       '',
     ].join('\n'),
   );
-  let calls = 0;
-  const halfOffline: DriftQuery = () => {
-    calls += 1;
-    if (calls === 1) return Promise.resolve(evidence(VERSION));
+  const halfOffline: DriftQuery = (name) => {
+    if (name === '@openelement/element')
+      return Promise.resolve(evidence(PREVIOUS, { tag: 'alpha' }));
     return Promise.reject(new Error('npm view failed: getaddrinfo ENOTFOUND'));
   };
   const result = await runRegistryDriftCheck({ document, display, query: halfOffline });
   expect(result.failures).toEqual([]);
   expect(result.skipped).toEqual(true);
-  expect(result.unverifiedPackages).toBeGreaterThan(0);
-  expect(result.verifiedPackages).toBeGreaterThan(0);
+  expect(result.unverifiedPackages).toBe(document.packages.length - 1);
+  expect(result.verifiedPackages).toBe(1);
+});
+
+test('one npm response must provide well-formed tags and versions together', async () => {
+  const spawn = vi.spyOn(nodeCommand, 'spawnCommand');
+  const respond = (stdout: unknown, stderr = '') => {
+    spawn.mockResolvedValueOnce({
+      success: !stderr,
+      code: stderr ? 1 : 0,
+      signal: null,
+      stdout: Buffer.from(JSON.stringify(stdout)),
+      stderr: Buffer.from(stderr),
+    });
+  };
+  try {
+    const name = '@openelement/element';
+    const distTags = { latest: VERSION, alpha: VERSION };
+    respond({ 'dist-tags': distTags, versions: VERSION });
+    await expect(npmRegistryEvidence(name)).resolves.toEqual({ distTags, versions: [VERSION] });
+    expect(spawn).toHaveBeenCalledExactlyOnceWith('npm', {
+      args: ['view', name, 'dist-tags', 'versions', '--json', '--prefer-online'],
+      stdin: 'null',
+      stdout: 'piped',
+      stderr: 'piped',
+    });
+    respond({ 'dist-tags': distTags });
+    await expect(npmRegistryEvidence(name)).rejects.toThrow('both dist-tags and versions');
+    respond({ 'dist-tags': distTags, versions: [VERSION, 1] });
+    await expect(npmRegistryEvidence(name)).rejects.toThrow('must contain version strings');
+    respond(null, 'npm error code E404');
+    await expect(npmRegistryEvidence(name)).rejects.toThrow('E404');
+  } finally {
+    spawn.mockRestore();
+  }
 });
 
 test('the display projection parser fails closed on a missing constant', () => {

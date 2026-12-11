@@ -1,10 +1,12 @@
 /** The diagnostics registry projects the generated compiler and runtime code lists. */
+import { escapeHtml, trustedHtml, type TrustedHtml } from '@openelement/element';
 import { definePage } from '@openelement/router';
 import { recoveryFor, recoveryGuides } from '#site-ui/error-recovery.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/locale.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import '#site-ui/open-reading-shell.tsx';
+import type { SiteLocale } from '../../site-config.ts';
 import '../islands/open-page-rail.tsx';
 import '../islands/open-registry-lookup.tsx';
 import { errorCodes } from '../data/_generated-error-codes.ts';
@@ -28,7 +30,8 @@ const content = {
       'Start with the first error that names a source file. Use its file, line, column, and full message to locate the failing code. The diagnostic envelope also includes a hint when the producer provides one.',
     runtimeTitle: 'Runtime and framework error codes',
     runtimeHelp:
-      'Use the full message and stack trace to find the failing call. The source declaration identifies the code. The check below points to the affected part of the framework.',
+      'Use the full message and stack trace to find the failing call. Each entry links to its source declaration on GitHub and the relevant check.',
+    commonChecks: 'Common checks',
     messageLabel: 'What it means',
     sourceSummaryLabel: '',
     grammarLabel: 'Compiler grammar',
@@ -36,7 +39,7 @@ const content = {
     sourceDetailsLabel: 'Compiler source locations',
     locationsLabel: 'Locations in the source checkout',
     nextStepLabel: 'What to check',
-    declarationLabel: 'Source declaration on GitHub',
+    declarationLabel: 'GitHub',
     lookupAgain: 'Back to error lookup',
     internalTitle: 'Internal diagnostic tokens',
     internalCompiler:
@@ -55,7 +58,9 @@ const content = {
     compilerHelp:
       '先查看第一条标明源文件的错误。根据文件、行列和完整消息定位出错的代码。若诊断的生成方提供了提示，诊断信封也会包含该提示。',
     runtimeTitle: '运行时和框架错误码',
-    runtimeHelp: '根据完整消息和堆栈定位失败的调用。部分源码摘要保留英文，每条均附有中文检查步骤。',
+    runtimeHelp:
+      '根据完整消息和堆栈定位失败的调用。部分源码摘要保留英文。每条均附有 GitHub 源码声明链接和中文检查步骤。',
+    commonChecks: '通用检查步骤',
     messageLabel: '含义',
     sourceSummaryLabel: '英文源码摘要',
     grammarLabel: '编译器语法',
@@ -63,7 +68,7 @@ const content = {
     sourceDetailsLabel: '编译器源码位置',
     locationsLabel: '源码检出中的位置',
     nextStepLabel: '检查步骤',
-    declarationLabel: '在 GitHub 查看源码声明',
+    declarationLabel: 'GitHub',
     lookupAgain: '返回错误码查找',
     internalTitle: '内部诊断标识',
     internalCompiler:
@@ -72,6 +77,78 @@ const content = {
       '若没有对应条目，请保留完整消息、命令、版本和诊断阶段。按构建诊断指南保存报告及出错的源码位置。',
   },
 } as const;
+
+interface RuntimeCheck {
+  id: string;
+  nextStep: string;
+  guideHref: string;
+  guideLabel: string;
+}
+
+function compilerLocations(occurrences: readonly { path: string; line: number }[]): string {
+  const byFile = new Map<string, number[]>();
+  for (const { path, line } of occurrences) {
+    const lines = byFile.get(path);
+    if (lines) lines.push(line);
+    else byFile.set(path, [line]);
+  }
+  return Array.from(byFile, ([path, lines]) => `${path}:${lines.join(', ')}`).join('\n');
+}
+
+function renderRuntimeCodes(locale: SiteLocale): TrustedHtml {
+  const copy = content[locale];
+  const checks = new Map<string, RuntimeCheck>();
+  const link = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+  const rows = errorCodes.runtime.map((record) => {
+    const help = recoveryFor(record.value, record.family, locale);
+    const description = help.meaning || record.summary.replaceAll('`', '');
+    const sourceSummary = locale === 'zh' && !help.meaning;
+    const guideHref = siteHref(help.guide.href, locale);
+    const guideLabel = help.guide.label;
+    const checkId = help.fallbackStage && `runtime-check-${help.fallbackStage}`;
+    if (checkId && !checks.has(checkId)) {
+      checks.set(checkId, { id: checkId, nextStep: help.nextStep, guideHref, guideLabel });
+    }
+    const message = description
+      ? sourceSummary
+        ? `<p lang="en"><b lang="zh">${escapeHtml(copy.sourceSummaryLabel)}</b> ${escapeHtml(description)}</p>`
+        : `<p>${escapeHtml(description)}</p>`
+      : '';
+    const recovery = checkId
+      ? link(`#${checkId}`, guideLabel)
+      : `<dl><dt>${escapeHtml(copy.nextStepLabel)}</dt><dd><p>${escapeHtml(help.nextStep)}</p>${link(guideHref, guideLabel)}</dd></dl>`;
+    const declarationHref = `https://github.com/open-element/openelement/blob/main/${record.path}#L${record.line}`;
+    const declaration =
+      record.family === 'DirectFrameworkError'
+        ? escapeHtml(copy.declarationLabel)
+        : `<code>${escapeHtml(`${record.family}.${record.name}`)}</code>`;
+    return (
+      `<article tabindex="-1" id="${escapeHtml(record.value)}">` +
+      `<h3>${link(`#${record.value}`, record.value)}</h3>${message}${recovery}` +
+      `<a href="${escapeHtml(declarationHref)}">${declaration}</a></article>`
+    );
+  });
+  const commonChecks = Array.from(
+    checks.values(),
+    (check) =>
+      `<div id="${escapeHtml(check.id)}" tabindex="-1" class="mt-4 scroll-mt-[calc(var(--nav-height)+1rem)]">` +
+      `<dt class="font-semibold">${escapeHtml(check.guideLabel)}</dt>` +
+      `<dd class="max-w-[68ch] text-muted-foreground"><p>${escapeHtml(check.nextStep)}</p>` +
+      `<a class="text-primary underline underline-offset-4" href="${escapeHtml(check.guideHref)}">${escapeHtml(check.guideLabel)}</a></dd></div>`,
+  );
+  // Like the API registry, the compiled page consumes one SSR fragment. The
+  // runtime rows can then share checks without emitting empty list fields.
+  return trustedHtml(
+    `<h2 id="runtime-codes-heading" class="m-0 text-2xl font-bold">${escapeHtml(copy.runtimeTitle)}</h2>` +
+      `<p class="mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground">${escapeHtml(copy.runtimeHelp)}</p>` +
+      rows.join('') +
+      `<p class="mt-4 text-sm"><a class="text-primary underline underline-offset-4" href="#error-lookup">${escapeHtml(copy.lookupAgain)}</a></p>` +
+      `<section aria-labelledby="runtime-checks-heading" class="mt-8">` +
+      `<h3 id="runtime-checks-heading" class="text-xl font-bold">${escapeHtml(copy.commonChecks)}</h3>` +
+      `<dl class="text-sm">${commonChecks.join('')}</dl></section>`,
+  );
+}
 
 export function PageErrors(props: {
   metadata: { breadcrumb: string; title: string; lede: string };
@@ -82,13 +159,12 @@ export function PageErrors(props: {
   lookupExample: string;
   compilerTitle: string;
   compilerHelp: string;
-  runtimeTitle: string;
-  runtimeHelp: string;
   internalTitle: string;
   internalCompiler: string;
   internalFollowup: string;
   handlingHref: string;
   handlingLink: string;
+  runtimeHtml: TrustedHtml;
   diagnostics: Array<{
     code: string;
     anchor: string;
@@ -104,23 +180,6 @@ export function PageErrors(props: {
     guideLabel: string;
     detailsLabel: string;
     locationsLabel: string;
-  }>;
-  runtimeCodes: Array<{
-    code: string;
-    anchor: string;
-    constant: string;
-    description: string;
-    descriptionLang?: 'en';
-    descriptionHidden: boolean;
-    sourceSummaryLabel: string;
-    sourceSummaryHidden: boolean;
-    declarationHref: string;
-    declarationLabel: string;
-    lookupAgain: string;
-    nextStep: string;
-    nextStepLabel: string;
-    guideHref: string;
-    guideLabel: string;
   }>;
 }) {
   return (
@@ -182,37 +241,9 @@ export function PageErrors(props: {
           id='runtime-codes'
           class='scroll-mt-[calc(var(--nav-height)+1rem)]'
           aria-labelledby='runtime-codes-heading'
-        >
-          <h2 id='runtime-codes-heading' class='m-0 text-2xl font-bold'>
-            {props.runtimeTitle}
-          </h2>
-          <p class='mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground'>{props.runtimeHelp}</p>
-          {props.runtimeCodes.map((code) => (
-            <article id={code.code} tabindex='-1' key={code.code}>
-              <h3>
-                <a href={code.anchor}>{code.code}</a>
-              </h3>
-              <p class='error-summary' lang={code.descriptionLang} hidden={code.descriptionHidden}>
-                <span lang='zh' data-source-summary-label hidden={code.sourceSummaryHidden}>
-                  {code.sourceSummaryLabel}
-                </span>
-                {code.description}
-              </p>
-              <dl>
-                <dt>{code.nextStepLabel}</dt>
-                <dd>
-                  <p>{code.nextStep}</p>
-                  <a href={code.guideHref}>{code.guideLabel}</a>
-                </dd>
-              </dl>
-              <p class='error-symbol'>{code.constant}</p>
-              <p class='error-actions'>
-                <a href={code.declarationHref}>{code.declarationLabel}</a>
-                <a href='#error-lookup'>{code.lookupAgain}</a>
-              </p>
-            </article>
-          ))}
-        </section>
+          innerHTML={props.runtimeHtml}
+          trustedHtml
+        ></section>
         <section
           id='internal-diagnostics'
           class='pt-6 scroll-mt-[calc(var(--nav-height)+1rem)]'
@@ -289,33 +320,11 @@ export default definePage(PageErrors, {
           detailsLabel: variants ? copy.detailsLabel : copy.sourceDetailsLabel,
           locationsLabel: copy.locationsLabel,
           variants,
-          sites: record.occurrences.map((site) => `${site.path}:${site.line}`).join('\n'),
+          sites: compilerLocations(record.occurrences),
           family: record.code.startsWith(compilerGrammarPrefix) ? copy.grammarLabel : '',
         };
       }),
-      runtimeCodes: errorCodes.runtime.map((record) => {
-        const help = recoveryFor(record.value, record.family, resolved);
-        const description = help.meaning || record.summary.replaceAll('`', '');
-        const showSourceSummary = resolved === 'zh' && !help.meaning && !!description;
-        return {
-          code: record.value,
-          anchor: `#${record.value}`,
-          constant:
-            record.family === 'DirectFrameworkError' ? '' : `${record.family}.${record.name}`,
-          description,
-          descriptionLang: showSourceSummary ? ('en' as const) : undefined,
-          descriptionHidden: !description,
-          sourceSummaryLabel: showSourceSummary ? copy.sourceSummaryLabel : '',
-          sourceSummaryHidden: !showSourceSummary,
-          declarationHref: `https://github.com/open-element/openelement/blob/main/${record.path}#L${record.line}`,
-          declarationLabel: copy.declarationLabel,
-          lookupAgain: copy.lookupAgain,
-          nextStep: help.nextStep,
-          nextStepLabel: copy.nextStepLabel,
-          guideHref: siteHref(help.guide.href, resolved),
-          guideLabel: help.guide.label,
-        };
-      }),
+      runtimeHtml: renderRuntimeCodes(resolved),
       handlingHref: siteHref(recoveryGuides.envelope[resolved].href, resolved),
       handlingLink: recoveryGuides.envelope[resolved].label,
       locale: resolved,

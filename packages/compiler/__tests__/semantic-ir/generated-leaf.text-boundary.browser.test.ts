@@ -13,6 +13,7 @@ import {
   ssr,
   teardownSuite,
 } from './generated-leaf.text-boundary-testlib.ts';
+import { describeLazyAndCursorCases } from './generated-leaf.text-boundary.lazy-and-cursor-cases.ts';
 import type { PairSnapshot } from './generated-leaf.text-boundary-testlib.ts';
 
 beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
@@ -546,4 +547,6 @@ describe('M08 text boundary — Chromium parse and claim', () => {
     expect(result.afterDetachDispose).toBe(0);
     await page.close();
   });
+
+  describeLazyAndCursorCases();
 });

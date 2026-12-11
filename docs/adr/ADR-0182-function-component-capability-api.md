@@ -1188,7 +1188,7 @@ commit/status/command/provenance record of their own; those counts are that
 head's local values. They **stay historical (advisory only)** and are not
 upgraded by this section. The delivery-line evidence for the same claims is this
 section and the per-row records it cites; where the two readings disagree, this
-section's re-recorded values and the cited row records are the later reading. The P1 executor-entry predicate above is superseded in part (2026-12-08, audit RK-01): Alpha17 deleted the generic executor, so the checker now evaluates a retired-empty table and refuses a pre-retirement artifact as `gate-list-drift` (UNPROVEN, exit 2); the live contract is the structural-integrity and Hono-absence predicates in `docs/architecture/seams.md`.
+section's re-recorded values and the cited row records are the later reading. Audit RK-01 retired the P1 executor-entry predicate on 2026-12-08 after Alpha17 deleted the generic executor. The current structural-integrity and Hono-absence checks use the v2 browser graph. See the [P1 applicability record](../architecture/p1-applicability-record.md).
 
 ## Amendment (2026-11-20): `useHost` is IMPLEMENTED in Alpha16b
 

@@ -96,7 +96,6 @@ scripts stay the single source of truth, pnpm stays the package manager, and
 | `@openelement/fixture-router-request-time` | `tests/fixtures/router-request-time` |
 | `@openelement/fixture-router-static-only` | `tests/fixtures/router-static-only` |
 | `@openelement/fixture-router-ui-dogfood` | `tests/fixtures/router-ui-dogfood` |
-| `@openelement/fixture-site-light-probe` | `tests/fixtures/site-light-probe` |
 | `@openelement/fixture-third-party-web-components` | `tests/fixtures/third-party-web-components` |
 | `@openelement/fixture-web-component-interop` | `tests/fixtures/web-component-interop` |
 | `@openelement/protocol` | `packages/protocol` |
@@ -152,11 +151,11 @@ then the www test task for site tests. Node tests that launch Playwright still
 need installed browsers. Element's browser-mode project has its own task.
 See [Development](../CONTRIBUTING.md#development) for test selection.
 
-`release:check` runs generation, registry queries, release/build and packed gates,
-then publish dry-run. It writes local artifacts and uses the network; do not run
-it during a read-only audit. Dry-run is not publication, and this command is not
-publication authorization. The derived gate table below records its actual steps;
-command conformance alone does not validate prose about side effects.
+`release:check` runs the release gate, the packed gate and the publish dry-run.
+The release gate compares the tracked artifacts before general generation,
+then checks the release ledger and Site display against live npm evidence.
+The command writes local artifacts and uses the network. Publication requires
+separate authorization. The derived gate table below records the actual steps.
 
 ## Generated files — never hand-edit
 
@@ -212,13 +211,13 @@ graph; it does not execute the gate.
 | --- | --- |
 | `vp run check` | `fmt:check` → `lint` → `typecheck` → `@openelement/tools-repo#lint:markdown` → `@openelement/www#check:public-docs` → `check:file-size` → `check:examples` |
 | `vp run gate:release` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` |
-| `vp run release:check` | `@openelement/ui#ui-manifest:check` → `@openelement/ui#ui-cem:check` → `@openelement/www#check:theme-init` → `@openelement/tools-repo#generate:all` → `@openelement/tools-repo#release:registry-check` → `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` → `@openelement/tools-release#publish:npm:dry-run` |
+| `vp run release:check` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` → `@openelement/tools-release#publish:npm:dry-run` |
 | `vp run saas:verify` | `@openelement/saas#check` → `@openelement/saas#test` |
 | `vp run saas:workers` | `@openelement/saas#build` → `@openelement/saas#nitro:build-workers` → `@openelement/tools-repo#workers:boundary-check` |
 | `vp run site:build` | `@openelement/www#build` |
 | `vp run site:verify` | `site:build` → `@openelement/www#check:links` → `@openelement/www#check:theme-tokens` → `@openelement/www#check:content` → `@openelement/tools-repo#retired-api:check` |
 | `vp run test:e2e` | `site:build` → `@openelement/www#e2e:browsers` → `@openelement/fixture-router-native-framework#gate` |
-| `vp run verify` | `check` → `@openelement/ui#ui-manifest:check` → `@openelement/ui#ui-cem:check` → `@openelement/www#check:theme-init` → `test` → `@openelement/www#typecheck` → `@openelement/tools-repo#typecheck` → `@openelement/tools-repo#lint:markdown` → `@openelement/tools-repo#vp:selector-flags:check` → `@openelement/tools-repo#seams:check` → `@openelement/tools-repo#output-discipline:check` → `@openelement/tools-repo#constitution-parity:check` → `@openelement/tools-repo#shims:check` → `@openelement/tools-repo#adr-index:check` → `@openelement/tools-repo#docs-index:check` → `@openelement/www#check:content-dates` → `@openelement/www#check:doc-claims` → `@openelement/tools-repo#interface:snapshot` → `@openelement/fixture-router-request-time#gate` → `@openelement/element#browser:gate` → `@openelement/saas#check` → `saas:workers` → `@openelement/tools-release#gate:packed` |
+| `vp run verify` | `check` → `@openelement/ui#ui-manifest:check` → `@openelement/ui#ui-cem:check` → `@openelement/www#check:theme-init` → `test` → `@openelement/www#typecheck` → `@openelement/tools-repo#typecheck` → `@openelement/tools-repo#vp:selector-flags:check` → `@openelement/tools-repo#seams:check` → `@openelement/tools-repo#output-discipline:check` → `@openelement/tools-repo#constitution-parity:check` → `@openelement/tools-repo#shims:check` → `@openelement/tools-repo#adr-index:check` → `@openelement/tools-repo#docs-index:check` → `@openelement/www#check:content-dates` → `@openelement/www#check:doc-claims` → `@openelement/tools-repo#interface:snapshot` → `@openelement/fixture-router-request-time#gate` → `@openelement/element#browser:gate` → `@openelement/saas#check` → `saas:workers` → `@openelement/tools-release#gate:packed` |
 | `vp run verify:core` | `@openelement/tools-repo#gate:source` → `@openelement/tools-release#gate:packed` |
 <!-- derived:gates:end -->
 
@@ -248,10 +247,12 @@ the verified snapshot occupies `www/dist` for the existing upload setting.
   governance checks. The [workflow](../.github/workflows/autoflow-ci.yml)
   selects Element, Router, UI, Create, tools, Compiler and www tests, plus the
   web component interop fixture. It also runs the Element Chromium gate, site
-  build and e2e, light-probe e2e and packed starter checks.
+  build and e2e, the Router light-probe cases on the shared `/sub/` build and
+  packed starter checks.
 - **Full qualification** adds multi-engine e2e, bfcache, Node serving, the
-  packed-consumer matrix and a fresh install. Dispatch AutoFlow CI with
-  `full_qualification=true` and the candidate's `expected_sha`.
+  packed-consumer matrix and a fresh install. The Router static fixture runs
+  its base-path and light-probe tests in one browser matrix. Dispatch AutoFlow
+  CI with `full_qualification=true` and the candidate's `expected_sha`.
 - **Release train** (`autoflow-release.yml`): the long gates
   (`@openelement/tools-repo#gate:release`), the publish path, and the
   post-publish consumer qualification.

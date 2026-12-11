@@ -2,8 +2,8 @@
  * check-browser-entry-graph.test.ts — the checker's failure directions.
  *
  * The checked artifact is produced by the router client build; the REAL-build
- * evidence (a real router CLI build that is VIOLATED, and a real Vite build
- * that is MET, plus observer purity and artifact determinism) lives in
+ * evidence (a real router CLI and Vite build, plus observer purity and artifact
+ * determinism) lives in
  * `packages/router/__tests__/browser-entry-graph.test.ts`. This suite pins the
  * checker's own contract at the unit/process boundary:
  *
@@ -11,15 +11,12 @@
  *     mixed inputs, where a proven violation dominates);
  *   - fail-closed input handling: missing file, malformed JSON, incomplete
  *     capture, absolute id, unreachable chunk, dangling edge, unparsed entry,
- *     empty chunk list, a pre-retirement executor-entry table/digest,
+ *     empty chunk list, an unsupported schema,
  *     self-inconsistent summary, ambiguous module/chunk attribution →
  *     UNPROVEN with a stable reason;
  *   - report-only categories never gate: executor support, server-private,
  *     authoring and generated-leaf modules are reported but leave the verdict
- *     at MET; parsed-only Hono residues are diagnosed, not gated. The
- *     executor-entry predicate itself RETIRED empty on 2026-12-08 (audit
- *     RK-01): the generic executor it named was deleted in Alpha17, so its
- *     stale artifacts are refused (`gate-list-drift`) instead of judged;
+ *     at MET; parsed-only Hono residues appear in diagnostics;
  *   - the CLI contract: `--json` document shape, the `--report <path>`
  *     artifact, the one-line stdout summary, relative-path resolution,
  *     usage errors, and one real process spawn.
@@ -46,8 +43,7 @@ import {
   type BrowserEntryGraphCore,
   BROWSER_ENTRY_GRAPH_KIND,
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
-  browserEntryGraphGateListDigest,
-  deriveBrowserEntryGraphSummary,
+  deriveBrowserEntryGraphDiagnostics,
   evaluateBrowserEntryGraphArtifact,
   isBrowserEntryGraphAppRoot,
   isNormalizedBrowserEntryGraphModuleId,
@@ -90,16 +86,6 @@ const RUNTIME_CHUNK = 'islands/element-runtime-ABC.js';
 const ISLAND_CHUNK = 'islands/island-open-probe-ABC.js';
 const ISLAND_MODULE_ID = 'www/app/islands/open-probe.tsx';
 const LEAF_MODULE_ID = 'packages/element/src/internal/compiled/runtime/recipe.ts';
-// Keep one historical v1 artifact to exercise rejection of the old table.
-const RETIRED_EXECUTOR_ENTRY_IDS = [
-  'packages/element/src/internal/compiled/runtime-program.ts',
-  'packages/element/src/internal/compiled/runtime/fresh-dom.ts',
-  'packages/element/src/internal/compiled/runtime/hydrate.ts',
-  'packages/element/src/internal/compiled/runtime/program-kernel.ts',
-] as const;
-/** The pre-retirement digest (four-id table) — a stale artifact must be refused. */
-const PRE_RETIREMENT_GATE_LIST_DIGEST =
-  'sha256:db632836f1e28bbfd8f4b5c876bb4d8c1eceffe4ccdd25a90bff44c8548631b2';
 const PARSED_ONLY_HONO_MODULE_ID = 'node_modules/hono/dist/helper/adapter/index.js';
 const LOADED_HONO_MODULE_ID = 'node_modules/hono/dist/index.js';
 const HONO_CORS_MODULE_ID = 'node_modules/hono/dist/middleware/cors/index.js';
@@ -171,22 +157,11 @@ function makeCore(): BrowserEntryGraphCore {
   };
 }
 
-/** Seal a core with the predicate summary the writer would store. */
 function seal(core: BrowserEntryGraphCore): BrowserEntryGraphArtifact {
-  const summary = deriveBrowserEntryGraphSummary(core);
-  return {
-    ...core,
-    predicate: {
-      gateListDigest: browserEntryGraphGateListDigest(),
-      executorEntry: [],
-      loadedViolations: summary.loadedViolations,
-      parsedOnlyExecutorResidues: summary.parsedOnlyExecutorResidues,
-      diagnostics: summary.diagnostics,
-    },
-  };
+  return { ...core, diagnostics: deriveBrowserEntryGraphDiagnostics(core) };
 }
 
-/** MET: the retired executor-entry table is empty; a Hono module is parsed but not loaded. */
+/** MET: a Hono module is parsed but rendered into no reachable chunk. */
 function metArtifact(): BrowserEntryGraphArtifact {
   return seal(makeCore());
 }
@@ -391,7 +366,7 @@ test('a canonical decoded style-asset id is accepted and does not gate', () => {
   });
   const evaluation = evaluateBrowserEntryGraphArtifact(artifact);
   expect(evaluation.verdict).toBe('MET');
-  expect(evaluation.violations).toEqual([]);
+  expect(evaluation.honoViolations).toEqual([]);
 });
 
 test('non-canonical spellings and unknown virtual schemes are malformed, never MET', () => {
@@ -427,9 +402,6 @@ test('a MET artifact exits 0, prints one summary line, and reports the picture v
 
   const evaluation = evaluateBrowserEntryGraphArtifact(metArtifact());
   expect(evaluation.verdict).toBe('MET');
-  // The retired executor-entry predicate contributes no residue; the parsed-only
-  // Hono module is the report-only diagnostic this fixture carries.
-  expect(evaluation.parsedOnlyExecutorResidues).toEqual([]);
   expect(evaluation.parsedOnlyHonoResidues).toContain(PARSED_ONLY_HONO_MODULE_ID);
 
   const reportPath = join(root, 'report.txt');
@@ -438,7 +410,9 @@ test('a MET artifact exits 0, prints one summary line, and reports the picture v
   // Output discipline: the passing run's stdout is exactly one summary line.
   expect(summaryLines(human.stdout)).toHaveLength(1);
   expect(human.stdout).toContain('1 MET, 0 VIOLATED, 0 UNPROVEN');
-  expect(human.stdout).toContain('this is not an app-completeness claim');
+  expect(human.stdout).toContain(
+    'the supplied artifacts are structurally complete and load no hono module',
+  );
   // The detailed verdict picture (per-artifact lines, report-only diagnostics)
   // lives in the --report artifact, not on stdout.
   const reportText = await readFile(reportPath, 'utf8');
@@ -454,7 +428,7 @@ test('a MET artifact exits 0, prints one summary line, and reports the picture v
     summary: { met: number; violated: number; unproven: number };
     artifacts: Array<{ verdict: string; reason: string | null }>;
   };
-  expect(report.format).toBe('openelement.browser-entry-graph-check/1');
+  expect(report.format).toBe('openelement.browser-entry-graph-check/2');
   expect(report.exitCode).toBe(0);
   expect(report.summary).toEqual({ met: 1, violated: 0, unproven: 0 });
   expect(report.artifacts[0]).toMatchObject({ verdict: 'MET', reason: null });
@@ -466,9 +440,6 @@ test('a VIOLATED artifact exits 1 and names module, chunk and island attribution
 
   const evaluation = evaluateBrowserEntryGraphArtifact(violatedArtifact());
   expect(evaluation.verdict).toBe('VIOLATED');
-  // The retired executor-entry predicate contributes no violation; the live
-  // VIOLATED direction is the loaded Hono module.
-  expect(evaluation.violations).toEqual([]);
   expect(evaluation.honoViolations).toHaveLength(1);
   expect(evaluation.honoViolations[0]).toMatchObject({
     moduleId: LOADED_HONO_MODULE_ID,
@@ -490,7 +461,7 @@ test('report-only categories are reported via --report but never gate', async ()
   const artifact = reportOnlyArtifact();
   const evaluation = evaluateBrowserEntryGraphArtifact(artifact);
   expect(evaluation.verdict).toBe('MET');
-  expect(evaluation.violations).toEqual([]);
+  expect(evaluation.honoViolations).toEqual([]);
   expect(evaluation.diagnostics.executorSupport).toEqual([PARTS_MODULE_ID]);
   expect(evaluation.diagnostics.serverPrivate).toEqual([SERIALIZER_MODULE_ID]);
   expect(evaluation.diagnostics.authoring).toEqual([AUTHORING_MODULE_ID]);
@@ -561,50 +532,27 @@ test('implicitly loaded chunk edges count as loaded — they are never ignored',
   expect(evaluation.honoViolations[0]!.moduleId).toBe(LOADED_HONO_MODULE_ID);
 });
 
-test('the retired executor-entry table is pinned: a pre-retirement artifact is drift, not a verdict', async () => {
-  // The table RETIRED empty (audit RK-01, 2026-12-08). The digest is the claim's
-  // revision marker: a checker from another revision must refuse to judge.
-  expect(browserEntryGraphGateListDigest()).toBe(
-    'sha256:03dcdea31677715bfa8151a4a863c250ee03f66ce7977a2fa8f8c76406e12601',
-  );
-  expect(browserEntryGraphGateListDigest()).not.toBe(PRE_RETIREMENT_GATE_LIST_DIGEST);
+test('v1 graph evidence exits 2 with an unsupported schema result', async () => {
   const root = await makeTemporaryRoot();
-  const artifact = metArtifact();
-  artifact.predicate.gateListDigest = 'sha256:another-revision';
-  const human = await runCheckerInProcess([await writeArtifact(root, 'drift.json', artifact)]);
-  expect(human.code).toBe(2);
-  expect(human.stderr).toContain('gate-list-drift');
-});
-
-test('an artifact written against the pre-retirement executor table is UNPROVEN, never MET', async () => {
-  // A stale build artifact still carries the four deleted ids and the old
-  // digest. The retired predicate cannot judge it (it named deleted modules, so
-  // its MET would be vacuous); the drift guard refuses it instead.
-  const root = await makeTemporaryRoot();
-  const stale = metArtifact();
-  stale.predicate.gateListDigest = PRE_RETIREMENT_GATE_LIST_DIGEST;
-  stale.predicate.executorEntry = [...RETIRED_EXECUTOR_ENTRY_IDS];
-  const stalePath = await writeArtifact(root, 'pre-retirement.json', stale);
-  const human = await runCheckerInProcess(['--json', stalePath]);
-  expect(human.code, human.stdout + human.stderr).toBe(2);
-  const report = JSON.parse(human.stdout) as {
-    artifacts: Array<{ verdict: string; reason: string | null }>;
+  const { diagnostics, ...core } = metArtifact();
+  const v1 = {
+    ...core,
+    schemaVersion: 1,
+    predicate: {
+      gateListDigest: 'sha256:03dcdea31677715bfa8151a4a863c250ee03f66ce7977a2fa8f8c76406e12601',
+      executorEntry: [],
+      loadedViolations: [],
+      parsedOnlyExecutorResidues: [],
+      diagnostics,
+    },
   };
-  expect(report.artifacts[0]).toMatchObject({
+  const path = await writeArtifact(root, 'v1.json', v1);
+  const result = await runCheckerInProcess(['--json', path]);
+  expect(result.code, result.stdout + result.stderr).toBe(2);
+  expect(JSON.parse(result.stdout).artifacts[0]).toMatchObject({
     verdict: 'UNPROVEN',
-    reason: 'gate-list-drift',
-  });
-
-  // Even a forged artifact that keeps the NEW digest cannot smuggle the retired
-  // ids back in: the table itself must be empty.
-  const halfStale = metArtifact();
-  halfStale.predicate.executorEntry = [...RETIRED_EXECUTOR_ENTRY_IDS];
-  const halfStalePath = await writeArtifact(root, 'half-stale.json', halfStale);
-  const halfHuman = await runCheckerInProcess(['--json', halfStalePath]);
-  expect(halfHuman.code, halfHuman.stdout + halfHuman.stderr).toBe(2);
-  expect(JSON.parse(halfHuman.stdout).artifacts[0]).toMatchObject({
-    verdict: 'UNPROVEN',
-    reason: 'gate-list-drift',
+    reason: 'unsupported-schema-version',
+    detail: 'unsupported schemaVersion (expected 2)',
   });
 });
 
@@ -633,13 +581,24 @@ test('missing, malformed and incomplete artifacts are UNPROVEN (exit 2)', async 
       'artifact-incomplete',
     ],
     [
+      'unknown capture status',
+      [await writeArtifact(root, 'status.json', { ...metArtifact(), status: 'unknown' })],
+      'malformed-artifact',
+    ],
+    [
       'empty object',
       [await writeArtifact(root, 'empty-object.json', {})],
       'unsupported-schema-version',
     ],
     [
       'wrong kind',
-      [await writeArtifact(root, 'kind.json', { schemaVersion: 1, kind: 'x', status: 'complete' })],
+      [
+        await writeArtifact(root, 'kind.json', {
+          schemaVersion: BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
+          kind: 'x',
+          status: 'complete',
+        }),
+      ],
       'foreign-kind',
     ],
   ];
@@ -651,21 +610,36 @@ test('missing, malformed and incomplete artifacts are UNPROVEN (exit 2)', async 
   }
 });
 
-test('an old incomplete executor-entry capture is still UNPROVEN with its reason intact', async () => {
+test('an incomplete capture preserves its reason in the UNPROVEN result', async () => {
   const root = await makeTemporaryRoot();
-  const deadGateTable = {
+  const incomplete = {
     schemaVersion: BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
     kind: BROWSER_ENTRY_GRAPH_KIND,
     status: 'incomplete',
-    reason: 'executor-gate-list-dead',
-    diagnostics: ['unresolvable-entries:4'],
+    reason: 'island-chunk-unresolved',
+    diagnostics: ['module-not-in-chunk'],
   };
-  const path = await writeArtifact(root, 'dead-gate-table.json', deadGateTable);
+  const path = await writeArtifact(root, 'incomplete-island.json', incomplete);
   const human = await runCheckerInProcess([path]);
   expect(human.code, human.stderr).toBe(2);
   expect(human.stderr).toContain('UNPROVEN');
   expect(human.stderr).toContain('artifact-incomplete');
-  expect(human.stderr).toContain('executor-gate-list-dead');
+  expect(human.stderr).toContain('island-chunk-unresolved');
+});
+
+test('the evaluator refuses a suppressed entry from each report-only category', () => {
+  const artifact = reportOnlyArtifact();
+  for (const [category, ids] of Object.entries(artifact.diagnostics)) {
+    expect(ids.length, category).toBeGreaterThan(0);
+    const forged = {
+      ...artifact,
+      diagnostics: { ...artifact.diagnostics, [category]: ids.slice(1) },
+    };
+    expect(evaluateBrowserEntryGraphArtifact(forged), category).toMatchObject({
+      verdict: 'UNPROVEN',
+      reason: 'diagnostics-summary-mismatch',
+    });
+  }
 });
 
 test('structurally untrustworthy artifacts are UNPROVEN, never MET', async () => {
@@ -698,7 +672,7 @@ test('structurally untrustworthy artifacts are UNPROVEN, never MET', async () =>
   // Claim a report-only module the chunk facts do not actually load: the
   // evaluator recomputes the summary and must catch the lie instead of
   // reporting MET.
-  forgedSummary.predicate.diagnostics.authoring.push(AUTHORING_MODULE_ID);
+  forgedSummary.diagnostics.authoring.push(AUTHORING_MODULE_ID);
 
   const facadeMissing = metArtifact();
   facadeMissing.chunks[2]!.facadeModuleId = 'www/app/islands/unrelated.tsx';
@@ -711,7 +685,7 @@ test('structurally untrustworthy artifacts are UNPROVEN, never MET', async () =>
     ['module in two chunks', ambiguousModule, 'module-chunk-ambiguous'],
     ['duplicate island tag', duplicatedIsland, 'malformed-artifact'],
     ['missing entry chunk', missingEntryChunk, 'entry-chunk-missing'],
-    ['forged green summary', forgedSummary, 'predicate-summary-mismatch'],
+    ['forged green summary', forgedSummary, 'diagnostics-summary-mismatch'],
     ['chunk facade not parsed', facadeMissing, 'chunk-facade-not-parsed'],
     ['unreachable chunk', unreachableChunkArtifact(), 'chunk-unreachable'],
   ];
@@ -799,7 +773,9 @@ test('the real CLI process resolves relative artifact paths and exits with the v
   // The real process honors output discipline too: one summary line on stdout.
   expect(summaryLines(result.stdout)).toHaveLength(1);
   expect(result.stdout).toContain('MET');
-  expect(result.stdout).toContain('this is not an app-completeness claim');
+  expect(result.stdout).toContain(
+    'the supplied artifacts are structurally complete and load no hono module',
+  );
 
   // Keep the serializer honest: an artifact written by this contract round-trips
   // through the checker without a schema surprise.

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
-import { chromium } from 'playwright';
+import { chromium, type Browser } from 'playwright';
 import { build } from 'vite';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
@@ -404,12 +404,18 @@ interface BrowserResult {
 }
 
 describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
+  let browser: Browser;
   beforeAll(async () => {
     runtimeBundle = await buildRuntimeBundle();
+    browser = await chromium.launch();
   }, 60_000);
 
-  afterAll(() => {
-    if (runtimeBundleDir !== '') rmSync(runtimeBundleDir, { recursive: true, force: true });
+  afterAll(async () => {
+    try {
+      await browser?.close();
+    } finally {
+      if (runtimeBundleDir !== '') rmSync(runtimeBundleDir, { recursive: true, force: true });
+    }
   });
 
   test('the parsed dynamic SSR bytes are claimed, stay unmutated, then refresh', async () => {
@@ -417,9 +423,8 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
     const { host } = dynamicHost();
     const html = ssr(generated.loaded, 'Dynamic')({ title: 'a&b"c', label: 'x<y' }, host);
 
-    const browser = await chromium.launch();
+    const page = await browser.newPage();
     try {
-      const page = await browser.newPage();
       await page.addScriptTag({ content: runtimeBundle });
       await page.addScriptTag({ content: harnessModule(generated.module) });
       const result = (await page.evaluate(
@@ -545,7 +550,7 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
       expect(result.afterHidden).toBe(true);
       expect(result.updateMutations).toBeGreaterThan(0);
     } finally {
-      await browser.close();
+      await page.close();
     }
   }, 60_000);
 
@@ -559,9 +564,8 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
     const label = signal('a');
     const html = ssr(generated.loaded, 'Mixed')({}, { bindings: { label } });
 
-    const browser = await chromium.launch();
+    const page = await browser.newPage();
     try {
-      const page = await browser.newPage();
       await page.addScriptTag({ content: runtimeBundle });
       await page.addScriptTag({ content: harnessModule(generated.module) });
       const result = (await page.evaluate(
@@ -662,7 +666,7 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
       expect(result.spanText).toBe('a');
       expect(result.afterSpanText).toBe('z');
     } finally {
-      await browser.close();
+      await page.close();
     }
   }, 60_000);
 });

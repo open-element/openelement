@@ -21,8 +21,8 @@
  * `@import` and `@font-face` already have their proofs in `asset-resolution.spec.ts`
  * and are deliberately not restated here.
  *
- * Run: pnpm --dir tests/fixtures/site-light-probe run build
- *      pnpm --dir tests/fixtures/site-light-probe run e2e:browsers
+ * Run: pnpm --dir tests/fixtures/router-static-only run build:base-path
+ *      pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -30,7 +30,7 @@ import { expect, test } from '@playwright/test';
 
 const SEMANTICS_TAG = 'semantics-probe';
 
-const DIST = new URL('../dist/', import.meta.url);
+const DIST = new URL('../../dist/', import.meta.url);
 const CLIENT_ASSETS_DIR = new URL('client/assets/', DIST);
 
 /** The emitted asset whose bytes are the semantics sheet (its selectors are unique). */
@@ -44,7 +44,7 @@ function semanticsAsset(): string {
 }
 
 const SOURCE_SHEET = readFileSync(
-  new URL('../app/islands/semantics-probe.css', import.meta.url),
+  new URL('../../app/base-path/islands/semantics-probe.css', import.meta.url),
   'utf8',
 );
 
@@ -73,7 +73,7 @@ test('the emitted asset keeps the sheet unscoped and carries its constructs', ()
 });
 
 test('nesting, ::slotted and the shadow boundary hold', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForLoadState('networkidle');
   const measured = await page.evaluate(
     ([tag]) => {
@@ -114,7 +114,7 @@ test('nesting, ::slotted and the shadow boundary hold', async ({ page }) => {
 });
 
 test('the keyframe animation resolves and runs', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForLoadState('networkidle');
   const animation = await page.evaluate(
     ([tag]) => {
@@ -142,7 +142,7 @@ test('the registered custom property keeps its typed syntax in the document scop
   // registration is observable in the document scope in every engine — even
   // from inside the generated `@scope (light-probe-page)` wrapper (measured on
   // all three engines; the shadow-scope half is pinned by the next test).
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForLoadState('networkidle');
   const measured = await page.evaluate(() => {
     const read = (selector: string): number =>
@@ -175,7 +175,7 @@ test('a shadow-tree sheet does not register its @property (platform boundary)', 
   // any plain custom property. The build still carries the rule into the
   // emitted asset (asserted above); a shadow component that needs a registered
   // property must register it from a document-scope sheet.
-  await page.goto('/');
+  await page.goto('light-probe');
   await page.waitForLoadState('networkidle');
   const measured = await page.evaluate(
     ([tag]) => {

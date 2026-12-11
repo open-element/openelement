@@ -455,11 +455,10 @@ test('error lookup finds known codes inside logs and lets readers choose among m
     runtimeError.getByText('编译器无法分析源文件，或生成的元素描述符未通过校验。'),
   ).toBeVisible();
   await expect(runtimeError.getByText('检查步骤', { exact: true })).toBeVisible();
-  await expect(runtimeError.getByRole('link', { name: '在 GitHub 查看源码声明' })).toHaveAttribute(
-    'href',
-    /\/packages\/protocol\/src\/errors\.ts#L\d+$/,
-  );
-  await runtimeError.getByRole('link', { name: '返回错误码查找' }).click();
+  await expect(
+    runtimeError.getByRole('link', { name: 'CompilerErrorCode.INVALID_SOURCE' }),
+  ).toHaveAttribute('href', /\/packages\/protocol\/src\/errors\.ts#L\d+$/);
+  await page.locator('#runtime-codes').getByRole('link', { name: '返回错误码查找' }).click();
   await expect(page.locator('#error-lookup')).toBeFocused();
 
   const form = page.getByRole('search', { name: '查找错误码' });

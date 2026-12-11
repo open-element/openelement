@@ -1,327 +1,165 @@
-/**
- * Exercise authored attribute spreads through browser mount, SSR claim and
- * subsequent updates.
- */
+/** Exercise typed and setup-local attribute spreads through one mounted and claimed recipe. */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
+import { beforeAll, expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
-import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
+import {
+  bundleTestIsland,
+  useGeneratedElementBrowser,
+  type SsrIslandWindow,
+} from './testlib/generated-element-browser.ts';
 
-const MOUNT_TAG = 'oe-spread-mount';
-const CLAIM_TAG = 'oe-spread-claim';
+const TAG = 'oe-spread-fields';
+const SOURCE = `
+import { signal } from '@openelement/element';
+import { defineIslandConfig } from '@openelement/router';
 
-function sidecar(tag: string, properties: string): string {
+export const openElement = defineIslandConfig({
+  tag: '${TAG}',
+  hydrate: 'load',
+  root: 'shadow',
+  properties: {
+    name: { default: '' },
+    required: { default: false },
+    tone: { default: '' },
+    value: { default: '' },
+  },
+});
+
+export default function Spread(props: {
+  name: string;
+  required: boolean;
+  tone: string;
+  value: string;
+}) {
+  const clicks = signal(0);
+  const local = { 'data-tone': props.tone, 'data-removed': props.required ? 'on' : null };
+  const classes = { class: ['spread', props.tone] };
+  const handlers = { onClick: () => { clicks.value += 1; } };
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
-    `  tag: '${tag}',\n` +
-    "  hydrate: 'load',\n" +
-    "  root: 'shadow',\n" +
-    `  properties: { ${properties} },\n` +
-    '});\n'
+    <div>
+      <input id="spread" {...props} data-extra {...local} {...classes} />
+      <button id="event" {...handlers}>{clicks.value}</button>
+      <input id="after" {...props} name="fixed" />
+      <input id="before" name="fixed" {...props} />
+    </div>
   );
 }
-
-const PROPERTIES = "name: { default: '' }, required: { default: false }, tone: { default: '' }";
-
-const MOUNT_SOURCE =
-  sidecar(MOUNT_TAG, PROPERTIES) +
-  'function SpreadMount(props: { name: string; required: boolean; tone: string }) {\n' +
-  '  const local = { "data-tone": props.tone, "data-removed": props.required ? "on" : null };\n' +
-  '  const handlers = { onInput: () => props.tone };\n' +
-  '  return (\n' +
-  '    <div id="wrap">\n' +
-  '      <input id="spread" {...props} data-extra {...local} />\n' +
-  '      <button id="event" {...handlers}>b</button>\n' +
-  '      <input id="after" {...props} name="fixed" />\n' +
-  '      <input id="before" name="fixed" {...props} />\n' +
-  '    </div>\n' +
-  '  );\n' +
-  '}\n' +
-  'export default SpreadMount;\n';
-
-const CLAIM_SOURCE =
-  sidecar(CLAIM_TAG, PROPERTIES) +
-  'function SpreadClaim(props: { name: string; required: boolean; tone: string }) {\n' +
-  '  return (\n' +
-  '    <div id="wrap">\n' +
-  '      <input id="spread" {...props} />\n' +
-  '    </div>\n' +
-  '  );\n' +
-  '}\n' +
-  'export default SpreadClaim;\n';
+`;
 
 interface SpreadHost extends HTMLElement {
   name: string;
   required: boolean;
   tone: string;
+  value: string;
 }
 
-interface MountApi {
-  Element: CustomElementConstructor;
-}
-
-interface ClaimApi {
-  Element: CustomElementConstructor;
-  SpreadClaim__ssrHost: (props: unknown) => string;
-}
-
-declare global {
-  interface Window {
-    __oeSpreadMount: MountApi;
-    __oeSpreadClaim: ClaimApi;
-    __oeTick: () => Promise<void>;
-    __oeObserve: (target: Node) => { take(): string[]; disconnect(): void };
-  }
-}
-
-let browser: Browser;
-let tempDir = '';
-let mountBundle = '';
-let claimBundle = '';
-
-async function buildBundle(input: {
-  readonly name: string;
-  readonly globalName: string;
-  readonly code: string;
-  readonly extraEntry: readonly string[];
-}): Promise<string> {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  writeFileSync(join(tempDir, `${input.name}-island.js`), input.code);
-  const entry = join(tempDir, `${input.name}-entry.ts`);
-  writeFileSync(
-    entry,
-    [
-      ...input.extraEntry,
-      `export { createGeneratedElementClass } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(element, 'compiled/runtime/observability.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  const chunk = await buildGeneratedChunk(tempDir, entry, input.globalName);
-  return chunk.code;
-}
-
-const PAGE_SETUP = `
-  window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));
-  window.__oeErrors = [];
-  window.addEventListener('error', (event) => {
-    window.__oeErrors.push(event.error && event.error.message ? event.error.message : event.message);
-  });
-  window.__oeObserve = function (target) {
-    const delivered = [];
-    const observer = new MutationObserver(function (records) {
-      for (const record of records) delivered.push(record.type + ':' + record.attributeName);
-    });
-    observer.observe(target, { subtree: true, childList: true, characterData: true, attributes: true });
-    observer.takeRecords();
-    return {
-      take: function () {
-        const records = delivered.splice(0);
-        for (const record of observer.takeRecords()) records.push(record.type + ':' + record.attributeName);
-        return records;
-      },
-      disconnect: function () { observer.disconnect(); },
-    };
-  };
-`;
-
-async function openPage(bundle: string): Promise<Page> {
-  const page = await browser.newPage();
-  await page.setContent('<!doctype html><html><body></body></html>');
-  await page.addScriptTag({ content: bundle });
-  await page.addScriptTag({ content: PAGE_SETUP });
-  return page;
-}
+const withPage = useGeneratedElementBrowser();
+let bundle: string;
 
 beforeAll(async () => {
-  tempDir = mkdtempSync(join(tmpdir(), 'oe-spread-attrs-'));
-  const mount = compileGeneratedElementIfAdmitted(
-    MOUNT_SOURCE,
-    '/proj/app/islands/spread-mount.tsx',
-    {
-      site: { tag: MOUNT_TAG, root: 'shadow' },
-    },
-  );
-  const claim = compileGeneratedElementIfAdmitted(
-    CLAIM_SOURCE,
-    '/proj/app/islands/spread-claim.tsx',
-    {
-      site: { tag: CLAIM_TAG, root: 'shadow' },
-    },
-  );
-  expect(mount).not.toBeNull();
-  expect(claim).not.toBeNull();
-  expect(claim!.ssrHostExport).toBe('SpreadClaim__ssrHost');
-  mountBundle = await buildBundle({
-    name: 'mount',
-    globalName: '__oeSpreadMount',
-    code: mount!.code,
-    extraEntry: [`export { default as Element } from './mount-island.js';`],
+  const compiled = compileGeneratedElementIfAdmitted(SOURCE, '/proj/app/islands/spread.tsx', {
+    site: { tag: TAG, root: 'shadow' },
   });
-  claimBundle = await buildBundle({
-    name: 'claim',
-    globalName: '__oeSpreadClaim',
-    code: claim!.code,
-    extraEntry: [
-      `export { default as Element } from './claim-island.js';`,
-      `export { ${claim!.ssrHostExport} } from './claim-island.js';`,
-    ],
-  });
-  browser = await chromium.launch();
+  expect(compiled).not.toBeNull();
+  bundle = await bundleTestIsland(compiled!);
 }, 240_000);
 
-afterAll(async () => {
-  await browser?.close();
-  if (tempDir !== '') rmSync(tempDir, { recursive: true, force: true });
-});
+test.each(['mount', 'claim'] as const)(
+  '%s preserves spread precedence and channels',
+  async (phase) => {
+    const { result, pageErrors } = await withPage(bundle, (page) =>
+      page.evaluate(
+        async ({ phase, tag }) => {
+          const { Element, ssrHost } = (window as unknown as SsrIslandWindow).__oeTestIsland;
+          const initialProps = { name: 'server', required: true, tone: 'warm', value: 'seed' };
+          const frame = document.createElement('div');
+          const html = phase === 'claim' ? ssrHost(initialProps) : '';
+          if (phase === 'claim') frame.setHTMLUnsafe(html);
+          const host = (frame.firstElementChild ?? document.createElement(tag)) as SpreadHost;
+          if (phase === 'mount') frame.append(host);
+          const borrowed = host.shadowRoot?.querySelector('#spread') ?? null;
+          const observer = new MutationObserver(() => {});
+          try {
+            if (host.shadowRoot) {
+              observer.observe(host.shadowRoot, {
+                subtree: true,
+                childList: true,
+                attributes: true,
+                characterData: true,
+              });
+            }
+            customElements.define(tag, Element);
+            Object.assign(host, initialProps);
+            document.body.append(frame);
+            const claimWrites = observer.takeRecords().map((record) => record.type);
+            const root = host.shadowRoot!;
+            const input = root.querySelector<HTMLInputElement>('#spread')!;
+            const button = root.querySelector<HTMLButtonElement>('#event')!;
+            const snapshot = () => ({
+              name: input.getAttribute('name'),
+              required: input.getAttribute('required'),
+              tone: input.getAttribute('tone'),
+              extra: input.getAttribute('data-extra'),
+              localTone: input.getAttribute('data-tone'),
+              localRequired: input.getAttribute('data-removed'),
+              className: input.getAttribute('class'),
+              value: input.value,
+              after: root.querySelector('#after')!.getAttribute('name'),
+              before: root.querySelector('#before')!.getAttribute('name'),
+              clicks: button.textContent,
+            });
+            const initial = snapshot();
+            Object.assign(host, { name: 'client', required: false, tone: 'cool', value: 'live' });
+            button.click();
+            await Promise.resolve();
+            return {
+              html,
+              claimWrites,
+              initial,
+              updated: snapshot(),
+              retained: root.querySelector('#spread') === input,
+              adopted: borrowed === input,
+            };
+          } finally {
+            observer.disconnect();
+            frame.remove();
+          }
+        },
+        { phase, tag: TAG },
+      ),
+    );
 
-describe('JSX spread attributes (Chromium)', () => {
-  test('MOUNT: per-member writes, removal, object-literal keys, event install and L2R override', async () => {
-    const page = await openPage(mountBundle);
-    try {
-      const result = (await page.evaluate(async (tagName) => {
-        const win = window as unknown as Window & { __oeSpreadMount: MountApi };
-        customElements.define(tagName, win.__oeSpreadMount.Element);
-        const host = document.createElement(tagName) as SpreadHost;
-        host.name = 'from-props';
-        host.required = true;
-        host.tone = 'calm';
-        document.body.append(host);
-        await win.__oeTick();
-        const shadow = host.shadowRoot!;
-        const attr = (selector: string, name: string): string | null =>
-          shadow.querySelector(selector)?.getAttribute(name) ?? null;
-        const initial = {
-          spreadName: attr('#spread', 'name'),
-          spreadRequired: attr('#spread', 'required'),
-          spreadTone: attr('#spread', 'data-tone'),
-          spreadExtra: attr('#spread', 'data-extra'),
-          removedOnTrue: attr('#spread', 'data-removed'),
-          afterName: attr('#after', 'name'),
-          beforeName: attr('#before', 'name'),
-          eventOnInput: shadow.querySelector('#event') !== null,
-        };
-        // Write every live spread member: the per-member refresh closures run
-        // in the authored member order (the Node suite pins the emitted order;
-        // the attribute write is the existing repair-by-rewrite rule).
-        host.name = 'updated';
-        host.required = false;
-        host.tone = 'cool';
-        await win.__oeTick();
-        const afterFlip = {
-          spreadRequired: attr('#spread', 'required'),
-          removedOnFalse: attr('#spread', 'data-removed'),
-          spreadTone: attr('#spread', 'tone'),
-        };
-        const updatedName = attr('#spread', 'name');
-        // The installed event handler is live (no SSR bytes; dispatch works).
-        let handlerRan = false;
-        shadow.querySelector('#event')!.addEventListener('input', () => {
-          handlerRan = true;
-        });
-        shadow.querySelector('#event')!.dispatchEvent(new Event('input'));
-        return {
-          initial,
-          afterFlip,
-          updatedName,
-          handlerRan,
-          errors: (win as unknown as { __oeErrors: string[] }).__oeErrors,
-        };
-      }, MOUNT_TAG)) as {
-        initial: Record<string, unknown>;
-        afterFlip: { spreadRequired: string | null; removedOnFalse: string | null };
-        updatedName: string | null;
-        handlerRan: boolean;
-        errors: string[];
-      };
-      expect(result.errors).toEqual([]);
-      expect(result.initial).toEqual({
-        spreadName: 'from-props',
-        spreadRequired: '',
-        spreadTone: 'calm',
-        spreadExtra: 'true',
-        removedOnTrue: 'on',
-        afterName: 'fixed',
-        beforeName: 'from-props',
-        eventOnInput: true,
-      });
-      // The PROPS spread is live: `required: false` removes the presence
-      // attribute. The local object-literal spread is the documented setup
-      // SNAPSHOT (TSX-05): its `data-removed` keeps the value it was built with.
-      expect(result.afterFlip).toEqual({
-        spreadRequired: null,
-        removedOnFalse: 'on',
-        spreadTone: 'cool',
-      });
-      expect(result.updatedName).toBe('updated');
-    } finally {
-      await page.close();
-    }
-  });
-
-  test('CLAIM: server spread attributes are adopted and updated in place', async () => {
-    const page = await openPage(claimBundle);
-    try {
-      const result = (await page.evaluate(async (tagName) => {
-        const win = window as unknown as Window & { __oeSpreadClaim: ClaimApi };
-        const mod = win.__oeSpreadClaim;
-        customElements.define(tagName, mod.Element);
-        const html = mod.SpreadClaim__ssrHost({ name: 'server', required: true, tone: 'warm' });
-        const frame = document.createElement('div');
-        frame.setHTMLUnsafe(html);
-        const host = frame.firstElementChild as SpreadHost;
-        const shadow = host.shadowRoot!;
-        const serverNode = shadow.querySelector('#spread');
-        const server = {
-          name: serverNode?.getAttribute('name') ?? null,
-          required: serverNode?.getAttribute('required') ?? null,
-          tone: serverNode?.getAttribute('tone') ?? null,
-        };
-        host.name = 'server';
-        host.required = true;
-        host.tone = 'warm';
-        document.body.append(frame);
-        await win.__oeTick();
-        const node = shadow.querySelector('#spread');
-        const adopted = node === serverNode;
-        host.name = 'client';
-        host.required = false;
-        host.tone = 'cool';
-        await win.__oeTick();
-        const updated = {
-          name: node?.getAttribute('name') ?? null,
-          required: node?.getAttribute('required') ?? null,
-          tone: node?.getAttribute('tone') ?? null,
-        };
-        const keptNode = shadow.querySelector('#spread') === serverNode;
-        return {
-          server,
-          adopted,
-          updated,
-          keptNode,
-          errors: (win as unknown as { __oeErrors: string[] }).__oeErrors,
-        };
-      }, CLAIM_TAG)) as {
-        server: Record<string, string | null>;
-        adopted: boolean;
-        updated: Record<string, string | null>;
-        keptNode: boolean;
-        errors: string[];
-      };
-      expect(result.errors).toEqual([]);
-      expect(result.server).toEqual({ name: 'server', required: '', tone: 'warm' });
+    expect(pageErrors).toEqual([]);
+    expect(result.initial).toEqual({
+      name: 'server',
+      required: '',
+      tone: 'warm',
+      extra: 'true',
+      localTone: 'warm',
+      localRequired: 'on',
+      className: 'spread warm',
+      value: 'seed',
+      after: 'fixed',
+      before: 'server',
+      clicks: '0',
+    });
+    expect(result.updated).toEqual({
+      ...result.initial,
+      name: 'client',
+      required: null,
+      tone: 'cool',
+      value: 'live',
+      before: 'client',
+      clicks: '1',
+    });
+    expect(result.retained).toBe(true);
+    if (phase === 'claim') {
+      expect(result.html).toContain(
+        '<input id="spread" name="server" required="" tone="warm" value="seed"',
+      );
+      expect(result.html).not.toContain('onClick=');
       expect(result.adopted).toBe(true);
-      // No duplicate mount: the adopted node kept its identity through updates.
-      expect(result.keptNode).toBe(true);
-      expect(result.updated).toEqual({ name: 'client', required: null, tone: 'cool' });
-    } finally {
-      await page.close();
+      expect(result.claimWrites).toEqual([]);
     }
-  });
-});
+  },
+);
