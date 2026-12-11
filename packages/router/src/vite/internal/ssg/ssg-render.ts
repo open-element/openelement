@@ -28,7 +28,7 @@
 
 import { mkdirSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
-import { dirname, join, relative } from 'pathe';
+import { basename, dirname, join, relative } from 'pathe';
 import type {
   RouteInfoEntry,
   SsgPageOutput,
@@ -435,8 +435,12 @@ export async function ssgRender(
   // (status fidelity).
   for (const index of [...generatedPages]) {
     const rel = relative(outputDir, index);
-    if (!/^(?:[^/]+\/)?404\/index\.html$/.test(rel)) continue;
-    const html = rel.replace(/404\/index\.html$/, '404.html');
+    const errorDir = dirname(rel);
+    const parent = dirname(errorDir);
+    if (basename(rel) !== 'index.html' || basename(errorDir) !== '404' || parent.includes('/')) {
+      continue;
+    }
+    const html = join(parent, '404.html');
     const from = resolveBuildOutputPath(outputDir, rel);
     const to = resolveBuildOutputPath(outputDir, html);
     renameSync(from, to);
