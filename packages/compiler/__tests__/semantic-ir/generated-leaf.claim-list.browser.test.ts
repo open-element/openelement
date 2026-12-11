@@ -624,6 +624,134 @@ function Indexed(props) {
     }
   });
 
+  test('failed claim list additions release every new subscription and leave rows available for retry', async () => {
+    const generated = await prepare(
+      fixture(`import { signal } from '@openelement/element';
+function Rows() {
+  const items = signal([]);
+  const count = signal(1);
+  return <ul>{items.value.map((item) => <li key={item.id}><b>{count.value}</b>{item.label}</li>)}</ul>;
+}`),
+    );
+    const first = { id: 'a', label: 'A' };
+    const html = ssr(generated.loaded, 'Rows')(
+      {},
+      { bindings: { items: { value: [first] }, count: { value: 1 } } },
+    );
+    try {
+      const result = await page.evaluate(
+        ({ html, first }) => {
+          const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+            __oeRuntime: RuntimePage;
+            __oeModule: PageModule;
+          };
+          const host = document.createElement('main');
+          host.innerHTML = html;
+          const borrowed = host.querySelector('li');
+          const marker = borrowed?.previousSibling;
+          const sameSeed = () =>
+            host.querySelector('li') === borrowed && borrowed?.previousSibling === marker;
+          const second = { id: 'b', label: 'B' };
+          const third = { id: 'c', label: 'C' };
+          const failure = new Error('late row failed');
+          const bad = {
+            id: 'bad',
+            get label(): string {
+              throw failure;
+            },
+          };
+          const items = runtime.signal([first, second, third, bad]);
+          const count = runtime.signal(1) as {
+            value: number;
+            subscribe(listener: (value: number) => void): () => void;
+          };
+          let failCleanup = false;
+          const trackedCount = {
+            get value() {
+              return count.value;
+            },
+            subscribe(listener: (value: number) => void) {
+              const unsubscribe = count.subscribe(listener);
+              return () => {
+                unsubscribe();
+                if (failCleanup) throw new Error('row cleanup failed');
+              };
+            },
+          };
+          const owner = new runtime.LifetimeScope();
+          const recipe = recipes.createRowsRecipe!(owner, {
+            props: {},
+            bindings: { items, count: trackedCount },
+          });
+          const claim = () => runtime.claimRecipe(owner, recipe, host);
+          const live = () => {
+            const { subscriptions, unsubscribed } = runtime.runtimeProbe.snapshot();
+            return subscriptions - unsubscribed;
+          };
+          const fail = (action: () => void) => {
+            let originalError = false;
+            try {
+              action();
+            } catch (error) {
+              originalError = error === failure;
+            }
+            return {
+              originalError,
+              live: live(),
+              sameSeed: sameSeed(),
+              sameHtml: host.innerHTML === html,
+            };
+          };
+          runtime.runtimeProbe.reset();
+          const strict = fail(claim);
+          items.value = [first];
+          const projection = claim();
+          const before = live();
+          const append = fail(() => {
+            items.value = [first, second, third, bad];
+          });
+          failCleanup = true;
+          const prepend = fail(() => {
+            items.value = [second, first, third, bad];
+          });
+          failCleanup = false;
+          items.value = [second, first];
+          count.value = 2;
+          const rows = [...host.querySelectorAll('li')];
+          const recovered = {
+            texts: rows.map((row) => row.textContent),
+            sameSeed: rows[1] === borrowed && borrowed?.previousSibling === marker,
+            live: live(),
+          };
+          projection.dispose(true);
+          owner.dispose();
+          return {
+            strict,
+            before,
+            append,
+            prepend,
+            recovered,
+            after: live(),
+            empty: !host.hasChildNodes(),
+          };
+        },
+        { html, first },
+      );
+      const rolledBack = { originalError: true, sameSeed: true, sameHtml: true };
+      expect(result).toEqual({
+        strict: { ...rolledBack, live: 0 },
+        before: 2,
+        append: { ...rolledBack, live: 2 },
+        prepend: { ...rolledBack, live: 2 },
+        recovered: { texts: ['2B', '2A'], sameSeed: true, live: 3 },
+        after: 0,
+        empty: true,
+      });
+    } finally {
+      await page.close();
+    }
+  });
+
   test('a bare mount-only nested list bounds newly grown rows before the next group', async () => {
     const generated = fixture(`import { signal } from '@openelement/element';
 function Bare() {

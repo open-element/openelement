@@ -82,6 +82,10 @@ export function avoidShadowedListMinimum(state: EmitState): void {
  * `u` payload. An unsupported update therefore fails closed with the old DOM,
  * owners and entries intact; the caller's refresh assignment keeps the previous
  * entry list, so a later legal signal value recovers.
+ * New entry owners are staged before their builders run. If any operation
+ * throws, release those owners (and their detached or newly placed nodes),
+ * leaving existing owners to the normal list lifetime. This does not rewind
+ * writes from entry updaters that already ran.
  */
 function emitClaimListSync(
   state: EmitState,
@@ -109,6 +113,9 @@ function emitClaimListSync(
     ? emitEntryStartIndex(state, 'previous')
     : null;
   push(state, 'const next = [];');
+  push(state, 'let staged;');
+  push(state, 'try {');
+  state.indent += 1;
   push(state, `for (const { item, key${fields} } of inputs) {`);
   state.indent += 1;
   push(state, 'const found = matchEntry(key);');
@@ -120,12 +127,8 @@ function emitClaimListSync(
   push(state, '} else {');
   state.indent += 1;
   push(state, `const owner = ${state.scopeVar}.child();`);
-  push(state, 'let built;');
-  push(state, 'try {');
-  state.indent += 1;
-  push(state, `built = ${entryCreateFn}(owner, item${fields});`);
-  state.indent -= 1;
-  push(state, '} catch (error) { owner.dispose(true); throw error; }');
+  push(state, '(staged ??= []).push(owner);');
+  push(state, `const built = ${entryCreateFn}(owner, item${fields});`);
   push(state, `const token = ${state.helpers.use('encodeListKey')}(key);`);
   push(
     state,
@@ -160,6 +163,17 @@ function emitClaimListSync(
   push(state, '}');
   emitClaimListPlacement(state, endVar);
   push(state, 'return next;');
+  state.indent -= 1;
+  push(state, '} catch (error) {');
+  state.indent += 1;
+  push(state, 'for (let index = (staged?.length ?? 0) - 1; index >= 0; index--) {');
+  state.indent += 1;
+  push(state, 'try { staged[index].dispose(true); } catch { /* Preserve the original error. */ }');
+  state.indent -= 1;
+  push(state, '}');
+  push(state, 'throw error;');
+  state.indent -= 1;
+  push(state, '}');
   state.indent -= 1;
   push(state, '}');
 }
