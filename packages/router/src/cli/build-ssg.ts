@@ -61,6 +61,7 @@ async function buildSSG(
   resolveModule: ModuleWalkResolver,
   dynamicRouteFailure: SsgBehaviorOptions['dynamicRouteFailure'],
   project?: CompilerProject,
+  phase1PublicFiles?: readonly string[],
 ): Promise<void> {
   const {
     componentStyleSheetUrls,
@@ -397,6 +398,7 @@ async function buildSSG(
         speculation: speculation || undefined,
         dynamicRouteFailure,
         clientAssets: ctx.clientAssetManifest,
+        phase1PublicFiles,
       },
       createSsgRenderEvidence(ctx),
     );

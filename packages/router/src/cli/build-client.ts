@@ -13,7 +13,8 @@
  * fallback).
  */
 
-import { build as viteBuild } from 'vite';
+import { build as viteBuild, type Plugin } from 'vite';
+import { resolve as resolvePath } from 'pathe';
 import { runtimeModulePath } from '../vite/internal/runtime-module-path.ts';
 import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
@@ -29,6 +30,8 @@ import { type ClientBuildResult, prepareClientBuild } from './build-client-setup
 import { createClientBuildConfig } from './build-client-config.ts';
 import { createClientBuildPlugins } from './build-client-plugins.ts';
 import { finalizeClientBuild } from './build-client-manifests.ts';
+import { invalidateClientReports } from '../vite/internal/client-output.ts';
+import { buildOutputPathResolver } from '../vite/internal/build-output-path.ts';
 const log = createLogger('build-client');
 
 async function buildClient(
@@ -71,10 +74,30 @@ async function buildClient(
     scheduler: runtimeModulePath('./ssg/island-scheduler.ts'),
     enhance: runtimeModulePath('./ssg/form-enhancement-loader.ts'),
   };
-  const clientPlugins = createClientBuildPlugins(state, clientRuntimeModules);
+  const outputDir = resolvePath(state.root, state.outDir);
+  const retained = new Set(publicFiles);
+  const clientPlugins = [
+    ...createClientBuildPlugins(state, clientRuntimeModules),
+    {
+      name: 'open:client-output',
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          const resolveFile = buildOutputPathResolver(outputDir);
+          for (const name of Object.keys(bundle)) {
+            const file = `client/${name}`;
+            if (retained.has(file))
+              throw new Error(`Client build conflicts with public output at ${file}`);
+            resolveFile(file);
+          }
+        },
+      },
+    } satisfies Plugin,
+  ];
   const clientConfig = createClientBuildConfig(state, clientPlugins, clientRuntimeDefines, project);
 
   try {
+    invalidateClientReports(outputDir);
     const outputs = await viteBuild(clientConfig);
     return await finalizeClientBuild(state, outputs);
   } catch (error) {

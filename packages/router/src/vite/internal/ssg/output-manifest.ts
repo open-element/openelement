@@ -21,11 +21,12 @@
  * reported success. The version stamp is what makes that distinction possible:
  * an unknown format is refused, never guessed at.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'pathe';
+import { readFileSync, rmSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'pathe';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { ssgViewTransitionStyleHash } from '../paths.ts';
+import { resolveBuildOutputPath, writeBuildOutputFile } from '../build-output-path.ts';
 
 /** Framework-owned, inside the output directory it describes. */
 export const SSG_PAGE_MANIFEST = '.openelement/ssg-pages.json';
@@ -74,7 +75,7 @@ export function readSsgOutputManifest(outDir: string): SsgOutputManifest {
   const manifestPath = join(outDir, SSG_PAGE_MANIFEST);
   let raw: string;
   try {
-    raw = readFileSync(manifestPath, 'utf8');
+    raw = readFileSync(resolveBuildOutputPath(outDir, SSG_PAGE_MANIFEST), 'utf8');
   } catch (error) {
     // ENOENT: no previous run recorded anything (first build, clean output
     // dir, or a host that wiped the tree). Every other read failure is a
@@ -134,16 +135,20 @@ function insideOutDir(root: string, page: string): string | null {
  * Delete the page documents a previous run generated. Returns the relative paths it
  * removed, so a caller (and a test) can see exactly what the prune touched.
  */
-export function pruneSsgOutput(outDir: string): string[] {
+export function pruneSsgOutput(outDir: string, publicFiles: readonly string[] = []): string[] {
   const root = resolve(outDir);
   const removed: string[] = [];
   const { pages } = readSsgOutputManifest(outDir);
+  const retained = new Set(publicFiles);
   for (const page of pages) {
     const target = insideOutDir(root, page);
     if (target === null) continue;
+    const path = relative(root, target);
+    if (retained.has(path)) continue;
+    const checked = resolveBuildOutputPath(root, path);
     try {
-      rmSync(target, { force: true });
-      removed.push(relative(root, target));
+      rmSync(checked, { force: true });
+      removed.push(path);
     } catch {
       // A page that cannot be removed is left for the run to overwrite; the
       // build's own write is the authority on its content either way.
@@ -166,12 +171,10 @@ export function writeSsgOutputManifest(
     if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) continue;
     recorded.add(normalizeSeparators(rel));
   }
-  const manifestPath = join(root, SSG_PAGE_MANIFEST);
-  mkdirSync(dirname(manifestPath), { recursive: true });
   const manifest = {
     version: SSG_OUTPUT_MANIFEST_VERSION,
     pages: [...recorded].sort(),
     viewTransitionStyle,
   };
-  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  writeBuildOutputFile(root, SSG_PAGE_MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
 }

@@ -6,7 +6,7 @@
  * `ssg-postprocess-testlib.ts`.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { constants, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import { injectCspMeta } from '../src/vite/internal/ssg/index.ts';
 import { postProcessClientIslandBuild } from '../src/vite/internal/ssg/build-postprocess.ts';
@@ -28,15 +28,28 @@ test('#1544/B2: the runtime modulepreload lands on the island-bearing page only,
     const dist = join(tmp, 'dist');
     writeProjectionPages(dist);
     vi.mocked(readFileSync).mockClear();
+    vi.mocked(openSync).mockClear();
     await postProcessClientIslandBuild(
       ctxView(PROJECTION_MANIFEST, tmp),
       PROJECTION_RUNTIME_PRELOADS,
     );
-    const pageReads = vi.mocked(readFileSync).mock.calls.map(([path]) => path);
-    expect(pageReads.filter((path) => String(path).startsWith(dist)).sort()).toEqual([
-      join(dist, 'guide', 'page.html'),
-      join(dist, 'index.html'),
+    const canonicalDist = realpathSync(dist);
+    const openedPages = vi
+      .mocked(openSync)
+      .mock.calls.filter(
+        ([path, flags]) =>
+          String(path).startsWith(canonicalDist) &&
+          typeof flags === 'number' &&
+          (flags & (constants.O_WRONLY | constants.O_RDWR)) === 0,
+      )
+      .map(([path]) => path);
+    expect(openedPages.sort()).toEqual([
+      join(canonicalDist, 'guide', 'page.html'),
+      join(canonicalDist, 'index.html'),
     ]);
+    expect(
+      vi.mocked(readFileSync).mock.calls.filter(([file]) => typeof file === 'number'),
+    ).toHaveLength(2);
     await postProcessClientIslandBuild(
       ctxView(PROJECTION_MANIFEST, tmp),
       PROJECTION_RUNTIME_PRELOADS,

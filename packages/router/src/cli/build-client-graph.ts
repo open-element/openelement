@@ -9,11 +9,10 @@
  * Extracted from `cli/build-client.ts` (1698 lines) by the Alpha18 size pass:
  * the build stage is unchanged, only its module boundary moved.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { resolve } from 'pathe';
 import { extractCustomElementTags } from '../vite/internal/ssg/index.ts';
-import { walkHtmlFileEntries } from '../vite/internal/html-files.ts';
+import { htmlOutputFiles, readHtmlOutput } from '../vite/internal/html-files.ts';
 import {
   walkModuleGraph,
   type ModuleGraphFacts,
@@ -235,13 +234,8 @@ export async function findReachableIslandTags(
   // Production builds scan the current public inventory. The working directory
   // can still hold a removed route's SSG output until Phase 3 prunes it.
   const outputDir = resolve(root, outDir);
-  const htmlFiles =
-    options.publicFiles
-      ?.filter((file) => file.endsWith('.html'))
-      .map((file) => resolve(outputDir, file)) ??
-    walkHtmlFileEntries(outputDir).map((entry) => entry.absolutePath);
-  for (const file of htmlFiles) {
-    recordTags(extractCustomElementTags(readFileSync(file, 'utf8')));
+  for (const file of htmlOutputFiles(outputDir, options.publicFiles)) {
+    recordTags(extractCustomElementTags(readHtmlOutput(file)));
   }
 
   // The traversal roots: the page route modules the server renders plus the
@@ -356,8 +350,4 @@ export async function findReachableIslandTags(
     return { tags: new Set(allowed), sourceFiles: visitedSourceFiles };
   }
   return { tags: reachable, sourceFiles: visitedSourceFiles };
-}
-
-export async function removeClientDeliveryArtifacts(root: string, outDir: string): Promise<void> {
-  await rm(resolve(root, outDir, 'client'), { recursive: true, force: true }).catch(() => {});
 }

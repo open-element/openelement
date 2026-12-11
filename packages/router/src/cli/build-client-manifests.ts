@@ -6,7 +6,6 @@
  * the build stage is unchanged, only its module boundary moved.
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { join, resolve } from 'pathe';
 import { build as viteBuild } from 'vite';
 import { createLogger } from '@openelement/element';
@@ -38,8 +37,7 @@ import {
   setClientIslandUtilityTags,
 } from '../vite/internal/island-style-build-assets.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
-import { VITE_CLIENT_MANIFEST } from '../vite/internal/client-output.ts';
-import { removeClientDeliveryArtifacts } from './build-client-graph.ts';
+import { discardClientBuildFiles, VITE_CLIENT_MANIFEST } from '../vite/internal/client-output.ts';
 import { RESOLVED_CLIENT_ENTRY_ID } from './build-client-plugins.ts';
 import type { ClientBuildResult, ClientBuildState } from './build-client-setup.ts';
 const log = createLogger('build-client');
@@ -394,13 +392,10 @@ export async function finalizeClientBuild(
     phase: 2,
     budget: ctx.phase3.manifestBudget,
     clientAssets: manifest,
+    clientFiles: manifest === null ? [] : publicFiles,
   });
-  // Retain the report: Phase 3 reuses its client scan instead of re-reading
-  // and re-gzipping the identical final client output (audit S5-04). The
-  // zero-client-JS cleanup below removes the emitted islands dir, so a cache
-  // taken before it would describe files that no longer exist — leave the
-  // cache empty on that path and let Phase 3 scan the final tree.
-  if (manifest !== null) ctx.phase2BuildManifest = phase2BuildManifest;
+  // Phase 3 reuses the budget for current client outputs.
+  ctx.phase2BuildManifest = phase2BuildManifest;
 
   // S-C2/S-12 (and defect D): an island-free entry emitted no client bundle
   // worth shipping — its generated entry was the placeholder that imports the
@@ -410,7 +405,6 @@ export async function finalizeClientBuild(
   // document sheet and the shadow components' sheet), and nothing references
   // the removed files (no island entry exists to be script-tagged).
   if (manifest === null) {
-    await rm(join(clientOutDir, 'islands'), { recursive: true, force: true }).catch(() => {});
     // Every style resource this build emitted, not just the authored `.css`
     // edges: an app whose only styles are the Tailwind entries must keep them
     // (the check below decides whether the app owns any style at all).
@@ -418,10 +412,15 @@ export async function finalizeClientBuild(
       styleAssetRecords.size +
       (ctx.clientStyleAssets?.length ?? 0) +
       (ctx.componentStyleSheet === null ? 0 : 1);
-    if (emittedStyleResources === 0) {
+    const keepStyles = emittedStyleResources > 0;
+    discardClientBuildFiles(
+      resolve(root, outDir),
+      keepStyles ? publicFiles.filter((name) => name.startsWith('islands/')) : publicFiles,
+      keepStyles,
+    );
+    if (!keepStyles) {
       // No sheet on any server-rendered root either: this app is the pinned
       // zero-JS shape after all, so leave no trace.
-      await removeClientDeliveryArtifacts(root, outDir);
       log.info('No server-rendered style edges - zero client JS output');
       return null;
     }

@@ -82,6 +82,7 @@ export function islandChunkMapFromAssetManifest(
 export async function postProcessClientIslandBuild(
   ctx: BuildContextView,
   runtimePreloads?: ReadonlyMap<string, readonly string[]>,
+  publicFiles?: readonly string[],
 ): Promise<string[]> {
   const root = ctx.phase3.root || process.cwd();
   const outDir = ctx.phase3.outDir || DEFAULT_OUT_DIR;
@@ -111,6 +112,7 @@ export async function postProcessClientIslandBuild(
     strategyMap,
     layerMap,
     runtimePreloads ?? new Map(),
+    publicFiles,
   );
-  return await writeIslandManifests(outputDir, pageManifests);
+  return await writeIslandManifests(outputDir, pageManifests, publicFiles);
 }

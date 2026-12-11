@@ -342,7 +342,13 @@ export function buildPlugin(
       log.info('[3/3] Static site generation...');
       try {
         const { buildSSG } = await import('../cli/build-ssg.ts');
-        await buildSSG(ctx, resolveModule, options.ssg?.dynamicRouteFailure, compilerProject);
+        await buildSSG(
+          ctx,
+          resolveModule,
+          options.ssg?.dynamicRouteFailure,
+          compilerProject,
+          phase1PublicFiles,
+        );
         ctx.markComplete(3);
         log.info('[3/3] Static site generation - complete');
       } catch (error) {
@@ -350,6 +356,8 @@ export function buildPlugin(
         throw error;
       }
 
+      const { pages, viewTransitionStyle } = readSsgOutputManifest(outputDir);
+      const publicDocuments = [...phase1PublicFiles, ...pages];
       let islandManifestFiles: string[] = [];
       const clientDelivery = clientOutput?.delivery;
       if (clientDelivery) {
@@ -361,6 +369,7 @@ export function buildPlugin(
               clientAssetManifest: clientDelivery.manifest,
             },
             clientDelivery.runtimePreloads,
+            publicDocuments,
           );
         } catch (error) {
           log.error(`Failed to record client assets: ${error}`);
@@ -369,12 +378,10 @@ export function buildPlugin(
       }
 
       log.info('Build complete.');
-      const { pages, viewTransitionStyle } = readSsgOutputManifest(outputDir);
       const publicFiles = [
-        ...phase1PublicFiles,
+        ...publicDocuments,
         ...(clientOutput?.files ?? []),
         ...islandManifestFiles,
-        ...pages,
         ...(viewTransitionStyle ? [viewTransitionStyle] : []),
       ];
       ctx.buildArtifacts = collectBuildArtifacts(ctx.buildPlan, publicFiles);

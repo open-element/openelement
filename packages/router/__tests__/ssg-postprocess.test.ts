@@ -13,7 +13,7 @@
  * is validated or delivered.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
@@ -23,6 +23,7 @@ import {
   postProcessClientIslandBuild,
 } from '../src/vite/internal/ssg/build-postprocess.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
+import { htmlOutputFiles } from '../src/vite/internal/html-files.ts';
 import { join } from 'node:path';
 import {
   PROJECTION_RUNTIME_PRELOADS,
@@ -32,6 +33,30 @@ import {
   makeTempDir,
   pageManifestPath,
 } from './ssg-postprocess-testlib.ts';
+
+test('the HTML output inventory refuses symbolic links in current file names', () => {
+  const tmp = makeTempDir();
+  try {
+    const output = join(tmp, 'output');
+    mkdirSync(join(output, 'real'), { recursive: true });
+    const bytes = '<html><head></head><body>retained</body></html>';
+    const page = join(output, 'real', 'page.html');
+    writeFileSync(page, bytes);
+    symlinkSync(join('real', 'page.html'), join(output, 'alias.html'), 'file');
+    symlinkSync('real', join(output, 'alias-dir'), 'dir');
+
+    expect(htmlOutputFiles(output).map((file) => file.relativePath)).toEqual(['real/page.html']);
+    expect(() => htmlOutputFiles(output, ['real/page.html', 'alias.html'])).toThrow(
+      'Expected a regular build output file',
+    );
+    expect(() => htmlOutputFiles(output, ['real/page.html', 'alias-dir/page.html'])).toThrow(
+      'Expected a regular build output directory',
+    );
+    expect(readFileSync(page, 'utf8')).toBe(bytes);
+  } finally {
+    cleanup(tmp);
+  }
+});
 
 test('islandChunkMapFromAssetManifest maps delivery tags to manifest asset URLs', () => {
   const manifest: ClientAssetManifest = {

@@ -29,8 +29,8 @@
  * `dynamicRouteFailure` to that shared classification.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'pathe';
+import { join, relative } from 'pathe';
+import { writeBuildOutputFile } from '../build-output-path.ts';
 import { buildError, SsgDynamicErrorCode } from '../../../internal/error-codes.ts';
 import type {
   RouteInfoEntry,
@@ -128,10 +128,9 @@ async function writeRenderedPage(
     return 'skipped';
   }
 
-  const pageDir = join(root, outDir, targetPath);
-  mkdirSync(pageDir, { recursive: true });
-  const pageFile = join(pageDir, 'index.html');
-  writeFileSync(pageFile, output.html, 'utf8');
+  const outputDir = join(root, outDir);
+  const pageFile = join(outputDir, targetPath, 'index.html');
+  writeBuildOutputFile(outputDir, relative(outputDir, pageFile), output.html);
   written?.push(pageFile);
 
   log.info(
@@ -270,7 +269,7 @@ export async function expandDynamicRoutes(
  * writes, so the caller can record the run's output (output-manifest.ts).
  */
 export async function expandI18nLocales(
-  evidence: SsgRenderEvidence,
+  evidence: Pick<SsgRenderEvidence, 'i18nOptions'>,
   renderRoute: RenderRouteFn,
   routeInfo: RouteInfoItem[],
   getStaticPaths: GetStaticPathsFn,

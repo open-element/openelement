@@ -19,19 +19,20 @@
  * from the same per-page manifests the build just recorded.
  */
 
-import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join, normalize, relative } from 'pathe';
+import { closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'pathe';
 import { createLogger } from '@openelement/element';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { stylesheetLinkTag } from '../../head-injection.ts';
-import { visitHtmlFiles, walkHtmlFileEntries } from '../html-files.ts';
+import { htmlOutputFiles, readHtmlOutput, visitHtmlFiles, writeHtmlOutput } from '../html-files.ts';
+import { readCanonicalRegularFile, resolveBuildOutputPath } from '../build-output-path.ts';
 import {
   ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE,
   insertAfterHead,
   runtimePreloadLinksByRoute,
 } from './html-insertion.ts';
 import { SSG_VIEW_TRANSITION_STYLE_PREFIX } from '../paths.ts';
-import { publicFileDigest, readCanonicalRegularFile } from '../publish-manifest.ts';
+import { publicFileDigest } from '../publish-manifest.ts';
 import { type PageIslandManifest, routeFromRelativePath } from './island-manifest.ts';
 export { buildSpeculationRulesJson } from './speculation-rules.ts';
 
@@ -159,13 +160,10 @@ function viewTransitionStylesheet(dir: string): string {
   );
   const hash = publicFileDigest(css).slice(0, 12);
   const assetPath = `${SSG_VIEW_TRANSITION_STYLE_PREFIX}${hash}.css`;
-  const asset = join(realpathSync(dir), assetPath);
-  const assetDir = dirname(asset);
-  mkdirSync(assetDir, { recursive: true });
-  if (normalize(realpathSync(assetDir)) !== assetDir) {
-    throw new Error(`Expected a canonical SSG stylesheet directory at ${assetDir}`);
-  }
-  writeViewTransitionStylesheet(asset, css);
+  const assets = dirname(assetPath);
+  mkdirSync(resolveBuildOutputPath(dir, assets, 'directory'), { recursive: true });
+  const assetDir = resolveBuildOutputPath(dir, assets, 'directory');
+  writeViewTransitionStylesheet(join(assetDir, basename(assetPath)), css);
   return assetPath;
 }
 
@@ -218,14 +216,17 @@ export function injectViewTransitionOptIn(
   pages: readonly string[],
   base: string,
 ): string | undefined {
-  const htmlPages = pages.filter((page) => page.endsWith('.html'));
+  const htmlPages = htmlOutputFiles(
+    dir,
+    pages.map((page) => relative(dir, page)),
+  );
   if (htmlPages.length === 0) return;
 
   const assetPath = viewTransitionStylesheet(dir);
   for (const page of htmlPages) {
-    const link = viewTransitionLink(page, dir, assetPath, base);
-    const content = readFileSync(page, 'utf8');
-    if (!content.includes(link)) writeFileSync(page, insertAfterHead(content, link), 'utf8');
+    const link = viewTransitionLink(join(dir, page.relativePath), dir, assetPath, base);
+    const content = readHtmlOutput(page);
+    if (!content.includes(link)) writeHtmlOutput(page, insertAfterHead(content, link));
   }
   return assetPath;
 }
@@ -278,12 +279,12 @@ export function injectElementRuntimePreload(
 ): void {
   const linksByRoute = runtimePreloadLinksByRoute(pageManifests, runtimePreloads);
   if (linksByRoute.size === 0) return;
-  for (const entry of walkHtmlFileEntries(dir)) {
+  for (const entry of htmlOutputFiles(dir)) {
     const links = linksByRoute.get(routeFromRelativePath(entry.relativePath));
     if (!links) continue;
-    const content = readFileSync(entry.absolutePath, 'utf8');
+    const content = readHtmlOutput(entry);
     if (content.includes(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) continue;
-    writeFileSync(entry.absolutePath, insertAfterHead(content, links), 'utf8');
+    writeHtmlOutput(entry, insertAfterHead(content, links));
   }
 }
 
@@ -291,6 +292,8 @@ export function injectElementRuntimePreload(
 
 /** The optional head additions one SSG document finalization pass composes. */
 export interface HtmlFinalizationOptions {
+  /** Current public HTML names relative to the output directory. */
+  readonly publicFiles?: readonly string[];
   /** The View Transition opt-in (pages that receive the link + base) or absent. */
   readonly viewTransition?: { readonly pages: readonly string[]; readonly base: string };
   /** The Speculation Rules JSON; an empty string inserts nothing. */
@@ -321,10 +324,10 @@ export function finalizeHtmlDocuments(
   options: HtmlFinalizationOptions,
 ): { viewTransitionStyle?: string } {
   const viewTransitionPages = new Set(
-    (options.viewTransition?.pages ?? []).filter((page) => page.endsWith('.html')),
+    (options.viewTransition?.pages ?? [])
+      .filter((page) => page.endsWith('.html'))
+      .map((page) => relative(dir, page)),
   );
-  const viewTransitionStyle =
-    viewTransitionPages.size > 0 ? viewTransitionStylesheet(dir) : undefined;
   const speculationTag = options.speculationRulesJson
     ? speculationRulesTag(options.speculationRulesJson)
     : undefined;
@@ -332,15 +335,18 @@ export function finalizeHtmlDocuments(
     ? cspMetaTag(options.csp.policy, options.csp.reportOnly ?? false, options.csp.nonce ?? false)
     : undefined;
 
-  if (viewTransitionStyle === undefined && speculationTag === undefined && cspTag === undefined) {
+  if (viewTransitionPages.size === 0 && speculationTag === undefined && cspTag === undefined) {
     return {};
   }
-  for (const entry of walkHtmlFileEntries(dir)) {
-    let content = readFileSync(entry.absolutePath, 'utf8');
+  const files = htmlOutputFiles(dir, options.publicFiles);
+  const viewTransitionStyle =
+    viewTransitionPages.size > 0 ? viewTransitionStylesheet(dir) : undefined;
+  for (const entry of files) {
+    let content = readHtmlOutput(entry);
     const before = content;
-    if (viewTransitionPages.has(entry.absolutePath)) {
+    if (viewTransitionPages.has(entry.relativePath)) {
       const link = viewTransitionLink(
-        entry.absolutePath,
+        join(dir, entry.relativePath),
         dir,
         viewTransitionStyle!,
         options.viewTransition!.base,
@@ -353,7 +359,7 @@ export function finalizeHtmlDocuments(
     if (cspTag !== undefined && !content.includes('http-equiv="Content-Security-Policy"')) {
       content = insertAfterHead(content, cspTag);
     }
-    if (content !== before) writeFileSync(entry.absolutePath, content, 'utf8');
+    if (content !== before) writeHtmlOutput(entry, content);
   }
   return { viewTransitionStyle };
 }
