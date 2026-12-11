@@ -18,7 +18,6 @@ import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { parseTypeScript } from '../../../tools/lib/typescript-ast.ts';
 import {
-  errorMessage,
   failures,
   freePort,
   httpGet,
@@ -80,7 +79,8 @@ async function assertDevLeafUnchanged(
   const response = await httpGet(`${baseUrl}/node_modules/@acme/leaf-kit/dist/leaf.js`);
   must(
     response.status === 200,
-    `the installed Leaf client module returned HTTP ${response.status}`,
+    'the dev server must serve the installed Leaf client module',
+    () => `the installed Leaf client module returned HTTP ${response.status}`,
   );
   const file = join(captureDir, 'leaf.js');
   must(existsSync(file), 'the stock dev pipeline did not load the installed Leaf client module');
@@ -125,7 +125,7 @@ export async function runDevRows(
     }
     record(
       'dev: stock server renders the packaged component',
-      `${page.body.length} bytes of SSR HTML through the stock dev pipeline`,
+      'HTTP 200 and expected packaged component markup and props',
     );
 
     const islandModule = await devIslandModule(baseUrl);
@@ -219,9 +219,8 @@ export async function runDevRows(
     );
     return { port };
   } catch (error) {
-    throw new Error(`${errorMessage(error)}\nStock dev output:\n${server.output().slice(-8000)}`, {
-      cause: error,
-    });
+    console.error(`Stock dev output:\n${server.output().slice(-8000)}`);
+    throw error;
   } finally {
     await server.stop();
     rmSync(captureDir, { recursive: true, force: true });

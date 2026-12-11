@@ -184,10 +184,10 @@ function findStyleEnd(
   const match = candidate.exec(html);
   if (!match) return undefined;
 
-  const tail = /[ \t\n\r\f]*>/y;
-  tail.lastIndex = candidate.lastIndex;
-  if (!tail.test(html)) rejectHeadFragment(context, 'malformed </style> end tag');
-  return { start: match.index, end: tail.lastIndex };
+  let end = candidate.lastIndex;
+  while (end < html.length && HEAD_FRAGMENT_WHITESPACE_RE.test(html[end]!)) end += 1;
+  if (html[end] !== '>') rejectHeadFragment(context, 'malformed </style> end tag');
+  return { start: match.index, end: end + 1 };
 }
 
 /** Transform only validated style bodies. Preserve all surrounding markup exactly. */

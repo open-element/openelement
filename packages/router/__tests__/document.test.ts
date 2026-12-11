@@ -182,7 +182,7 @@ test('resolvePageDocument: dangerouslyHeadFragments rejects blacklisted CSS in <
 test('resolvePageDocument: dangerouslyHeadFragments accepts benign meta and style', () => {
   const fragments = [
     '<meta property="og:title" content="Notes">',
-    '<style media="print">p::after { content: "</stylesheet>"; }</StYlE\t\n >' +
+    '<style media="print">p::after { content: "</stylesheet>"; }</StYlE\t\n\r\f >' +
       '<meta name="theme-color" content="#000">',
   ];
   const document = resolvePageDocument(

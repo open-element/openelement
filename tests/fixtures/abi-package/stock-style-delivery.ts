@@ -469,7 +469,8 @@ async function runDevStyleRows(app: StockApp): Promise<void> {
     const composed = declared.filter((url) => sheets.get(url)!.includes('#123456'));
     must(
       composed.length === 1,
-      `the dev light page must declare the composed package sheet exactly once; found ${composed.length}`,
+      'the dev light page must declare the composed package sheet exactly once',
+      () => `found ${composed.length} dev stylesheet links containing the package marker`,
     );
     must(
       countOccurrences(lightPage, `href="${composed[0]!}"`) === 1,
