@@ -28,11 +28,13 @@ type ArticleContentPage = {
   html: string;
 };
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
+type ContentPages = Promise<readonly ArticleContentPage[]>;
+const pagesByCollection: Partial<Record<ArticleCollection, ContentPages>> = {};
 const loadContentPages = (collection: ArticleCollection) =>
-  loadCollectionData(collection, {
+  (pagesByCollection[collection] ??= loadCollectionData(collection, {
     ...articleCollections[collection],
     contentDir: `${siteRoot}/${articleCollections[collection].contentDir}`,
-  }) as Promise<ArticleContentPage[]>;
+  }) as ContentPages);
 const collections = Object.keys(articleCollections) as ArticleCollection[];
 const tableGenerator = 'www/tools/generate-site-article-routes.ts';
 
