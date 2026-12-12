@@ -100,31 +100,18 @@ async function buildSSG(
     // so module-level variables are shared across the entire graph.
     const ssrOutDir = join(root, outDir, 'server');
     log.info(`Building SSR bundle -> ${ssrOutDir}`);
-    // Client-only islands get stub modules — collect the normalized
-    // module ids and the filePath -> tagName map in one pass (#847).
-    const clientOnlyIslandIds = new Set<string>();
-    const clientOnlyTagMap = new Map<string, string>();
+    // The scanner rejects conflicting declarations. Consume each client-only
+    // tag at its first matching file in the phase-one scan order.
+    const pendingClientOnly = new Set<string>();
     for (const [tag, meta] of Object.entries(islandMeta)) {
-      if (meta.ssr !== false) continue;
-      const file = islandFiles[islandTagNames.indexOf(tag)];
-      if (!file) continue;
-      const moduleId = normalizePath(resolve(root, islandsDir, file));
-      clientOnlyIslandIds.add(moduleId);
-      clientOnlyTagMap.set(moduleId, tag);
+      if (meta.ssr === false) pendingClientOnly.add(tag);
     }
-
-    // Conflict detection: same tag must not be both SSR and client:only.
-    const ssrTags = new Set(
-      Object.entries(islandMeta)
-        .filter(([, meta]) => meta.ssr !== false)
-        .map(([tag]) => tag),
-    );
-    const conflictTags = [...clientOnlyTagMap.values()].filter((t) => ssrTags.has(t));
-    if (conflictTags.length > 0) {
-      throw new Error(
-        `[openElement] SSR+client:only conflict detected for tags: ${conflictTags.join(', ')}. ` +
-          'A tag cannot be both SSR-capable and client:only on the same page.',
-      );
+    const clientOnlyTagMap = new Map<string, string>();
+    for (const [index, tag] of islandTagNames.entries()) {
+      if (pendingClientOnly.size === 0) break;
+      if (!pendingClientOnly.delete(tag)) continue;
+      const file = islandFiles[index];
+      if (file) clientOnlyTagMap.set(normalizePath(resolve(root, islandsDir, file)), tag);
     }
 
     // ADR-0185 D-1/D-2/D-5 (PR2 B4): the SSR half of the cross-module recipe
@@ -317,8 +304,9 @@ async function buildSSG(
           enforce: 'pre',
           load(id) {
             const normalized = normalizePath(id.split('?')[0]);
-            if (!clientOnlyIslandIds.has(normalized)) return;
-            const tagName = clientOnlyTagMap.get(normalized) || 'open-client-only-stub';
+            const tag = clientOnlyTagMap.get(normalized);
+            if (tag === undefined) return;
+            const tagName = tag || 'open-client-only-stub';
             // Client-only stub marker uses an unbranded attribute.
             // SSR outputs <tag-name data-client-only="true"></tag-name>
             // Client runtime imports the real module and upgrades the element.
