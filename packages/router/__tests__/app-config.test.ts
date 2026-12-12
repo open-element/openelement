@@ -18,6 +18,8 @@ import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
 import { OpenElementError } from '@openelement/element';
 import { openElement } from '../src/vite/app-vite.ts';
+import { resolveStylePlan } from '../src/vite/internal/style-plan.ts';
+import { PresetErrorCode } from '../src/internal/error-codes.ts';
 import { buildHeadExtras } from '../src/vite/head-injection.ts';
 import { assertNoRenamedInlineKeys, resolveAppConfig } from '../src/vite/app-config.ts';
 import {
@@ -208,6 +210,8 @@ test('app config: unknown top-level and nested keys fail closed', () => {
     [{ head: { scripts: [{ src: '/x.js', type: 'module' }] } }, 'type'],
     [{ layout: { import: './x.tsx', props: {}, tagName: 'x-y' } }, 'tagName'],
     [{ styles: { token: 'x.css' } }, 'token'],
+    [{ tailwind: { config: 'wrong.ts' } }, 'config'],
+    [{ unocss: { themes: [] } }, 'themes'],
     [{ i18n: { locale: ['en'] } }, 'locale'],
     [{ build: { manifestBudgets: {} } }, 'manifestBudgets'],
     [{ middleware: { corsOrigins: ['https://a'] } }, 'corsOrigins'],
@@ -268,6 +272,29 @@ test('app config: the retired lit renderer fails with an explicit migration erro
   );
 });
 
+test('app config preserves explicit style switches through provider selection', async () => {
+  await withApp(({ root }) => {
+    const plan = (tailwind: boolean, unocss: boolean) => {
+      const { options } = resolveAppConfig({
+        root,
+        configFile: configFileIn(root),
+        importedConfig: defineConfig({ tailwind, unocss }),
+      });
+      expect(options).toMatchObject({ tailwind, unocss });
+      return resolveStylePlan({
+        root,
+        tailwind: options.tailwind,
+        unocss: options.unocss,
+        declarations: [],
+      });
+    };
+    expect(plan(false, false)).toBeUndefined();
+    expect(plan(false, true)?.provider).toBe('unocss');
+    expect(plan(true, false)?.provider).toBe('tailwind');
+    expect(errorCodeOf(() => plan(true, true))).toBe(PresetErrorCode.STYLE_PROVIDER_CONFLICT);
+  });
+});
+
 test('app config: type violations fail closed with the offending key named', () => {
   const cases: Array<Record<string, unknown>> = [
     { renderer: 'preact' },
@@ -292,6 +319,11 @@ test('app config: type violations fail closed with the offending key named', () 
     { i18n: { locales: ['en'] } },
     { build: { manifestBudget: { islandKB: 'big' } } },
     { styles: { tokens: 42 } },
+    { tailwind: 'false' },
+    { unocss: null },
+    { tailwind: { theme: 'app.css' } },
+    { unocss: { theme: [42] } },
+    { unocss: { config: '' } },
     { middleware: { corsOrigin: [1, 2] } },
     { middleware: { corsOrigin: 42 } },
   ];
@@ -721,56 +753,23 @@ function readTemplate(path: string): string {
 
 test('starter template: vite.config.ts carries no CSS and no inline framework options', () => {
   const viteConfig = readTemplate('vite.config.ts.tmpl');
-  // Zero style strings: the design tokens live in app/styles/tokens.css and
-  // are inlined by the config-file convention, not by vite.config.ts.
-  expect(viteConfig.includes('<style'), viteConfig).toBeFalsy();
-  expect(viteConfig.includes('headFragments'), viteConfig).toBeFalsy();
-  // The plugin call stays observationally `openElement()` — no framework
-  // option is passed inline, so the config file is the only home.
-  expect(
-    /openElement\(\s*\)/.test(viteConfig),
-    `vite.config.ts must call openElement() with no arguments:\n${viteConfig}`,
-  ).toBeTruthy();
+  expect(viteConfig).not.toMatch(/<style|headFragments/);
+  expect(viteConfig).toMatch(/openElement\(\s*\)/);
 });
 
 test('starter template: openelement.config.ts validates against the accepted schema', () => {
   const source = readTemplate('openelement.config.ts.tmpl');
-  expect(source.includes('from "@openelement/router"'), source).toBeTruthy();
-  expect(source.includes('defineConfig'), source).toBeTruthy();
-  // Every top-level key the starter writes must be in the accepted set; the
-  // template is a hand-written file, so this catches a typo before a user
-  // generates a project that fails to build.
-  const written = [...source.matchAll(/^\s{2}([a-zA-Z]+):/gm)].map((match) => match[1]);
-  for (const key of written) {
-    expect(
-      OPEN_ELEMENT_CONFIG_KEYS.includes(key),
-      `starter config writes unknown key "${key}"; accepted: ${OPEN_ELEMENT_CONFIG_KEYS.join(
-        ', ',
-      )}`,
-    ).toBeTruthy();
+  expect(source).toContain('from "@openelement/router"');
+  expect(source).toContain('defineConfig');
+  for (const [, key] of source.matchAll(/^\s{2}([a-zA-Z]+):/gm)) {
+    expect(OPEN_ELEMENT_CONFIG_KEYS).toContain(key);
   }
-  // The starter ships the token stylesheet and its two showcase islands.
-  // The layout layout island is NOT part of the showcase template (#1530):
-  // pages own their chrome as light-root markup, so island-free pages (like
-  // /about) carry no island hosts at all.
-  expect(
-    readTemplate('app/styles/theme.css').includes('--color-brand'),
-    'theme.css must define the --color-brand palette entry',
-  ).toBeTruthy();
-  // `my-counter` is a generated-lane FUNCTION island (2026-11-20): its identity
-  // comes from the islands-directory path convention plus its `defineIslandConfig`
-  // sidecar, not from an `@element` decorator — so the assertion is the sidecar,
-  // which is the fact the scan actually reads.
-  expect(
-    readTemplate('app/islands/my-counter.tsx.tmpl').includes(
+  expect(readTemplate('app/styles/theme.css')).toContain('--color-brand');
+  for (const name of ['my-counter', 'live-timer']) {
+    expect(readTemplate(`app/islands/${name}.tsx.tmpl`)).toContain(
       'export const openElement = defineIslandConfig(',
-    ),
-  ).toBeTruthy();
-  expect(
-    readTemplate('app/islands/live-timer.tsx.tmpl').includes(
-      'export const openElement = defineIslandConfig(',
-    ),
-  ).toBeTruthy();
+    );
+  }
 });
 
 test('app config: a build whose head comes from inject.scripts still builds (#1411)', () => {
