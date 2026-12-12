@@ -156,6 +156,7 @@ export function installMatrixApp(root: string, options: InstallMatrixOptions): I
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
+    '--no-update-notifier',
     '--fetch-retries=1',
     '--cache',
     npmCache,

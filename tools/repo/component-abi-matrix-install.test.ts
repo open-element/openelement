@@ -291,6 +291,7 @@ describe('npm install and process completion', () => {
       expect(report.mode).toBe('plain');
       expect(calls).toHaveLength(1);
       expect(calls[0]!.args).toContain('--offline');
+      expect(calls[0]!.args).toContain('--no-update-notifier');
       expect(calls[0]!.env).toMatchObject({
         npm_config_registry: callerRegistry,
         npm_config_offline: 'true',
