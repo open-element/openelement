@@ -13,7 +13,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function makeApp(devClientScriptSrc: string | null = null) {
+function makeApp(devClientScriptSrc: string | null = null, middleware = false) {
   return createGeneratedApp({
     islands: { 'my-counter': '/counter.tsx', 'server-badge': '/badge.tsx' },
     clientIslandTags: ['my-counter'],
@@ -24,6 +24,7 @@ function makeApp(devClientScriptSrc: string | null = null) {
     defaultLocale: 'en',
     devClientScriptSrc,
     pageHandlerPaths: [],
+    fetchMiddleware: middleware ? [(_request, next) => next()] : [],
   });
 }
 
@@ -133,6 +134,22 @@ test('bare scripts and embedded documents select the full catalogue before later
   ]) {
     expect(catalogue(executable + host)).toEqual(full);
     expect(catalogue(host, executable)).toEqual(full);
+  }
+});
+
+test('fetch middleware keeps all activations even when the current body has no hosts', () => {
+  const app = makeApp(null, true);
+  const file = '/activate.js';
+  const asset = { file, strategy: 'load', activation: { file, children: [] } } as const;
+  app.setRequestTimeClientScript('/client.js', { 'my-counter': asset, 'late-host': asset });
+  const full = [
+    ['my-counter', 'load', file],
+    ['late-host', 'load', file],
+  ];
+  for (const html of ['<p>Static</p>', '<my-counter></my-counter>']) {
+    const scripts = app.clientScriptDescriptors(html, '<title>Page</title>');
+    expect(JSON.parse(scripts[0]!.code!)).toEqual(full);
+    expect(scripts[1]).toEqual({ type: 'module', src: '/client.js' });
   }
 });
 

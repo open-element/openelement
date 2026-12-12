@@ -98,6 +98,23 @@ function readRawText(
   return { contentStart: from, closeStart: match.index, end: parsed.end };
 }
 
+function isAsciiLetter(code: number): boolean {
+  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+}
+
+/** The scan admits only [A-Za-z][A-Za-z0-9:._-]*. */
+function readTagNameEnd(html: string, start: number): number {
+  if (!isAsciiLetter(html.charCodeAt(start))) return start;
+  for (let end = start + 1; end < html.length; end++) {
+    const code = html.charCodeAt(end);
+    if (isAsciiLetter(code) || (code >= 48 && code <= 57)) continue;
+    // The remaining punctuation is ':', '.', '_' and '-'.
+    if (code === 58 || code === 46 || code === 95 || code === 45) continue;
+    return end;
+  }
+  return html.length;
+}
+
 export interface RenderedTag {
   name: string;
   attributes: ReadonlyMap<string, string>;
@@ -175,13 +192,13 @@ function readCommentEnd(html: string, start: number): number | undefined {
  */
 function integrationPoint(
   name: string,
-  attributes: ReadonlyMap<string, string>,
+  attributes: ReadonlyMap<string, string> | undefined,
   namespace: ForeignNamespace,
 ): 'html' | 'none' | 'unprovable' {
   if (namespace === 'svg') return SVG_INTEGRATION_POINTS.has(name) ? 'html' : 'none';
   if (MATHML_TEXT_INTEGRATION_POINTS.has(name)) return 'html';
   if (name !== 'annotation-xml') return 'none';
-  const encoding = attributes.get('encoding');
+  const encoding = attributes?.get('encoding');
   if (encoding === undefined) return 'none';
   if (encoding.includes('&')) return 'unprovable';
   return HTML_INTEGRATION_POINT_ENCODINGS.has(encoding.toLowerCase()) ? 'html' : 'none';
@@ -196,7 +213,25 @@ export function visitRenderedTags(
   html: string,
   visit: (tag: RenderedTag, openingEnd: number) => boolean | void,
 ): boolean {
-  const tagName = /[A-Za-z][A-Za-z0-9:._-]*/y;
+  return scanRenderedTags(html, (name, attributes, inOpenShadow, end) =>
+    visit({ name, attributes: attributes ?? new Map(), inOpenShadow }, end),
+  );
+}
+
+/**
+ * The request-time bootstrap and the manifest only inspect tags. Pass the
+ * fields directly so bare tags allocate neither a tag object nor an empty Map.
+ * Visitors retaining a full tag use visitRenderedTags for distinct attributes.
+ */
+export function scanRenderedTags(
+  html: string,
+  visit: (
+    name: string,
+    attributes: ReadonlyMap<string, string> | undefined,
+    inOpenShadow: boolean,
+    openingEnd: number,
+  ) => boolean | void,
+): boolean {
   let index = 0;
   const templates: Array<'inert' | 'open' | 'closed'> = [];
   let inertTemplates = 0;
@@ -253,25 +288,23 @@ export function visitRenderedTags(
     }
     const closing = next === '/';
     const nameStart = start + (closing ? 2 : 1);
-    tagName.lastIndex = nameStart;
-    if (!tagName.test(html)) {
+    const nameEnd = readTagNameEnd(html, nameStart);
+    if (nameEnd === nameStart) {
       index = start + 1;
       continue;
     }
     // A bare HTML end tag has no effect outside templates and foreign roots.
     // Other endings still need the attribute parser to prove their boundary.
-    const bare = html[tagName.lastIndex] === '>';
+    const bare = html[nameEnd] === '>';
     if (bare && closing && templates.length === 0 && foreignRoots.length === 0) {
-      index = tagName.lastIndex + 1;
+      index = nameEnd + 1;
       continue;
     }
-    const parsed = bare
-      ? { attributes: new Map<string, string>(), end: tagName.lastIndex + 1, selfClosing: false }
-      : readAttributes(html, tagName.lastIndex);
-    if (!parsed) return false;
-    const name = html.slice(nameStart, tagName.lastIndex).toLowerCase();
-    const { attributes } = parsed;
-    index = parsed.end;
+    const parsed = bare ? undefined : readAttributes(html, nameEnd);
+    if (!bare && !parsed) return false;
+    const name = html.slice(nameStart, nameEnd).toLowerCase();
+    const attributes = parsed?.attributes;
+    index = parsed?.end ?? nameEnd + 1;
     const htmlRules = htmlContent();
     if (closing) {
       if (htmlRules) {
@@ -319,8 +352,7 @@ export function visitRenderedTags(
     }
     if (
       inertTemplates === 0 &&
-      visit({ name, attributes, inOpenShadow: openRoots > 0 && closedRoots === 0 }, parsed.end) ===
-        false
+      visit(name, attributes, openRoots > 0 && closedRoots === 0, index) === false
     ) {
       return true;
     }
@@ -329,7 +361,7 @@ export function visitRenderedTags(
       // no inert contents, so its children are readable markup and the HTML
       // template bookkeeping below does not apply. Fail closed.
       if (foreignRoots.length > 0) return false;
-      const value = attributes.get('shadowrootmode')?.toLowerCase();
+      const value = attributes?.get('shadowrootmode')?.toLowerCase();
       // HTML decodes character references before testing this enumerated
       // attribute. Treat entity-bearing modes as potentially open.
       const mode = value?.includes('&') ? 'open' : value;
@@ -350,19 +382,19 @@ export function visitRenderedTags(
       if (point === 'html') {
         // A self-closing integration point is empty; its children region never
         // opens, so later markup is still foreign.
-        if (!parsed.selfClosing) {
+        if (!parsed?.selfClosing) {
           htmlRegions.push({ tag: name, depth: foreignRoots.length, unprovable: false });
         }
         continue;
       }
       // A self-closing foreign element takes no children, so no content region
       // exists to skip as raw text.
-      if (parsed.selfClosing) continue;
+      if (parsed?.selfClosing) continue;
     }
     if (FOREIGN_CONTENT_ROOTS.has(name)) {
       // An HTML-context foreign root honors the self-closing flag too, so
       // `<svg/>`/`<math/>` take no children and leave the scan in HTML content.
-      if (parsed.selfClosing) continue;
+      if (parsed?.selfClosing) continue;
       // The parser keeps a foreign element in the adjusted current node's
       // namespace, with one exception: an `svg` start tag whose adjusted
       // current node is a MathML `annotation-xml` is routed through the HTML

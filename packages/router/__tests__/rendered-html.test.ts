@@ -27,7 +27,11 @@
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createGeneratedApp } from '../src/vite/internal/server-runtime/app.ts';
-import { visitRenderedTags, type RenderedTag } from '../src/vite/internal/ssg/rendered-html.ts';
+import {
+  scanRenderedTags,
+  visitRenderedTags,
+  type RenderedTag,
+} from '../src/vite/internal/ssg/rendered-html.ts';
 
 const SRCDOC_FRAME = '<iframe srcdoc="<script>mount()</script>"></iframe>';
 
@@ -381,6 +385,22 @@ test('HTML-only parser states are not applied inside foreign content', () => {
     expect(visit(html).complete, html).toBe(false);
     expect(app.clientScriptDescriptors(html), html).toHaveLength(1);
   }
+});
+
+test('a bare tag needs no attribute map and retains its shadow and opening boundary', () => {
+  const html = '<template shadowrootmode=open><X-9:Z._><B id="t"></B></X-9:Z._></template>';
+  const seen: Array<[string, boolean, string | undefined, number]> = [];
+  expect(
+    scanRenderedTags(html, (name, attributes, inShadow, end) => {
+      if (name === 'template') return;
+      seen.push([name, inShadow, attributes?.get('id'), end]);
+      if (name === 'x-9:z._') expect(attributes).toBeUndefined();
+    }),
+  ).toBe(true);
+  expect(seen).toEqual([
+    ['x-9:z._', true, undefined, html.indexOf('<B')],
+    ['b', true, 't', html.indexOf('</B>')],
+  ]);
 });
 
 test('bare tags keep separate attributes and only complete end tags can be skipped', () => {
