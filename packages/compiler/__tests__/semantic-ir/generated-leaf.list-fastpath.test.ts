@@ -51,9 +51,10 @@ test('mount and claim visit unused entries only when a previous entry was unmatc
 describe('A18-02 — order-unchanged tail fast path', () => {
   test('the placement tail is guarded by identity plus node attachment', () => {
     const mount = mountPart(generate(KEYED_LIST));
-    expect(mount).toContain('let __oe_unchangedOrder = __oe_next.length === __oe_previous.length;');
+    expect(mount).toContain('const __oe_gap = __oe_previous.length - __oe_next.length;');
+    expect(mount).toContain('let __oe_unchangedOrder = __oe_gap >= 0;');
     expect(mount).toContain(
-      'if (__oe_entry !== __oe_previous[__oe_index] || __oe_entry.nodes[0]?.parentNode !== __oe_parent) { __oe_unchangedOrder = false; break; }',
+      '__oe_unchangedOrder = __oe_entry === __oe_previous[__oe_index + __oe_skipped] && __oe_entry.nodes[0]?.parentNode === __oe_parent;',
     );
     const guardAt = mount.indexOf('if (!__oe_unchangedOrder) {');
     const reconcileAt = mount.indexOf('reconcileEachEntries(');

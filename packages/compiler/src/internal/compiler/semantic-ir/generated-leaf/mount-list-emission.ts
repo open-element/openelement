@@ -401,7 +401,7 @@ export function emitList(
   state.indent += 1;
   push(
     state,
-    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${entryArgs}); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
+    `${INTERNAL_PREFIX}found.update(${entryArgs}); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
   );
   if (entryStarts !== null)
     emitCurrentEntryNodes(state, `${INTERNAL_PREFIX}found`, entryStarts, wire ? endVar : 'null');
@@ -431,7 +431,7 @@ export function emitList(
   );
   push(
     state,
-    `const ${INTERNAL_PREFIX}entry = { key: ${INTERNAL_PREFIX}key, item: ${INTERNAL_PREFIX}item, owner: ${INTERNAL_PREFIX}owner, nodes: ${INTERNAL_PREFIX}built.nodes, update: ${INTERNAL_PREFIX}built.update };`,
+    `const ${INTERNAL_PREFIX}entry = { key: ${INTERNAL_PREFIX}key, owner: ${INTERNAL_PREFIX}owner, nodes: ${INTERNAL_PREFIX}built.nodes, update: ${INTERNAL_PREFIX}built.update };`,
   );
   push(state, `${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}entry);`);
   push(state, `${pendingOwner} = undefined;`);
@@ -488,38 +488,34 @@ export function emitList(
   push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
   push(state, `if (${INTERNAL_PREFIX}parent !== null) {`);
   state.indent += 1;
-  // A18-02 order-unchanged fast path: when `next` is element-wise identical to
-  // `previous` and every entry's first node is attached to this parent, the
-  // placement outcome is "no moves" by construction — the LIS rule leaves every
-  // attached unchanged entry exactly where it is. Skip ONLY the previousNodes
-  // set / tail scan and the reconcile call; detached nodes, reorders, and
-  // insert/remove fall back to the full placement path below. This is the same
-  // no-op test `reconcileEachEntries` performs first, hoisted so the 1000-entry
-  // set and the helper call disappear from an unchanged refresh.
-  const unchangedOrderVar = `${INTERNAL_PREFIX}unchangedOrder`;
+  // Attached entries in previous order need no placement, even after deletion.
+  // Match identities, not keys (duplicates are distinct). Once the length gap
+  // is spent, any mismatch needs the normal placement path.
+  const previous = `${INTERNAL_PREFIX}previous`;
+  const next = `${INTERNAL_PREFIX}next`;
+  const gap = `${INTERNAL_PREFIX}gap`;
+  const skipped = `${INTERNAL_PREFIX}skipped`;
+  const entry = `${INTERNAL_PREFIX}entry`;
+  const unchanged = `${INTERNAL_PREFIX}unchangedOrder`;
+  push(state, `const ${gap} = ${previous}.length - ${next}.length;`);
+  push(state, `let ${unchanged} = ${gap} >= 0;`);
   push(
     state,
-    `let ${unchangedOrderVar} = ${INTERNAL_PREFIX}next.length === ${INTERNAL_PREFIX}previous.length;`,
-  );
-  push(state, `if (${unchangedOrderVar}) {`);
-  state.indent += 1;
-  push(
-    state,
-    `for (let ${INTERNAL_PREFIX}index = 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}next.length; ${INTERNAL_PREFIX}index++) {`,
+    `for (let ${index} = 0, ${skipped} = 0; ${unchanged} && ${index} < ${next}.length; ${index}++) {`,
   );
   state.indent += 1;
-  push(state, `const ${INTERNAL_PREFIX}entry = ${INTERNAL_PREFIX}next[${INTERNAL_PREFIX}index];`);
-  // `?.` keeps an empty-node entry (no `nodes[0]`) on the conservative path;
-  // the helper never treats such an entry as "unchanged" either.
+  push(state, `const ${entry} = ${next}[${index}];`);
   push(
     state,
-    `if (${INTERNAL_PREFIX}entry !== ${INTERNAL_PREFIX}previous[${INTERNAL_PREFIX}index] || ${INTERNAL_PREFIX}entry.nodes[0]?.parentNode !== ${INTERNAL_PREFIX}parent) { ${unchangedOrderVar} = false; break; }`,
+    `while (${skipped} < ${gap} && ${previous}[${index} + ${skipped}] !== ${entry}) ${skipped}++;`,
+  );
+  push(
+    state,
+    `${unchanged} = ${entry} === ${previous}[${index} + ${skipped}] && ${entry}.nodes[0]?.parentNode === ${INTERNAL_PREFIX}parent;`,
   );
   state.indent -= 1;
   push(state, `}`);
-  state.indent -= 1;
-  push(state, `}`);
-  push(state, `if (!${unchangedOrderVar}) {`);
+  push(state, `if (!${unchanged}) {`);
   state.indent += 1;
   // Keyed placement: the list owns the siblings AFTER the anchor. Find the tail
   // reference (first following sibling that is not a current entry node), then

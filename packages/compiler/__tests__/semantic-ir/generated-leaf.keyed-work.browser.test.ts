@@ -606,3 +606,70 @@ test.each(['native', 'fallback'] as const)(
     }
   },
 );
+
+test('mount-only lists skip the tail scan for attached subsequences, including clear', async () => {
+  await prepare(
+    fixture(`import { signal } from '@openelement/element';
+function List() {
+  const items = signal([]);
+  const rows = <ul>{items.value.map(item => <li key={item.id}>{item.label}</li>)}<li>end</li></ul>;
+  return <div>{rows}</div>;
+}`),
+  );
+  try {
+    const result = await page.evaluate(() => {
+      const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+        __oeRuntime: RuntimePage;
+        __oeModule: PageModule;
+      };
+      const scope = new runtime.LifetimeScope();
+      const host = document.createElement('main');
+      const initial = ['a', 'b', 'a', 'c', 'd'].map((id, index) => ({ id, label: String(index) }));
+      const items = runtime.signal(initial);
+      try {
+        const recipe = factories.createListRecipe!(scope, { props: {}, bindings: { items } });
+        runtime.insertRecipe(scope, recipe, host);
+        const list = host.querySelector('ul')!;
+        const original = [...list.children];
+        // A non-wire list has to find its tail from the anchor before placement.
+        const next = Object.getOwnPropertyDescriptor(Node.prototype, 'nextSibling')!.get!;
+        let scans = 0;
+        Object.defineProperty(list.firstChild!, 'nextSibling', {
+          get() {
+            scans++;
+            return next.call(this);
+          },
+        });
+        const snapshot = () => ({
+          rows: [...list.children].map((el) => original.indexOf(el)),
+          text: list.textContent,
+          scans,
+        });
+        const [a, , duplicate, c, d] = initial;
+        duplicate!.label = 'changed';
+        items.value = [a!, duplicate!, d!];
+        const removed = snapshot();
+        items.value = [d!, a!];
+        const reordered = snapshot();
+        original[0]!.remove();
+        items.value = [a!];
+        const repaired = snapshot();
+        items.value = [];
+        const cleared = snapshot();
+        items.value = [c!];
+        return { removed, reordered, repaired, cleared, appended: snapshot() };
+      } finally {
+        scope.dispose();
+      }
+    });
+    expect(result).toEqual({
+      removed: { rows: [0, 2, 4, 5], text: '0changed4end', scans: 0 },
+      reordered: { rows: [4, 0, 5], text: '40end', scans: 1 },
+      repaired: { rows: [0, 5], text: '0end', scans: 2 },
+      cleared: { rows: [5], text: 'end', scans: 2 },
+      appended: { rows: [-1, 5], text: '3end', scans: 3 },
+    });
+  } finally {
+    await page.close();
+  }
+});
