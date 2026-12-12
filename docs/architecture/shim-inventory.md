@@ -146,7 +146,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
   → "所有引擎对 DOMParser 树实例化 DSD"即删；#604 WebKit 对 parser-inert 文档迁入
   shadow root 的元素永久跳过升级，`repairShadowUpgrades()` 重插补票 → "WebKit 在
   adoption 时升级此类元素"即删；#610 submit 事件并非每个引擎都 composed，文档级监听
-  看不见 DSD 内表单，`attachSubmit()` 逐 shadow root 挂接 → "submit 全引擎
+  看不见 DSD 内表单，`scanSubmitRoots()` 逐 shadow root 挂接 → "submit 全引擎
   composed（或表单不再住 shadow root）"即删。
 - **#604 条件复测（2026-12-01，A18-03 pilot 2 复核；结论：未满足，保留 workaround）**：
   独立复核（`.codex-alpha18/reports/r10-verify-webkit.md`，结论 FAIL）在合格的三引擎矩阵（Chromium / Firefox / WebKit；确切构建号见
