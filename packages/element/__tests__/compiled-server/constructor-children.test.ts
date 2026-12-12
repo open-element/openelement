@@ -67,6 +67,9 @@ test('__h handles empty and invalid array lengths before inspecting any child', 
   expect(render(-1)).toBe('<p></p>');
   expect(render(NaN)).toBe('<p></p>');
   expect(() => render(1n)).toThrow(TypeError);
-  expect(() => render(Infinity)).toThrow(RangeError);
-  expect(() => render(2 ** 32)).toThrow(RangeError);
+  for (const length of [Infinity, 2 ** 32]) {
+    expect(() => render(length)).toThrow(
+      expect.objectContaining({ code: 'OE_SERVER_CHILDREN_LENGTH_OVERFLOW', phase: 'ssr' }),
+    );
+  }
 });
