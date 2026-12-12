@@ -32,16 +32,15 @@
  * case without a note, and the build then failed later without naming the
  * sidecar.
  */
-import { statSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve as resolvePath } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 // A static import of the lowering is legal in a test (the optional-peer guard
 // scans `src/` only, and this file resolves `marked` for itself).
 import { mdxToCompiledPageSource } from '../src/vite/plugin-mdx-lower.ts';
 import type { MdxScanLower } from '../src/vite/plugin-mdx-scan-hook.ts';
-import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.ts';
+import { relativeModuleResolver } from './relative-module-resolver-testlib.ts';
 
 const roots: string[] = [];
 
@@ -61,29 +60,6 @@ async function routeRoot(route: string): Promise<string> {
   roots.push(root);
   await write(root, route, STATIC_MARKDOWN);
   return root;
-}
-
-/** Relative-specifier resolver double (production resolution is the bundler's). */
-function resolverFor(): ModuleWalkResolver {
-  const extensions = ['.tsx', '.ts', '.jsx', '.js'];
-  const probe = (base: string): string | undefined => {
-    const candidates = extname(base) ? [base] : extensions.map((extension) => base + extension);
-    for (const candidate of candidates) {
-      try {
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // keep probing
-      }
-    }
-    return undefined;
-  };
-  return {
-    resolve(specifier: string, importer?: string) {
-      if (!specifier.startsWith('.') || importer === undefined) return Promise.resolve(null);
-      const id = probe(resolvePath(dirname(importer), specifier));
-      return Promise.resolve(id === undefined ? null : { id });
-    },
-  };
 }
 
 /**
@@ -123,7 +99,7 @@ test('X1 — consumer form, writer to reader: the real lowering hands its sideca
 
   const scanned = await scan({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [join(root, ROUTE)],
     routesDir: join(root, 'app/routes'),
   });
@@ -138,7 +114,7 @@ test('X2 — a nested route follows its route-relative path', async () => {
 
   const scanned = await scan({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [join(root, NESTED_ROUTE)],
     routesDir: join(root, 'app/routes'),
   });
@@ -156,7 +132,7 @@ test('X3 — the same nested route with no routes dir: the scan forwards what it
   // would answer X2's spelling here instead.
   const scanned = await scan({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [join(root, NESTED_ROUTE)],
   });
 
@@ -171,7 +147,7 @@ test('X4 — no open:mdx plugin composed: reported, never a silent drop', async 
 
   const scanned = await scan({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [mdxFile],
     routesDir: join(root, 'app/routes'),
   });
@@ -196,7 +172,7 @@ test('X5 — a lowered .mdx module with no readable tag is reported, never silen
 
   const scanned = await scan({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [mdxFile],
     routesDir: join(root, 'app/routes'),
   });
@@ -222,7 +198,7 @@ test('X6 — an .mdx route path that cannot be read as a file is reported, never
 
   const scanned = await scan({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [broken],
     routesDir: join(root, 'app/routes'),
   });
