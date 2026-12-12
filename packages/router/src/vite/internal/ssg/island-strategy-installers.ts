@@ -26,21 +26,37 @@ export function installVisibleStrategy(
 ): () => void {
   // client:visible islands - load when their element enters viewport
   const visibleTags = strategies.visible;
-  // Element -> observer, so a detached island can be released (it can never
-  // intersect again) and a remove/reinsert before intersection is re-observed
-  // instead of being skipped forever (#1039).
-  const observedEls = new Map<Element, IntersectionObserver>();
+  // Activation consumes a whole tag, so one observer owns all of its hosts.
+  const groups = new Map<string, { observer: IntersectionObserver; hosts: Set<Element> }>();
 
-  function queryAllDeep(root: ParentNode, tag: string, out: Element[]): void {
+  function queryAllDeep(root: ParentNode, tag: string, out: Set<Element>): void {
     // Islands live inside page-element shadow roots; a plain
     // document.querySelectorAll never sees them (#562).
     const found = root.querySelectorAll(tag);
-    for (let i = 0; i < found.length; i++) out.push(found[i]);
+    for (let i = 0; i < found.length; i++) out.add(found[i]);
     const all = root.querySelectorAll('*');
     for (let j = 0; j < all.length; j++) {
       const shadow = (all[j] as HTMLElement).shadowRoot;
       if (shadow) queryAllDeep(shadow, tag, out);
     }
+  }
+
+  function createObserver(tag: string): IntersectionObserver {
+    const observer = new win.IntersectionObserver(
+      (entries) => {
+        // A queued batch can outlive a rescan or even a disconnect (#1039).
+        if (groups.get(tag)?.observer !== observer) return;
+        const visible = entries.some(
+          ({ target, isIntersecting }) => isIntersecting && target.isConnected !== false,
+        );
+        if (!visible) return;
+        observer.disconnect();
+        groups.delete(tag);
+        if (load(tag)) dispatchReady('visible', [tag]);
+      },
+      { rootMargin: '200px' },
+    );
+    return observer;
   }
 
   return function observeVisible(): void {
@@ -49,41 +65,29 @@ export function installVisibleStrategy(
       startBucket('visible', visibleTags);
       return;
     }
-    // Release detached islands before scanning: their observers can never
-    // fire again, and keeping them referenced leaks the whole subtree.
-    // isConnected is compared strictly so non-DOM test doubles (which do
-    // not implement it) are left alone.
-    for (const [el, obs] of observedEls) {
-      if (el.isConnected === false) {
-        obs.disconnect();
-        observedEls.delete(el);
+    for (const tag of visibleTags) {
+      if (!map[tag]) continue;
+      const hosts = new Set<Element>();
+      queryAllDeep(doc, tag, hosts);
+      let previous = groups.get(tag);
+      // Renew on removal: unobserve alone cannot cancel queued entries if
+      // the same element returns before delivery while siblings stay mounted.
+      if (previous) {
+        for (const el of previous.hosts) {
+          if (hosts.has(el)) continue;
+          previous.observer.disconnect();
+          groups.delete(tag);
+          previous = undefined;
+          break;
+        }
+      }
+      if (!hosts.size) continue;
+      const observer = previous?.observer ?? createObserver(tag);
+      groups.set(tag, { observer, hosts });
+      for (const el of hosts) {
+        if (!previous?.hosts.has(el)) observer.observe(el);
       }
     }
-    visibleTags.forEach((tag) => {
-      if (!map[tag]) return;
-      const els: Element[] = [];
-      queryAllDeep(doc, tag, els);
-      els.forEach((el) => {
-        // Re-observable after a morph: a replaced island is a new element and
-        // gets a fresh observer (#562).
-        if (observedEls.has(el)) return;
-        const Observer = win.IntersectionObserver;
-        const obs = new Observer(
-          (entries) => {
-            entries.forEach((entry) => {
-              if (entry.isIntersecting) {
-                if (load(tag)) dispatchReady('visible', [tag]);
-                obs.disconnect();
-                observedEls.delete(el);
-              }
-            });
-          },
-          { rootMargin: '200px' },
-        );
-        observedEls.set(el, obs);
-        obs.observe(el);
-      });
-    });
   };
 }
 

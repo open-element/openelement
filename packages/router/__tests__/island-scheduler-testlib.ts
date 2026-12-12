@@ -117,6 +117,35 @@ export function makeTimers() {
   };
 }
 
+type Entry = { target: FakeElement; isIntersecting: boolean };
+
+export function makeObservers() {
+  const observed: FakeElement[] = [];
+  const disconnected: FakeIO[] = [];
+  class FakeIO {
+    static instances: FakeIO[] = [];
+    active = new Set<FakeElement>();
+    fire: (entries: Entry[]) => void;
+
+    constructor(callback: (entries: Entry[]) => void) {
+      this.fire = callback;
+      FakeIO.instances.push(this);
+    }
+    observe(target: FakeElement): void {
+      observed.push(target);
+      this.active.add(target);
+    }
+    disconnect(): void {
+      this.active.clear();
+      disconnected.push(this);
+    }
+    intersect(): void {
+      this.fire([...this.active].map((target) => ({ target, isIntersecting: true })));
+    }
+  }
+  return { FakeIO, observed, disconnected };
+}
+
 export function makeWin(overrides: Partial<Record<string, unknown>> = {}): Win {
   return {
     setTimeout: (fn: () => void) => fn(),
@@ -216,19 +245,7 @@ export function runLateHostScenario(strategy: LateStrategy): LateHostRow {
   const idleCallbacks: (() => void)[] = [];
   let mediaListener: ((event: { matches: boolean }) => void) | null = null;
 
-  class FakeIO {
-    static instances: FakeIO[] = [];
-    cb: (entries: { isIntersecting: boolean }[]) => void;
-    constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
-      this.cb = cb;
-      FakeIO.instances.push(this);
-    }
-    observe(): void {}
-    disconnect(): void {}
-    intersect(): void {
-      this.cb([{ isIntersecting: true }]);
-    }
-  }
+  const { FakeIO } = makeObservers();
 
   const win = makeWin({
     requestIdleCallback: (fn: () => void) => {
