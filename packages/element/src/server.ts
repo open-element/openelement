@@ -127,7 +127,7 @@ export function __h(
   }
   let open = `<${tag}`;
   let sinkContent: string | undefined;
-  for (const [name, value] of Object.entries(attrs ?? {})) {
+  for (const [name, value] of attrs ? Object.entries(attrs) : []) {
     if (name === 'innerHTML') {
       // The trusted-HTML sink: brand check first, raw content as the element's
       // children. A forged value (plain object or bare string) fails closed.

@@ -73,3 +73,13 @@ test('__h handles empty and invalid array lengths before inspecting any child', 
     );
   }
 });
+
+test('__h treats omitted and legacy empty attributes alike without bypassing tag checks', () => {
+  for (const attrs of [undefined, {}]) {
+    expect(__h('p', attrs, ['body'])).toBe('<p>body</p>');
+    expect(__h('br', attrs)).toBe('<br>');
+    expect(() => __h('script', attrs)).toThrow(
+      expect.objectContaining({ code: 'OE_INVALID_TAG_NAME', phase: 'validation' }),
+    );
+  }
+});

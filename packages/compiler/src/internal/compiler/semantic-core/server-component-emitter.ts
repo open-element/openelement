@@ -249,7 +249,9 @@ export class ConstructorEmitter {
       const itemField = this.identifier(field, 'the item attribute field');
       attrEntries.push(`${quote(name)}: item.${itemField}`);
     }
-    const attrsText = `{ ${attrEntries.join(', ')}${attrEntries.length > 0 ? ' ' : ''}}`;
+    // Avoid constructing empty attributes for __h. Preserve the props object for __ssr.
+    const attrsText =
+      attrEntries.length > 0 ? `{ ${attrEntries.join(', ')} }` : isSsr ? '{ }' : 'void 0';
     if (isSsr) {
       // A __ssr host keeps its children: the compiled children channel hands
       // them over as the composition record — authored-order [slotName, html]
