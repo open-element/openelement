@@ -17,8 +17,7 @@ const [baseUrl, browserName] = process.argv.slice(2);
 const browserType = browserName === 'chromium' ? chromium : browserName === 'firefox' ? firefox : browserName === 'webkit' ? webkit : null;
 if (!baseUrl || !browserType) throw new Error('usage: pw-utility-probe.mjs <baseUrl> <chromium|firefox|webkit>');
 
-// Islands live inside shadow trees (the layout is a shadow host and pages render
-// through its slot), so every lookup pierces shadow roots.
+// The UI lab and its nested components use shadow roots.
 const DEEP = \`(function () {
   const find = (root, selector) => {
     const direct = root.querySelector(selector);
@@ -210,10 +209,7 @@ try {
       'open-theme-toggle::part(toggle){outline:3px solid rgb(1, 2, 3)}',
       'open-code-block::part(copy){outline:3px solid rgb(1, 2, 3)}',
     ].join('');
-    // The rule has to live in the tree the host DOES: the lab page renders
-    // inside the layout's shadow template (the starter ships a shadow-root
-    // layout), so a document-head stylesheet would not match any of these
-    // hosts at all — the same boundary the component sheet exists for.
+    // Put the consumer rule in the tree that contains the component hosts.
     const partAnchor = globalThis.__deepFind('open-button');
     const partRoot = partAnchor ? partAnchor.getRootNode() : document;
     if (partRoot === document || partRoot === document.documentElement) {

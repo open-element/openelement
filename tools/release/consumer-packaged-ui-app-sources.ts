@@ -13,8 +13,8 @@ export const PROBE_THEME_SOURCE = './src/theme.css';
 export const ABSENT_UTILITY_PROBES = ['rotate-90', 'p-96', 'overline'] as const;
 /** Link decoration on the starter's retained About page. */
 export const STARTER_ABOUT_UTILITY = 'underline';
-/** Padding on the UI lab page. */
-export const LIGHT_ROOT_UTILITY = 'p-4';
+/** Padding in the UI lab's shadow root. */
+export const UI_LAB_UTILITY = 'p-4';
 /** Added to the starter counter and checked by its browser padding probe. */
 export const STARTER_ISLAND_UTILITY = 'p-2';
 
@@ -57,7 +57,7 @@ export const openElement = defineIslandConfig({
 
 export default function UiLab() {
   return (
-    <div class='ui-lab ${LIGHT_ROOT_UTILITY}'>
+    <div class='ui-lab ${UI_LAB_UTILITY}'>
       <h1>Packed UI appliance</h1>
       <open-button variant='primary'>packed button</open-button>
       <open-input label='Packed input' placeholder='type here'></open-input>

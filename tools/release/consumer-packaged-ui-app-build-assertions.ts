@@ -5,13 +5,13 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BROWSER_ENTRY_GRAPH_ARTIFACT_FILE } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import { readBrowserEntryGraph } from '../repo/browser-entry-graph-reader.ts';
-import { attributeValue, findTags, findTagsNamed } from '../lib/built-html.ts';
+import { attributeValue, findElements, findTags, findTagsNamed } from '../lib/built-html.ts';
 import {
   ABSENT_UTILITY_PROBES,
-  LIGHT_ROOT_UTILITY,
   PROBE_ROLE,
   STARTER_ABOUT_UTILITY,
   STARTER_ISLAND_UTILITY,
+  UI_LAB_UTILITY,
   UI_SHEET_MARKERS,
   UTILITY_WIDGET_CANDIDATES,
   UTILITY_WIDGET_TAG,
@@ -38,6 +38,11 @@ function sheetSelectors(css: string): string[] {
         .replace(/\s*,\s*/g, ',')
         .replace(/\[([^\]]*)\]/g, (_, body: string) => `[${body.replace(/['"]/g, '')}]`),
     );
+}
+
+// Exact matches exclude variants and prefixes such as hover:underline and underline-offset-4.
+function utilitySelectors(css: string): Set<string> {
+  return new Set(sheetSelectors(css).flatMap((list) => list.split(',')));
 }
 
 export async function assertUiLabBuildArtifacts(
@@ -137,11 +142,10 @@ export async function assertUiLabBuildArtifacts(
         "facts did not reach the consumer build's Tailwind compile",
     );
   }
-  // Match complete selectors. Neither hover:underline nor underline-offset-4
-  // can stand in for the About page's underline rule.
-  const selectors = new Set(sheetSelectors(componentSheet.css).flatMap((list) => list.split(',')));
+  const selectors = utilitySelectors(componentSheet.css);
   for (const candidate of [
     ...UTILITY_WIDGET_CANDIDATES,
+    UI_LAB_UTILITY,
     STARTER_ISLAND_UTILITY,
     STARTER_ABOUT_UTILITY,
   ]) {
@@ -173,18 +177,21 @@ export async function assertUiLabBuildArtifacts(
       );
     }
   }
-  // The default layout uses light DOM. A page can also render inside a
-  // shadow tree, where its utilities must be on the component sheet.
-  const documentSheets = emittedTexts.filter(({ css }) => css.includes(`.${LIGHT_ROOT_UTILITY}`));
-  if (documentSheets.length === 0) {
-    throw new Error(
-      `No emitted stylesheet carries the UI lab page's utility .${LIGHT_ROOT_UTILITY}`,
-    );
-  }
-  if (!selectors.has(`.${LIGHT_ROOT_UTILITY}`)) {
-    throw new Error(
-      `Component stylesheet ${componentSheet.name} is missing the UI lab page's .${LIGHT_ROOT_UTILITY}`,
-    );
+  // About uses the default light layout. Only a stylesheet linked from its
+  // own head can prove that the document receives the link decoration.
+  const about = await readFile(join(starter, 'dist', 'about', 'index.html'), 'utf8');
+  const head = findElements(about, 'head')[0]?.content ?? '';
+  const hrefs = findTagsNamed(head, 'link')
+    .filter((tag) => attributeValue(tag, 'rel') === 'stylesheet')
+    .map((tag) => attributeValue(tag, 'href'));
+  const styled = emittedTexts.some(
+    (sheet) =>
+      sheet !== componentSheet &&
+      hrefs.includes(`/client/assets/${sheet.name}`) &&
+      utilitySelectors(sheet.css).has(`.${STARTER_ABOUT_UTILITY}`),
+  );
+  if (!styled) {
+    throw new Error(`About must link a document stylesheet with .${STARTER_ABOUT_UTILITY}`);
   }
   // The widget's server-rendered shadow template must link the component sheet.
   const widgetTag = findTags(uiLabBody).find((tag) => tag.name === UTILITY_WIDGET_TAG);
