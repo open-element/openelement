@@ -60,13 +60,15 @@ describe('A18-02 — order-unchanged tail fast path', () => {
     const reconcileAt = mount.indexOf('reconcileEachEntries(');
     expect(guardAt).toBeGreaterThan(-1);
     expect(reconcileAt).toBeGreaterThan(guardAt);
+    expect(mount).not.toContain('previousNodes');
   });
 
   test('the non-wire placement path is inside the same guard', () => {
     const mount = mountPart(generate(MOUNT_ONLY_LIST));
     const guardAt = mount.indexOf('if (!__oe_unchangedOrder) {');
-    const previousNodesAt = mount.indexOf('previousNodes');
+    const tailGuardAt = mount.indexOf('if (__oe_last !== __oe_previous.at(-1)');
     expect(guardAt).toBeGreaterThan(-1);
-    expect(previousNodesAt).toBeGreaterThan(guardAt);
+    expect(tailGuardAt).toBeGreaterThan(guardAt);
+    expect(mount.indexOf('previousNodes')).toBeGreaterThan(tailGuardAt);
   });
 });

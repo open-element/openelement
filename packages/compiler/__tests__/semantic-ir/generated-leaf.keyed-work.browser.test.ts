@@ -607,7 +607,7 @@ test.each(['native', 'fallback'] as const)(
   },
 );
 
-test('mount-only lists skip the tail scan for attached subsequences, including clear', async () => {
+test('mount-only lists scan for a following sibling only when placement needs it', async () => {
   await prepare(
     fixture(`import { signal } from '@openelement/element';
 function List() {
@@ -645,10 +645,19 @@ function List() {
           text: list.textContent,
           scans,
         });
-        const [a, , duplicate, c, d] = initial;
+        const [a, b, duplicate, c, d] = initial;
+        // Reorder the middle while retaining the first and last entries.
+        items.value = [a!, c!, duplicate!, b!, d!];
+        const middleSwap = snapshot();
+        // Matching tail identity is not sufficient once its node is detached.
+        original[4]!.remove();
+        items.value = initial.slice();
+        const detachedTail = snapshot();
         duplicate!.label = 'changed';
         items.value = [a!, duplicate!, d!];
         const removed = snapshot();
+        items.value = [c!, a!, duplicate!, d!];
+        const prepended = snapshot();
         items.value = [d!, a!];
         const reordered = snapshot();
         original[0]!.remove();
@@ -657,17 +666,29 @@ function List() {
         items.value = [];
         const cleared = snapshot();
         items.value = [c!];
-        return { removed, reordered, repaired, cleared, appended: snapshot() };
+        return {
+          middleSwap,
+          detachedTail,
+          removed,
+          prepended,
+          reordered,
+          repaired,
+          cleared,
+          appended: snapshot(),
+        };
       } finally {
         scope.dispose();
       }
     });
     expect(result).toEqual({
-      removed: { rows: [0, 2, 4, 5], text: '0changed4end', scans: 0 },
-      reordered: { rows: [4, 0, 5], text: '40end', scans: 1 },
-      repaired: { rows: [0, 5], text: '0end', scans: 2 },
-      cleared: { rows: [5], text: 'end', scans: 2 },
-      appended: { rows: [-1, 5], text: '3end', scans: 3 },
+      middleSwap: { rows: [0, 3, 2, 1, 4, 5], text: '03214end', scans: 0 },
+      detachedTail: { rows: [0, 1, 2, 3, 4, 5], text: '01234end', scans: 1 },
+      removed: { rows: [0, 2, 4, 5], text: '0changed4end', scans: 1 },
+      prepended: { rows: [-1, 0, 2, 4, 5], text: '30changed4end', scans: 1 },
+      reordered: { rows: [4, 0, 5], text: '40end', scans: 2 },
+      repaired: { rows: [0, 5], text: '0end', scans: 3 },
+      cleared: { rows: [5], text: 'end', scans: 3 },
+      appended: { rows: [-1, 5], text: '3end', scans: 4 },
     });
   } finally {
     await page.close();

@@ -517,32 +517,39 @@ export function emitList(
   push(state, `}`);
   push(state, `if (!${unchanged}) {`);
   state.indent += 1;
-  // Keyed placement: the list owns the siblings AFTER the anchor. Find the tail
-  // reference (first following sibling that is not a current entry node), then
-  // hand the placement to the ONE leaf-runtime helper. Its LIS rule leaves the
-  // stable chain untouched — an unchanged node (and a focused element inside
-  // it) is never re-inserted, and a distant swap moves exactly the swapped
-  // entries, where the inline backward walk re-inserted every entry between
-  // the swap and the tail (measured 997 of 1000, 2026-11-24).
+  const tail = `${INTERNAL_PREFIX}tail`;
   if (wire) {
-    // The list end is the fixed tail: every entry node belongs before it and a
-    // following sibling can never be mistaken for a list node.
-    push(state, `const ${INTERNAL_PREFIX}tail = ${endVar};`);
+    push(state, `const ${tail} = ${endVar};`);
   } else {
-    push(state, `const ${INTERNAL_PREFIX}previousNodes = new Set();`);
+    // A shared last entry extends every increasing chain. If attached, it
+    // becomes the backward walk's first reference before the tail is used.
+    const last = `${INTERNAL_PREFIX}last`;
+    const previousNodes = `${INTERNAL_PREFIX}previousNodes`;
+    const child = `${INTERNAL_PREFIX}node`;
+    push(state, `let ${tail} = null;`);
+    push(state, `const ${last} = ${next}.at(-1);`);
     push(
       state,
-      `for (const ${INTERNAL_PREFIX}entry of ${INTERNAL_PREFIX}previous) for (const ${INTERNAL_PREFIX}node of ${INTERNAL_PREFIX}entry.nodes) ${INTERNAL_PREFIX}previousNodes.add(${INTERNAL_PREFIX}node);`,
+      `if (${last} !== ${previous}.at(-1) || ${last}.nodes[0]?.parentNode !== ${INTERNAL_PREFIX}parent) {`,
     );
-    push(state, `let ${INTERNAL_PREFIX}tail = ${anchorVar}.nextSibling;`);
+    state.indent += 1;
+    // Otherwise find the first sibling outside this non-wire list.
+    push(state, `const ${previousNodes} = new Set();`);
     push(
       state,
-      `while (${INTERNAL_PREFIX}tail !== null && ${INTERNAL_PREFIX}previousNodes.has(${INTERNAL_PREFIX}tail)) ${INTERNAL_PREFIX}tail = ${INTERNAL_PREFIX}tail.nextSibling;`,
+      `for (const ${entry} of ${previous}) for (const ${child} of ${entry}.nodes) ${previousNodes}.add(${child});`,
     );
+    push(state, `${tail} = ${anchorVar}.nextSibling;`);
+    push(
+      state,
+      `while (${tail} !== null && ${previousNodes}.has(${tail})) ${tail} = ${tail}.nextSibling;`,
+    );
+    state.indent -= 1;
+    push(state, '}');
   }
   push(
     state,
-    `${state.helpers.use('reconcileEachEntries')}(${INTERNAL_PREFIX}next, ${INTERNAL_PREFIX}parent, ${INTERNAL_PREFIX}tail, ${INTERNAL_PREFIX}previous);`,
+    `${state.helpers.use('reconcileEachEntries')}(${next}, ${INTERNAL_PREFIX}parent, ${tail}, ${previous});`,
   );
   state.indent -= 1;
   push(state, `}`);
