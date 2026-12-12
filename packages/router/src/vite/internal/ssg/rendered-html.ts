@@ -231,14 +231,14 @@ export function visitRenderedTags(
   while (index < html.length) {
     const start = html.indexOf('<', index);
     if (start < 0) break;
-    if (html.startsWith('<!--', start)) {
-      const end = readCommentEnd(html, start);
-      if (end === undefined) return false;
-      index = end;
-      continue;
-    }
     const next = html[start + 1];
     if (next === '!' || next === '?') {
+      if (html.startsWith('<!--', start)) {
+        const end = readCommentEnd(html, start);
+        if (end === undefined) return false;
+        index = end;
+        continue;
+      }
       // A CDATA section is recognized only while the adjusted current node is
       // not an HTML element; after a breakout the same bytes are a bogus
       // comment ending at the first `>`, after which markup is live. This scan
@@ -260,16 +260,14 @@ export function visitRenderedTags(
     }
     // A bare HTML end tag has no effect outside templates and foreign roots.
     // Other endings still need the attribute parser to prove their boundary.
-    if (
-      closing &&
-      templates.length === 0 &&
-      foreignRoots.length === 0 &&
-      html[tagName.lastIndex] === '>'
-    ) {
+    const bare = html[tagName.lastIndex] === '>';
+    if (bare && closing && templates.length === 0 && foreignRoots.length === 0) {
       index = tagName.lastIndex + 1;
       continue;
     }
-    const parsed = readAttributes(html, tagName.lastIndex);
+    const parsed = bare
+      ? { attributes: new Map<string, string>(), end: tagName.lastIndex + 1, selfClosing: false }
+      : readAttributes(html, tagName.lastIndex);
     if (!parsed) return false;
     const name = html.slice(nameStart, tagName.lastIndex).toLowerCase();
     const { attributes } = parsed;

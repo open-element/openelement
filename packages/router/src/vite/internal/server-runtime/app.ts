@@ -170,31 +170,8 @@ const DATA_SCRIPT_TYPES = new Set([
   'speculationrules',
 ]);
 
-function canRunAuthoredScript({ name, attributes }: RenderedTag): boolean {
-  if (
-    name === 'script' &&
-    !DATA_SCRIPT_TYPES.has(attributes.get('type')?.trim().toLowerCase() ?? '')
-  ) {
-    return true;
-  }
-  for (const attribute of attributes.keys()) {
-    if (attribute.startsWith('on')) return true;
-  }
-  return false;
-}
+const FRAME_TAGS = new Set(['iframe', 'object', 'embed', 'frame']);
 
-/**
- * Embedded documents: the attribute that loads each element's content. A
- * `frame` inside a `frameset` is an ordinary embedded browsing context with
- * same-origin access to this document, and `sandbox` is iframe-only, so it can
- * never be provably isolated.
- */
-const FRAME_URL_ATTRIBUTES = new Map([
-  ['iframe', 'src'],
-  ['object', 'data'],
-  ['embed', 'src'],
-  ['frame', 'src'],
-]);
 /**
  * Read the protocol the browser sees: attribute character references are
  * decoded before a URL is parsed. V1-04: the decoder is the protocol's ONE
@@ -227,8 +204,6 @@ function hasJavaScriptNavigation({ name, attributes }: RenderedTag): boolean {
     case 'button':
     case 'input':
       return isJavaScriptUrl(attributes.get('formaction'));
-    case 'iframe':
-      return !attributes.has('sandbox') && isJavaScriptUrl(attributes.get('src'));
     default:
       return false;
   }
@@ -266,16 +241,24 @@ function sandboxNotProvablyIsolated(value: string): boolean {
  * embed), so every other frame retains the bootstrap.
  */
 function canFrameRunAuthoredScript({ name, attributes }: RenderedTag): boolean {
-  if (!FRAME_URL_ATTRIBUTES.has(name)) return false;
   if (name !== 'iframe' || !attributes.has('sandbox')) return true;
   return sandboxNotProvablyIsolated(attributes.get('sandbox') ?? '');
 }
 
-/** Whether this tag can execute authored script with access to this document. */
-function canIntroduceAuthoredCode(tag: RenderedTag): boolean {
-  return (
-    canRunAuthoredScript(tag) || hasJavaScriptNavigation(tag) || canFrameRunAuthoredScript(tag)
-  );
+/** Executable markup on the element itself, independent of any embedded document. */
+function canRunElementScript(tag: RenderedTag): boolean {
+  const { name, attributes } = tag;
+  if (
+    name === 'script' &&
+    !DATA_SCRIPT_TYPES.has(attributes.get('type')?.trim().toLowerCase() ?? '')
+  ) {
+    return true;
+  }
+  if (attributes.size === 0) return false;
+  for (const attribute of attributes.keys()) {
+    if (attribute.startsWith('on')) return true;
+  }
+  return hasJavaScriptNavigation(tag);
 }
 
 function documentClientFacts(
@@ -288,23 +271,26 @@ function documentClientFacts(
   let fragments = false;
   let authoredCode = html === undefined;
   let opaque = false;
+  // Authored code already requires the full activation catalogue. Neither
+  // later hosts nor an unreadable suffix can change that decision.
+  const inspectScript = (tag: RenderedTag) => {
+    const frame = FRAME_TAGS.has(tag.name);
+    opaque ||= frame || (tag.attributes.size > 0 && tag.attributes.has('is'));
+    authoredCode = (frame && canFrameRunAuthoredScript(tag)) || canRunElementScript(tag);
+    return !authoredCode;
+  };
   if (html !== undefined) {
     const complete = visitRenderedTags(html, (tag) => {
       const { name, attributes, inOpenShadow } = tag;
       if (islands.has(name)) observed.add(name);
       if (name === 'form' && attributes.has('data-open-enhance')) enhanced = true;
       if (inOpenShadow && attributes.get('id')) fragments = true;
-      if (canIntroduceAuthoredCode(tag)) authoredCode = true;
-      if (FRAME_URL_ATTRIBUTES.has(tag.name) || tag.attributes.has('is')) opaque = true;
+      return inspectScript(tag);
     });
     authoredCode ||= !complete;
   }
   if (executableHead && !authoredCode) {
-    const complete = visitRenderedTags(executableHead, (tag) => {
-      if (canIntroduceAuthoredCode(tag)) authoredCode = true;
-      if (FRAME_URL_ATTRIBUTES.has(tag.name) || tag.attributes.has('is')) opaque = true;
-      return !authoredCode;
-    });
+    const complete = visitRenderedTags(executableHead, inspectScript);
     authoredCode ||= !complete;
   }
   return { observed, enhanced, fragments, authoredCode, opaque };

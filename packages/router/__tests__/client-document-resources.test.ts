@@ -110,6 +110,32 @@ test('authored code that can introduce a host retains the existing bootstrap', (
   expect(app.clientScriptDescriptors('<p title="incomplete')).toHaveLength(1);
 });
 
+test('bare scripts and embedded documents select the full catalogue before later hosts', () => {
+  const app = makeApp();
+  const file = '/activate.js';
+  const asset = { file, strategy: 'load', activation: { file, children: [] } } as const;
+  app.setRequestTimeClientScript('/client.js', { 'my-counter': asset, 'late-host': asset });
+  const host = '<my-counter></my-counter>';
+  const catalogue = (html: string, head?: string) =>
+    JSON.parse(app.clientScriptDescriptors(html, head)[0]!.code!);
+  expect(catalogue('<main>' + host + '</main>')).toEqual([['my-counter', 'load', file]]);
+  const full = [
+    ['my-counter', 'load', file],
+    ['late-host', 'load', file],
+  ];
+  for (const executable of [
+    '<script></script>',
+    '<iframe></iframe>',
+    '<iframe sandbox onload="mount()"></iframe>',
+    '<object></object>',
+    '<embed>',
+    '<frame>',
+  ]) {
+    expect(catalogue(executable + host)).toEqual(full);
+    expect(catalogue(host, executable)).toEqual(full);
+  }
+});
+
 test('primitive generated state proves literal children while an opaque callback retains fallback', () => {
   const source = `
     import { signal as state } from '@openelement/element';
