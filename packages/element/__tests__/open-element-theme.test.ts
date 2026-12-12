@@ -398,3 +398,44 @@ test('a host adopted into another document follows only its new root', () => {
     harness.restore();
   }
 });
+
+test('discarding an iframe releases its theme subscription, including on window reuse', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const view = new EventTarget();
+    const hide = (persisted: boolean) =>
+      view.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+    const frame = (theme: string) => ({
+      documentElement: { dataset: { theme } },
+      defaultView: view,
+    });
+    const first = frame('light');
+    const { host } = themeHost('frame');
+    const move = (target: typeof first) => {
+      Object.defineProperty(host, 'ownerDocument', { configurable: true, value: target });
+      manager.connect(host);
+    };
+    move(first);
+    hide(true);
+    first.documentElement.dataset.theme = 'sepia';
+    harness.fireThemeMutation(first.documentElement as HTMLElement);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('sepia');
+
+    // Removing the frame does not disconnect the custom elements in its document.
+    hide(false);
+    expect(harness.disconnected()).toBe(1);
+    manager.disconnect(host);
+    const second = frame('dark');
+    move(second);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+    manager.disconnect(host);
+    move(second);
+    manager.reset();
+    hide(false);
+    // Both an ordinary disconnect and reset removed their own pagehide handlers.
+    expect(harness.disconnected()).toBe(3);
+  } finally {
+    harness.restore();
+  }
+});

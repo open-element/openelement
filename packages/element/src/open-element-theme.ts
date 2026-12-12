@@ -137,7 +137,7 @@ export const THEME_ATTRIBUTE = 'data-theme';
 export class OpenElementThemeManager {
   #styles: StyleSheetLike[] = [];
   /** Each document root shares one observer among its subscribing hosts. */
-  #roots = new Map<HTMLElement, { hosts: Set<HTMLElement>; observer: MutationObserver }>();
+  #roots = new Map<HTMLElement, { hosts: Set<HTMLElement>; release: () => void }>();
   /** Last broadcast per host, retained weakly across disconnect and reset. */
   #broadcastApplied = new WeakMap<HTMLElement, string>();
 
@@ -171,8 +171,7 @@ export class OpenElementThemeManager {
    */
   reset(): void {
     this.#styles.length = 0;
-    for (const { observer } of this.#roots.values()) observer.disconnect();
-    this.#roots.clear();
+    for (const { release } of this.#roots.values()) release();
   }
 
   applyStyles(target: StyleAdoptionTarget, component?: StyleSheetLike | StyleSheetLike[]): void {
@@ -187,7 +186,8 @@ export class OpenElementThemeManager {
       this.disconnect(host);
       return;
     }
-    const root = (host.ownerDocument ?? globalThis.document)?.documentElement;
+    const owner = host.ownerDocument ?? globalThis.document;
+    const root = owner?.documentElement;
     if (root && typeof MutationObserver !== 'undefined') {
       let group = this.#roots.get(root);
       if (!group) {
@@ -200,7 +200,18 @@ export class OpenElementThemeManager {
           }
         });
         observer.observe(root, { attributes: true, attributeFilter: [THEME_ATTRIBUTE] });
-        group = { hosts, observer };
+        // Discarding an iframe need not disconnect its custom elements. Retain
+        // a cached page's subscription so it still works on history traversal.
+        const view = owner === globalThis.document ? null : owner.defaultView;
+        const release = (event?: PageTransitionEvent) => {
+          if (event?.persisted) return;
+          view?.removeEventListener('pagehide', release);
+          observer.disconnect();
+          hosts.clear();
+          this.#roots.delete(root);
+        };
+        view?.addEventListener('pagehide', release);
+        group = { hosts, release };
         this.#roots.set(root, group);
       }
       group.hosts.add(host);
@@ -239,12 +250,9 @@ export class OpenElementThemeManager {
 
   disconnect(host: HTMLElement): void {
     // Adoption can change ownerDocument before the old document's disconnect.
-    for (const [root, { hosts, observer }] of this.#roots) {
+    for (const { hosts, release } of this.#roots.values()) {
       if (!hosts.delete(host)) continue;
-      if (hosts.size === 0) {
-        observer.disconnect();
-        this.#roots.delete(root);
-      }
+      if (hosts.size === 0) release();
       return;
     }
   }
