@@ -212,10 +212,10 @@ export async function walkModuleGraph(
   // project's frozen-fact cache (one owner, DUP-01); the pass only shares the
   // bytes. A walk without pass sources keeps the direct read.
   const readThroughPass = options.sources?.readSource;
-  const maxModules = options.maxModules ?? DEFAULT_MAX_MODULES;
-  const files: string[] = [];
-  const visited = new Set<string>();
-  const queue: string[] = [];
+  const maxModules = Math.floor(options.maxModules ?? DEFAULT_MAX_MODULES);
+  // Set iteration visits additions in insertion order, so the deduplicated
+  // result doubles as the breadth-first queue.
+  const files = new Set<string>();
   const edges = options.recordGraph === true ? new Map<string, string[]>() : undefined;
   const referencedTags = options.recordGraph === true ? new Map<string, string[]>() : undefined;
   const definedTags = options.recordGraph === true ? new Map<string, string[]>() : undefined;
@@ -237,20 +237,17 @@ export async function walkModuleGraph(
   const dynamicImports: Array<{ specifier: string; importer: string }> = [];
   let truncated = false;
 
-  const enqueue = (id: string): void => {
-    if (visited.has(id)) return;
-    visited.add(id);
-    files.push(id);
-    queue.push(id);
+  const enqueueAndCheckLimit = (id: string): boolean => {
+    if (files.size < maxModules) files.add(id);
+    truncated = !(files.size < maxModules);
+    return truncated;
   };
-  for (const seed of seeds) enqueue(seed);
+  for (const seed of seeds) {
+    if (enqueueAndCheckLimit(seed)) break;
+  }
 
-  while (queue.length > 0) {
-    if (files.length >= maxModules) {
-      truncated = true;
-      break;
-    }
-    const file = queue.shift()!;
+  for (const file of files) {
+    if (truncated) break;
     if (!isSourceModulePath(file)) continue;
     let source: string;
     try {
@@ -334,7 +331,7 @@ export async function walkModuleGraph(
         id,
         ...(resolved.id === id ? {} : { hasQuery: true }),
       });
-      enqueue(id);
+      if (enqueueAndCheckLimit(id)) break;
     }
     if (edges !== undefined && edgeTargets !== undefined) {
       // Deduplicate the edge list without changing resolution order.
@@ -358,7 +355,7 @@ export async function walkModuleGraph(
   }
 
   return {
-    files,
+    files: [...files],
     ...(options.recordGraph === true
       ? {
           graph: {

@@ -139,6 +139,25 @@ test('SSR Admission: duplicate tag -> rejectedTags', () => {
   expect(decision.reason).toEqual('duplicate custom element tag');
 });
 
+test('duplicates revoke admission but preserve survivor order and each rejection', () => {
+  const plan = buildSsrAdmissionPlan([
+    packageSsrTrue,
+    localSsrTrue,
+    parentWithClientChild,
+    localSsrTrue,
+    localSsrTrue,
+  ]);
+  expect(plan.renderableTags).toEqual([packageSsrTrue.tagName, parentWithClientChild.tagName]);
+  expect(plan.rejectedTags).toEqual([localSsrTrue.tagName, localSsrTrue.tagName]);
+  expect(plan.decisions.map((d) => d.renderPath)).toEqual([
+    'ssr+client',
+    'ssr+client',
+    'ssr+client',
+    'rejected',
+    'rejected',
+  ]);
+});
+
 test('SSR Admission: parent with client-child -> parent renderable, child client-only', () => {
   const islands: IslandDecl[] = [parentWithClientChild, localSsrFalse];
   const plan = buildSsrAdmissionPlan(islands);
@@ -196,6 +215,26 @@ test('SSR Admission: decisions array has correct structure', () => {
 });
 
 // Section
+
+test('an unknown CEM tier inherited from Object.prototype defaults to client-only', () => {
+  const { tagName } = packageSsrTrue;
+  const plan = buildSsrAdmissionPlan(
+    [packageSsrTrue],
+    [
+      {
+        tagName,
+        tier: 'constructor' as CompatibilityClassification['tier'],
+        source: 'package',
+        reason: 'unrecognized classification',
+      },
+    ],
+  );
+  expect(plan.clientOnlyTags).toEqual([tagName]);
+  expect(plan.decisions[0]).toMatchObject({
+    renderPath: 'client-only',
+    reason: expect.stringContaining('Unknown CEM tier (constructor)'),
+  });
+});
 
 test('SSR Admission: CEM ssr-capable -> renderableTags', () => {
   const islands: IslandDecl[] = [

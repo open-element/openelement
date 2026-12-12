@@ -285,6 +285,34 @@ test('a bounded walk reports truncation instead of crawling without limit', asyn
   expect(result.files.length).toBeLessThanOrEqual(2);
 });
 
+test('the module bound counts distinct seeds in input order', async () => {
+  const result = await walkModuleGraph(
+    { resolve: () => Promise.resolve(null) },
+    ['b.ts', 'b.ts', 'a.ts', 'c.ts'],
+    { maxModules: 2 },
+  );
+  expect(result.truncated).toBe(true);
+  expect(result.files).toEqual(['b.ts', 'a.ts']);
+});
+
+test('a wide importer stops resolving at the bound and records only admitted edges', async () => {
+  write('wide.ts', "import 'a'; import 'alias'; import 'b'; import 'c';");
+  const root = join(FIXTURE, 'wide.ts');
+  const resolve = vi.fn((specifier: string) =>
+    Promise.resolve({ id: specifier === 'alias' ? 'a.ts' : `${specifier}.ts` }),
+  );
+  const result = await walkModuleGraph({ resolve }, [root], { maxModules: 3, recordGraph: true });
+  expect(result.truncated).toBe(true);
+  expect(result.files).toEqual([root, 'a.ts', 'b.ts']);
+  expect(resolve).toHaveBeenCalledTimes(3);
+  expect(result.graph?.edges.get(root)).toEqual(['a.ts', 'b.ts']);
+  expect(result.graph?.resolvedEdges.get(root)).toEqual([
+    { specifier: 'a', id: 'a.ts' },
+    { specifier: 'alias', id: 'a.ts' },
+    { specifier: 'b', id: 'b.ts' },
+  ]);
+});
+
 test('an analysis failure is reported with its code, never swallowed as "no edges"', async () => {
   // The negative proof for the fail-open this walk used to have: a source the
   // module analysis cannot survive (deeply nested parens overflow its stack)

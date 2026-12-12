@@ -12,19 +12,28 @@ import type { CompatibilityClassification } from '../../framework.ts';
 import type { SsrAdmissionDecision } from '@openelement/element';
 import { expandIslandDeliveryDecl } from './island-scanner.ts';
 
+const tierRenderPath = new Map<
+  CompatibilityClassification['tier'],
+  SsrAdmissionDecision['renderPath']
+>([
+  ['ssr-capable', 'ssr+client'],
+  ['client-only', 'client-only'],
+  ['experimental-dom', 'client-only'],
+  ['rejected', 'rejected'],
+]);
+
 export function buildSsrAdmissionPlan(
   islands: IslandDecl[],
   cemClassifications: CompatibilityClassification[] = [],
   foreignTags: string[] = [],
 ): SsrAdmissionPlan {
   const expandedIslands = islands.flatMap(expandIslandDeliveryDecl);
-  const renderableTags: string[] = [];
-  const mergedClientOnlyTags: string[] = [];
+  const renderableTags = new Set<string>();
+  const clientOnlyTags = new Set<string>();
   const rejectedTags: string[] = [];
   const reasons: Record<string, string> = {};
   const decisions: SsrAdmissionDecision[] = [];
   const seen = new Set<string>();
-  const admittedTags = new Set<string>();
 
   const cemMap = new Map<string, CompatibilityClassification>();
   for (const classification of cemClassifications) {
@@ -39,13 +48,8 @@ export function buildSsrAdmissionPlan(
       rejectedTags.push(island.tagName);
       reasons[island.tagName] = reason;
 
-      if (admittedTags.has(island.tagName)) {
-        const rIdx = renderableTags.indexOf(island.tagName);
-        if (rIdx !== -1) renderableTags.splice(rIdx, 1);
-        const cIdx = mergedClientOnlyTags.indexOf(island.tagName);
-        if (cIdx !== -1) mergedClientOnlyTags.splice(cIdx, 1);
-        admittedTags.delete(island.tagName);
-      }
+      renderableTags.delete(island.tagName);
+      clientOnlyTags.delete(island.tagName);
 
       decisions.push({
         tagName: island.tagName,
@@ -64,18 +68,12 @@ export function buildSsrAdmissionPlan(
     const cemClassification = cemMap.get(island.tagName);
 
     if (cemClassification) {
-      const TIER_RENDER_PATH: Record<string, string> = {
-        'ssr-capable': 'ssr+client',
-        'client-only': 'client-only',
-        'experimental-dom': 'client-only',
-        rejected: 'rejected',
-      };
-
-      const knownTier = cemClassification.tier in TIER_RENDER_PATH;
-      renderPath = (TIER_RENDER_PATH[cemClassification.tier] ?? 'client-only') as typeof renderPath;
-      reason = knownTier
-        ? `CEM ${cemClassification.tier}: ${cemClassification.reason}`
-        : `Unknown CEM tier (${cemClassification.tier}) - conservative default to client-only`;
+      const path = tierRenderPath.get(cemClassification.tier);
+      renderPath = path ?? 'client-only';
+      reason =
+        path !== undefined
+          ? `CEM ${cemClassification.tier}: ${cemClassification.reason}`
+          : `Unknown CEM tier (${cemClassification.tier}) - conservative default to client-only`;
     } else if (island.hydrate === 'only') {
       renderPath = 'client-only';
       reason = island.reason || 'client:only island is excluded from SSR';
@@ -97,16 +95,11 @@ export function buildSsrAdmissionPlan(
     }
 
     if (renderPath === 'ssr+client') {
-      renderableTags.push(island.tagName);
-      admittedTags.add(island.tagName);
-    }
-    if (renderPath === 'client-only') {
-      mergedClientOnlyTags.push(island.tagName);
-      admittedTags.add(island.tagName);
-    }
-    if (renderPath === 'rejected') {
+      renderableTags.add(island.tagName);
+    } else if (renderPath === 'client-only') {
+      clientOnlyTags.add(island.tagName);
+    } else {
       rejectedTags.push(island.tagName);
-      admittedTags.delete(island.tagName);
     }
 
     reasons[island.tagName] = reason;
@@ -147,8 +140,8 @@ export function buildSsrAdmissionPlan(
   }
 
   return {
-    renderableTags,
-    clientOnlyTags: mergedClientOnlyTags,
+    renderableTags: [...renderableTags],
+    clientOnlyTags: [...clientOnlyTags],
     rejectedTags,
     reasons,
     decisions,
