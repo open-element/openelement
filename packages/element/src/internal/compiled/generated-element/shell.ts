@@ -33,6 +33,7 @@ import type { GeneratedElementDescriptor } from './descriptor.ts';
 
 export { createGeneratedElementContext, GeneratedElementForm };
 export {
+  createDirectLightElementClass,
   createDirectShadowElementClass,
   createDirectShadowElementClassWithProjection,
 } from './direct-shadow.ts';

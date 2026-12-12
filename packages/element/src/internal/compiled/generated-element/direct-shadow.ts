@@ -1,4 +1,4 @@
-/** Activation driver for compiler-proven open-shadow leaves with no host channels. */
+/** Activation driver for compiler-proven leaves with no host channels. */
 import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { OpenElementBase } from '../../../open-element-base.ts';
 import { CompiledStyleScope, themeManager } from '../../../open-element-styles.ts';
@@ -19,19 +19,23 @@ import {
   replayFirstGeneratedConnection,
   retainGeneratedInstance,
 } from './driver-ownership.ts';
-import { assertGeneratedRootOptions, resolveGeneratedOpenRoot } from './root.ts';
+import {
+  assertGeneratedLightRoot,
+  assertGeneratedRootOptions,
+  resolveGeneratedOpenRoot,
+} from './root.ts';
 import type { GeneratedElement, GeneratedElementConstructor } from './shell.ts';
 
 type Bindings = Readonly<Record<string, unknown>>;
 
-interface DirectShadowDriverOptions {
+interface DirectDriverOptions {
   readonly tag: string;
   readonly delegatesFocus?: boolean;
   readonly styles?: readonly StyleSheetLike[];
   readonly createInstance?: (owner: LifetimeScope) => Bindings;
 }
 
-interface DirectShadowOptions extends DirectShadowDriverOptions {
+interface DirectRecipeOptions extends DirectDriverOptions {
   readonly createRecipe: (
     owner: LifetimeScope,
     host: { readonly bindings: Bindings; readonly props: Bindings },
@@ -43,7 +47,7 @@ interface DirectLeafHost {
   readonly propDeps: readonly never[];
 }
 
-interface DirectShadowProjectionOptions extends DirectShadowDriverOptions {
+interface DirectShadowProjectionOptions extends DirectDriverOptions {
   readonly source: string;
   readonly mount: (owner: LifetimeScope, props: Bindings, host: DirectLeafHost) => Node[];
   readonly claim: (
@@ -56,10 +60,48 @@ interface DirectShadowProjectionOptions extends DirectShadowDriverOptions {
 
 const emptyProps: Bindings = Object.freeze(Object.create(null));
 
-export function createDirectShadowElementClass(
-  options: DirectShadowOptions,
+type DirectRoot<R> = {
+  readonly kind: 'light' | 'open';
+  readonly root: R;
+  readonly created: boolean;
+};
+type ResolveRoot<R> = (
+  host: HTMLElement,
+  state: { root: DirectRoot<R> | null },
+  delegatesFocus: boolean,
+) => DirectRoot<R>;
+
+const openRoot: ResolveRoot<ShadowRoot> = (host, state, delegatesFocus) => {
+  const resolved = (state.root ??= resolveGeneratedOpenRoot(host, delegatesFocus));
+  assertGeneratedRootOptions(resolved.root, 'open', delegatesFocus);
+  return resolved;
+};
+
+const lightRoot: ResolveRoot<HTMLElement> = (host, state) => {
+  if (state.root === null) {
+    assertGeneratedLightRoot(host);
+    state.root = { kind: 'light', root: host, created: false };
+  }
+  return state.root;
+};
+
+export function createDirectLightElementClass(
+  options: DirectRecipeOptions,
 ): GeneratedElementConstructor {
-  return buildDirectShadowClass(options, (state, owner, root) => {
+  return buildRecipeClass(options, lightRoot);
+}
+
+export function createDirectShadowElementClass(
+  options: DirectRecipeOptions,
+): GeneratedElementConstructor {
+  return buildRecipeClass(options, openRoot);
+}
+
+function buildRecipeClass<R extends HTMLElement | ShadowRoot>(
+  options: DirectRecipeOptions,
+  resolveRoot: ResolveRoot<R>,
+): GeneratedElementConstructor {
+  return buildDirectClass(options, resolveRoot, (state, owner, root) => {
     const recipe = options.createRecipe(owner, { bindings: state.bindings!, props: emptyProps });
     return projectGeneratedRegion(state, owner, recipe, root);
   });
@@ -70,7 +112,7 @@ export function createDirectShadowElementClassWithProjection(
   options: DirectShadowProjectionOptions,
 ): GeneratedElementConstructor {
   const { source, mount, claim } = options;
-  return buildDirectShadowClass(options, (state, owner, root) => {
+  return buildDirectClass(options, openRoot, (state, owner, root) => {
     const host: DirectLeafHost = { bindings: state.bindings!, propDeps: [] };
     if (state.regionState === 'present') {
       return projectOwnGeneratedLeaf(
@@ -93,24 +135,25 @@ export function createDirectShadowElementClassWithProjection(
   });
 }
 
-function buildDirectShadowClass(
-  options: DirectShadowDriverOptions,
+function buildDirectClass<R extends HTMLElement | ShadowRoot>(
+  options: DirectDriverOptions,
+  resolveRoot: ResolveRoot<R>,
   project: (
     state: {
       readonly bindings: Bindings | null;
       regionState: RegionState;
     },
     owner: LifetimeScope,
-    root: ShadowRoot,
+    root: R,
   ) => Projection<Record<string, unknown>>,
 ): GeneratedElementConstructor {
   assertGeneratedElementTag(options.tag);
   const delegatesFocus = options.delegatesFocus === true;
   const styles = normalizeGeneratedStyles(options.styles);
 
-  class DirectShadowElement extends OpenElementBase implements GeneratedElement {
+  class DirectElement extends OpenElementBase implements GeneratedElement {
     readonly #state = {
-      root: null as ReturnType<typeof resolveGeneratedOpenRoot> | null,
+      root: null as DirectRoot<R> | null,
       styleScope: null as CompiledStyleScope | null,
       regionState: 'unobserved' as RegionState,
       connecting: false,
@@ -130,14 +173,16 @@ function buildDirectShadowClass(
       const hadInstance = state.instance !== null;
       let connection: LifetimeScope | null = null;
       try {
-        const resolved = (state.root ??= resolveGeneratedOpenRoot(this, delegatesFocus));
-        const root = resolved.root;
-        assertGeneratedRootOptions(root, 'open', delegatesFocus);
-        const selectedStyles = generatedClientStyles(this.constructor, styles, resolved.created);
+        const { root, kind, created } = resolveRoot(this, state, delegatesFocus);
+        const selectedStyles = generatedClientStyles(
+          this.constructor,
+          styles,
+          kind === 'light' || created,
+        );
         if (selectedStyles !== undefined) {
           (state.styleScope ??= new CompiledStyleScope()).connect(root, [...selectedStyles]);
         }
-        observeGeneratedRegion(state, root, !resolved.created);
+        observeGeneratedRegion(state, root, !created);
         const instance = retainGeneratedInstance(
           state,
           (owner) => options.createInstance?.(owner) ?? {},
@@ -209,16 +254,16 @@ function buildDirectShadowClass(
     }
   }
 
-  Object.defineProperty(DirectShadowElement, 'observedAttributes', {
+  Object.defineProperty(DirectElement, 'observedAttributes', {
     configurable: true,
     value: Object.freeze([]),
   });
-  Object.defineProperty(DirectShadowElement, '__oeTag', { value: options.tag });
+  Object.defineProperty(DirectElement, '__oeTag', { value: options.tag });
   if (delegatesFocus) {
-    Object.defineProperty(DirectShadowElement, 'delegatesFocus', {
+    Object.defineProperty(DirectElement, 'delegatesFocus', {
       configurable: true,
       value: true,
     });
   }
-  return DirectShadowElement;
+  return DirectElement;
 }

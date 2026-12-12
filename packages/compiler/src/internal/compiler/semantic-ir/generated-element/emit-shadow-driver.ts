@@ -1,5 +1,5 @@
 /**
- * The direct-shadow driver admission and the nested-host record spelling the
+ * Direct element driver admission and the nested-host record spelling the
  * shadow host producer forwards.
  *
  * Split out of `emit.ts` (Alpha18 wave 5) as a verbatim move; the entry
@@ -26,55 +26,69 @@ import type { GenerateElementModuleOptions } from './emit-contract.ts';
  */
 export const NESTED_HOST_RECORD_ARG: string = `nestedHost === undefined ? undefined : { "${NESTED_HOST_EXPANDER}": nestedHost }`;
 
-function isDirectShadowNode(node: FunctionModelNode): boolean {
-  switch (node.kind) {
-    case 'text':
-    case 'dynamic-text':
-      return true;
-    case 'fragment':
-      return node.children.every(isDirectShadowNode);
-    case 'element':
-      return (
-        !node.tag.includes('-') &&
-        node.tag !== 'slot' &&
-        node.attributes.every(
-          (attribute) =>
-            attribute.kind === 'static' ||
-            (attribute.channel !== 'ref' && attribute.channel !== 'html'),
-        ) &&
-        node.children.every(isDirectShadowNode)
-      );
-    default:
-      return false;
-  }
-}
-
-export function admitsDirectShadowDriver(
+/**
+ * Direct drivers skip the tracked properties and host channels. Only the
+ * open-shadow adapter calls the projection bodies directly and requires a
+ * claim. A client-only light host keeps its recipe, including the existing
+ * remount rule for list templates that cannot claim their parser context.
+ */
+export function directElementFactory(
   module: FunctionModelModule,
   leaf: GeneratedLeafModule,
   options: GenerateElementModuleOptions,
-): boolean {
+): 'createDirectLightElementClass' | 'createDirectShadowElementClassWithProjection' | null {
+  const light = options.root === undefined || options.root === 'light';
   if (
-    options.allowDirectShadowDriver !== true ||
-    options.root !== 'shadow-open' ||
+    options.allowDirectDriver !== true ||
+    leaf.hostFeatures === null ||
+    (light
+      ? options.clientBundle !== true || options.clientOnly !== true
+      : options.root !== 'shadow-open' || !leaf.hostFeatures.rootClaim) ||
     options.formAssociated === true ||
     (options.properties?.length ?? 0) !== 0 ||
     module.components.length !== 1 ||
-    leaf.hostFeatures?.rootClaim !== true ||
     leaf.hostFeatures.context ||
     leaf.hostFeatures.ledger ||
     leaf.requiresPropsChanged ||
     leaf.requiredProps.length !== 0
   ) {
-    return false;
+    return null;
   }
+  function isDirectNode(node: FunctionModelNode): boolean {
+    switch (node.kind) {
+      case 'text':
+      case 'dynamic-text':
+        return true;
+      case 'list':
+        return light && node.template.every(isDirectNode);
+      case 'fragment':
+        return node.children.every(isDirectNode);
+      case 'element':
+        return (
+          !node.tag.includes('-') &&
+          node.tag !== 'slot' &&
+          node.attributes.every(
+            (attribute) =>
+              attribute.kind === 'static' ||
+              (attribute.channel !== 'ref' && attribute.channel !== 'html'),
+          ) &&
+          node.children.every(isDirectNode)
+        );
+      default:
+        return false;
+    }
+  }
+
   const component = module.components[0]!;
-  return (
-    component.propsParam === null &&
-    component.recipes.length === 0 &&
-    component.contextProviders.length === 0 &&
-    component.resources.every(({ kind }) => kind === 'signal' || kind === 'local') &&
-    component.lifecycle.every((hook) => hook.kind === 'connect' && !hook.receivesEnv) &&
-    component.roots.every(isDirectShadowNode)
-  );
+  if (
+    component.propsParam !== null ||
+    component.recipes.length !== 0 ||
+    component.contextProviders.length !== 0 ||
+    component.resources.some(({ kind }) => kind !== 'signal' && kind !== 'local') ||
+    component.lifecycle.some((hook) => hook.kind !== 'connect' || hook.receivesEnv) ||
+    !component.roots.every(isDirectNode)
+  ) {
+    return null;
+  }
+  return light ? 'createDirectLightElementClass' : 'createDirectShadowElementClassWithProjection';
 }
