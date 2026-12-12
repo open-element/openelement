@@ -7,32 +7,10 @@ import { describe, expect, test } from 'vitest';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import * as RUNTIME from '../../../element/src/internal/compiled/leaf-runtime.ts';
+import { instantiate } from './testlib/leaf-runtime.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 
 const FILE = '/proj/src/m08-composition-ssr.tsx';
-
-const SSR_EXPORT = /^export function ([\w$]+)\(/gm;
-const RUNTIME_IMPORT = /^import \{([^}]+)\} from [^;]+;$/m;
-
-/** Instantiate the emitted module against the real runtime helpers. */
-function instantiate(module: string): Record<string, unknown> {
-  const exported = [...module.matchAll(SSR_EXPORT)].map((match) => match[1]!);
-  const importMatch = module.match(RUNTIME_IMPORT);
-  if (importMatch === null) throw new Error('generated module has no runtime import');
-  const imported = importMatch[1]!
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-  const body = module
-    .replace(RUNTIME_IMPORT, `const { ${imported.join(', ')} } = __oe_runtime;`)
-    .replace(/^export function /gm, 'function ');
-  const factory = new Function(
-    '__oe_runtime',
-    `"use strict";\n${body}\nreturn { ${exported.join(', ')} };`,
-  ) as (runtime: Record<string, unknown>) => Record<string, unknown>;
-  return factory(RUNTIME);
-}
 
 interface Fixture {
   readonly module: string;

@@ -40,14 +40,13 @@
  * descriptor.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
-import { dirname, extname, join, resolve as resolvePath } from 'node:path';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { DEV_STYLE_LINKS_MODULE_ID } from '../src/vite/dev-style-components.ts';
 import { OpenElementBuildContext } from '../src/vite/build-context.ts';
-import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.ts';
+import { relativeModuleResolver } from './relative-module-resolver-testlib.ts';
 import { islandStyleDeclarations } from '../src/vite/internal/island-style-declarations.ts';
 import { routeDocumentStyleLinks } from '../src/vite/internal/ssg/route-style-links.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
@@ -188,33 +187,6 @@ type Hooked = {
   load?: (id: string) => unknown;
 };
 
-/**
- * A relative-specifier resolver double. Production resolution is the bundler's;
- * this test only needs the project-relative import graph the router's walk
- * follows (`walkModuleGraph`), so extension probing is the whole contract.
- */
-function projectResolver(): ModuleWalkResolver {
-  const extensions = ['.tsx', '.ts', '.jsx', '.js'];
-  const probe = (base: string): string | undefined => {
-    const candidates = extname(base) ? [base] : extensions.map((extension) => base + extension);
-    for (const candidate of candidates) {
-      try {
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // keep probing
-      }
-    }
-    return undefined;
-  };
-  return {
-    resolve(specifier: string, importer?: string) {
-      if (!specifier.startsWith('.') || importer === undefined) return Promise.resolve(null);
-      const id = probe(resolvePath(dirname(importer), specifier));
-      return Promise.resolve(id === undefined ? null : { id });
-    },
-  };
-}
-
 interface Harness {
   readonly ctx: OpenElementBuildContext;
   readonly watcher: TestFileWatcher;
@@ -233,7 +205,7 @@ async function bootHarness(dir: string, routesDir: string, islandsDir: string): 
   // The walk's resolver is the bundler's in production; the double keeps the
   // same relative-import reachability so a route's imported component is
   // visible exactly as it is to the real host.
-  const resolver = projectResolver();
+  const resolver = relativeModuleResolver();
   await core.buildStart!.call({
     resolve: (specifier: string, importer?: string) => resolver.resolve(specifier, importer),
   });

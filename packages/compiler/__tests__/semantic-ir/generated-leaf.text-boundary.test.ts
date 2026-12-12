@@ -5,6 +5,7 @@ import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import * as compiledRuntime from '../../../element/src/internal/compiled/leaf-runtime.ts';
+import { instantiate } from './testlib/leaf-runtime.ts';
 import { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
 import { signal } from '../../../element/src/internal/signal/framework.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
@@ -25,28 +26,6 @@ function StaticMixed(props) {
   return <p>static {props.value} tail</p>;
 }
 `;
-
-const RUNTIME = { ...compiledRuntime };
-const SSR_EXPORT = /^export function ([\w$]+)\(/gm;
-const RUNTIME_IMPORT = /^import \{([^}]+)\} from [^;]+;$/m;
-
-function instantiate(module: string): Record<string, unknown> {
-  const exported = [...module.matchAll(SSR_EXPORT)].map((match) => match[1]!);
-  const importMatch = module.match(RUNTIME_IMPORT);
-  if (importMatch === null) throw new Error('generated module has no runtime import');
-  const imported = importMatch[1]!
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-  const body = module
-    .replace(RUNTIME_IMPORT, `const { ${imported.join(', ')} } = __oe_runtime;`)
-    .replace(/^export function /gm, 'function ');
-  const factory = new Function(
-    '__oe_runtime',
-    `"use strict";\n${body}\nreturn { ${exported.join(', ')} };`,
-  ) as (runtime: Record<string, unknown>) => Record<string, unknown>;
-  return factory(RUNTIME);
-}
 
 interface Fixture {
   readonly module: string;

@@ -24,11 +24,9 @@ import {
   codes,
   compileIsland,
   frontModuleWithRoot,
-  functionRange,
-  functionText,
-  occurrences,
   site,
 } from './generated-element.lifecycle-node-testlib.ts';
+import { functionRange, functionText, occurrences } from './testlib/emitted-function.ts';
 
 describe('compiled lifecycle admission and emitted boundaries', () => {
   test('A2 the intrinsic calls and their public import are erased from the emitted module', () => {

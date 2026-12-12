@@ -21,10 +21,9 @@ import {
   SIDECAR,
   codes,
   compileIsland,
-  functionText,
-  occurrences,
   site,
 } from './generated-element.lifecycle-node-testlib.ts';
+import { functionText, occurrences } from './testlib/emitted-function.ts';
 
 function messages(error: unknown): string[] {
   expect(error).toBeInstanceOf(CompiledElementError);

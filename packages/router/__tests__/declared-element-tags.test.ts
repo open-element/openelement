@@ -20,11 +20,10 @@
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve as resolvePath, extname } from 'node:path';
-import { statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { scanDeclaredElementTags } from '../src/vite/internal/ssg/declared-element-tags.ts';
-import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.ts';
+import { relativeModuleResolver } from './relative-module-resolver-testlib.ts';
 
 const roots: string[] = [];
 
@@ -36,29 +35,6 @@ async function write(root: string, path: string, source: string): Promise<void> 
   const file = join(root, path);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, source);
-}
-
-/** Relative-specifier resolver double (production resolution is the bundler's). */
-function resolverFor(): ModuleWalkResolver {
-  const extensions = ['.tsx', '.ts', '.jsx', '.js'];
-  const probe = (base: string): string | undefined => {
-    const candidates = extname(base) ? [base] : extensions.map((extension) => base + extension);
-    for (const candidate of candidates) {
-      try {
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // keep probing
-      }
-    }
-    return undefined;
-  };
-  return {
-    resolve(specifier: string, importer?: string) {
-      if (!specifier.startsWith('.') || importer === undefined) return Promise.resolve(null);
-      const id = probe(resolvePath(dirname(importer), specifier));
-      return Promise.resolve(id === undefined ? null : { id });
-    },
-  };
 }
 
 const SIDECAR = (tag: string): string =>
@@ -81,7 +57,7 @@ test('reads a page-local component reached through its importing page', async ()
 
   const scanned = await scanDeclaredElementTags({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [join(root, 'app/routes/index.tsx')],
   });
 
@@ -110,7 +86,7 @@ test('a module that declares no tag contributes nothing', async () => {
 
   const scanned = await scanDeclaredElementTags({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [join(root, 'app/routes/index.tsx')],
   });
   expect(scanned.tags.size).toBe(0);
@@ -153,7 +129,7 @@ test('an unparseable sidecar is reported, never silently dropped', async () => {
 
   const scanned = await scanDeclaredElementTags({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [join(root, 'app/routes/index.tsx')],
   });
   expect(scanned.tags.size).toBe(0);
@@ -173,7 +149,7 @@ test('a truncated walk is reported rather than read as a complete map', async ()
 
   const scanned = await scanDeclaredElementTags({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [join(root, 'app/routes/index.tsx')],
     maxModules: 1,
   });
@@ -188,7 +164,7 @@ test('a seed the app no longer has is skipped, not reported as unreadable', asyn
   roots.push(root);
   const scanned = await scanDeclaredElementTags({
     root,
-    resolve: resolverFor(),
+    resolve: relativeModuleResolver(),
     seeds: [join(root, 'app/routes/gone.tsx')],
   });
   expect(scanned.tags.size).toBe(0);
