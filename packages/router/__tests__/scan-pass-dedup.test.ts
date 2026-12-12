@@ -35,7 +35,7 @@
  * The server-component resolver's own reads remain outside this counter.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -277,6 +277,23 @@ beforeAll(async () => {
 
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
+});
+
+test('a pass remembers a missing source but retries a failed read', async () => {
+  const pass = createScanPass(createDirectScanSources());
+  const missing = join(root, 'missing.ts');
+  expect(await readScannedSource(pass, missing)).toBeUndefined();
+  writeFileSync(missing, 'created');
+  expect(await readScannedSource(pass, missing)).toBeUndefined();
+  expect(await readScannedSource(undefined, missing)).toBe('created');
+
+  const file = join(root, 'retry.ts');
+  mkdirSync(file);
+  await expect(readScannedSource(pass, file)).rejects.toMatchObject({ code: 'EISDIR' });
+  rmdirSync(file);
+  writeFileSync(file, 'recovered');
+  expect(await readScannedSource(pass, file)).toBe('recovered');
+  expect(pass.stats).toMatchObject({ reads: 3, hits: 1 });
 });
 
 test('the pass reads and analyzes each module once, however many stages run', () => {

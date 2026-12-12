@@ -53,7 +53,7 @@ import {
   RouteScanErrorCode,
   ScanSurfaceErrorCode,
 } from '../../../internal/error-codes.ts';
-import { safeReadDir, safeReadFile, safeStat } from './route-scanner-fs.ts';
+import { safeReadDir, safeStat } from './route-scanner-fs.ts';
 import { readScannedSource } from '../scan-pass.ts';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { isSourceModulePath, SOURCE_MODULE_EXTENSIONS } from '../source-extensions.ts';
@@ -145,10 +145,7 @@ async function sourceTreeHasEnhancedForms(
     ];
     for (const rel of candidates) {
       const candidate = join(dir, rel);
-      const imported =
-        sources === undefined
-          ? await safeReadFile(candidate)
-          : await readScannedSource(sources, candidate);
+      const imported = await readScannedSource(sources, candidate);
       if (imported === undefined) continue;
       if (await sourceTreeHasEnhancedForms(candidate, imported, depth + 1, seen, sources)) {
         return true;
@@ -371,10 +368,7 @@ export async function scanRoutes(
         let pageModule: PageModuleFacts | undefined;
         if (routeType === 'page') {
           // The compiler semantic core reads route meaning without executing the module.
-          source =
-            options.sources === undefined
-              ? await safeReadFile(fullPath)
-              : await readScannedSource(options.sources, fullPath);
+          source = await readScannedSource(options.sources, fullPath);
           if (source === undefined) {
             // ENOENT between listing and read: race-tolerant, but reported.
             diagnostics.note(
