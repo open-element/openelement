@@ -334,7 +334,15 @@ function Indexed(props) {
     await page.close();
   });
   test('keyed text refresh preserves equal live text and repairs outside edits in mount and claim', async () => {
-    const generated = await prepare();
+    // Both the mapper and its index may shadow names used by the generated updater and cleanup.
+    const generated = await prepare(
+      fixture(`import { signal } from '@openelement/element';
+function Keyed() {
+  const items = signal([]);
+  return <ul>{items.value.map((next, removeNodes) => <li key={next.id}>{next.label}</li>)}</ul>;
+}
+`),
+    );
     const html = ssr(generated.loaded, 'Keyed')(
       {},
       { bindings: { items: { value: [{ id: 'a', label: 'Alpha' }] } } },

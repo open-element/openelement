@@ -121,21 +121,22 @@ function emitClaimListSync(
   push(state, 'const found = matchEntry(key);');
   push(state, 'if (found !== undefined) {');
   state.indent += 1;
-  push(state, `found.item = item; if (!strict) found.update(item${fields}); next.push(found);`);
+  push(state, `if (!strict) found.update(item${fields}); next.push(found);`);
   if (entryStarts !== null) emitCurrentEntryNodes(state, 'found', entryStarts, endVar);
   state.indent -= 1;
   push(state, '} else {');
   state.indent += 1;
   push(state, `const owner = ${state.scopeVar}.child();`);
   push(state, '(staged ??= []).push(owner);');
-  push(state, `const built = ${entryCreateFn}(owner, item${fields});`);
+  push(state, `const built = ${entryCreateFn}(owner, key, item${fields});`);
   push(state, `const token = ${state.helpers.use('encodeListKey')}(key);`);
   push(
     state,
     `built.nodes.unshift(${state.helpers.use('emitComment')}(${state.helpers.use('entryKeyMarker')}(token)));`,
   );
-  push(state, 'owner.addRangeCleanup(() => removeNodes(built.nodes));');
-  push(state, 'next.push({ key, item, owner, nodes: built.nodes, update: built.update });');
+  push(state, 'const ownedNodes = built.nodes;');
+  push(state, 'owner.addRangeCleanup(() => removeNodes(ownedNodes));');
+  push(state, 'next.push(built);');
   state.indent -= 1;
   push(state, '}');
   state.indent -= 1;
@@ -364,14 +365,13 @@ export function emitClaimList(
   push(state, `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, ${itemArg}${args});`);
   state.indent -= 1;
   push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
-  push(
-    state,
-    `${ownerVar}.addRangeCleanup(() => removeNodes([${markerVar}, ...${builtVar}.nodes]));`,
-  );
+  const ownedNodes = nextName(state, 'ownedNodes');
+  push(state, `const ${ownedNodes} = [${markerVar}, ...${builtVar}.nodes];`);
+  push(state, `${ownerVar}.addRangeCleanup(() => removeNodes(${ownedNodes}));`);
   const seededEntryVar = nextName(state, 'entry');
   push(
     state,
-    `const ${seededEntryVar} = { token: ${tokenVar}, key: null, item: null${fields.map((field) => `, ${field}: null`).join('')}, assigned: false, owner: ${ownerVar}, nodes: [${markerVar}, ...${builtVar}.nodes], activate: ${builtVar}.activate, update: ${builtVar}.update };`,
+    `const ${seededEntryVar} = { token: ${tokenVar}, key: null, item: null${fields.map((field) => `, ${field}: null`).join('')}, assigned: false, owner: ${ownerVar}, nodes: ${ownedNodes}, activate: ${builtVar}.activate, update: ${builtVar}.update };`,
   );
   push(state, `${seededVar}.push(${seededEntryVar}); ${wireTokensVar}.push(${tokenVar});`);
   adopt(markerVar);
@@ -441,7 +441,7 @@ export function emitClaimList(
   activation.push(() => {
     push(
       state,
-      `for (const entry of ${seededVar}) entry.activate(entry.item${fields.map((field) => `, entry.${field}`).join('')});`,
+      `for (const entry of ${seededVar}) { entry.activate(entry.item${fields.map((field) => `, entry.${field}`).join('')}); entry.item = null;${node.locals === undefined ? '' : ' entry.values = null;'} }`,
     );
   });
   const combinedDependencies = [...slot.dependencies, ...keyDependencies];

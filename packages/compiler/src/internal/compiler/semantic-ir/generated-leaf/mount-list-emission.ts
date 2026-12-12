@@ -100,7 +100,8 @@ export function emitEntryBuilder(
   const hasIndex = indexName !== undefined && indexParam !== undefined;
   // Reuse private parameter names for updates. The mapper itself may bind next or nextIndex.
   const params = `${itemParam}${hasIndex ? `, ${indexParam}` : ''}${entryValuesParameter(locals)}`;
-  push(state, `function ${functionName}(${scopeParam}, ${params}) {`, anchor);
+  const keyParam = `${INTERNAL_PREFIX}eachEntryKey`;
+  push(state, `function ${functionName}(${scopeParam}, ${keyParam}, ${params}) {`, anchor);
   state.indent += 1;
   const outerScope = state.scopeVar;
   const outerOrdinals = state.textOrdinals;
@@ -129,7 +130,9 @@ export function emitEntryBuilder(
   // consumes. Mount, claim-create and SSR all go through this same chunk view.
   const prepared = emissionNodes(state, nodes);
   state.textOrdinals = textSlotOrdinals(prepared);
-  push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
+  const entryNodes = `${INTERNAL_PREFIX}nodes`;
+  const singleElement = prepared.length === 1 && prepared[0]!.kind === 'element';
+  if (!singleElement) push(state, `const ${entryNodes} = [];`);
   push(state, `let ${itemName} = ${itemParam};`);
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
   const collector: string[] = [];
@@ -138,14 +141,16 @@ export function emitEntryBuilder(
   for (const node of prepared) {
     const sink: SinkEntry[] = [];
     emitNode(state, node, sink, records, context);
-    appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
+    if (singleElement) {
+      push(state, `const ${entryNodes} = [${sink.map(({ name }) => name).join(', ')}];`);
+    } else appendSinkToArray(state, sink, entryNodes);
   }
   // Without the SSR wire a direct nested list can grow past its original last
   // child. Close this entry's owned run so the parent can locate its live end.
   if (!state.emitTextBoundaries && hasStructuralEntrySiblings(prepared)) {
     push(
       state,
-      `${INTERNAL_PREFIX}nodes.push(${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.eachEnd));`,
+      `${entryNodes}.push(${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.eachEnd));`,
       anchor,
     );
   }
@@ -160,7 +165,10 @@ export function emitEntryBuilder(
     ...rebindLocals,
   ];
   const updateBody = [...rebind, ...collector.map((name) => `${name}(true);`)].join(' ');
-  push(state, `return { nodes: ${INTERNAL_PREFIX}nodes, update(${params}) { ${updateBody} } };`);
+  push(
+    state,
+    `return { key: ${keyParam}, owner: ${scopeParam}, nodes: ${entryNodes}, update(${params}) { ${updateBody} } };`,
+  );
   state.textOrdinals = outerOrdinals;
   state.scopeVar = outerScope;
   state.keyedEntry = outerKeyedEntry;
@@ -300,11 +308,16 @@ export function emitList(
   if (itemsRecord === null || !declareReads(state, itemsRecord)) return;
   const dependencies = dependencyNames(state, itemsRecord);
   if (dependencies === null) return;
-  if (!IDENTIFIER_PATTERN.test(node.parameter) || node.parameter.startsWith(INTERNAL_PREFIX)) {
+  const reservedIndex = node.indexParameter?.startsWith(INTERNAL_PREFIX);
+  if (
+    reservedIndex ||
+    !IDENTIFIER_PATTERN.test(node.parameter) ||
+    node.parameter.startsWith(INTERNAL_PREFIX)
+  ) {
     diag(
       state,
       'OEIR_LEAF_INVALID_BINDING',
-      `list mapper parameter '${node.parameter}' is not usable`,
+      `list mapper parameter '${reservedIndex ? node.indexParameter : node.parameter}' is not usable`,
       node.span,
     );
     return;
@@ -404,7 +417,7 @@ export function emitList(
   push(state, `} else {`);
   state.indent += 1;
   push(state, `const ${owner} = ${pendingOwner} = ${state.scopeVar}.child();`);
-  push(state, `const ${INTERNAL_PREFIX}built = ${entryFn}(${owner}, ${entryArgs});`);
+  push(state, `const ${INTERNAL_PREFIX}built = ${entryFn}(${owner}, ${key}, ${entryArgs});`);
   if (wire) {
     // One marker per entry, created exactly when the entry is created and
     // unshifted into its node list so it moves/disposes with it. The token is a
@@ -420,15 +433,12 @@ export function emitList(
       `${INTERNAL_PREFIX}built.nodes.unshift(${state.helpers.use('emitComment')}(${state.helpers.use('entryKeyMarker')}(${tokenVar})));`,
     );
   }
-  push(
-    state,
-    `${INTERNAL_PREFIX}owner.addRangeCleanup(() => removeNodes(${INTERNAL_PREFIX}built.nodes));`,
-  );
-  push(
-    state,
-    `const ${INTERNAL_PREFIX}entry = { key: ${INTERNAL_PREFIX}key, owner: ${INTERNAL_PREFIX}owner, nodes: ${INTERNAL_PREFIX}built.nodes, update: ${INTERNAL_PREFIX}built.update };`,
-  );
-  push(state, `${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}entry);`);
+  // Capture the original nodes before placement replaces the entry's live view.
+  // Keep cleanup outside the mapper, whose parameters can include removeNodes.
+  const ownedNodes = `${INTERNAL_PREFIX}ownedNodes`;
+  push(state, `const ${ownedNodes} = ${INTERNAL_PREFIX}built.nodes;`);
+  push(state, `${owner}.addRangeCleanup(() => removeNodes(${ownedNodes}));`);
+  push(state, `${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}built);`);
   push(state, `${pendingOwner} = undefined;`);
   state.indent -= 1;
   push(state, `}`);

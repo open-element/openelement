@@ -209,6 +209,21 @@ function Indexed(props) {
     );
   });
 
+  test('a mapper index cannot capture a compiler-owned binding', () => {
+    const tree = compileWithDiagnostics(`
+      function Rows(props) {
+        return <ul>{props.rows.map((item, __oe_eachEntryKey) => <li key={item.id}>{__oe_eachEntryKey}</li>)}</ul>;
+      }
+    `);
+    expect(tree.module).toBeNull();
+    expect(tree.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'OEIR_LEAF_INVALID_BINDING',
+        message: expect.stringContaining('__oe_eachEntryKey'),
+      }),
+    );
+  });
+
   test('a mapper parameter named `index` cannot collide with generated state', () => {
     const tree = compile(`import { signal } from '@openelement/element';
 function IndexParam(props) {
