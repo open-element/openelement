@@ -24,8 +24,6 @@ export const TRANSACTION_VAR: string = `${INTERNAL_PREFIX}txn`;
 /** The namespace URI an `<svg>` subtree is created and claimed in. */
 export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
-export const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-
 /**
  * `16b-EB`: the compiler-private host-record property that carries the
  * update-phase error sink into `guardUpdate`. A GETTER on the shell side, so

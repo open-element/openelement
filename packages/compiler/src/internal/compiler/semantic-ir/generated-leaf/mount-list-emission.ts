@@ -25,7 +25,7 @@ import {
   IDENTIFIER_PATTERN,
   diag,
 } from './emission.ts';
-import { emissionNodes, textSlotOrdinals } from './structure.ts';
+import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
 import { closeListInput, openListInput } from './list-input-emission.ts';
 import {
@@ -93,6 +93,7 @@ export function emitEntryBuilder(
   nodes: readonly FunctionModelNode[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   anchor: SpanLike,
+  context: ElementContext,
   entry: ListEntryFacts = {},
 ): void {
   const { indexName, indexParam, locals } = entry;
@@ -138,7 +139,7 @@ export function emitEntryBuilder(
   const rebindLocals = emitEntryLocalBindings(state, locals ?? [], true);
   for (const node of prepared) {
     const sink: SinkEntry[] = [];
-    emitNode(state, node, sink, records);
+    emitNode(state, node, sink, records, context);
     appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
   }
   // Without the SSR wire a direct nested list can grow past its original last
@@ -298,6 +299,7 @@ export function emitList(
   node: FunctionModelList,
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
+  context: ElementContext,
 ): void {
   const itemsRecord = recordFor(state, node.items, records);
   if (itemsRecord === null || !declareReads(state, itemsRecord)) return;
@@ -348,6 +350,7 @@ export function emitList(
       node.template,
       records,
       node.span,
+      context,
       listEntryFacts(node),
     );
   } finally {

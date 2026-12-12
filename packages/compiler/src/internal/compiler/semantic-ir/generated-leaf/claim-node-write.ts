@@ -23,13 +23,14 @@ import {
   type SpanLike,
   originArgs,
   SVG_NAMESPACE,
-  HTML_NAMESPACE,
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
 } from './emission.ts';
 import {
   declaredStaticLiteral,
-  directoryParentAllowed,
+  type ElementContext,
+  elementContext,
+  childContext,
   referencedRecipeIds,
   staticElementDirectory,
 } from './structure.ts';
@@ -101,28 +102,19 @@ export function emitClaimedDirectory(
   return adopted;
 }
 
-/**
- * M07a claim parent, its element ancestors, and one claimed element must be
- * in the HTML namespace. Text and comment ancestors are not element checks.
- * A failure here is before any claim write.
- */
-/**
- * The own-element namespace assertion for a claimed SVG subtree (or an HTML
- * element inside an SVG `foreignObject`). Kept beside the HTML ancestor walk so
- * the two claim namespace rules read together.
- */
-export function emitClaimElementNamespace(
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+type OwnNamespace = 'svg' | 'html-in-svg';
+
+export function emitClaimOwnNamespace(
   state: EmitState,
   nodeExpr: string,
-  namespace: 'html' | 'svg',
+  namespace: OwnNamespace,
   where: string,
   anchor?: SpanLike,
 ): void {
   push(
     state,
-    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(
-      namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE,
-    )}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
+    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE)}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
 }
 
@@ -218,85 +210,70 @@ export function emitClaimStaticAttributeSeed(
   );
 }
 
-export function tryEmitCompactHtmlElementClaim(
+export function tryEmitCompactElementClaim(
   state: EmitState,
   cursor: string,
   elementVar: string,
   tag: string,
   attributes: readonly FunctionModelAttribute[],
+  namespace: OwnNamespace | undefined,
   emptyChildren: boolean,
   where: string,
   anchor?: SpanLike,
 ): boolean {
   const compact = state.claimCompact;
-  if (
-    compact === undefined ||
-    !compact.enableClaimEl ||
-    (anchor !== undefined && anchor.file !== compact.file)
-  ) {
+  if (compact === undefined || (anchor !== undefined && anchor.file !== compact.file)) {
     return false;
   }
   compact.usedFile = true;
   compact.usedClaimEl = true;
+  if (namespace === 'svg') compact.usedSvg = true;
+  if (namespace === 'html-in-svg') compact.usedHtmlInSvg = true;
+  const namespaceArg = namespace === 'svg' ? ', 1' : namespace === 'html-in-svg' ? ', 2' : '';
   const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
   const line = anchor?.line ?? 0;
   const column = anchor?.column ?? 0;
   push(
     state,
-    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column});`,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg});`,
     anchor,
   );
   return true;
 }
 
-export function countClaimFootprint(
+/** Directory claims and nested hosts use their own assertions. */
+export function hasMultipleClaimElements(
   component: FunctionModelComponent,
   useShared: boolean,
-  usesDirectoryFastPath: boolean,
-): { readonly htmlElements: number; readonly originCount: number } {
-  if (usesDirectoryFastPath) return { htmlElements: 0, originCount: 0 };
-  let htmlElements = 0;
-  let originCount = 2;
-  const visit = (nodes: readonly FunctionModelNode[], namespace: 'html' | 'svg'): void => {
+): boolean {
+  let count = 0;
+  const visit = (nodes: readonly FunctionModelNode[], context: ElementContext = 'html'): void => {
     for (const node of nodes) {
+      if (count >= 2) return;
       if (node.kind === 'element') {
-        const elementNs = node.tag === 'svg' ? 'svg' : namespace;
-        const isHtml = !node.tag.includes('-') && elementNs === 'html' && namespace === 'html';
-        if (isHtml) {
-          htmlElements += 1;
-        } else {
-          originCount += 4;
+        if (!node.tag.includes('-')) count++;
+        const current = elementContext(context, node.tag);
+        if (current !== 'html' || staticElementDirectory(node.children) === null) {
+          visit(node.children, childContext(current, node.tag));
         }
-        const usesChildDir =
-          directoryParentAllowed(node.tag) && staticElementDirectory(node.children) !== null;
-        if (!usesChildDir) {
-          if (!isHtml || node.children.length > 0) originCount += 1;
-          visit(node.children, elementNs);
-        }
-      } else if (node.kind === 'dynamic-text') {
-        originCount += 4;
-      } else if (node.kind === 'text') {
-        originCount += 2;
       } else if (node.kind === 'fragment') {
-        visit(node.children, namespace);
+        visit(node.children, context);
       } else if (node.kind === 'condition') {
-        originCount += 2;
-        visit(node.consequent, namespace);
-        if (node.alternate !== null) visit(node.alternate, namespace);
+        visit(node.consequent, context);
+        if (node.alternate !== null) visit(node.alternate, context);
       } else if (node.kind === 'list') {
-        originCount += 3;
-        visit(node.template, namespace);
+        visit(node.template, context);
       }
     }
   };
-  visit(component.roots, 'html');
-  if (useShared && component.recipes.length > 0) {
+  visit(component.roots);
+  if (count < 2 && useShared && component.recipes.length > 0) {
     const usedIds = referencedRecipeIds(component);
     for (const recipe of component.recipes) {
-      if (usedIds.has(recipe.id)) visit([recipe.target], 'html');
+      if (usedIds.has(recipe.id)) visit([recipe.target]);
     }
   }
-  return { htmlElements, originCount };
+  return count >= 2;
 }
 
 export function compactClaimPrologueLines(state: EmitState): string[] {
@@ -314,16 +291,23 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
   }
   if (compact.usedClaimEl) {
     const mismatch = state.helpers.use('leafClaimMismatch');
-    const assertNs = state.helpers.use('assertElementInHtmlNamespace');
+    const htmlCheck = `${state.helpers.use('assertElementInHtmlNamespace')}(el, where, origin);`;
+    const own = compact.usedSvg || compact.usedHtmlInSvg;
+    const uri = compact.usedHtmlInSvg
+      ? `ns === 2 ? ${JSON.stringify(HTML_NAMESPACE)} : ${JSON.stringify(SVG_NAMESPACE)}`
+      : JSON.stringify(SVG_NAMESPACE);
+    const namespaceCheck = own
+      ? `if (ns) ${state.helpers.use('assertElementInNamespace')}(el, ${uri}, where, origin); else ${htmlCheck}`
+      : htmlCheck;
     const assertSeed = state.helpers.use('assertStaticAttributeSeed');
     lines.push(
-      '  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column) {',
+      `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${own ? ', ns' : ''}) {`,
       '    const el = cursor.node;',
       '    const origin = line === 0 ? undefined : { file: __oe_file, line, column };',
       `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,
       '    cursor.node = el.nextSibling;',
       `    if (el.nodeType !== 1 || String(el.localName || el.tagName || "").toLowerCase() !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
-      `    ${assertNs}(el, where, origin);`,
+      `    ${namespaceCheck}`,
       `    ${assertSeed}(el, attrs, where, skip, origin);`,
       `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where, origin);`,
       '    return el;',

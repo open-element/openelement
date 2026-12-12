@@ -33,6 +33,9 @@ export {
 export {
   declaredStaticLiteral,
   directoryParentAllowed,
+  type ElementContext,
+  elementContext,
+  childContext,
   isDirectoryRootComponent,
   staticElementDirectory,
 } from './structure-directory.ts';

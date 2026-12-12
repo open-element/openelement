@@ -33,7 +33,9 @@ import { emitClaimAttributeWrite } from './claim-attribute-write.ts';
 import {
   normalizeTextRuns,
   textOrdinal,
-  directoryParentAllowed,
+  type ElementContext,
+  elementContext,
+  childContext,
   staticElementDirectory,
 } from './structure.ts';
 import { clientOnlyAttributeAdmitted, emitClientOnlyInstall } from './mount-emission.ts';
@@ -48,12 +50,12 @@ import {
 } from './claim-cursor.ts';
 import { type ClaimNodeHandlers } from './claim-walk-contract.ts';
 import {
-  emitClaimElementNamespace,
+  emitClaimOwnNamespace,
   emitClaimHtmlNamespace,
   emitClaimStaticAttributeSeed,
   emitClaimTextSlotWrite,
   emitClaimedDirectory,
-  tryEmitCompactHtmlElementClaim,
+  tryEmitCompactElementClaim,
 } from './claim-node-write.ts';
 
 export function emitClaimInto(
@@ -68,18 +70,18 @@ export function emitClaimInto(
   adoptIf: (name: string, condition: string) => void,
   parentExpr: string,
   collect: boolean,
-  namespace: 'html' | 'svg' = 'html',
+  context: ElementContext = 'html',
 ): void {
   const list = state.emitTextBoundaries ? normalizeTextRuns(nodes) : nodes;
   list.forEach((node, index) => {
     if (state.diagnostics.length > 0) return;
     const here = `${path}/${index}`;
     if (node.kind === 'condition') {
-      handlers.condition(state, node, cursor, here, records, phase2, adopt);
+      handlers.condition(state, node, cursor, here, records, phase2, adopt, context);
       return;
     }
     if (node.kind === 'list') {
-      handlers.list(state, node, cursor, here, records, phase2, adopt);
+      handlers.list(state, node, cursor, here, records, phase2, adopt, context);
       return;
     }
     if (node.kind === 'fragment') {
@@ -95,7 +97,7 @@ export function emitClaimInto(
         adoptIf,
         parentExpr,
         collect,
-        namespace,
+        context,
       );
       return;
     }
@@ -177,17 +179,17 @@ export function emitClaimInto(
       // LIGHT-root child its children are that child's region — so both facts
       // route through the host-aware runtime predicates below.
       const isNestedHost = node.tag.includes('-');
-      const elementNamespace = node.tag === 'svg' ? 'svg' : namespace;
+      const current = elementContext(context, node.tag);
+      const ownNamespace = current === 'svg' || current === 'html-in-svg' ? current : undefined;
       const usedCompactEl =
         !isNestedHost &&
-        elementNamespace === 'html' &&
-        namespace === 'html' &&
-        tryEmitCompactHtmlElementClaim(
+        tryEmitCompactElementClaim(
           state,
           cursor,
           name,
           node.tag,
           node.attributes,
+          ownNamespace,
           node.children.length === 0,
           here,
           node.span,
@@ -200,10 +202,8 @@ export function emitClaimInto(
           `expected element '${node.tag}' at ${here}`,
           node.span,
         );
-        if (elementNamespace === 'svg') {
-          emitClaimElementNamespace(state, name, 'svg', here, node.span);
-        } else if (namespace === 'svg') {
-          emitClaimElementNamespace(state, name, 'html', here, node.span);
+        if (ownNamespace !== undefined) {
+          emitClaimOwnNamespace(state, name, ownNamespace, here, node.span);
         } else {
           emitClaimHtmlNamespace(state, name, here, node.span);
         }
@@ -233,7 +233,7 @@ export function emitClaimInto(
         const span = attribute.span;
         const accessor = attribute.accessor ?? '';
         const adoptsInputValue =
-          elementNamespace === 'html' &&
+          current !== 'svg' &&
           node.tag === 'input' &&
           channel === 'property' &&
           attributeName === 'value';
@@ -283,9 +283,7 @@ export function emitClaimInto(
           ),
         );
       }
-      const ranges = directoryParentAllowed(node.tag)
-        ? staticElementDirectory(node.children)
-        : null;
+      const ranges = current === 'html' ? staticElementDirectory(node.children) : null;
       const emitClaimChildren = (): void => {
         if (ranges !== null) {
           emitClaimedDirectory(state, name, ranges);
@@ -317,7 +315,7 @@ export function emitClaimInto(
           () => {},
           name,
           false,
-          elementNamespace,
+          childContext(current, node.tag),
         );
         emitClaimCursorEnd(state, childCursor, here, node.span);
         if (saved !== null) {

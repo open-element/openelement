@@ -47,7 +47,9 @@ import {
 } from './emission.ts';
 import {
   emissionNodes,
-  directoryParentAllowed,
+  type ElementContext,
+  elementContext,
+  childContext,
   staticElementDirectory,
   textOrdinal,
 } from './structure.ts';
@@ -74,8 +76,7 @@ export function emitNode(
   node: FunctionModelNode,
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
-  allowDirectory = true,
-  namespace: 'html' | 'svg' = 'html',
+  context: ElementContext = 'html',
 ): void {
   const span = node.span;
   if (node.kind === 'text') {
@@ -90,19 +91,19 @@ export function emitNode(
   }
   if (node.kind === 'fragment') {
     // A fragment is not a directory parent, but it is still inside the caller's
-    // range. Dropping `allowDirectory` restores the default and lets that
+    // range. Dropping the context restores the default and lets that
     // interior emit its own `oe:r` pair. The child list is normalized on the
     // same gate as every other claimable surface.
     for (const child of emissionNodes(state, node.children))
-      emitNode(state, child, sink, records, allowDirectory, namespace);
+      emitNode(state, child, sink, records, context);
     return;
   }
   if (node.kind === 'condition') {
-    emitCondition(state, node, sink, records);
+    emitCondition(state, node, sink, records, context);
     return;
   }
   if (node.kind === 'list') {
-    emitList(state, node, sink, records);
+    emitList(state, node, sink, records, context);
     return;
   }
   if (node.kind === 'element') {
@@ -116,18 +117,15 @@ export function emitNode(
       return;
     }
     const varName = nextName(state, 'el');
-    // An `<svg>` element (and its subtree) lives in the SVG namespace; a
-    // `document.createElement` call would produce an HTML-namespaced lookalike
-    // that renders nothing. `foreignObject` switches its children back to HTML.
-    const elementNamespace = node.tag === 'svg' ? 'svg' : namespace;
+    const current = elementContext(context, node.tag);
     const compareEntryDataAttributes =
       state.keyedEntry === true &&
-      elementNamespace === 'html' &&
+      current !== 'svg' &&
       !node.tag.includes('-') &&
       !node.attributes.some((attribute) => attribute.name.toLowerCase() === 'is');
     push(
       state,
-      elementNamespace === 'svg'
+      current === 'svg'
         ? `const ${varName} = document.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(node.tag)});`
         : `const ${varName} = document.createElement(${JSON.stringify(node.tag)});`,
       node.span,
@@ -261,20 +259,16 @@ export function emitNode(
       registerRefresh(state, refresh);
     }
     const ranges =
-      allowDirectory && state.emitDirectoryMarkers && directoryParentAllowed(node.tag)
+      state.emitDirectoryMarkers && current === 'html'
         ? staticElementDirectory(node.children)
         : null;
     if (ranges !== null)
       emitMountedDirectory(state, ranges, records, { kind: 'element', name: varName });
     else {
-      // The admitted tag grammar is lowercase (`TAG_PATTERN`), so camelCase SVG
-      // tags (`foreignObject`, `linearGradient`) are outside this lane; the
-      // subtree keeps its namespace. An SVG subtree needing one of them stays
-      // unsupported instead of silently mis-namespaced.
-      const childNamespace = elementNamespace;
+      const children = childContext(current, node.tag);
       for (const child of emissionNodes(state, node.children)) {
         const childSink: SinkEntry[] = [];
-        emitNode(state, child, childSink, records, allowDirectory, childNamespace);
+        emitNode(state, child, childSink, records, children);
         appendSinkToElement(state, childSink, varName);
       }
     }

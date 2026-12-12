@@ -210,7 +210,7 @@ export function emitMountedDirectory(
     );
     appendGeneratedNode(state, target, start);
     const sink: SinkEntry[] = [];
-    emitNode(state, range, sink, records, false);
+    emitNode(state, range, sink, records, 'restricted-html');
     for (const entry of sink) {
       if (entry.kind === 'node') appendGeneratedNode(state, target, entry.name);
     }
