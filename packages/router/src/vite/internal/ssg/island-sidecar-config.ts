@@ -5,7 +5,6 @@ import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import {
   isIslandDeliveryStrategy,
   resolveIslandDeliveryTags,
-  validateIslandDeliveryTags,
   validateIslandMediaQuery,
 } from './delivery.ts';
 import type { LocalIslandMeta } from './island-scanner.ts';
@@ -162,16 +161,10 @@ function parseStaticIslandConfig(
     }
   }
 
-  if (meta.tags !== undefined || meta.tagNames !== undefined) {
-    const tags = resolveIslandDeliveryTags(
-      'island-capability',
-      meta.tags,
-      meta.tagNames,
-      'openElement',
-    );
-    validateIslandDeliveryTags(tags, 'openElement');
-  }
-  const deliveryTags = meta.tags ?? meta.tagNames;
+  const deliveryTags =
+    meta.tags === undefined && meta.tagNames === undefined
+      ? undefined
+      : resolveIslandDeliveryTags('island-capability', meta.tags, meta.tagNames, 'openElement');
   if (meta.exportNames !== undefined) {
     for (const [tag, exportName] of Object.entries(meta.exportNames)) {
       if (

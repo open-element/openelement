@@ -456,3 +456,20 @@ export function buildExitReport(error: unknown): DiagnosticReport {
   }
   return diagnosticReport([...warnings, ...failure]);
 }
+
+/** The CLI report and the human log share one projection of a scan warning. */
+export function reportScanWarning(
+  log: Logger,
+  { code, message, file, hint }: Pick<DiagnosticEnvelope, 'code' | 'message' | 'file' | 'hint'>,
+): void {
+  const warning: DiagnosticEnvelope = {
+    code,
+    message,
+    phase: 'build',
+    severity: 'warning',
+    ...(file !== undefined ? { file } : {}),
+    ...(hint !== undefined ? { hint } : {}),
+  };
+  recordBuildDiagnostic(warning);
+  log.warn(formatDiagnosticLine(warning));
+}

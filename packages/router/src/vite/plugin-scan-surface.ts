@@ -10,7 +10,6 @@
 
 import { join, resolve } from 'pathe';
 import type { RouteEntry } from './framework.ts';
-import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { OpenPluginState } from './plugin-config.ts';
 import { projectRoot } from './internal/project-root.ts';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
@@ -20,7 +19,11 @@ import {
 } from './internal/ssg/cem-scanner.ts';
 import { scanForeignTags, type ForeignTagScanResult } from './internal/ssg/foreign-tag-scanner.ts';
 import { fileToTagName } from './internal/ssg/route-scanner.ts';
-import { resolveIslandDeliveryTags } from './internal/ssg/delivery.ts';
+import {
+  type IslandDeliveryMeta,
+  packageDeliveryTags,
+  resolveIslandDeliveryTags,
+} from './internal/ssg/delivery.ts';
 import { DEFAULT_ROUTES_DIR } from './internal/paths.ts';
 import {
   buildError,
@@ -28,7 +31,7 @@ import {
   errorCause,
   ScanSurfaceErrorCode,
 } from '../internal/error-codes.ts';
-import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
+import { reportScanWarning } from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('router-vite');
@@ -93,21 +96,7 @@ export async function scanCemClassificationsInto(
     const downgradedTags: string[] = [];
     for (const declaration of skippedManifest?.declarations ?? []) {
       if (!declaration.openElement?.module) continue;
-      const delivery = declaration as typeof declaration & {
-        tags?: readonly string[];
-        tagNames?: readonly string[];
-      };
-      const openElement = declaration.openElement as typeof declaration.openElement & {
-        tags?: readonly string[];
-        tagNames?: readonly string[];
-      };
-      const deliveredTags = resolveIslandDeliveryTags(
-        declaration.tagName,
-        delivery.tags ?? openElement.tags,
-        delivery.tagNames ?? openElement.tagNames,
-        declaration.tagName,
-      );
-      for (const tagName of deliveredTags) {
+      for (const tagName of packageDeliveryTags(declaration)) {
         if (classifiedTags.has(tagName)) continue;
         detection.classifications.push({
           tagName,
@@ -122,10 +111,8 @@ export async function scanCemClassificationsInto(
         downgradedTags.push(tagName);
       }
     }
-    const warning = {
+    reportScanWarning(log, {
       code: ScanSurfaceErrorCode.CEM_MANIFEST_SKIPPED,
-      severity: 'warning',
-      phase: 'build',
       message:
         `The CEM manifest of package "${entry.packageName}" could not be parsed, so its ` +
         `components are not classified (${entry.reason}). ` +
@@ -142,9 +129,7 @@ export async function scanCemClassificationsInto(
             'site working but drops server rendering for these components.'
           : "Fix or remove the package's custom-elements.json; existing classifications were " +
             'preserved and no synthetic downgrade was applied.',
-    } as const;
-    recordBuildDiagnostic(warning);
-    log.warn(formatDiagnosticLine(warning));
+    });
   }
   state.ctx.phase1.cemClassifications = detection.classifications;
   if (detection.classifications.length > 0) {
@@ -183,35 +168,12 @@ export async function scanForeignTagsInto(
 ): Promise<void> {
   const knownTags = new Set<string>(state.ctx.phase1.islandTagNames);
   for (const [tagName, meta] of Object.entries(state.ctx.phase1.islandMeta)) {
-    const delivery = meta as IslandDecl & {
-      tags?: readonly string[];
-      tagNames?: readonly string[];
-    };
-    for (const deliveredTag of resolveIslandDeliveryTags(
-      tagName,
-      delivery.tags,
-      delivery.tagNames,
-      tagName,
-    ))
-      knownTags.add(deliveredTag);
+    const { tags, tagNames } = meta as IslandDeliveryMeta;
+    for (const tag of resolveIslandDeliveryTags(tagName, tags, tagNames)) knownTags.add(tag);
   }
   for (const pkg of state.ctx.phase1.packageManifests) {
-    for (const decl of pkg.declarations) {
-      const delivery = decl as typeof decl & {
-        tags?: readonly string[];
-        tagNames?: readonly string[];
-      };
-      const openElement = decl.openElement as typeof decl.openElement & {
-        tags?: readonly string[];
-        tagNames?: readonly string[];
-      };
-      for (const deliveredTag of resolveIslandDeliveryTags(
-        decl.tagName,
-        delivery.tags ?? openElement?.tags,
-        delivery.tagNames ?? openElement?.tagNames,
-        decl.tagName,
-      ))
-        knownTags.add(deliveredTag);
+    for (const declaration of pkg.declarations) {
+      for (const tag of packageDeliveryTags(declaration)) knownTags.add(tag);
     }
   }
   const pageRoutes = routes.filter((r) => r.type === 'page' && !r.special);
@@ -249,18 +211,14 @@ export async function scanForeignTagsInto(
   }
   state.ctx.phase1.foreignTags = result.foreignTags;
   for (const entry of result.unreadable) {
-    const warning = {
+    reportScanWarning(log, {
       code: ScanSurfaceErrorCode.FOREIGN_TAG_MODULE_UNREADABLE,
-      severity: 'warning',
-      phase: 'build',
       message:
         `The foreign-tag scan could not read module ${entry.path}, so tags used only ` +
         `there are not recorded (${entry.reason}).`,
       file: entry.path,
       hint: 'Restore the module (or remove it) so the admission plan sees its tags.',
-    } as const;
-    recordBuildDiagnostic(warning);
-    log.warn(formatDiagnosticLine(warning));
+    });
   }
   if (result.foreignTags.length > 0) {
     log.info(`Foreign WC tags consumed in JSX: ${result.foreignTags.join(', ')}`);

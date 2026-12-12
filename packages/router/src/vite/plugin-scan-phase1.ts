@@ -32,10 +32,13 @@ import {
   scanIslandMeta,
   scanIslands,
 } from './internal/ssg/island-scanner.ts';
-import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
+import {
+  formatDiagnosticLine,
+  recordBuildDiagnostic,
+  reportScanWarning,
+} from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
 import { stableModuleId } from '@openelement/compiler';
-import { generateEntry } from './plugin-entry.ts';
 
 const log = createLogger('router-vite');
 
@@ -93,17 +96,7 @@ export async function scanRoutesAndStaticComponents(
   // The discovery walk's boundaries are NOT silent: a partial registry must
   // say so through the same envelope channel as every other scan degradation
   // (#1612) — the machine-readable exit replays it, the log carries the line.
-  for (const diagnostic of staticScan.notes) {
-    const envelope = {
-      code: diagnostic.code,
-      severity: 'warning',
-      phase: 'build',
-      message: diagnostic.message,
-      ...(diagnostic.file !== undefined ? { file: diagnostic.file } : {}),
-    } as const;
-    recordBuildDiagnostic(envelope);
-    log.warn(formatDiagnosticLine(envelope));
-  }
+  for (const diagnostic of staticScan.notes) reportScanWarning(log, diagnostic);
   return routes;
 }
 
@@ -172,17 +165,7 @@ export async function scanDeclaredTagsInto(
     // the same routes dir the lowering gets.
     routesDir,
   });
-  for (const note of scanned.notes) {
-    const envelope = {
-      code: note.code,
-      severity: 'warning',
-      phase: 'build',
-      message: note.message,
-      ...(note.file !== undefined ? { file: note.file } : {}),
-    } as const;
-    recordBuildDiagnostic(envelope);
-    log.warn(formatDiagnosticLine(envelope));
-  }
+  for (const note of scanned.notes) reportScanWarning(log, note);
   // A DEV RESCAN may run while the author is mid-edit and a module cannot be
   // read or compiled; the last known declaration of exactly those modules is
   // carried forward instead of being erased (see the helper). Every usable
@@ -370,20 +353,6 @@ export async function scanIslandsIntoCtx(
     { root: projectRoot(state), workspaceRoot: state.workspaceRoot },
   );
   return islandsRoot;
-}
-
-/** Regenerate the entry descriptor from ctx and sync its SSR admission plan. */
-export function syncEntryDescriptor(state: OpenPluginState, routes: RouteEntry[]): void {
-  generateEntry(
-    state,
-    routes,
-    state.ctx.phase1.islandTagNames,
-    state.ctx.phase1.packageManifests,
-    state.ctx.phase1.islandFiles,
-  );
-  if (state.entryDescriptor) {
-    state.ctx.phase1.ssrAdmissionPlan = state.entryDescriptor.ssrAdmissionPlan;
-  }
 }
 
 /**

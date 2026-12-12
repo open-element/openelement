@@ -13,19 +13,14 @@ import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 import { deriveRecipeModuleGraphScan } from './dev-recipe-scan.ts';
 import { registerPackageComponentCandidates } from './internal/package-class-candidates.ts';
-import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
+import { reportScanWarning } from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('router-vite');
 
-/** The package modules the PREVIOUS scan published (for the dev sheet's cleanup). */
-function previousPackageModuleIds(state: OpenPluginState): readonly string[] {
-  return [...(state.recipeModuleGraph?.packageComponents.keys() ?? [])];
-}
-
 /** Publish one scanned graph on the instance and report its boundaries. */
 function publishRecipeModuleGraphScan(state: OpenPluginState, scan: RecipeModuleGraphScan): void {
-  const previousPackageModules = new Set(previousPackageModuleIds(state));
+  const previous = state.recipeModuleGraph;
   state.recipeModuleGraph = scan;
   // A18-04 I2: the dev class-candidate registry must hold the PRECOMPILED
   // package components' DECLARED tokens before the first document render
@@ -33,24 +28,15 @@ function publishRecipeModuleGraphScan(state: OpenPluginState, scan: RecipeModule
   // package module no longer composed must drop its previous row. The
   // transform-time write is guarded too (plugin-hmr), so the later
   // authoritative "tidied" writes restate these facts instead of erasing them.
-  if (state.produceMode === 'serve' && state.recipeModuleGraph !== null) {
-    for (const [moduleId, fact] of scan.packageComponents) {
-      previousPackageModules.delete(moduleId);
+  if (state.produceMode === 'serve') {
+    for (const fact of scan.packageComponents.values()) {
       registerPackageComponentCandidates(state.classCandidates, scan, fact);
     }
-    for (const moduleId of previousPackageModules) state.classCandidates.remove(moduleId);
+    for (const moduleId of previous?.packageComponents.keys() ?? []) {
+      if (!scan.packageComponents.has(moduleId)) state.classCandidates.remove(moduleId);
+    }
   }
-  for (const note of scan.notes) {
-    const envelope = {
-      code: note.code,
-      severity: 'warning',
-      phase: 'build',
-      message: note.message,
-      ...(note.file !== undefined ? { file: note.file } : {}),
-    } as const;
-    recordBuildDiagnostic(envelope);
-    log.warn(formatDiagnosticLine(envelope));
-  }
+  for (const note of scan.notes) reportScanWarning(log, note);
   if (scan.recipeModuleCount > 0) {
     log.info(
       `Cross-module recipe graph: ${scan.recipeModuleCount} recipe module(s) reached from ` +

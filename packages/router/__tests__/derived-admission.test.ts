@@ -605,3 +605,42 @@ test('a derived `@theme` source reaches the plan under the engine that cannot co
   expect(plan?.provider).toEqual('unocss');
   expect(plan?.theme).toEqual([join(realpathSync(root), 'node_modules/@acme/ui/src/theme.css')]);
 });
+
+function packageWithTags(packageName: string, ...groups: [string, ...string[]][]) {
+  return {
+    packageName,
+    schemaVersion: '1',
+    version: '1.0.0',
+    declarations: groups.map(([tagName, ...aliases]) => ({
+      tagName,
+      openElement: { module: packageName, tags: [tagName, ...aliases] },
+    })),
+  };
+}
+
+test('explicit ownership resolves all derived competitors, including delivery aliases', () => {
+  const owner = packageWithTags('owner', ['x-owner', 'x-shared']);
+  const a = packageWithTags('a', ['x-a', 'x-shared'], ['x-kept']);
+  const b = packageWithTags('b', ['x-shared']);
+  const result = mergeAdmittedManifests({ explicit: [owner], derived: [a, b] });
+  expect(result.manifests).toEqual([packageWithTags('a', ['x-kept']), owner]);
+  expect(result.yielded).toEqual([
+    { packageName: 'a', tags: ['x-shared'] },
+    { packageName: 'b', tags: ['x-shared'] },
+  ]);
+});
+
+test('discarded declarations and replaced package versions cannot claim other tags', () => {
+  const owner = packageWithTags('owner', ['x-owned']);
+  const active = packageWithTags('active', ['x-free'], ['x-new']);
+  const result = mergeAdmittedManifests({
+    explicit: [owner],
+    derived: [
+      packageWithTags('owner', ['x-free']),
+      packageWithTags('obsolete', ['x-owned', 'x-new']),
+      active,
+    ],
+  });
+  expect(result.manifests).toEqual([active, owner]);
+  expect(result.yielded).toEqual([{ packageName: 'obsolete', tags: ['x-owned'] }]);
+});

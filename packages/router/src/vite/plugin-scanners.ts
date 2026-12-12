@@ -15,8 +15,8 @@ import {
   scanDeclaredTagsInto,
   scanIslandsIntoCtx,
   scanRoutesAndStaticComponents,
-  syncEntryDescriptor,
 } from './plugin-scan-phase1.ts';
+import { syncEntryDescriptor } from './plugin-entry.ts';
 import { deriveDevRouteDocumentStyleLinks } from './plugin-rescans.ts';
 import { collectPackageAdmission, publishPackageAdmission } from './plugin-scan-packages.ts';
 import { scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';

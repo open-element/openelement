@@ -24,7 +24,7 @@ import {
 } from './internal/ssg/derived-admission.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { PackageAdmissionErrorCode } from '../internal/error-codes.ts';
-import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
+import { reportScanWarning } from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('router-vite');
@@ -165,10 +165,8 @@ export function publishPackageAdmission(
   // readable exit replays it — and the human line is derived from the same
   // record, so the `[CODE]` token contract and the envelope cannot drift.
   for (const entry of derived?.manifestLess ?? []) {
-    const warning = {
+    reportScanWarning(log, {
       code: PackageAdmissionErrorCode.MANIFEST_LESS,
-      severity: 'warning',
-      phase: 'build',
       message:
         `The component package "${entry.packageName}" is imported by this app (${entry.module}) ` +
         `but has no valid OpenElement manifest (${entry.reason}), so it can never deliver: ` +
@@ -177,40 +175,24 @@ export function publishPackageAdmission(
       hint:
         "Ship a `manifest` export through the package's `./manifest` subpath, " +
         'or stop expecting component delivery from it.',
-    } as const;
-    recordBuildDiagnostic(warning);
-    log.warn(formatDiagnosticLine(warning));
+    });
   }
   for (const entry of derived?.dynamicUnproven ?? []) {
-    const warning = {
+    reportScanWarning(log, {
       code: PackageAdmissionErrorCode.DYNAMIC_UNPROVEN,
-      severity: 'warning',
-      phase: 'build',
       message:
         `"${entry.importer}" imports "${entry.specifier}" (package "${entry.packageName}") ` +
         'only through a dynamic import(), which the scan cannot prove statically, ' +
         'so the package is not admitted.',
       file: entry.importer,
       hint: `Declare "${entry.packageName}" in \`packageIslands\` in openelement.config.ts to admit it.`,
-    } as const;
-    recordBuildDiagnostic(warning);
-    log.warn(formatDiagnosticLine(warning));
+    });
   }
   // The derivation's per-module exclusion notes (unreadable sources, refused
   // analyses, unresolvable dynamic imports): the same admission diagnostics
   // channel, non-fatal, each with its code and reason — reported, never
   // silent, exactly like the walk bound above.
-  for (const note of derived?.notes ?? []) {
-    const warning = {
-      code: note.code,
-      severity: 'warning',
-      phase: 'build',
-      message: note.message,
-      ...(note.file !== undefined ? { file: note.file } : {}),
-    } as const;
-    recordBuildDiagnostic(warning);
-    log.warn(formatDiagnosticLine(warning));
-  }
+  for (const note of derived?.notes ?? []) reportScanWarning(log, note);
 
   state.ctx.phase1.packageAdmissionMode = mode;
   state.ctx.phase1.packageManifests = manifests;
