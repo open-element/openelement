@@ -64,18 +64,25 @@ function positionAt(text: string, offset: number): { line: number; column: numbe
   };
 }
 
-/** Rebase one A2 expression segment into module coordinates for a placement. */
-function composedPosition(
+// Locate the actual token in the printed module, independently of the emitter's
+// padding arithmetic. These fixtures have unambiguous expression suffixes.
+function emittedPosition(
+  compiled: Compiled,
   placement: ExpressionPlacement,
   segment: LoweredExpressionRecord['segments'][number],
 ): { line: number; column: number } {
-  return {
-    line: placement.generatedLine + segment.generatedLine - 1,
-    column:
-      segment.generatedLine === 1
-        ? placement.generatedColumn + segment.generatedColumn
-        : segment.generatedColumn,
-  };
+  const record = compiled.records.get(placement.exprId)!;
+  const raw = record.lowered.split('\n')[segment.generatedLine - 1]!;
+  const suffix = raw.slice(segment.generatedColumn).trimEnd();
+  const line = placement.generatedLine + segment.generatedLine - 1;
+  const generated = compiled.module.split('\n')[line - 1]!;
+  const column = generated.indexOf(
+    suffix,
+    segment.generatedLine === 1 ? placement.generatedColumn : 0,
+  );
+  expect(suffix.length).toBeGreaterThan(0);
+  expect(column, suffix).toBeGreaterThanOrEqual(0);
+  return { line, column };
 }
 
 function authoredOffset(sourceFile: ts.SourceFile, line: number, column: number): number {
@@ -161,7 +168,7 @@ describe('M05b — end-to-end generated-module source map', () => {
     for (const placement of compiled.placements) {
       const record = compiled.records.get(placement.exprId)!;
       for (const segment of record.segments) {
-        const expected = composedPosition(placement, segment);
+        const expected = emittedPosition(compiled, placement, segment);
         const decoded = originalPositionFor(map, expected);
         expect(decoded.line, `${placement.exprId}@${expected.line}:${expected.column}`).toBe(
           segment.sourceLine,
@@ -191,7 +198,7 @@ describe('M05b — end-to-end generated-module source map', () => {
     for (const placement of compiled.placements) {
       expect(placement.exprId).toBe(record.id);
       for (const segment of record.segments) {
-        const { line, column } = composedPosition(placement, segment);
+        const { line, column } = emittedPosition(compiled, placement, segment);
         expect(mappings).toContainEqual({
           generatedLine: line,
           generatedColumn: column,
@@ -411,7 +418,7 @@ function Chip(props) {
       expect(decoded.line, placement.exprId).toBe(placement.authoredLine);
       expect(decoded.column, placement.exprId).toBe(placement.authoredColumn);
       for (const segment of record.segments) {
-        const segDecoded = originalPositionFor(map, composedPosition(placement, segment));
+        const segDecoded = originalPositionFor(map, emittedPosition(compiled, placement, segment));
         expect(segDecoded.line).toBe(segment.sourceLine);
         expect(segDecoded.column).toBe(segment.sourceColumn);
       }
@@ -458,7 +465,7 @@ function L(props) {
       const record = compiled.records.get(placement.exprId);
       if (record === undefined) continue;
       for (const segment of record.segments) {
-        const decoded = originalPositionFor(map, composedPosition(placement, segment));
+        const decoded = originalPositionFor(map, emittedPosition(compiled, placement, segment));
         expect(decoded.line).toBe(segment.sourceLine);
         expect(decoded.column).toBe(segment.sourceColumn);
       }
