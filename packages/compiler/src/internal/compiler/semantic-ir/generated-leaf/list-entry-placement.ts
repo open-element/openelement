@@ -66,11 +66,11 @@ export function emitClaimListPlacement(state: EmitState, endVar: string): void {
   push(state, 'let intact = true;');
   push(
     state,
-    'verifyOrder: for (let entryIndex = (used === undefined ? count : previous.length) - 1; entryIndex >= 0; entryIndex--) {',
+    `verifyOrder: for (let entryIndex = (used === ${state.helpers.global('undefined')} ? count : previous.length) - 1; entryIndex >= 0; entryIndex--) {`,
   );
   state.indent += 1;
   push(state, 'const entry = previous[entryIndex];');
-  push(state, 'if (used !== undefined) {');
+  push(state, `if (used !== ${state.helpers.global('undefined')}) {`);
   state.indent += 1;
   push(state, 'if (!used.has(entry)) continue;');
   push(state, 'while (hasInsertions && !used.has(next[nextIndex])) nextIndex--;');

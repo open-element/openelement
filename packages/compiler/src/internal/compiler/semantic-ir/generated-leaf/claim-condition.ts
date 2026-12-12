@@ -247,7 +247,11 @@ export function emitConditionClaim(
   push(state, `const ${endVar} = ${cursor}.node;`);
   push(state, `${cursor}.node = ${endVar}.nextSibling;`);
   push(state, `if (${ownerVar} === null) ${ownerVar} = ${state.scopeVar}.child();`);
-  push(state, `${ownerVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`, node.span);
+  push(
+    state,
+    `${ownerVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${nodesVar}));`,
+    node.span,
+  );
 
   // Adopt the markers and any existing branch nodes. Server-empty insertion
   // happens in phase 2, so its created nodes are intentionally not part of this
@@ -314,7 +318,10 @@ export function emitConditionClaim(
   if (entry !== null) {
     push(state, `${branchNodesVar} = ${builtVar}.nodes; ${adoptedVar} = ${builtVar};`);
   }
-  push(state, `${branchOwnerVar}.addRangeCleanup(() => removeNodes(${branchNodesVar}));`);
+  push(
+    state,
+    `${branchOwnerVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${branchNodesVar}));`,
+  );
   push(state, `const ${refreshParentVar} = ${endVar}.parentNode;`);
   push(
     state,

@@ -54,11 +54,18 @@ export function emitClaimTextSlotWrite(
   value?: string,
 ): void {
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = displayValue((`, value ?? { record }, '));']);
+  pushParts(state, [
+    `const ${valueVar} = ${state.helpers.use('displayValue')}((`,
+    value ?? { record },
+    '));',
+  ]);
   push(state, `if (${slotVar} === null) {`);
   push(state, `  if (${valueVar} !== "") {`);
   const lazyVar = nextName(state, 'text');
-  push(state, `    const ${lazyVar} = document.createTextNode(${valueVar});`);
+  push(
+    state,
+    `    const ${lazyVar} = ${state.helpers.global('document')}.createTextNode(${valueVar});`,
+  );
   push(state, `    ${endVar}.parentNode.insertBefore(${lazyVar}, ${endVar});`);
   push(state, `    ${state.scopeVar}.addRangeCleanup(() => ${lazyVar}.remove());`);
   push(state, `    ${slotVar} = ${lazyVar};`);
@@ -303,10 +310,10 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
     lines.push(
       `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${own ? ', ns' : ''}) {`,
       '    const el = cursor.node;',
-      '    const origin = line === 0 ? undefined : { file: __oe_file, line, column };',
+      `    const origin = line === 0 ? ${state.helpers.global('undefined')} : { file: __oe_file, line, column };`,
       `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,
       '    cursor.node = el.nextSibling;',
-      `    if (el.nodeType !== 1 || String(el.localName || el.tagName || "").toLowerCase() !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
+      `    if (el.nodeType !== 1 || ${state.helpers.global('String')}(el.localName || el.tagName || "").toLowerCase() !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
       `    ${namespaceCheck}`,
       `    ${assertSeed}(el, attrs, where, skip, origin);`,
       `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where, origin);`,

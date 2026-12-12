@@ -376,7 +376,7 @@ function emitSpreadProps(
       pushParts(
         state,
         [
-          'if (Object.hasOwn(',
+          `if (${state.helpers.global('Object')}.hasOwn(`,
           { record: lastSpread },
           `, "children")) { ${assembledProps}.children = ${childrenExpr}; return ${assembledProps}; }`,
         ],
@@ -385,7 +385,7 @@ function emitSpreadProps(
     }
     push(
       state,
-      `if (Object.hasOwn(${assembledProps}, "children")) throw new Error(${JSON.stringify(diagnostic)});`,
+      `if (${state.helpers.global('Object')}.hasOwn(${assembledProps}, "children")) throw new ${state.helpers.global('Error')}(${JSON.stringify(diagnostic)});`,
       span,
     );
   }

@@ -44,6 +44,65 @@ const suite = createClaimSuite('condition claim');
 beforeAll(suite.setupSuite, SETUPSUITE_TIMEOUT);
 afterAll(suite.teardownSuite);
 
+test.each([
+  [
+    'props and setup',
+    `function Row(document) {
+    const displayValue = document.label;
+    return <p>{displayValue}</p>;
+  }`,
+  ],
+  [
+    'guard locals',
+    `function Row(props) {
+    if (props.show) {
+      const document = props;
+      const displayValue = document.label;
+      return <p>{displayValue}</p>;
+    }
+    return <em>hidden</em>;
+  }`,
+  ],
+])('%s cannot capture generated helpers in SSR, mount or claim', async (_, source) => {
+  const fixture = compileFixture(source, '/proj/src/row.tsx');
+  const props = { show: true, label: 'A & B' };
+  const html = ssr(fixture.loaded, 'Row')(props);
+  expect(html).toContain('A &amp; B');
+  const page = await suite.newPage(fixture);
+  try {
+    const results = await page.evaluate(
+      ({ html, props }) => {
+        const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+          __oeRuntime: RuntimePage;
+          __oeModule: PageModule;
+        };
+        return [false, true].map((claim) => {
+          const host = document.createElement('main');
+          if (claim) host.innerHTML = html;
+          const original = host.querySelector('p');
+          const scope = new runtime.LifetimeScope();
+          const recipe = recipes.createRowRecipe!(scope, {
+            props,
+            propsChanged: runtime.signal(0),
+          });
+          const projection = claim
+            ? runtime.claimRecipe(scope, recipe, host)
+            : runtime.insertRecipe(scope, recipe, host);
+          const row = host.querySelector('p');
+          const matched = row?.textContent === props.label && (!claim || row === original);
+          projection.dispose(true);
+          scope.dispose();
+          return matched && !host.hasChildNodes();
+        });
+      },
+      { html, props },
+    );
+    expect(results).toEqual([true, true]);
+  } finally {
+    await page.close();
+  }
+});
+
 test('a setup-local condition snapshot survives the claim walk and evaluates setup once', async () => {
   const html = ssr(generated.loaded, 'Snapshot')({ visible: true, mark: () => 'same' });
   const page = await suite.newPage(generated);

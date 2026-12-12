@@ -20,6 +20,7 @@ import {
   ERROR_REPORT_PROPERTY,
   INTERNAL_PREFIX,
   MOUNT_HOST,
+  emitHostBindings,
   MOUNT_PROPS,
   MOUNT_SCOPE,
   MOUNT_SUFFIX,
@@ -148,27 +149,18 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     mountPrologue.push(`  const ${propsName} = ${MOUNT_PROPS};`);
     state.requiredProps.add(propsName);
   }
-  if (state.requiredBindings.size > 0) {
-    mountPrologue.push(
-      `  const ${INTERNAL_PREFIX}requireBinding = (name) => { const value = ${MOUNT_HOST}.bindings[name]; if (value === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: " + name); return value; };`,
-    );
-    for (const binding of [...state.requiredBindings].sort()) {
-      mountPrologue.push(
-        `  const ${binding} = ${INTERNAL_PREFIX}requireBinding(${JSON.stringify(binding)});`,
-      );
-    }
-  }
+  emitHostBindings(state, mountPrologue);
   // `16b-LC`: the mount is a connection too, so the same retained connect
   // callbacks replay on this fresh per-connection scope. A retained depth-1
   // hostless child reads them from its own setup record (`host.setup`); the
   // root keeps the unchanged `host.bindings` spelling (byte-identical).
   if (connectHooks.some((hook) => !hook.receivesEnv)) {
-    for (const line of emitLifecycleReplay(rootSetup ? 'bindings' : 'setup')) {
+    for (const line of emitLifecycleReplay(state, rootSetup ? 'bindings' : 'setup')) {
       mountPrologue.push(line);
     }
   }
   if (connectHooks.some((hook) => hook.receivesEnv)) {
-    for (const line of emitLifecycleEnvReplay(rootSetup ? 'bindings' : 'setup')) {
+    for (const line of emitLifecycleEnvReplay(state, rootSetup ? 'bindings' : 'setup')) {
       mountPrologue.push(line);
     }
   }

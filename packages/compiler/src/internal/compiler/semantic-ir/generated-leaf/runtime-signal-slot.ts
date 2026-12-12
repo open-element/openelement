@@ -112,7 +112,7 @@ export function emitRuntimeSignalSlot(
     const untracked = state.helpers.use('runUntracked');
     push(
       state,
-      `bindSignalWrites(${state.scopeVar}, ${slot}, "JSX slot", (next) => ${untracked}(() => ${subscriber}(next)));`,
+      `${state.helpers.use('bindSignalWrites')}(${state.scopeVar}, ${slot}, "JSX slot", (next) => ${untracked}(() => ${subscriber}(next)));`,
       anchor,
     );
   };

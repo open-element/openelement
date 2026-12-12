@@ -72,6 +72,7 @@ export {
   declareReads,
   dependencyNames,
   emitDependencySubscriptions,
+  emitHostBindings,
   isPropsRead,
   recordFor,
 } from './emission-dependencies.ts';

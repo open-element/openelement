@@ -21,6 +21,7 @@ import {
   ERROR_REPORT_PROPERTY,
   IDENTIFIER_PATTERN,
   INTERNAL_PREFIX,
+  MOUNT_HOST,
   RECIPE_REFERENCE_CALLEE,
 } from './emission-names.ts';
 import { type SpanLike, diag, nextName, push } from './emission-text.ts';
@@ -79,6 +80,19 @@ export function recordFor(
     return null;
   }
   return record;
+}
+
+/** Mount, claim and SSR read the same required values before evaluating the body. */
+export function emitHostBindings(state: EmitState, prologue: string[]): void {
+  if (state.requiredBindings.size === 0) return;
+  prologue.push(
+    `  const ${INTERNAL_PREFIX}requireBinding = (name) => { const value = ${MOUNT_HOST}.bindings[name]; if (value === ${state.helpers.global('undefined')}) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_VALUE: " + name); return value; };`,
+  );
+  for (const binding of [...state.requiredBindings].sort()) {
+    prologue.push(
+      `  const ${binding} = ${INTERNAL_PREFIX}requireBinding(${JSON.stringify(binding)});`,
+    );
+  }
 }
 
 /** Declare the host bindings an expression reads (prologue) and validate names. */
@@ -428,13 +442,17 @@ export function emitDependencySubscriptions(
       `const ${group} = ${state.helpers.use('computed')}(() => [${reads.join(', ')}]);`,
       anchor,
     );
-    push(state, `bindSignalWrites(${scope}, ${group}, "component spread", ${guarded});`, anchor);
+    push(
+      state,
+      `${state.helpers.use('bindSignalWrites')}(${scope}, ${group}, "component spread", ${guarded});`,
+      anchor,
+    );
     return;
   }
   for (const { name } of ordered.values()) {
     push(
       state,
-      `bindSignalWrites(${scope}, ${name}, ${JSON.stringify(name)}, ${guarded});`,
+      `${state.helpers.use('bindSignalWrites')}(${scope}, ${name}, ${JSON.stringify(name)}, ${guarded});`,
       anchor,
     );
   }

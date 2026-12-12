@@ -119,7 +119,7 @@ function emitClaimListSync(
   push(state, `for (const { item, key${fields} } of inputs) {`);
   state.indent += 1;
   push(state, 'const found = matchEntry(key);');
-  push(state, 'if (found !== undefined) {');
+  push(state, `if (found !== ${state.helpers.global('undefined')}) {`);
   state.indent += 1;
   push(state, `if (!strict) found.update(item${fields}); next.push(found);`);
   if (entryStarts !== null) emitCurrentEntryNodes(state, 'found', entryStarts, endVar);
@@ -135,7 +135,7 @@ function emitClaimListSync(
     `built.nodes.unshift(${state.helpers.use('emitComment')}(${state.helpers.use('entryKeyMarker')}(token)));`,
   );
   push(state, 'const ownedNodes = built.nodes;');
-  push(state, 'owner.addRangeCleanup(() => removeNodes(ownedNodes));');
+  push(state, `owner.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(ownedNodes));`);
   push(state, 'next.push(built);');
   state.indent -= 1;
   push(state, '}');
@@ -153,7 +153,7 @@ function emitClaimListSync(
   );
   push(
     state,
-    'for (let index = used === undefined ? count : 0; index < previous.length; index++) {',
+    `for (let index = used === ${state.helpers.global('undefined')} ? count : 0; index < previous.length; index++) {`,
   );
   state.indent += 1;
   push(state, 'const entry = previous[index];');
@@ -256,6 +256,7 @@ export function emitClaimList(
   adopt(anchorVar);
 
   const entryClaimFn = nextName(state, 'eachEntryClaim');
+  state.helpers.registerEntry(node);
   const entryFacts = listEntryFacts(node);
   const prebound = needsClaimSeed(node.template);
   state.listDepth += 1;
@@ -351,7 +352,7 @@ export function emitClaimList(
     const mismatch = `${state.helpers.use('entrySeedMismatch')}([...${wireTokensVar}, ${tokenVar}], ${tokensVar}) + ${JSON.stringify(` at ${here}/each`)}`;
     push(
       state,
-      `if (${client} === undefined) throw ${claimErrorFrom(state, mismatch, node.span)};`,
+      `if (${client} === ${state.helpers.global('undefined')}) throw ${claimErrorFrom(state, mismatch, node.span)};`,
     );
     itemArg = `${client}.item`;
     args = fields.map((field) => `, ${client}.${field}`).join('');
@@ -367,7 +368,10 @@ export function emitClaimList(
   push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
   const ownedNodes = nextName(state, 'ownedNodes');
   push(state, `const ${ownedNodes} = [${markerVar}, ...${builtVar}.nodes];`);
-  push(state, `${ownerVar}.addRangeCleanup(() => removeNodes(${ownedNodes}));`);
+  push(
+    state,
+    `${ownerVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${ownedNodes}));`,
+  );
   const seededEntryVar = nextName(state, 'entry');
   push(
     state,
@@ -415,7 +419,7 @@ export function emitClaimList(
   push(state, `const entry = ${seedByToken}.get(token)?.pop();`);
   push(
     state,
-    `if (entry !== undefined) { entry.assigned = true; entry.key = key; entry.item = item;${fields.map((field) => ` entry.${field} = ${field};`).join('')} }`,
+    `if (entry !== ${state.helpers.global('undefined')}) { entry.assigned = true; entry.key = key; entry.item = item;${fields.map((field) => ` entry.${field} = ${field};`).join('')} }`,
   );
   state.indent -= 1;
   push(state, '}');

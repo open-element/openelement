@@ -195,7 +195,10 @@ function emitClaimExternalComponentRef(
   push(state, `${cursor}.node = ${resultVar}[1];`);
   state.indent -= 1;
   push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
-  push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  push(
+    state,
+    `${scopeVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${nodesVar}));`,
+  );
   if (props.activate !== undefined)
     (state.claimEntry?.activate ?? phase2).push(() => props.activate?.(scopeVar));
   emitClaimCollectedList(state, nodesVar, collect);
@@ -342,7 +345,7 @@ export function emitClaimTimeRecipes(
     const propsParam = nextName(state, 'recipeProps');
     const parentParam = nextName(state, 'recipeParent');
     const adoptedVar = nextName(state, 'adopted');
-    push(state, `const ${recipeVar} = createRecipe({`, recipe.span);
+    push(state, `const ${recipeVar} = ${state.helpers.use('createRecipe')}({`, recipe.span);
     state.indent += 1;
     push(state, `definitionOwner: ${MOUNT_SCOPE},`);
     push(
@@ -369,7 +372,7 @@ export function emitClaimTimeRecipes(
       push(state, `const ${savedCursorVar} = __oe_claimCursor;`);
       push(
         state,
-        `if (${cursorParam} !== undefined && ${cursorParam} !== null) __oe_claimCursor = ${cursorParam};`,
+        `if (${cursorParam} !== ${state.helpers.global('undefined')} && ${cursorParam} !== null) __oe_claimCursor = ${cursorParam};`,
       );
     }
     const outerScope = state.scopeVar;

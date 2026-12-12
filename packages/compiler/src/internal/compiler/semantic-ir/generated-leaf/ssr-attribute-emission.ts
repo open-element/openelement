@@ -74,7 +74,7 @@ export function emitSsrDynamicAttribute(
       pushParts(
         state,
         [
-          `if (Boolean((`,
+          `if (${state.helpers.global('Boolean')}((`,
           { record },
           `${accessor}))) { ${outVar}.push(${JSON.stringify(` ${attribute.name}=""`)}); ${pairsVar}.push([${literal}, ${JSON.stringify('')}]); }`,
         ],
@@ -85,7 +85,7 @@ export function emitSsrDynamicAttribute(
     pushParts(
       state,
       [
-        `if (Boolean((`,
+        `if (${state.helpers.global('Boolean')}((`,
         { record },
         `${accessor}))) ${outVar}.push(${JSON.stringify(` ${attribute.name}=""`)});`,
       ],
@@ -101,7 +101,11 @@ export function emitSsrDynamicAttribute(
   const valueVar = nextName(state, 'value');
   pushParts(
     state,
-    [`const ${valueVar} = attributeValueOf((`, { record }, `${accessor}));`],
+    [
+      `const ${valueVar} = ${state.helpers.use('attributeValueOf')}((`,
+      { record },
+      `${accessor}));`,
+    ],
     attribute.span,
   );
   if (valueCaptureVar !== undefined) {
@@ -111,7 +115,11 @@ export function emitSsrDynamicAttribute(
     push(state, `${slotCaptureVar} = ${valueVar} ?? "";`, attribute.span);
   }
   push(state, `if (${valueVar} !== null) {`, attribute.span);
-  push(state, `  assertSafeUrlAttribute(${literal}, ${valueVar});`, attribute.span);
+  push(
+    state,
+    `  ${state.helpers.use('assertSafeUrlAttribute')}(${literal}, ${valueVar});`,
+    attribute.span,
+  );
   push(
     state,
     `  ${outVar}.push(${JSON.stringify(` ${attribute.name}="`)}, ${state.helpers.use('escapeAttrValue')}(${valueVar}), ${JSON.stringify('"')});`,

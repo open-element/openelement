@@ -31,6 +31,21 @@ describe('M08 list — Chromium claim, update and dispose', () => {
       mapper: `<li key={next.id}><b>{next.label}</b><i>{nextIndex + 1}</i><span>{next.label + ':' + (nextIndex + 1)}</span></li>`,
     },
     {
+      name: 'browser global and runtime helper as mapper parameters',
+      params: 'document, displayValue',
+      mapper: `<li key={document.id}><b>{document.label}</b><i>{displayValue + 1}</i><span>{document.label + ':' + (displayValue + 1)}</span></li>`,
+    },
+    {
+      name: 'entry helpers, shorthand keys and nested shadowing',
+      params: 'displayValue, Math',
+      mapper: `{
+        const removeNodes = displayValue.label;
+        const document = Math + 1;
+        const record = { removeNodes, document };
+        return <li key={displayValue.id}><b>{record.removeNodes}</b><i>{record.document}</i><span>{((displayValue) => displayValue)(removeNodes) + ':' + document}</span></li>;
+      }`,
+    },
+    {
       name: 'block local named activate',
       mapper: `{
         const activate = item.label;
@@ -339,7 +354,10 @@ function Indexed(props) {
       fixture(`import { signal } from '@openelement/element';
 function Keyed() {
   const items = signal([]);
-  return <ul>{items.value.map((next, removeNodes) => <li key={next.id}>{next.label}</li>)}</ul>;
+  return <ul>{items.value.map((next, removeNodes) => {
+    const document = next;
+    return <li key={document.id}>{document.label}</li>;
+  })}</ul>;
 }
 `),
     );

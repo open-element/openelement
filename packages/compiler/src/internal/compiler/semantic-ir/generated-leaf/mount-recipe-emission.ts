@@ -64,7 +64,7 @@ export function emitRecipes(
       state.textOrdinals = outerOrdinals;
       return;
     }
-    push(state, `const ${plan.recipeVar} = createRecipe({`, recipe.span);
+    push(state, `const ${plan.recipeVar} = ${state.helpers.use('createRecipe')}({`, recipe.span);
     state.indent += 1;
     push(state, `definitionOwner: ${MOUNT_SCOPE},`);
     push(
@@ -126,10 +126,14 @@ export function emitInsertionSite(
   }
   const fragmentVar = nextName(state, 'insertTarget');
   const projectionVar = nextName(state, 'projection');
-  push(state, `const ${fragmentVar} = document.createDocumentFragment();`, node.span);
   push(
     state,
-    `const ${projectionVar} = insertRecipe(${state.scopeVar}, ${recipeVar}, ${fragmentVar});`,
+    `const ${fragmentVar} = ${state.helpers.global('document')}.createDocumentFragment();`,
+    node.span,
+  );
+  push(
+    state,
+    `const ${projectionVar} = ${state.helpers.use('insertRecipe')}(${state.scopeVar}, ${recipeVar}, ${fragmentVar});`,
     node.span,
   );
   sink.push({ kind: 'projection', name: projectionVar });
@@ -171,10 +175,14 @@ export function emitChildrenProjection(
   }
   const fragmentVar = nextName(state, 'childrenTarget');
   const projectionVar = nextName(state, 'childrenProjection');
-  push(state, `const ${fragmentVar} = document.createDocumentFragment();`, node.span);
   push(
     state,
-    `const ${projectionVar} = insertRecipe(${state.scopeVar}, ${recipeVar}, ${fragmentVar});`,
+    `const ${fragmentVar} = ${state.helpers.global('document')}.createDocumentFragment();`,
+    node.span,
+  );
+  push(
+    state,
+    `const ${projectionVar} = ${state.helpers.use('insertRecipe')}(${state.scopeVar}, ${recipeVar}, ${fragmentVar});`,
     node.span,
   );
   sink.push({ kind: 'projection', name: projectionVar });

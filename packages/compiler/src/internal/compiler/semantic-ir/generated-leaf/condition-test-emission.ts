@@ -70,7 +70,7 @@ function emitEntryIdentitySelector(state: EmitState, entries: readonly string[])
   push(state, `function ${select}(arm) {`);
   state.indent += 1;
   push(state, `const entry = ${targets}[arm];`);
-  push(state, 'if (entry === undefined) return arm;');
+  push(state, `if (entry === ${state.helpers.global('undefined')}) return arm;`);
   push(state, `for (let candidate = ${FIRST_REGISTRY_ARM}; candidate < arm; candidate += 1) {`);
   state.indent += 1;
   push(state, `if (${targets}[candidate] === entry) return candidate;`);

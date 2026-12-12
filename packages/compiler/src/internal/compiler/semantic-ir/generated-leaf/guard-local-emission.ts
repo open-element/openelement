@@ -36,6 +36,7 @@ export function withGuardLocals<T>(
   try {
     for (const local of locals) {
       const name = local.binding.name;
+      state.helpers.registerBinding(name);
       if (!IDENTIFIER_PATTERN.test(name) || name.startsWith(INTERNAL_PREFIX)) {
         diag(
           state,

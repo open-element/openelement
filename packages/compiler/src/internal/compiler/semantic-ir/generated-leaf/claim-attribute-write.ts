@@ -50,7 +50,11 @@ export function emitClaimAttributeWrite(
   const literal = JSON.stringify(name);
   if (channel === 'boolean') {
     const valueVar = nextName(state, 'value');
-    pushParts(state, [`const ${valueVar} = Boolean((`, read, `${accessor}));`], anchor);
+    pushParts(
+      state,
+      [`const ${valueVar} = ${state.helpers.global('Boolean')}((`, read, `${accessor}));`],
+      anchor,
+    );
     push(
       state,
       `if (${elementVar}.hasAttribute(${literal}) !== ${valueVar}) ${elementVar}.toggleAttribute(${literal}, ${valueVar});`,
@@ -74,13 +78,17 @@ export function emitClaimAttributeWrite(
       const { first, previous } = inputValueClaim;
       // A shared prop version or keyed entry update may refresh this slot
       // without changing its model value. Keep the draft until it does change.
-      push(state, `if (!${first} && Object.is(${previous}, ${valueVar})) return;`, anchor);
+      push(
+        state,
+        `if (!${first} && ${state.helpers.global('Object')}.is(${previous}, ${valueVar})) return;`,
+        anchor,
+      );
       const liveValue = nextName(state, 'liveValue');
       const preserveDraft = nextName(state, 'preserveDraft');
       push(state, `const ${liveValue} = ${elementVar}.value;`, anchor);
       push(
         state,
-        `const ${preserveDraft} = ${first} && ${liveValue} !== ${elementVar}.defaultValue && ${elementVar}.getAttribute("value") === attributeValueOf(${valueVar});`,
+        `const ${preserveDraft} = ${first} && ${liveValue} !== ${elementVar}.defaultValue && ${elementVar}.getAttribute("value") === ${state.helpers.use('attributeValueOf')}(${valueVar});`,
         anchor,
       );
       push(
@@ -100,7 +108,11 @@ export function emitClaimAttributeWrite(
     return;
   }
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = attributeValueOf((`, read, `${accessor}));`], anchor);
+  pushParts(
+    state,
+    [`const ${valueVar} = ${state.helpers.use('attributeValueOf')}((`, read, `${accessor}));`],
+    anchor,
+  );
   push(state, `if (${valueVar} === null) {`, anchor);
   push(
     state,
@@ -108,7 +120,7 @@ export function emitClaimAttributeWrite(
     anchor,
   );
   push(state, `} else if (${elementVar}.getAttribute(${literal}) !== ${valueVar}) {`, anchor);
-  push(state, `  assertSafeUrlAttribute(${literal}, ${valueVar});`, anchor);
+  push(state, `  ${state.helpers.use('assertSafeUrlAttribute')}(${literal}, ${valueVar});`, anchor);
   push(state, `  ${elementVar}.setAttribute(${literal}, ${valueVar});`, anchor);
   push(state, `}`, anchor);
 }

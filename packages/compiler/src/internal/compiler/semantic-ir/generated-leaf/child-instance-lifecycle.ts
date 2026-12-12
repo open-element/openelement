@@ -95,6 +95,9 @@ export function emitLocalChildInstance(
     state.indent -= 1;
     push(state, `}`);
   }
-  push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  push(
+    state,
+    `${scopeVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${nodesVar}));`,
+  );
   return { ...site, retained: siteKey !== null };
 }

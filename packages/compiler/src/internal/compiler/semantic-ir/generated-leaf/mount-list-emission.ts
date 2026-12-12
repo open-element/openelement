@@ -322,6 +322,7 @@ export function emitList(
     );
     return;
   }
+  state.helpers.registerEntry(node);
   const id = state.counter.value++;
   const anchorVar = `${INTERNAL_PREFIX}eachAnchor${id}`;
   const entriesVar = `${INTERNAL_PREFIX}eachEntries${id}`;
@@ -405,7 +406,7 @@ export function emitList(
     state,
     `const ${INTERNAL_PREFIX}found = ${INTERNAL_PREFIX}matchEntry(${INTERNAL_PREFIX}key);`,
   );
-  push(state, `if (${INTERNAL_PREFIX}found !== undefined) {`);
+  push(state, `if (${INTERNAL_PREFIX}found !== ${state.helpers.global('undefined')}) {`);
   state.indent += 1;
   push(
     state,
@@ -437,9 +438,12 @@ export function emitList(
   // Keep cleanup outside the mapper, whose parameters can include removeNodes.
   const ownedNodes = `${INTERNAL_PREFIX}ownedNodes`;
   push(state, `const ${ownedNodes} = ${INTERNAL_PREFIX}built.nodes;`);
-  push(state, `${owner}.addRangeCleanup(() => removeNodes(${ownedNodes}));`);
+  push(
+    state,
+    `${owner}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${ownedNodes}));`,
+  );
   push(state, `${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}built);`);
-  push(state, `${pendingOwner} = undefined;`);
+  push(state, `${pendingOwner} = ${state.helpers.global('undefined')};`);
   state.indent -= 1;
   push(state, `}`);
   closeListInput(state, node);
@@ -453,7 +457,10 @@ export function emitList(
     state,
     `const disposeStaged = (owner) => { try { owner.dispose(true); } catch { /* Preserve the original error. */ } };`,
   );
-  push(state, `if (${pendingOwner} !== undefined) disposeStaged(${pendingOwner});`);
+  push(
+    state,
+    `if (${pendingOwner} !== ${state.helpers.global('undefined')}) disposeStaged(${pendingOwner});`,
+  );
   push(state, `const used = ${INTERNAL_PREFIX}matchEntry.used;`);
   push(state, `for (let index = ${INTERNAL_PREFIX}next.length - 1; index >= 0; index--) {`);
   state.indent += 1;
@@ -475,7 +482,7 @@ export function emitList(
   state.indent += 1;
   push(
     state,
-    `for (let ${INTERNAL_PREFIX}index = ${INTERNAL_PREFIX}used === undefined ? ${INTERNAL_PREFIX}next.length : 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}previous.length; ${INTERNAL_PREFIX}index++) {`,
+    `for (let ${INTERNAL_PREFIX}index = ${INTERNAL_PREFIX}used === ${state.helpers.global('undefined')} ? ${INTERNAL_PREFIX}next.length : 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}previous.length; ${INTERNAL_PREFIX}index++) {`,
   );
   state.indent += 1;
   push(
@@ -539,7 +546,7 @@ export function emitList(
     );
     state.indent += 1;
     // Otherwise find the first sibling outside this non-wire list.
-    push(state, `const ${previousNodes} = new Set();`);
+    push(state, `const ${previousNodes} = new ${state.helpers.global('Set')}();`);
     push(
       state,
       `for (const ${entry} of ${previous}) for (const ${child} of ${entry}.nodes) ${previousNodes}.add(${child});`,
