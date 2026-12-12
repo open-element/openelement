@@ -78,14 +78,16 @@ describe('artifact: the generative constructor shape', () => {
     expect(result!.code).toContain('"id": props.id');
   });
 
-  test('each Block items map to __h through the item parameter', () => {
+  test('each Block maps plain item tags to literals while __t still reads the item', () => {
     const result = compile(`
       export function List(props: { rows: Array<{ id: string; label: string }> }) {
         return <ul>{props.rows.map((row) => <li key={row.id}>{row.label}</li>)}</ul>;
       }
     `);
     expect(result!.code).toContain('props.rows.map((item) =>');
-    expect(result!.code).toContain('__h("li", void 0, [__t(item.label)])');
+    expect(result!.code).toContain(
+      String.raw`"\u003Cli\u003E" + __t(item.label) + "\u003C/li\u003E"`,
+    );
   });
 
   test('per-item attribute slots ([name, itemField]) reach the constructor', () => {
@@ -106,6 +108,7 @@ describe('artifact: the generative constructor shape', () => {
       }
     `);
     expect(result!.code).toContain('"href": item.href');
+    expect(result!.code).toContain('__h("a",');
     expect(result!.code).toContain('__t(item.label)');
   });
 

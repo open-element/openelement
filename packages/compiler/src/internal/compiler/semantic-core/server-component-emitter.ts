@@ -13,6 +13,9 @@
  */
 
 import ts from 'typescript';
+import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
+import { VOID_TAGS } from '@openelement/protocol/void-tags';
+import { isIntrinsicElementTag } from './module-analysis.ts';
 import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
 import { type CompilerFail } from './compiler-diagnostics.ts';
 import type { Lowering } from './lower-program.ts';
@@ -123,7 +126,7 @@ export class ConstructorEmitter {
     return this.fail(this.sf, 'OEC9013', `unsupported condition ${String(test.op)}`);
   }
 
-  private node(node: ProgramTreeNode): string {
+  private node(node: ProgramTreeNode, inListItem = false): string {
     if (node.k === 'text') {
       // Static text rides the SAME runtime text boundary as dynamic text —
       // one channel, no second escaper anywhere in the pipeline.
@@ -151,7 +154,7 @@ export class ConstructorEmitter {
         const signal = this.identifier(part.signal, 'the list sink');
         // The mapper body is a constructor expression emitted from the lowered
         // item tree. Its literal boundary is covered by server-component-codegen-boundary.
-        return `${this.parameter}.${signal}.map((item) => ${this.node(part.item[0])}).join('')`;
+        return `${this.parameter}.${signal}.map((item) => ${this.node(part.item[0], true)}).join('')`;
       }
       return this.fail(
         this.sf,
@@ -269,7 +272,19 @@ export class ConstructorEmitter {
       );
       return `__ssr(${quote(node.tag)}, ${attrsText}, undefined, { groups: [${groupEntries.join(', ')}] })`;
     }
-    const children = node.children.map((child) => this.node(child));
+    const children = node.children.map((child) => this.node(child, inListItem));
+    // List templates contain only text/field reads (escaped by __t) and nested
+    // elements, all returning strings. Quote the validated tag once instead of
+    // allocating a children array and validating it for every row at runtime.
+    if (
+      inListItem &&
+      attrEntries.length === 0 &&
+      isIntrinsicElementTag(node.tag) &&
+      forbiddenSinkReason('tag', node.tag) === null &&
+      !VOID_TAGS.has(node.tag)
+    ) {
+      return [quote(`<${node.tag}>`), ...children, quote(`</${node.tag}>`)].join(' + ');
+    }
     return `__h(${quote(node.tag)}, ${attrsText}, [${children.join(', ')}])`;
   }
 }
