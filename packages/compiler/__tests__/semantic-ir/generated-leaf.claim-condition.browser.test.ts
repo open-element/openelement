@@ -9,6 +9,14 @@ import {
 
 const generated = compileFixture(
   `import { signal } from '@openelement/element';
+function Destructured({label}) {
+  const props = signal(1);
+  return <p>{label + props.value}|{props.value + label}</p>;
+}
+function Named(input) {
+  const props = signal(1);
+  return <p>{input.label + props.value}|{props.value + input.label}</p>;
+}
 function Snapshot(props) {
   const visible = props.visible;
   const label = props.mark();
@@ -123,6 +131,53 @@ test.each([
     await page.close();
   }
 });
+
+test.each(['Destructured', 'Named'])(
+  '%s subscribes to both the props channel and a signal named props in either read order',
+  async (name) => {
+    const html = ssr(generated.loaded, name)({ label: 'A' }, { bindings: { props: { value: 1 } } });
+    const page = await suite.newPage(generated);
+    try {
+      const results = await page.evaluate(
+        ({ html, name }) => {
+          const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+            __oeRuntime: RuntimePage;
+            __oeModule: PageModule;
+          };
+          return [false, true].map((claim) => {
+            const host = document.createElement('main');
+            if (claim) host.innerHTML = html;
+            const scope = new runtime.LifetimeScope();
+            const props = { label: 'A' };
+            const propsChanged = runtime.signal(0);
+            const count = runtime.signal(1);
+            const recipe = recipes[`create${name}Recipe`]!(scope, {
+              props,
+              propsChanged,
+              bindings: { props: count },
+            });
+            const projection = claim
+              ? runtime.claimRecipe(scope, recipe, host)
+              : runtime.insertRecipe(scope, recipe, host);
+            const text = [host.textContent];
+            count.value = 2;
+            text.push(host.textContent);
+            props.label = 'B';
+            propsChanged.value++;
+            text.push(host.textContent);
+            projection.dispose(true);
+            scope.dispose();
+            return text;
+          });
+        },
+        { html, name },
+      );
+      expect(results).toEqual(Array(2).fill(['A1|1A', 'A2|2A', 'B2|2B']));
+    } finally {
+      await page.close();
+    }
+  },
+);
 
 test('a setup-local condition snapshot survives the claim walk and evaluates setup once', async () => {
   const html = ssr(generated.loaded, 'Snapshot')({ visible: true, mark: () => 'same' });

@@ -332,7 +332,9 @@ export function dependencyNames(
     }
     if (fromProps) {
       if (!names.some((entry) => entry.fromProps)) {
-        names.push({ name: 'props', fromProps: true, local });
+        // Both this slot and merged subscription groups deduplicate by name.
+        // The emitted record is distinct from an authored signal named props.
+        names.push({ name: state.propsName ?? PROPS_RECORD_NAME, fromProps: true, local });
       }
       const fields = read.propMember === undefined ? read.propMembers : [read.propMember];
       if (fields == null) propKeys = null;
