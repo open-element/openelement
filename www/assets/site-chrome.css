@@ -933,6 +933,7 @@ html:not([data-js]) open-search .oe-search-trigger,
 html:not([data-js]) .oe-theme-controls,
 html:not([data-js]) .home-layers,
 html:not([data-js]) .home-demo-state,
+html:not([data-js]) .home-demo-loading,
 html:not([data-js]) .home-hydrate open-counter {
   display: none !important;
 }
@@ -1397,7 +1398,8 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
   letter-spacing: 0.02em;
 }
 
-.page-home .home-demo-state > span {
+.page-home .home-demo-state > span,
+.page-home .home-demo-note > span {
   grid-area: 1 / 1;
 }
 
@@ -1407,7 +1409,7 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
   gap: 0.32rem;
 }
 
-.page-home .home-demo:has(open-counter:not(:defined)) .home-demo-live,
+html[data-js] .home-demo:has(open-counter:not(:defined)) :is(.home-demo-live, .home-demo-server),
 .page-home .home-demo:has(open-counter:defined) .home-demo-loading {
   visibility: hidden;
 }
@@ -1420,6 +1422,7 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
 }
 
 .page-home .home-demo-note {
+  display: inline-grid;
   min-width: 0;
   color: var(--site-muted);
   font-size: var(--font-size-micro);

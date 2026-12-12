@@ -123,6 +123,8 @@ for (const locale of locales) {
       await expect(main.locator('.home-copy').last()).not.toBeVisible();
       // Static readers see neither a loading message nor an activation hint.
       await expect(main.locator('.home-demo-state')).toBeHidden();
+      await expect(main.locator('.home-demo-server')).toBeVisible();
+      await expect(main.locator('.home-demo-note .home-demo-loading')).toBeHidden();
 
       const docs = main.getByRole('link', { name: locale.docs, exact: true });
       await expect(docs).toHaveAttribute('href', `${locale.hrefPrefix}/docs/`);
@@ -357,6 +359,7 @@ test('the counter shows pending activation and replays the first click in place'
   });
   const counter = page.locator('open-counter');
   const loading = page.getByText('Loading…', { exact: true });
+  const recovery = page.getByText('Reload if it stalls', { exact: true });
   const live = page.getByText('Use + to count', { exact: true });
   const offset = () =>
     counter.evaluate(
@@ -373,7 +376,10 @@ test('the counter shows pending activation and replays the first click in place'
     await expect(live).toBeHidden();
     before = await offset();
     await counter.getByRole('button', { name: 'Increment count, currently 0' }).click();
+    await expect(loading).toBeVisible();
     await expect(loading).toBeInViewport();
+    await expect(recovery).toBeVisible();
+    await expect(recovery).toBeInViewport();
     await expect(counter.locator('[aria-live="polite"]')).toHaveText('Count: 0');
   } finally {
     release.resolve();
@@ -381,6 +387,8 @@ test('the counter shows pending activation and replays the first click in place'
   await expect.poll(() => counter.evaluate((host) => host.matches(':defined'))).toBe(true);
   await expect(counter.locator('[aria-live="polite"]')).toHaveText('Count: 1');
   await expect(loading).toBeHidden();
+  await expect(recovery).toBeHidden();
+  await expect(page.getByText('Rendered on the server', { exact: true })).toBeVisible();
   await expect(live).toBeVisible();
   expect(await offset()).toBeCloseTo(before, 0);
 });

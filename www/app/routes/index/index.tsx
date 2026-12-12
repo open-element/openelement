@@ -66,6 +66,7 @@ const content = {
     demoLabel: 'Interactive counter',
     demoNote: 'Rendered on the server',
     demoLoading: 'Loading…',
+    demoRecovery: 'Reload if it stalls',
     demoLive: 'Use + to count',
     copyDismiss: 'Dismiss copy error',
     counterLabel: 'Count:',
@@ -152,7 +153,7 @@ const content = {
     glossIslandTerm: '交互岛（island）',
     glossIsland: '一个自行水合的交互组件；页面其余部分已经可读，不必等它。',
     glossDsdTerm: '声明式 Shadow DOM（DSD）',
-    glossDsd: '不必等 JavaScript 加载，浏览器就能从 HTML 渲染 shadow root。',
+    glossDsd: '浏览器能在脚本加载前直接从 HTML 渲染影子树。',
     glossHydrationTerm: '水合',
     glossHydration: '浏览器把交互逻辑绑定到服务端已经渲染好的 HTML 上。',
     commandLabel: '安装命令',
@@ -175,6 +176,7 @@ const content = {
     demoLabel: '交互计数器',
     demoNote: '由服务端渲染',
     demoLoading: '正在加载…',
+    demoRecovery: '无响应请刷新',
     demoLive: '按 + 增加计数',
     copyDismiss: '关闭复制错误提示',
     counterLabel: '计数：',
@@ -287,6 +289,7 @@ export function PageHome(props: {
   demoLabel: string;
   demoNote: string;
   demoLoading: string;
+  demoRecovery: string;
   demoLive: string;
   copyDismiss: string;
   counterLabel: string;
@@ -446,7 +449,10 @@ export function PageHome(props: {
                       </span>
                     </span>
                   </span>
-                  <span class='home-demo-note'>{props.demoNote}</span>
+                  <span class='home-demo-note'>
+                    <span class='home-demo-server'>{props.demoNote}</span>
+                    <span class='home-demo-loading'>{props.demoRecovery}</span>
+                  </span>
                 </div>
                 <div class='home-dsd home-region home-region-dsd'>
                   <div class='home-dsd-head'>
