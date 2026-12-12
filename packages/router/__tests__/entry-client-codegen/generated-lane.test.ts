@@ -280,11 +280,25 @@ function hasOwnedKindList(source: string): boolean {
 }
 
 test('M-4a: distinguish repeated membership from a compact per-kind switch', () => {
-  const values = OWNED_KINDS.map((kind) => JSON.stringify(kind));
-  expect(hasOwnedKindList(`new Set([${values.join(',')}])`)).toBe(true);
-  expect(hasOwnedKindList(values.map((v) => `kind === ${v}`).join(' || '))).toBe(true);
-  const arms = values.map((v, i) => `case ${v}: return ${i};`).join('');
-  expect(hasOwnedKindList(`function read(kind) {switch(kind){${arms}}}`)).toBe(false);
+  expect(
+    hasOwnedKindList(
+      'new Set(["producer", "missing-producer", "light-producer", "light-no-producer"])',
+    ),
+  ).toBe(true);
+  expect(
+    hasOwnedKindList(`kind === 'producer' || kind === 'missing-producer' ||
+    kind === 'light-producer' || kind === 'light-no-producer'`),
+  ).toBe(true);
+  expect(
+    hasOwnedKindList(`function read(kind) {
+    switch (kind) {
+      case 'producer': return 1;
+      case 'missing-producer': return 2;
+      case 'light-producer': return 3;
+      case 'light-no-producer': return 4;
+    }
+  }`),
+  ).toBe(false);
 });
 
 /** One full identity per kind of the compiler-owned union (exhaustive). */
