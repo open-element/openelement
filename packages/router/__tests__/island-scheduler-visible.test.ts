@@ -1,6 +1,6 @@
 // Island-scheduler visible strategy: the #606 deep/shadow-root-aware visible scan
 // and the ready-time DOMContentLoaded wait.
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createIslandScheduler } from '../src/vite/internal/ssg/island-scheduler.ts';
 import {
   FakeElement,
@@ -47,6 +47,54 @@ test('#606 visible scheduling finds islands inside shadow roots (deep query)', (
   FakeIO.instances[0].intersect();
   expect(loaded).toEqual(1);
   expect(readyEvents).toEqual([{ strategy: 'visible', islands: ['x-vis'] }]);
+});
+
+test('visible tags share one shadow search per open root and activate independently in nested hosts', () => {
+  const body = new FakeElement('body');
+  const outer = new FakeElement('shadow');
+  const inner = new FakeElement('shadow');
+  const page = new FakeElement('x-page');
+  const panel = new FakeElement('x-panel');
+  const card = new FakeElement('x-card');
+  body.children.push(page);
+  page.shadowRoot = outer;
+  outer.children.push(panel);
+  panel.shadowRoot = inner;
+  inner.children.push(card);
+
+  const roots = [body, outer, inner].map((root) => vi.spyOn(root, 'querySelectorAll'));
+  const shadowSearches = () =>
+    roots.map((query) => query.mock.calls.filter(([selector]) => selector === '*').length);
+  const visible = ['x-card', 'x-panel'];
+  const ready: ReadyEvent[] = [];
+  const { FakeIO, observed } = makeObservers();
+  const scheduler = createIslandScheduler({
+    log: { warn: () => {} },
+    idleFallbackTimeoutMs: 25,
+    win: makeWin({ IntersectionObserver: FakeIO, setTimeout: () => 0 }),
+    doc: makeDoc(body, ready),
+    map: mapWith(visible),
+    strategies: STRATEGIES({ visible }),
+    onIslandLoaded: null,
+  });
+  expect(shadowSearches()).toEqual([1, 1, 1]);
+  expect(observed).toEqual([card, panel]);
+  FakeIO.instances[1].intersect();
+  expect(ready).toEqual([{ strategy: 'visible', islands: ['x-panel'] }]);
+
+  const late = new FakeElement('x-card');
+  inner.children.push(late);
+  scheduler.observeVisible();
+  expect(observed).toEqual([card, panel, late]);
+  expect(FakeIO.instances).toHaveLength(2);
+  FakeIO.instances[0].fire([{ target: late, isIntersecting: true }]);
+  expect(ready).toEqual([
+    { strategy: 'visible', islands: ['x-panel'] },
+    { strategy: 'visible', islands: ['x-card'] },
+  ]);
+  const consumed = shadowSearches();
+  scheduler.observeVisible();
+  expect(shadowSearches()).toEqual(consumed);
 });
 
 test('#606 visible without IntersectionObserver loads every visible tag', () => {

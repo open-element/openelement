@@ -29,15 +29,16 @@ export function installVisibleStrategy(
   // Activation consumes a whole tag, so one observer owns all of its hosts.
   const groups = new Map<string, { observer: IntersectionObserver; hosts: Set<Element> }>();
 
-  function queryAllDeep(root: ParentNode, tag: string, out: Set<Element>): void {
-    // Islands live inside page-element shadow roots; a plain
-    // document.querySelectorAll never sees them (#562).
-    const found = root.querySelectorAll(tag);
-    for (let i = 0; i < found.length; i++) out.add(found[i]);
+  function collectHosts(root: ParentNode, pending: Map<string, Set<Element>>): void {
+    // Keep native tag matching and share the shadow-root search across tags (#562).
+    for (const [tag, hosts] of pending) {
+      const found = root.querySelectorAll(tag);
+      for (let i = 0; i < found.length; i++) hosts.add(found[i]);
+    }
     const all = root.querySelectorAll('*');
-    for (let j = 0; j < all.length; j++) {
-      const shadow = (all[j] as HTMLElement).shadowRoot;
-      if (shadow) queryAllDeep(shadow, tag, out);
+    for (let i = 0; i < all.length; i++) {
+      const shadow = all[i].shadowRoot;
+      if (shadow) collectHosts(shadow, pending);
     }
   }
 
@@ -65,10 +66,13 @@ export function installVisibleStrategy(
       startBucket('visible', visibleTags);
       return;
     }
+    const pending = new Map<string, Set<Element>>();
     for (const tag of visibleTags) {
-      if (!map[tag]) continue;
-      const hosts = new Set<Element>();
-      queryAllDeep(doc, tag, hosts);
+      if (map[tag]) pending.set(tag, new Set());
+    }
+    if (!pending.size) return;
+    collectHosts(doc, pending);
+    for (const [tag, hosts] of pending) {
       let previous = groups.get(tag);
       // Renew on removal: unobserve alone cannot cancel queued entries if
       // the same element returns before delivery while siblings stay mounted.
