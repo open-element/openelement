@@ -367,10 +367,19 @@ test('each export list can scroll with the document and return to the same compa
   const signature = page.locator('#api-router-root-definePage .ref-sig');
   await expect(signature).toContainText('CustomElementConstructor');
   await expect(signature).toContainText('ServerPageComponent');
-  await expect(page.locator('[id="config-option-dirs.routes"]')).toContainText('defineConfig()');
-  await expect(page.locator('[id="config-option-inject.stylesheets"]')).toContainText(
-    'openElement()',
-  );
+  const option = (name: string) => page.locator(`[id="config-option-${name}"]`);
+  await expect(option('dirs.routes')).toContainText('defineConfig()');
+  await expect(option('inject.stylesheets')).toContainText('openElement()');
+  await expect(option('renderer').locator('code')).toHaveText([
+    '"native"',
+    'defineConfig() / openElement()',
+  ]);
+  for (const name of ['layout', 'i18n', 'speculation', 'build.manifestBudget']) {
+    await expect(option(name)).toContainText('defineConfig()');
+    await expect(option(name + '-vite')).toContainText('openElement()');
+  }
+  await expect(option('speculation').locator('code').first()).toHaveText('boolean');
+  await expect(option('speculation-vite')).toContainText('prerender');
   const action = page.locator('#api-protocol-root-ActionResult');
   await expect(action.locator(':scope > .ref-summary')).toContainText(
     '协议错误使用 ProblemDetails',

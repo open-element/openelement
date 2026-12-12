@@ -390,11 +390,11 @@ interface GeneratedElementDetail {
   default?: string;
 }
 
-// The two entry points have different option types. Keep legacy plugin-only
-// fragments reachable, with an explicit label for where each option belongs.
+// Share a row only for matching signatures. Keep each option's original
+// fragment and place a distinct Vite signature directly below it.
 function projectConfigOptions(requiredLabel: string, optionalLabel: string): ApiOptionRow[] {
   const router = apiReference.packages.find((pkg) => pkg.id === 'router');
-  const rows = new Map<string, ApiOptionRow>();
+  const rows = new Map<string, ApiOptionRow[]>();
   for (const [subpath, entry] of [
     ['.', 'defineConfig'],
     ['./vite', 'openElement'],
@@ -404,19 +404,32 @@ function projectConfigOptions(requiredLabel: string, optionalLabel: string): Api
       ?.exports.find((item) => item.name === entry);
     if (!record?.options.length) throw new Error(`reference: missing options for ${entry}()`);
     for (const option of record.options) {
-      if (rows.has(option.name)) continue;
-      rows.set(option.name, {
-        key: `config-option-${option.name}`,
+      const variants = rows.get(option.name) ?? [];
+      const first = variants[0];
+      const required = option.required ? requiredLabel : optionalLabel;
+      const defaultValue = option.default ? `= ${option.default}` : '';
+      if (
+        first &&
+        first.type === option.type &&
+        first.required === required &&
+        first.defaultValue === defaultValue
+      ) {
+        first.entry += ` / ${entry}()`;
+        continue;
+      }
+      variants.push({
+        key: `config-option-${option.name}${first ? '-vite' : ''}`,
         entry: `${entry}()`,
         name: option.name,
         type: option.type,
-        required: option.required ? requiredLabel : optionalLabel,
-        defaultValue: option.default ? `= ${option.default}` : '',
+        required,
+        defaultValue,
         description: brandProse(option.description),
       });
+      rows.set(option.name, variants);
     }
   }
-  return [...rows.values()];
+  return [...rows.values()].flat();
 }
 
 /** Render one generated detail list (attributes/events/slots/CSS parts) as inline text. */
@@ -507,7 +520,7 @@ const content = {
     s5Index: '04 / config options',
     s5Title: 'Where to set each option',
     s5Copy:
-      'Use defineConfig() in openelement.config.ts. Additional options marked openElement() require inline Vite configuration. Choose one location for the project. Dots indicate nested objects.',
+      'Use defineConfig() in openelement.config.ts or openElement() in Vite. Choose one location for the project. When the accepted types differ, the table shows one row per entry point. Dots indicate nested objects.',
     headOption: 'Option',
     headOptionType: 'Type',
     headOptionRequired: 'Configure in',
@@ -558,7 +571,7 @@ const content = {
     s5Index: '04 / 配置选项',
     s5Title: '配置项写在哪里',
     s5Copy:
-      '在 openelement.config.ts 中使用 defineConfig()。标有 openElement() 的额外选项只能在 Vite 插件中传入。项目应选择一处统一配置。点号表示嵌套对象。',
+      '项目统一在一处配置，可在 openelement.config.ts 中使用 defineConfig()，也可在 Vite 中使用 openElement()。同名选项接受的类型不同时，表中按入口分行列出。点号表示嵌套对象。',
     headOption: '选项',
     headOptionType: '类型',
     headOptionRequired: '配置入口',
