@@ -75,39 +75,15 @@ let preUpgradeCaptureSequence = 0;
  */
 const claimRootActivationSequence = new WeakMap<object, number>();
 
-/**
- * Resolve the original interaction target for a captured event (#942).
- * Prefers the composed path head (shadow-aware) and falls back to the
- * retargeted event.target where composedPath is unavailable. Never throws:
- * a hostile or exotic event object degrades to event.target.
- */
-function resolveCaptureTarget(event: Event): EventTarget | null {
+/** One snapshot per listener. An empty path differs from an unavailable path. */
+function composedPathOf(event: Event): EventTarget[] | undefined {
   try {
-    const withPath = event as Event & { composedPath?: () => EventTarget[] };
-    if (typeof withPath.composedPath === 'function') {
-      const path = withPath.composedPath();
-      if (Array.isArray(path) && path.length > 0 && path[0]) return path[0];
-    }
+    const path = event.composedPath?.();
+    if (Array.isArray(path)) return path;
   } catch {
-    // Fall through to event.target below.
+    // An exotic event falls back to its retargeted target and ancestor walk.
   }
-  return event.target;
-}
-
-function isIslandHostTag(node: unknown): boolean {
-  try {
-    const element = node as { localName?: unknown; tagName?: unknown };
-    if (!element || typeof element !== 'object') return false;
-    const rawName =
-      typeof element.localName === 'string'
-        ? element.localName
-        : typeof element.tagName === 'string'
-          ? element.tagName.toLowerCase()
-          : '';
-    return rawName.includes('-');
-  } catch {
-    return false;
-  }
+  return undefined;
 }
 
 export function tagNameOf(node: unknown): string {
@@ -122,16 +98,7 @@ export function tagNameOf(node: unknown): string {
   }
 }
 
-function eventPathNodes(event: Event, target: EventTarget): readonly unknown[] {
-  try {
-    const withPath = event as Event & { composedPath?: () => unknown };
-    if (typeof withPath.composedPath === 'function') {
-      const path = withPath.composedPath();
-      if (Array.isArray(path)) return path;
-    }
-  } catch {
-    // Fall through to the target-ancestor walk below.
-  }
+function ancestorPath(target: EventTarget): readonly unknown[] {
   // No composedPath (older harness / exotic event): walk the target chain
   // directly, crossing shadow boundaries through hosts where visible.
   const out: unknown[] = [];
@@ -176,9 +143,17 @@ export function acceptPendingIslandEvent(
   target: EventTarget,
   declaredTags?: ReadonlySet<string> | readonly string[],
 ): boolean {
+  return acceptPendingPath(composedPathOf(event), target, declaredTags);
+}
+
+export function acceptPendingPath(
+  composed: EventTarget[] | undefined,
+  target: EventTarget,
+  declaredTags?: ReadonlySet<string> | readonly string[],
+): boolean {
+  const hasDeclared = declaredTags !== undefined && declaredTagCount(declaredTags) > 0;
   try {
-    const hasDeclared = declaredTags !== undefined && declaredTagCount(declaredTags) > 0;
-    const path = eventPathNodes(event, target);
+    const path = composed ?? ancestorPath(target);
     if (hasDeclared) {
       const lookup = Array.isArray(declaredTags)
         ? new Set(declaredTags.map((tag) => tag.toLowerCase()))
@@ -190,7 +165,7 @@ export function acceptPendingIslandEvent(
       return false;
     }
     for (const node of path) {
-      if (!isIslandHostTag(node)) continue;
+      if (!tagNameOf(node).includes('-')) continue;
       // A pending host anywhere on the path (delayed / idle / visible /
       // nested-late / morph-added) keeps the record capturable.
       if (!isPreUpgradeIslandSettled(node as object)) return true;
@@ -200,7 +175,6 @@ export function acceptPendingIslandEvent(
   } catch {
     // Strict mode fails closed (never let an undecodable event occupy the
     // bounded queue); legacy mode preserves the old uncertainty-captures rule.
-    const hasDeclared = declaredTags !== undefined && declaredTagCount(declaredTags) > 0;
     return !hasDeclared;
   }
 }
@@ -288,11 +262,18 @@ export function listenForPreUpgradeEvent(
   root: EventTarget,
   type: string,
   store: Pick<PreUpgradeRecordStore<CapturedPreUpgradeEvent>, 'replaceFor'>,
-  accept: (event: Event, target: EventTarget) => boolean,
+  accept: (event: Event, target: EventTarget, path?: EventTarget[]) => boolean,
 ): EventListener {
   const listener: EventListener = (event) => {
-    const target = resolveCaptureTarget(event);
-    if (!target || !accept(event, target)) return;
+    const path = composedPathOf(event);
+    let head: EventTarget | undefined;
+    try {
+      head = path?.[0];
+    } catch {
+      // A throwing path head still permits the retargeted target (#942).
+    }
+    const target = head || event.target;
+    if (!target || !accept(event, target, path)) return;
     store.replaceFor({ target, type, event, seq: ++preUpgradeCaptureSequence });
   };
   root.addEventListener(type, listener, { capture: true });

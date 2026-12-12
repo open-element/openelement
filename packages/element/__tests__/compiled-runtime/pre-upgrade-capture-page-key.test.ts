@@ -13,6 +13,7 @@
  * contributes its declared tags to the document-keyed set the filter reads.
  */
 import { expect, test } from 'vitest';
+import { acceptPendingIslandEvent } from '../../src/internal/compiled/runtime/pre-upgrade-event-path.ts';
 import { type FacadeDom, FacadeElement, installFacadeDom } from './facade-dom.ts';
 import { click } from './pre-upgrade-helpers.ts';
 
@@ -34,6 +35,56 @@ function detach(...hosts: FacadeElement[]): void {
     if (host.parentNode) host.parentNode.removeChild(host);
   }
 }
+
+test('one composed path supplies both the captured target and its pending owner', () => {
+  const host = new FacadeElement('oe-page-snapshot', dom.document);
+  const shadow = host.attachShadow({ mode: 'open' });
+  const button = new FacadeElement('button', dom.document);
+  shadow.appendChild(button);
+  attach(host);
+  let reads = 0;
+  host.addEventListener(
+    'click',
+    (event) => {
+      expect(event.target).toBe(host);
+      event.composedPath = () => (++reads === 1 ? [button, shadow, host] : []);
+    },
+    { capture: true, once: true },
+  );
+  try {
+    ensurePreHydrationClickCapture(asNode(host), ['oe-page-snapshot']);
+    button.dispatchEvent(click());
+    expect(reads).toBe(1);
+    const fired: string[] = [];
+    button.addEventListener('click', () => fired.push('button'));
+    replayPreUpgradeCaptures(asNode(host));
+    expect(fired).toEqual(['button']);
+  } finally {
+    detach(host);
+  }
+});
+
+test('unavailable paths use ancestors, empty paths and unreadable ancestors stay distinct', () => {
+  const host = new FacadeElement('oe-fallback', dom.document);
+  const button = new FacadeElement('button', dom.document);
+  host.attachShadow({ mode: 'open' }).appendChild(button);
+  const tags = ['OE-FALLBACK'];
+  const event = click();
+  event.composedPath = () => {
+    throw new Error('unavailable');
+  };
+  const broken = {
+    get parentNode() {
+      throw new Error('unreadable');
+    },
+  } as unknown as EventTarget;
+  const input = event as unknown as Event;
+  expect(acceptPendingIslandEvent(input, asNode(button), tags)).toBe(true);
+  expect(acceptPendingIslandEvent(input, broken, tags)).toBe(false);
+  expect(acceptPendingIslandEvent(input, broken)).toBe(true);
+  event.composedPath = () => [];
+  expect(acceptPendingIslandEvent(input, asNode(button), tags)).toBe(false);
+});
 
 test('a capture installed on an element still feeds the nested-pending-island filter', () => {
   const outer = new FacadeElement('oe-page-key-outer', dom.document);
