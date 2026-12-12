@@ -194,7 +194,11 @@ function Profile(props) {
 }
 export default Profile;
 `;
-    expect(codes(laneError(source))).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.UNDECLARED_PROPS]);
+    const error = laneError(source);
+    expect(codes(error)).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.UNDECLARED_PROPS]);
+    const message = error.diagnostics[0]!.message;
+    expect(message).toContain('Declare each prop in openElement.properties');
+    expect(message).toContain('remove the parameter if unused');
   });
 
   test('a destructured props parameter with no declared table refuses as undeclared props', () => {
