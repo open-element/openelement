@@ -60,9 +60,9 @@ export default defineConfig({
 | 通道 | 承载什么 | 如何交付 |
 | --- | --- | --- |
 | document | token/角色表、引擎的 preflight 层，以及 light DOM 用到的工具类 | 一份编译后、内容寻址的样式表，由每个文档的 `<head>` 链接（引擎自身的编译，由所选 provider 驱动） |
-| component | 某个 **shadow root** 已准入 class 所需的工具类 | 同一 provider 针对 shadow 候选集的编译产物，经框架的样式资产协议交付——由每个 DSD 模板声明，并在每个 realm 内被采纳为一张共享的 `CSSStyleSheet` |
+| component | shadow 组件使用的工具类 | 服务端渲染时由 DSD 模板链接样式表。纯客户端的 shadow 组件在创建根后通过 `adoptedStyleSheets` 应用样式 |
 
-这个划分不是打包细节：把 reset 或 token 表放进组件的 shadow 树，会改变每一个既有组件的渲染方式，所以 component 样式表只承载工具类，document 样式表拥有一切全局内容。应用自己撰写的 `.css` 文件按它自己的 import 路径走；由引擎编译的样式表则由所选 provider 决定去向。
+全局重置和设计变量由文档样式表提供。组件样式表只包含工具类。手写 CSS 的引入方式见[样式指南](/zh/guide/styling)。
 
 `tailwind` 决定这条管线是否存在，而包也可以自己声明这个需求。省略该键时，只有**被准入的包声明了需求**才会编译 Tailwind：被接纳的包——显式声明、或由应用真实导入推导而来（见下文 `packageIslands`）——其 manifest 里的 `openElement.tailwind` 块（`OpenElementExtensions`，框架在标准包 manifest 上的命名空间扩展——不是第二种元数据格式，也不是 `custom-elements.json`：Custom Elements Manifest 依旧是标签、属性、成员、事件、slot 与 part 的通用交换权威）要么要求编译（`required: true`——此时关闭该入口会让构建以带码诊断失败，而不是发出没有样式的组件），要么提供随它一起编译的包自有样式源（`sources: ['./theme.css']`，包内相对路径，在已安装的包内解析）。使用方无需重复属主的样式源：声明的源先编译，应用自己的 `theme` 条目在其后；同一个文件即使以不同写法出现两次也只编译一次（按解析到的文件去重）。应用本地的 class 不会自行打开这条管线——自己写 utility 的应用要自己声明 `tailwind`。`true` 只编译声明的源、不含应用自己的源；`false` 完全关闭管线（不加载 peer、不编译、不产出样式表），并在被准入组件要求编译时失败关闭。
 

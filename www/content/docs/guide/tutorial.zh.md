@@ -94,7 +94,7 @@ export default definePage(HelloPage, {
 
 关于这个模块，现在就该知道两件事：
 
-- 它是一个**服务端函数页**：编译器把导出的函数降级成一个生成式 HTML 构造器，所以这个页面在构造上就在服务端渲染，页面函数本身不进入客户端模块。
+- 这是一个**服务端函数页**。服务端执行页面函数并返回 HTML，浏览器无需下载这个函数。
 - `definePage` 只接受 `route`、`head`、`renderIntent`、`props` 和 `error`。没有 `render()` 字段，也没有 `route.path`——URL 由文件名决定。
 
 预期结果：dev server 不需要重启就会接管新文件。在开发服务器地址打开 `/hello`，或检查响应：
@@ -154,9 +154,8 @@ export function HelloPage() {
   return (
     <section>
       <h1>Hello from a page</h1>
-      <p>This markup is server-rendered HTML, with no client JavaScript.</p>
       <section class='demo'>
-        <p>The server sent this counter's markup; the browser upgrades it on idle.</p>
+        <p>The server renders this counter. It becomes interactive when the browser is idle.</p>
         <hello-counter></hello-counter>
       </section>
     </section>

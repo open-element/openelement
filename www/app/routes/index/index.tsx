@@ -43,8 +43,7 @@ const content = {
     glossDsd:
       'ships a component’s shadow root as HTML, so it renders before any JavaScript arrives.',
     glossHydrationTerm: 'Hydration',
-    glossHydration:
-      'when an island’s chunk — the one JavaScript file that island ships — upgrades the server HTML in place.',
+    glossHydration: 'when the browser connects an island’s behavior to its existing HTML.',
     commandLabel: 'Install command',
     commandRequirement: 'Requires Node.js 24.2+.',
     setupGuide: 'Setup guide',
@@ -149,8 +148,7 @@ const content = {
     glossDsdTerm: '声明式 Shadow DOM（DSD）',
     glossDsd: '随 HTML 一起发送组件的 shadow root，JavaScript 加载前即可显示。',
     glossHydrationTerm: '水合',
-    glossHydration:
-      '交互岛的 chunk（该岛单独加载的那一个 JavaScript 文件）就地接管服务端渲染的 HTML。',
+    glossHydration: '浏览器把交互逻辑绑定到服务端已经渲染好的 HTML 上。',
     commandLabel: '安装命令',
     commandRequirement: '需要 Node.js 24.2+。',
     setupGuide: '环境配置指南',

@@ -63,6 +63,16 @@ test('the same export fragments offer concise descriptions in both languages', (
 test('published option paths spell computed keys without compiler-generated symbol IDs', () => {
   const names = exports.flatMap((row) => row.options.map((option) => option.name));
   expect(names.filter((name) => /__@|\.\[/.test(name))).toEqual([]);
-  expect(names).toContain('key[Symbol.toPrimitive]');
+  expect(names).toContain('key');
+  expect(names.filter((name) => /^(key\[Symbol\.|status\.toFixed)/.test(name))).toEqual([]);
   expect(names).toContain('[Symbol.iterator]');
+});
+
+test('the reference distinguishes file configuration from the Vite plugin and platform parameters', () => {
+  const names = (anchor: string) =>
+    exports.find((row) => row.anchor === anchor)!.options.map(({ name }) => name);
+  expect(names('api-router-root-defineConfig')).toContain('dirs.routes');
+  expect(names('api-router-root-defineConfig')).not.toContain('inject.stylesheets');
+  expect(names('api-router-vite-openElement')).toContain('inject.stylesheets');
+  expect(names('api-router-server-runtime-createRequestScope')).toEqual([]);
 });

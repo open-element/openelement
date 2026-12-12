@@ -108,7 +108,7 @@ export default definePage(HelloPage, {
 });
 ```
 
-The component is the module's own exported function, passed to `definePage` by identifier, and the file name owns the URL. The compiler lowers it into a generative HTML constructor, so the page is server-only by construction: it produces no Part Program, no property machinery and never reaches the client, which is why this page ships no JavaScript of its own. The dev server picks the file up without a restart.
+Pass the exported page function to `definePage`. The file name sets the URL. The server runs the function and picks up the new file without a restart.
 
 Expected result: opening `http://localhost:5173/hello` shows the heading. Open the page source (or `curl -s http://localhost:5173/hello | grep -o 'Hello from a page'`) and the heading is in the HTML the server sent — it is not injected by script. The route itself adds no island, so this page ships no client module of its own.
 

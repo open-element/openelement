@@ -108,7 +108,7 @@ export default definePage(HelloPage, {
 });
 ```
 
-组件就是模块自己导出的那个函数，按标识符传给 `definePage`，而 URL 由文件名拥有。编译器把它降级为一个生成式 HTML 构造器，所以这个页面在构造上就是纯服务端的：该页面函数本身不产生客户端 JavaScript。开发服务器不用重启就会拾取该文件。
+把导出的页面函数传给 `definePage`，路由文件名决定 URL。服务端运行这个函数，开发服务器会自动发现新文件。
 
 预期结果：打开 `http://localhost:5173/hello` 能看到该标题。查看页面源代码（或 `curl -s http://localhost:5173/hello | grep -o 'Hello from a page'`），标题就在服务器发出的 HTML 里——它不是由脚本注入的。这条路由本身没有引入 island，所以这个页面不携带自己的客户端模块。
 

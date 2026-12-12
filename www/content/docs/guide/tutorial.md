@@ -94,7 +94,7 @@ export default definePage(HelloPage, {
 
 Two things about that module are worth knowing now:
 
-- It is a *server function page*: the compiler lowers the exported function into a generative HTML constructor, so the page renders on the server by construction — no Part Program and no property machinery, and the browser never receives the function.
+- This is a *server function page*. The server runs the page function and sends HTML. The browser never downloads that function.
 - `definePage` accepts only `route`, `head`, `renderIntent`, `props` and `error`. There is no `render()` field, and no `route.path` — the file name owns the URL.
 
 Expected result: the dev server picks the new file up with no restart. Open `/hello` at the dev server URL, or check the response:
@@ -154,9 +154,8 @@ export function HelloPage() {
   return (
     <section>
       <h1>Hello from a page</h1>
-      <p>This markup is server-rendered HTML, with no client JavaScript.</p>
       <section class='demo'>
-        <p>The server sent this counter's markup; the browser upgrades it on idle.</p>
+        <p>The server renders this counter. It becomes interactive when the browser is idle.</p>
         <hello-counter></hello-counter>
       </section>
     </section>

@@ -3121,16 +3121,53 @@ open-registry-lookup button[type='submit']:focus-visible {
     border-bottom: 1px solid var(--color-border);
   }
 
-  @media (width >= 1101px) {
-    .page-reference :is(#config-options, #element-reference) > [id] {
-      gap: clamp(1rem, 4vw, 3rem);
+  .page-reference #config-options {
+    color: var(--site-muted);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+
+    & b, & code {
+      font-family: var(--font-mono);
+      color: var(--site-ink);
     }
 
-    .page-reference #config-options > [id] {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1.2fr);
+    & b {
+      font-size: var(--text-base);
+    }
+
+    & p {
+      margin-top: var(--spacing);
+      font-size: var(--text-sm);
+    }
+
+    & div > span:not(:empty) {
+      margin-inline-start: var(--spacing);
+    }
+  }
+
+  .ref-config-head {
+    display: none;
+  }
+
+  @media (width >= 1101px) {
+    .page-reference #config-options > :is([id], .ref-config-head) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) 8rem;
+      gap: calc(var(--spacing) * 4);
+    }
+
+    .ref-config-head {
+      border-bottom: 1px solid var(--site-hairline);
+      padding-block: calc(var(--spacing) * 3);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .page-reference #config-options > div > div > span {
+      display: block;
     }
 
     .page-reference #element-reference > [id] {
+      gap: clamp(1rem, 4vw, 3rem);
       grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
     }
   }
@@ -3433,17 +3470,7 @@ open-registry-lookup button[type='submit']:focus-visible {
     max-width: none;
   }
 }
-/* ── Reference package cards (T5b) ────────────────────────────────────────
-   The registry rows used to be a 3-column grid (name+copy | subpath chips |
-   kind), so a long localized description made the left column tall while the
-   middle chips and the right badge stayed pinned to the first line: the row
-   read as three unrelated columns with a large empty gap. The card now aligns
-   name and kind on one header line, then lets chips and the description flow
-   full width beneath it. */
-.page-reference .pkg-card {
-  padding: 1.35rem 0;
-}
-
+/* Reference package cards */
 .page-reference .pkg-card-head {
   display: flex;
   align-items: flex-start;
@@ -3460,22 +3487,8 @@ open-registry-lookup button[type='submit']:focus-visible {
 
 .page-reference .pkg-card-import {
   display: block;
-  margin-top: 0.35rem;
+  margin-top: 0.75rem;
   font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-
-.page-reference .pkg-card-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  margin-top: 0.85rem;
-}
-
-.page-reference .pkg-chip {
-  padding: 0.2rem 0.5rem;
-  font-family: var(--font-mono);
-  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -4186,14 +4199,6 @@ open-section-frame > section > div {
 
 .page-reference .pkg-card-note {
   color: var(--site-muted);
-}
-
-.page-reference .pkg-chip {
-  border: 1px solid var(--site-hairline);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--site-ink-soft);
-  font-size: var(--text-xs);
 }
 
 .page-reference .kind {

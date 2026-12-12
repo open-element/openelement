@@ -1,15 +1,4 @@
-/**
- * The API-reference surface enumerator: it turns each public package entry
- * into the documented export records the reference renders, by reading the
- * TypeScript program the entry participates in.
- *
- * Split out of `generate-api-reference.ts` (Alpha18 wave-5 size pass); every
- * declaration below is the original file's text, moved verbatim. The record
- * shapes (`OptionRecord`/`ExportRecord`/..., including this module's own
- * `ApiReferenceBuild`) are the generator's data model; `enumerateExports`
- * resolves each public symbol to its real declaration, JSDoc, signature and
- * option table.
- */
+/** Resolve the public TypeScript declarations, signatures and option records used by the site. */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +36,6 @@ interface SubpathRecord {
 export interface PackageRecord {
   id: string;
   name: string;
-  importPath: string;
   supportedSubpaths: string[];
   internalSubpaths: string[];
   subpaths: SubpathRecord[];
@@ -71,7 +59,6 @@ export interface ElementRecord {
 export interface ApiReferenceBuild {
   packages: PackageRecord[];
   elements: ElementRecord[];
-  configOptions: OptionRecord[];
   failures: string[];
 }
 
@@ -173,9 +160,11 @@ function signatureOf(
     );
   }
   const type = checker.getTypeOfSymbolAtLocation(target, declaration);
-  const call = checker.getSignaturesOfType(type, ts.SignatureKind.Call)[0];
-  if (call) {
-    return trim(checker.signatureToString(call, declaration, flags), TYPE_LIMIT);
+  const calls = type.getCallSignatures();
+  if (calls.length) {
+    return calls
+      .map((call) => trim(checker.signatureToString(call, declaration, flags), TYPE_LIMIT))
+      .join('\n');
   }
   if (target.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias)) {
     return trim(
@@ -184,16 +173,6 @@ function signatureOf(
     );
   }
   return trim(checker.typeToString(type, declaration, flags), TYPE_LIMIT);
-}
-
-/** True for an object type (interfaces, aliases to object literals). */
-function isObjectType(type: ts.Type): boolean {
-  return (type as ts.ObjectType).objectFlags !== undefined;
-}
-
-/** Union members, or `[]` for a non-union type. */
-function unionMembers(type: ts.Type): readonly ts.Type[] {
-  return type.isUnion() ? type.types : [];
 }
 
 /**
@@ -214,24 +193,18 @@ function unwrapOptional(type: ts.Type): ts.Type {
  * dictionaries and callable types are reported as a type text instead — a
  * string's own prototype members are never options.
  */
-function isOptionBag(type: ts.Type): boolean {
-  if (!isObjectType(type)) return false;
+function isOptionBag(type: ts.Type, checker: ts.TypeChecker): boolean {
+  if (!(type.flags & ts.TypeFlags.Object) || checker.isArrayType(type) || checker.isTupleType(type))
+    return false;
   if (type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0) return false;
   if (type.getStringIndexType() || type.getNumberIndexType()) return false;
-  const flags = type.getFlags();
-  if (
-    flags &
-    (ts.TypeFlags.Array | ts.TypeFlags.Tuple | ts.TypeFlags.Union | ts.TypeFlags.Intersection)
-  ) {
-    return false;
-  }
   const count = type.getProperties().length;
   return count > 0 && count <= 24;
 }
 
 interface OptionTableContext {
+  expanded: Set<ts.Type>;
   checker: ts.TypeChecker;
-  visited: Set<number>;
   depth: number;
 }
 
@@ -241,13 +214,12 @@ interface OptionTableContext {
  * the table renders the real shape instead of an opaque type name; everything
  * else reports its type text.
  */
-export function optionRows(
+function optionRows(
   type: ts.Type,
   context: OptionTableContext,
   prefix: string,
   out: OptionRecord[],
 ): void {
-  if (context.depth > 2) return;
   for (const member of type.getProperties()) {
     const declaration = member.valueDeclaration ?? member.declarations?.[0];
     if (!declaration) continue;
@@ -269,8 +241,9 @@ export function optionRows(
       !('questionToken' in declaration) ||
       (declaration as { questionToken?: ts.QuestionToken }).questionToken === undefined;
     const nested =
-      isOptionBag(declaredType) &&
-      !context.visited.has(declaredType.id) &&
+      isOptionBag(declaredType, context.checker) &&
+      context.depth < 2 &&
+      !context.expanded.has(declaredType) &&
       // A member whose type is a named interface is a group only when its
       // members are all optional (an option bag, not a data record).
       (declaredType.symbol === undefined ||
@@ -285,7 +258,7 @@ export function optionRows(
         }));
     if (nested) {
       const before = out.length;
-      context.visited.add(declaredType.id);
+      context.expanded.add(declaredType);
       context.depth += 1;
       optionRows(declaredType, context, path, out);
       context.depth -= 1;
@@ -313,23 +286,20 @@ function optionsOfSignature(
   const parameterDeclaration =
     parameter.valueDeclaration ?? parameter.declarations?.[0] ?? declaration;
   const parameterType = checker.getTypeOfSymbolAtLocation(parameter, parameterDeclaration);
-  // Optional-parameter unions (`config?: OpenPipelineConfig` resolves to
-  // `OpenPipelineConfig | undefined`) keep the object member; a union of two
-  // real shapes has no single table and renders as a signature only.
-  const bags = [parameterType, ...unionMembers(parameterType)].filter(isOptionBag);
-  const bag = bags.length === 1 ? bags[0] : undefined;
-  if (!bag) return [];
-  const rows: OptionRecord[] = [];
-  optionRows(bag, { checker, visited: new Set([bag.id]), depth: 1 }, '', rows);
-  return rows;
+  const bag = unwrapOptional(parameterType);
+  // Request, Response, URL and other platform objects are parameter types, not options.
+  if (
+    bag.symbol?.declarations?.every((declaration) => declaration.getSourceFile().isDeclarationFile)
+  ) {
+    return [];
+  }
+  return optionsOfType(checker, bag);
 }
 
-/** The member table of a declared options interface/alias. */
-function optionsOfDeclaration(checker: ts.TypeChecker, target: ts.Symbol): OptionRecord[] {
-  const bag = checker.getDeclaredTypeOfSymbol(target);
-  if (!isOptionBag(bag)) return [];
+function optionsOfType(checker: ts.TypeChecker, bag: ts.Type): OptionRecord[] {
+  if (!isOptionBag(bag, checker)) return [];
   const rows: OptionRecord[] = [];
-  optionRows(bag, { checker, visited: new Set([bag.id]), depth: 1 }, '', rows);
+  optionRows(bag, { checker, expanded: new Set([bag]), depth: 1 }, '', rows);
   return rows;
 }
 
@@ -411,7 +381,7 @@ export function enumerateExports(
             kind === 'function' || kind === 'entry'
               ? optionsOfSignature(checker, type, declaration)
               : kind === 'interface' || kind === 'type'
-                ? optionsOfDeclaration(checker, target)
+                ? optionsOfType(checker, checker.getDeclaredTypeOfSymbol(target))
                 : [],
           source: { path: repoRelativePath(file, repoRoot), line },
           stability: 'public',

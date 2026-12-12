@@ -356,9 +356,20 @@ test('each export list can scroll with the document and return to the same compa
 
   const localized = page.locator('#api-router-root-definePage > .ref-summary');
   await expect(localized).toContainText('服务端页面函数');
-  await expect(localized.getByRole('link', { name: '查看函数重载' })).toHaveAttribute(
+  const pageSource = apiReference.packages
+    .find((pkg) => pkg.id === 'router')!
+    .subpaths.find((path) => path.subpath === '.')!
+    .exports.find((item) => item.name === 'definePage')!.source;
+  await expect(localized.getByRole('link', { name: '查看重载声明' })).toHaveAttribute(
     'href',
-    /packages\/router\/src\/authoring\.ts#L505-L511$/,
+    `https://github.com/open-element/openelement/blob/main/${pageSource.path}#L${pageSource.line}`,
+  );
+  const signature = page.locator('#api-router-root-definePage .ref-sig');
+  await expect(signature).toContainText('CustomElementConstructor');
+  await expect(signature).toContainText('ServerPageComponent');
+  await expect(page.locator('[id="config-option-dirs.routes"]')).toContainText('defineConfig()');
+  await expect(page.locator('[id="config-option-inject.stylesheets"]')).toContainText(
+    'openElement()',
   );
   const action = page.locator('#api-protocol-root-ActionResult');
   await expect(action.locator(':scope > .ref-summary')).toContainText(

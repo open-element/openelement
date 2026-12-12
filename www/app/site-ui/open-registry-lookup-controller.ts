@@ -338,9 +338,10 @@ export function connectRegistryLookup(host: HTMLElement, signal: AbortSignal): v
     let lastRow: HTMLElement | null = null;
     const enableRowControls = (row: HTMLElement | null) => {
       const next = row?.querySelector<HTMLElement>('.ref-sig') ?? null;
-      if (next === signature) return;
+      const toggle = row?.querySelector<HTMLElement>('.ref-detail-toggle') ?? null;
+      if (next === signature && toggle === noteToggle) return;
       if (noteToggle) noteToggle.tabIndex = -1;
-      noteToggle = row?.querySelector<HTMLElement>('.ref-detail-toggle') ?? null;
+      noteToggle = toggle;
       if (noteToggle) noteToggle.removeAttribute('tabindex');
       if (signature) {
         signature.tabIndex = -1;
