@@ -75,13 +75,6 @@ interface HtmlRegion {
   unprovable: boolean;
 }
 
-function readTagName(html: string, start: number): { name: string; end: number } | undefined {
-  let end = start;
-  while (end < html.length && /[A-Za-z0-9:._-]/.test(html[end])) end++;
-  if (end === start) return undefined;
-  return { name: html.slice(start, end).toLowerCase(), end };
-}
-
 /**
  * Locate a raw-text element's close and report the content the scan would
  * skip. `undefined` means the close cannot be proven, so the caller fails
@@ -126,6 +119,7 @@ function readAttributes(
   const attributes = new Map<string, string>();
   let index = from;
   while (index < html.length) {
+    if (html[index] === '>') return { attributes, end: index + 1, selfClosing: false };
     token.lastIndex = index;
     const match = token.exec(html);
     if (!match) {
@@ -202,6 +196,7 @@ export function visitRenderedTags(
   html: string,
   visit: (tag: RenderedTag, openingEnd: number) => boolean | void,
 ): boolean {
+  const tagName = /[A-Za-z][A-Za-z0-9:._-]*/y;
   let index = 0;
   const templates: Array<'inert' | 'open' | 'closed'> = [];
   let inertTemplates = 0;
@@ -257,15 +252,15 @@ export function visitRenderedTags(
       continue;
     }
     const closing = next === '/';
-    const nameStart = start + (closing ? 2 : 1);
-    const tag = readTagName(html, nameStart);
-    if (!tag || !/[A-Za-z]/.test(html[nameStart])) {
+    tagName.lastIndex = start + (closing ? 2 : 1);
+    const tag = tagName.exec(html);
+    if (!tag) {
       index = start + 1;
       continue;
     }
-    const parsed = readAttributes(html, tag.end);
+    const parsed = readAttributes(html, tagName.lastIndex);
     if (!parsed) return false;
-    const { name } = tag;
+    const name = tag[0].toLowerCase();
     const { attributes } = parsed;
     index = parsed.end;
     const htmlRules = htmlContent();

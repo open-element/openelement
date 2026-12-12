@@ -63,6 +63,21 @@ function makeApp() {
   });
 }
 
+test('tag names start at the opening delimiter and preserve attribute and opening boundaries', () => {
+  const html = '<1skip><:skip><A:0._-><b title=">" TITLE=ignored><i>';
+  const seen: Array<[string, number, string | undefined]> = [];
+  expect(
+    visitRenderedTags(html, ({ name, attributes }, end) => {
+      seen.push([name, end, attributes.get('title')]);
+    }),
+  ).toBe(true);
+  expect(seen).toEqual([
+    ['a:0._-', html.indexOf('<b'), undefined],
+    ['b', html.indexOf('<i>'), '>'],
+    ['i', html.length, undefined],
+  ]);
+});
+
 test('normal comments still hide their content from the walk', () => {
   const { tags, complete } = visit('<!-- <my-counter></my-counter> --><p>Copy</p>');
   expect(complete).toBe(true);
