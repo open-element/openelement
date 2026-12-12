@@ -27,7 +27,7 @@
  *
  * Set OE_KEEP_FIXTURE=1 to keep the temp apps for inspection.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import {
   mkdir,
@@ -43,9 +43,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseDiagnosticReport } from '@openelement/protocol/diagnostics';
 import { afterAll, expect, test } from 'vitest';
+import { runBuild, write } from './composition-build-testlib.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
 const fixtureRoots: string[] = [];
 
@@ -53,11 +53,6 @@ afterAll(async () => {
   if (process.env.OE_KEEP_FIXTURE) return;
   for (const root of fixtureRoots.splice(0)) await rm(root, { recursive: true, force: true });
 });
-
-async function write(joinedPath: string, content: string): Promise<void> {
-  await mkdir(joinedPath.slice(0, joinedPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinedPath, content, 'utf8');
-}
 
 /** How a dependency reaches the app's resolution: the four layouts that matter. */
 type InstallLayout = 'symlink' | 'copy' | 'pnpm' | 'tarball';
@@ -316,11 +311,7 @@ async function buildProbeApp(...args: Parameters<typeof writeProbeApp>): Promise
 }
 
 async function buildProbe(appDir: string, ...flags: string[]) {
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI, ...flags], { cwd: appDir });
-  let logs = '';
-  build.stdout.on('data', (chunk) => (logs += chunk));
-  build.stderr.on('data', (chunk) => (logs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
+  const { code, output: logs } = await runBuild(appDir, ...flags);
   if (process.env.OE_KEEP_FIXTURE) console.log(`[fixture] ${appDir}`);
   return { appDir, logs, code };
 }
@@ -449,12 +440,7 @@ test('an imported element module whose manifest is invalid fails the build with 
     tagName: 'broken-widget',
     broken: true,
   });
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
-  let logs = '';
-  build.stdout.on('data', (chunk) => (logs += chunk));
-  build.stderr.on('data', (chunk) => (logs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
-  if (process.env.OE_KEEP_FIXTURE) console.log(`[fixture] ${appDir}`);
+  const { code, logs } = await buildProbe(appDir);
   expect(code, 'the invalid manifest must fail the build').not.toEqual(0);
   expect(logs, 'the manifest scan names the package and the defect').toContain(
     'Invalid manifest in @probe/broken',
@@ -529,11 +515,5 @@ async function buildProbeAppWithPackages(spelling: ConfigSpelling) {
   });
   await writeComponentPackage(appDir, '@probe/a', { tagName: 'probe-widget' });
   await writeComponentPackage(appDir, '@probe/b', { tagName: 'probe-widget' });
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
-  let logs = '';
-  build.stdout.on('data', (chunk) => (logs += chunk));
-  build.stderr.on('data', (chunk) => (logs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
-  if (process.env.OE_KEEP_FIXTURE) console.log(`[fixture] ${appDir}`);
-  return { appDir, logs, code };
+  return buildProbe(appDir);
 }

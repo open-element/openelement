@@ -20,23 +20,13 @@
  *   naming both the module/line and the cycle chain.
  */
 
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import {
-  access,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { runBuild, write } from './composition-build-testlib.ts';
 import type { Browser, BrowserType } from 'playwright';
 import { createServer } from 'vite';
 import { compileGeneratedElementCrossModuleIfAdmitted } from '@openelement/compiler';
@@ -51,13 +41,7 @@ import {
 } from './shared-recipe-crosslane-cases.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 const CHILD_IDENTITY = 'app/components/child.tsx#Child';
-
-async function write(joinPath: string, content: string): Promise<void> {
-  await mkdir(joinPath.slice(0, joinPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinPath, content, 'utf8');
-}
 
 const PAGE = `/** @jsxImportSource @openelement/element */
 import { defineIslandConfig } from '@openelement/router';
@@ -168,15 +152,6 @@ async function createFixture(): Promise<string> {
     join(appDir, 'node_modules', 'hono'),
   );
   return appDir;
-}
-
-async function runBuild(appDir: string): Promise<{ code: number; output: string }> {
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
-  let output = '';
-  build.stdout.on('data', (chunk) => (output += chunk));
-  build.stderr.on('data', (chunk) => (output += chunk));
-  const [code] = await once(build, 'close');
-  return { code: code ?? -1, output };
 }
 
 /** The emitted client island chunks' concatenated bytes (dev-readable markers). */

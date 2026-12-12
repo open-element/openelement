@@ -23,40 +23,25 @@
  *     joined chunk URLs.
  */
 
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { runBuild, write } from './composition-build-testlib.ts';
 import { serveFetch } from '../src/internal/node-http.ts';
 import { createFetchHandler, importRequestTimeServer } from '../src/vite/internal/static-serve.ts';
 import type { BrowserEntryGraphArtifact } from '../src/vite/internal/browser-entry-graph-artifact.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
 interface Fixture {
   appDir: string;
 }
 
 const fixtureRoots: string[] = [];
-
-async function write(joinPath: string, content: string): Promise<void> {
-  await mkdir(joinPath.slice(0, joinPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinPath, content, 'utf8');
-}
 
 async function buildFixture(): Promise<Fixture> {
   const created = await mkdtemp(join(tmpdir(), 'oe external-consumer ~ '));
@@ -460,16 +445,12 @@ export default definePage(JsxPage, { renderIntent: { mode: 'static' } });
 }
 
 let fixture: Fixture;
-let buildLogs = '';
 
 beforeAll(async () => {
   fixture = await buildFixture();
   // Plain Node child process — the same launcher the fixture harnesses and
   // generated projects use. No test-runner resolver, no experimental flags.
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: fixture.appDir });
-  build.stdout.on('data', (chunk) => (buildLogs += chunk));
-  build.stderr.on('data', (chunk) => (buildLogs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
+  const { code, output: buildLogs } = await runBuild(fixture.appDir);
   expect(code, `external consumer build failed:\n${buildLogs}`).toEqual(0);
   if (process.env.OE_KEEP_FIXTURE) console.log(`[fixture] ${fixture.appDir}`);
 }, 240_000);
@@ -843,11 +824,7 @@ customElements.define('foreign-badge', class extends HTMLElement {
     join(appDir, 'node_modules', 'tailwindcss'),
   );
 
-  let logs = '';
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
-  build.stdout.on('data', (chunk) => (logs += chunk));
-  build.stderr.on('data', (chunk) => (logs += chunk));
-  const [code] = await once(build, 'exit');
+  const { code, output: logs } = await runBuild(appDir);
   expect(code, logs).toBe(0);
   const distDir = join(appDir, 'dist');
   const html = await readFile(join(distDir, 'index.html'), 'utf8');

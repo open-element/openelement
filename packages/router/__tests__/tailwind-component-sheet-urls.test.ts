@@ -22,21 +22,12 @@
  * emits it as a content-addressed asset).
  */
 
-import { spawn } from 'node:child_process';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { runBuild, write } from './composition-build-testlib.ts';
 import {
   COMPONENT_SHEET_SPECIFIER,
   componentStyleSheetPlugin,
@@ -46,7 +37,6 @@ import {
 import { styleAssetFileName } from '../src/vite/internal/style-assets.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
 /** A font below Vite's default 4096-byte inline limit, and one above it. */
 const SMALL_FONT = Buffer.alloc(2048, 7);
@@ -257,11 +247,6 @@ test('changing the referenced asset bytes changes the sheet identity — never a
 
 const fixtureRoots: string[] = [];
 
-async function write(path: string, content: string | Uint8Array): Promise<void> {
-  await mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-  await writeFile(path, content);
-}
-
 async function buildFixture(): Promise<string> {
   const created = await mkdtemp(join(tmpdir(), 'oe-tailwind-component-urls-'));
   // Node resolution answers realpaths (macOS /var vs /private/var).
@@ -372,14 +357,10 @@ async function buildFixture(): Promise<string> {
 }
 
 let appDir: string;
-let buildLogs = '';
 
 beforeAll(async () => {
   appDir = await buildFixture();
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
-  build.stdout.on('data', (chunk) => (buildLogs += chunk));
-  build.stderr.on('data', (chunk) => (buildLogs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
+  const { code, output: buildLogs } = await runBuild(appDir);
   expect(code, `tailwind component url fixture build failed:\n${buildLogs}`).toEqual(0);
   if (process.env.OE_KEEP_FIXTURE) console.log(`[fixture] ${appDir}`);
 }, 240_000);
