@@ -20,6 +20,7 @@ const locales = [
     releaseNotes: 'release notes',
     copyName: 'Copy install command',
     sourceCopyName: 'Copy component source',
+    sourceLabel: 'Component body',
     menuName: 'Navigation',
     mobileNavName: 'Mobile navigation',
   },
@@ -37,6 +38,7 @@ const locales = [
     releaseNotes: '发布说明',
     copyName: '复制安装命令',
     sourceCopyName: '复制组件源码',
+    sourceLabel: '组件主体',
     menuName: '导航',
     mobileNavName: '移动端导航',
   },
@@ -80,7 +82,17 @@ for (const locale of locales) {
         .split('\n')
         .map((line) => line.trimEnd())
         .join('\n');
-      expect((await main.locator('pre').textContent())?.trimEnd()).toBe(sample);
+      const sourceRegion = main.getByRole('region', { name: locale.sourceLabel });
+      const pre = sourceRegion.locator('pre');
+      expect((await pre.textContent())?.trimEnd()).toBe(sample);
+      await expect(main.locator('.home-source-toggle')).toBeHidden();
+      await expect(pre).toHaveCSS('overflow-y', 'auto');
+      await pre.scrollIntoViewIfNeeded();
+      const lastLine = pre.locator('.line').last();
+      await expect(lastLine).not.toBeInViewport();
+      await pre.press('End');
+      await expect(pre).toBeFocused();
+      await expect(lastLine).toBeInViewport();
       // Without JavaScript, the server-rendered readout replaces the counter
       // and has no tab stop.
       await expect(main.locator('open-counter')).toBeHidden();

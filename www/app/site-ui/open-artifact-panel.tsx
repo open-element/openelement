@@ -14,7 +14,7 @@ import { defineIslandConfig } from '@openelement/router';
  *
  * `root: 'light'` is the ROOT this component already had. The class lane
  * rendered it in the document tree, `www/assets/site-chrome.css` selects
- * `open-artifact-panel .panel::before` there, and the built page carries
+ * `open-artifact-panel > .panel` there, and the built page carries
  * `data-oe-light`. Declaring `shadow` would be a behaviour change dressed as a
  * migration.
  */
@@ -24,12 +24,6 @@ export const openElement = defineIslandConfig({
 });
 
 /**
- * Presentation is authored as Tailwind utilities on this markup; the linked
- * document stylesheet (`www/assets/site-chrome.css`) keeps only the host box and the
- * `.panel::before` pseudo-element — a pseudo box plus its mask/background stack
- * is the irreducible part markup cannot address. One owner per property:
- * nothing in the sheet is also a utility here.
- *
  * The component has no property rows: every caller supplies content through the
  * `label`, `meta` and default slots, so there is no reactive surface to bind.
  */

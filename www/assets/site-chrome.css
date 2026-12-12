@@ -274,18 +274,13 @@ open-search .search-hit-mark {
   color: var(--site-ink);
 }
 
-/* The docs grid-paper wash and the sidebar's inset violet shadow were the old
- * brand; the unified canvas is flat. */
-.oe-content-frame {
+.oe-content-frame,
+.oe-content-frame > nav {
   background-color: var(--site-ground);
-  background-image: none;
 }
 
 .oe-content-frame > nav {
   border-inline-end-color: var(--site-hairline);
-  background: var(--site-ground);
-  background-image: none;
-  box-shadow: none;
   scroll-padding-block: 0.375rem;
 }
 
@@ -524,6 +519,8 @@ open-site-menu {
   z-index: 110;
   display: none;
   min-width: 13rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
   padding: 0.5rem;
   border: 1px solid var(--color-border);
   border-radius: 8px;
@@ -1051,6 +1048,7 @@ html:not([data-js]) .home-counter-static {
 }
 
 .page-home .home-alpha a {
+  display: inline-block;
   color: var(--site-ink);
   text-decoration-line: underline;
   text-decoration-color: var(--home-rule-strong);
@@ -1861,8 +1859,7 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
      of the scrollport, the bottom padding is zero — so line 13 begins exactly
      at the clip edge instead of bleeding its glyphs into the padding. */
   padding: 0.9rem 1rem 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto;
   max-height: calc(12 * 1.5em + 0.9rem);
   background: transparent;
   color: var(--site-ink-soft);
@@ -1871,18 +1868,21 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
   line-height: 1.5;
   white-space: pre;
   tab-size: 2;
+  scrollbar-width: thin;
+}
+
+/* Keep both axes scrollable until the disclosure can reveal the full sample. */
+.page-home .home-source:not([data-source-expanded]):has(open-source-toggle:defined) pre {
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 
-/* No scrollbar may steal a line of height while the panel is collapsed; the
-   footer's "scroll →" cue is the affordance instead. */
-.page-home .home-source:not([data-source-expanded]) pre::-webkit-scrollbar {
+.page-home .home-source:not([data-source-expanded]):has(open-source-toggle:defined) pre::-webkit-scrollbar {
   display: none;
 }
 
 /* Keep the overflow cue and line count in flow after the exact last line. */
 .page-home .home-source-foot {
-  position: relative;
   display: flex;
   min-height: 2.45rem;
   align-items: center;
@@ -1916,24 +1916,6 @@ open-source-toggle {
 .page-home .home-source[data-source-expanded] pre {
   max-height: none;
   padding-block-end: 0.9rem;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-
-.page-home .home-source-meta {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-end: 0.65rem;
-  color: var(--site-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-micro);
-  white-space: nowrap;
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-open-source-toggle:defined + .home-source-meta {
-  display: none;
 }
 
 /* Horizontal overflow is invisible on a dark pre; the fade and the cue say
@@ -2388,12 +2370,6 @@ open-source-toggle:defined .home-source-toggle {
   }
 }
 
-@media (forced-colors: active) {
-  .page-home .home-release-dot {
-    background: CanvasText;
-  }
-}
-
 /* open-article-view (compiled light host): its ONE authored rule is the host
  * box. It lives here for the same reason open-reading-shell's does — but also
  * because the article chain's renderers are server FUNCTION pages, whose
@@ -2557,43 +2533,9 @@ open-reading-shell[footer] .footer:has(> slot > [data-pager]):not(:has(> slot > 
   }
 }
 
-/* open-artifact-panel — same document-sheet delivery as the reading shell. */
-
-/* open-artifact-panel — the irreducible authored rules (alpha15 utility-first
- * migration).
- *
- * Kept here, and why:
- *   - the host box (the host tag is not authored markup);
- *   - `.panel::before` is a pseudo-element carrying the two-layer grid
- *     formula plus its mask-image fade — markup cannot address a pseudo box
- *     and the mask/background stack is the irreducible part of the surface.
- *     The `panel` class is the pseudo's subject in the markup.
- *
- * Everything else — the panel surface (box, min-height, radius, border,
- * background formula, inset edge highlight), the header rail and the body
- * offset — is authored as Tailwind utilities in open-artifact-panel.tsx. One
- * owner per property: nothing here is also a utility.
- */
 open-artifact-panel {
   display: block;
   min-width: 0;
-}
-
-open-artifact-panel .panel::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.5;
-  background:
-    linear-gradient(90deg,
-color-mix(in srgb,
-var(--color-primary) 12%,
-transparent) 1px,
-transparent 1px)
-    linear-gradient(color-mix(in srgb, var(--color-primary) 9%, transparent) 1px, transparent 1px);
-  background-size: 34px 34px;
-  mask-image: linear-gradient(135deg, black, transparent 72%);
 }
 
 /* open-section-frame — same document-sheet delivery as the reading shell. */
@@ -4298,6 +4240,20 @@ open-section-frame > section > div {
   color: var(--site-ink);
 }
 
+/* Forced colors can put a Canvas backplate behind text. Keep inverse labels
+   legible against that surface and use a border to retain their shape. */
+@media (forced-colors: active) {
+  .page-home .home-button-primary,
+  .page-home .home-button-primary:hover,
+  .page-reference .kind-core,
+  .page-reference .kind-build,
+  .page-roadmap .timeline :is([data-stamp='current'], [data-stamp='baseline']) > div > span:nth-child(2) {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+}
+
 .page-roadmap .timeline .font-serif {
   font-family: var(--font-sans);
   font-style: normal;
@@ -4430,10 +4386,6 @@ open-artifact-panel > .panel {
   border-radius: var(--radius-lg);
   background: var(--site-panel);
   box-shadow: none;
-}
-
-open-artifact-panel .panel::before {
-  display: none;
 }
 
 open-standards-visual .package {
