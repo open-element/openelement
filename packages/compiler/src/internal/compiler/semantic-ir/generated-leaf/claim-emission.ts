@@ -81,7 +81,7 @@ import {
 } from './claim-cursor.ts';
 import {
   compactClaimPrologueLines,
-  countClaimFootprint,
+  hasMultipleClaimElements,
   emitClaimHtmlNamespace,
   emitClaimedDirectory,
 } from './claim-node-write.ts';
@@ -269,11 +269,10 @@ export function emitClaimFunction(
   // check. The non-shared path already validates its root before phase 2.
   state.claimActivationVar = useShared ? CLAIM_ACTIVATION : null;
   const rootDirectory = staticElementDirectory(component.roots);
-  const footprint = countClaimFootprint(component, useShared, !useShared && rootDirectory !== null);
-  if (footprint.htmlElements >= 2) {
+  if ((useShared || rootDirectory === null) && hasMultipleClaimElements(component, useShared)) {
     state.claimCompact = {
       file,
-      enableClaimEl: true,
+      usedSvg: false,
       usedFile: false,
       usedLoc: false,
       usedEmpty: false,

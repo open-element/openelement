@@ -218,85 +218,67 @@ export function emitClaimStaticAttributeSeed(
   );
 }
 
-export function tryEmitCompactHtmlElementClaim(
+export function tryEmitCompactElementClaim(
   state: EmitState,
   cursor: string,
   elementVar: string,
   tag: string,
   attributes: readonly FunctionModelAttribute[],
+  namespace: 'html' | 'svg',
   emptyChildren: boolean,
   where: string,
   anchor?: SpanLike,
 ): boolean {
   const compact = state.claimCompact;
-  if (
-    compact === undefined ||
-    !compact.enableClaimEl ||
-    (anchor !== undefined && anchor.file !== compact.file)
-  ) {
+  if (compact === undefined || (anchor !== undefined && anchor.file !== compact.file)) {
     return false;
   }
   compact.usedFile = true;
   compact.usedClaimEl = true;
+  if (namespace === 'svg') compact.usedSvg = true;
   const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
   const line = anchor?.line ?? 0;
   const column = anchor?.column ?? 0;
   push(
     state,
-    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column});`,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespace === 'svg' ? ', 1' : ''});`,
     anchor,
   );
   return true;
 }
 
-export function countClaimFootprint(
+/** Directory claims and nested hosts use their own assertions. */
+export function hasMultipleClaimElements(
   component: FunctionModelComponent,
   useShared: boolean,
-  usesDirectoryFastPath: boolean,
-): { readonly htmlElements: number; readonly originCount: number } {
-  if (usesDirectoryFastPath) return { htmlElements: 0, originCount: 0 };
-  let htmlElements = 0;
-  let originCount = 2;
-  const visit = (nodes: readonly FunctionModelNode[], namespace: 'html' | 'svg'): void => {
+): boolean {
+  let count = 0;
+  const visit = (nodes: readonly FunctionModelNode[]): void => {
     for (const node of nodes) {
+      if (count >= 2) return;
       if (node.kind === 'element') {
-        const elementNs = node.tag === 'svg' ? 'svg' : namespace;
-        const isHtml = !node.tag.includes('-') && elementNs === 'html' && namespace === 'html';
-        if (isHtml) {
-          htmlElements += 1;
-        } else {
-          originCount += 4;
+        if (!node.tag.includes('-')) count++;
+        if (!directoryParentAllowed(node.tag) || staticElementDirectory(node.children) === null) {
+          visit(node.children);
         }
-        const usesChildDir =
-          directoryParentAllowed(node.tag) && staticElementDirectory(node.children) !== null;
-        if (!usesChildDir) {
-          if (!isHtml || node.children.length > 0) originCount += 1;
-          visit(node.children, elementNs);
-        }
-      } else if (node.kind === 'dynamic-text') {
-        originCount += 4;
-      } else if (node.kind === 'text') {
-        originCount += 2;
       } else if (node.kind === 'fragment') {
-        visit(node.children, namespace);
+        visit(node.children);
       } else if (node.kind === 'condition') {
-        originCount += 2;
-        visit(node.consequent, namespace);
-        if (node.alternate !== null) visit(node.alternate, namespace);
+        visit(node.consequent);
+        if (node.alternate !== null) visit(node.alternate);
       } else if (node.kind === 'list') {
-        originCount += 3;
-        visit(node.template, namespace);
+        visit(node.template);
       }
     }
   };
-  visit(component.roots, 'html');
-  if (useShared && component.recipes.length > 0) {
+  visit(component.roots);
+  if (count < 2 && useShared && component.recipes.length > 0) {
     const usedIds = referencedRecipeIds(component);
     for (const recipe of component.recipes) {
-      if (usedIds.has(recipe.id)) visit([recipe.target], 'html');
+      if (usedIds.has(recipe.id)) visit([recipe.target]);
     }
   }
-  return { htmlElements, originCount };
+  return count >= 2;
 }
 
 export function compactClaimPrologueLines(state: EmitState): string[] {
@@ -314,16 +296,19 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
   }
   if (compact.usedClaimEl) {
     const mismatch = state.helpers.use('leafClaimMismatch');
-    const assertNs = state.helpers.use('assertElementInHtmlNamespace');
+    const htmlCheck = `${state.helpers.use('assertElementInHtmlNamespace')}(el, where, origin);`;
+    const namespaceCheck = compact.usedSvg
+      ? `if (svg) ${state.helpers.use('assertElementInNamespace')}(el, ${JSON.stringify(SVG_NAMESPACE)}, where, origin); else ${htmlCheck}`
+      : htmlCheck;
     const assertSeed = state.helpers.use('assertStaticAttributeSeed');
     lines.push(
-      '  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column) {',
+      `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${compact.usedSvg ? ', svg' : ''}) {`,
       '    const el = cursor.node;',
       '    const origin = line === 0 ? undefined : { file: __oe_file, line, column };',
       `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,
       '    cursor.node = el.nextSibling;',
       `    if (el.nodeType !== 1 || String(el.localName || el.tagName || "").toLowerCase() !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
-      `    ${assertNs}(el, where, origin);`,
+      `    ${namespaceCheck}`,
       `    ${assertSeed}(el, attrs, where, skip, origin);`,
       `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where, origin);`,
       '    return el;',

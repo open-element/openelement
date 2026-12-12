@@ -4,8 +4,8 @@
  * An `<svg>` subtree lives in the SVG namespace. The mount must create it with
  * `createElementNS` (an HTML-namespaced lookalike renders nothing), and the
  * claim must assert the element's OWN namespace instead of the HTML ancestor
- * walk (the ancestors are legitimately SVG). `foreignObject` switches its
- * children back to HTML in both paths.
+ * walk (the ancestors are legitimately SVG). Camel-case tags such as
+ * `foreignObject` remain outside the admitted grammar.
  *
  * Artifact-level rows only (no browser).
  */
@@ -48,9 +48,10 @@ describe('generated-element SVG subtrees', () => {
       '  return <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"></circle></svg>;\n',
     );
     const claim = section(module, 'function Icon__claim(');
-    // The svg element and its child each assert the SVG namespace.
-    expect(claim.split('assertElementInNamespace(').length - 1).toBe(2);
-    expect(claim.split(`"${SVG_NS}"`).length - 1).toBe(2);
+    // Both calls select the own-namespace assertion in the shared helper.
+    expect(claim.split('assertElementInNamespace(').length - 1).toBe(1);
+    expect(claim.split(`"${SVG_NS}"`).length - 1).toBe(1);
+    expect(claim.match(/= __oe_claimEl\(.*?, 1\);/g)).toHaveLength(2);
   });
 
   test('camelCase SVG tags stay outside the admitted tag grammar', () => {

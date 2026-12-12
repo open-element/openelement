@@ -225,7 +225,7 @@ export interface EmitState {
   /** Compact claim helper tracking for multi-element `<Name>__claim` bodies. */
   claimCompact?: {
     readonly file: string;
-    readonly enableClaimEl: boolean;
+    usedSvg: boolean;
     usedFile: boolean;
     usedLoc: boolean;
     usedEmpty: boolean;

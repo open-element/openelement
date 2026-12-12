@@ -53,7 +53,7 @@ import {
   emitClaimStaticAttributeSeed,
   emitClaimTextSlotWrite,
   emitClaimedDirectory,
-  tryEmitCompactHtmlElementClaim,
+  tryEmitCompactElementClaim,
 } from './claim-node-write.ts';
 
 export function emitClaimInto(
@@ -180,14 +180,13 @@ export function emitClaimInto(
       const elementNamespace = node.tag === 'svg' ? 'svg' : namespace;
       const usedCompactEl =
         !isNestedHost &&
-        elementNamespace === 'html' &&
-        namespace === 'html' &&
-        tryEmitCompactHtmlElementClaim(
+        tryEmitCompactElementClaim(
           state,
           cursor,
           name,
           node.tag,
           node.attributes,
+          elementNamespace,
           node.children.length === 0,
           here,
           node.span,
