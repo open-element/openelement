@@ -16,8 +16,8 @@ interface ThemeDomHarness {
   created: () => number;
   /** How many observers were disconnected. */
   disconnected: () => number;
-  /** Fire the CURRENT observer's callback with one theme-attribute mutation. */
-  fireThemeMutation: () => void;
+  /** Fire the observer registered on a document root. */
+  fireThemeMutation: (root?: HTMLElement) => void;
   restore: () => void;
 }
 
@@ -27,17 +27,21 @@ function installThemeDom(): ThemeDomHarness {
   const previousObserver = globalThis.MutationObserver;
   let created = 0;
   let disconnected = 0;
-  let callback: MutationCallback | undefined;
+  const callbacks = new Map<Node, MutationCallback>();
   class Observer {
-    constructor(observerCallback: MutationCallback) {
+    target!: Node;
+    callback: MutationCallback;
+    constructor(callback: MutationCallback) {
       created++;
-      callback = observerCallback;
+      this.callback = callback;
     }
     observe(target: Node, options: MutationObserverInit): void {
-      expect(target).toBe(document.documentElement);
+      this.target = target;
+      callbacks.set(target, this.callback);
       expect(options).toEqual({ attributes: true, attributeFilter: [THEME_ATTRIBUTE] });
     }
     disconnect(): void {
+      callbacks.delete(this.target);
       disconnected++;
     }
   }
@@ -49,8 +53,8 @@ function installThemeDom(): ThemeDomHarness {
     dataset,
     created: () => created,
     disconnected: () => disconnected,
-    fireThemeMutation: () =>
-      callback?.(
+    fireThemeMutation: (root = document.documentElement) =>
+      callbacks.get(root)?.(
         [{ type: 'attributes', attributeName: THEME_ATTRIBUTE } as unknown as MutationRecord],
         {} as MutationObserver,
       ),
@@ -355,6 +359,41 @@ test('a theme declared while disconnected takes over until the host removes it (
     delete harness.dataset.theme;
     harness.fireThemeMutation();
     expect(host.hasAttribute(THEME_ATTRIBUTE)).toBe(false);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a host adopted into another document follows only its new root', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const local = themeHost('local');
+    const moved = themeHost('moved');
+    const frame = { documentElement: { dataset: { theme: 'light' } } } as Document;
+    harness.dataset.theme = 'dark';
+    manager.connect(local.host);
+    manager.connect(moved.host);
+    expect(harness.created()).toBe(1);
+
+    // Adoption can change ownerDocument before disconnectedCallback runs.
+    Object.defineProperty(moved.host, 'ownerDocument', { value: frame });
+    manager.disconnect(moved.host);
+    manager.connect(moved.host);
+    expect(moved.host.getAttribute(THEME_ATTRIBUTE)).toBe('light');
+    expect(harness.created()).toBe(2);
+    harness.dataset.theme = 'contrast';
+    frame.documentElement.dataset.theme = 'sepia';
+    harness.fireThemeMutation();
+    expect(local.host.getAttribute(THEME_ATTRIBUTE)).toBe('contrast');
+    expect(moved.host.getAttribute(THEME_ATTRIBUTE)).toBe('light');
+    harness.fireThemeMutation(frame.documentElement);
+    expect(moved.host.getAttribute(THEME_ATTRIBUTE)).toBe('sepia');
+
+    manager.disconnect(moved.host);
+    expect(harness.disconnected()).toBe(1);
+    manager.reset();
+    expect(harness.disconnected()).toBe(2);
   } finally {
     harness.restore();
   }

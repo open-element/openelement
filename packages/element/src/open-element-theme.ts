@@ -136,11 +136,10 @@ export const THEME_ATTRIBUTE = 'data-theme';
 /** Owns global styles and document-theme propagation for OpenElement hosts. */
 export class OpenElementThemeManager {
   #styles: StyleSheetLike[] = [];
-  /** Only hosts that follow the document theme need a broadcast subscription. */
-  #connected = new Set<HTMLElement>();
+  /** Each document root shares one observer among its subscribing hosts. */
+  #roots = new Map<HTMLElement, { hosts: Set<HTMLElement>; observer: MutationObserver }>();
   /** Last broadcast per host, retained weakly across disconnect and reset. */
   #broadcastApplied = new WeakMap<HTMLElement, string>();
-  #observer?: MutationObserver;
 
   registerStyles(sheets: unknown | unknown[]): void {
     for (const sheet of Array.isArray(sheets) ? sheets : [sheets]) {
@@ -155,7 +154,7 @@ export class OpenElementThemeManager {
   }
 
   /**
-   * The styles-only reset. Connected hosts and the document observer stay
+   * The styles-only reset. Connected hosts and their observers stay
    * tracked: they are still live, and the base class keeps calling
    * `connect`/`disconnect` for them, so forgetting them here would silently
    * stop one connect's theme propagation. Use {@linkcode reset} for the
@@ -166,15 +165,14 @@ export class OpenElementThemeManager {
   }
 
   /**
-   * Release global styles, subscribers and the document observer for test/HMR
+   * Release global styles, subscribers and document observers for test/HMR
    * isolation. A live host keeps its attribute across reset, so retain the last
    * broadcast value to distinguish it from a host override on reconnect (#773).
    */
   reset(): void {
     this.#styles.length = 0;
-    this.#connected.clear();
-    this.#observer?.disconnect();
-    this.#observer = undefined;
+    for (const { observer } of this.#roots.values()) observer.disconnect();
+    this.#roots.clear();
   }
 
   applyStyles(target: StyleAdoptionTarget, component?: StyleSheetLike | StyleSheetLike[]): void {
@@ -189,10 +187,26 @@ export class OpenElementThemeManager {
       this.disconnect(host);
       return;
     }
-    this.#connected.add(host);
+    const root = (host.ownerDocument ?? globalThis.document)?.documentElement;
+    if (root && typeof MutationObserver !== 'undefined') {
+      let group = this.#roots.get(root);
+      if (!group) {
+        const hosts = new Set<HTMLElement>();
+        const observer = new MutationObserver(() => {
+          const theme = root.dataset?.theme;
+          for (const subscriber of hosts) {
+            if (subscriber.isConnected) this.#syncTheme(subscriber, theme);
+            else this.disconnect(subscriber);
+          }
+        });
+        observer.observe(root, { attributes: true, attributeFilter: [THEME_ATTRIBUTE] });
+        group = { hosts, observer };
+        this.#roots.set(root, group);
+      }
+      group.hosts.add(host);
+    }
     // Resync a manager-written attribute that survived disconnect or reset.
-    this.#syncTheme(host, current);
-    this.#installObserver();
+    this.#syncTheme(host, root?.dataset?.theme, current);
   }
 
   /**
@@ -207,9 +221,11 @@ export class OpenElementThemeManager {
    * attribute need to be NOW" with one rule — the reconnect path is exactly the
    * case where the answer changed while the host was disconnected.
    */
-  #syncTheme(host: HTMLElement, current = host.getAttribute(THEME_ATTRIBUTE)): void {
-    const theme =
-      typeof document === 'undefined' ? undefined : document.documentElement?.dataset?.theme;
+  #syncTheme(
+    host: HTMLElement,
+    theme: string | undefined,
+    current = host.getAttribute(THEME_ATTRIBUTE),
+  ): void {
     if (theme) {
       if (current !== theme) host.setAttribute(THEME_ATTRIBUTE, theme);
       this.#broadcastApplied.set(host, theme);
@@ -222,29 +238,14 @@ export class OpenElementThemeManager {
   }
 
   disconnect(host: HTMLElement): void {
-    if (this.#connected.delete(host) && this.#connected.size === 0) {
-      this.#observer?.disconnect();
-      this.#observer = undefined;
-    }
-  }
-
-  #installObserver(): void {
-    if (
-      this.#observer ||
-      typeof document === 'undefined' ||
-      typeof MutationObserver === 'undefined'
-    )
-      return;
-    const observer = new MutationObserver(() => {
-      for (const host of this.#connected) {
-        if (host.isConnected) this.#syncTheme(host);
-        else this.disconnect(host);
+    // Adoption can change ownerDocument before the old document's disconnect.
+    for (const [root, { hosts, observer }] of this.#roots) {
+      if (!hosts.delete(host)) continue;
+      if (hosts.size === 0) {
+        observer.disconnect();
+        this.#roots.delete(root);
       }
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: [THEME_ATTRIBUTE],
-    });
-    this.#observer = observer;
+      return;
+    }
   }
 }
