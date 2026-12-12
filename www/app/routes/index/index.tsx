@@ -65,6 +65,7 @@ const content = {
     sourceScroll: 'scroll →',
     demoLabel: 'Interactive counter',
     demoNote: 'Rendered on the server',
+    demoLoading: 'Loading…',
     demoLive: 'Use + to count',
     copyDismiss: 'Dismiss copy error',
     counterLabel: 'Count:',
@@ -151,7 +152,7 @@ const content = {
     glossIslandTerm: '交互岛（island）',
     glossIsland: '一个自行水合的交互组件；页面其余部分已经可读，不必等它。',
     glossDsdTerm: '声明式 Shadow DOM（DSD）',
-    glossDsd: '浏览器可直接从 HTML 渲染 shadow root，无需等待 JavaScript。',
+    glossDsd: '不必等 JavaScript 加载，浏览器就能从 HTML 渲染 shadow root。',
     glossHydrationTerm: '水合',
     glossHydration: '浏览器把交互逻辑绑定到服务端已经渲染好的 HTML 上。',
     commandLabel: '安装命令',
@@ -173,6 +174,7 @@ const content = {
     sourceScroll: '横向滚动 →',
     demoLabel: '交互计数器',
     demoNote: '由服务端渲染',
+    demoLoading: '正在加载…',
     demoLive: '按 + 增加计数',
     copyDismiss: '关闭复制错误提示',
     counterLabel: '计数：',
@@ -284,6 +286,7 @@ export function PageHome(props: {
   sourceScroll: string;
   demoLabel: string;
   demoNote: string;
+  demoLoading: string;
   demoLive: string;
   copyDismiss: string;
   counterLabel: string;
@@ -422,11 +425,6 @@ export function PageHome(props: {
             </figcaption>
             <div class='home-window-body'>
               <div class='home-demo home-region home-region-html' id='home-live-demo' tabindex='-1'>
-                {/* The header reflects the island's current phase. CSS keys
-                    the badge to `open-counter:defined`, i.e. the moment the
-                    island chunk registers its element — the same upgrade the
-                    counter below answers clicks with. With JS off, the note
-                    still describes the server-rendered output. */}
                 <div class='home-demo-head'>
                   <span class='home-demo-head-id'>
                     {/* The three layer markers stay in normal flow at
@@ -440,9 +438,12 @@ export function PageHome(props: {
                       <span class='home-region-name'> HTML</span>
                     </span>
                     <span class='home-demo-label'>{props.demoLabel}</span>
-                    <span class='home-demo-state'>
-                      <span class='home-demo-state-dot' aria-hidden='true'></span>
-                      <span class='home-demo-state-text'>{props.demoLive}</span>
+                    <span class='home-demo-state' role='status'>
+                      <span class='home-demo-loading'>{props.demoLoading}</span>
+                      <span class='home-demo-live'>
+                        <span class='home-demo-state-dot' aria-hidden='true'></span>
+                        {props.demoLive}
+                      </span>
                     </span>
                   </span>
                   <span class='home-demo-note'>{props.demoNote}</span>

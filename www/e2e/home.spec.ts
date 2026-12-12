@@ -121,8 +121,7 @@ for (const locale of locales) {
       await expect(main.locator('.home-copy')).toHaveCount(2);
       await expect(main.locator('.home-copy').first()).not.toBeVisible();
       await expect(main.locator('.home-copy').last()).not.toBeVisible();
-      // The hydrated-on-view badge is painted by CSS only once the island
-      // chunk registers the element, so a no-JS reader never sees it.
+      // Static readers see neither a loading message nor an activation hint.
       await expect(main.locator('.home-demo-state')).toBeHidden();
 
       const docs = main.getByRole('link', { name: locale.docs, exact: true });
@@ -345,16 +344,45 @@ test('arrow keys rove the layer group and the hash is a shareable deep link', as
   await expect(page).not.toHaveURL(/#layer=/);
 });
 
-test('the demo head reports the island as hydrated once it wakes', async ({ page }) => {
-  await page.goto('/');
+test('the counter shows pending activation and replays the first click in place', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 660 });
+  const chunk = '**/island-open-counter-*.js';
+  const requested = page.waitForRequest(chunk);
+  const release = Promise.withResolvers<void>();
+  await page.route(chunk, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
   const counter = page.locator('open-counter');
-  const state = page.locator('.home-demo-state');
-  // No-JS coverage (the block above) pins the other half: without the chunk
-  // the badge stays hidden. Here the island is in the hero, so hydrating on
-  // view happens immediately in a JS-enabled browser.
+  const loading = page.getByText('Loading…', { exact: true });
+  const live = page.getByText('Use + to count', { exact: true });
+  const offset = () =>
+    counter.evaluate(
+      (host) =>
+        host.getBoundingClientRect().top -
+        host.closest('#home-live-demo')!.getBoundingClientRect().top,
+    );
+  let before: number;
+  try {
+    await page.goto('/', { waitUntil: 'commit' });
+    await counter.scrollIntoViewIfNeeded();
+    await requested;
+    await page.evaluate(() => document.fonts.ready);
+    await expect(live).toBeHidden();
+    before = await offset();
+    await counter.getByRole('button', { name: 'Increment count, currently 0' }).click();
+    await expect(loading).toBeInViewport();
+    await expect(counter.locator('[aria-live="polite"]')).toHaveText('Count: 0');
+  } finally {
+    release.resolve();
+  }
   await expect.poll(() => counter.evaluate((host) => host.matches(':defined'))).toBe(true);
-  await expect(state).toBeVisible();
-  await expect(state).toContainText('Use + to count');
+  await expect(counter.locator('[aria-live="polite"]')).toHaveText('Count: 1');
+  await expect(loading).toBeHidden();
+  await expect(live).toBeVisible();
+  expect(await offset()).toBeCloseTo(before, 0);
 });
 
 test('the hero labels the source version and the theme control is live on home', async ({

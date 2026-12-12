@@ -243,11 +243,6 @@ open-search .search-hit-mark {
   background: var(--color-primary);
 }
 
-.page-contributing open-code-block pre {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
 @media (max-width: 640px) {
   .page-contributing #contributing-setup-commands pre {
     white-space: pre-wrap;
@@ -937,6 +932,7 @@ open-search .search-popover:has(.search-results[data-scrollable])::after {
 html:not([data-js]) open-search .oe-search-trigger,
 html:not([data-js]) .oe-theme-controls,
 html:not([data-js]) .home-layers,
+html:not([data-js]) .home-demo-state,
 html:not([data-js]) .home-hydrate open-counter {
   display: none !important;
 }
@@ -1110,8 +1106,6 @@ html:not([data-js]) .home-counter-static {
 .page-home .home-gloss dd {
   grid-column: 2;
   margin: 0;
-  text-align: justify;
-  text-justify: inter-word;
   hyphens: auto;
 }
 
@@ -1393,22 +1387,29 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
   letter-spacing: 0.04em;
 }
 
-/* The island's real phase (H1). `open-counter:defined` flips when the island
-   chunk registers the element — the hydration the note describes — so the
-   badge is painted by CSS, not by the island, and cannot claim "hydrated"
-   before the upgrade. With JS off the badge never appears. */
+/* Both labels size the same cell so the button stays under the pointer
+   when the deferred counter upgrades, even in a wrapped phone header. */
 .page-home .home-demo-state {
-  display: none;
-  align-items: center;
-  gap: 0.32rem;
+  display: inline-grid;
   color: var(--site-ink);
   font-family: var(--font-mono);
   font-size: var(--font-size-micro);
   letter-spacing: 0.02em;
 }
 
-.page-home .home-demo:has(open-counter:defined) .home-demo-state {
+.page-home .home-demo-state > span {
+  grid-area: 1 / 1;
+}
+
+.page-home .home-demo-live {
   display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.page-home .home-demo:has(open-counter:not(:defined)) .home-demo-live,
+.page-home .home-demo:has(open-counter:defined) .home-demo-loading {
+  visibility: hidden;
 }
 
 .page-home .home-demo-state-dot {
@@ -1450,8 +1451,7 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
   gap: 0.45rem;
 }
 
-/* X5: the server-rendered read-out shown when the interactive island cannot
-   run (or has not upgraded yet). Plain text, no button semantics. */
+/* Without scripting the static readout replaces the interactive island. */
 .page-home .home-counter-static {
   display: none;
   min-height: 2.375rem;
@@ -2253,8 +2253,7 @@ open-source-toggle:defined .home-source-toggle {
   /* The glossary's two columns become a stack: the term above its definition
      at the 320px floor, where a 1fr definition column would be about 20
      characters wide. Entries keep the row rhythm via the definition's own
-     bottom margin; the justified edge is dropped (the measure is too short
-     to justify without rivers). */
+     bottom margin. */
   .page-home .home-gloss {
     grid-template-columns: minmax(0, 1fr);
     column-gap: 0;
@@ -2268,7 +2267,6 @@ open-source-toggle:defined .home-source-toggle {
 
   .page-home .home-gloss dd {
     margin-block-end: 0.9rem;
-    text-align: start;
     hyphens: none;
   }
 
@@ -2785,27 +2783,7 @@ open-page-rail {
   overflow-wrap: anywhere;
 }
 
-/* ── fences (B per page; the plain-fence remainder came from A) ───────── */
-.article-content pre {
-  background: var(--surface-code);
-  color: var(--surface-code-foreground);
-  padding: calc(var(--spacing) * 4);
-  border: 0.5px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  overflow-x: auto;
-  font-size: var(--text-sm);
-  margin: calc(var(--spacing) * 4) 0;
-  box-shadow: none;
-}
-
-.article-content pre code {
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-/* Fenced blocks compile to Shiki token spans at generation time; token
-   colors resolve through the --shiki-* palette table (site-css.css), so the
-   rules above only own the surface, the border and the plain-fence ink. */
+/* Article rhythm around the host. site-css.css owns the slotted pre. */
 .article-content open-code-block {
   margin: calc(var(--spacing) * 5) 0;
 }
@@ -3710,20 +3688,12 @@ open-code-block::part(copy):hover {
   border: 1px solid var(--site-hairline);
 }
 
-.article-content pre,
-open-code-block pre {
-  padding: calc(var(--spacing) * 4);
-  border: 1px solid var(--site-hairline);
-  border-radius: var(--radius-lg);
-  background: var(--site-code);
-  color: var(--site-code-foreground);
-}
-
 .article-content pre code {
   background: none;
   border: 0;
   color: var(--site-code-foreground);
   padding: 0;
+  line-height: 1.6;
 }
 
 .article-content blockquote {
@@ -3786,13 +3756,6 @@ open-code-block pre {
 .article-content h3:hover .heading-anchor,
 .article-content .heading-anchor:focus-visible {
   color: var(--site-ink);
-}
-
-/* The copy control sits on the fence's top edge; give it a clean band so no
- * code line can slide under it (this is the later declaration on purpose:
- * the article/pre padding shorthand above would otherwise reset it). */
-open-code-block pre {
-  padding-top: calc(var(--spacing) * 10);
 }
 
 /* ── Reading shell (article chrome, breadcrumbs, rail, pager) ───────────── */
