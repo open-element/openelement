@@ -17,7 +17,8 @@
  * - attribute values are double-quoted, single-quoted or unquoted; attribute
  *   names are case-insensitive; a bare attribute is present with an empty
  *   value; whitespace around `=` is ignored; values may contain `>`;
- * - a script element's body is the text between its start tag and the first
+ * - script, style, textarea and title bodies do not introduce nested tags.
+ *   A script element's body is the text between its start tag and the first
  *   `</script` end-tag open (followed by whitespace, `/` or `>`), the grammar
  *   the HTML tokenizer uses for a non-escaped raw-text end tag;
  * - malformed input fails soft: an unterminated quoted value ends the scan at
@@ -43,49 +44,12 @@ export interface HtmlTag {
   readonly end: number;
 }
 
-/** One script element: its attributes plus the raw body text. */
-export interface HtmlScriptElement extends HtmlTag {
-  /** Raw text between the start tag and the `</script` end-tag open. */
+/** One paired element: its start tag plus the raw text before its end tag. */
+export interface HtmlElement extends HtmlTag {
   readonly content: string;
 }
 
-const TAG_START = /<([a-zA-Z][^\s/>]*)/gu;
-/** `</script` followed by the HTML tokenizer's raw-text end conditions. */
-const SCRIPT_END = /<\/script(?=[\t\n\f\r />])/giu;
-const COMMENT_OPEN = /<!--/gu;
-/** One `<!--` … `-->` span; an unterminated comment runs to the document end. */
-interface CommentSpan {
-  readonly start: number;
-  readonly end: number;
-}
-
-/**
- * The document's comment spans. HTML comments are markup-ignored: a
- * `<script>`/`<link>` spelled inside one is text the browser never treats as
- * a tag, so the parser must not either. An unterminated comment swallows the
- * rest of the document, exactly as the HTML tokenizer does.
- */
-function commentSpans(html: string): CommentSpan[] {
-  const spans: CommentSpan[] = [];
-  COMMENT_OPEN.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = COMMENT_OPEN.exec(html)) !== null) {
-    const close = html.indexOf('-->', match.index + 4);
-    const end = close === -1 ? html.length : close + 3;
-    spans.push({ start: match.index, end });
-    COMMENT_OPEN.lastIndex = end;
-  }
-  return spans;
-}
-
-/** The end of the comment span containing `index`, or null when it is markup. */
-function commentEndAt(spans: readonly CommentSpan[], index: number): number | null {
-  for (const span of spans) {
-    if (index > span.start && index < span.end) return span.end;
-    if (span.start > index) break;
-  }
-  return null;
-}
+export type HtmlScriptElement = HtmlElement;
 
 /** Read one attribute name/value pair starting at `index`; null when the tag ends. */
 function readAttribute(
@@ -126,11 +90,7 @@ function readAttribute(
 }
 
 /** Parse the start tag beginning at `start` (which holds `<name`). */
-function parseStartTag(
-  html: string,
-  start: number,
-  nameEnd: number,
-): { tag: HtmlTag; tagName: string } | null {
+function parseStartTag(html: string, start: number, nameEnd: number): HtmlTag | null {
   const name = html.slice(start + 1, nameEnd).toLowerCase();
   const attributes = new Map<string, string>();
   let cursor = nameEnd;
@@ -138,88 +98,78 @@ function parseStartTag(
     const step = readAttribute(html, cursor);
     if (step === null) return null;
     if ('end' in step) {
-      return {
-        tagName: name,
-        tag: {
-          name,
-          attributes,
-          raw: html.slice(start, step.end),
-          start,
-          end: step.end,
-        },
-      };
+      return { name, attributes, raw: html.slice(start, step.end), start, end: step.end };
     }
     if (step.name !== '' && !attributes.has(step.name)) attributes.set(step.name, step.value);
     cursor = step.next;
   }
 }
 
+// Only recognize comment openers in markup. A quoted attribute, script
+// string or raw-text body may contain the same bytes without starting one.
+function scan(
+  html: string,
+  open: (tag: HtmlTag) => void,
+  close?: (name: string, offset: number) => void,
+): void {
+  const markup = close ? /<!--|<\/?[a-zA-Z][^\s/>]*/gu : /<!--|<[a-zA-Z][^\s/>]*/gu;
+  const rawEnd = /<\/(script|style|textarea|title)(?=[\t\n\f\r />])/giu;
+  let match: RegExpExecArray | null;
+  while ((match = markup.exec(html)) !== null) {
+    if (match[0] === '<!--') {
+      const end = html.indexOf('-->', markup.lastIndex);
+      if (end === -1) return;
+      markup.lastIndex = end + 3;
+      continue;
+    }
+    if (match[0][1] === '/') {
+      close?.(match[0].slice(2).toLowerCase(), match.index);
+      continue;
+    }
+    const tag = parseStartTag(html, match.index, markup.lastIndex);
+    if (tag === null) return;
+    markup.lastIndex = tag.end;
+    if (
+      tag.name === 'script' ||
+      tag.name === 'style' ||
+      tag.name === 'textarea' ||
+      tag.name === 'title'
+    ) {
+      rawEnd.lastIndex = tag.end;
+      let end: RegExpExecArray | null;
+      do {
+        end = rawEnd.exec(html);
+        if (end === null) return;
+      } while (end[1]!.toLowerCase() !== tag.name);
+      open(tag);
+      close?.(tag.name, end.index);
+      markup.lastIndex = rawEnd.lastIndex;
+    } else {
+      open(tag);
+    }
+  }
+}
+
 /** Every start tag in the document, in source order. */
 export function findTags(html: string): HtmlTag[] {
   const tags: HtmlTag[] = [];
-  const comments = commentSpans(html);
-  TAG_START.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = TAG_START.exec(html)) !== null) {
-    const skipTo = commentEndAt(comments, match.index);
-    if (skipTo !== null) {
-      TAG_START.lastIndex = skipTo;
-      continue;
-    }
-    const parsed = parseStartTag(html, match.index, match.index + match[0].length);
-    if (parsed === null) break;
-    const next = parsed.tag.end;
-    if (parsed.tagName === 'script') {
-      // Consume the script body so a `<link>`-shaped string inside JavaScript
-      // is never read as a document tag; the body is exposed by
-      // findScriptElements instead.
-      SCRIPT_END.lastIndex = next;
-      const close = SCRIPT_END.exec(html);
-      if (close === null) continue;
-      tags.push(parsed.tag);
-      TAG_START.lastIndex = close.index + 1;
-      continue;
-    }
-    tags.push(parsed.tag);
-    TAG_START.lastIndex = next;
-  }
+  scan(html, (tag) => tags.push(tag));
   return tags;
 }
 
-/** Every start tag with the given (lowercase) name, in source order. */
+/** Every start tag with the given name, in source order. */
 export function findTagsNamed(html: string, name: string): HtmlTag[] {
   const wanted = name.toLowerCase();
-  return findTags(html).filter((tag) => tag.name === wanted);
+  const tags: HtmlTag[] = [];
+  scan(html, (tag) => {
+    if (tag.name === wanted) tags.push(tag);
+  });
+  return tags;
 }
 
-/** The first script element's body text, or undefined when absent/unclosed. */
+/** Complete script elements with their unparsed body text. */
 export function findScriptElements(html: string): HtmlScriptElement[] {
-  const scripts: HtmlScriptElement[] = [];
-  const comments = commentSpans(html);
-  TAG_START.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = TAG_START.exec(html)) !== null) {
-    const skipTo = commentEndAt(comments, match.index);
-    if (skipTo !== null) {
-      TAG_START.lastIndex = skipTo;
-      continue;
-    }
-    const parsed = parseStartTag(html, match.index, match.index + match[0].length);
-    if (parsed === null) break;
-    if (parsed.tagName !== 'script') {
-      TAG_START.lastIndex = parsed.tag.end;
-      continue;
-    }
-    SCRIPT_END.lastIndex = parsed.tag.end;
-    const close = SCRIPT_END.exec(html);
-    if (close === null) break;
-    scripts.push({
-      ...parsed.tag,
-      content: html.slice(parsed.tag.end, close.index),
-    });
-    TAG_START.lastIndex = close.index + 1;
-  }
-  return scripts;
+  return findElements(html, 'script');
 }
 
 /** The tag's attribute value, or undefined when the attribute is absent. */
@@ -230,12 +180,6 @@ export function attributeValue(tag: HtmlTag, name: string): string | undefined {
 /** True when the tag carries the attribute (bare attributes included). */
 export function hasAttribute(tag: HtmlTag, name: string): boolean {
   return tag.attributes.has(name.toLowerCase());
-}
-
-/** One paired element: its start tag plus the raw text before its end tag. */
-export interface HtmlElement extends HtmlTag {
-  /** Raw text between the start tag and the `</name` end-tag open. */
-  readonly content: string;
 }
 
 /**
@@ -249,29 +193,18 @@ export interface HtmlElement extends HtmlTag {
  */
 export function findElements(html: string, name: string): HtmlElement[] {
   const wanted = name.toLowerCase();
-  const endPattern = new RegExp(`</${wanted}(?=[\\t\\n\\f\\r />])`, 'giu');
   const elements: HtmlElement[] = [];
-  const comments = commentSpans(html);
-  TAG_START.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = TAG_START.exec(html)) !== null) {
-    const skipTo = commentEndAt(comments, match.index);
-    if (skipTo !== null) {
-      TAG_START.lastIndex = skipTo;
-      continue;
-    }
-    const parsed = parseStartTag(html, match.index, match.index + match[0].length);
-    if (parsed === null) break;
-    const next = parsed.tag.end;
-    if (parsed.tagName !== wanted) {
-      TAG_START.lastIndex = next;
-      continue;
-    }
-    endPattern.lastIndex = next;
-    const close = endPattern.exec(html);
-    if (close === null) break;
-    elements.push({ ...parsed.tag, content: html.slice(next, close.index) });
-    TAG_START.lastIndex = close.index + 1;
-  }
+  let start: HtmlTag | undefined;
+  scan(
+    html,
+    (tag) => {
+      if (tag.name === wanted && !start) start = tag;
+    },
+    (closing, offset) => {
+      if (closing !== wanted || !start) return;
+      elements.push({ ...start, content: html.slice(start.end, offset) });
+      start = undefined;
+    },
+  );
   return elements;
 }

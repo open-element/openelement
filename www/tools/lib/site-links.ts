@@ -7,8 +7,13 @@
  * checker is deferred to Beta.3 (#1156, workflow-cap ruling).
  */
 
-import { SITE_LOCALES } from '../../site-config.ts';
-import { attributeValue, findElements, findTags } from '../../../tools/lib/built-html.ts';
+import { SITE_LOCALES, SITE_DEFAULT_LOCALE } from '../../site-config.ts';
+import {
+  type HtmlTag,
+  attributeValue,
+  findElements,
+  findTags,
+} from '../../../tools/lib/built-html.ts';
 
 export interface LinkFailure {
   file: string;
@@ -21,8 +26,13 @@ function effectiveLength(text: string): number {
   return text.length + cjk;
 }
 
-/** Per-page SEO invariants checked over built HTML (#1159, strengthened #1307). */
-export function findSeoFailures(html: string, file: string): LinkFailure[] {
+/** Extract a page's checks once; only compact facts and the source survive the scan. */
+export function inspectPage(
+  html: string,
+  file: string,
+  locales: readonly string[] = SITE_LOCALES,
+  defaultLocale: string = SITE_DEFAULT_LOCALE,
+) {
   const failures: LinkFailure[] = [];
   // Every fact below is read through the ONE built-HTML parser (audit S5-03):
   // the invariants are the declared element facts, not one serializer's byte
@@ -70,7 +80,7 @@ export function findSeoFailures(html: string, file: string): LinkFailure[] {
     // Attribute order is the serializer's own (rel/href/hreflang since #1326);
     // the invariant is that the page declares an alternate carrying an href
     // for each locale, not the byte order of its attributes.
-    for (const locale of SITE_LOCALES) {
+    for (const locale of locales) {
       const alternate = links.some(
         (tag) =>
           attributeValue(tag, 'rel') === 'alternate' &&
@@ -82,7 +92,16 @@ export function findSeoFailures(html: string, file: string): LinkFailure[] {
       }
     }
   }
-  return failures;
+  const first = file.split('/').filter(Boolean)[0];
+  const locale = locales.includes(first) ? first : defaultLocale;
+  const seo: BuiltPageSeo = { file, title: titleText, description: description ?? '', locale };
+  return {
+    html,
+    seo,
+    failures,
+    links: extractBuiltLinks(file, html, tags),
+    hasAnchor: indexAnchors(tags),
+  };
 }
 
 export interface BuiltPageSeo {
@@ -90,27 +109,6 @@ export interface BuiltPageSeo {
   title: string;
   description: string;
   locale: string;
-}
-
-/** Extract the comparable SEO fields from one built page. */
-export function pageSeo(
-  html: string,
-  file: string,
-  locales: readonly string[],
-  defaultLocale: string,
-): BuiltPageSeo {
-  const first = file.split('/').filter(Boolean)[0];
-  const locale = locales.includes(first) && first !== defaultLocale ? first : defaultLocale;
-  const title = findElements(html, 'title')[0]?.content ?? '';
-  const description = findTags(html).find(
-    (tag) => tag.name === 'meta' && attributeValue(tag, 'name') === 'description',
-  );
-  return {
-    file,
-    title,
-    description: description === undefined ? '' : (attributeValue(description, 'content') ?? ''),
-    locale,
-  };
 }
 
 /**
@@ -154,16 +152,21 @@ export interface BuiltLink {
 }
 
 /** Extract internal link targets from one built HTML document. */
-export function extractBuiltLinks(file: string, html: string): BuiltLink[] {
+function extractBuiltLinks(file: string, html: string, tags: readonly HtmlTag[]): BuiltLink[] {
   const links: BuiltLink[] = [];
+  let line = 1;
+  let newline = html.indexOf('\n');
   // The ONE built-HTML parser (audit S5-03): a real `href`/`src` attribute on
   // a start tag, whatever the quoting, never a `data-href=` substring.
-  for (const tag of findTags(html)) {
+  for (const tag of tags) {
     for (const name of ['href', 'src'] as const) {
       const raw = attributeValue(tag, name);
       if (raw === undefined || raw === '') continue;
       if (/^[a-z][a-z0-9+.-]*:/iu.test(raw) || raw.startsWith('//')) continue;
-      const line = html.slice(0, tag.start).split('\n').length;
+      while (newline !== -1 && newline < tag.start) {
+        line++;
+        newline = html.indexOf('\n', newline + 1);
+      }
       const [path, ...fragmentParts] = raw.split('#');
       links.push({ from: file, raw, path: path!, fragment: fragmentParts.join('#'), line });
     }
@@ -184,28 +187,23 @@ export function resolveBuiltPath(path: string, exists: (file: string) => boolean
   return exists(asFile) ? asFile : null;
 }
 
-/**
- * True when the target document anchors the fragment.
- *
- * A URL fragment is percent-encoded while an `id` attribute is the text the
- * document carries, so comparing the two as written only works while every
- * anchor is ASCII. The first non-Latin heading — a zh translation's `#部署在代理之后`
- * arrives as `#%E9%83%A8%E7%BD%B2%E5%9C%A8%E4%BB%A3%E7%90%86%E4%B9%8B%E5%90%8E` —
- * made this report a perfectly good anchor as broken. Both spellings are tried,
- * and a fragment that is not valid percent-encoding is compared as written.
- */
-export function anchorsFragment(html: string, fragment: string): boolean {
-  const candidates = new Set([fragment]);
-  try {
-    candidates.add(decodeURIComponent(fragment));
-  } catch {
-    // Not percent-encoded: the literal form above is the only one to try.
+/** Index once per document, including legacy named anchors. */
+function indexAnchors(tags: readonly HtmlTag[]): (fragment: string) => boolean {
+  const anchors = new Set<string>();
+  for (const tag of tags) {
+    for (const key of ['id', 'name']) {
+      const value = attributeValue(tag, key);
+      if (value !== undefined) anchors.add(value);
+    }
   }
-  for (const tag of findTags(html)) {
-    const id = attributeValue(tag, 'id');
-    if (id !== undefined && candidates.has(id)) return true;
-    const name = attributeValue(tag, 'name');
-    if (name !== undefined && candidates.has(name)) return true;
-  }
-  return false;
+  return (fragment) => {
+    // Try the literal spelling first, including malformed percent escapes.
+    if (anchors.has(fragment)) return true;
+    if (!fragment.includes('%')) return false;
+    try {
+      return anchors.has(decodeURIComponent(fragment));
+    } catch {
+      return false;
+    }
+  };
 }
