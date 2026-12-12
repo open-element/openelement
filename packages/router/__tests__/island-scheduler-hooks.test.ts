@@ -2,7 +2,15 @@
 // visible-island release.
 import { expect, test } from 'vitest';
 import { createIslandScheduler } from '../src/vite/internal/ssg/island-scheduler.ts';
-import { STRATEGIES, makeDoc, makeWin, mapWith, treeWithTags } from './island-scheduler-testlib.ts';
+import {
+  FakeElement,
+  STRATEGIES,
+  makeObservers,
+  makeDoc,
+  makeWin,
+  mapWith,
+  treeWithTags,
+} from './island-scheduler-testlib.ts';
 import type { ReadyEvent } from './island-scheduler-testlib.ts';
 
 test('#584 onIslandLoaded runs (macrotask-deferred) after an island module resolves', async () => {
@@ -32,25 +40,7 @@ test('#584 onIslandLoaded runs (macrotask-deferred) after an island module resol
 
 test('#1039 detached visible island is released and a reinsert gets a fresh observer', () => {
   const readyEvents: ReadyEvent[] = [];
-  const observed: FakeElement[] = [];
-  const disconnected: FakeIO[] = [];
-  class FakeIO {
-    static instances: FakeIO[] = [];
-    cb: (entries: { isIntersecting: boolean }[]) => void;
-    constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
-      this.cb = cb;
-      FakeIO.instances.push(this);
-    }
-    observe(el: FakeElement): void {
-      observed.push(el);
-    }
-    disconnect(): void {
-      disconnected.push(this);
-    }
-    intersect(): void {
-      this.cb([{ isIntersecting: true }]);
-    }
-  }
+  const { FakeIO, observed, disconnected } = makeObservers();
 
   const page = new FakeElement('body');
   const island = new FakeElement('x-vis') as FakeElement & { isConnected?: boolean };
@@ -74,8 +64,7 @@ test('#1039 detached visible island is released and a reinsert gets a fresh obse
   expect(observed).toEqual([island]);
   expect(FakeIO.instances.length).toEqual(1);
 
-  // The island leaves the DOM before ever intersecting: its observer can
-  // never fire again, so it must be released (not pinned forever).
+  // Release the detached island even if a notification is still queued.
   island.isConnected = false;
   page.children.length = 0;
   scheduler.observeVisible();
@@ -89,6 +78,8 @@ test('#1039 detached visible island is released and a reinsert gets a fresh obse
   scheduler.observeVisible();
   expect(FakeIO.instances.length).toEqual(2);
   expect(observed).toEqual([island, island]);
+  FakeIO.instances[0].fire([{ target: island, isIntersecting: true }]);
+  expect(loaded).toEqual(0);
   FakeIO.instances[1].intersect();
   expect(loaded).toEqual(1);
   expect(readyEvents).toEqual([{ strategy: 'visible', islands: ['x-vis'] }]);
@@ -130,19 +121,7 @@ test('#584 the deferred post-load rescan re-checks the hook before calling it', 
 });
 
 test('#1039 an observed double without isConnected is kept and not re-observed', () => {
-  const observed: FakeElement[] = [];
-  class FakeIO {
-    cb: (entries: { isIntersecting: boolean }[]) => void;
-    constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
-      this.cb = cb;
-    }
-    observe(el: FakeElement): void {
-      observed.push(el);
-    }
-    disconnect(): void {
-      this.cb([]);
-    }
-  }
+  const { FakeIO, observed } = makeObservers();
   const body = treeWithTags('x-vis');
   const scheduler = createIslandScheduler({
     log: { warn: () => {} },
@@ -159,5 +138,3 @@ test('#1039 an observed double without isConnected is kept and not re-observed',
   scheduler.observeVisible();
   expect(observed.length).toEqual(1);
 });
-
-import { FakeElement } from './island-scheduler-testlib.ts';
