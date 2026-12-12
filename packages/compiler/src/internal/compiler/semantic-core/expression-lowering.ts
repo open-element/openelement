@@ -427,43 +427,6 @@ export function anchorsToSegments(
   return segments;
 }
 
-/** Where a lowered text is placed in the generated module. */
-export interface SegmentPlacement {
-  /** 1-based line where the lowered text starts. */
-  readonly generatedLine: number;
-  /** 0-based column where the lowered text starts on that line. */
-  readonly generatedColumn: number;
-}
-
-/**
- * Codegen placement rebase (M03-B §5): segments are never recomputed
- * downstream; the placement offset is added once. Only the first generated line
- * is column-shifted; every later line keeps its column and shifts by line only.
- */
-export function rebaseSegments(
-  segments: readonly EmissionSegment[],
-  placement: SegmentPlacement,
-): EmissionSegment[] {
-  if (
-    !Number.isInteger(placement.generatedLine) ||
-    placement.generatedLine < 1 ||
-    !Number.isInteger(placement.generatedColumn) ||
-    placement.generatedColumn < 0
-  ) {
-    throw new RangeError(
-      `invalid segment placement ${JSON.stringify(placement)}: expected 1-based line, 0-based column`,
-    );
-  }
-  return segments.map((segment) => ({
-    ...segment,
-    generatedLine: placement.generatedLine + (segment.generatedLine - 1),
-    generatedColumn:
-      segment.generatedLine === 1
-        ? placement.generatedColumn + segment.generatedColumn
-        : segment.generatedColumn,
-  }));
-}
-
 // ─── Public entry ───────────────────────────────────────────────────────────
 
 /**
