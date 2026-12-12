@@ -33,7 +33,10 @@ function installThemeDom(): ThemeDomHarness {
       created++;
       callback = observerCallback;
     }
-    observe(): void {}
+    observe(target: Node, options: MutationObserverInit): void {
+      expect(target).toBe(document.documentElement);
+      expect(options).toEqual({ attributes: true, attributeFilter: [THEME_ATTRIBUTE] });
+    }
     disconnect(): void {
       disconnected++;
     }
@@ -265,11 +268,59 @@ test('a host-declared data-theme is still never touched on reconnect (S1-01)', (
     manager.connect(host);
     manager.disconnect(host);
     manager.connect(host);
+    expect(harness.created()).toBe(0);
     // The host declared its data-theme itself: the manager never wrote it, so
     // the reconnect resync must not overwrite it with the document theme.
     expect(writes).toEqual([]);
     harness.fireThemeMutation();
     expect(writes).toEqual([]);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a host-owned theme neither receives broadcasts nor keeps the observer alive', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const own = themeHost('own');
+    const managed = themeHost('managed');
+    own.host.setAttribute(THEME_ATTRIBUTE, 'local');
+    manager.connect(managed.host);
+    manager.connect(own.host);
+    harness.dataset.theme = 'dark';
+    harness.fireThemeMutation();
+    expect(managed.writes).toEqual([`managed:${THEME_ATTRIBUTE}=dark`]);
+    expect(own.writes).toEqual([`own:${THEME_ATTRIBUTE}=local`]);
+    manager.disconnect(managed.host);
+    expect(harness.disconnected()).toBe(1);
+    manager.disconnect(own.host);
+    expect(harness.disconnected()).toBe(1);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('repeat connect reclassifies a host that declares and then removes its own theme', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const { host } = themeHost('change');
+    manager.connect(host);
+    host.setAttribute(THEME_ATTRIBUTE, 'local');
+    manager.connect(host);
+    expect(harness.disconnected()).toBe(1);
+    host.removeAttribute(THEME_ATTRIBUTE);
+    manager.connect(host);
+    expect(harness.created()).toBe(2);
+    harness.dataset.theme = 'dark';
+    harness.fireThemeMutation();
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+
+    // The observer can also discover the last removal before disconnect runs.
+    Object.defineProperty(host, 'isConnected', { value: false });
+    harness.fireThemeMutation();
+    expect(harness.disconnected()).toBe(2);
   } finally {
     harness.restore();
   }

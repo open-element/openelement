@@ -125,9 +125,8 @@ export const THEME_ATTRIBUTE = 'data-theme';
 /** Owns global styles and document-theme propagation for OpenElement hosts. */
 export class OpenElementThemeManager {
   #styles: StyleSheetLike[] = [];
+  /** Only hosts that follow the document theme need a broadcast subscription. */
   #connected = new Set<HTMLElement>();
-  /** Hosts that declared their own data-theme at connect time (#773). */
-  #selfThemed = new Set<HTMLElement>();
   /**
    * Hosts whose current data-theme was applied by this manager (WeakSet so
    * discarded hosts can be GC'd). Without this, a manager-applied attribute
@@ -162,7 +161,7 @@ export class OpenElementThemeManager {
 
   /**
    * Release the resettable process-level facts this manager owns: registered
-   * global styles, connected/self-themed host records and the document
+   * global styles, subscribed hosts and the document
    * MutationObserver. The instance identity is retained (every host reaches it
    * through the module binding), so this is the one reset for a test/HMR
    * harness that reuses the process singleton; a live host is expected to
@@ -179,7 +178,6 @@ export class OpenElementThemeManager {
   reset(): void {
     this.#styles.length = 0;
     this.#connected.clear();
-    this.#selfThemed.clear();
     this.#observer?.disconnect();
     this.#observer = undefined;
   }
@@ -189,21 +187,14 @@ export class OpenElementThemeManager {
   }
 
   connect(host: HTMLElement): void {
-    this.#connected.add(host);
     if (host.hasAttribute(THEME_ATTRIBUTE) && !this.#broadcastApplied.has(host)) {
-      // The host owns its data-theme: broadcasts must not overwrite or remove
-      // it (#773). Recorded here so the MutationObserver path can apply the
-      // same guard as the connect path. An attribute we applied ourselves on
-      // a previous connect is not host-owned.
-      this.#selfThemed.add(host);
-    } else {
-      // Either the host carries no data-theme yet, or the value it carries is
-      // THIS manager's own write from an earlier connection. In both cases the
-      // manager is the single owner of that attribute value, and a reconnect
-      // must resync it to the document's CURRENT theme instead of leaving a
-      // stale manager-written value in place (S1-01).
-      this.#syncTheme(host);
+      // A repeated connect can switch a subscriber to a host-owned theme (#773).
+      this.disconnect(host);
+      return;
     }
+    this.#connected.add(host);
+    // Resync a manager-written attribute that survived disconnect or reset.
+    this.#syncTheme(host);
     this.#installObserver();
   }
 
@@ -234,9 +225,7 @@ export class OpenElementThemeManager {
   }
 
   disconnect(host: HTMLElement): void {
-    this.#connected.delete(host);
-    this.#selfThemed.delete(host);
-    if (this.#connected.size === 0) {
+    if (this.#connected.delete(host) && this.#connected.size === 0) {
       this.#observer?.disconnect();
       this.#observer = undefined;
     }
@@ -249,18 +238,10 @@ export class OpenElementThemeManager {
       typeof MutationObserver === 'undefined'
     )
       return;
-    const observer = new MutationObserver((mutations) => {
-      if (!mutations.some((m) => m.type === 'attributes' && m.attributeName === THEME_ATTRIBUTE)) {
-        return;
-      }
+    const observer = new MutationObserver(() => {
       for (const host of this.#connected) {
-        if (!host.isConnected) {
-          this.#connected.delete(host);
-          this.#selfThemed.delete(host);
-          continue;
-        }
-        if (this.#selfThemed.has(host)) continue;
-        this.#syncTheme(host);
+        if (host.isConnected) this.#syncTheme(host);
+        else this.disconnect(host);
       }
     });
     observer.observe(document.documentElement, {
