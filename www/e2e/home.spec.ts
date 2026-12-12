@@ -372,7 +372,15 @@ test('the counter shows pending activation and replays the first click in place'
     await page.goto('/', { waitUntil: 'commit' });
     await counter.scrollIntoViewIfNeeded();
     await requested;
-    await page.evaluate(() => document.fonts.ready);
+    // WebKit can defer fonts.ready until the held counter module loads.
+    await page.evaluate(async () => {
+      for (const selector of ['.home-demo-label', '.home-demo-note']) {
+        const label = document.querySelector(selector)!;
+        const { fontWeight, fontSize, fontFamily } = getComputedStyle(label);
+        const font = `${fontWeight} ${fontSize} ${fontFamily}`;
+        await document.fonts.load(font, label.textContent ?? '');
+      }
+    });
     await expect(live).toBeHidden();
     before = await offset();
     await counter.getByRole('button', { name: 'Increment count, currently 0' }).click();
