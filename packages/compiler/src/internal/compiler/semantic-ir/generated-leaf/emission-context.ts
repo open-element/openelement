@@ -87,6 +87,7 @@ export interface ExternalComponentContext {
  */
 export interface LeafEmissionContext {
   readonly imports: ModuleImportContext;
+  readonly inheritedNamespace: ReadonlySet<string>;
   /**
    * The host-resolved cross-module targets, or `undefined` when this module
    * composes no imported component (the emitters then keep their pre-B2 bytes).

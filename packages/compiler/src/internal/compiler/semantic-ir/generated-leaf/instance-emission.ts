@@ -70,4 +70,4 @@ export {
   emitSetupAlias,
   retainedTransactionField,
 } from './instance-replay.ts';
-export { findMountCycle } from './instance-mount-cycle.ts';
+export { analyzeMountGraph } from './instance-mount-cycle.ts';

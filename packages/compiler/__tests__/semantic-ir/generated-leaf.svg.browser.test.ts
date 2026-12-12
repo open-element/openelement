@@ -219,3 +219,67 @@ test('SVG desc and title keep HTML descendants and can re-enter SVG during mount
     await page.close();
   }
 });
+
+test('a hostless component inherits the namespace at each call, through nested references', async () => {
+  const fixture = compileFixture(
+    `function Dot(props) { return <circle r={props.radius} />; }
+function Group(props) {
+  return <g><Dot radius={props.radius} /><g><path /><line /></g></g>;
+}
+function Icon(props) {
+  const dot = <Dot radius={props.radius} />;
+  return <div><svg>
+    <Group radius={props.radius} />{dot}
+    <desc><Dot radius={props.radius} /></desc>
+    <title><Dot radius={props.radius} /></title>
+  </svg><Dot radius={props.radius} />{dot}</div>;
+}`,
+    '/proj/icon.tsx',
+  );
+  const html = ssr(fixture.loaded, 'Icon')({ radius: 1 });
+  const page = await suite.newPage(fixture);
+  try {
+    const result = await page.evaluate((wire) => {
+      const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+        __oeRuntime: RuntimePage;
+        __oeModule: PageModule;
+      };
+      return ['mount', 'claim', 'corrupt'].map((mode) => {
+        const host = document.createElement('main');
+        if (mode !== 'mount') host.innerHTML = wire;
+        const all = () => [...host.querySelectorAll('*')];
+        const before = all();
+        if (mode === 'corrupt')
+          host.querySelector('circle')!.replaceWith(document.createElement('circle'));
+        const scope = new runtime.LifetimeScope();
+        const props = { radius: 1 };
+        const propsChanged = runtime.signal(0);
+        try {
+          const recipe = recipes.createIconRecipe!(scope, { props, propsChanged });
+          if (mode === 'mount') runtime.insertRecipe(scope, recipe, host);
+          else runtime.claimRecipe(scope, recipe, host);
+          props.radius = 4;
+          propsChanged.value++;
+          const nodes = all();
+          return {
+            retained: before.every((node, index) => node === nodes[index]),
+            svg: nodes.filter((node) => node instanceof SVGElement).map((node) => node.localName),
+            radii: [...host.querySelectorAll('circle')].map((dot) => dot.getAttribute('r')),
+          };
+        } catch (error) {
+          return (error as Error).message;
+        } finally {
+          scope.dispose();
+        }
+      });
+    }, html);
+    const expected = {
+      retained: true,
+      svg: ['svg', 'g', 'circle', 'g', 'path', 'line', 'circle', 'desc', 'title'],
+      radii: ['4', '4', '4', '4', '4', '4'],
+    };
+    expect(result).toEqual([expected, expected, expect.stringContaining('wrong namespace')]);
+  } finally {
+    await page.close();
+  }
+});

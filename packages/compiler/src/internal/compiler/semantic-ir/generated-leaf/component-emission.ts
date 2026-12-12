@@ -441,7 +441,9 @@ export function emitComponent(
   if (state.diagnostics.length > 0) {
     return refusedComponent(state.diagnostics);
   }
-  const rootDirectory = state.emitDirectoryMarkers ? staticElementDirectory(component.roots) : null;
+  const inherited = emission.inheritedNamespace.has(`c:${component.name}`);
+  const rootDirectory =
+    !inherited && state.emitDirectoryMarkers ? staticElementDirectory(component.roots) : null;
   if (rootDirectory !== null) {
     emitMountedDirectory(state, rootDirectory, records, {
       kind: 'array',
@@ -450,7 +452,7 @@ export function emitComponent(
   } else {
     for (const root of emissionNodes(state, component.roots)) {
       const sink: SinkEntry[] = [];
-      emitNode(state, root, sink, records);
+      emitNode(state, root, sink, records, inherited ? 'inherited' : 'html');
       appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
     }
   }

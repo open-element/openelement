@@ -302,7 +302,7 @@ export interface ChildrenProjectionEdge {
 /**
  * Collect every `<Child>…</Child>` reference site in one component's roots: the
  * child mount will project that children recipe whenever `<Child>` itself
- * projects `props.children` (M06b2a). Used by `findMountCycle` to add the
+ * projects `props.children` (M06b2a). Used by `analyzeMountGraph` to add the
  * conservative projection edge `c:<Child> -> r:<defining>:<childrenRecipeId>`,
  * so a component that projects the children of a reference back to itself is
  * refused instead of emitting an unbounded mount.

@@ -31,7 +31,7 @@ import {
   GENERATED_LEAF_RUNTIME_SPECIFIER,
   EmissionHelpers,
 } from './runtime-imports.ts';
-import { findMountCycle, moduleUsesContext, planRetention } from './instance-emission.ts';
+import { analyzeMountGraph, moduleUsesContext, planRetention } from './instance-emission.ts';
 import { moduleUsesSharedClaimCursor, collectStaticClassCandidates } from './structure.ts';
 import { emitComponent } from './component-emission.ts';
 import { CLAIM_ACTIVATION } from './claim-emission.ts';
@@ -133,13 +133,10 @@ export function generateLeafModule(
      */
     readonly externalComponents?: ReadonlyMap<string, ExternalComponentTarget>;
     /**
-     * B2: force the module-wide shared claim cursor even when the structural
-     * `moduleUsesSharedClaimCursor` walk finds no composition. The recipe-mode
-     * lane uses it so an imported `<Name>__claim` body reads one module-local
-     * cursor the entry's explicit-cursor wrapper seeds and captures; the
-     * generated-element lane never sets it and keeps the structural answer.
+     * An imported entry inherits its caller's namespace and shares a claim
+     * cursor with its wrapper, even if it composes no other component.
      */
-    readonly forceSharedClaimCursor?: boolean;
+    readonly recipeModule?: boolean;
     /**
      * A18-06: emit the CROSS-MODULE side of the `children` channel. The recipe
      * lane is the only caller: its module receives caller-owned children
@@ -236,7 +233,10 @@ export function generateLeafModule(
   // call that omits the option cannot inherit the previous call's targets (a
   // call site without its header import row is an invalid module, verifier F2),
   // and no module-level registry can be observed across generations.
+  const { cycle, inheritedNamespace } = analyzeMountGraph(module, options.recipeModule);
+  if (cycle !== null) return refusedModule([cycle]);
   const emission: LeafEmissionContext = {
+    inheritedNamespace,
     imports: importContext,
     externalComponents:
       options.externalComponents === undefined
@@ -250,10 +250,6 @@ export function generateLeafModule(
             used: new Set<ExternalComponentTarget>(),
           },
   };
-  const cycle = findMountCycle(module);
-  if (cycle !== null) {
-    return refusedModule([cycle]);
-  }
   const chunks: string[] = [];
   const helpers = new EmissionHelpers(captures);
   const diagnostics: IrDiagnostic[] = [];
@@ -267,7 +263,7 @@ export function generateLeafModule(
   // resolved targets; the recipe-mode lane may force the shared cursor instead
   // (its exported claim entry owns the cursor explicitly).
   const sharedClaimCursor =
-    options.forceSharedClaimCursor === true ||
+    options.recipeModule === true ||
     moduleUsesSharedClaimCursor(module, componentByName, options.externalComponents);
   // 16b-LC retained-child: one module-level retention plan decides every body mode and
   // every retained site before emission (monotone fixpoint over the emitted

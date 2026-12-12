@@ -51,7 +51,7 @@ import type { IrDiagnostic } from '../types.ts';
 import { generateLeafModule, type EmittedLeafPhases } from '../generated-leaf/generate.ts';
 import { CLAIM_ACTIVATION } from '../generated-leaf/claim-emission.ts';
 import { INTERNAL_PREFIX } from '../generated-leaf/emission.ts';
-import { findMountCycle } from '../generated-leaf/instance-mount-cycle.ts';
+import { analyzeMountGraph } from '../generated-leaf/instance-mount-cycle.ts';
 import { componentClaimable, type ClaimContext } from '../generated-leaf/structure.ts';
 import { toCompilerDiagnostic } from './compile.ts';
 import { moduleDiagnostic } from './emit-support.ts';
@@ -470,7 +470,7 @@ export function compileGeneratedRecipeModuleInProject(
       continue;
     }
     if (!componentClaimable(component, context)) {
-      const cycle = inBuild ? findMountCycle(module) : null;
+      const cycle = inBuild ? analyzeMountGraph(module).cycle : null;
       if (cycle !== null) throw new CompiledElementError([toCompilerDiagnostic(cycle)]);
       diagnostics.push(
         componentDiagnostic(
@@ -501,10 +501,7 @@ export function compileGeneratedRecipeModuleInProject(
     ]);
   }
   const leaf = generateLeafModule(module, {
-    // The exported claim entry owns the module cursor explicitly; forcing the
-    // shared-cursor emission is what lets one wrapper seed/capture it without
-    // changing any generated `<Name>__claim` body.
-    forceSharedClaimCursor: true,
+    recipeModule: true,
     // A18-06: this module is the CROSS-MODULE side of every children channel it
     // receives/forwards, so its claim body hands its live cursor to the
     // caller-owned children recipe and its SSR entry reads the caller-supplied

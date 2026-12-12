@@ -35,6 +35,7 @@ export {
   directoryParentAllowed,
   type ElementContext,
   elementContext,
+  namespaceCode,
   childContext,
   isDirectoryRootComponent,
   staticElementDirectory,

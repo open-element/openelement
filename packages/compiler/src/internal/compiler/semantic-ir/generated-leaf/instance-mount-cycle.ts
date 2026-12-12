@@ -1,9 +1,6 @@
 /**
  * The module's mount graph: component and recipe insertion edges, the
- * conservative children-projection edges, and the cycle refusal.
- *
- * Split out of `instance-emission.ts` (Alpha18 wave 5) as a verbatim move; the
- * entry re-exports this module's surface unchanged.
+ * conservative children-projection edges, SVG reachability and cycle refusal.
  */
 
 import type {
@@ -35,30 +32,41 @@ function collectMountEdges(
   component: FunctionModelComponent,
   nodes: readonly FunctionModelNode[],
   edges: MountEdge[],
+  inherited: Set<string>,
+  underSvg = false,
 ): void {
   for (const node of nodes) {
     switch (node.kind) {
       case 'component-ref':
+        if (underSvg) inherited.add(`c:${node.name}`);
         edges.push({ to: `c:${node.name}`, span: node.span });
         break;
       case 'insertion-site':
+        if (underSvg) inherited.add(`r:${component.name}:${node.recipeId}`);
         edges.push({ to: `r:${component.name}:${node.recipeId}`, span: node.span });
         break;
       case 'element':
       case 'fragment':
-        collectMountEdges(component, node.children, edges);
+        collectMountEdges(
+          component,
+          node.children,
+          edges,
+          inherited,
+          underSvg || (node.kind === 'element' && node.tag === 'svg'),
+        );
         break;
       case 'condition':
-        collectMountEdges(component, node.consequent, edges);
-        if (node.alternate !== null) collectMountEdges(component, node.alternate, edges);
+        collectMountEdges(component, node.consequent, edges, inherited, underSvg);
+        if (node.alternate !== null)
+          collectMountEdges(component, node.alternate, edges, inherited, underSvg);
         break;
       case 'list':
-        collectMountEdges(component, node.template, edges);
+        collectMountEdges(component, node.template, edges, inherited, underSvg);
         break;
       default:
         // text / dynamic-text carry no mount edges. A children projection is
         // also not an edge here: the child mount does not know statically which
-        // reference site supplied its recipe, so `findMountCycle` adds that
+        // reference site supplied its recipe, so `analyzeMountGraph` adds that
         // (conservative) projection edge separately (M06b2a).
         break;
     }
@@ -79,7 +87,14 @@ function collectMountEdges(
  * that passes through a recipe node gets `OEIR_LEAF_RECIPE_CYCLE`, a pure
  * component-reference cycle keeps `OEIR_LEAF_COMPONENT_CYCLE`.
  */
-export function findMountCycle(module: FunctionModelModule): IrDiagnostic | null {
+export function analyzeMountGraph(
+  module: FunctionModelModule,
+  recipeModule = false,
+): {
+  cycle: IrDiagnostic | null;
+  inheritedNamespace: ReadonlySet<string>;
+} {
+  const inherited = new Set<string>();
   const edges = new Map<string, MountEdge[]>();
   const labels = new Map<string, string>();
   const addNode = (key: string, label: string, collected: MountEdge[]): void => {
@@ -87,14 +102,21 @@ export function findMountCycle(module: FunctionModelModule): IrDiagnostic | null
     edges.set(key, collected);
   };
   for (const component of module.components) {
+    if (recipeModule) inherited.add(`c:${component.name}`);
     const componentEdges: MountEdge[] = [];
-    collectMountEdges(component, component.roots, componentEdges);
+    collectMountEdges(component, component.roots, componentEdges, inherited);
     addNode(`c:${component.name}`, component.name, componentEdges);
     for (const recipe of component.recipes) {
       const recipeEdges: MountEdge[] = [];
-      collectMountEdges(component, [recipe.target], recipeEdges);
+      collectMountEdges(component, [recipe.target], recipeEdges, inherited);
       addNode(`r:${component.name}:${recipe.id}`, `${component.name}${recipe.id}`, recipeEdges);
     }
+  }
+  // A component can pass its caller's namespace straight through another
+  // reference. Set iteration includes newly discovered targets, even when
+  // the declaration order is reversed. No extra walk for HTML-only modules.
+  for (const name of inherited) {
+    for (const edge of edges.get(name) ?? []) inherited.add(edge.to);
   }
   // Children-projection edges (M06b2a): a component that projects
   // `props.children` mounts the recipe supplied by whichever reference site
@@ -158,11 +180,12 @@ export function findMountCycle(module: FunctionModelModule): IrDiagnostic | null
     color.set(key, BLACK);
     return null;
   };
+  let cycle: IrDiagnostic | null = null;
   for (const component of module.components) {
     const key = `c:${component.name}`;
     if ((color.get(key) ?? WHITE) !== WHITE) continue;
-    const found = visit(key);
-    if (found !== null) return found;
+    cycle = visit(key);
+    if (cycle !== null) break;
   }
-  return null;
+  return { cycle, inheritedNamespace: inherited };
 }

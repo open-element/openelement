@@ -102,7 +102,7 @@ export function emitClaimInto(
       return;
     }
     if (node.kind === 'insertion-site') {
-      handlers.insertion(state, node, parentExpr, collect);
+      handlers.insertion(state, node, parentExpr, collect, context);
       return;
     }
     if (node.kind === 'children-projection') {
@@ -110,7 +110,7 @@ export function emitClaimInto(
       return;
     }
     if (node.kind === 'component-ref') {
-      handlers.componentRef(state, node, records, parentExpr, collect, cursor, phase2);
+      handlers.componentRef(state, node, records, parentExpr, collect, cursor, phase2, context);
       return;
     }
     if (node.kind === 'text') {
@@ -180,7 +180,8 @@ export function emitClaimInto(
       // route through the host-aware runtime predicates below.
       const isNestedHost = node.tag.includes('-');
       const current = elementContext(context, node.tag);
-      const ownNamespace = current === 'svg' || current === 'html-in-svg' ? current : undefined;
+      const ownNamespace =
+        current === 'html' || current === 'restricted-html' ? undefined : current;
       const usedCompactEl =
         !isNestedHost &&
         tryEmitCompactElementClaim(

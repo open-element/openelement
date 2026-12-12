@@ -39,7 +39,13 @@ const DIRECTORY_EXCLUDED_TAGS: ReadonlySet<string> = new Set([
 
 // Only ordinary HTML permits static ranges. HTML under SVG has a foreign
 // ancestor, so claim checks its own namespace instead of the whole chain.
-export type ElementContext = 'html' | 'restricted-html' | 'svg' | 'html-in-svg';
+export type ElementContext =
+  | 'html'
+  | 'restricted-html'
+  | 'svg'
+  | 'html-in-svg'
+  | 'inherited'
+  | 'recipe';
 
 export function elementContext(parent: ElementContext, tag: string): ElementContext {
   if (tag === 'svg') return 'svg';
@@ -49,7 +55,20 @@ export function elementContext(parent: ElementContext, tag: string): ElementCont
 
 // The integration point itself is SVG. Only its children switch to HTML.
 export function childContext(current: ElementContext, tag: string): ElementContext {
-  return current === 'svg' && (tag === 'desc' || tag === 'title') ? 'html-in-svg' : current;
+  return (current === 'svg' || current === 'inherited' || current === 'recipe') &&
+    (tag === 'desc' || tag === 'title')
+    ? 'html-in-svg'
+    : current;
+}
+
+// The optional private host field uses the compact claim helper's codes.
+// Omission preserves the normal HTML ancestry check.
+export function namespaceCode(context: ElementContext, host: string): string {
+  if (context === 'recipe') return '__oe_recipeNs';
+  if (context === 'inherited') return `${host}.ns`;
+  if (context === 'svg') return '1';
+  if (context === 'html-in-svg') return '2';
+  return '';
 }
 
 function flattenFragments(nodes: readonly FunctionModelNode[]): FunctionModelNode[] {

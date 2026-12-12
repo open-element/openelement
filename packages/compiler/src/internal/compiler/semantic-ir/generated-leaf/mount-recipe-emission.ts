@@ -10,12 +10,49 @@ import {
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type EmitState, push, nextName, diag, MOUNT_SCOPE } from './emission.ts';
 import {
+  type ElementContext,
+  namespaceCode,
   textSlotOrdinals,
   referencedRecipeIds,
   normalizeTextRuns,
   assertTextBoundaryContext,
 } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
+
+// A reusable JSX declaration has no insertion parent. Only recipes reachable
+// under SVG need a factory, so each insertion can bind its own namespace.
+function contextual(state: EmitState, id: string): boolean {
+  return (
+    state.declaredRecipeIds.has(id) &&
+    state.emission.inheritedNamespace.has(`r:${state.component.name}:${id}`)
+  );
+}
+
+export function emitRecipeHeader(
+  state: EmitState,
+  file: string,
+  recipe: FunctionModelRecipe,
+  variable: string,
+): ElementContext {
+  const factory = contextual(state, recipe.id) ? '(__oe_recipeNs) => ' : '';
+  push(state, `const ${variable} = ${factory}${state.helpers.use('createRecipe')}({`, recipe.span);
+  state.indent += 1;
+  push(state, `definitionOwner: ${MOUNT_SCOPE},`);
+  push(
+    state,
+    `source: ${JSON.stringify(`${file}#${state.component.name}:${recipe.id.replace(/^#/, '')}`)},`,
+  );
+  return factory ? 'recipe' : 'html';
+}
+
+export function insertedRecipe(
+  state: EmitState,
+  id: string,
+  variable: string,
+  context: ElementContext,
+): string {
+  return contextual(state, id) ? `${variable}(${namespaceCode(context, state.hostVar)})` : variable;
+}
 
 /** One recipe's generated names plus its model entry. */
 interface PlannedRecipe {
@@ -33,7 +70,7 @@ interface PlannedRecipe {
  * rebase is unchanged) and refresh subscriptions bind on the recipe instance.
  * Recipe variables are published before any body is emitted so an insertion
  * site inside another recipe body can reference any referenced recipe; the
- * recipe graph is acyclic (`findMountCycle` refuses cycles before emission).
+ * recipe graph is acyclic (`analyzeMountGraph` refuses cycles before emission).
  */
 export function emitRecipes(
   state: EmitState,
@@ -64,13 +101,7 @@ export function emitRecipes(
       state.textOrdinals = outerOrdinals;
       return;
     }
-    push(state, `const ${plan.recipeVar} = ${state.helpers.use('createRecipe')}({`, recipe.span);
-    state.indent += 1;
-    push(state, `definitionOwner: ${MOUNT_SCOPE},`);
-    push(
-      state,
-      `source: ${JSON.stringify(`${file}#${state.component.name}:${recipe.id.replace(/^#/, '')}`)},`,
-    );
+    const context = emitRecipeHeader(state, file, recipe, plan.recipeVar);
     push(state, `mount(${plan.scopeVar}) {`, recipe.span);
     state.indent += 1;
     push(state, `const ${plan.nodesVar} = [];`);
@@ -78,7 +109,7 @@ export function emitRecipes(
     state.scopeVar = plan.scopeVar;
     state.recipeDepth += 1;
     const sink: SinkEntry[] = [];
-    emitNode(state, recipe.target, sink, records);
+    emitNode(state, recipe.target, sink, records, context);
     appendSinkToArray(state, sink, plan.nodesVar);
     state.recipeDepth -= 1;
     state.scopeVar = outerScope;
@@ -104,6 +135,7 @@ export function emitInsertionSite(
   state: EmitState,
   node: FunctionModelInsertionSite,
   sink: SinkEntry[],
+  context: ElementContext,
 ): void {
   if (!state.declaredRecipeIds.has(node.recipeId)) {
     diag(
@@ -124,6 +156,7 @@ export function emitInsertionSite(
     );
     return;
   }
+  const recipe = insertedRecipe(state, node.recipeId, recipeVar, context);
   const fragmentVar = nextName(state, 'insertTarget');
   const projectionVar = nextName(state, 'projection');
   push(
@@ -133,7 +166,7 @@ export function emitInsertionSite(
   );
   push(
     state,
-    `const ${projectionVar} = ${state.helpers.use('insertRecipe')}(${state.scopeVar}, ${recipeVar}, ${fragmentVar});`,
+    `const ${projectionVar} = ${state.helpers.use('insertRecipe')}(${state.scopeVar}, ${recipe}, ${fragmentVar});`,
     node.span,
   );
   sink.push({ kind: 'projection', name: projectionVar });
@@ -163,8 +196,8 @@ export function emitChildrenProjection(
     );
     return;
   }
-  const recipeVar = state.childrenRecipeVar;
-  if (recipeVar === null) {
+  const recipe = state.childrenRecipeVar;
+  if (recipe === null) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -182,7 +215,7 @@ export function emitChildrenProjection(
   );
   push(
     state,
-    `const ${projectionVar} = ${state.helpers.use('insertRecipe')}(${state.scopeVar}, ${recipeVar}, ${fragmentVar});`,
+    `const ${projectionVar} = ${state.helpers.use('insertRecipe')}(${state.scopeVar}, ${recipe}, ${fragmentVar});`,
     node.span,
   );
   sink.push({ kind: 'projection', name: projectionVar });

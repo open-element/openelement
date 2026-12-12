@@ -30,6 +30,7 @@ import {
   declaredStaticLiteral,
   type ElementContext,
   elementContext,
+  namespaceCode,
   childContext,
   referencedRecipeIds,
   staticElementDirectory,
@@ -110,7 +111,7 @@ export function emitClaimedDirectory(
 }
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-type OwnNamespace = 'svg' | 'html-in-svg';
+type OwnNamespace = Exclude<ElementContext, 'html' | 'restricted-html'>;
 
 export function emitClaimOwnNamespace(
   state: EmitState,
@@ -119,9 +120,13 @@ export function emitClaimOwnNamespace(
   where: string,
   anchor?: SpanLike,
 ): void {
+  const uri =
+    namespace === 'inherited' || namespace === 'recipe'
+      ? `${namespaceCode(namespace, state.hostVar)} === 1 ? ${JSON.stringify(SVG_NAMESPACE)} : ${JSON.stringify(HTML_NAMESPACE)}`
+      : JSON.stringify(namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE);
   push(
     state,
-    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE)}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
+    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${uri}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
 }
 
@@ -130,10 +135,14 @@ export function emitClaimHtmlNamespace(
   nodeExpr: string,
   where: string,
   anchor?: SpanLike,
+  context: ElementContext = 'html',
 ): void {
+  // The caller has already validated a foreign parent at its authored site.
+  const code = namespaceCode(context, state.hostVar);
+  const guard = code ? `if (!${code}) ` : '';
   push(
     state,
-    `${state.helpers.use('assertElementInHtmlNamespace')}(${nodeExpr}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
+    `${guard}${state.helpers.use('assertElementInHtmlNamespace')}(${nodeExpr}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
 }
 
@@ -235,8 +244,10 @@ export function tryEmitCompactElementClaim(
   compact.usedFile = true;
   compact.usedClaimEl = true;
   if (namespace === 'svg') compact.usedSvg = true;
-  if (namespace === 'html-in-svg') compact.usedHtmlInSvg = true;
-  const namespaceArg = namespace === 'svg' ? ', 1' : namespace === 'html-in-svg' ? ', 2' : '';
+  if (namespace === 'html-in-svg' || namespace === 'inherited' || namespace === 'recipe')
+    compact.usedHtmlInSvg = true;
+  const namespaceArg =
+    namespace === undefined ? '' : `, ${namespaceCode(namespace, state.hostVar)}`;
   const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
   const line = anchor?.line ?? 0;
   const column = anchor?.column ?? 0;

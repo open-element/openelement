@@ -26,8 +26,8 @@ import { type EmitState, diag } from './emission.ts';
  * - The table family keeps comments in the table, but foster-parents
  *   non-whitespace text. `td`/`th` (and `caption`) are normal flow content and
  *   reset the context.
- * - Foreign content (SVG/MathML) exposes comments as nodes, but the existing
- *   generated claim is HTML-namespace-only, so it cannot claim those elements.
+ * - In foreign content, text and children projections remain outside the
+ *   admitted text boundary even though SVG elements can be claimed.
  * - The select family is kept as a conservative slice boundary; its insertion
  *   mode is not part of this slice's qualified contract.
  *
@@ -149,7 +149,7 @@ function textContextReason(context: TextParserContext): string {
     case 'noscript':
       return 'noscript parsing depends on the scripting flag, so comments are not stable Comment nodes';
     case 'foreign':
-      return 'the generated claim is HTML-namespace-only; foreign content (SVG/MathML) is outside that contract';
+      return 'text boundaries in a foreign namespace (SVG/MathML) are unsupported';
     case 'foster':
       return `the HTML parser foster-parents non-whitespace text out of the table (current <${context.tag}>); the generated claim cannot find it in place`;
     case 'select':
@@ -169,7 +169,7 @@ function textContextReason(context: TextParserContext): string {
  *
  * `td`/`th` and table-level `caption` reset the context; table sections/rows
  * and `colgroup` keep it because their text is foster-parented. Cycles are
- * already refused by `findMountCycle`; the path stack keeps this scan finite.
+ * already refused by `analyzeMountGraph`; the path stack keeps this scan finite.
  */
 function findTextContextViolation(
   nodes: readonly FunctionModelNode[],
@@ -219,6 +219,14 @@ function findTextContextViolation(
       if (walker.stack.has(key)) continue;
       walker.stack.add(key);
       const target = walker.component(node.name);
+      // The host cannot see where an imported recipe projects its children.
+      if (
+        target === undefined &&
+        context.kind === 'foreign' &&
+        (node.childrenRecipeId !== null || node.forwardsChildren)
+      ) {
+        return { node, context, detail: 'a props.children projection' };
+      }
       const found =
         target === undefined
           ? null

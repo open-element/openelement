@@ -20,26 +20,22 @@ import {
 } from '../../semantic-core/function-frontend.ts';
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import {
-  INTERNAL_PREFIX,
   type EmitState,
   type ExternalComponentTarget,
   nextName,
   push,
   diag,
   CLAIM_SUFFIX,
-  MOUNT_SCOPE,
-  externalComponentOf,
-  registerExternalComponentUse,
 } from './emission.ts';
-import { emitLocalChildInstance } from './child-instance-lifecycle.ts';
-import { resolveComponentChildren, emitComponentRefProps } from './component-ref-props.ts';
+import { emitRecipeHeader, insertedRecipe } from './mount-recipe-emission.ts';
+import { emitChildInstance } from './child-instance-lifecycle.ts';
 import { crossModuleChildrenRecipeIds } from './children-channel.ts';
-import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
   textSlotOrdinals,
   normalizeTextRuns,
   referencedRecipeIds,
   type ClaimContext,
+  type ElementContext,
   nodeClaimable,
   assertTextBoundaryContext,
 } from './structure.ts';
@@ -71,6 +67,7 @@ export function emitClaimInsertion(
   node: FunctionModelInsertionSite,
   parentExpr: string,
   collect: boolean,
+  context: ElementContext,
 ): void {
   const recipeVar = state.recipeVars.get(node.recipeId);
   if (recipeVar === undefined) {
@@ -82,10 +79,11 @@ export function emitClaimInsertion(
     );
     return;
   }
+  const recipe = insertedRecipe(state, node.recipeId, recipeVar, context);
   const projection = nextName(state, 'projection');
   push(
     state,
-    `const ${projection} = ${state.helpers.use('claimRecipe')}(${state.scopeVar}, ${recipeVar}, ${parentExpr});`,
+    `const ${projection} = ${state.helpers.use('claimRecipe')}(${state.scopeVar}, ${recipe}, ${parentExpr});`,
     node.span,
   );
   emitClaimCollectedList(state, `${projection}.nodes`, collect);
@@ -124,86 +122,6 @@ export function emitClaimChildrenProjection(
   emitClaimCollectedList(state, `${projection}.nodes`, collect);
 }
 
-/**
- * Claim one CROSS-MODULE component reference.
- *
- * The imported entry's claim cannot share this module's claim globals, so the
- * parent passes its OWN live cursor position and the entry returns the
- * continuation: `claim(scope, props, host, parent, start) → [nodes, next]`.
- * Everything else is the module-local claim's contract — fresh child scope,
- * per-read props, `dispose(false)` on a throwing claim so borrowed DOM stays,
- * range cleanup registered on the child scope — with one difference stated
- * here: the entry owns and drains its own module's activation queue for the
- * range before returning, so the parent's queue never names a child-module
- * binding.
- */
-function emitClaimExternalComponentRef(
-  state: EmitState,
-  node: FunctionModelComponentRef,
-  records: ReadonlyMap<string, LoweredExpressionRecord>,
-  parentExpr: string,
-  collect: boolean,
-  cursor: string,
-  phase2: Array<() => void>,
-): void {
-  const span = node.span;
-  const external = externalComponentOf(state.emission, node.name);
-  if (external === undefined) {
-    diag(
-      state,
-      UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
-      `cannot resolve component '<${node.name}>': declare a function component in this module or import one admitted by the build`,
-      span,
-    );
-    return;
-  }
-  // A18-06 children channel across modules: the claim-time children recipe the
-  // module-local path builds, passed in the same `props.children` slot. Its
-  // claim body accepts THIS module's cursor object (see `emitClaimTimeRecipes`),
-  // so the adopted children range continues exactly where the child's own walk
-  // is standing and the node identity is the server bytes' (no re-creation).
-  const childrenRecipeVar = resolveComponentChildren(
-    state,
-    node,
-    'claim',
-    external.projectsChildren,
-  );
-  if (childrenRecipeVar === undefined) return;
-  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar);
-  if (props === null) return;
-  registerExternalComponentUse(state.emission, external);
-  const id = state.counter.value++;
-  const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
-  const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
-  const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
-  const resultVar = `${INTERNAL_PREFIX}childClaimResult${id}`;
-  push(
-    state,
-    `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${props.hostFields} };`,
-    span,
-  );
-  push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
-  push(state, `let ${nodesVar};`);
-  push(state, 'try {');
-  state.indent += 1;
-  push(
-    state,
-    `const ${resultVar} = ${external.alias}.claim(${scopeVar}, ${props.propsExpr}, ${hostVar}, ${parentExpr}, ${cursor}.node);`,
-    span,
-  );
-  push(state, `${nodesVar} = ${resultVar}[0];`);
-  push(state, `${cursor}.node = ${resultVar}[1];`);
-  state.indent -= 1;
-  push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
-  push(
-    state,
-    `${scopeVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${nodesVar}));`,
-  );
-  if (props.activate !== undefined)
-    (state.claimEntry?.activate ?? phase2).push(() => props.activate?.(scopeVar));
-  emitClaimCollectedList(state, nodesVar, collect);
-}
-
 /** A conditional branch owns an explicit cursor; nested local claims share it. */
 function emitLocalClaimCall(
   state: EmitState,
@@ -238,42 +156,37 @@ export function emitClaimComponentRef(
   collect: boolean,
   cursor: string,
   phase2: Array<() => void>,
+  context: ElementContext,
 ): void {
-  const span = node.span;
-  const target = state.componentByName.get(node.name);
-  if (target === undefined) {
-    // A tag resolved to a host-admitted recipe module is the B2 cross-module
-    // reference; a tag that is neither local nor resolved keeps its authored
-    // refusal here (the claimability walk already returned false for it, so
-    // this is the defensive path for a malformed model).
-    emitClaimExternalComponentRef(state, node, records, parentExpr, collect, cursor, phase2);
-    return;
-  }
-  const childrenRecipeVar = resolveComponentChildren(state, node, 'claim', false);
-  if (childrenRecipeVar === undefined) return;
-  const id = state.counter.value++;
-  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar, {
-    id,
-  });
-  if (props === null) return;
-  const child = emitLocalChildInstance(
+  const child = emitChildInstance(
     state,
     node,
-    props,
-    id,
+    records,
+    context,
     'claim',
-    ({ hostVar, scopeVar, nodesVar }) => {
-      emitLocalClaimCall(
-        state,
-        cursor,
-        `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${scopeVar}, ${props.propsExpr}, ${hostVar}, ${parentExpr});`,
-        span,
-      );
+    ({ hostVar, scopeVar, nodesVar }, props, alias) => {
+      const args = `${scopeVar}, ${props}, ${hostVar}, ${parentExpr}`;
+      if (alias === undefined) {
+        emitLocalClaimCall(
+          state,
+          cursor,
+          `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${args});`,
+          node.span,
+        );
+        return;
+      }
+      // The imported entry owns a different module cursor. Pass the starting
+      // node and resume at its explicit continuation (ABI v1).
+      const result = nextName(state, 'childClaimResult');
+      push(state, `const ${result} = ${alias}.claim(${args}, ${cursor}.node);`, node.span);
+      push(state, `${nodesVar} = ${result}[0];`);
+      push(state, `${cursor}.node = ${result}[1];`);
     },
   );
-  if (props.activate !== undefined) {
+  if (!child) return;
+  if (child.activate !== undefined) {
     const queue = child.retained ? phase2 : (state.claimEntry?.activate ?? phase2);
-    queue.push(() => props.activate?.(child.scopeVar));
+    queue.push(() => child.activate?.(child.scopeVar));
   }
   emitClaimCollectedList(state, child.nodesVar, collect);
 }
@@ -345,13 +258,7 @@ export function emitClaimTimeRecipes(
     const propsParam = nextName(state, 'recipeProps');
     const parentParam = nextName(state, 'recipeParent');
     const adoptedVar = nextName(state, 'adopted');
-    push(state, `const ${recipeVar} = ${state.helpers.use('createRecipe')}({`, recipe.span);
-    state.indent += 1;
-    push(state, `definitionOwner: ${MOUNT_SCOPE},`);
-    push(
-      state,
-      `source: ${JSON.stringify(`${file}#${state.component.name}:${recipe.id.replace(/^#/, '')}`)},`,
-    );
+    const context = emitRecipeHeader(state, file, recipe, recipeVar);
     push(
       state,
       `mount() { throw ${claimError(state, 'claim-time recipe has no mount', recipe.span)}; },`,
@@ -393,7 +300,7 @@ export function emitClaimTimeRecipes(
     // reusable-JSX body, not the root retaining body: no ledger text and no
     // release text may be emitted inside it.
     state.claimTimeRecipeDepth += 1;
-    emitClaimHtmlNamespace(state, parentParam, '/', recipe.span);
+    emitClaimHtmlNamespace(state, parentParam, '/', recipe.span, context);
     walk(
       state,
       [recipe.target],
@@ -409,6 +316,7 @@ export function emitClaimTimeRecipes(
       },
       parentParam,
       true,
+      context,
     );
     push(
       state,

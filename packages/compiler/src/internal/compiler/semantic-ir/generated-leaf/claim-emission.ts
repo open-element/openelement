@@ -48,7 +48,6 @@ import {
   type ClaimContext,
   assertTextBoundaryContext,
   componentClaimable,
-  isDirectoryRootComponent,
   componentProjectsChildren,
   declaredRecipeIdSet,
 } from './structure.ts';
@@ -179,7 +178,10 @@ export function emitClaimFunction(
     emission.externalComponents?.byName,
   );
   if (!componentClaimable(component, ctx)) return null;
-  const useShared = sharedClaimCursor && !isDirectoryRootComponent(component);
+  const inherited = emission.inheritedNamespace.has(`c:${component.name}`);
+  const context = inherited ? 'inherited' : 'html';
+  const rootDirectory = inherited ? null : staticElementDirectory(component.roots);
+  const useShared = sharedClaimCursor && rootDirectory === null;
   const projectsChildren = componentProjectsChildren(component);
   const propsName = component.propsParam;
   const state: EmitState = {
@@ -263,7 +265,6 @@ export function emitClaimFunction(
   // check, so they must append closures and let the owner drain after that
   // check. The non-shared path already validates its root before phase 2.
   state.claimActivationVar = useShared ? CLAIM_ACTIVATION : null;
-  const rootDirectory = staticElementDirectory(component.roots);
   if ((useShared || rootDirectory === null) && hasMultipleClaimElements(component, useShared)) {
     state.claimCompact = {
       file,
@@ -276,25 +277,17 @@ export function emitClaimFunction(
     };
   }
   const rootAdoptedVar = useShared ? null : nextName(state, 'adopted');
-  if (!useShared) {
-    // Local snapshots are setup work (B1). A non-root chunk evaluates them once
-    // before the claim walk reads them (authored side effects therefore run
-    // during claim); the ROOT aliases the retained `createInstance` record
-    // instead and never re-runs an initializer (T3 / 16b-LC-1).
-    if (rootSetup && aliasesSetupRecord) {
-      // `16b-CTX`: the alias prologue also declares the retained OWNER SCOPE
-      // (from the record's `__oe_contextScope` field), so a context-only root
-      // with no setup locals still aliases rather than falling through. A
-      // HOOK-only root keeps the pre-existing no-op fallback (byte identity).
-      emitSetupAlias(state, localLines, ROOT_SETUP_HOST_PROPERTY);
-    } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
-      emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
-    } else {
-      emitUnretainedSetup(state, localLines, conditions);
-    }
-    emitJoinTransaction(state);
-    push(state, `const ${rootAdoptedVar} = [];`);
+  // Both cursor paths consume the same setup. Aliasing the retained record
+  // prevents a second evaluation of authored setup effects during claim.
+  if (rootSetup && aliasesSetupRecord) {
+    emitSetupAlias(state, localLines, ROOT_SETUP_HOST_PROPERTY);
+  } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
+    emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
+  } else {
+    emitUnretainedSetup(state, localLines, conditions);
   }
+  emitJoinTransaction(state);
+  if (!useShared) push(state, `const ${rootAdoptedVar} = [];`);
   // M09-2e / #1803 + F16: a DSD template may PREFIX its claimed content with
   // canonical marked stylesheet links — this module's own declared sheets, or a
   // nested LIGHT child's sheets the runtime lifted into the template. Both claim
@@ -309,7 +302,7 @@ export function emitClaimFunction(
       push(state, `${rootAdoptedVar}.push(${interior});`);
     }
   } else if (!useShared) {
-    emitClaimHtmlNamespace(state, CLAIM_PARENT, '/', component.span);
+    emitClaimHtmlNamespace(state, CLAIM_PARENT, '/', component.span, context);
     const rootCursor = nextName(state, 'cursor');
     if (state.claimStyleLinkPrefix) {
       // D-claim-prefix (M09-2e / #1803, widened by F16): a DSD template may
@@ -341,20 +334,10 @@ export function emitClaimFunction(
       },
       CLAIM_PARENT,
       true,
+      context,
     );
     emitClaimCursorEnd(state, rootCursor, '/', component.span);
   } else {
-    // Shared-cursor claim: both branches of the claim walk read the same setup
-    // names, so this branch aliases the retained root record exactly like the
-    // non-shared one instead of re-evaluating the setup initializers.
-    if (rootSetup && aliasesSetupRecord) {
-      emitSetupAlias(state, localLines, ROOT_SETUP_HOST_PROPERTY);
-    } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
-      emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
-    } else {
-      emitUnretainedSetup(state, localLines, conditions);
-    }
-    emitJoinTransaction(state);
     if (state.childrenRecipeVar !== null) {
       push(state, `const ${state.childrenRecipeVar} = ${MOUNT_PROPS}.children;`);
       push(
@@ -362,7 +345,7 @@ export function emitClaimFunction(
         `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
       );
     }
-    emitClaimHtmlNamespace(state, CLAIM_PARENT, '/', component.span);
+    emitClaimHtmlNamespace(state, CLAIM_PARENT, '/', component.span, context);
     emitClaimTimeRecipes(state, file, records, claimWalk);
     const adoptedVar = nextName(state, 'adopted');
     state.claimAdoptedVar = adoptedVar;
@@ -392,6 +375,7 @@ export function emitClaimFunction(
       },
       CLAIM_PARENT,
       true,
+      context,
     );
     push(
       state,

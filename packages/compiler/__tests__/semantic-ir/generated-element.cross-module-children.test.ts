@@ -42,6 +42,22 @@ function frameResolver(specifier: string) {
 }
 
 describe('imported recipe children admission', () => {
+  test.each([
+    'function Frame(props) { return <g>{props.children}</g>; }',
+    "import { Frame } from './child.tsx';",
+  ])('a projection under SVG fails at compile time with %s', (frame) => {
+    const source = `${SIDECAR}${frame}
+export default function Root(props: { label: string }) {
+  return <svg><Frame><circle /></Frame></svg>;
+}`;
+    expect(() =>
+      compileGeneratedElementCrossModuleIfAdmitted(source, PARENT_FILE, {
+        site: { tag: 'x-root' },
+        componentModules: frameResolver,
+      }),
+    ).toThrow(/OEIR_LEAF_UNSUPPORTED_TEXT_CONTEXT.*props.children projection under <svg>/);
+  });
+
   test('a children-less reference to a children-projecting child fails closed at the tag', () => {
     const source = `${SIDECAR}import { Frame } from './child.tsx';
 export default function Root(props: { label: string }) {

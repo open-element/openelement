@@ -128,7 +128,14 @@ function emitSsrRecipeHelpers(
     push(state, `const ${outVar} = [];`);
     const outerDepth = state.recipeDepth;
     state.recipeDepth = outerDepth + 1;
-    const emitted = ssrWalk(state, prepared, outVar, true, records, null);
+    const emitted = ssrWalk(
+      state,
+      prepared,
+      outVar,
+      !state.emission.inheritedNamespace.has(`r:${state.component.name}:${plan.recipe.id}`),
+      records,
+      null,
+    );
     state.recipeDepth = outerDepth;
     state.textOrdinals = outerOrdinals;
     if (!emitted) return false;
@@ -472,7 +479,16 @@ export function emitDynamicSsrFunction(
   }
   const outVar = nextName(state, 'out');
   push(state, `const ${outVar} = [];`);
-  if (!ssrWalk(state, component.roots, outVar, true, records, slots)) {
+  if (
+    !ssrWalk(
+      state,
+      component.roots,
+      outVar,
+      !emission.inheritedNamespace.has(`c:${component.name}`),
+      records,
+      slots,
+    )
+  ) {
     return state.diagnostics.length > 0 ? failedSsr(state) : null;
   }
   push(state, `return ${outVar}.join("");`);

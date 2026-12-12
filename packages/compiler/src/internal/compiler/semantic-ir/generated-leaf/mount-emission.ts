@@ -49,6 +49,7 @@ import {
   emissionNodes,
   type ElementContext,
   elementContext,
+  namespaceCode,
   childContext,
   staticElementDirectory,
   textOrdinal,
@@ -120,16 +121,20 @@ export function emitNode(
     const current = elementContext(context, node.tag);
     const compareEntryDataAttributes =
       state.keyedEntry === true &&
-      current !== 'svg' &&
+      (current === 'html' || current === 'restricted-html') &&
       !node.tag.includes('-') &&
       !node.attributes.some((attribute) => attribute.name.toLowerCase() === 'is');
-    push(
-      state,
+    const doc = state.helpers.global('document');
+    const tag = JSON.stringify(node.tag);
+    const createHtml = `${doc}.createElement(${tag})`;
+    const createSvg = `${doc}.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${tag})`;
+    const create =
       current === 'svg'
-        ? `const ${varName} = ${state.helpers.global('document')}.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(node.tag)});`
-        : `const ${varName} = ${state.helpers.global('document')}.createElement(${JSON.stringify(node.tag)});`,
-      node.span,
-    );
+        ? createSvg
+        : current === 'inherited' || current === 'recipe'
+          ? `${namespaceCode(current, state.hostVar)} === 1 ? ${createSvg} : ${createHtml}`
+          : createHtml;
+    push(state, `const ${varName} = ${create};`, node.span);
     for (const attribute of node.attributes) {
       if (attribute.kind === 'dynamic' && CONSUMED_ATTRIBUTE_CHANNELS.has(attribute.channel)) {
         // `key` is list identity, consumed by the enclosing list emitter; it is
@@ -352,11 +357,11 @@ export function emitNode(
     return;
   }
   if (node.kind === 'component-ref') {
-    emitComponentRef(state, node, sink, records);
+    emitComponentRef(state, node, sink, records, context);
     return;
   }
   if (node.kind === 'insertion-site') {
-    emitInsertionSite(state, node, sink);
+    emitInsertionSite(state, node, sink, context);
     return;
   }
   if (node.kind === 'children-projection') {

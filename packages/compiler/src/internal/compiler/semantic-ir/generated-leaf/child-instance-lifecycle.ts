@@ -1,6 +1,20 @@
 import type { FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
-import type { EmittedComponentRefProps } from './component-ref-props.ts';
-import { type EmitState, INTERNAL_PREFIX, push } from './emission.ts';
+import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
+import {
+  emitComponentRefProps,
+  resolveComponentChildren,
+  admitLocalComponentRef,
+} from './component-ref-props.ts';
+import { type ElementContext, namespaceCode, componentProjectsChildren } from './structure.ts';
+import {
+  type EmitState,
+  INTERNAL_PREFIX,
+  push,
+  diag,
+  externalComponentOf,
+  registerExternalComponentUse,
+} from './emission.ts';
 import {
   siteKeyLiteral,
   LEAF_SETUP_SUFFIX,
@@ -22,15 +36,61 @@ interface ChildSite {
  * Both phases parent the connection scope on the structural owner. Only the
  * setup record survives reconnect. A failed claim leaves borrowed DOM intact.
  */
-export function emitLocalChildInstance(
+export function emitChildInstance(
   state: EmitState,
   node: FunctionModelComponentRef,
-  props: EmittedComponentRefProps,
-  id: number,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  context: ElementContext,
   phase: 'mount' | 'claim',
-  emitCall: (site: ChildSite) => void,
-): ChildSite & { retained: boolean } {
-  const span = node.span;
+  emitCall: (site: ChildSite, propsExpr: string, alias?: string) => void,
+): (ChildSite & { retained: boolean; activate: ((scope: string) => void) | undefined }) | null {
+  const { span, name } = node;
+  const local = state.componentByName.get(name);
+  const external = local ? undefined : externalComponentOf(state.emission, name);
+  if (!local && !external) {
+    diag(
+      state,
+      UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
+      `cannot resolve component '<${name}>': declare a function component in this module or import one admitted by the build`,
+      span,
+    );
+    return null;
+  }
+  if (phase === 'mount' && local && !admitLocalComponentRef(state, node, local)) return null;
+  if (state.recipeDepth > 0) {
+    if (node.childrenRecipeId !== null) {
+      diag(
+        state,
+        'OEIR_LEAF_UNSUPPORTED_CHILDREN',
+        `children on '<${name}>' inside a reusable JSX value body require a recipe per insertion`,
+        span,
+      );
+      return null;
+    }
+    if (external) {
+      diag(
+        state,
+        'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+        `cross-module component '<${name}>' inside a reusable JSX value body is outside the B2 slice`,
+        span,
+      );
+      return null;
+    }
+  }
+  const projects =
+    external?.projectsChildren ??
+    (local !== undefined &&
+      node.childrenRecipeId === null &&
+      !node.forwardsChildren &&
+      componentProjectsChildren(local));
+  const children = resolveComponentChildren(state, node, phase, projects);
+  if (children === undefined) return null;
+  const id = state.counter.value++;
+  const props = emitComponentRefProps(state, node, records, state.hostVar, children, { id });
+  if (props === null) return null;
+  if (external) registerExternalComponentUse(state.emission, external);
+  const code = namespaceCode(context, state.hostVar);
+  const namespace = code ? `, ns: ${code}` : '';
   const { propsExpr, hostFields } = props;
   const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
   const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
@@ -62,17 +122,22 @@ export function emitLocalChildInstance(
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
     push(
       state,
-      `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)} };`,
+      `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)}${namespace} };`,
       span,
     );
   } else {
-    push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
+    push(
+      state,
+      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${namespace} };`,
+      span,
+    );
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
   }
   push(state, `let ${nodesVar};`);
   push(state, 'try {');
   state.indent += 1;
-  emitCall(site);
+  if (phase === 'mount') props.activate?.(scopeVar);
+  emitCall(site, propsExpr, external?.alias);
   state.indent -= 1;
   const removeDom = phase === 'mount';
   if (siteKey === null) {
@@ -99,5 +164,5 @@ export function emitLocalChildInstance(
     state,
     `${scopeVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${nodesVar}));`,
   );
-  return { ...site, retained: siteKey !== null };
+  return { ...site, retained: siteKey !== null, activate: props.activate };
 }

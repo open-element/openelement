@@ -170,12 +170,11 @@ describe('byte identity: the option alone changes nothing for a non-composing mo
     ).toBeNull();
     const recipe = compileChild();
     // The recipe module IS the content-only leaf plus the frozen entries: the
-    // leaf prefix survives byte for byte (the only leaf-side difference is the
-    // forced shared claim-cursor header the exported claim entry needs).
+    // recipe-mode leaf prefix survives byte for byte.
     const leaf = compileFunctionModule(CHILD_SOURCE, CHILD_FILE, {
       importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
     });
-    const forced = generateLeafModule(leaf.module!, { forceSharedClaimCursor: true });
+    const forced = generateLeafModule(leaf.module!, { recipeModule: true });
     expect(forced.diagnostics).toEqual([]);
     expect(recipe.code.startsWith(forced.module!)).toBe(true);
   });
