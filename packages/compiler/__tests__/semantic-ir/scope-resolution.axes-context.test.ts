@@ -291,6 +291,19 @@ describe('§4.1 TDZ is a runtime state, not a source-order rule', () => {
     expectSourceDiagnostic(resolution.diagnostics, 'OEIR_TDZ_READ', source, 'value');
   });
 
+  test.each([
+    'const {[later]: value = 0} = props;',
+    'let value; ({[later]: value = 0} = props);',
+    '({later = 0} = props);',
+    'const {value = 0} = later;',
+  ])('an unconditional read or assignment still checks the TDZ in %s', (statement) => {
+    const { sourceFile, module, source } = fixture(`function C(props) {
+      return <p>{(() => { ${statement} let later = 'x'; return later; })()}</p>;
+    }`);
+    const resolution = module.resolveExpression(jsxSlots(sourceFile)[0]!, 'inline');
+    expectSourceDiagnostic(resolution.diagnostics, 'OEIR_TDZ_READ', source, 'later');
+  });
+
   test('a closure created before initialization is legal and binds lexically', () => {
     const { sourceFile, module, source } = fixture(`
       function C(props) {

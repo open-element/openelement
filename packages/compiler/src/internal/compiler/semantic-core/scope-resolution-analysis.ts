@@ -180,7 +180,11 @@ export const analysisMethods = {
   // ── TDZ: the provable bound (§4.1) ───────────────────────────────────────
 
   /** Control flow / nested execution that makes the straight-line bound unprovable. */
-  isTdzBarrier(this: ScopeResolver, node: ts.Node): boolean {
+  isTdzBarrier(this: ScopeResolver, node: ts.Node, child: ts.Node): boolean {
+    // Only undefined triggers the default. Computed keys and assignment
+    // targets in the same pattern still run unconditionally.
+    if (ts.isBindingElement(node)) return node.initializer === child;
+    if (ts.isShorthandPropertyAssignment(node)) return node.objectAssignmentInitializer === child;
     if (
       ts.isIfStatement(node) ||
       ts.isForStatement(node) ||
@@ -239,7 +243,7 @@ export const analysisMethods = {
       const parent = current.parent as ts.Node | undefined;
       if (parent === undefined) return null;
       if (parent === owner) break;
-      if (this.isTdzBarrier(parent)) return null;
+      if (this.isTdzBarrier(parent, current)) return null;
       if (ts.isVariableDeclaration(parent)) declarator = parent;
       current = parent;
     }

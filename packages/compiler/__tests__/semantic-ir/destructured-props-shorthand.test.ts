@@ -106,6 +106,31 @@ test.each([
   expect(code.match(/\["title"\]/g)).toHaveLength(2); // mount and claim
 });
 
+test.each([
+  'const {a, b = a} = {a: "ok"};',
+  'const [a, b = a] = ["ok"];',
+  'const {field: a, b = a} = {field: "ok"};',
+])('a default may read an earlier binding in the same pattern: %s', (statement) => {
+  const { render } = compile(`function Rows() {
+    return <p>{(() => { ${statement} return b; })()}</p>;
+  }`);
+  expect(render({})).toContain('ok');
+});
+
+test.each(['const {b = later} = props.data;', 'let b; ({b = later} = props.data);'])(
+  'a skipped default leaves a possible TDZ read to runtime: %s',
+  (statement) => {
+    const { render } = compile(`function Rows(props) {
+      return <p>{(() => { ${statement} const later = 1; return b; })()}</p>;
+    }`);
+    expect(render({ data: { b: 'ok' } })).toContain('ok');
+    expect(() => render({ data: {} })).toThrow(ReferenceError);
+    expect(() => render({ data: { b: undefined } })).toThrow(
+      "Cannot access 'later' before initialization",
+    );
+  },
+);
+
 test('a binding default reads a preceding local shadow without subscribing to the prop', () => {
   const { code, render } = compile(`function Rows({prefix}) {
     return <p>{(({prefix, local = prefix}) => local)({prefix: 'inner'})}</p>;
