@@ -21,7 +21,7 @@ import {
   registerRefresh,
   readsEntryLocal,
 } from './emission.ts';
-import { emissionNodes, textSlotOrdinals } from './structure.ts';
+import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
 import { emitRegistryDispatch, prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';
@@ -90,6 +90,7 @@ export function emitNodesBuilder(
   nodes: readonly FunctionModelNode[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   anchor: SpanLike,
+  context: ElementContext,
   retention?: { readonly refreshable: boolean },
   locals?: readonly FunctionModelBranchLocal[],
 ): void {
@@ -112,7 +113,7 @@ export function emitNodesBuilder(
     withGuardLocals(state, locals, records, () => {
       for (const node of prepared) {
         const sink: SinkEntry[] = [];
-        emitNode(state, node, sink, records);
+        emitNode(state, node, sink, records, context);
         appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
       }
     });
@@ -245,6 +246,7 @@ export function emitCondition(
   node: FunctionModelCondition,
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
+  context: ElementContext,
 ): void {
   const test = prepareConditionTest(state, node, records, true);
   if (test === null) return;
@@ -287,7 +289,15 @@ export function emitCondition(
   sink.push({ kind: 'node', name: anchorVar });
   if (registry !== undefined && consequentFn !== null) {
     emitRegistryDispatch(state, consequentFn, registry, 'whenThen', (builder, ref) => {
-      emitNodesBuilder(state, builder, nextName(state, 'whenThenScope'), [ref], records, node.span);
+      emitNodesBuilder(
+        state,
+        builder,
+        nextName(state, 'whenThenScope'),
+        [ref],
+        records,
+        node.span,
+        context,
+      );
     });
   } else if (consequentFn !== null) {
     emitNodesBuilder(
@@ -297,6 +307,7 @@ export function emitCondition(
       node.consequent,
       records,
       node.span,
+      context,
       retainsArm ? { refreshable: retainThen } : undefined,
       node.consequentLocals,
     );
@@ -309,6 +320,7 @@ export function emitCondition(
       node.alternate!,
       records,
       node.span,
+      context,
       retainsArm ? { refreshable: retainElse } : undefined,
       node.alternateLocals,
     );

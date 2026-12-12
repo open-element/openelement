@@ -16,6 +16,7 @@ import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification
 import {
   type SlotAnchors,
   normalizeTextRuns,
+  directoryParentAllowed,
   staticElementDirectory,
   slotNameOf,
 } from './structure.ts';
@@ -139,10 +140,11 @@ function staticSsrNode(
   if (isVoid) return [open, ...attributes, '">"'].join(' + ');
   // The mount wraps a static sibling directory in its marker comments; the SSR
   // form must carry the same comments or the claim cannot find its ranges.
-  const directory = markers ? staticElementDirectory(node.children) : null;
+  const childMarkers = markers && directoryParentAllowed(node.tag);
+  const directory = childMarkers ? staticElementDirectory(node.children) : null;
   const children =
     directory === null
-      ? staticSsrExpression(helpers, node.children, markers, slots)
+      ? staticSsrExpression(helpers, node.children, childMarkers, slots)
       : staticSsrDirectory(helpers, directory, slots);
   if (children === null) return null;
   const close = `"</${node.tag}>"`;

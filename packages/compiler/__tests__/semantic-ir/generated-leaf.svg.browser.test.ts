@@ -75,3 +75,70 @@ test('mixed HTML and SVG claim preserves nodes and locates each mismatch at its 
     await page.close();
   }
 });
+
+test('mount-only SVG branches and nested list entries keep their namespace across updates', async () => {
+  const fixture = compileFixture(
+    `import { signal } from '@openelement/element';
+function Chart() {
+  const active = signal(true);
+  const rows = signal([{ id: 1, points: [2] }]);
+  return <div><svg>
+    {active.value ? <path /> : <line />}
+    {rows.value.map(row => <g key={row.id}>{row.points.map(r => <circle r={r} />)}</g>)}
+  </svg><span /></div>;
+}`,
+    '/proj/chart.tsx',
+  );
+  expect(fixture.loaded.Chart__ssr).toBeUndefined();
+  const page = await suite.newPage(fixture);
+  try {
+    const result = await page.evaluate(() => {
+      const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+        __oeRuntime: RuntimePage;
+        __oeModule: PageModule;
+      };
+      const host = document.createElement('main');
+      const scope = new runtime.LifetimeScope();
+      const active = runtime.signal(true);
+      const rows = runtime.signal([{ id: 1, points: [2] }]);
+      const recipe = recipes.createChartRecipe!(scope, { props: {}, bindings: { active, rows } });
+      const projection = runtime.insertRecipe(scope, recipe, host);
+      const snapshot = () =>
+        [...host.querySelectorAll('svg *, span')].map((el) => [
+          el.localName,
+          el.namespaceURI,
+          el.getAttribute('r'),
+        ]);
+      const before = snapshot();
+      active.value = false;
+      rows.value = [
+        { id: 1, points: [3, 4] },
+        { id: 2, points: [5] },
+      ];
+      const after = snapshot();
+      projection.dispose(true);
+      return {
+        before,
+        after,
+        claimable: typeof (recipe as { claim?: unknown }).claim === 'function',
+      };
+    });
+    const svg = 'http://www.w3.org/2000/svg';
+    const span = ['span', 'http://www.w3.org/1999/xhtml', null];
+    expect(result).toEqual({
+      before: [['path', svg, null], ['g', svg, null], ['circle', svg, '2'], span],
+      after: [
+        ['line', svg, null],
+        ['g', svg, null],
+        ['circle', svg, '3'],
+        ['circle', svg, '4'],
+        ['g', svg, null],
+        ['circle', svg, '5'],
+        span,
+      ],
+      claimable: false,
+    });
+  } finally {
+    await page.close();
+  }
+});

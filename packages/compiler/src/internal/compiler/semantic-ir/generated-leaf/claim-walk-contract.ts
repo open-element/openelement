@@ -34,6 +34,7 @@ import {
   type FunctionModelList,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
+import type { ElementContext } from './structure.ts';
 import { type EmitState } from './emission.ts';
 
 /**
@@ -54,7 +55,7 @@ export type ClaimNodeWalk = (
   adoptIf: (name: string, condition: string) => void,
   parentExpr: string,
   collect: boolean,
-  namespace?: 'html' | 'svg',
+  context?: ElementContext,
 ) => void;
 
 /**
@@ -71,6 +72,7 @@ export interface ClaimNodeHandlers {
     records: ReadonlyMap<string, LoweredExpressionRecord>,
     phase2: Array<() => void>,
     adopt: (name: string) => void,
+    context: ElementContext,
   ) => void;
   readonly list: (
     state: EmitState,
@@ -80,6 +82,7 @@ export interface ClaimNodeHandlers {
     records: ReadonlyMap<string, LoweredExpressionRecord>,
     phase2: Array<() => void>,
     adopt: (name: string) => void,
+    context: ElementContext,
   ) => void;
   readonly insertion: (
     state: EmitState,

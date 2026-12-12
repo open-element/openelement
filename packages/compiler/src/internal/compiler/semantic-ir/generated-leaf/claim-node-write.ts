@@ -23,13 +23,13 @@ import {
   type SpanLike,
   originArgs,
   SVG_NAMESPACE,
-  HTML_NAMESPACE,
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
 } from './emission.ts';
 import {
   declaredStaticLiteral,
-  directoryParentAllowed,
+  type ElementContext,
+  elementContext,
   referencedRecipeIds,
   staticElementDirectory,
 } from './structure.ts';
@@ -101,28 +101,16 @@ export function emitClaimedDirectory(
   return adopted;
 }
 
-/**
- * M07a claim parent, its element ancestors, and one claimed element must be
- * in the HTML namespace. Text and comment ancestors are not element checks.
- * A failure here is before any claim write.
- */
-/**
- * The own-element namespace assertion for a claimed SVG subtree (or an HTML
- * element inside an SVG `foreignObject`). Kept beside the HTML ancestor walk so
- * the two claim namespace rules read together.
- */
-export function emitClaimElementNamespace(
+// SVG ancestors are valid here. Check the claimed element's own namespace.
+export function emitClaimSvgNamespace(
   state: EmitState,
   nodeExpr: string,
-  namespace: 'html' | 'svg',
   where: string,
   anchor?: SpanLike,
 ): void {
   push(
     state,
-    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(
-      namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE,
-    )}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
+    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
 }
 
@@ -253,21 +241,22 @@ export function hasMultipleClaimElements(
   useShared: boolean,
 ): boolean {
   let count = 0;
-  const visit = (nodes: readonly FunctionModelNode[]): void => {
+  const visit = (nodes: readonly FunctionModelNode[], context: ElementContext = 'html'): void => {
     for (const node of nodes) {
       if (count >= 2) return;
       if (node.kind === 'element') {
         if (!node.tag.includes('-')) count++;
-        if (!directoryParentAllowed(node.tag) || staticElementDirectory(node.children) === null) {
-          visit(node.children);
+        const current = elementContext(context, node.tag);
+        if (current !== 'html' || staticElementDirectory(node.children) === null) {
+          visit(node.children, current);
         }
       } else if (node.kind === 'fragment') {
-        visit(node.children);
+        visit(node.children, context);
       } else if (node.kind === 'condition') {
-        visit(node.consequent);
-        if (node.alternate !== null) visit(node.alternate);
+        visit(node.consequent, context);
+        if (node.alternate !== null) visit(node.alternate, context);
       } else if (node.kind === 'list') {
-        visit(node.template);
+        visit(node.template, context);
       }
     }
   };

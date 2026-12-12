@@ -27,7 +27,7 @@ import {
   emitDependencySubscriptions,
   registerRefresh,
 } from './emission.ts';
-import { emissionNodes, textSlotOrdinals } from './structure.ts';
+import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
 import {
   emitEntryBuilder,
   emitEntryLocalBindings,
@@ -238,6 +238,7 @@ export function emitClaimList(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   phase2: Array<() => void>,
   adopt: (name: string) => void,
+  context: ElementContext,
   walk: ClaimNodeWalk,
 ): void {
   const slot = prepareClaimSlot(state, node.items, records);
@@ -269,6 +270,7 @@ export function emitClaimList(
       records,
       `${here}/each/entry`,
       node.span,
+      context,
       walk,
       entryFacts,
       prebound,
@@ -289,6 +291,7 @@ export function emitClaimList(
       node.template,
       records,
       node.span,
+      context,
       entryFacts,
     );
   } finally {
@@ -475,6 +478,7 @@ function emitClaimEntryBuilder(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   path: string,
   anchor: SpanLike,
+  context: ElementContext,
   walk: ClaimNodeWalk,
   entry: ListEntryFacts = {},
   prebound = false,
@@ -534,6 +538,7 @@ function emitClaimEntryBuilder(
     (name, condition) => push(state, `if (${condition}) ${nodesVar}.push(${name});`),
     directComponent ? `(${cursorParam}.node?.parentNode ?? null)` : 'null',
     directComponent,
+    context,
   );
   // The slot refreshes are emitted at the builder scope, not inside `activate`;
   // `update(next)` must be able to call the same closures after rebinding item.

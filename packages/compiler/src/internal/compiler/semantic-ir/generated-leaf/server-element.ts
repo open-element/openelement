@@ -343,13 +343,14 @@ export function emitDynamicSsrElement(
   // right named region. The composition context flattens fragments and walks
   // selected condition/list roots at producer time, rendering each root once
   // into both channels.
+  const childMarkers = markers && directoryParentAllowed(node.tag);
   const directory =
-    !isNestedHost && textareaValueVar === undefined && markers && directoryParentAllowed(node.tag)
+    !isNestedHost && textareaValueVar === undefined && childMarkers
       ? staticElementDirectory(node.children)
       : null;
   if (isNestedHost) {
     if (
-      !walk(state, node.children, kidsVar!, markers, records, slots, undefined, undefined, {
+      !walk(state, node.children, kidsVar!, childMarkers, records, slots, undefined, undefined, {
         groups: groupsVar!,
       })
     )
@@ -390,12 +391,23 @@ export function emitDynamicSsrElement(
     state.indent -= 1;
     push(state, '} else {', node.span);
     state.indent += 1;
-    if (!walk(state, node.children, childVar, markers, records, slots, undefined, childFormContext))
+    if (
+      !walk(
+        state,
+        node.children,
+        childVar,
+        childMarkers,
+        records,
+        slots,
+        undefined,
+        childFormContext,
+      )
+    )
       return false;
     state.indent -= 1;
     push(state, '}');
   } else if (
-    !walk(state, node.children, childVar, markers, records, slots, undefined, childFormContext)
+    !walk(state, node.children, childVar, childMarkers, records, slots, undefined, childFormContext)
   ) {
     return false;
   }

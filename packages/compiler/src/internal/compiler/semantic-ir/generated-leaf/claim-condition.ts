@@ -29,7 +29,7 @@ import {
   originArgs,
   emitDependencySubscriptions,
 } from './emission.ts';
-import { emissionNodes, textSlotOrdinals } from './structure.ts';
+import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
 import {
   emitNodesBuilder,
   emitsRetentionReleaseText,
@@ -61,6 +61,7 @@ export function emitConditionClaim(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   phase2: Array<() => void>,
   adopt: (name: string) => void,
+  context: ElementContext,
   walk: ClaimNodeWalk,
 ): void {
   const slot = prepareConditionTest(state, node, records, true);
@@ -108,6 +109,7 @@ export function emitConditionClaim(
         [ref],
         records,
         node.span,
+        context,
         builderOptions(false),
       );
     });
@@ -119,6 +121,7 @@ export function emitConditionClaim(
       node.consequent,
       records,
       node.span,
+      context,
       builderOptions(refreshThen),
       node.consequentLocals,
     );
@@ -132,6 +135,7 @@ export function emitConditionClaim(
       node.alternate!,
       records,
       node.span,
+      context,
       builderOptions(refreshElse),
       node.alternateLocals,
     );
@@ -151,6 +155,7 @@ export function emitConditionClaim(
         records,
         `${here}/then`,
         node.span,
+        context,
         walk,
       );
     });
@@ -164,6 +169,7 @@ export function emitConditionClaim(
       records,
       `${here}/then`,
       node.span,
+      context,
       walk,
       node.consequentLocals,
     );
@@ -179,6 +185,7 @@ export function emitConditionClaim(
       records,
       `${here}/else`,
       node.span,
+      context,
       walk,
       node.alternateLocals,
     );
@@ -388,6 +395,7 @@ function emitClaimConditionBranchBuilder(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   path: string,
   anchor: SpanLike,
+  context: ElementContext,
   walk: ClaimNodeWalk,
   locals?: readonly FunctionModelBranchLocal[],
 ): void {
@@ -431,6 +439,7 @@ function emitClaimConditionBranchBuilder(
       },
       hasDirectComponent ? `(${cursorParam}.node?.parentNode ?? null)` : 'null',
       hasDirectComponent,
+      context,
     );
   });
   // List entries can refresh an adopted arm later, so its refresh closures
