@@ -53,6 +53,7 @@ annotation.
 - [ADR-0188-navigation-api-browser-floor.md](./ADR-0188-navigation-api-browser-floor.md)
 - [ADR-0189-file-size-ceiling-and-grandfathering.md](./ADR-0189-file-size-ceiling-and-grandfathering.md)
 - [ADR-0190-generated-component-capabilities.md](./ADR-0190-generated-component-capabilities.md) — AMENDED: consolidated owner-approved package islands, experience-edition capabilities, JSON property seeds, and fallback and recovery
+- [ADR-0191-package-manifest-conditions.md](./ADR-0191-package-manifest-conditions.md)
 
 ## Decisions in Git history
 
