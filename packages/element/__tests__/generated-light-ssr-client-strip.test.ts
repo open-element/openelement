@@ -8,6 +8,7 @@ import { createRecipe } from '../src/internal/compiled/leaf-runtime.ts';
 import {
   createGeneratedElementClass,
   createGeneratedElementClassWithFeatures,
+  createGeneratedLightElementClassWithFeatures,
 } from '../src/internal/compiled/generated-element/shell.ts';
 
 const shellEntry = fileURLToPath(
@@ -64,20 +65,48 @@ test('GeneratedElementShell attaches __ssr by default and omits it when OE_DOCUM
   expect(ClientCtor.__ssr).toBeUndefined();
 });
 
-test('document client build omits light SSR helpers and the server property-only registry', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'oe-light-ssr-strip-'));
+test('the light client factory refuses an existing open root before creating a recipe', () => {
+  const createRecipe = vi.fn();
+  const Light = createGeneratedLightElementClassWithFeatures(
+    { tag: 'oe-conflict', createRecipe },
+    {},
+  );
+  const host = new Light() as HTMLElement & {
+    connectedCallback(): void;
+    disconnectedCallback(): void;
+  };
+  const foreign = {};
+  Object.defineProperty(host, 'shadowRoot', { value: foreign });
   try {
-    const input = join(root, 'entry.ts');
-    await writeFile(
-      input,
-      `
+    expect(() => host.connectedCallback()).toThrowError(
+      expect.objectContaining({ code: 'OEIR_SHELL_ROOT_MODE_MISMATCH', phase: 'csr' }),
+    );
+    expect(host.shadowRoot).toBe(foreign);
+    expect(createRecipe).not.toHaveBeenCalled();
+  } finally {
+    host.disconnectedCallback();
+  }
+});
+
+test.each([
+  'createGeneratedElementClassWithFeatures',
+  'createGeneratedLightElementClassWithFeatures',
+])(
+  '%s document client build omits light SSR helpers and the server property-only registry',
+  async (factory) => {
+    const root = await mkdtemp(join(tmpdir(), 'oe-light-ssr-strip-'));
+    try {
+      const input = join(root, 'entry.ts');
+      await writeFile(
+        input,
+        `
 import { createRecipe } from ${JSON.stringify(leafRuntimeEntry)};
 import {
-  createGeneratedElementClassWithFeatures,
+  ${factory} as createClass,
   generatedElementProperties,
 } from ${JSON.stringify(shellEntry)};
 
-export const RowlessLight = createGeneratedElementClassWithFeatures(
+export const RowlessLight = createClass(
   {
     tag: 'oe-strip-rowless',
     root: 'light',
@@ -87,7 +116,7 @@ export const RowlessLight = createGeneratedElementClassWithFeatures(
   {},
 );
 
-export const PropsLight = createGeneratedElementClassWithFeatures(
+export const PropsLight = createClass(
   {
     tag: 'oe-strip-props',
     root: 'light',
@@ -101,40 +130,50 @@ export const PropsLight = createGeneratedElementClassWithFeatures(
   { properties: generatedElementProperties },
 );
 `,
-    );
+      );
 
-    const bundleWith = async (define?: Record<string, string>): Promise<string> => {
-      const output = await build({
-        configFile: false,
-        root,
-        logLevel: 'silent',
-        ...(define === undefined ? {} : { define }),
-        build: {
-          write: false,
-          minify: false,
-          rollupOptions: { input, preserveEntrySignatures: 'strict', output: { format: 'esm' } },
-        },
-      });
-      const results = Array.isArray(output) ? output : [output];
-      return results
-        .flatMap((result) => result.output)
-        .filter((file) => file.type === 'chunk')
-        .map((file) => file.code)
-        .join('\n');
-    };
+      const bundleWith = async (define?: Record<string, string>): Promise<string> => {
+        const output = await build({
+          configFile: false,
+          root,
+          logLevel: 'silent',
+          ...(define === undefined ? {} : { define }),
+          build: {
+            write: false,
+            minify: false,
+            rollupOptions: { input, preserveEntrySignatures: 'strict', output: { format: 'esm' } },
+          },
+        });
+        const results = Array.isArray(output) ? output : [output];
+        return results
+          .flatMap((result) => result.output)
+          .filter((file) => file.type === 'chunk')
+          .map((file) => file.code)
+          .join('\n');
+      };
 
-    const clientCode = await bundleWith({ OE_DOCUMENT_CLIENT_BUILD: 'true' });
-    expect(clientCode).not.toContain('lightSsrProducerWithoutRows');
-    expect(clientCode).not.toContain('lightSsrProducer');
-    expect(clientCode).not.toContain('seedGeneratedElementHostProperties');
-    expect(clientCode).not.toContain('seedGeneratedElementHostPropertiesWithoutRows');
-    expect(clientCode).not.toContain('ssrPropertyOnlyNames');
+      const clientCode = await bundleWith({ OE_DOCUMENT_CLIENT_BUILD: 'true' });
+      expect(clientCode).toContain('light root descriptor found an existing shadow root');
+      if (factory === 'createGeneratedLightElementClassWithFeatures') {
+        expect(clientCode).not.toContain('OEIR_SHELL_CLOSED_ROOT_UNREACHABLE');
+        expect(clientCode).not.toContain('OEIR_SHELL_ATTACH_SHADOW_FAILED');
+      } else {
+        expect(clientCode).toContain('OEIR_SHELL_CLOSED_ROOT_UNREACHABLE');
+        expect(clientCode).toContain('OEIR_SHELL_ATTACH_SHADOW_FAILED');
+      }
+      expect(clientCode).not.toContain('lightSsrProducerWithoutRows');
+      expect(clientCode).not.toContain('lightSsrProducer');
+      expect(clientCode).not.toContain('seedGeneratedElementHostProperties');
+      expect(clientCode).not.toContain('seedGeneratedElementHostPropertiesWithoutRows');
+      expect(clientCode).not.toContain('ssrPropertyOnlyNames');
 
-    const controlCode = await bundleWith();
-    expect(controlCode).toContain('lightSsrProducerWithoutRows');
-    expect(controlCode).toContain('lightSsrProducer');
-    expect(controlCode).toContain('ssrPropertyOnlyNames.set(');
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}, 60_000);
+      const controlCode = await bundleWith();
+      expect(controlCode).toContain('lightSsrProducerWithoutRows');
+      expect(controlCode).toContain('lightSsrProducer');
+      expect(controlCode).toContain('ssrPropertyOnlyNames.set(');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);

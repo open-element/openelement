@@ -309,7 +309,9 @@ export function generateElementModule(
     ? 'createDirectShadowElementClassWithProjection'
     : supports === null
       ? 'createGeneratedElementClass'
-      : 'createGeneratedElementClassWithFeatures';
+      : omitSsr && templateRoot === null
+        ? 'createGeneratedLightElementClassWithFeatures'
+        : 'createGeneratedElementClassWithFeatures';
   if (delegatesFocus && templateRoot === null) {
     return emptyResult(leaf, [
       moduleDiagnostic(

@@ -14,6 +14,7 @@ import { frameworkError } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { retainGeneratedInstance } from './driver-ownership.ts';
 import {
+  assertGeneratedLightRoot,
   assertGeneratedRootOptions,
   generatedRootKind,
   resolveGeneratedElementRoot,
@@ -205,6 +206,18 @@ export function ensureElementInternals(
   }
   state.internalsRecord.internals = internals;
   return internals;
+}
+
+/** A light host is its own root. Check for a conflicting shadow root only on first resolution. */
+export function lightRootFor(element: HTMLElement, state: ElementState): HTMLElement {
+  if (state.descriptor.rootMode !== 'light')
+    descriptorError('the light shell requires a light root');
+  if (state.root === null) {
+    assertGeneratedLightRoot(element);
+    state.root = element;
+    state.rootKind = 'light';
+  }
+  return element;
 }
 
 /**
