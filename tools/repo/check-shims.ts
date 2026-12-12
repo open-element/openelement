@@ -45,7 +45,12 @@ import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
 import { fileURLToPath } from 'node:url';
-import { gitTrackedPaths, isTrackedPath } from './check-seams-evidence.ts';
+import {
+  backtickedTokens,
+  gitTrackedPaths,
+  isTrackedPath,
+  splitTableCells,
+} from './check-seams-evidence.ts';
 
 export const SHIM_INVENTORY_PATH = 'docs/architecture/shim-inventory.md';
 
@@ -124,41 +129,6 @@ export interface ShimReport {
   sectionCount: number;
   citationCount: number;
   violations: ShimViolation[];
-}
-
-/** Split one markdown table line into cells, honoring GFM `\|` escapes. */
-function splitTableCells(line: string): string[] {
-  const cells: string[] = [];
-  let current = '';
-  for (let index = 0; index < line.length; index++) {
-    const char = line[index];
-    const next = line[index + 1];
-    if (char === '\\' && (next === '|' || next === '\\')) {
-      current += next;
-      index++;
-      continue;
-    }
-    if (char === '|') {
-      cells.push(current);
-      current = '';
-      continue;
-    }
-    current += char;
-  }
-  cells.push(current);
-  if (cells.length > 0 && cells[0]!.trim() === '') cells.shift();
-  if (cells.length > 0 && cells[cells.length - 1]!.trim() === '') cells.pop();
-  return cells.map((cell) => cell.trim());
-}
-
-/** Every backticked span in a cell, in order. */
-function backtickedTokens(text: string): string[] {
-  const tokens: string[] = [];
-  for (const match of text.matchAll(/`([^`\n]+)`/g)) {
-    const token = match[1]!.trim();
-    if (token !== '') tokens.push(token);
-  }
-  return tokens;
 }
 
 /** The first closed-vocabulary disposition token in a cell, if any. */

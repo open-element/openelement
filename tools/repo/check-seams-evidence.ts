@@ -176,18 +176,9 @@ export function splitTableCells(line: string): string[] {
   for (let index = 0; index < line.length; index++) {
     const char = line[index];
     const next = line[index + 1];
-    if (char === '\\') {
-      if (next === '|') {
-        current += '|';
-        index++;
-        continue;
-      }
-      if (next === '\\') {
-        current += '\\';
-        index++;
-        continue;
-      }
-      current += char;
+    if (char === '\\' && (next === '|' || next === '\\')) {
+      current += next;
+      index++;
       continue;
     }
     if (char === '|') {

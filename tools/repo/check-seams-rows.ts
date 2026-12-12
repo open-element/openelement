@@ -28,13 +28,13 @@ interface GuardAnalysis {
 
 /** Resolve every path token in a guard cell, threading fixture-relative dirs. */
 function analyzeGuardCell(
-  guardCell: string,
+  tokens: readonly string[],
   exists: (repoRelative: string) => boolean,
   kindOf: (repoRelative: string) => 'file' | 'dir',
 ): GuardAnalysis {
   const guard: GuardAnalysis = { resolved: [], unresolvedTestSpellings: [] };
   let lastDir = '';
-  for (const token of backtickedTokens(guardCell)) {
+  for (const token of tokens) {
     if (!looksLikeRepoPath(token)) continue;
     const hit = resolveSeamPath(token, lastDir, exists, kindOf);
     if (hit !== undefined) {
@@ -208,10 +208,13 @@ export function checkSeamsMarkdown(
   // where the file happens not to exist, which is how a lane can pass while
   // the integrated tree fails.
   const guardTokens = new Set<string>();
-  for (const { text } of tableLines.slice(2)) {
+  const rows = tableLines.slice(2).map(({ line, text }) => {
     const cells = splitTableCells(text);
-    if (cells.length !== EXPECTED_HEADER.length) continue;
-    for (const token of backtickedTokens(cells[4]!)) {
+    const tokens = cells.length === EXPECTED_HEADER.length ? backtickedTokens(cells[4]!) : [];
+    return { line, cells, tokens };
+  });
+  for (const { tokens } of rows) {
+    for (const token of tokens) {
       if (looksLikeRepoPath(token)) guardTokens.add(token);
     }
   }
@@ -228,16 +231,14 @@ export function checkSeamsMarkdown(
     });
   }
 
-  let rowCount = 0;
+  const rowCount = rows.length;
   let guardedRows = 0;
   let explicitRows = 0;
   let markedRows = 0;
   const seamNames = new Map<string, number>();
   const unmarkedSeams: Array<{ name: string; line: number }> = [];
   const markedSeams = new Set<string>();
-  for (const { line, text } of tableLines.slice(2)) {
-    rowCount++;
-    const cells = splitTableCells(text);
+  for (const { line, cells, tokens } of rows) {
     if (cells.length !== EXPECTED_HEADER.length) {
       violations.push({
         kind: 'malformed-row',
@@ -280,7 +281,7 @@ export function checkSeamsMarkdown(
           'is missing or unreadable, in that clause',
       });
     }
-    const guard = analyzeGuardCell(row[4], exists, kindOf);
+    const guard = analyzeGuardCell(tokens, exists, kindOf);
     for (const unresolved of guard.unresolvedTestSpellings) {
       violations.push({
         kind: 'guard-test-unresolved',
@@ -302,7 +303,7 @@ export function checkSeamsMarkdown(
       }
     }
     if (ignored !== undefined) {
-      for (const token of backtickedTokens(row[4])) {
+      for (const token of tokens) {
         if (!ignored.has(token)) continue;
         violations.push({
           kind: 'guard-evidence-ignored',
@@ -321,7 +322,7 @@ export function checkSeamsMarkdown(
       markedRows++;
       markedSeams.add(seam);
       const markers = row[1]!.split(OWNER_MARKER).length - 1;
-      const ownerPaths = [...backtickedTokens(row[1]!)].filter(looksLikeRepoPath);
+      const ownerPaths = backtickedTokens(row[1]!).filter(looksLikeRepoPath);
       if (markers !== 1 || ownerPaths.length !== 1) {
         violations.push({
           kind: 'owner-ambiguous',
