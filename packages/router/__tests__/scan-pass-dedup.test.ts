@@ -59,6 +59,12 @@ const counters = vi.hoisted(() => ({
   analyses: 0,
 }));
 
+// Independent semantic analysis bypasses the pass counters.
+vi.mock('@openelement/compiler', async (importOriginal) => {
+  const compiler = await importOriginal<typeof import('@openelement/compiler')>();
+  return { ...compiler, analyzeModuleSemantics: vi.fn(compiler.analyzeModuleSemantics) };
+});
+
 // The read counter: only fixture-root reads are attributed, so unrelated fs
 // traffic (Vitest itself, the temp-dir bookkeeping) cannot skew the numbers.
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -398,7 +404,9 @@ test('without a pass the REAL buildStart stage order multiplies the reads', asyn
   expect(totalDiskReads()).toBeGreaterThan(3);
 });
 
-test('the client-build style-discovery consumer reads the walked modules through the pass', async () => {
+test.each(['auto', 'manual'] as const)('style discovery reuses scan facts (%s)', async (mode) => {
+  const direct = vi.mocked(analyzeModuleSemantics);
+  direct.mockClear();
   counters.reads.clear();
   counters.analyses = 0;
   const pass = createScanPass(countingSources());
@@ -412,7 +420,7 @@ test('the client-build style-discovery consumer reads the walked modules through
     createClassCandidateRegistry(),
     [],
     undefined,
-    'auto',
+    mode,
     [],
     () => null,
     () => null,
@@ -433,6 +441,8 @@ test('the client-build style-discovery consumer reads the walked modules through
 
   // The resolver walk read each seed module once through the pass...
   expect(pass.stats.reads).toBe(2);
+  expect(pass.stats.analyses).toBe(2);
+  expect(direct).not.toHaveBeenCalled();
   // ...and the consumer loop that compiles every walked module took the same
   // bytes from the memo: exactly ONE disk read per module for the whole pass.
   expect(counters.reads.get(styleEntry)).toBe(1);
