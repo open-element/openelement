@@ -136,111 +136,130 @@ test('standalone Vite resolves an imported props alias without loading its runti
   }
 });
 
-describe('Vite uses project types for JSX props', () => {
-  const forms = [
-    [
-      'inline.jsx',
-      '{ label: string }',
-      'export default function Counter(props) { return <button>{props.label}</button>; }',
-    ],
-    [
-      'typedef.jsx',
-      "import('./input.js').Input",
-      'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
-    ],
-  ] as const;
-  let root: string;
-  let declaration: string;
-  let config: ReturnType<typeof writeFixture>['config'];
-  let builtEntries: Map<string, string[]>;
+describe.each([true, false])(
+  'Vite uses project types for JSX props (configured JS: %s)',
+  (configured) => {
+    const forms = [
+      [
+        'inline.jsx',
+        '{ label: string }',
+        'export default function Counter(props) { return <button>{props.label}</button>; }',
+      ],
+      [
+        'typedef.jsx',
+        "import('./input.js').Input",
+        'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
+      ],
+    ] as const;
+    let root: string;
+    let declaration: string;
+    let config: ReturnType<typeof writeFixture>['config'];
+    let builtEntries: Map<string, string[]>;
 
-  beforeAll(async () => {
-    ({ root, config } = writeFixture('inline.jsx'));
-    declaration = join(root, 'input.js');
-    writeFileSync(
-      declaration,
-      '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
-    );
-    writeFileSync(
-      join(root, 'tsconfig.json'),
-      JSON.stringify({
-        compilerOptions: {
-          allowJs: true,
-          checkJs: true,
-          strict: true,
-          module: 'ESNext',
-          moduleResolution: 'Bundler',
-          jsx: 'preserve',
-        },
-        files: [...forms.map(([file]) => file), 'input.js'],
-      }),
-    );
-    config.plugins = [
-      element({
-        generatedElementSite: (id) =>
-          forms.some(([file]) => file === id)
-            ? { tag: 'proof-' + id.slice(0, -4), root: 'shadow' }
-            : null,
-      }),
-    ];
-    for (const [file, type, component] of forms) {
+    beforeAll(async () => {
+      ({ root, config } = writeFixture('inline.jsx'));
+      writeFileSync(join(root, 'config.ts'), 'export {};');
+      declaration = join(root, 'input.js');
       writeFileSync(
-        join(root, file),
-        `
+        declaration,
+        '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
+      );
+      writeFileSync(
+        join(root, 'tsconfig.json'),
+        JSON.stringify({
+          compilerOptions: {
+            ...(configured && { allowJs: true, checkJs: true }),
+            strict: true,
+            module: 'ESNext',
+            moduleResolution: 'Bundler',
+            jsx: 'preserve',
+          },
+          include: ['**/*'],
+        }),
+      );
+      config.plugins = [
+        element({
+          generatedElementSite: (id) =>
+            forms.some(([file]) => file === id)
+              ? { tag: 'proof-' + id.slice(0, -4), root: 'shadow' }
+              : null,
+        }),
+      ];
+      for (const [file, type, component] of forms) {
+        writeFileSync(
+          join(root, file),
+          `
 export const openElement = { tag: 'proof-${file.slice(0, -4)}', root: 'shadow', properties: { label: {} } };
 /** @param {${type}} props */
 ${component}
 `,
-      );
-    }
-    builtEntries = new Map(forms.map(([file]) => [join(root, file), []]));
-    for (const ssr of [false, true]) {
-      const chunks = await buildChunks({
-        ...config,
-        build: {
-          ssr,
-          write: false,
-          minify: false,
-          rolldownOptions: { input: [...builtEntries.keys()] },
-        },
-      });
-      expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(declaration);
-      for (const chunk of chunks) {
-        if (chunk.facadeModuleId) builtEntries.get(chunk.facadeModuleId)?.push(chunk.code);
+        );
       }
-    }
-  });
+      builtEntries = new Map(forms.map(([file]) => [join(root, file), []]));
+      for (const ssr of [false, true]) {
+        const chunks = await buildChunks({
+          ...config,
+          build: {
+            ssr,
+            write: false,
+            minify: false,
+            rolldownOptions: { input: [...builtEntries.keys()] },
+          },
+        });
+        expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(declaration);
+        for (const chunk of chunks) {
+          if (chunk.facadeModuleId) builtEntries.get(chunk.facadeModuleId)?.push(chunk.code);
+        }
+      }
+    });
 
-  afterAll(() => {
-    if (root) rmSync(root, { recursive: true, force: true });
-  });
+    afterAll(() => {
+      if (root) rmSync(root, { recursive: true, force: true });
+    });
 
-  test.each([
-    ['inline JSDoc', 'inline.jsx'],
-    ['a JavaScript typedef', 'typedef.jsx'],
-  ])('builds the client and SSR outputs from %s', (_, file) => {
-    const outputs = builtEntries.get(join(root, file)) ?? [];
-    expect(outputs).toHaveLength(2);
-    for (const code of outputs) {
-      expect(code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
-    }
-  });
+    test.each([
+      ['inline JSDoc', 'inline.jsx'],
+      ['a JavaScript typedef', 'typedef.jsx'],
+    ])('builds the client and SSR outputs from %s', (_, file) => {
+      const outputs = builtEntries.get(join(root, file)) ?? [];
+      expect(outputs).toHaveLength(2);
+      for (const code of outputs) {
+        expect(code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
+      }
+    });
 
-  test('reports a refused JSX prop carrier at the JavaScript declaration', async () => {
-    // A19-01 admits optional strings via the runtime's missing-preserving carrier.
-    writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
-    await expect(
-      build({
-        ...config,
-        build: {
-          write: false,
-          minify: false,
-          rolldownOptions: { input: join(root, 'typedef.jsx') },
-        },
-      }),
-    ).rejects.toThrow(/input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u);
-  });
-});
+    test('rebuilds when an imported JavaScript typedef changes', async () => {
+      const server = await watchProps(config);
+      const read = async () =>
+        (await server.environments.client.transformRequest('/typedef.jsx'))?.code;
+      try {
+        expect(await read()).toMatch(/name: "label",[\s\S]*?type: "string"/u);
+        writeFileSync(declaration, '/** @typedef {{ label: number }} Input */\nexport {};');
+        await waitForWatch(async () => {
+          expect(await read()).toMatch(/name: "label",[\s\S]*?type: "number"/u);
+        });
+      } finally {
+        await server.close();
+        writeFileSync(declaration, '/** @typedef {{ label: string }} Input */\nexport {};');
+      }
+    });
+
+    test('reports a refused JSX prop carrier at the JavaScript declaration', async () => {
+      // A19-01 admits optional strings via the runtime's missing-preserving carrier.
+      writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
+      await expect(
+        build({
+          ...config,
+          build: {
+            write: false,
+            minify: false,
+            rolldownOptions: { input: join(root, 'typedef.jsx') },
+          },
+        }),
+      ).rejects.toThrow(/input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u);
+    });
+  },
+);
 
 test('self-contained primitive props do not require a project revision', () => {
   const projectMembers = vi.fn(() => ({ fields: [] }));
