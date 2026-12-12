@@ -32,7 +32,7 @@ function KeyedWork(props) {
 function instrumentMatcher(module: string): string {
   const sites = [
     ['if (entry !== undefined && entry.key === key)', 'positions += Number(entry !== undefined)'],
-    ['const key = entry[field];', 'indexed++'],
+    ['const key = entries[index][field];', 'indexed++'],
   ] as const;
   for (const [site, counter] of sites) {
     expect(module.split(site), site).toHaveLength(2);
