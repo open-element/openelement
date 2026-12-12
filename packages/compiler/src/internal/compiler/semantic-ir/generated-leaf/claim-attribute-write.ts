@@ -17,6 +17,7 @@ import {
   IDENTIFIER_PATTERN,
   diag,
 } from './emission.ts';
+import { emitAttributeWrite } from './mount-dom-emission.ts';
 
 export interface InputValueClaim {
   readonly first: string;
@@ -40,30 +41,13 @@ export function emitClaimAttributeWrite(
   accessor = '',
   value?: string,
 ): void {
-  const read = value ?? { record };
-  const literal = JSON.stringify(name);
   if (channel === 'class') {
-    // The class value-shape channel: the same compare-write as mount/update,
-    // over the `classValueOf` coercion (strings/arrays/records joined, empty
-    // removed). Claim adopts the server class first, then repairs only when the
-    // client value differs, so a claimed element keeps its borrowed DOM.
-    const valueVar = nextName(state, 'classValue');
-    pushParts(
-      state,
-      [`const ${valueVar} = ${state.helpers.use('classValueOf')}((`, read, `${accessor}));`],
-      anchor,
-    );
-    push(state, `if (${valueVar} === "") {`, anchor);
-    push(
-      state,
-      `  if (${elementVar}.hasAttribute(${literal})) ${elementVar}.removeAttribute(${literal});`,
-      anchor,
-    );
-    push(state, `} else if (${elementVar}.getAttribute(${literal}) !== ${valueVar}) {`, anchor);
-    push(state, `  ${elementVar}.setAttribute(${literal}, ${valueVar});`, anchor);
-    push(state, `}`, anchor);
+    // Mount already compares the live class before writing to borrowed DOM.
+    emitAttributeWrite(state, elementVar, name, channel, record, anchor, true, accessor, value);
     return;
   }
+  const read = value ?? { record };
+  const literal = JSON.stringify(name);
   if (channel === 'boolean') {
     const valueVar = nextName(state, 'value');
     pushParts(state, [`const ${valueVar} = Boolean((`, read, `${accessor}));`], anchor);
