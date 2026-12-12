@@ -181,7 +181,8 @@ afterAll(async () => {
     try {
       await nitro?.close();
     } finally {
-      if (root) await rm(root, { recursive: true, force: true });
+      // Vite can finish writing optimized dependencies during cleanup after server close.
+      if (root) await rm(root, { recursive: true, force: true, maxRetries: 3 });
     }
   }
 });
