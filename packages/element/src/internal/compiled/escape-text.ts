@@ -18,10 +18,12 @@
  *   escape quotes for the attribute context.
  */
 export function escapeText(value: string): string {
+  const first = value.search(/[&<>]/);
+  if (first < 0) return value;
   const length = value.length;
   let last = 0;
   let out = '';
-  for (let index = 0; index < length; index += 1) {
+  for (let index = first; index < length; index += 1) {
     const code = value.charCodeAt(index);
     let replacement: string;
     if (code === 38) replacement = '&amp;';
@@ -32,6 +34,5 @@ export function escapeText(value: string): string {
     out += replacement;
     last = index + 1;
   }
-  if (last === 0) return value;
   return last < length ? out + value.slice(last) : out;
 }

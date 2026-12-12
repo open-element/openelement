@@ -362,3 +362,10 @@ test('HTML-only parser states are not applied inside foreign content', () => {
     expect(app.clientScriptDescriptors(html), html).toHaveLength(1);
   }
 });
+
+test('bare tags keep separate attributes and only complete end tags can be skipped', () => {
+  const { tags, complete } = visit('<p></p><b></b data-note=">"><i></i');
+  expect(complete).toBe(false);
+  expect(tags.map((tag) => tag.name)).toEqual(['p', 'b', 'i']);
+  expect(tags[0]!.attributes).not.toBe(tags[1]!.attributes);
+});

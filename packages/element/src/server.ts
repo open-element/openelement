@@ -175,11 +175,14 @@ export function __h(
     open += serializeHostAttribute(name, serialized);
   }
   if (VOID_TAGS.has(tag)) return `${open}>`;
-  const content =
-    sinkContent ??
-    (children ?? [])
-      .map((child) => (child === null || child === undefined ? '' : displayValue(child)))
-      .join('');
+  let content = sinkContent ?? '';
+  if (sinkContent === undefined && children) {
+    // Match Array.map's initial length and hole checks even if coercion mutates children.
+    const length = children.length;
+    for (let index = 0; index < length; index++) {
+      if (index in children) content += displayValue(children[index]);
+    }
+  }
   return `${open}>${content}</${tag}>`;
 }
 

@@ -258,6 +258,17 @@ export function visitRenderedTags(
       index = start + 1;
       continue;
     }
+    // A bare HTML end tag has no effect outside templates and foreign roots.
+    // Other endings still need the attribute parser to prove their boundary.
+    if (
+      closing &&
+      templates.length === 0 &&
+      foreignRoots.length === 0 &&
+      html[tagName.lastIndex] === '>'
+    ) {
+      index = tagName.lastIndex + 1;
+      continue;
+    }
     const parsed = readAttributes(html, tagName.lastIndex);
     if (!parsed) return false;
     const name = tag[0].toLowerCase();
