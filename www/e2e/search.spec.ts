@@ -930,11 +930,17 @@ for (const [path, hint, phrase] of [
     await field.fill('hydration openElement');
     await expect(count).toContainText(hint, { timeout: 30_000 });
     await expect(status).toHaveText(await count.innerText());
-    await expect(page.getByRole('option').first()).toBeVisible();
+    const first = page.getByRole('option').first();
+    await expect(first).toBeInViewport();
+    await page.getByRole('listbox').evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+    });
+    await expect(first).not.toBeInViewport();
 
     await field.fill(`"${phrase}"`);
     await expect(count).not.toContainText(hint);
     await expect(count).toBeVisible();
+    await expect(first).toBeInViewport();
     await expect(status).toHaveText(await count.innerText());
   });
 }

@@ -307,7 +307,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
    */
   let positionerShell: { node: Element; keys: Set<string> } | null = null;
 
-  const sync = (): void => {
+  const sync = (resetScroll = false): void => {
     const api = combobox.connect(machine.service, normalizeProps);
     const apply = (key: string, selector: string, props: Record<string, unknown>) => {
       const node = host.querySelector(selector);
@@ -375,6 +375,8 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     // written explicitly because spreadProps diffs attributes against its own
     // snapshot and cannot observe a manual override.
     if (content instanceof HTMLElement) {
+      // A reused row can anchor a fresh query halfway down the list.
+      if (resetScroll && !api.highlightedValue) content.scrollTop = 0;
       const hasOptions = content.querySelector('a.result') !== null;
       if (hasOptions) {
         if (content.getAttribute('role') !== 'listbox') content.setAttribute('role', 'listbox');
@@ -554,8 +556,9 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       // microtask above. Re-spread once after that commit so the items
       // receive their role=option / id / aria wiring even when the first
       // flush ran against the previous (empty) row set.
+      const sequence = ownedPipeline.searchSequence;
       globalThis.requestAnimationFrame(() => {
-        if (!disposed) sync();
+        if (!disposed) sync(hits.length > 0 && sequence === ownedPipeline.searchSequence);
       });
     },
     teardown() {
