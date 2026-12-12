@@ -146,32 +146,32 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     return false;
   }
 
-  function compatible(a: Node, b: Node): boolean {
-    return (
-      a.nodeType === b.nodeType &&
-      (a.nodeType !== 1 || (a as Element).tagName === (b as Element).tagName)
-    );
+  function shape(node: Node): string | number {
+    return node.nodeType === 1 ? (node as Element).tagName : node.nodeType;
   }
 
   function morphChildren(oldParent: Node, newParent: Node): void {
-    // An ordered walk (#554, rewritten for #580). Old children
-    // are indexed by id (id'd nodes are consumed ONLY by an id match); each
-    // new child in order matches by id else structurally ahead of the
-    // reference point; the match is morphed and MOVED into position (moves
-    // preserve shadow roots and state); unmatched new nodes are inserted in
-    // place (with DSD instantiation); only never-matched old nodes are
-    // removed — there is no lookahead window, so deletion is exact.
+    if (!oldParent.firstChild && !newParent.firstChild) return;
+    // Reserve the first occurrence of each id. Structural matches consume
+    // the other children in original sibling order, even across long moves.
     const remaining = new Set(oldParent.childNodes);
-    const newKids = Array.from(newParent.childNodes);
     const oldById = new Map<string, ChildNode>();
+    const byShape = new Map<string | number, ChildNode[]>();
     for (const child of remaining) {
-      if (child.nodeType !== 1) continue;
-      const id = (child as Element).id;
-      if (id && !oldById.has(id)) oldById.set(id, child);
+      const id = child.nodeType === 1 && (child as Element).id;
+      if (id && !oldById.has(id)) {
+        oldById.set(id, child);
+        continue;
+      }
+      const key = shape(child);
+      const siblings = byShape.get(key);
+      if (siblings) siblings.push(child);
+      else byShape.set(key, [child]);
     }
+    // Pop from the end instead of shifting every remaining sibling.
+    for (const siblings of byShape.values()) siblings.reverse();
     let ref = oldParent.firstChild;
-    for (let j = 0; j < newKids.length; j++) {
-      const n = newKids[j] as HTMLElement;
+    for (const n of Array.from(newParent.childNodes)) {
       // A <template shadowrootmode> child is never light DOM: it carries the
       // incoming shadow tree and is consumed by morphNode's DSD branch
       // (shadowTemplate). Inserting it as a plain child would leave an inert
@@ -181,24 +181,11 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
       // lets the deletion pass below collect a stale inert template left by
       // an earlier buggy morph.
       if (isShadowRootTemplate(n)) continue;
-      let o: ChildNode | null = null;
-      const keyed = n.nodeType === 1 && n.id ? oldById.get(n.id) : undefined;
-      if (keyed && remaining.has(keyed) && compatible(keyed, n)) {
-        o = keyed;
-      } else {
-        let c = ref;
-        while (c) {
-          if (
-            remaining.has(c) &&
-            compatible(c, n) &&
-            !(c.nodeType === 1 && (c as HTMLElement).id && oldById.get((c as HTMLElement).id) === c)
-          ) {
-            o = c;
-            break;
-          }
-          c = c.nextSibling;
-        }
-      }
+      const id = n.nodeType === 1 && (n as Element).id;
+      const keyed = id && oldById.get(id);
+      const key = shape(n);
+      const o =
+        keyed && remaining.has(keyed) && shape(keyed) === key ? keyed : byShape.get(key)?.pop();
       if (o) {
         remaining.delete(o);
         // Replacement detaches o. Only the live node can anchor the next sibling.
@@ -228,7 +215,7 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
   }
 
   function morphNode(oldEl: Node, newEl: Node): Node {
-    if (!compatible(oldEl, newEl)) return replaceNode(oldEl, newEl);
+    if (shape(oldEl) !== shape(newEl)) return replaceNode(oldEl, newEl);
     if (oldEl.nodeType === 3) {
       if ((oldEl as unknown as Text).data !== (newEl as unknown as Text).data) {
         (oldEl as unknown as Text).data = (newEl as unknown as Text).data;
