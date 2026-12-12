@@ -343,9 +343,8 @@ export interface ScopeNode {
   readonly record: ScopeRecord;
   readonly parent: ScopeNode | null;
   readonly children: ScopeNode[];
-  /** Canonical (latest) identity per name in this scope. */
-  readonly byName: Map<string, BindingId>;
-  readonly byId: Map<string, MutableBinding>;
+  /** Latest binding per name. authoredBindings preserves every recovered identity. */
+  readonly byName: Map<string, MutableBinding>;
   /**
    * The statement list this scope owns for the TDZ bound (module source file,
    * function body block, block, static block). `null` = no straight-line bound.
@@ -412,8 +411,10 @@ export const TRACKED_MODES: ReadonlySet<EvaluationMode> = new Set<EvaluationMode
 
 /** Half-open authored node range in UTF-16 code units, excluding leading trivia. */
 export function sourceSpan(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
+  return sourceRange(sourceFile, node.getStart(sourceFile), node.getEnd());
+}
+
+export function sourceRange(sourceFile: ts.SourceFile, start: number, end: number): SourceSpan {
   const position = sourceFile.getLineAndCharacterOfPosition(start);
   return {
     file: sourceFile.fileName,

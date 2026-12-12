@@ -5,41 +5,15 @@
  * These applications have their own roots so a refusal cannot mask another
  * failure and a client-free app proves that lane in isolation.
  */
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { afterAll, expect, test } from 'vitest';
+import { createBuildFixture, runBuild, write } from './composition-build-testlib.ts';
 import { writeRefusedRecipeRoute, writeTypedRecipeRoute } from './shared-recipe-crosslane-cases.ts';
 
-const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
-
-const fixtureRoots: string[] = [];
-
-async function write(joinPath: string, content: string): Promise<void> {
-  await mkdir(joinPath.slice(0, joinPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinPath, content, 'utf8');
-}
-
-async function linkWorkspacePackages(appDir: string): Promise<void> {
-  await mkdir(join(appDir, 'node_modules', '@openelement'), { recursive: true });
-  await symlink(
-    join(REPO_ROOT, 'packages', 'router'),
-    join(appDir, 'node_modules', '@openelement', 'router'),
-  );
-  await symlink(
-    join(REPO_ROOT, 'packages', 'element'),
-    join(appDir, 'node_modules', '@openelement', 'element'),
-  );
-  await symlink(join(REPO_ROOT, 'node_modules', 'vite'), join(appDir, 'node_modules', 'vite'));
-  await symlink(
-    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'hono'),
-    join(appDir, 'node_modules', 'hono'),
-  );
-}
+const { createApp, cleanup } = createBuildFixture('oe-crosslane-shared-proof');
+afterAll(cleanup, 30_000);
 
 /** A server-function page that still uses an unsupported server-lane shape. */
 const SERVER_SPREAD_ROUTE = `import { definePage } from '@openelement/router';
@@ -56,45 +30,6 @@ export default definePage(SpreadPage, {
   },
 });
 `;
-
-async function createApp(prefix: string): Promise<string> {
-  const created = await mkdtemp(join(tmpdir(), prefix));
-  const root = await realpath(created);
-  fixtureRoots.push(created);
-  const appDir = join(root, 'app');
-  await write(
-    join(appDir, 'package.json'),
-    JSON.stringify({ name: 'oe-crosslane-shared-proof', private: true, type: 'module' }),
-  );
-  await write(
-    join(appDir, 'vite.config.ts'),
-    [
-      "import { openElement } from '@openelement/router/vite';",
-      "import { defineConfig } from 'vite';",
-      '',
-      'export default defineConfig({ plugins: [openElement()] });',
-      '',
-    ].join('\n'),
-  );
-  await linkWorkspacePackages(appDir);
-  return appDir;
-}
-
-async function runBuild(
-  appDir: string,
-  ...args: string[]
-): Promise<{ code: number; output: string }> {
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI, ...args], { cwd: appDir });
-  let output = '';
-  build.stdout.on('data', (chunk) => (output += chunk));
-  build.stderr.on('data', (chunk) => (output += chunk));
-  const [code] = await once(build, 'close');
-  return { code: code ?? -1, output };
-}
-
-afterAll(async () => {
-  for (const root of fixtureRoots) await rm(root, { recursive: true, force: true }).catch(() => {});
-}, 30_000);
 
 test('an unbounded generic server route reports its authored Phase 2 diagnostic once', async () => {
   const genericApp = await createApp('oe-crosslane-unbounded-generic-');

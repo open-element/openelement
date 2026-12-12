@@ -10,6 +10,11 @@
 
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
+import { ScopeResolver } from '../../src/internal/compiler/semantic-core/scope-resolution-core.ts';
+import {
+  isValueIdentifier,
+  isRuntimeBindingRead,
+} from '../../src/internal/compiler/semantic-core/expression-refusals.ts';
 import {
   bindingNames,
   bindingsNamed,
@@ -361,5 +366,34 @@ describe('§4.1 TDZ is a runtime state, not a source-order rule', () => {
     );
     const resolution = module.resolveExpression(statement.expression, 'setup');
     expect(codesOf(resolution.diagnostics)).not.toContain('OEIR_TDZ_READ');
+  });
+});
+
+test('read predicates preserve their scope, lowering and escape-check boundaries', () => {
+  const source = 'class C<T> { value = seed } const { field = fallback } = input;';
+  const sf = ts.createSourceFile('read.tsx', source, ts.ScriptTarget.ESNext, true);
+  const resolver = new ScopeResolver(sf, {});
+  const actual: Record<string, boolean[]> = {};
+  function visit(node: ts.Node): void {
+    if (ts.isIdentifier(node)) {
+      actual[node.text] = [
+        resolver.isValueReference(node),
+        isValueIdentifier(node),
+        isRuntimeBindingRead(node),
+      ];
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  visit(ts.factory.createIdentifier('detached'));
+  expect(actual).toEqual({
+    C: [false, false, false],
+    T: [false, true, true],
+    value: [false, false, false],
+    seed: [false, true, true],
+    field: [false, false, false],
+    fallback: [false, false, true],
+    input: [true, true, true],
+    detached: [false, true, true],
   });
 });

@@ -8,7 +8,7 @@
 
 import { constants, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
-import { injectCspMeta } from '../src/vite/internal/ssg/index.ts';
+import { finalizeHtmlDocuments } from '../src/vite/internal/ssg/index.ts';
 import { postProcessClientIslandBuild } from '../src/vite/internal/ssg/build-postprocess.ts';
 import { join } from 'node:path';
 import {
@@ -147,7 +147,7 @@ test('#1544/B2: in a mixed app a native-only page receives no Element runtime pr
   }
 });
 
-test('injectCspMeta adds a head policy and preserves declarative shadow DOM', () => {
+test('finalizeHtmlDocuments (CSP) adds a head policy and preserves declarative shadow DOM', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
@@ -157,7 +157,7 @@ test('injectCspMeta adds a head policy and preserves declarative shadow DOM', ()
       '</template></docs-home></body></html>';
     writeFileSync(htmlPath, `<!DOCTYPE html><html><head></head>${body}`);
 
-    injectCspMeta(tmp, "default-src 'self'; script-src 'self'");
+    finalizeHtmlDocuments(tmp, { csp: { policy: "default-src 'self'; script-src 'self'" } });
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content.slice(0, content.indexOf('</head>'))).toContain(
@@ -170,7 +170,7 @@ test('injectCspMeta adds a head policy and preserves declarative shadow DOM', ()
   }
 });
 
-test('injectCspMeta refuses report-only, because a meta cannot carry it', () => {
+test('finalizeHtmlDocuments (CSP) refuses report-only, because a meta cannot carry it', () => {
   // `<meta http-equiv>` has no report-only pragma: the static bytes have no way
   // to deliver `Content-Security-Policy-Report-Only`. Writing the name into the
   // attribute anyway produced a tag browsers ignore — a monitoring configuration
@@ -181,9 +181,9 @@ test('injectCspMeta refuses report-only, because a meta cannot carry it', () => 
     const htmlPath = join(tmp, 'index.html');
     writeFileSync(htmlPath, '<html><head></head><body></body></html>');
 
-    expect(() => injectCspMeta(tmp, "default-src 'self'", true)).toThrowError(
-      /OE_SSG_CSP_META_UNSUPPORTED|report-only CSP has no static delivery/,
-    );
+    expect(() =>
+      finalizeHtmlDocuments(tmp, { csp: { policy: "default-src 'self'", reportOnly: true } }),
+    ).toThrowError(/OE_SSG_CSP_META_UNSUPPORTED|report-only CSP has no static delivery/);
     const content = readFileSync(htmlPath, 'utf8');
     expect(content, 'nothing was injected').not.toContain('Content-Security-Policy');
   } finally {
@@ -191,7 +191,7 @@ test('injectCspMeta refuses report-only, because a meta cannot carry it', () => 
   }
 });
 
-test('injectCspMeta refuses directives a meta-delivered policy ignores', () => {
+test('finalizeHtmlDocuments (CSP) refuses directives a meta-delivered policy ignores', () => {
   // frame-ancestors / report-uri / report-to / sandbox are ignored in a
   // meta-delivered policy: shipping them would read as enforced and not be.
   for (const directive of ['frame-ancestors', 'report-uri', 'report-to', 'sandbox']) {
@@ -200,7 +200,10 @@ test('injectCspMeta refuses directives a meta-delivered policy ignores', () => {
       const htmlPath = join(tmp, 'index.html');
       writeFileSync(htmlPath, '<html><head></head><body></body></html>');
       expect(
-        () => injectCspMeta(tmp, `default-src 'self'; ${directive} 'none'`),
+        () =>
+          finalizeHtmlDocuments(tmp, {
+            csp: { policy: `default-src 'self'; ${directive} 'none'` },
+          }),
         directive,
       ).toThrowError(/no static delivery|ignores them|OE_SSG_CSP_META_UNSUPPORTED/);
       expect(readFileSync(htmlPath, 'utf8'), directive).not.toContain('Content-Security-Policy');
@@ -213,20 +216,22 @@ test('injectCspMeta refuses directives a meta-delivered policy ignores', () => {
   try {
     const htmlPath = join(tmp, 'index.html');
     writeFileSync(htmlPath, '<html><head></head><body></body></html>');
-    injectCspMeta(tmp, "default-src 'self'; script-src 'self'");
+    finalizeHtmlDocuments(tmp, { csp: { policy: "default-src 'self'; script-src 'self'" } });
     expect(readFileSync(htmlPath, 'utf8')).toContain('Content-Security-Policy');
   } finally {
     cleanup(tmp);
   }
 });
 
-test('injectCspMeta escapes double quotes in policy', () => {
+test('finalizeHtmlDocuments (CSP) escapes double quotes in policy', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
     writeFileSync(htmlPath, '<html><head></head><body></body></html>');
 
-    injectCspMeta(tmp, `default-src 'self'; script-src "unsafe-inline"`);
+    finalizeHtmlDocuments(tmp, {
+      csp: { policy: `default-src 'self'; script-src "unsafe-inline"` },
+    });
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content).toContain('&quot;');
@@ -235,14 +240,14 @@ test('injectCspMeta escapes double quotes in policy', () => {
   }
 });
 
-test('injectCspMeta does not duplicate on repeated calls', () => {
+test('finalizeHtmlDocuments (CSP) does not duplicate on repeated calls', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
     writeFileSync(htmlPath, '<html><head></head><body></body></html>');
 
-    injectCspMeta(tmp, "default-src 'self'");
-    injectCspMeta(tmp, "default-src 'self'");
+    finalizeHtmlDocuments(tmp, { csp: { policy: "default-src 'self'" } });
+    finalizeHtmlDocuments(tmp, { csp: { policy: "default-src 'self'" } });
 
     const content = readFileSync(htmlPath, 'utf8');
     const count = (content.match(/Content-Security-Policy/g) || []).length;
@@ -252,13 +257,13 @@ test('injectCspMeta does not duplicate on repeated calls', () => {
   }
 });
 
-test('injectCspMeta handles HTML without <head> tag', () => {
+test('finalizeHtmlDocuments (CSP) handles HTML without <head> tag', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'no-head.html');
     writeFileSync(htmlPath, '<html><body><p>No head</p></body></html>');
 
-    injectCspMeta(tmp, "default-src 'self'");
+    finalizeHtmlDocuments(tmp, { csp: { policy: "default-src 'self'" } });
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content).toContain('Content-Security-Policy');
@@ -267,13 +272,13 @@ test('injectCspMeta handles HTML without <head> tag', () => {
   }
 });
 
-test('injectCspMeta handles HTML starting with <!DOCTYPE>', () => {
+test('finalizeHtmlDocuments (CSP) handles HTML starting with <!DOCTYPE>', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'doctype.html');
     writeFileSync(htmlPath, '<!DOCTYPE html><html><body></body></html>');
 
-    injectCspMeta(tmp, "default-src 'self'");
+    finalizeHtmlDocuments(tmp, { csp: { policy: "default-src 'self'" } });
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content).toContain('Content-Security-Policy');
@@ -282,7 +287,7 @@ test('injectCspMeta handles HTML starting with <!DOCTYPE>', () => {
   }
 });
 
-test('injectCspMeta warns when nonce=true (SSG rejects nonce — behavior unchanged)', () => {
+test('finalizeHtmlDocuments (CSP) warns when nonce=true (SSG rejects nonce — behavior unchanged)', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'nonce.html');
@@ -294,7 +299,9 @@ test('injectCspMeta warns when nonce=true (SSG rejects nonce — behavior unchan
       warnMsg = args.join(' ');
     };
 
-    injectCspMeta(tmp, "default-src 'self'", false, true);
+    finalizeHtmlDocuments(tmp, {
+      csp: { policy: "default-src 'self'", reportOnly: false, nonce: true },
+    });
 
     console.warn = origWarn;
     expect(warnMsg, 'Should warn about nonce not supported').toContain('nonce');
@@ -308,7 +315,7 @@ test('injectCspMeta warns when nonce=true (SSG rejects nonce — behavior unchan
   }
 });
 
-test('injectCspMeta skips non-HTML files', () => {
+test('finalizeHtmlDocuments (CSP) skips non-HTML files', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
@@ -316,7 +323,7 @@ test('injectCspMeta skips non-HTML files', () => {
     writeFileSync(htmlPath, '<html><head></head><body></body></html>');
     writeFileSync(txtPath, 'Not HTML');
 
-    injectCspMeta(tmp, "default-src 'self'");
+    finalizeHtmlDocuments(tmp, { csp: { policy: "default-src 'self'" } });
 
     const txtContent = readFileSync(txtPath, 'utf8');
     expect(txtContent, 'Non-HTML files should not be modified').toEqual('Not HTML');

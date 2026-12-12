@@ -184,16 +184,11 @@ function pageLocalDeclaration(
  * fact resolves it from the route module rather than from a JSX reference.
  */
 function pageModuleStyleDeclaration(
+  source: string,
   file: string,
   islandsRoot: string,
   sources: ModuleScanSources | undefined,
 ): IslandStyleDeclaration | undefined {
-  let source: string;
-  try {
-    source = readFileSync(file, 'utf8');
-  } catch {
-    return undefined;
-  }
   const reading = readComponentDeclaration(
     source,
     undefined,
@@ -216,15 +211,6 @@ function pageModuleStyleDeclaration(
     specifiers: declaration.styles,
   };
 }
-
-/**
- * The style declaration a PAGE module carries (P-2b), or undefined.
- *
- * A generated light page's sheet is a document resource, and the page has no
- * islands-dir entry and no static-component record — so its declaration is
- * registered here, keyed by the page's OWN tag, and the route's document link
- * fact resolves it from the route module rather than from a JSX reference.
- */
 
 /**
  * The component specifier one page route names in its `definePage(...)` call, or
@@ -332,17 +318,6 @@ export async function scanStaticComponents(
   );
   for (const file of reachableFiles) {
     if (!inside(root, file)) continue;
-    // A PAGE MODULE that declares its own sheets (P-2b, 2026-11-21). A generated
-    // light page owns a root box rule exactly like a class page's `:host`, but
-    // it is neither an island nor a static component, so nothing registered its
-    // declaration and the sheet reached no document. The declaration rides the
-    // same carrier keyed by the PAGE's own tag; the route link fact resolves it
-    // (see `deriveRouteDocumentStyleLinks`).
-    if (inside(routeRoot, file) && !inside(islandRoot, file)) {
-      const pageDeclaration = pageModuleStyleDeclaration(file, root, options.sources);
-      if (pageDeclaration !== undefined) styleDeclarations.push(pageDeclaration);
-      continue;
-    }
     let source: string;
     try {
       // DUP-02: the walk already read this module through the pass; read the
@@ -351,6 +326,17 @@ export async function scanStaticComponents(
       if (scanned === undefined) continue;
       source = scanned;
     } catch {
+      continue;
+    }
+    // A PAGE MODULE that declares its own sheets (P-2b, 2026-11-21). A generated
+    // light page owns a root box rule exactly like a class page's `:host`, but
+    // it is neither an island nor a static component, so nothing registered its
+    // declaration and the sheet reached no document. The declaration rides the
+    // same carrier keyed by the PAGE's own tag; the route link fact resolves it
+    // (see `deriveRouteDocumentStyleLinks`).
+    if (inside(routeRoot, file) && !inside(islandRoot, file)) {
+      const pageDeclaration = pageModuleStyleDeclaration(source, file, root, options.sources);
+      if (pageDeclaration !== undefined) styleDeclarations.push(pageDeclaration);
       continue;
     }
     const semantics = analyze(source, file);

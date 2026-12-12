@@ -9,7 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import {
-  visitHtmlFiles,
+  htmlOutputFiles,
+  readHtmlOutput,
+  writeHtmlOutput,
   walkFileEntries,
   walkHtmlFileEntries,
 } from '../src/vite/internal/html-files.ts';
@@ -73,19 +75,19 @@ test('walkFileEntries - filters by extension and walks all files without one', a
   );
 });
 
-test('visitHtmlFiles - overwrites only files the visitor rewrites', async () => {
+test('HTML output reads preserve pages that were not selected for rewriting', async () => {
   await withTempTree(
     {
       'index.html': '<html><body>home</body></html>',
       'about/index.html': '<html><body>about</body></html>',
     },
     async (root) => {
-      const visited: string[] = [];
-      visitHtmlFiles(root, (content, fullPath) => {
-        visited.push(fullPath);
-        return content.includes('home') ? content.replace('home', 'HOME') : null;
-      });
-      expect(visited).toEqual([`${root}/about/index.html`, `${root}/index.html`]);
+      const pages = htmlOutputFiles(root);
+      expect(pages.map((page) => page.relativePath)).toEqual(['about/index.html', 'index.html']);
+      for (const page of pages) {
+        const html = readHtmlOutput(page);
+        if (html.includes('home')) writeHtmlOutput(page, html.replace('home', 'HOME'));
+      }
       expect(await readFile(`${root}/index.html`, 'utf8')).toEqual(
         '<html><body>HOME</body></html>',
       );

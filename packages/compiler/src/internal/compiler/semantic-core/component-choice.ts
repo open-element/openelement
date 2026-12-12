@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { CODES, unwrap } from './component-body-grammar.ts';
-import { isValueIdentifier } from './expression-refusals.ts';
+import { isRuntimeBindingRead } from './expression-refusals.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
 export interface ComponentChoice {
@@ -100,9 +100,7 @@ export function checkComponentChoiceUses(host: FunctionFrontendBuilder, body: ts
           ts.isJsxClosingElement(parent) ||
           ts.isJsxSelfClosingElement(parent)) &&
         parent.tagName === node;
-      const isValue =
-        isValueIdentifier(node) || (ts.isBindingElement(parent) && parent.initializer === node);
-      if (!isTag && isValue) {
+      if (!isTag && isRuntimeBindingRead(node)) {
         const binding = host.resolved.resolveIdentifier(node);
         if (
           binding !== undefined &&

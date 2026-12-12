@@ -2,9 +2,9 @@
 import ts from 'typescript';
 import { BUILTIN_GLOBALS } from './builtin-globals.ts';
 import { isLivePropsMemberElement } from './props-parameter.ts';
-import { bindingKey } from './scope-resolution-contract.ts';
 import {
   emptySpan,
+  sourceRange,
   LEXICAL_KINDS,
   type BindingId,
   type BindingOrigin,
@@ -115,14 +115,7 @@ export class ScopeResolver {
   // ── Diagnostics / spans ──────────────────────────────────────────────────
 
   spanOfRange(start: number, end: number): SourceSpan {
-    const position = this.sf.getLineAndCharacterOfPosition(start);
-    return {
-      file: this.file,
-      start,
-      end,
-      line: position.line + 1,
-      column: position.character + 1,
-    };
+    return sourceRange(this.sf, start, end);
   }
 
   spanOfNode(node: ts.Node): SourceSpan {
@@ -177,7 +170,6 @@ export class ScopeResolver {
       parent,
       children: [],
       byName: new Map(),
-      byId: new Map(),
       statements: null,
       statementIndex: new Map(),
       exclude: [],
@@ -239,8 +231,7 @@ export class ScopeResolver {
       hasImplementation: kind === 'function' && initializing,
       importInfo,
     };
-    scope.byName.set(name, id);
-    scope.byId.set(bindingKey(id), binding);
+    scope.byName.set(name, binding);
     this.authoredBindings.push(binding);
     this.recordDeclarationBinding(nameNode, binding);
     return binding;
@@ -274,8 +265,7 @@ export class ScopeResolver {
     slot: DeclarationSlot | null,
     importInfo: ImportInfo | null,
   ): MutableBinding {
-    const existingId = scope.byName.get(name);
-    const existing = existingId === undefined ? undefined : scope.byId.get(bindingKey(existingId));
+    const existing = scope.byName.get(name);
     if (existing === undefined) {
       return this.newBinding(scope, name, 0, kind, nameNode, initializing, slot, importInfo);
     }
@@ -426,8 +416,8 @@ export class ScopeResolver {
   lookupAuthored(scope: ScopeNode, name: string): MutableBinding | undefined {
     let current: ScopeNode | null = scope;
     while (current !== null) {
-      const id = current.byName.get(name);
-      if (id !== undefined) return current.byId.get(bindingKey(id));
+      const binding = current.byName.get(name);
+      if (binding !== undefined) return binding;
       current = current.parent;
     }
     return undefined;

@@ -200,7 +200,7 @@ function integrationPoint(
  */
 export function visitRenderedTags(
   html: string,
-  visit: (tag: RenderedTag) => boolean | void,
+  visit: (tag: RenderedTag, openingEnd: number) => boolean | void,
 ): boolean {
   let index = 0;
   const templates: Array<'inert' | 'open' | 'closed'> = [];
@@ -315,7 +315,8 @@ export function visitRenderedTags(
     }
     if (
       inertTemplates === 0 &&
-      visit({ name, attributes, inOpenShadow: openRoots > 0 && closedRoots === 0 }) === false
+      visit({ name, attributes, inOpenShadow: openRoots > 0 && closedRoots === 0 }, parsed.end) ===
+        false
     ) {
       return true;
     }

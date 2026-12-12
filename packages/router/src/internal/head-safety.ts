@@ -19,23 +19,8 @@
 import { OpenElementError } from '@openelement/element/authoring';
 import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 
-/**
- * Quote-aware CSS comment stripper shared by the style safety check and the
- * critical-assets serializer. Comment sequences inside quoted strings are
- * content, not comments, so they are preserved (a payload quoted inside a
- * string must still reach the blacklist); a comment that never closes is
- * rejected instead of silently kept. `commentReplacement` is a single space
- * for minification (comments separate tokens there) and the empty string for
- * the safety fold (CSS consumes comments entirely, so `@im/**\/port` is a
- * real `@import`). `code` is the caller's failure strategy for unterminated
- * comments: each call site keeps its own error code.
- */
-export function stripCssComments(
-  css: string,
-  context: string,
-  code: string,
-  commentReplacement: string,
-): string {
+/** Keep quoted comment delimiters as data during the CSS policy fold. */
+function stripCssComments(css: string, context: string, code: string): string {
   let out = '';
   let quote = '';
   let escaped = false;
@@ -67,7 +52,6 @@ export function stripCssComments(
         });
       }
       index += 1;
-      out += commentReplacement;
       continue;
     }
     out += char;
@@ -81,7 +65,7 @@ export function stripCssComments(
  *  comments; the blacklist throw itself stays at the call site. */
 function foldCssForCheck(css: string, context: string, code: string): string {
   return (
-    stripCssComments(css, context, code, '')
+    stripCssComments(css, context, code)
       .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_m, hex: string) => {
         const parsed = Number.parseInt(hex, 16);
         return parsed === 0 || parsed > 0x10ffff ? '\uFFFD' : String.fromCodePoint(parsed);

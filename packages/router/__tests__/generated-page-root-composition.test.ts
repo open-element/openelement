@@ -3,84 +3,16 @@
  * The successful forms share the recipe build, preview and Chromium through
  * generated-page-root-cases.ts. Every negative builds in its own app root.
  */
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
+import { createBuildFixture, runBuild } from './composition-build-testlib.ts';
 import {
   IMPORTED_PAGE_PROPS,
   writeComposingPage,
   writeDeclaredPage,
 } from './generated-page-root-cases.ts';
 
-const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
-
-const fixtureRoots: string[] = [];
-
-async function write(joinPath: string, content: string): Promise<void> {
-  await mkdir(joinPath.slice(0, joinPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinPath, content, 'utf8');
-}
-
-/** pnpm-style symlinks to the workspace packages (the layout a consumer has). */
-async function linkWorkspacePackages(appDir: string): Promise<void> {
-  await mkdir(join(appDir, 'node_modules', '@openelement'), { recursive: true });
-  await symlink(
-    join(REPO_ROOT, 'packages', 'router'),
-    join(appDir, 'node_modules', '@openelement', 'router'),
-  );
-  await symlink(
-    join(REPO_ROOT, 'packages', 'element'),
-    join(appDir, 'node_modules', '@openelement', 'element'),
-  );
-  await symlink(join(REPO_ROOT, 'node_modules', 'vite'), join(appDir, 'node_modules', 'vite'));
-  await symlink(
-    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'hono'),
-    join(appDir, 'node_modules', 'hono'),
-  );
-}
-
-async function createApp(prefix: string): Promise<string> {
-  const created = await mkdtemp(join(tmpdir(), prefix));
-  const root = await realpath(created);
-  fixtureRoots.push(created);
-  const appDir = join(root, 'app');
-  await write(
-    join(appDir, 'package.json'),
-    JSON.stringify({ name: 'oe-page-root-proof', private: true, type: 'module' }),
-  );
-  await write(
-    join(appDir, 'vite.config.ts'),
-    [
-      "import { openElement } from '@openelement/router/vite';",
-      "import { defineConfig } from 'vite';",
-      '',
-      'export default defineConfig({ plugins: [openElement()] });',
-      '',
-    ].join('\n'),
-  );
-  await linkWorkspacePackages(appDir);
-  return appDir;
-}
-
-async function runBuild(
-  appDir: string,
-  ...args: string[]
-): Promise<{ code: number; output: string }> {
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI, ...args], { cwd: appDir });
-  let output = '';
-  build.stdout.on('data', (chunk) => (output += chunk));
-  build.stderr.on('data', (chunk) => (output += chunk));
-  const [code] = await once(build, 'close');
-  return { code: code ?? -1, output };
-}
-
-afterAll(async () => {
-  for (const root of fixtureRoots) await rm(root, { recursive: true, force: true }).catch(() => {});
-}, 30_000);
+const { createApp, cleanup } = createBuildFixture('oe-page-root-proof');
+afterAll(cleanup, 30_000);
 
 test('a light-root composing page root fails closed with the coded light-root refusal', async () => {
   const app = await createApp('oe-page-root-light-');
@@ -149,31 +81,29 @@ test.each([
       },
     ],
   },
-])(
-  'a declared shadow page reports the first compiler refusal for $label',
-  async ({ firstLine, properties = '', component, diagnostics }) => {
-    const app = await createApp('oe-page-root-diagnostic-');
-    await writeDeclaredPage(app, { firstLine, properties, component });
-    const result = await runBuild(app, '--diagnostics=json');
-    const reportLine = result.output.split('\n').find((line) => line.startsWith('{"format":'));
-    expect(result.code, result.output).toBe(1);
-    expect(reportLine, result.output).toBeDefined();
-    expect(JSON.parse(reportLine!).diagnostics).toEqual([
-      expect.objectContaining({ code: 'ROUTE_SCAN_ERROR' }),
-      expect.objectContaining({ code: 'OE_COMPILER_DIAGNOSTICS' }),
-      ...diagnostics.map(({ message, ...location }) =>
-        expect.objectContaining({
-          file: 'app/components/page.tsx',
-          ...location,
-          message: expect.stringContaining(message),
-        }),
-      ),
-    ]);
-    for (const { line, column } of diagnostics) {
-      expect(result.output).toContain(`app/components/page.tsx:${line}:${column}`);
-    }
-    expect(result.output).not.toMatch(
-      /light-no-producer|OE_ROUTE_SCAN_GENERATED_ELEMENT_PAGE_UNSUPPORTED/,
-    );
-  },
-);
+])('a declared shadow page reports the first compiler refusal for $label', async (scenario) => {
+  const { diagnostics } = scenario;
+  const app = await createApp('oe-page-root-diagnostic-');
+  await writeDeclaredPage(app, scenario);
+  const result = await runBuild(app, '--diagnostics=json');
+  const reportLine = result.output.split('\n').find((line) => line.startsWith('{"format":'));
+  expect(result.code, result.output).toBe(1);
+  expect(reportLine, result.output).toBeDefined();
+  expect(JSON.parse(reportLine!).diagnostics).toEqual([
+    expect.objectContaining({ code: 'ROUTE_SCAN_ERROR' }),
+    expect.objectContaining({ code: 'OE_COMPILER_DIAGNOSTICS' }),
+    ...diagnostics.map(({ message, ...location }) =>
+      expect.objectContaining({
+        file: 'app/components/page.tsx',
+        ...location,
+        message: expect.stringContaining(message),
+      }),
+    ),
+  ]);
+  for (const { line, column } of diagnostics) {
+    expect(result.output).toContain(`app/components/page.tsx:${line}:${column}`);
+  }
+  expect(result.output).not.toMatch(
+    /light-no-producer|OE_ROUTE_SCAN_GENERATED_ELEMENT_PAGE_UNSUPPORTED/,
+  );
+});

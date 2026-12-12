@@ -67,18 +67,3 @@ export function readHtmlOutput(file: HtmlFileEntry): string {
 export function writeHtmlOutput(file: HtmlFileEntry, content: string): void {
   rewriteCanonicalRegularFile(file.absolutePath, content);
 }
-
-/**
- * Visit each HTML file under dir. The visitor receives the file content and
- * absolute path; returning a string overwrites the file, null leaves it as-is.
- */
-export function visitHtmlFiles(
-  dir: string,
-  visitor: (content: string, fullPath: string) => string | null,
-): void {
-  for (const entry of htmlOutputFiles(dir)) {
-    const content = readHtmlOutput(entry);
-    const result = visitor(content, join(dir, entry.relativePath));
-    if (result !== null) writeHtmlOutput(entry, result);
-  }
-}

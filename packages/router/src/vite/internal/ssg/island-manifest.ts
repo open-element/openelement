@@ -14,7 +14,7 @@ import { stableHash } from './ssg-helpers.ts';
 import { htmlOutputFiles, readHtmlOutput, writeHtmlOutput } from '../html-files.ts';
 import { resolveBuildOutputPath, writeBuildOutputFile } from '../build-output-path.ts';
 import {
-  ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE,
+  hasRuntimePreload,
   insertAfterHead,
   runtimePreloadLinksByRoute,
 } from './html-insertion.ts';
@@ -148,7 +148,7 @@ export function generateIslandManifests(
     const linksByRoute = runtimePreloadLinksByRoute(manifests, runtimePreloads);
     for (const page of pages) {
       const links = linksByRoute.get(page.route);
-      if (!links || page.content.includes(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) continue;
+      if (!links || hasRuntimePreload(page.content)) continue;
       writeHtmlOutput(page.file, insertAfterHead(page.content, links));
     }
   }

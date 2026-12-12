@@ -10,20 +10,21 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'nod
 import { expect, test } from 'vitest';
 import {
   buildSpeculationRulesJson,
-  injectSpeculationRules,
-  injectViewTransitionOptIn,
+  finalizeHtmlDocuments,
   routeFromRelativePath,
 } from '../src/vite/internal/ssg/index.ts';
 import { join } from 'node:path';
 import { cleanup, makeTempDir } from './ssg-postprocess-testlib.ts';
 
-test('injectViewTransitionOptIn links a static stylesheet with the reduced-motion opt-out', () => {
+test('finalizeHtmlDocuments (view transitions) links a static stylesheet with the reduced-motion opt-out', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
     writeFileSync(htmlPath, '<html><head></head><body><p>Hello</p></body></html>');
 
-    const asset = injectViewTransitionOptIn(tmp, [htmlPath], '/book/');
+    const asset = finalizeHtmlDocuments(tmp, {
+      viewTransition: { pages: [htmlPath], base: '/book/' },
+    }).viewTransitionStyle;
     expect(asset).toMatch(/^assets\/open-view-transition-[a-f0-9]{12}\.css$/);
 
     const content = readFileSync(htmlPath, 'utf8');
@@ -40,14 +41,19 @@ test('injectViewTransitionOptIn links a static stylesheet with the reduced-motio
   }
 });
 
-test('injectViewTransitionOptIn does not duplicate on repeated calls', () => {
+test('finalizeHtmlDocuments (view transitions) does not duplicate on repeated calls', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
     writeFileSync(htmlPath, '<html><head></head><body></body></html>');
 
-    const asset = injectViewTransitionOptIn(tmp, [htmlPath], '/');
-    expect(injectViewTransitionOptIn(tmp, [htmlPath], '/')).toBe(asset);
+    const asset = finalizeHtmlDocuments(tmp, {
+      viewTransition: { pages: [htmlPath], base: '/' },
+    }).viewTransitionStyle;
+    expect(
+      finalizeHtmlDocuments(tmp, { viewTransition: { pages: [htmlPath], base: '/' } })
+        .viewTransitionStyle,
+    ).toBe(asset);
 
     const content = readFileSync(htmlPath, 'utf8');
     const count = (content.match(/<link rel="stylesheet"/g) || []).length;
@@ -57,20 +63,26 @@ test('injectViewTransitionOptIn does not duplicate on repeated calls', () => {
   }
 });
 
-test('injectViewTransitionOptIn refuses a conflicting file or a symlink to matching bytes', () => {
+test('finalizeHtmlDocuments (view transitions) refuses a conflicting file or a symlink to matching bytes', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
     const html = '<html><head></head><body></body></html>';
     writeFileSync(htmlPath, html);
-    const asset = injectViewTransitionOptIn(tmp, [htmlPath], '/');
+    const asset = finalizeHtmlDocuments(tmp, {
+      viewTransition: { pages: [htmlPath], base: '/' },
+    }).viewTransitionStyle;
     if (!asset) throw new Error('Expected a view-transition stylesheet');
     const file = join(tmp, asset);
     const css = readFileSync(file);
 
     writeFileSync(htmlPath, html);
     writeFileSync(file, '/* host stylesheet */');
-    expect(() => injectViewTransitionOptIn(tmp, [htmlPath], '/')).toThrow('stylesheet conflicts');
+    expect(
+      () =>
+        finalizeHtmlDocuments(tmp, { viewTransition: { pages: [htmlPath], base: '/' } })
+          .viewTransitionStyle,
+    ).toThrow('stylesheet conflicts');
     expect(readFileSync(file, 'utf8')).toBe('/* host stylesheet */');
     expect(readFileSync(htmlPath, 'utf8')).toBe(html);
 
@@ -78,7 +90,11 @@ test('injectViewTransitionOptIn refuses a conflicting file or a symlink to match
     writeFileSync(target, css);
     rmSync(file);
     symlinkSync(target, file, 'file');
-    expect(() => injectViewTransitionOptIn(tmp, [htmlPath], '/')).toThrow('stylesheet conflicts');
+    expect(
+      () =>
+        finalizeHtmlDocuments(tmp, { viewTransition: { pages: [htmlPath], base: '/' } })
+          .viewTransitionStyle,
+    ).toThrow('stylesheet conflicts');
     expect(readFileSync(target)).toEqual(css);
     expect(readFileSync(htmlPath, 'utf8')).toBe(html);
   } finally {
@@ -86,7 +102,7 @@ test('injectViewTransitionOptIn refuses a conflicting file or a symlink to match
   }
 });
 
-test('injectViewTransitionOptIn links the same asset from root and nested pages with relative base', () => {
+test('finalizeHtmlDocuments (view transitions) links the same asset from root and nested pages with relative base', () => {
   const tmp = makeTempDir();
   try {
     mkdirSync(join(tmp, 'guide'));
@@ -95,7 +111,9 @@ test('injectViewTransitionOptIn links the same asset from root and nested pages 
     writeFileSync(home, '<html><head></head><body></body></html>');
     writeFileSync(nested, '<html><head></head><body></body></html>');
 
-    const asset = injectViewTransitionOptIn(tmp, [home, nested], './');
+    const asset = finalizeHtmlDocuments(tmp, {
+      viewTransition: { pages: [home, nested], base: './' },
+    }).viewTransitionStyle;
 
     expect(readFileSync(home, 'utf8')).toContain(`href="${asset}"`);
     expect(readFileSync(nested, 'utf8')).toContain(`href="../${asset}"`);
@@ -104,13 +122,16 @@ test('injectViewTransitionOptIn links the same asset from root and nested pages 
   }
 });
 
-test('injectViewTransitionOptIn skips non-HTML files', () => {
+test('finalizeHtmlDocuments (view transitions) skips non-HTML files', () => {
   const tmp = makeTempDir();
   try {
     const txtPath = join(tmp, 'readme.txt');
     writeFileSync(txtPath, 'Not HTML');
 
-    expect(injectViewTransitionOptIn(tmp, [txtPath], '/')).toBeUndefined();
+    expect(
+      finalizeHtmlDocuments(tmp, { viewTransition: { pages: [txtPath], base: '/' } })
+        .viewTransitionStyle,
+    ).toBeUndefined();
 
     const txtContent = readFileSync(txtPath, 'utf8');
     expect(txtContent).toEqual('Not HTML');
@@ -119,13 +140,13 @@ test('injectViewTransitionOptIn skips non-HTML files', () => {
   }
 });
 
-test('injectViewTransitionOptIn handles HTML without <head> tag', () => {
+test('finalizeHtmlDocuments (view transitions) handles HTML without <head> tag', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'no-head.html');
     writeFileSync(htmlPath, '<html><body><p>No head</p></body></html>');
 
-    injectViewTransitionOptIn(tmp, [htmlPath], '/');
+    finalizeHtmlDocuments(tmp, { viewTransition: { pages: [htmlPath], base: '/' } });
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content).toContain('view-transition');
@@ -134,7 +155,7 @@ test('injectViewTransitionOptIn handles HTML without <head> tag', () => {
   }
 });
 
-test('injectViewTransitionOptIn still injects when body text mentions the at-rule', () => {
+test('finalizeHtmlDocuments (view transitions) still injects when body text mentions the at-rule', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'changelog.html');
@@ -143,7 +164,9 @@ test('injectViewTransitionOptIn still injects when body text mentions the at-rul
       '<html><head></head><body><p>@view-transition { navigation: auto; }</p></body></html>',
     );
 
-    const asset = injectViewTransitionOptIn(tmp, [htmlPath], 'https://cdn.example/book/');
+    const asset = finalizeHtmlDocuments(tmp, {
+      viewTransition: { pages: [htmlPath], base: 'https://cdn.example/book/' },
+    }).viewTransitionStyle;
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content).toContain(`href="/book/${asset}"`);
@@ -292,7 +315,7 @@ test('buildSpeculationRulesJson nested pages prefetch the page itself and sub-pa
   expect(matches.includes('/blog/post/*'), 'prefetch should match sub-paths').toBeTruthy();
 });
 
-test('injectSpeculationRules adds script tag to HTML files', () => {
+test('finalizeHtmlDocuments (speculation) adds script tag to HTML files', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
@@ -303,7 +326,7 @@ test('injectSpeculationRules adds script tag to HTML files', () => {
       null,
       2,
     );
-    injectSpeculationRules(tmp, rulesJson);
+    finalizeHtmlDocuments(tmp, { speculationRulesJson: rulesJson });
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content).toContain('speculationrules');
@@ -313,13 +336,13 @@ test('injectSpeculationRules adds script tag to HTML files', () => {
   }
 });
 
-test('injectSpeculationRules does nothing with empty rules', () => {
+test('finalizeHtmlDocuments (speculation) does nothing with empty rules', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
     writeFileSync(htmlPath, '<html><head></head><body></body></html>');
 
-    injectSpeculationRules(tmp, '');
+    finalizeHtmlDocuments(tmp, { speculationRulesJson: '' });
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content.includes('speculationrules')).toBeFalsy();
@@ -328,15 +351,15 @@ test('injectSpeculationRules does nothing with empty rules', () => {
   }
 });
 
-test('injectSpeculationRules does not duplicate on repeated calls', () => {
+test('finalizeHtmlDocuments (speculation) does not duplicate on repeated calls', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
     writeFileSync(htmlPath, '<html><head></head><body></body></html>');
 
     const rulesJson = JSON.stringify({ prefetch: [{ where: { href_matches: '/' } }] }, null, 2);
-    injectSpeculationRules(tmp, rulesJson);
-    injectSpeculationRules(tmp, rulesJson);
+    finalizeHtmlDocuments(tmp, { speculationRulesJson: rulesJson });
+    finalizeHtmlDocuments(tmp, { speculationRulesJson: rulesJson });
 
     const content = readFileSync(htmlPath, 'utf8');
     const count = (content.match(/speculationrules/g) || []).length;
@@ -346,7 +369,7 @@ test('injectSpeculationRules does not duplicate on repeated calls', () => {
   }
 });
 
-test('injectSpeculationRules recurses into subdirectories', () => {
+test('finalizeHtmlDocuments (speculation) recurses into subdirectories', () => {
   const tmp = makeTempDir();
   try {
     mkdirSync(join(tmp, 'blog'));
@@ -354,7 +377,7 @@ test('injectSpeculationRules recurses into subdirectories', () => {
     writeFileSync(join(tmp, 'blog', 'post.html'), '<html><body></body></html>');
 
     const rulesJson = JSON.stringify({ prefetch: [{ where: { href_matches: '/*' } }] }, null, 2);
-    injectSpeculationRules(tmp, rulesJson);
+    finalizeHtmlDocuments(tmp, { speculationRulesJson: rulesJson });
 
     expect(readFileSync(join(tmp, 'index.html'), 'utf8')).toContain('speculationrules');
     expect(readFileSync(join(tmp, 'blog', 'post.html'), 'utf8')).toContain('speculationrules');
@@ -363,7 +386,7 @@ test('injectSpeculationRules recurses into subdirectories', () => {
   }
 });
 
-test('injectSpeculationRules still injects when body text mentions speculationrules', () => {
+test('finalizeHtmlDocuments (speculation) still injects when body text mentions speculationrules', () => {
   // Regression: changelog page content contains "speculationrules" as text,
   // which previously caused the injection to be skipped.
   // Fix: check for '<script type="speculationrules"' instead of 'speculationrules'.
@@ -376,7 +399,7 @@ test('injectSpeculationRules still injects when body text mentions speculationru
     );
 
     const rulesJson = JSON.stringify({ prefetch: [{ where: { href_matches: '/*' } }] }, null, 2);
-    injectSpeculationRules(tmp, rulesJson);
+    finalizeHtmlDocuments(tmp, { speculationRulesJson: rulesJson });
 
     const content = readFileSync(htmlPath, 'utf8');
     // Should have the script tag injected (not skipped because of body text)

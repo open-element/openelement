@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   extractCustomElementTags,
+  finalizeHtmlDocuments,
   generateIslandManifests,
   type PageIslandManifest,
   writeIslandManifests,
@@ -19,6 +20,35 @@ function setup() {
 function cleanup() {
   if (existsSync(TMP_DIR)) rmSync(TMP_DIR, { recursive: true });
 }
+
+test('head additions use real tag boundaries and ignore marker text in prose', () => {
+  setup();
+  try {
+    const file = join(TMP_DIR, 'index.html');
+    const start = '<!doctype html><html><!-- Example <head> --><head data-note="x > y">';
+    const end =
+      '<title>Guide</title></head><body><p>data-open-element-runtime-preload</p><demo-card></demo-card></body></html>';
+    writeFileSync(file, start + end);
+    const update = () => {
+      finalizeHtmlDocuments(TMP_DIR, { viewTransition: { pages: [file], base: '/' } });
+      generateIslandManifests(
+        TMP_DIR,
+        { 'demo-card': '/card.js' },
+        { 'demo-card': 'load' },
+        {},
+        new Map([['/card.js', ['/shared.js']]]),
+      );
+      return readFileSync(file, 'utf8');
+    };
+    const result = update();
+    expect(result.startsWith(start + '\n  <link rel="modulepreload" href="/shared.js"')).toBe(true);
+    expect(result).toContain('<link rel="stylesheet"');
+    expect(result.endsWith(end)).toBe(true);
+    expect(update()).toBe(result);
+  } finally {
+    cleanup();
+  }
+});
 
 test('extractCustomElementTags: extracts hyphenated tags', () => {
   const html =
