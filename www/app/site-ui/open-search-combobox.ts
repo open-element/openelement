@@ -1,18 +1,6 @@
 /**
- * The open-search runtime — DYNAMICALLY IMPORTED.
- *
- * This module carries every byte the idle site can defer: the @zag-js/*
- * combobox stack (state machine + ARIA + positioning via @zag-js/popper,
- * which wraps @floating-ui/dom) AND the Pagefind search pipeline. The
- * controller (open-search-controller.ts) pulls it in on the first dialog
- * open; zero runtime bytes ship to a reader who never opens search — that is
- * what holds the site's client-JS SLO (www/site-budget.ts).
- *
- * Division of ownership: the machine owns the widget's open/highlight state
- * and the whole ARIA graph (role=combobox input, role=listbox results,
- * aria-activedescendant); this module owns the search pipeline (index load,
- * query rounds, hit projection); the controller owns the dialog-level modal
- * state.
+ * Lazy search runtime. Zag owns focus, positioning and ARIA. The controller
+ * owns the dialog. Fetch Pagefind only on input to keep initial JS small.
  */
 import * as combobox from '@zag-js/combobox';
 import { normalizeProps, spreadProps, VanillaMachine } from '@zag-js/vanilla';
@@ -25,11 +13,12 @@ import {
   searchLocale,
   showMessage,
   type PagefindModule,
+  type PagefindResultData,
   type SearchHit,
   type SearchHost,
 } from './open-search-shared.ts';
 import { searchChromeStrings } from './chrome-strings.ts';
-import { buildSearchExcerpt } from './open-search-excerpt.ts';
+import { buildSearchExcerpt, normalizeExcerptText } from './open-search-excerpt.ts';
 
 /** zh display names for the known first path segments; unknown segments pass through. */
 const ZH_SECTIONS: Record<string, string> = {
@@ -42,9 +31,9 @@ const ZH_SECTIONS: Record<string, string> = {
   blog: '博客',
 };
 
-function sectionFor(url: string): string {
+function sectionFor(url: string, locale: string): string {
   const first = stripLocalePrefix(url).split('/').filter(Boolean)[0] ?? '';
-  if (searchLocale() === 'zh') return ZH_SECTIONS[first] ?? (first === '' ? '首页' : first);
+  if (locale === 'zh') return ZH_SECTIONS[first] ?? (first === '' ? '首页' : first);
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : 'Home';
 }
 
@@ -94,65 +83,42 @@ interface PipelineState {
 
 const pipelines = new WeakMap<SearchHost, PipelineState>();
 
-/**
- * Dynamic search-time messages. Chrome copy (trigger label, placeholder, …)
- * is server-rendered by the island in the page locale via
- * searchChromeStrings — nothing here rewrites it at runtime.
- */
-const COPY: Record<string, { noResults: (query: string) => string; indexMissing: string }> = {
+interface SearchCopy {
+  noResults: (query: string) => string;
+  indexMissing: string;
+  related: string;
+}
+
+const COPY: Record<string, SearchCopy> = {
   en: {
     noResults: (query: string) => `No results found for “${query}”`,
-    // When the index is missing, show readers a recovery message. The build
-    // command lives in the console warning for maintainers.
+    related: 'Related matches. Try double quotes to narrow the search.',
     indexMissing: 'Search is unavailable right now. Browse the docs index, or try again shortly.',
   },
   zh: {
     noResults: (query: string) => `未找到“${query}”的相关结果`,
+    related: '相关结果。可试用英文双引号缩小搜索范围。',
     indexMissing: '搜索暂时不可用。请浏览文档索引，或稍后再试。',
   },
 };
 
-function copy(): { noResults: (query: string) => string; indexMissing: string } {
+function copy(): SearchCopy {
   return COPY[searchLocale()] ?? COPY.en;
 }
 
-/**
- * The input's aria-activedescendant points to a rendered option while the
- * machine has a highlight and the dialog is open. Closing keeps the previous highlight in Zag's context (the
- * machine deliberately remembers it across open/close); clearing it here
- * makes the next synchronous prop spread REMOVE the attribute. A direct
- * removeAttribute is also issued because the close path must be correct even
- * if no prop flush follows (for example when the runtime is torn down).
- */
+/** Clear the last highlight even if teardown prevents another prop flush. */
 function clearActiveDescendant(host: SearchHost): void {
   const field = input(host);
   if (field?.hasAttribute('aria-activedescendant')) field.removeAttribute('aria-activedescendant');
 }
 
-/**
- * Project raw Pagefind data into the declarative hit view models.
- * `buildSearchExcerpt` owns the sentence boundary, metadata stripping, and
- * match split. The view renders the three strings using a `<mark>`.
- */
-function toHit(
-  hit: { url: string; meta?: { title?: string }; excerpt?: string; raw_content?: string },
-  query: string,
-): SearchHit {
-  const excerpt = buildSearchExcerpt(
-    hit.raw_content ?? '',
-    query,
-    searchLocale(),
-    hit.excerpt ?? '',
-  );
+function toHit(hit: PagefindResultData, query: string, locale: string): SearchHit {
   return {
     key: hit.url,
     href: hit.url,
-    section: sectionFor(hit.url),
+    section: sectionFor(hit.url, locale),
     title: hit.meta?.title || hit.url,
-    text: excerpt.text,
-    before: excerpt.before,
-    match: excerpt.match,
-    after: excerpt.after,
+    ...buildSearchExcerpt(hit.raw_content ?? '', query, locale, hit.excerpt ?? ''),
   };
 }
 
@@ -457,39 +423,21 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       const pagefindUrl =
         attempt === 1 ? '/pagefind/pagefind.js' : `/pagefind/pagefind.js?retry=${attempt}`;
       const module = (await import(/* @vite-ignore */ pagefindUrl)) as PagefindModule;
-      // The index is segmented per language (pagefind-entry.json lists en and
-      // zh separately). Pagefind's init() selects the segment from
-      // document.documentElement.lang — the same source the copy above uses —
-      // so a zh page searches the zh segment with no extra filtering here.
+      // Pagefind selects the language from <html lang>, just like searchLocale().
       await module.init?.();
       await module.options?.({ ranking: { metaWeights: { title: 25 } } });
-      // The load outlives dialog closes; it must still belong to THIS
-      // runtime's pipeline. A teardown deleted the pipeline and a reconnect
-      // created a fresh one — the stale module never writes into the new
-      // install (the new install runs its own import; the browser cache
-      // dedupes the bytes).
+      // Cache across dialog closes, never across host teardown and reconnect.
       const current = pipelines.get(nextHost);
       if (disposed || current !== ownedPipeline) return;
       state.pagefind = module;
-      // A close between the load starting and finishing invalidates the
-      // session that requested it: cache the module, but do not start a
-      // search for a closed dialog (the next open re-drives it).
       if (overlay(nextHost)?.hidden !== false) return;
       runtime.runSearch(nextHost);
     } catch {
-      // Only this pipeline's failure path may reset its own flag and message;
-      // a teardown mid-load leaves the dead object alone.
       if (disposed || pipelines.get(nextHost) !== ownedPipeline) return;
       state.loaded = false;
-      // The dialog may have closed while the fetch was failing — a closed
-      // dialog must not receive the message either.
       if (overlay(nextHost)?.hidden !== false) return;
-      // Show the localized recovery message in the UI and log the build
-      // command once per failed index load.
       console.warn('[open-search] search index missing — run pnpm --dir www run pagefind');
       showMessage(nextHost, copy().indexMissing);
-      // Clear results through the collection update so aria-activedescendant
-      // cannot point to an option that no longer renders.
       runtime.syncHits(nextHost, []);
       announce(nextHost, copy().indexMissing);
     }
@@ -509,11 +457,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       runtime.syncHits(nextHost, []);
       return;
     }
-    // Loading skeleton: the index loads once, asynchronously. When no results
-    // are on screen, mark the round searching so the view holds a skeleton
-    // instead of stale content; a re-search over visible hits keeps them
-    // until the new round lands (no skeleton flash). The sequence guard keeps
-    // a slow round from overwriting a newer one.
+    // Show a skeleton only on first load. Leave existing hits until replaced.
     if (!nextHost.hasHits) nextHost.searching = true;
     announce(nextHost, searchChromeStrings(searchLocale()).loadingMessage);
     if (!state.pagefind) return;
@@ -526,9 +470,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
         hits: await Promise.all(response.results.slice(0, 10).map((result) => result.data())),
       }))
       .then(({ hits, total }) => {
-        // Stale round (a newer query superseded it, or a close/reopen moved
-        // the sequence) or a torn-down runtime: drop the result instead of
-        // writing it.
+        // A newer query, close or teardown invalidates this round.
         if (
           sequence !== state.searchSequence ||
           disposed ||
@@ -538,23 +480,32 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
         }
         nextHost.searching = false;
         if (hits.length === 0) {
-          showMessage(nextHost, copy().noResults(query));
-          announce(nextHost, copy().noResults(query));
+          const message = copy().noResults(query);
+          showMessage(nextHost, message);
+          announce(nextHost, message);
           runtime.syncHits(nextHost, []);
           return;
         }
-        const chrome = searchChromeStrings(searchLocale());
-        nextHost.hits = hits.map((hit) => toHit(hit, query));
+        const locale = searchLocale();
+        const visible = hits.map((hit) => toHit(hit, query, locale));
+        const count = searchChromeStrings(locale).resultCount(visible.length, total);
+        // Pagefind reports word positions, not match type. Describe only the
+        // visible snippets without filtering or requesting another search.
+        const phrase = normalizeExcerptText(query, locale).toLowerCase();
+        const related =
+          !/["“”]/u.test(query) &&
+          !visible.some(
+            ({ title, text }) =>
+              title.toLowerCase().includes(phrase) || text.toLowerCase().includes(phrase),
+          );
+        nextHost.hits = visible;
         nextHost.hasHits = true;
-        nextHost.resultCount = chrome.resultCount(nextHost.hits.length, total);
+        nextHost.resultCount = related ? `${count} · ${copy().related}` : count;
         announce(nextHost, nextHost.resultCount);
         runtime.syncHits(nextHost, nextHost.hits);
       })
       .catch(() => {
-        // A failed round keeps whatever the newest round owns: the CURRENT
-        // round's failure keeps the previous result list and only clears its
-        // own skeleton; a superseded round's failure must not clear a newer
-        // round's skeleton.
+        // A failed search keeps previous hits and clears only its own skeleton.
         if (
           sequence !== state.searchSequence ||
           disposed ||
@@ -587,11 +538,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     runSearch,
     loadIndex,
     syncHits(nextHost, hits) {
-      // A highlight is only meaningful while its option is in the
-      // rendered set. When the list is cleared (close, idle, no results,
-      // index failure) or replaced without the highlighted key, drop it
-      // BEFORE the next prop spread so aria-activedescendant is removed
-      // rather than re-established against a node that no longer exists.
+      // Drop a stale highlight before spreading aria-activedescendant.
       const api = combobox.connect(machine.service, normalizeProps);
       if (api.highlightedValue && !hits.some((hit) => hit.key === api.highlightedValue)) {
         api.clearHighlightValue();
@@ -612,11 +559,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       });
     },
     teardown() {
-      // From here on no continuation of this runtime acts: queries drop,
-      // queued syncs flush no-ops, and the host's pipeline goes away so a
-      // reconnect builds a fresh one (stale index completions compare
-      // against the captured pipeline and are dropped — they cannot
-      // pollute the new install).
+      // Invalidate async work before a new runtime can claim this host.
       disposed = true;
       ownedPipeline.searchSequence++;
       clearActiveDescendant(host);
