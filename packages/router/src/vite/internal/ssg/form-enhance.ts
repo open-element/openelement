@@ -8,7 +8,7 @@
  * condition is met) ─────────────────────────────────────────────────────────
  * 3. Non-composed submit (#610): the submit event is not composed in every
  *    engine, so a document-level listener never sees forms inside page DSD;
- *    attachSubmit() attaches to every shadow root.
+ *    scanSubmitRoots() attaches to every shadow root.
  *    → Delete when submit is composed in every engine (or forms stop living
  *      in shadow roots).
  */
@@ -137,27 +137,15 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
 
   // --- Submit interception ------------------------------------------------
 
-  const submitRoots: (Document | ShadowRoot)[] = [];
-  function attachSubmit(root: Document | ShadowRoot): void {
-    if (submitRoots.indexOf(root) !== -1) return;
-    submitRoots.push(root);
-    root.addEventListener('submit', onSubmit);
-  }
   function scanSubmitRoots(root: Document | ShadowRoot): void {
-    // The submit event is not reliably composed across engines, so enhanced
-    // forms inside shadow roots are intercepted at the root. Idempotent; runs
-    // at ready time and after every morph (new hosts may appear). Roots
-    // detached by earlier morphs are pruned (#588).
-    for (let i = submitRoots.length - 1; i >= 0; i--) {
-      const r = submitRoots[i];
-      if (r !== (doc as Document | ShadowRoot) && r.isConnected === false) submitRoots.splice(i, 1);
-    }
+    // Submit may not cross a shadow boundary. EventTarget deduplicates the
+    // same listener on rescans, so we need no registry retaining detached roots.
     const all = root.querySelectorAll('*');
     for (let i = 0; i < all.length; i++) {
-      const el = all[i] as HTMLElement;
-      if (el.shadowRoot) {
-        attachSubmit(el.shadowRoot);
-        scanSubmitRoots(el.shadowRoot);
+      const shadow = all[i].shadowRoot;
+      if (shadow) {
+        shadow.addEventListener('submit', onSubmit);
+        scanSubmitRoots(shadow);
       }
     }
   }
@@ -336,7 +324,7 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
     scanSubmitRoots(doc);
     doc.dispatchEvent(new win.CustomEvent('open:enhance-ready'));
   };
-  attachSubmit(doc);
+  doc.addEventListener('submit', onSubmit);
   if (doc.readyState === 'loading') {
     doc.addEventListener('DOMContentLoaded', readyScan, { once: true });
   } else {

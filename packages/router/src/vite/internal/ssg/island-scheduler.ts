@@ -340,16 +340,14 @@ export function createIslandSchedulerWithStrategies(
    * event names the tag). Results come back in `tags` order.
    */
   function collectHosts(root: ParentNode, tags: readonly string[]): string[] {
-    const found: string[] = [];
-    if (tags.length === 0) return found;
+    if (tags.length === 0) return [];
     const selector = tags.join(',');
     const pending = new Set(tags);
     const visit = (scope: ParentNode): void => {
       if (pending.size === 0) return;
       const hits = scope.querySelectorAll(selector);
       for (let i = 0; i < hits.length; i++) {
-        const name = hits[i].localName;
-        if (pending.delete(name)) found.push(name);
+        pending.delete(hits[i].localName);
       }
       if (pending.size === 0) return;
       const all = scope.querySelectorAll('*');
@@ -359,7 +357,7 @@ export function createIslandSchedulerWithStrategies(
       }
     };
     visit(root);
-    return tags.filter((tag) => found.indexOf(tag) !== -1);
+    return tags.filter((tag) => !pending.has(tag));
   }
 
   /** Queue one probe step. At most one timer is ever outstanding. */

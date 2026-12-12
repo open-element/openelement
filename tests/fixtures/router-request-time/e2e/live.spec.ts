@@ -939,9 +939,6 @@ test('a cancelled submit stays local and a redirected stylesheet loads natively'
   await page.goto('/form');
   await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
   await waitForPageClaim(page, 'form-page');
-  await page.route('**/form', (route) =>
-    route.fulfill({ status: 303, headers: { location: '/styled/42' } }),
-  );
   const form = page.locator('form[data-open-enhance]').first();
   const calls = await form.evaluate((node) => {
     const original = window.fetch;
@@ -959,10 +956,17 @@ test('a cancelled submit stays local and a redirected stylesheet loads natively'
     }
   });
   expect(calls).toBe(0);
-  const post = page.waitForRequest(
-    (r) => r.method() === 'POST' && r.headers()['x-openelement-action'] === 'enhance',
+  const submit = page.locator('#submit');
+  await submit.evaluate((button: HTMLButtonElement) => {
+    button.formAction = '?/styled';
+  });
+  const post = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/form?/styled'),
   );
-  await page.click('#submit');
-  await post;
+  await submit.click();
+  const response = await post;
+  expect(response.request().headers()['x-openelement-action']).toBe('enhance');
+  expect(response.status()).toBe(303);
+  expect(response.headers()['location']).toBe('/styled/42');
   await expect(page.locator('#styled-page-main')).toHaveCSS('color', 'rgb(10, 10, 10)');
 });

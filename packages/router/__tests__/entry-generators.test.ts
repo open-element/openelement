@@ -342,7 +342,7 @@ test('client entry includes the ADR-0120 form enhancement layer', () => {
   expect(code.includes('__scanEnhancement()')).toBeTruthy();
   expect(code.includes('observeVisible: __scheduler.observeVisible')).toBeTruthy();
   // The entry must NOT carry the runtime internals inline any more (#868).
-  expect(!code.includes('attachSubmit')).toBeTruthy();
+  expect(code).not.toContain('createFormEnhance');
   expect(!code.includes('history.pushState')).toBeTruthy();
   expect(!code.includes('__openElementSeq')).toBeTruthy();
 });
