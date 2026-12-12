@@ -69,7 +69,7 @@ import {
   emitClaimTimeRecipes,
 } from './claim-composition.ts';
 import { emitConditionClaim } from './claim-condition.ts';
-import { avoidShadowedListMinimum, emitClaimList } from './claim-list.ts';
+import { emitClaimList } from './claim-list.ts';
 import {
   CLAIM_ACTIVATION,
   claimError,
@@ -241,12 +241,6 @@ export function emitClaimFunction(
   }
   // A18-06 increment B: the SAME shared classification pass the mount body uses.
   const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
-  const imports = emission.imports;
-  state.claimShadowsMath =
-    propsName === 'Math' ||
-    localLines.some(({ name }) => name === 'Math') ||
-    imports?.byLocal.has('Math') === true ||
-    imports?.preambleShadowsMath === true;
   const conditions = setupConditions(state, records);
   const leafSetup = state.leafBody && localLines.length > 0;
   // 16b-LC retained-child: the ROOT retaining body opens exactly one instance pass before
@@ -449,7 +443,6 @@ export function emitClaimFunction(
     for (const line of emitLifecycleEnvReplay(state, connectEnvReplaySource)) prologue.push(line);
   }
   for (const line of compactClaimPrologueLines(state)) prologue.push(line);
-  if (state.requiredBindings.has('Math')) avoidShadowedListMinimum(state);
   const shift = fragmentLineCount(prologue);
   return {
     lines: [...prologue, ...state.lines, '}', ''],

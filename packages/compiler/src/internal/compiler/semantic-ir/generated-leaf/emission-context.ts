@@ -25,7 +25,6 @@ export interface ModuleImportContext {
   readonly used: Map<string, FunctionModelImport>;
   /** Exact lexical identities with a native retained module declaration. */
   readonly retainedFunctions?: ReadonlySet<string>;
-  readonly preambleShadowsMath?: boolean;
 }
 
 // ─── Cross-module component targets (B2 / ADR-0185 D-1..D-4) ────────────────

@@ -218,7 +218,6 @@ export function generateLeafModule(
   const importContext: ModuleImportContext = {
     ...createImportContext(module),
     retainedFunctions: options.modulePreamble?.retainedFunctions,
-    preambleShadowsMath: options.modulePreamble?.runtimeBindings.has('Math'),
   };
   // The ONE per-emission context (S4-01): the module-wide tables every emitter
   // reads live HERE, in an object this call owns and threads through the
@@ -402,40 +401,45 @@ export function generateLeafModule(
   helpers.appendAliases(headerLines);
   headerLines.push('');
   if (helpers.needsListMatching) {
-    // A reverse bucket lets each lookup consume the first unused occurrence
-    // with pop(). Omit NaN because mount previously matched keys with ===.
-    // The matcher records a contiguous prefix with a cursor. Only a mismatch
-    // inside the remaining entries needs key buckets and a membership set.
+    // Pop old positions in occurrence order. NaN never matches under ===.
+    // The ordered prefix needs no index. On divergence, consume slots in a
+    // copy of the old suffix, leaving removals in their original order.
     headerLines.push(
-      `function ${LIST_ENTRY_INDEX}(entries, field, start = 0) {`,
+      `function ${LIST_ENTRY_INDEX}(entries, field) {`,
       '  const byKey = new Map();',
-      '  for (let index = entries.length - 1; index >= start; index--) {',
-      '    const entry = entries[index];',
-      '    const key = entry[field];',
+      '  for (let index = entries.length - 1; index >= 0; index--) {',
+      '    const key = entries[index][field];',
       '    if (key !== key) continue;',
       '    const bucket = byKey.get(key);',
-      '    if (bucket === undefined) byKey.set(key, [entry]);',
-      '    else bucket.push(entry);',
+      '    if (bucket === undefined) byKey.set(key, [index]);',
+      '    else bucket.push(index);',
       '  }',
       '  return byKey;',
       '}',
       '',
       `function ${LIST_ENTRY_MATCHER}(entries) {`,
-      '  let index = 0;',
       '  let byKey;',
+      '  let last = -1;',
       '  const match = (key) => {',
       '    if (byKey === undefined) {',
-      '      const entry = entries[index];',
-      '      if (entry !== undefined && entry.key === key) { index++; return entry; }',
-      '      if (index === entries.length) return;',
-      `      byKey = ${LIST_ENTRY_INDEX}(entries, "key", index);`,
-      '      match.used = new Set(entries.slice(0, index));',
+      '      const entry = entries[match.count];',
+      '      if (entry !== undefined && entry.key === key) { match.count++; return entry; }',
+      '      if (match.count === entries.length) return;',
+      '      match.remaining = entries.slice(match.count);',
+      `      byKey = ${LIST_ENTRY_INDEX}(match.remaining, "key");`,
       '    }',
-      '    const entry = byKey.get(key)?.pop();',
-      '    if (entry !== undefined) match.used.add(entry);',
+      '    const index = byKey.get(key)?.pop();',
+      '    if (index === undefined) return;',
+      '    if (index < last) match.reordered = true;',
+      '    last = index;',
+      '    const entry = match.remaining[index];',
+      '    match.remaining[index] = undefined;',
+      '    match.count++;',
       '    return entry;',
       '  };',
-      '  match.used = undefined;',
+      '  match.count = 0;',
+      '  match.remaining = undefined;',
+      '  match.reordered = false;',
       '  return match;',
       '}',
       '',

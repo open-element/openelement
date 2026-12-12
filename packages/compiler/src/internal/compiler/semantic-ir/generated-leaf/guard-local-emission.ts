@@ -26,9 +26,6 @@ export function withGuardLocals<T>(
 ): T {
   if (locals === undefined) return emit();
   const enclosing = state.guardLocals;
-  const shadowsMath = state.claimShadowsMath;
-  state.claimShadowsMath =
-    shadowsMath === true || locals.some(({ binding }) => binding.name === 'Math');
   state.guardLocals = new Set([
     ...(enclosing ?? []),
     ...locals.map((local) => bindingKey(local.binding)),
@@ -70,6 +67,5 @@ export function withGuardLocals<T>(
     return emit();
   } finally {
     state.guardLocals = enclosing;
-    state.claimShadowsMath = shadowsMath;
   }
 }

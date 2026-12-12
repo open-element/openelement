@@ -76,9 +76,6 @@ export interface EmitState {
   readonly localResources: Set<string>;
   /** Lexical binding identities in enclosing early-return arms. */
   guardLocals?: ReadonlySet<string>;
-  claimShadowsMath?: boolean;
-  /** Count statements that may need the shadow-safe minimum once claim bindings are known. */
-  claimListMinLines?: number[];
   counter: { value: number };
   readonly propsName: string | null;
   requiresPropsChanged: boolean;

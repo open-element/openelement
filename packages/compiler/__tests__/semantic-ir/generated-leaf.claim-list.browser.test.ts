@@ -662,15 +662,101 @@ function Keyed() {
     }
   });
 
-  test('failed claim list additions release every new subscription and leave rows available for retry', async () => {
-    const generated = await prepare(
-      fixture(`import { signal } from '@openelement/element';
+  const subscribedRows = () =>
+    fixture(`import { signal } from '@openelement/element';
 function Rows() {
   const items = signal([]);
   const count = signal(1);
   return <ul>{items.value.map((item) => <li key={item.id}><b>{count.value}</b>{item.label}</li>)}</ul>;
-}`),
-    );
+}`);
+
+  test.each(['mount', 'claim'])(
+    '%s releases only new owners on failure and deletes in previous order',
+    async (mode) => {
+      const generated = await prepare(subscribedRows());
+      const original = ['a', 'b', 'c', 'c', 'd'].map((id, index) => ({ id, label: String(index) }));
+      const html = ssr(generated.loaded, 'Rows')(
+        {},
+        { bindings: { items: { value: original }, count: { value: 1 } } },
+      );
+      try {
+        const result = await page.evaluate(
+          ({ mode, html, original }) => {
+            const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+              __oeRuntime: RuntimePage;
+              __oeModule: PageModule;
+            };
+            const host = document.createElement('main');
+            if (mode === 'claim') host.innerHTML = html;
+            let subscriptions = 0;
+            const released: number[] = [];
+            const count = {
+              value: 1,
+              subscribe() {
+                const id = subscriptions++;
+                return () => released.push(id);
+              },
+            };
+            const items = runtime.signal(original);
+            const owner = new runtime.LifetimeScope();
+            const recipe = recipes.createRowsRecipe!(owner, {
+              props: {},
+              bindings: { items, count },
+            });
+            const projection =
+              mode === 'mount'
+                ? runtime.insertRecipe(owner, recipe, host)
+                : runtime.claimRecipe(owner, recipe, host);
+            const rows = () => [...host.querySelectorAll('li')];
+            const before = rows();
+            const identity = () => rows().map((row) => before.indexOf(row));
+            const fresh = { id: 'e', label: 'new' };
+            const failure = new Error('interrupted after subscription');
+            const bad = {
+              id: 'bad',
+              get label(): string {
+                throw failure;
+              },
+            };
+            let originalError = false;
+            try {
+              items.value = [
+                original[0]!,
+                original[2]!,
+                fresh,
+                original[1]!,
+                { ...fresh, id: 'f' },
+                original[3]!,
+                bad,
+              ];
+            } catch (error) {
+              originalError = error === failure;
+            }
+            const rollback = { originalError, released: released.splice(0), identity: identity() };
+            items.value = [original[0]!, original[4]!, fresh, original[2]!];
+            const mixed = { released: released.splice(0), identity: identity() };
+            items.value = [];
+            const cleared = { released: released.splice(0), identity: identity() };
+            projection.dispose(true);
+            owner.dispose();
+            return { rollback, mixed, cleared, released };
+          },
+          { mode, html, original },
+        );
+        expect(result).toEqual({
+          rollback: { originalError: true, released: [7, 6, 5], identity: [0, 1, 2, 3, 4] },
+          mixed: { released: [1, 3], identity: [0, 4, -1, 2] },
+          cleared: { released: [0, 4, 8, 2], identity: [] },
+          released: [],
+        });
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  test('failed claim list additions release every new subscription and leave rows available for retry', async () => {
+    const generated = await prepare(subscribedRows());
     const first = { id: 'a', label: 'A' };
     const html = ssr(generated.loaded, 'Rows')(
       {},

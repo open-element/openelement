@@ -40,7 +40,7 @@ function compile(authoredSource: string) {
   return generated;
 }
 
-test('a host binding discovered after a keyed list cannot capture its minimum', () => {
+test('a host binding discovered after a keyed list cannot capture its size check', () => {
   const generated = compile(`
     const Math = 'host value';
     function Counter(props: { items: string[] }) {
@@ -49,13 +49,11 @@ test('a host binding discovered after a keyed list cannot capture its minimum', 
   `);
   expect(generated.requiredBindings).toEqual(['Math']);
   expect(generated.module).toContain('const Math = __oe_requireBinding("Math");');
-  expect(generated.module).toContain(
-    'next.length < previous.length ? next.length : previous.length',
-  );
+  expect(generated.module).toContain('if (matchEntry.count < previous.length) {');
   expect(generated.module).not.toContain('Math.min(next.length, previous.length)');
 });
 
-test('a guard-local shadow changes only the keyed claim inside its arm', () => {
+test('both claim arms count matched entries without reading a guard-local Math', () => {
   const generated = compile(`
     function Counter(props: { label: string; items: string[] }) {
       if (props.label) {
@@ -65,10 +63,8 @@ test('a guard-local shadow changes only the keyed claim inside its arm', () => {
       return <ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul>;
     }
   `);
-  expect(generated.module?.match(/Math\.min\(next\.length, previous\.length\)/gu)).toHaveLength(1);
-  expect(
-    generated.module?.match(/next\.length < previous\.length \? next\.length : previous\.length/gu),
-  ).toHaveLength(1);
+  expect(generated.module).not.toContain('Math.min(next.length, previous.length)');
+  expect(generated.module?.match(/matchEntry\.count < previous\.length/gu)).toHaveLength(2);
 });
 
 interface Host {

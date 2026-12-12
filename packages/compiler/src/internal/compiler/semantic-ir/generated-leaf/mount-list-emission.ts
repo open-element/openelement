@@ -107,7 +107,6 @@ export function emitEntryBuilder(
   const outerOrdinals = state.textOrdinals;
   const outerKeyedEntry = state.keyedEntry;
   const outerGuardLocals = state.guardLocals;
-  const outerShadowsMath = state.claimShadowsMath;
   state.scopeVar = scopeParam;
   state.keyedEntry = hasKey;
   // Save/restore rather than add/delete: a nested list entry may shadow the same
@@ -122,8 +121,6 @@ export function emitEntryBuilder(
       ...(outerGuardLocals ?? []),
       ...locals.map((local) => bindingKey(local.binding)),
     ]);
-    state.claimShadowsMath =
-      outerShadowsMath === true || locals.some(({ binding }) => binding.name === 'Math');
   }
   // Every generated builder is its own text chunk: entry-local ordinals restart
   // at 0 and top-level static runs use the normalized view the claim/SSR walk
@@ -158,7 +155,6 @@ export function emitEntryBuilder(
   if (!outerEntryNames) state.entryNames.delete(itemName);
   if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
   state.guardLocals = outerGuardLocals;
-  state.claimShadowsMath = outerShadowsMath;
   const rebind = [
     `${itemName} = ${itemParam};`,
     ...(hasIndex ? [`${indexName} = ${indexParam};`] : []),
@@ -452,7 +448,7 @@ export function emitList(
   state.indent += 1;
   // A later row can throw after an earlier new row opened subscriptions.
   // Release the unfinished row and then the completed new rows in reverse.
-  // Without the matcher's set, reused entries are the unchanged prefix.
+  // Only a failed mixed update needs an identity set to spare existing owners.
   push(
     state,
     `const disposeStaged = (owner) => { try { owner.dispose(true); } catch { /* Preserve the original error. */ } };`,
@@ -461,7 +457,10 @@ export function emitList(
     state,
     `if (${pendingOwner} !== ${state.helpers.global('undefined')}) disposeStaged(${pendingOwner});`,
   );
-  push(state, `const used = ${INTERNAL_PREFIX}matchEntry.used;`);
+  push(
+    state,
+    `const used = ${INTERNAL_PREFIX}matchEntry.remaining && new ${state.helpers.global('Set')}(${INTERNAL_PREFIX}previous);`,
+  );
   push(state, `for (let index = ${INTERNAL_PREFIX}next.length - 1; index >= 0; index--) {`);
   state.indent += 1;
   push(state, `const entry = ${INTERNAL_PREFIX}next[index];`);
@@ -474,59 +473,34 @@ export function emitList(
   push(state, 'throw error;');
   state.indent -= 1;
   push(state, '}');
-  push(state, `const ${INTERNAL_PREFIX}used = ${INTERNAL_PREFIX}matchEntry.used;`);
-  push(
-    state,
-    `if ((${INTERNAL_PREFIX}used?.size ?? ${INTERNAL_PREFIX}next.length) < ${INTERNAL_PREFIX}previous.length) {`,
-  );
+  const previous = `${INTERNAL_PREFIX}previous`;
+  const next = `${INTERNAL_PREFIX}next`;
+  const match = `${INTERNAL_PREFIX}matchEntry`;
+  const remaining = `${INTERNAL_PREFIX}remaining`;
+  const entry = `${INTERNAL_PREFIX}entry`;
+  push(state, `if (${match}.count < ${previous}.length) {`);
   state.indent += 1;
+  push(state, `const ${remaining} = ${match}.remaining ?? ${previous};`);
   push(
     state,
-    `for (let ${INTERNAL_PREFIX}index = ${INTERNAL_PREFIX}used === ${state.helpers.global('undefined')} ? ${INTERNAL_PREFIX}next.length : 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}previous.length; ${INTERNAL_PREFIX}index++) {`,
+    `for (let ${index} = ${remaining} === ${previous} ? ${match}.count : 0; ${index} < ${remaining}.length; ${index}++) {`,
   );
-  state.indent += 1;
-  push(
-    state,
-    `const ${INTERNAL_PREFIX}entry = ${INTERNAL_PREFIX}previous[${INTERNAL_PREFIX}index];`,
-  );
-  push(
-    state,
-    `if (!${INTERNAL_PREFIX}used?.has(${INTERNAL_PREFIX}entry)) ${INTERNAL_PREFIX}entry.owner.dispose(true);`,
-  );
-  state.indent -= 1;
+  push(state, `  ${remaining}[${index}]?.owner.dispose(true);`);
   push(state, '}');
   state.indent -= 1;
-  push(state, `}`);
+  push(state, '}');
   push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
   push(state, `if (${INTERNAL_PREFIX}parent !== null) {`);
   state.indent += 1;
-  // Attached entries in previous order need no placement, even after deletion.
-  // Match identities, not keys (duplicates are distinct). Once the length gap
-  // is spent, any mismatch needs the normal placement path.
-  const previous = `${INTERNAL_PREFIX}previous`;
-  const next = `${INTERNAL_PREFIX}next`;
-  const gap = `${INTERNAL_PREFIX}gap`;
-  const skipped = `${INTERNAL_PREFIX}skipped`;
-  const entry = `${INTERNAL_PREFIX}entry`;
+  // Ordered matches can still be detached by a getter or an external edit.
   const unchanged = `${INTERNAL_PREFIX}unchangedOrder`;
-  push(state, `const ${gap} = ${previous}.length - ${next}.length;`);
-  push(state, `let ${unchanged} = ${gap} >= 0;`);
+  push(state, `let ${unchanged} = !${match}.reordered && ${match}.count === ${next}.length;`);
+  push(state, `for (let ${index} = 0; ${unchanged} && ${index} < ${next}.length; ${index}++) {`);
   push(
     state,
-    `for (let ${index} = 0, ${skipped} = 0; ${unchanged} && ${index} < ${next}.length; ${index}++) {`,
+    `  ${unchanged} = ${next}[${index}].nodes[0]?.parentNode === ${INTERNAL_PREFIX}parent;`,
   );
-  state.indent += 1;
-  push(state, `const ${entry} = ${next}[${index}];`);
-  push(
-    state,
-    `while (${skipped} < ${gap} && ${previous}[${index} + ${skipped}] !== ${entry}) ${skipped}++;`,
-  );
-  push(
-    state,
-    `${unchanged} = ${entry} === ${previous}[${index} + ${skipped}] && ${entry}.nodes[0]?.parentNode === ${INTERNAL_PREFIX}parent;`,
-  );
-  state.indent -= 1;
-  push(state, `}`);
+  push(state, '}');
   push(state, `if (!${unchanged}) {`);
   state.indent += 1;
   const tail = `${INTERNAL_PREFIX}tail`;

@@ -60,24 +60,14 @@ export function emitClaimListPlacement(state: EmitState, endVar: string): void {
   push(state, `const parent = ${endVar}.parentNode;`);
   push(state, 'if (parent === null) return next;');
   push(state, `let reference = ${endVar};`);
-  push(state, 'let nextIndex = next.length - 1;');
-  push(state, 'const hasInsertions = next.length > count;');
-  push(state, 'let reordered = false;');
   push(state, 'let intact = true;');
   push(
     state,
-    `verifyOrder: for (let entryIndex = (used === ${state.helpers.global('undefined')} ? count : previous.length) - 1; entryIndex >= 0; entryIndex--) {`,
+    'verifyOrder: for (let entryIndex = (remaining ? previous.length : prefix) - 1; entryIndex >= 0; entryIndex--) {',
   );
   state.indent += 1;
+  push(state, 'if (entryIndex >= prefix && remaining[entryIndex - prefix]) continue;');
   push(state, 'const entry = previous[entryIndex];');
-  push(state, `if (used !== ${state.helpers.global('undefined')}) {`);
-  state.indent += 1;
-  push(state, 'if (!used.has(entry)) continue;');
-  push(state, 'while (hasInsertions && !used.has(next[nextIndex])) nextIndex--;');
-  push(state, 'if (entry !== next[nextIndex]) reordered = true;');
-  push(state, 'nextIndex--;');
-  state.indent -= 1;
-  push(state, '}');
   push(state, 'for (let nodeIndex = entry.nodes.length - 1; nodeIndex >= 0; nodeIndex--) {');
   state.indent += 1;
   push(state, 'const node = entry.nodes[nodeIndex];');
@@ -94,6 +84,6 @@ export function emitClaimListPlacement(state: EmitState, endVar: string): void {
   push(state, '}');
   push(
     state,
-    `if (!intact || reordered || hasInsertions) ${state.helpers.use('reconcileEachEntries')}(next, parent, ${endVar}, intact && reordered ? previous : []);`,
+    `if (!intact || matchEntry.reordered || staged) ${state.helpers.use('reconcileEachEntries')}(next, parent, ${endVar}, intact && matchEntry.reordered ? previous : []);`,
   );
 }
