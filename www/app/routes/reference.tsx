@@ -480,7 +480,7 @@ function projectElementEntries(labels: {
 const content = {
   en: {
     headTitle: 'API Reference',
-    headDescription: `Find imports, configuration options, and custom elements across ${packageCount} openElement packages.`,
+    headDescription: `Explore the supported openElement API surface across ${packageCount} packages. Find import paths, configuration options, and custom elements.`,
     pageTitle: 'API Reference',
     lede: (v: string) => `Look up import paths, signatures, and configuration for ${v}.`,
     s1Index: '01 / interface rule',
@@ -531,7 +531,7 @@ const content = {
   },
   zh: {
     headTitle: 'API 参考',
-    headDescription: `查阅 openElement 的 ${packageCount} 个包、导入路径、配置选项和自定义元素。`,
+    headDescription: `查阅 openElement 受支持的 API 面，了解 ${packageCount} 个包的导入路径、配置选项和自定义元素。`,
     pageTitle: 'API 参考',
     lede: (v: string) => `查阅 ${v} 的导入路径、签名和配置选项。`,
     s1Index: '01 / 接口规则',
