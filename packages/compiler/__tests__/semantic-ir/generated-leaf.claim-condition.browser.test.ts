@@ -53,6 +53,16 @@ test.each([
   }`,
   ],
   [
+    'a list mapper named props with a live destructured alias',
+    `function Row({label: text = 'missing'}) {
+      const items = [{id: 1, label: 'inner'}];
+      return <div>{items.map(props => {
+        const record = {text};
+        return <p key={props.id}>{record.text}</p>;
+      })}</div>;
+    }`,
+  ],
+  [
     'module host bindings read after the first expression',
     `const displayValue = 'unused';
     const escapeText = 'unused';

@@ -54,6 +54,23 @@ import type {
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import { bindingKey, type EvaluationMode, type ResolvedModule } from './scope-resolution.ts';
 
+/** A live prop read can land inside any nested callback. Include free names
+ * and escaped identifiers without scanning other components or reparsing. */
+function availablePropsRecord(component: ts.Node, base: string): string {
+  let occupied: Set<string> | undefined;
+  function visit(node: ts.Node): void {
+    if (ts.isIdentifier(node)) {
+      if (node.text.startsWith(base)) (occupied ??= new Set()).add(node.text);
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(component);
+  let name = base;
+  for (let index = 1; occupied?.has(name); index++) name = base + index;
+  return name;
+}
+
 export class FunctionFrontendBuilder {
   // ── pass method tables (implementations installed on the prototype below) ──
   //
@@ -182,7 +199,7 @@ export class FunctionFrontendBuilder {
    * A19-01: the authored STATIC default each DEFAULTED destructured binding
    * carries, keyed by `bindingKey`. Unlike `currentPropsMemberPaths` this map
    * carries EVERY defaulted binding (a one-level renamed member included), so
-   * the read site can emit the `=== undefined` fallback without a resolver.
+   * the read site can emit the `=== void 0` fallback without a resolver.
    */
   currentPropsMemberDefaults: ReadonlyMap<string, PropsMemberDefault> | null = null;
   /** The component whose subtree is being built (spread key facts come from it). */
@@ -240,8 +257,8 @@ export class FunctionFrontendBuilder {
     }
     if (propsParameter.kind === 'named') propsParam = propsParameter.name;
     else if (propsParameter.kind === 'destructured') {
-      propsParam = propsParameter.record;
-      this.currentPropsRecord = propsParameter.record;
+      propsParam = availablePropsRecord(node, propsParameter.record);
+      this.currentPropsRecord = propsParam;
       this.currentPropsMemberPaths = this.resolvePropsMemberPaths(propsParameter.bindings);
       this.currentPropsMemberDefaults = this.resolvePropsMemberDefaults(propsParameter.bindings);
     }
@@ -431,7 +448,7 @@ export class FunctionFrontendBuilder {
    *
    * Deliberately NOT filtered by `path.length <= 1`: a path that keeps
    * caller-resolved props applies the authored default nowhere else, so the
-   * read site is the only place the `=== undefined` fallback can live, and a
+   * read site is the only place the `=== void 0` fallback can live, and a
    * renamed one-level member (`{ label: alias = "ready" }`) needs it exactly as
    * much as a nested one.
    */

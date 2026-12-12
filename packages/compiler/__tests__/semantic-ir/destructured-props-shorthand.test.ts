@@ -20,11 +20,14 @@ function compile(authoredSource: string) {
   };
 }
 
-test('a mapper shorthand keeps the authored key and maps both key and read to its source', () => {
+test.each([
+  ['row', 'props'],
+  ['props', 'props1'],
+])('a %s mapper maps the key and live read to the shorthand', (mapper, receiver) => {
   const source = `function Rows({rows, prefix}) {
-  return <ul>{rows.map(row => {
+  return <ul>{rows.map(${mapper} => {
     const record = {prefix};
-    return <li key={row.id}>{record.prefix}</li>;
+    return <li key={${mapper}.id}>{record.prefix}</li>;
   })}</ul>;
 }`;
   const { render, code, map } = compile(source);
@@ -35,7 +38,7 @@ test('a mapper shorthand keeps the authored key and maps both key and read to it
   let copies = 0;
   for (const [index, line] of lines.entries()) {
     if (!line.includes('const record =')) continue;
-    for (const token of ['prefix', 'props.prefix']) {
+    for (const token of ['prefix', receiver + '.prefix']) {
       const offset = line.indexOf(token);
       expect(offset).toBeGreaterThanOrEqual(0);
       expect(originalPositionFor(trace, { line: index + 1, column: offset })).toMatchObject({
@@ -54,6 +57,22 @@ test('nested aliases, typed inner shadows and parameter defaults keep their own 
       ((label: string) => ({label}).label)('-inner-') + ({value}).value}</p>;
   }`);
   expect(render({ nested: { text: 'outer' } })).toContain('outer-inner-default');
+});
+
+test('a root alias, nested parameters and a shadowed undefined preserve defaults', () => {
+  const { render } = compile(`function Rows({label: props = 'fallback'}) {
+    return <p>{((props1, undefined) => ({props}).props)({label: 'inner'}, 1)}</p>;
+  }`);
+  expect(render({})).toContain('fallback');
+  expect(render({ label: 'outer' })).toContain('outer');
+});
+
+test('an escaped inner parameter and a setup binding leave the live read intact', () => {
+  const { render } = compile(String.raw`function Rows({prefix}) {
+    const props = 'local';
+    return <p>{((pr\u006fps1) => props + '-' + prefix)({prefix: 'inner'})}</p>;
+  }`);
+  expect(render({ prefix: 'outer' })).toContain('local-outer');
 });
 
 test('a __proto__ shorthand creates an own property', () => {
