@@ -215,3 +215,37 @@ test('moving from an owned root to a shared tree leaves light styles installed',
   scope.disconnect();
   expect(shared.adoptedStyleSheets).toEqual([sheet]);
 });
+
+test('a partial live-list write rolls back and a failed disconnect can retry', () => {
+  const root = rootWithLinks([]);
+  const scope = new CompiledStyleScope();
+  const external = sheetWithUrl('/external.css');
+  const original = sheetWithUrl('/original.css');
+  root.adoptedStyleSheets = [external as unknown as CSSStyleSheet];
+  scope.connect(root, original);
+  const live = root.adoptedStyleSheets;
+  const failure = new Error('adoption refused');
+  let refuse = false;
+  Object.defineProperty(root, 'adoptedStyleSheets', {
+    get: () => live,
+    set(sheets: CSSStyleSheet[]) {
+      // An invalid final sheet can leave the valid prefix in the same array.
+      live.splice(0, live.length, ...sheets);
+      if (refuse) {
+        refuse = false;
+        live.pop();
+        throw failure;
+      }
+    },
+  });
+  refuse = true;
+  expect(() =>
+    scope.connect(root, [sheetWithUrl('/next.css'), sheetWithUrl('/foreign.css')]),
+  ).toThrow(failure);
+  expect(live).toEqual([external, original]);
+  refuse = true;
+  expect(() => scope.disconnect()).toThrow(failure);
+  expect(live).toEqual([external, original]);
+  scope.disconnect();
+  expect(live).toEqual([external]);
+});

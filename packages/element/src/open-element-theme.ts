@@ -105,9 +105,20 @@ export function adoptStyles(
     owned.length !== (previous?.length ?? 0) ||
     owned.some((sheet, i) => sheet !== previous?.[i])
   ) {
-    target.adoptedStyleSheets = (
-      owned.length ? [...existing, ...owned] : existing
-    ) as CSSStyleSheet[];
+    const next = owned.length ? [...existing, ...owned] : existing;
+    // The live list can already contain a valid prefix when a later sheet
+    // is refused (e.g. a sheet constructed in another document).
+    const before = current.slice() as CSSStyleSheet[];
+    try {
+      target.adoptedStyleSheets = next as CSSStyleSheet[];
+    } catch (error) {
+      try {
+        target.adoptedStyleSheets = before;
+      } catch {
+        // A target that also refuses restoration must not mask the first error.
+      }
+      throw error;
+    }
   }
   return owned;
 }
