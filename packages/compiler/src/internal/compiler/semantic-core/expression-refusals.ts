@@ -38,16 +38,13 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   if (ts.isPropertyAccessExpression(parent)) return parent.expression === node;
   if (ts.isQualifiedName(parent)) return false;
   if (ts.isPropertyAssignment(parent)) return parent.name !== node;
-  if (ts.isBindingElement(parent)) return false;
-  // A declaration's NAME is not a value read, but its INITIALIZER expression
-  // is: `const x = a`, `f(a = 1, …)` and a property initializer all evaluate
-  // the identifier. (Treating the whole declaration kind as non-value hid a
-  // resource's initializer from the props-member rewrite and from the
-  // `arguments`/`eval` refusals.)
-  if (ts.isVariableDeclaration(parent) || ts.isParameter(parent)) {
-    return parent.initializer === node;
-  }
-  if (ts.isPropertyDeclaration(parent)) {
+  // Only the initializer reads a value, including in `{ key: local = fallback }`.
+  if (
+    ts.isBindingElement(parent) ||
+    ts.isVariableDeclaration(parent) ||
+    ts.isParameter(parent) ||
+    ts.isPropertyDeclaration(parent)
+  ) {
     return parent.initializer === node;
   }
   if (
@@ -85,12 +82,6 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
     return parent.tagName === node && isComponentTag(node.text);
   }
   return true;
-}
-
-/** Escape checks also need the value read by a destructuring default. */
-export function isRuntimeBindingRead(node: ts.Identifier): boolean {
-  const parent = node.parent;
-  return isValueIdentifier(node) || (ts.isBindingElement(parent) && parent.initializer === node);
 }
 
 /** An await is deferred only inside the proven listener's async body. */

@@ -11,10 +11,7 @@
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import { ScopeResolver } from '../../src/internal/compiler/semantic-core/scope-resolution-core.ts';
-import {
-  isValueIdentifier,
-  isRuntimeBindingRead,
-} from '../../src/internal/compiler/semantic-core/expression-refusals.ts';
+import { isValueIdentifier } from '../../src/internal/compiler/semantic-core/expression-refusals.ts';
 import {
   bindingNames,
   bindingsNamed,
@@ -376,24 +373,20 @@ test('read predicates preserve their scope, lowering and escape-check boundaries
   const actual: Record<string, boolean[]> = {};
   function visit(node: ts.Node): void {
     if (ts.isIdentifier(node)) {
-      actual[node.text] = [
-        resolver.isValueReference(node),
-        isValueIdentifier(node),
-        isRuntimeBindingRead(node),
-      ];
+      actual[node.text] = [resolver.isValueReference(node), isValueIdentifier(node)];
     }
     ts.forEachChild(node, visit);
   }
   visit(sf);
   visit(ts.factory.createIdentifier('detached'));
   expect(actual).toEqual({
-    C: [false, false, false],
-    T: [false, true, true],
-    value: [false, false, false],
-    seed: [false, true, true],
-    field: [false, false, false],
-    fallback: [false, false, true],
-    input: [true, true, true],
-    detached: [false, true, true],
+    C: [false, false],
+    T: [false, true],
+    value: [false, false],
+    seed: [false, true],
+    field: [false, false],
+    fallback: [true, true],
+    input: [true, true],
+    detached: [false, true],
   });
 });

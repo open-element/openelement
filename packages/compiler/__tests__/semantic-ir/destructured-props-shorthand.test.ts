@@ -91,6 +91,29 @@ test('the default of an assignment to a local reads and tracks the prop', () => 
   expect(code).toContain('["prefix"]');
 });
 
+test.each([
+  '(({value: local = prefix}) => local)({})',
+  '(([local = prefix]) => local)([])',
+  '(({value: local = prefix as string}: {value?: string}) => local)({})',
+  '(() => { const {local = prefix} = {}; return local; })()',
+  '(() => { const {local = prefix}: {local?: string} = {}; return local; })()',
+])('a binding default reads and subscribes to the aliased prop in %s', (expression) => {
+  const { code, render } = compile(`function Rows({title: prefix = 'fallback'}) {
+    return <p>{${expression}}</p>;
+  }`);
+  expect(render({})).toContain('fallback');
+  expect(render({ title: 'live' })).toContain('live');
+  expect(code.match(/\["title"\]/g)).toHaveLength(2); // mount and claim
+});
+
+test('a binding default reads a preceding local shadow without subscribing to the prop', () => {
+  const { code, render } = compile(`function Rows({prefix}) {
+    return <p>{(({prefix, local = prefix}) => local)({prefix: 'inner'})}</p>;
+  }`);
+  expect(render({ prefix: 'outer' })).toContain('inner');
+  expect(code).not.toContain('["prefix"]');
+});
+
 test('reads in spread, computed keys, conditions and defaults preserve member writes and local shadows', () => {
   const { render } = compile(`function Rows({key, obj, chars}) {
     return <p>{(() => {
@@ -123,6 +146,8 @@ test('deleting a temporary aggregate only reads its values', () => {
 test.each([
   'prefix = 1',
   'prefix += 2',
+  'const {local = ++prefix} = {}',
+  '(({local = ++prefix}) => local)({})',
   'prefix &&= 1',
   'prefix++',
   '--prefix',
