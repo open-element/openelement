@@ -18,7 +18,6 @@ import { OpenElementError } from '@openelement/element';
 import {
   VITE_HELPER_CHUNK_NAME,
   VITE_PRELOAD_HELPER_ID,
-  findViteHelperChunkFile,
   requireViteHelperChunk,
   viteHelperChunkName,
 } from '../src/vite/internal/vite-helper-chunk.ts';
@@ -138,22 +137,22 @@ test('requireViteHelperChunk reads a facade module id as well as the module map'
   expect(error.code).toEqual(ClientBuildErrorCode.VITE_HELPER_CHUNK_MISSING);
 });
 
-test('findViteHelperChunkFile reads the emitted address by grouping name plus hash', () => {
-  expect(
-    findViteHelperChunkFile([
-      'islands/client.js',
-      'islands/element-runtime-abc.js',
-      `islands/${VITE_HELPER_CHUNK_NAME}-abc123.js`,
-      'islands/island-counter-def.js',
+test('requireViteHelperChunk checks the carrying chunk even when a decoy has the right name', () => {
+  expect(() =>
+    requireViteHelperChunk([
+      chunk('/client/islands/vite-helper-abc123.js', [VITE_PRELOAD_HELPER_ID]),
     ]),
-  ).toEqual(`islands/${VITE_HELPER_CHUNK_NAME}-abc123.js`);
-  // A base-prefixed URL form resolves the same way (the head projection reads
-  // emitted asset URLs, the build reads output names).
-  expect(
-    findViteHelperChunkFile(['/client/islands/vite-helper-abc123.js', 'islands/client.js']),
-  ).toEqual('/client/islands/vite-helper-abc123.js');
-  // Nothing claimed: the address read is a lookup, not a guess — a chunk that
-  // merely CONTAINS the name is not a hit.
-  expect(findViteHelperChunkFile(['islands/client.js', 'islands/other-abc.js'])).toBeUndefined();
-  expect(findViteHelperChunkFile([`islands/${VITE_HELPER_CHUNK_NAME}.js`])).toBeUndefined();
+  ).not.toThrow();
+  for (const file of ['islands/vite-helper.js', 'islands/other-vite-helper-abc.js']) {
+    const error = assertThrowsIncludes(
+      () =>
+        requireViteHelperChunk([
+          chunk('islands/vite-helper-abc123.js', ['/app/other.ts']),
+          chunk(file, [VITE_PRELOAD_HELPER_ID]),
+        ]),
+      OpenElementError,
+      'instead of the shared vite-helper chunk',
+    );
+    expect(error.message).toContain(file);
+  }
 });

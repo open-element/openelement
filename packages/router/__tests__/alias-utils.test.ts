@@ -1,9 +1,6 @@
+import { BuildEnvironment, createIdResolver, resolveConfig } from 'vite';
 import { expect, test } from 'vitest';
-import {
-  normalizeViteAliases,
-  resolveThroughAliases,
-  sortAliasEntries,
-} from '../src/vite/alias-utils.ts';
+import { normalizeViteAliases, sortAliasEntries } from '../src/vite/alias-utils.ts';
 
 // #1067: `{ react: 'preact' }` — a bare package name is a module specifier,
 // not a root-relative path; resolving it against root corrupted the mapping.
@@ -126,52 +123,32 @@ test('sortAliasEntries orders longer string finds first without mutating input',
   expect(input[0].find).toEqual('@open');
 });
 
-// #1471 follow-up: package islands resolve their declared specifier through
-// the same alias table the build ships as resolve.alias — workspace packages
-// have no import-map entry, so the alias rewrite IS their module identity.
-test('resolveThroughAliases matches string finds exactly and at segment boundaries', () => {
-  // The caller passes the same sorted table the build ships as resolve.alias
-  // (longer finds first), so the subpath alias wins over the parent.
-  const aliases = sortAliasEntries([
-    { find: '@openelement/ui', replacement: '/repo/packages/ui/src/index.ts' },
-    { find: '@openelement/ui/open-button', replacement: '/repo/packages/ui/src/open-button.tsx' },
-  ]);
-
-  expect(resolveThroughAliases(aliases, '@openelement/ui/open-button')).toEqual(
-    '/repo/packages/ui/src/open-button.tsx',
+// ADR-0160: the client build delegates matching to Vite. Exercise its alias
+// pass alone so these mappings need no installed packages or fixture files.
+test('Vite resolves normalized aliases by specificity and segment boundary', async () => {
+  const alias = normalizeViteAliases(
+    [
+      { find: '@ui', replacement: '/repo/ui' },
+      { find: '@ui/open-button', replacement: '/repo/button.tsx' },
+      { find: /^@app\/(.*)$/, replacement: '/repo/src/$1.tsx' },
+      { find: 'react', replacement: 'preact' },
+      { find: 'virtual:x', replacement: '\0virtual:x' },
+    ],
+    '/repo',
   );
-  expect(resolveThroughAliases(aliases, '@openelement/ui')).toEqual(
-    '/repo/packages/ui/src/index.ts',
-  );
-  // Boundary rule: a longer specifier under the parent find rewrites as
-  // replacement + remainder (first-occurrence replace, plugin-alias parity).
-  expect(resolveThroughAliases(aliases, '@openelement/ui/unexported')).toEqual(
-    '/repo/packages/ui/src/index.ts/unexported',
-  );
-  // First match wins in table order — an unsorted table resolves the
-  // subpath through the parent find.
-  expect(resolveThroughAliases([...aliases].reverse(), '@openelement/ui/open-button')).toEqual(
-    '/repo/packages/ui/src/index.ts/open-button',
-  );
-  // A same-suffix specifier is not identity: the find must align on `/`.
-  expect(resolveThroughAliases(aliases, 'x@openelement/ui')).toEqual(null);
-  expect(resolveThroughAliases(aliases, '@openelement/ui-other')).toEqual(null);
-});
+  const config = await resolveConfig({ configFile: false, resolve: { alias } }, 'build');
+  const environment = new BuildEnvironment('client', config);
+  const resolve = createIdResolver(config);
+  const lookup = (id: string) => resolve(environment, id, undefined, true);
 
-test('resolveThroughAliases applies RegExp finds by test-and-replace', () => {
-  const aliases = [{ find: /^@app\/(.*)$/, replacement: '/repo/src/$1.tsx' }];
-
-  expect(resolveThroughAliases(aliases, '@app/widgets/card')).toEqual('/repo/src/widgets/card.tsx');
-  expect(resolveThroughAliases(aliases, 'other')).toEqual(null);
-});
-
-test('resolveThroughAliases refuses rewrites that are not absolute module paths', () => {
-  // A bare-specifier replacement ({ react: 'preact' }) is a specifier, not a
-  // file path — the caller must keep the declared specifier as identity.
-  expect(resolveThroughAliases([{ find: 'react', replacement: 'preact' }], 'react')).toEqual(null);
-  // A virtual id (\0-prefixed) is not a filesystem module either.
-  expect(
-    resolveThroughAliases([{ find: 'virtual:x', replacement: '\0virtual:x' }], 'virtual:x'),
-  ).toEqual(null);
-  expect(resolveThroughAliases([], '@openelement/ui/open-button')).toEqual(null);
+  expect(await lookup('@ui/open-button')).toBe('/repo/button.tsx');
+  expect(await lookup('@ui')).toBe('/repo/ui');
+  expect(await lookup('@ui/other')).toBe('/repo/ui/other');
+  expect(await lookup('x@ui')).toBeUndefined();
+  expect(await lookup('@ui-other')).toBeUndefined();
+  expect(await lookup('@app/widgets/card')).toBe('/repo/src/widgets/card.tsx');
+  expect(await lookup('other')).toBeUndefined();
+  // Bare and virtual replacements pass through to Vite, never rooted as paths.
+  expect(await lookup('react')).toBe('preact');
+  expect(await lookup('virtual:x')).toBe('\0virtual:x');
 });
