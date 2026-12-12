@@ -31,7 +31,8 @@ import { projectRoot } from './internal/project-root.ts';
 import { scanSourcesOf } from './internal/scan-module-sources.ts';
 import { createScanPass } from './internal/scan-pass.ts';
 import { realPathKey } from './internal/real-path-key.ts';
-import { mdxVirtualSourcePath } from './internal/mdx-virtual-module.ts';
+import { normalizeModuleId } from './internal/module-id.ts';
+import { mdxVirtualModuleId } from './internal/mdx-virtual-module.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 import {
   isInsideNodeModules,
@@ -153,7 +154,7 @@ export function createConfigureServerHook(
       let islandDirty = false;
       let recipeDirty = false;
       let packageDirty = false;
-      let latestChangedFile = '';
+      const changedFiles = new Set<string>();
       let rescanTimer: ReturnType<typeof setTimeout> | undefined;
       let rescanQueue = Promise.resolve();
 
@@ -165,39 +166,15 @@ export function createConfigureServerHook(
       const projectSourceRoots = [projectRootPath, state.workspaceRoot]
         .filter((root): root is string => root !== undefined)
         .map((root) => realPathKey(root));
-      /** Whether a file added under a project root can enter the recipe closure. */
-      const isProjectRootSource = (file: string): boolean => {
-        if (!isSourceModulePath(file)) return false;
-        const key = realPathKey(file);
-        if (isInsideNodeModules(key)) return false;
-        for (const root of projectSourceRoots) {
-          const relativePath = relative(root, key);
-          if (relativePath === '' || relativePath === '..') continue;
-          if (!relativePath.startsWith('../') && !isAbsolute(relativePath)) return true;
-        }
-        return false;
+      const inside = (root: string, file: string): boolean => {
+        const path = normalizeModuleId(relative(root, file));
+        return path !== '' && path !== '..' && !path.startsWith('../') && !isAbsolute(path);
       };
 
       const invalidateVirtualEntries = (ids: string[]): void => {
-        // The virtual entries live in EVERY environment's module graph (the
-        // client browser pipeline and the SSR runner keep separate transform
-        // caches; the legacy `server.moduleGraph` is only a union view). Drop
-        // them explicitly per environment, so a recipe-fact change cannot leave
-        // an SSR entry transformed against the previous facts. The ONE
-        // invalidation helper (DUP-07) owns the node/resolution rules; this
-        // hook owns WHICH ids belong to it.
+        // The browser and the SSR runner hold independent transform caches.
         for (const graph of environmentModuleGraphs(server)) {
           for (const id of ids) invalidateModuleGraphId(graph, id);
-          // .mdx route modules resolve to virtual ids
-          // (internal/mdx-virtual-module.ts): the module graph keys them by the
-          // virtual id, so a route-dir .mdx edit must drop the ids whose source
-          // path is the edited file. The ONE parser owns the spelling; the
-          // watcher owns no literal copy of it.
-          for (const id of graph.idToModuleMap.keys()) {
-            if (mdxVirtualSourcePath(id) === latestChangedFile) {
-              invalidateModuleGraphId(graph, id);
-            }
-          }
         }
       };
 
@@ -207,16 +184,8 @@ export function createConfigureServerHook(
        * dirty, so filesystem event order—not whichever async scan happens to
        * finish last—determines the final facts and descriptor.
        */
-      const scheduleDescriptorRescan = (
-        kind: 'route' | 'island' | 'recipe' | 'package',
-        file: string,
-      ): void => {
-        if (closed) return;
-        if (kind === 'route') routeDirty = true;
-        else if (kind === 'island') islandDirty = true;
-        else if (kind === 'recipe') recipeDirty = true;
-        else packageDirty = true;
-        latestChangedFile = file;
+      const scheduleDescriptorRescan = (file: string): void => {
+        changedFiles.add(file);
         if (rescanTimer) clearTimeout(rescanTimer);
         rescanTimer = setTimeout(() => {
           rescanTimer = undefined;
@@ -225,13 +194,14 @@ export function createConfigureServerHook(
             .then(async () => {
               // A close that landed while this pass waited in the queue must
               // stop it before it touches the module graph or the client.
-              if (closed) return;
+              if (closed || changedFiles.size === 0) return;
               const scanRoutesNow = routeDirty;
               const scanIslandsNow = islandDirty;
               const scanRecipeNow = recipeDirty;
               const scanPackagesNow = packageDirty || scanRoutesNow || scanIslandsNow;
               const previousRecipeGraph = state.recipeModuleGraph;
-              const changedFile = latestChangedFile;
+              const files = [...changedFiles];
+              changedFiles.clear();
               routeDirty = false;
               islandDirty = false;
               recipeDirty = false;
@@ -313,7 +283,7 @@ export function createConfigureServerHook(
                 const recipeConsumerFiles = new Set([
                   ...(previousRecipeGraph?.factConsumerFiles ?? []),
                   ...(state.recipeModuleGraph?.factConsumerFiles ?? []),
-                  changedFile,
+                  ...files,
                 ]);
                 invalidateEnvironmentModuleFiles(server, recipeConsumerFiles);
                 log.info(
@@ -332,9 +302,7 @@ export function createConfigureServerHook(
                 // facts (the island-rescan path already invalidates it).
                 ...(scanIslandsNow || recipeFactsChanged ? [RESOLVED_CLIENT_ENTRY_ID] : []),
               ]);
-              log.info(
-                `Sources changed: ${relative(projectRootPath, latestChangedFile)} - reloading`,
-              );
+              log.info(`Sources changed: ${relative(projectRootPath, file)} - reloading`);
               server.hot.send({ type: 'full-reload' });
             })
             .catch((err: unknown) => {
@@ -350,63 +318,47 @@ export function createConfigureServerHook(
         }, 25);
       };
 
-      // Route contents affect renderIntent, metadata and enhanced-form
-      // admission, so change events require the same descriptor rebuild as
-      // add/unlink—not only normal client HMR.
-      const onRouteChanged = (file: string) => {
-        if (closed) return;
-        if (!realPathKey(file).startsWith(absoluteRoutesDir)) return;
-        if (!isSourceModulePath(file) && !file.endsWith('.mdx')) return;
-        scheduleDescriptorRescan('route', file);
-      };
-
-      // #1062: same chain for the island SET (extension filter mirrors
-      // scanIslands). The island client entry is a virtual module too, so it
-      // must be invalidated alongside the SSR entry — otherwise the browser
-      // re-requests the cached client map and new islands never hydrate.
-      const onIslandChanged = (file: string) => {
-        if (closed) return;
-        if (!realPathKey(file).startsWith(absoluteIslandsDir)) return;
-        if (!isSourceModulePath(file)) return;
-        scheduleDescriptorRescan('island', file);
-      };
-
-      // Explicitly invalidate both the changed module/importer chain and the
-      // virtual SSR entry. Vite's client transform already sees the edit; this
-      // closes the separate SSR-runner cache path used by hono dev serving.
-      const onSsrSourceChanged = (file: string) => {
-        if (closed) return;
-        invalidateModuleFile(server.moduleGraph, file);
-        invalidateVirtualEntries([RESOLVED_ENTRY_ID]);
-      };
-
-      // Local dependency edits can affect the recipe or package closure even
-      // if the route or island that imports the dependency stays the same.
-      const onGraphSourceChanged = (file: string) => {
+      // Invalidate each edit immediately. Only the descriptor rebuild is debounced.
+      const events = ['add', 'change', 'unlink'] as const;
+      const onSource = (event: (typeof events)[number]) => (file: string) => {
         if (closed) return;
         const key = realPathKey(file);
-        if (recipeClosureKeys().has(key)) scheduleDescriptorRescan('recipe', file);
-        if (packageClosureKeys().has(key)) scheduleDescriptorRescan('package', file);
-      };
+        const mdx = file.endsWith('.mdx');
+        if (event === 'change' || mdx) {
+          const ids: string[] = [];
+          const paths = new Set([normalizeModuleId(file), normalizeModuleId(key)]);
+          for (const path of paths) {
+            if (mdx) ids.push(mdxVirtualModuleId(path));
+            if (event === 'change') {
+              invalidateModuleFile(server.moduleGraph, path, [], {
+                indexedOnly: !server.config.resolve?.preserveSymlinks,
+              });
+            }
+          }
+          if (event === 'change') ids.push(RESOLVED_ENTRY_ID);
+          invalidateVirtualEntries(ids);
+        }
 
-      // A NEW source file can satisfy an import the closure already spells (a
-      // previously unresolved target), so its `add` is the one event whose path
-      // is NOT in the last closure. Scope it to project source roots; the
-      // re-derivation's fact comparison decides whether anything changed.
-      const onRecipeSourceAdded = (file: string) => {
-        if (closed) return;
-        if (!isProjectRootSource(file)) return;
-        scheduleDescriptorRescan('recipe', file);
+        const source = isSourceModulePath(file);
+        const route = (source || mdx) && inside(absoluteRoutesDir, key);
+        const island = source && inside(absoluteIslandsDir, key);
+        // A new source may satisfy an unresolved import outside the previous closure.
+        const recipe =
+          event === 'add'
+            ? source &&
+              !isInsideNodeModules(key) &&
+              projectSourceRoots.some((root) => inside(root, key))
+            : recipeClosureKeys().has(key);
+        const admission = event !== 'add' && packageClosureKeys().has(key);
+        if (!route && !island && !recipe && !admission) return;
+        routeDirty ||= route;
+        islandDirty ||= island;
+        recipeDirty ||= recipe;
+        packageDirty ||= admission;
+        scheduleDescriptorRescan(file);
       };
-
-      for (const event of ['add', 'change', 'unlink'] as const) {
-        server.watcher.on(event, onRouteChanged);
-        server.watcher.on(event, onIslandChanged);
-      }
-      server.watcher.on('change', onSsrSourceChanged);
-      server.watcher.on('change', onGraphSourceChanged);
-      server.watcher.on('unlink', onGraphSourceChanged);
-      server.watcher.on('add', onRecipeSourceAdded);
+      const listeners = events.map((event) => [event, onSource(event)] as const);
+      for (const [event, listener] of listeners) server.watcher.on(event, listener);
       // #1411: `openelement.config.ts` is the framework options' home, so an
       // edit to it must restart the dev process. Re-resolving in place cannot
       // rebuild the already-emitted virtual entries and the Vite config this
@@ -449,19 +401,8 @@ export function createConfigureServerHook(
           clearTimeout(rescanTimer);
           rescanTimer = undefined;
         }
-        routeDirty = false;
-        islandDirty = false;
-        recipeDirty = false;
-        packageDirty = false;
-        latestChangedFile = '';
-        for (const event of ['add', 'change', 'unlink'] as const) {
-          server.watcher.off(event, onRouteChanged);
-          server.watcher.off(event, onIslandChanged);
-        }
-        server.watcher.off('change', onSsrSourceChanged);
-        server.watcher.off('change', onGraphSourceChanged);
-        server.watcher.off('unlink', onGraphSourceChanged);
-        server.watcher.off('add', onRecipeSourceAdded);
+        changedFiles.clear();
+        for (const [event, listener] of listeners) server.watcher.off(event, listener);
         server.watcher.off('change', onAppConfigChanged);
       };
       registration.dispose = cleanup;

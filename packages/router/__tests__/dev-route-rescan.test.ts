@@ -9,7 +9,14 @@ import { createOpenPlugin } from '../src/vite/plugin.ts';
 import { OpenElementBuildContext } from '../src/vite/build-context.ts';
 import { RESOLVED_CLIENT_ENTRY_ID } from '../src/vite/internal/ssg/client-entry-virtual-id.ts';
 import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
-import { configureTestWatcher, waitFor } from './test-watcher.ts';
+import {
+  configureTestWatcher,
+  testDevModuleGraphs,
+  TestFileWatcher,
+  waitFor,
+} from './test-watcher.ts';
+import { mdxVirtualModuleId } from '../src/vite/internal/mdx-virtual-module.ts';
+import { normalizeModuleId } from '../src/vite/internal/module-id.ts';
 
 const INDEX_ROUTE = `import { definePage } from '@openelement/router';
 export const tagName = 'test-index-page';
@@ -142,15 +149,35 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
       '__setSsrRenderableTags([]);',
     );
 
-    const { watcher, sent, invalidated } = await configureTestWatcher(
-      core,
-      dir,
-      () => new Set([{ id: routeFile }]),
-    );
+    const watcher = new TestFileWatcher();
+    const sent: unknown[] = [];
+    const invalidated: string[] = [];
+    const graphs = testDevModuleGraphs((id, env) => invalidated.push(env + ':' + id));
+    for (const graph of [
+      graphs.moduleGraph,
+      ...Object.values(graphs.environments).map((e) => e.moduleGraph),
+    ]) {
+      Object.defineProperty(graph, 'idToModuleMap', {
+        get() {
+          throw new Error('unexpected module graph traversal');
+        },
+      });
+    }
+    await core.configureServer!({
+      config: { root: dir },
+      watcher,
+      hot: { send: (value: unknown) => sent.push(value) },
+      ...graphs,
+      httpServer: null,
+    });
 
     await writeFile(routeFile, ENHANCED_INDEX_ROUTE);
     // Chokidar can coalesce or duplicate editor writes. Three rapid events
     // must produce one serialized descriptor commit from the final file.
+    const notes = join(routesDir, 'notes.mdx');
+    const guide = join(routesDir, 'guide.mdx');
+    watcher.emit('change', notes);
+    watcher.emit('change', guide);
     watcher.emit('change', routeFile);
     watcher.emit('change', routeFile);
     watcher.emit('change', routeFile);
@@ -160,7 +187,12 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     expect(sent.length).toEqual(1);
     const entryAfter = String(virtualEntry.load!(RESOLVED_ENTRY_ID));
     expect(entryAfter).toContain('import.meta.env.DEV && true');
-    expect(invalidated.includes(RESOLVED_ENTRY_ID)).toEqual(true);
+    for (const env of ['client', 'ssr']) {
+      expect(invalidated).toContain(env + ':' + RESOLVED_ENTRY_ID);
+      for (const path of [notes, guide]) {
+        expect(invalidated).toContain(env + ':' + mdxVirtualModuleId(normalizeModuleId(path)));
+      }
+    }
   } finally {
     await rm(dir, { recursive: true }).catch(() => {});
   }
