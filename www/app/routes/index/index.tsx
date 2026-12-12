@@ -383,6 +383,7 @@ export function PageHome(props: {
               </span>
               <code id='home-install-command'>{props.command}</code>
               <open-copy-button
+                data-pagefind-ignore
                 target='home-install-command'
                 label={props.copy}
                 copied={props.copied}
@@ -441,7 +442,7 @@ export function PageHome(props: {
                       <span class='home-region-name'> HTML</span>
                     </span>
                     <span class='home-demo-label'>{props.demoLabel}</span>
-                    <span class='home-demo-state' role='status'>
+                    <span class='home-demo-state' role='status' data-pagefind-ignore>
                       <span class='home-demo-loading'>{props.demoLoading}</span>
                       <span class='home-demo-live'>
                         <span class='home-demo-state-dot' aria-hidden='true'></span>
@@ -449,7 +450,7 @@ export function PageHome(props: {
                       </span>
                     </span>
                   </span>
-                  <span class='home-demo-note'>
+                  <span class='home-demo-note' data-pagefind-ignore>
                     <span class='home-demo-server'>{props.demoNote}</span>
                     <span class='home-demo-loading'>{props.demoRecovery}</span>
                   </span>
@@ -572,6 +573,7 @@ export function PageHome(props: {
                   </span>
                   <span class='home-editor-actions'>
                     <open-copy-button
+                      data-pagefind-ignore
                       target='home-source-text'
                       label={props.sourceCopy}
                       copied={props.sourceCopied}
