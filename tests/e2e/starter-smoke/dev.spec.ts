@@ -1,28 +1,3 @@
-/**
- * Dev-mode smoke (#951/#952) — runs against `pnpm dev` (the Vite+ dev
- * server, `vp dev`), not the production build:
- *
- * #951: dev used to 500 on /client/islands/client.js (the URL was treated as
- * a file path), so islands never hydrated in dev. The dev server now serves
- * the generated client entry at that URL and the SSR entry injects the
- * matching <script> tag.
- *
- * #952: editing a route logged "(ssr) page reload" but SSR kept rendering
- * the pre-edit module — the dev customElements stub registry outlived module
- * re-evaluation and every define() guard kept the first class. Re-definition
- * now wins under the stub, so the next request renders the edited module.
- *
- * #1582: dev served the token layer nowhere, so every `var(--paper/--ink/
- * --brand/…)` resolved empty and the starter rendered uncolored under
- * `pnpm dev`. The computed-token assertions below are the acceptance criteria
- * of that issue, on the real starter surface — the class of regression the
- * former text-only dev checks could not see.
- *
- * Prerequisites:
- *   pnpm --dir tests/e2e/starter-smoke run setup
- *
- * Run: pnpm --dir tests/e2e/starter-smoke run test:dev
- */
 import { expect, test } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -55,13 +30,12 @@ test('dev island hydrates and handles clicks (#951)', async ({ page }) => {
 });
 
 test('dev delivers the compiled theme tokens (#1582)', async ({ page }) => {
-  // The acceptance criteria of #1582, on the packed starter surface: the
-  // document must link the compiled theme sheet, and the computed tokens must
-  // resolve — `pnpm dev` used to serve every theme variable empty.
   await page.goto('/');
-
-  // The theme sheet is served before the page's own @scope styles: the link
-  // rides the document head while the page static styles sit in the body.
+  await expect(page.locator('live-timer #elapsed')).toHaveCSS(
+    'font-variant-numeric',
+    'tabular-nums',
+  );
+  await expect(page.locator('my-counter button').first()).toHaveCSS('width', '44px');
   const linkHref = await page.locator('head link[rel="stylesheet"]').first().getAttribute('href');
   expect(linkHref, 'the dev document head links the compiled theme sheet').toContain(
     '.openElement/tailwind.css',

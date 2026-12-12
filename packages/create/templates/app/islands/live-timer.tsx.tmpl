@@ -1,21 +1,3 @@
-/**
- * live-timer — client-only live stats island (compiled).
- *
- * Generated-element lane (2026-11-20): the class this template used to declare
- * is a function component with a sidecar. `hydrate: 'only'` with `ssr: false`
- * renders nothing on the server; the client entry builds the shadow root from
- * the compiled Part Program and starts the clock in `onConnect`, measured from
- * the document's time origin. The cleanup `onConnect` returns stops the
- * interval when the host leaves the tree, so a reconnect arms exactly one clock.
- *
- * Styling has ONE owner: the sidecar's `styles` declaration. This island is
- * client-only, so no DSD template exists to carry a `<link>`: the compiler
- * turns the declaration into a real `import` of the same sheet and the shell
- * adopts it into the root it creates. The `:host` box rule in
- * `app/islands/live-timer.css` therefore reaches the host, and the single
- * declaration still feeds the build-time asset and the DSD link for the
- * islands that do render on the server.
- */
 import { defineIslandConfig } from "@openelement/router";
 import { signal } from "@openelement/element";
 import { onConnect } from "@openelement/element/lifecycle";
@@ -28,33 +10,19 @@ export const openElement = defineIslandConfig({
   styles: ["./live-timer.css"],
 });
 
-function LiveTimer() {
-  /** Elapsed seconds, preformatted: a compiled text Part binds a plain signal
-   * value, never a method call (OEC9013). */
+export default function LiveTimer() {
   const elapsed = signal("0.0");
 
   onConnect(() => {
-    // `globalThis.setInterval`, not the bare global: the generated tsconfig
-    // loads both DOM and node types, so the bare name resolves to Node's
-    // overload. No handle is stored on the element; the returned cleanup owns
-    // it for the connection's lifetime (the emitted factory keeps the closure).
     const interval = globalThis.setInterval(() => {
-      elapsed.value = (Math.round(globalThis.performance.now()) / 1000).toFixed(1);
+      elapsed.value = (globalThis.performance.now() / 1000).toFixed(1);
     }, 100);
     return () => globalThis.clearInterval(interval);
   });
 
   return (
-    <div class="inline-flex items-baseline gap-[0.6rem]">
-      <span
-        id="elapsed"
-        class="min-w-[6ch] text-right text-[1.4rem] font-semibold text-brand tabular-nums"
-      >
-        {elapsed.value}
-      </span>
-      <span class="text-[0.85rem] text-ink-soft">seconds on this page</span>
+    <div role="timer">
+      <span id="elapsed">{elapsed.value}</span> seconds on this page
     </div>
   );
 }
-
-export default LiveTimer;

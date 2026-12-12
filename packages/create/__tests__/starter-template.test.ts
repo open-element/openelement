@@ -359,169 +359,82 @@ test('the starter manifest consumes the version-pin constants (S2-12)', async ()
   }
 });
 
-test('starter pages are server function components in their own route modules', () => {
-  // The page lane records `pageComponentName` only for an EXPORTED function
-  // component that the route module declares itself, so this is the shape the
-  // build actually reads — an imported class component silently classifies as a
-  // legacy class page and renders nothing (the defect the saas batch hit).
-  for (const [path, name] of [
-    ['app/routes/index.tsx', 'HomePage'],
-    ['app/routes/about.tsx', 'AboutPage'],
-    ['app/routes/404.tsx', 'NotFoundPage'],
-  ] as const) {
-    const source = readTemplate(path);
-    expect(source.includes(`export function ${name}()`), path).toBeTruthy();
-    expect(source.includes('definePage('), path).toBeTruthy();
-    const mode = source.match(/^ {2}renderIntent: \{ mode: "(\w+)" \}/m)?.[1];
+const starterPages = {
+  'app/routes/index.tsx': 'HomePage',
+  'app/routes/about.tsx': 'AboutPage',
+  'app/routes/404.tsx': 'NotFoundPage',
+};
+
+test('each starter page declares its own server function and projects one heading into the layout', () => {
+  for (const [path, name] of Object.entries(starterPages)) {
+    const page = readTemplate(path);
+    expect(page, path).toContain(`export function ${name}()`);
+    expect(page, path).toContain('definePage(');
+    const mode = page.match(/^ {2}renderIntent: \{ mode: "(\w+)" \}/m)?.[1];
     expect(mode, path).toBe(name === 'NotFoundPage' ? 'dynamic' : undefined);
-    expect(source.includes('@element('), path).toBeFalsy();
-    expect(source.includes('import ' + name), path).toBeFalsy();
-    // Legacy authoring APIs were removed in v0.44 (ADR-0143).
-    expect(source.includes('defineElement'), path).toBeFalsy();
-    expect(source.includes('registerSignal'), path).toBeFalsy();
+    expect(page, path).not.toContain('import ' + name);
+    expect(page, path).not.toMatch(/@element\(|defineElement|registerSignal/);
+    expect(page, path).toContain('class="page-content"');
+    expect(page.match(/<h1[\s>]/g), path).toHaveLength(1);
+    expect(page, path).not.toMatch(/<header|<footer|site-head|site-foot/);
+    expect(page, path).not.toMatch(
+      /compiledStyle|static override styles|\.css"|from ["'][^"']*\.css["']/,
+    );
   }
-  expect(readTemplate('gitignore.tmpl').includes('dist/')).toBeTruthy();
+  expect(readTemplate('gitignore.tmpl')).toContain('dist/');
 });
 
-test('starter islands are generated function components with declared strategies', () => {
+test('the starter counter hydrates on idle and the timer runs while connected', () => {
   const counter = readTemplate('app/islands/my-counter.tsx');
-  // The delivery policy stays in the statically scanned defineIslandConfig
-  // export; the component is a FUNCTION on the generated lane, so state is the
-  // lane's `signal` intrinsic and the handlers write it directly (2026-11-20).
-  expect(counter.includes('hydrate: "idle"'), counter).toBeTruthy();
-  expect(counter.includes('defineIslandConfig'), counter).toBeTruthy();
-  expect(counter.includes('const count = signal(0)'), counter).toBeTruthy();
-  expect(counter.includes('onClick={() => count.value--}'), counter).toBeTruthy();
-  expect(counter.includes('{count.value}'), counter).toBeTruthy();
-  // The sheet rides the sidecar's DSD style-link carrier (M09-2e / #1803) — the
-  // shadow template declares it as a marked <link>, so there is no class
-  // `static styles` import to keep in sync.
-  expect(counter.includes('styles: ["./my-counter.css"]'), counter).toBeTruthy();
-  expect(counter.includes('static override styles'), counter).toBeFalsy();
-  // Compiled text Parts replace the renderer-owned hydration markers; starter
-  // code never hand-authors protocol attributes.
-  expect(counter.includes('data-signal'), counter).toBeFalsy();
-
   const timer = readTemplate('app/islands/live-timer.tsx');
-  expect(timer).toContain('function LiveTimer()');
-  expect(timer).toContain('defineIslandConfig({');
-  expect(timer).not.toMatch(/@element\(|extends OpenElement/);
-  // Client-only live stats: nothing prerenders, the clock starts client-side,
-  // and the interval dies with the connection (onConnect's returned cleanup).
-  expect(timer.includes('hydrate: "only"'), timer).toBeTruthy();
-  expect(timer.includes('ssr: false'), timer).toBeTruthy();
-  expect(timer.includes('onConnect('), timer).toBeTruthy();
-  expect(timer.includes('connectedCallback'), timer).toBeFalsy();
-  expect(timer.includes('disconnectedCallback'), timer).toBeFalsy();
-  // TPL-01 form, generated lane: the handle is a `const` returned to
-  // `onConnect` as its cleanup, never stored on a typed class field, so the
-  // DOM/node overload merge cannot produce a TS2322. `globalThis` is the
-  // spelling the generated lane admits (bare `window` is an unresolved
-  // identifier there; a bare `setInterval` resolves to Node's overload).
-  expect(timer.includes('globalThis.setInterval'), timer).toBeTruthy();
-  expect(timer.includes('globalThis.clearInterval'), timer).toBeTruthy();
-  expect(timer.includes('interval = 0'), timer).toBeFalsy();
-  expect(timer.includes('ReturnType<typeof'), timer).toBeFalsy();
-  expect(timer.includes('const elapsed = signal('), timer).toBeTruthy();
-  // `ssr: false` + a shadow root: the sidecar's styles declaration is what the
-  // compiler turns into BOTH the emitted sheet and the module-graph import the
-  // shell adopts (2026-11-20 client style-adoption slice).
-  expect(timer.includes('root: "shadow"'), timer).toBeTruthy();
-  expect(timer.includes('styles: ["./live-timer.css"]'), timer).toBeTruthy();
-  expect(timer.includes('static override styles'), timer).toBeFalsy();
-  expect(timer.includes('data-signal'), timer).toBeFalsy();
+  for (const island of [counter, timer]) {
+    expect(island).toContain('defineIslandConfig({');
+    expect(island).toContain('root: "shadow"');
+    expect(island).not.toMatch(/@element\(|extends OpenElement|static override styles|data-signal/);
+  }
+  expect(counter).toContain('hydrate: "idle"');
+  expect(counter).toContain('styles: ["./my-counter.css"]');
+  expect(counter).toContain('const count = signal(0)');
+  expect(counter).toContain('onClick={() => count.value--}');
+  expect(counter).toContain('onClick={() => count.value++}');
+  expect(counter).toContain('{count.value}');
 
-  // #1582: the clock's styling and the element it renders are one fact. The
-  // sheet used to select `.value` while the class renders <span
-  // id="elapsed">, so the clock lost its brand color and tabular figures.
-  // The styling is now a utility string ON that span: there is no selector
-  // left that could drift away from the element.
-  expect(timer.includes('id="elapsed"'), timer).toBeTruthy();
-  const clockTag = timer.slice(timer.indexOf('id="elapsed"'));
-  const clockSpan = clockTag.slice(0, clockTag.indexOf('>'));
-  expect(clockSpan, `the clock span carries its styling: ${clockSpan}`).toContain('tabular-nums');
-  expect(clockSpan, `the clock span carries its styling: ${clockSpan}`).toContain('text-brand');
-  const timerCss = readTemplate('app/islands/live-timer.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  expect(timerCss.includes('#elapsed'), timerCss).toBeFalsy();
-  expect(/\.value\s*\{/.test(timerCss), `no .value rule: ${timerCss}`).toBeFalsy();
+  expect(timer).toContain('function LiveTimer()');
+  expect(timer).toContain('hydrate: "only"');
+  expect(timer).toContain('ssr: false');
+  expect(timer).toContain('styles: ["./live-timer.css"]');
+  expect(timer).toContain('const elapsed = signal(');
+  expect(timer).toContain('onConnect(');
+  expect(timer).not.toMatch(/connectedCallback|disconnectedCallback/);
+  // Infer the interval handle so the example works with both Node and DOM types.
+  expect(timer).toContain('globalThis.setInterval');
+  expect(timer).toContain('globalThis.clearInterval');
+  expect(timer).not.toMatch(/interval = 0|ReturnType<typeof/);
 });
 
-test('the layout owns the site chrome every page renders inside (T2)', () => {
+test('the layout owns all page chrome and shares the document stylesheet', () => {
   const shell = readTemplate('app/layout.tsx');
-  // The convention path is the contract: the build registers the compiled
-  // class under the layout tag and projects each page into the default
-  // slot. The tag name must match the derived convention tag exactly — the
-  // generated entry fails closed on a mismatch.
-  // Generated-element lane (2026-11-20): the shell is a function component plus
-  // its `defineIslandConfig` sidecar, and the entry registers it through the
-  // generated host PAIR channel. The sidecar's tag is the convention constant.
   expect(shell).toContain('tag: "app-layout"');
-  expect(shell.includes('extends OpenElement')).toBeFalsy();
-  // LIGHT root on purpose (2026-11-20): the chrome is styled with Tailwind
-  // utilities, and a light root's utilities are the DOCUMENT sheet's; a shadow
-  // root would need a component-sheet link the generated lane has no app-local
-  // declaration for. Page content projects through the light-root `<slot>`, and
-  // the host box lives in `app/styles/theme.css` — not in an element sheet.
-  expect(shell.includes('root:'), 'the layout pins no shadow root').toBeFalsy();
-  expect(shell.includes('styles:'), 'the layout declares no element sheet').toBeFalsy();
+  expect(shell).not.toMatch(/extends OpenElement|root:|styles:/);
   expect(shell).toContain('<slot></slot>');
   for (const target of ['href="/"', 'href="/about"', 'href="/api/ping"']) {
     expect(shell).toContain(target);
   }
-  expect(readTemplate('app/styles/theme.css')).toContain('app-layout,');
-  expect(shell.includes('site-head'), shell).toBeTruthy();
-  expect(shell.includes('site-foot'), shell).toBeTruthy();
-  // Exactly one header and one footer across the whole scaffold's pages: the
-  // chrome markup exists once, in the shell.
-  const pageSources = ['app/routes/index.tsx', 'app/routes/about.tsx', 'app/routes/404.tsx'].map(
-    (p) => readTemplate(p),
-  );
-  for (const source of pageSources) {
-    expect(source.includes('<header'), 'pages must not carry the header').toBeFalsy();
-    expect(source.includes('<footer'), 'pages must not carry the footer').toBeFalsy();
-    expect(source).not.toMatch(/site-head|site-foot/);
-  }
-  // Pages keep one root each (the compiled grammar lowers one root per
-  // render); the shell's <slot> carries it.
-  for (const [name, source] of [
-    ['page-home.tsx', pageSources[0]],
-    ['page-about.tsx', pageSources[1]],
-    ['page-404.tsx', pageSources[2]],
-  ] as const) {
-    expect(
-      source.includes('class="page-content"'),
-      `${name} keeps a single content root`,
-    ).toBeTruthy();
-  }
-  // JSX text carries no bare apostrophes (the self-heal class that started
-  // this): entity-free copy only.
-  for (const source of [shell, ...pageSources]) {
-    expect(/>[^<>{}\n]*'[a-z]/.test(source), `bare apostrophe in JSX text:\n${source}`).toBeFalsy();
+  expect(shell).toContain('site-head');
+  expect(shell).toContain('site-foot');
+  for (const path of ['app/layout.tsx', ...Object.keys(starterPages)]) {
+    expect(readTemplate(path), path).not.toMatch(/>[^<>{}\n]*'[a-z]/);
   }
 });
 
-test('starter pages ship exactly one H1 each (duplicate-H1 regression class)', () => {
-  for (const path of ['app/routes/index.tsx', 'app/routes/about.tsx']) {
-    const page = readTemplate(path);
-    expect((page.match(/<h1[\s>]/g) ?? []).length, path).toEqual(1);
-  }
-});
-
-test('starter styling is utility-first: the palette in @theme, markup for the rules', () => {
+test('the document and counter use utilities from the starter theme', () => {
   const tokens = readTemplate('app/styles/theme.css');
-  // The @theme role sheet is the one styling source for VALUES: roles, the
-  // starter palette, and the document base all ride it; vite.config.ts
-  // carries no CSS at all. Bare `--token:value` declarations at stylesheet
-  // top level are dropped by CSS error recovery and take the following body
-  // rule down with them.
-  expect(tokens.includes('@theme static {'), tokens).toBeTruthy();
-  expect(tokens.includes(':root {'), tokens).toBeTruthy();
-  expect(tokens.includes('body {'), tokens).toBeTruthy();
-  expect(tokens.includes('::selection {'), tokens).toBeTruthy();
-  // The palette entries the markup's utilities read are theme variables, so
-  // a `bg-paper`/`text-brand`/`border-line` utility resolves against a
-  // declared role.
   for (const entry of [
+    '@theme static {',
+    ':root {',
+    'body {',
+    '::selection {',
+    '@media (prefers-color-scheme: dark)',
     '--color-paper:',
     '--color-surface:',
     '--color-ink:',
@@ -531,44 +444,16 @@ test('starter styling is utility-first: the palette in @theme, markup for the ru
     '--color-brand-ink:',
     '--color-brand-soft:',
     '--color-ok:',
-  ]) {
-    expect(tokens.includes(entry), `@theme must declare ${entry}`).toBeTruthy();
-  }
-  // The dark palette rides the platform media query (P1), not a runtime.
-  expect(tokens.includes('@media (prefers-color-scheme: dark)'), tokens).toBeTruthy();
-  // The LIGHT-root host boxes live HERE on purpose: the layout and the page
-  // components are function components (no element sheet), and a light root's
-  // CSS is a document resource, so the token sheet is its single owner.
-  for (const tag of ['app-layout,', 'index-page,', 'about-page,', 'el-404 {']) {
-    expect(tokens.includes(tag), `the tokens file must carry the ${tag} box rule`).toBeTruthy();
-  }
-  expect(
-    readTemplate('vite.config.ts').includes('headFragments'),
-    'vite.config.ts must not carry style/CSS strings (#1411)',
-  ).toBeFalsy();
+    'app-layout,',
+    'index-page,',
+    'about-page,',
+    'el-404 {',
+  ])
+    expect(tokens).toContain(entry);
+  expect(readTemplate('vite.config.ts')).not.toContain('headFragments');
 
-  // The residue is one rule per SHADOW island: the root box. A custom element
-  // is display:inline by default and the host tag is not authored markup, so no
-  // utility can carry it. Everything else the scaffold renders is a utility in
-  // the markup — a re-introduced presentation rule fails right here. (The
-  // layout is a LIGHT root: its box rule is in the token sheet above.)
-  const sheets = ['app/islands/my-counter.css', 'app/islands/live-timer.css'];
-  for (const sheet of sheets) {
-    const css = readTemplate(sheet)
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .trim();
-    expect(css, `${sheet} carries exactly its host box rule`).toMatch(/^:host\s*\{[^{}]*\}$/);
-  }
-  // …and the markup actually carries the presentation, on the palette names.
-  const markup = [
-    'app/layout.tsx',
-    'app/routes/index.tsx',
-    'app/routes/about.tsx',
-    'app/routes/404.tsx',
-    'app/islands/my-counter.tsx',
-    'app/islands/live-timer.tsx',
-  ]
-    .map((path) => readTemplate(path))
+  const markup = ['app/layout.tsx', ...Object.keys(starterPages), 'app/islands/my-counter.tsx']
+    .map(readTemplate)
     .join('\n');
   for (const utility of [
     'max-w-(--content-width)',
@@ -578,17 +463,23 @@ test('starter styling is utility-first: the palette in @theme, markup for the ru
     'bg-paper',
     'rounded-(--radius-l)',
     'tabular-nums',
-  ]) {
-    expect(markup.includes(utility), `markup must author ${utility}`).toBeTruthy();
-  }
-  // No page module carries CSS strings: a light root's rules are the document
-  // token sheet's, authored as tag selectors (see the row below).
-  for (const page of ['app/routes/index.tsx', 'app/routes/about.tsx', 'app/routes/404.tsx']) {
-    const source = readTemplate(page);
-    expect(source.includes('compiledStyle'), page).toBeFalsy();
-    expect(source, page).not.toMatch(/static override styles|\.css"/);
-    expect(/from ["'][^"']*\.css["']/.test(source), page).toBeFalsy();
-  }
+  ])
+    expect(markup).toContain(utility);
+});
+
+test('the client-only clock styles its display in its own shadow stylesheet (#1582)', () => {
+  const sheet = (name: string) =>
+    readTemplate(`app/islands/${name}.css`)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .trim();
+  expect(sheet('my-counter')).toMatch(/^:host\s*\{[^{}]*\}$/);
+  const timer = sheet('live-timer');
+  // No DSD link delivers utility classes into this client-created shadow root.
+  expect(timer).toMatch(/^:host\s*\{[^{}]*\}\s*#elapsed\s*\{[^{}]*\}$/);
+  expect(readTemplate('app/islands/live-timer.tsx')).toContain('id="elapsed"');
+  const clock = timer.slice(timer.indexOf('#elapsed'));
+  expect(clock).toContain('color: var(--color-brand)');
+  expect(clock).toContain('font-variant-numeric: tabular-nums');
 });
 
 test('starter owns a concrete --color-brand palette entry without a UI package dependency', () => {

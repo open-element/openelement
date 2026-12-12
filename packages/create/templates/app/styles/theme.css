@@ -1,31 +1,8 @@
-/* The starter's theme sheet — the ONE styling source (Tailwind-ON is the
-   single scaffold default; there is no variant pair and no flag).
-
-   Two layers: @theme roles (shadcn-style semantic names over Tailwind default
-   scale variables) and the starter palette the markup consumes as utilities
-   (bg-paper, text-brand, border-line, …), each seated on a role so the dark
-   and forced-colors pairs below apply everywhere. `@theme static` keeps a
-   pruned variable from taking its palette aliases down with it.
-
-   Everything presentation-level is authored as Tailwind utilities in markup.
-   This token sheet, the document base below, and each component's `:host` box
-   rule are the only CSS. Dev and the build compile this file through the
-   official @tailwindcss/vite pipeline. */
-
 @theme static {
-  /* ── semantic roles (light), over the TW4 default scale.
-     Violet-anchored roles (the starter brand reads violet); neutral
-     surfaces stay zinc so the page base keeps its near-neutral paper
-     feel. ── */
-
   --color-background: var(--color-white);
   --color-foreground: var(--color-zinc-950);
 
   --color-card: var(--color-white);
-  --color-card-foreground: var(--color-zinc-950);
-
-  --color-popover: var(--color-white);
-  --color-popover-foreground: var(--color-zinc-950);
 
   --color-primary: var(--color-violet-700);
   --color-primary-foreground: var(--color-violet-50);
@@ -33,20 +10,9 @@
   --color-secondary: var(--color-violet-100);
   --color-secondary-foreground: var(--color-violet-900);
 
-  --color-muted: var(--color-zinc-100);
   --color-muted-foreground: var(--color-zinc-600);
 
-  --color-accent: var(--color-violet-100);
-  --color-accent-foreground: var(--color-violet-900);
-
-  --color-destructive: var(--color-red-700);
-  --color-destructive-foreground: var(--color-white);
-
   --color-border: var(--color-violet-200);
-  --color-input: var(--color-violet-200);
-  --color-ring: var(--color-violet-500);
-
-  /* ── starter palette (the utility names the scaffold's markup reads) ── */
 
   --color-paper: var(--color-background);
   --color-surface: var(--color-card);
@@ -56,36 +22,25 @@
   --color-brand: var(--color-primary);
   --color-brand-ink: var(--color-primary-foreground);
   --color-brand-soft: var(--color-secondary);
-  /* --color-ok is read as text on a low-% tint of itself, so it seats on a
-     *-foreground role: a surface step there is unreadable (≈1.1:1). */
+
   --color-ok: var(--color-secondary-foreground);
 
   --font-sans: system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Non-role tokens: nothing in the utility grammar reads them, so they must
-   not claim a theme namespace. */
 :root {
   --radius-s: 6px;
-  --radius-m: 10px;
   --radius-l: 16px;
-  --content-width: 46rem;
-  --shadow-1: 0 1px 3px 0 rgb(20 18 33 / 0.07);
+  --content-width: 49rem;
 }
 
-/* Runtime dark pairs (shadcn v4 convention): re-seating a role here re-seats
-   every palette alias that resolves through it. */
 :root[data-theme="dark"],
 :host([data-theme="dark"]) {
   --color-background: var(--color-zinc-950);
   --color-foreground: var(--color-zinc-50);
 
   --color-card: var(--color-zinc-900);
-  --color-card-foreground: var(--color-zinc-50);
-
-  --color-popover: var(--color-zinc-900);
-  --color-popover-foreground: var(--color-zinc-50);
 
   --color-primary: var(--color-violet-400);
   --color-primary-foreground: var(--color-violet-950);
@@ -93,46 +48,11 @@
   --color-secondary: var(--color-zinc-800);
   --color-secondary-foreground: var(--color-zinc-100);
 
-  --color-muted: var(--color-zinc-800);
   --color-muted-foreground: var(--color-zinc-400);
 
-  --color-accent: var(--color-zinc-800);
-  --color-accent-foreground: var(--color-zinc-100);
-
-  --color-destructive: var(--color-red-400);
-  --color-destructive-foreground: var(--color-red-950);
-
   --color-border: var(--color-zinc-800);
-  --color-input: var(--color-zinc-800);
-  --color-ring: var(--color-violet-400);
 }
 
-/* Forced colors: every role re-seats on a system keyword. */
-@media (forced-colors: active) {
-  :root {
-    --color-background: Canvas;
-    --color-foreground: CanvasText;
-    --color-card: Canvas;
-    --color-card-foreground: CanvasText;
-    --color-popover: Canvas;
-    --color-popover-foreground: CanvasText;
-    --color-primary: ButtonText;
-    --color-primary-foreground: Canvas;
-    --color-secondary: ButtonFace;
-    --color-secondary-foreground: ButtonText;
-    --color-muted: Canvas;
-    --color-muted-foreground: GrayText;
-    --color-accent: ButtonFace;
-    --color-accent-foreground: ButtonText;
-    --color-destructive: CanvasText;
-    --color-destructive-foreground: Canvas;
-    --color-border: CanvasText;
-    --color-input: CanvasText;
-    --color-ring: Highlight;
-  }
-}
-
-/* Document base: <body> is not authored markup, so a class cannot carry it. */
 body {
   margin: 0;
   background: var(--color-paper);
@@ -146,11 +66,9 @@ body {
   color: var(--color-brand-ink);
 }
 
-/* Automatic dark for the palette, no runtime: the light violet-700 brand
-   reads ≈2.8:1 on zinc-950, so the dark side re-seats on the same steps the
-   data-theme pairs use (violet-400 on violet-950 ink — 6.98:1 / 5.36:1). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root,
+  :host {
     --color-paper: var(--color-zinc-950);
     --color-surface: var(--color-zinc-900);
     --color-ink: var(--color-zinc-50);
@@ -163,18 +81,34 @@ body {
   }
 }
 
-/* ── LIGHT-root host boxes ────────────────────────────────────────────────
-   A custom element is inline by default and the host tag is not authored
-   markup, so no utility can carry its own box. The layout and the page
-   components are function components on the generated-element lane and render
-   LIGHT roots, whose CSS is a DOCUMENT resource — this token sheet is its
-   single owner. These selectors are the exact replacements for the retired
-   per-component `:host { display: block }` sheets.
+@media (forced-colors: active) {
+  :root,
+  :host {
+    --color-background: Canvas;
+    --color-foreground: CanvasText;
+    --color-card: Canvas;
+    --color-primary: ButtonText;
+    --color-primary-foreground: Canvas;
+    --color-secondary: ButtonFace;
+    --color-secondary-foreground: ButtonText;
+    --color-muted-foreground: GrayText;
+    --color-border: CanvasText;
+  }
+}
 
-   The layout is a LIGHT root on purpose: its chrome is styled with Tailwind
-   utilities, and a shadow root's utilities would need a component-sheet link
-   channel the generated lane has no app-local declaration for. Slotted page
-   content still projects through its `<slot>`. */
+:focus-visible {
+  outline: 3px solid var(--color-brand);
+  outline-offset: 3px;
+}
+
+@utility counter-step {
+  @apply size-11 cursor-pointer rounded-(--radius-s) border border-brand bg-brand text-xl font-semibold text-brand-ink hover:bg-paper hover:text-brand;
+
+  @media (scripting: none) {
+    display: none;
+  }
+}
+
 app-layout,
 index-page,
 about-page,

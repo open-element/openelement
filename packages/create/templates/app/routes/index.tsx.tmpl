@@ -3,28 +3,40 @@ import { definePage } from "@openelement/router";
 export function HomePage() {
   return (
     <div class="page-content">
-      <h1 class="mt-0 mb-4 max-w-[22ch] text-[clamp(2.2rem,6vw,3.2rem)] leading-[1.1] font-bold tracking-[-0.02em]">
+      <h1 class="mb-4 max-w-[22ch] text-[clamp(2rem,6vw,3.2rem)] leading-[1.1] font-bold tracking-tight text-balance">
         Rendered before JavaScript arrives
       </h1>
-      <p class="max-w-[56ch] text-[1.12rem] leading-[1.75] text-ink-soft">
-        Edit <code class="font-mono text-brand">app/routes/index.tsx</code> and save to see your
-        first change in the dev server.
+      <p class="text-lg leading-relaxed text-ink-soft">
+        Edit <code class="font-mono text-brand">app/routes/index.tsx</code> and save to update this
+        page.
       </p>
-      <div class="mt-10 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
-        <section class="rounded-(--radius-l) border border-line bg-paper px-7 py-6">
-          <h2 class="m-0 text-[1.3rem]">Interactive island</h2>
+      <a
+        class="mt-2 inline-flex min-h-11 items-center font-semibold text-brand hover:underline"
+        href="https://openelement.org/guide/getting-started/"
+      >
+        Build your first route →
+      </a>
+      <div class="mt-8 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
+        <section class="flex flex-col rounded-(--radius-l) border border-line bg-paper p-6">
+          <h2 class="text-xl font-semibold">Interactive island</h2>
           <p class="mt-2 mb-5 text-ink-soft">
-            The server renders the counter. Its button starts responding when the browser hydrates
-            the island during idle time.
+            The count arrives in the HTML. JavaScript activates the buttons when the browser is
+            idle.
           </p>
-          <my-counter></my-counter>
+          <div class="mt-auto">
+            <noscript>Initial count </noscript>
+            <my-counter></my-counter>
+          </div>
         </section>
-        <section class="rounded-(--radius-l) border border-line bg-paper px-7 py-6">
-          <h2 class="m-0 text-[1.3rem]">Client-only timer</h2>
+        <section class="flex flex-col rounded-(--radius-l) border border-line bg-paper p-6">
+          <h2 class="text-xl font-semibold">Client-only timer</h2>
           <p class="mt-2 mb-5 text-ink-soft">
-            The browser mounts the timer and measures elapsed time locally.
+            The browser starts this timer and measures time since the page began loading.
           </p>
-          <live-timer></live-timer>
+          <div class="mt-auto min-h-11">
+            <live-timer></live-timer>
+            <noscript>Enable JavaScript to start the timer.</noscript>
+          </div>
         </section>
       </div>
     </div>

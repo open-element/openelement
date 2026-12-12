@@ -1,50 +1,19 @@
-# AGENTS.md
+# Working on this openElement app
 
-An openElement application. This file is the entry pointer for AI coding agents
-working in this project.
+Use the Node.js version in `.node-version` and the package manager that installed the project. The commands below use npm.
 
-## Start here
+## Make a change
 
-- Agent and consumer index: <https://openelement.org/llms.txt>
-- Getting started: <https://openelement.org/guide/getting-started/>
-- API reference (packages, exports, custom elements, config): <https://openelement.org/reference/>
-- Diagnostics (`OEC####` and `OE_*` codes): <https://openelement.org/errors/>
+- Start the dev server with `npm run dev`. Put pages and server handlers in `app/routes/`. The shared layout in `app/layout.tsx` wraps every page.
+- Keep browser code in `app/islands/`. Declare the hydration strategy with `defineIslandConfig`. Keep `node:*` imports in server code.
+- Preserve the static delivery of `/about`. Changes to the shared layout can add JavaScript to every page.
+- Edit tokens and Tailwind utilities in `app/styles/theme.css`. For a client-only shadow root, declare a local sheet in `styles` as in `app/islands/live-timer.tsx`.
+- Put shared head entries in `app/head.tsx` and framework options in `openelement.config.ts`. Put authored public assets in `public/`.
 
-## Commands
+## Verify
 
-```sh
-npm run dev        # dev server with HMR
-npm run build      # production build and dist-public/ upload directory
-npm start          # serve the built output (and request-time routes)
-npm run typecheck  # tsc --noEmit
-npm run lint       # oxlint
-npm run test       # Node tests for the request-time API
-npm run fmt        # oxfmt
-```
+- Run `npm run fmt`, `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. Preview with `npm start`.
+- Treat `.openElement/`, `dist/` and `dist-public/` as generated output. Check `dist-public/` with `npx oe publish --check` before uploading. Keep `dist/server/` and `dist/publish-manifest.json` private.
+- Preserve the dev server overrides and resolutions in `package.json` and `pnpm-workspace.yaml` when [upgrading](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies).
 
-## Project layout
-
-- `app/routes/` — pages (default export) and form actions.
-- `app/islands/` — interactive islands; each one hydrates with its declared strategy.
-- `app/components/` — where page-scope components live when you add one
-  (the shipped pages are server functions in `app/routes/`).
-- `app/layout.tsx` — the shared document chrome every page renders inside.
-- `app/head.tsx` — document head entries a config URL list cannot express.
-- `openelement.config.ts` — framework options (head, i18n, middleware, ...).
-- `public/` — authored files for the public deployment.
-- `tests/` — application tests run by Node’s built-in test runner.
-
-## Rules
-
-- Treat `dist/` and `dist-public/` as generated build output.
-- Keep the dev server pins in `package.json` (npm and Bun overrides, Yarn
-  resolutions) and `pnpm-workspace.yaml` (pnpm overrides). See the
-  [dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies)
-  when updating an older project.
-- Islands run in the browser. Importing `node:*` from an island fails the build
-  by design — server-only code belongs in route loaders and actions.
-- A page that mounts no island ships no island JavaScript; keep static surfaces
-  static. Enhanced forms can still load the form enhancement client.
-- Run `npx oe publish --check` before uploading `dist-public/`. Keep `dist/server/` and `dist/publish-manifest.json` in the application environment.
-- Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`
-  after changing the application. Use the package manager that installed the project.
+[Agent index](https://openelement.org/llms.txt) · [API reference](https://openelement.org/reference/) · [Diagnostics](https://openelement.org/errors/)

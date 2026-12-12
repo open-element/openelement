@@ -1,26 +1,10 @@
-/**
- * Packed-starter visual + interaction smoke (#934, #1530 showcase form).
- *
- * Guards the starter regression classes the computed surface owns: unstyled
- * page (no token baseline), dead island, jammed nav, duplicate H1, missing
- * 404 fidelity — the layer curl-level checks cannot see. The chrome
- * (header.site-head among it) renders inside the auto-registered layout's open
- * shadow root; Playwright's CSS engine pierces open shadow roots, so the same
- * selectors keep guarding the real surface.
- */
 import { expect, test } from '@playwright/test';
 
-// Tailwind-ON form: --color-paper seats on --color-background = --color-white.
 const PAPER = 'rgb(255, 255, 255)';
 
-test('computed body background is the design-token paper, not the UA default', async ({ page }) => {
+test('document utilities style the body, navigation and page cards', async ({ page }) => {
   await page.goto('/');
-  const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(background).toBe(PAPER);
-});
-
-test('header nav links are spaced apart (not jammed)', async ({ page }) => {
-  await page.goto('/');
+  await expect(page.locator('body')).toHaveCSS('background-color', PAPER);
   const links = page.locator('header.site-head nav a');
   await expect(links).toHaveCount(3);
   const [home, about] = await links.evaluateAll((els) =>
@@ -30,15 +14,6 @@ test('header nav links are spaced apart (not jammed)', async ({ page }) => {
     }),
   );
   expect(about.left - home.right).toBeGreaterThan(4);
-});
-
-test('a page card is styled by its own utility classes through the layout', async ({ page }) => {
-  // The layout is a LIGHT root (2026-11-20): page content projects through its
-  // `<slot>` and stays in the document, so the document sheet's utilities reach
-  // it. The measured values are the declarations themselves: `px-7` (1.75rem)
-  // and `rounded-(--radius-l)` (16px) — zero if the page content or the sheet is
-  // cut off from the document.
-  await page.goto('/');
   const card = page.locator('main section:has(my-counter)').first();
   const style = await card.evaluate((el) => {
     const cs = getComputedStyle(el);
@@ -48,18 +23,44 @@ test('a page card is styled by its own utility classes through the layout', asyn
   expect(parseFloat(style.radius), 'the page card carries its radius utility').toBeGreaterThan(0);
 });
 
-test('counter island hydrates and responds to clicks', async ({ page }) => {
+test('counter controls support clicks and keyboard activation', async ({ page }) => {
   await page.goto('/');
   const counter = page.locator('my-counter');
   await expect(counter).toBeVisible();
   await page.evaluate(() => customElements.whenDefined('my-counter'));
   const plus = counter.getByRole('button', { name: '+' });
+  await expect(plus).toHaveAccessibleName('Increase count (+)');
+  await expect(plus).toHaveCSS('width', '44px');
+  await expect(plus).toHaveCSS('height', '44px');
   await plus.click();
   await expect(counter.locator('#count')).toHaveText('1');
   await plus.click();
   await expect(counter.locator('#count')).toHaveText('2');
   await counter.getByRole('button', { name: '-' }).click();
   await expect(counter.locator('#count')).toHaveText('1');
+  await plus.press('Enter');
+  await expect(counter.locator('#count')).toHaveText('2');
+  await expect(plus).toHaveCSS('outline-width', '3px');
+});
+
+test.describe('mobile without JavaScript', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 320, height: 800 } });
+  test('the initial count and guide remain available without inactive controls', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('my-counter #count')).toHaveText('0');
+    await expect(page.locator('my-counter button').first()).toBeHidden();
+    await expect(page.locator('live-timer #elapsed')).toHaveCount(0);
+    const notice = page.locator('live-timer + noscript');
+    await expect(notice).toBeVisible();
+    expect(await notice.innerText()).toBe('Enable JavaScript to start the timer.');
+    await expect(page.getByRole('link', { name: /Build your first route/ })).toHaveAttribute(
+      'href',
+      'https://openelement.org/guide/getting-started/',
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
 });
 
 test('cold About loads no JavaScript and plain navigation reaches both Home islands', async ({
