@@ -1,38 +1,15 @@
 /**
- * The style provider port and its selection point (alpha15 stage 2B).
- *
- * TWO HALVES, ONE MODULE, because they are one decision seen twice. The PORT
- * is the boundary: what the framework needs from ANY utility engine, and
- * nothing more. The SELECTION POINT is the one place that boundary is
- * crossed — `createStyleBuildIntegration` assembles the adapter the plan
- * selected, the Vite plugins that compile its sheets, and the records the build
- * reads the emitted file names back from. It is a plain switch on a closed
- * two-value union: no registry, no plugin lookup, no capability negotiation,
- * and no engine the plan did not select is ever imported.
- *
- * The framework owns exactly four facts about styles: the DECLARED demand, the
- * opaque class candidates its compiler collected, the root scope those
- * candidates belong to, and the DELIVERY of the emitted CSS (content-addressed
- * emission, the fetch adapter, the DSD marked link, the head link, dev serving
- * and HMR). Everything else — utility syntax, source interpretation,
- * configuration, compilation and output shape — belongs to the engine the
- * application selected.
- *
- * The shape was extracted from two real engines, not designed in advance:
+ * `createStyleBuildIntegration` loads the engine selected by the style plan.
+ * Each provider compiles the collected candidates. The framework delivers
+ * the document stylesheet in the head and links the shared component sheet
+ * from server-rendered shadow templates. Client-only components use their
+ * own `styles`.
  *
  * | | Tailwind | UnoCSS |
  * |---|---|---|
  * | document sheet | a CSS entry module in the Vite graph, compiled by the official plugin | text generated from the resolved Uno config |
  * | component sheet | the official compiler's `build(candidates)` | `generate(candidates)` |
  * | declaration | `@theme` blocks in imported CSS sources | `uno.config.ts` (theme, presets, shortcuts) |
- *
- * That asymmetry is a fact of the two engines, so the port STATES it instead of
- * hiding it behind a fake uniform shape: `StyleProvider.documentDelivery` says
- * whether the document sheet is a graph entry or generated text. Both halves
- * end in the same place — one hashed `.css` asset, one `<link>` in every
- * document head, one marked link in every DSD template — because that half IS
- * framework-owned. Only the road between differs, and that difference is the
- * port.
  */
 
 /**
@@ -81,12 +58,7 @@ export interface StyleProvider {
   readonly dialects: readonly string[];
   /** How the document sheet reaches the build (see the type's note). */
   readonly documentDelivery: StyleDocumentDelivery;
-  /**
-   * The module specifier of the COMPONENT sheet's adapter — the module the
-   * generated client entry imports so every shadow root adopts one shared
-   * `CSSStyleSheet`. Module identity belongs to the provider's integration, so
-   * each engine names its own.
-   */
+  /** Virtual module for explicit imports of the shared component stylesheet. */
   readonly componentSheetSpecifier: string;
   /**
    * The identity of the DOCUMENT sheet. For a `generated` delivery this is the
@@ -230,11 +202,6 @@ export async function createStyleBuildIntegration(
             graphId: generatedSheetGraphId(`${provider.id}-components`),
             urlBase: generatedSheetBase(root),
             record: componentRecord,
-            adapterComments: [
-              '// The shared component stylesheet: the utilities the admitted',
-              '// shadow-root class candidates compile to, adopted as one',
-              '// CSSStyleSheet object by every shadow root.',
-            ],
             compile: () =>
               provider.compileComponents({
                 ...compileInput(),

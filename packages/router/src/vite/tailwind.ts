@@ -1,45 +1,13 @@
 /**
- * @openelement/router/vite - the Tailwind CSS entry (alpha15 S lane).
+ * The Tailwind entry uses the official `@tailwindcss/vite` plugin for the
+ * document stylesheet. The virtual entry sits under the project root so
+ * imports and assets resolve against the same base in dev and production.
+ * Vite emits the stylesheet and assets. The router links the stylesheet
+ * in the document head.
  *
- * OpenElement is not a Tailwind implementation. The official
- * `@tailwindcss/vite` plugin owns candidate detection, `@theme` compilation,
- * utility generation and CSS optimization; Vite's own CSS pipeline owns
- * emission (the content-hashed `.css` asset and every `url()` asset the
- * sources reference, base-rewritten, deduplicated and manifested). What the
- * router owns is the framework-facing half of the contract, and nothing more:
- *
- * 1. The app declares its style sources (`tailwind: { theme: [...] }` in
- *    `openelement.config.ts`; package CSS specifiers or app-relative paths).
- * 2. {@linkcode renderTailwindEntry} renders ONE standard CSS entry from
- *    them — `@import 'tailwindcss'` plus one `@import` per source — served as
- *    a virtual module whose id is a real path inside the project root
- *    ({@linkcode tailwindEntryPath}). The path is the module's identity: the
- *    peer derives its `@import`/`url()` resolution base from the id's
- *    directory exactly as it would for a file on disk, while the candidate
- *    scan base stays the project root, so app classes are detected without a
- *    framework-owned scanner.
- * 3. The official plugin runs inside the framework's own build graphs. The
- *    Phase 2 client build mounts the peer directly
- *    ({@linkcode tailwindPlugins}) and is the sole emitter of the document
- *    stylesheet; the dev server mounts it through
- *    {@linkcode devTailwindPlugin}'s hook proxy, because Vite 8 flattens user
- *    plugins before the `config` hook runs and a plugin list cannot be
- *    extended from this side.
- * 4. The router links the emitted stylesheet in every document head — the
- *    Phase 3 SSG output, the request-time server artifact and the dev render
- *    alike — through the framework's one structured stylesheet channel.
- *
- * Retired with this module's introduction (the pre-S preset): the inner Vite
- * build, the staging directory, the compiled-bundle asset copy and `url()`
- * rewrite, the `@layer components` text extraction, the regex `@scope` face,
- * DSD link injection, the full-inline prohibition and the HTML
- * post-processing pass. Every one of those responsibilities is already owned
- * by the official pipeline or by the existing stylesheet channel, and none is
- * re-created here.
- *
- * OFF stays OFF: with no `tailwind` key nothing resolves, no peer is loaded,
- * no module is generated, and the head artifact is byte-identical to a
- * preset-less render.
+ * Apps can enable Tailwind explicitly. When both engine options are omitted,
+ * package style sources or a compilation requirement enable it without
+ * resetting the document.
  */
 
 import { existsSync } from 'node:fs';
@@ -65,23 +33,8 @@ export interface ResolvedTailwindOptions {
    */
   readonly theme: readonly string[];
   /**
-   * WHOSE document the entry is: `true` when the application declared it
-   * (`tailwind: true | { theme }`), `false` when an admitted package
-   * declaration enabled it (automatic mode, `tailwind: undefined`).
-   *
-   * The single thing it decides is the DOCUMENT RESET. `@import 'tailwindcss'`
-   * carries preflight, and an application that turned the entry on is resetting
-   * its own document — that is the pre-S-lane behavior and it stays. In
-   * automatic mode the entry is the REDUCED form instead: the theme layer the
-   * declared roles come from, the declared sources, and the utilities layer a
-   * light-root component's class tokens need. "A package's component needs the
-   * compile" says nothing about the application's `h1` margins, its list
-   * markers or its native form controls, and a component library that quietly
-   * reset every consumer's document would be a framework defect, not a feature.
-   *
-   * Utilities are NOT a separate switch: a light-root component's classes have
-   * no other delivery channel than the document sheet, so they are on whenever
-   * the pipeline is on. The reset is the one fact the application owns.
+   * Include Preflight only when the app explicitly enabled Tailwind.
+   * Automatic compilation keeps the theme and utilities without the reset.
    */
   readonly documentReset: boolean;
 }
@@ -317,11 +270,6 @@ export function componentStyleSheetPlugin(
       graphId: COMPONENT_SHEET_GRAPH_ID,
       urlBase: generatedSheetBase(root),
       record,
-      adapterComments: [
-        '// The shared component stylesheet: the utilities the admitted shadow-root',
-        '// class candidates compile to. One sheet per realm, held by the generated',
-        '// client entry so every shadow root adopts the same CSSStyleSheet object.',
-      ],
       compile: async () => {
         // Read the candidates NOW, never at plugin construction: the build's
         // discovery pass registers them in its own `buildStart`, which runs
@@ -336,7 +284,7 @@ export function componentStyleSheetPlugin(
   ]);
 }
 
-/** The specifier the generated client entry imports; the plugin's own id. */
+/** Virtual module for explicit imports of the Tailwind component sheet. */
 export const COMPONENT_SHEET_SPECIFIER = 'virtual:open-tailwind-components' as const;
 
 /** The `\0`-virtual graph id behind the specifier (JS-typed by construction). */
