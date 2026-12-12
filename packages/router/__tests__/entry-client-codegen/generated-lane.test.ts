@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test, vi } from 'vitest';
+import ts from 'typescript';
 import { build } from 'vite';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import {
@@ -242,9 +243,6 @@ const OWNED_KINDS = [
   'light-no-producer',
 ] as const;
 
-/** The same kinds as source literals — the drift-guard scan input. */
-const OWNED_KIND_LITERALS = OWNED_KINDS.map((kind) => `'${kind}'`);
-
 /** Every `.ts` file under one directory tree. */
 function routerSources(directory: string): string[] {
   const files: string[] = [];
@@ -256,32 +254,38 @@ function routerSources(directory: string): string[] {
   return files;
 }
 
-/**
- * The smallest source span that holds all owned-kind literals, or
- * `undefined` when the file does not mention every kind. A duplicated kind
- * LIST (an owned-kind `Set`/array, or an OR-chain of `kind === …` tests) puts
- * the literals tens of characters apart; a legitimate `switch` over the
- * identity union mentions them across hundreds-to-thousands of characters
- * (see the anti-vacuity assertion in the guard below).
- */
-function ownedKindLiteralSpan(source: string): number | undefined {
-  const positions = OWNED_KIND_LITERALS.flatMap((literal) => {
-    const hits: Array<{ literal: string; at: number }> = [];
-    for (let at = source.indexOf(literal); at >= 0; at = source.indexOf(literal, at + 1)) {
-      hits.push({ literal, at });
+// Detect one membership expression regardless of layout or quoting. Separate
+// switch arms dispatch different work and do not define a membership list.
+function hasOwnedKindList(source: string): boolean {
+  const file = ts.createSourceFile('lane.ts', source, ts.ScriptTarget.Latest);
+  function visit(node: ts.Node): boolean {
+    if (
+      ts.isArrayLiteralExpression(node) ||
+      ts.isObjectLiteralExpression(node) ||
+      (ts.isBinaryExpression(node) &&
+        (node.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+          node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken))
+    ) {
+      const values = new Set<string>();
+      const collect = (child: ts.Node): void => {
+        if (ts.isStringLiteralLike(child)) values.add(child.text);
+        else ts.forEachChild(child, collect);
+      };
+      collect(node);
+      return OWNED_KINDS.every((kind) => values.has(kind));
     }
-    return hits;
-  }).sort((left, right) => left.at - right.at);
-  let smallest: number | undefined;
-  const width = OWNED_KIND_LITERALS.length;
-  for (let index = 0; index + width <= positions.length; index += 1) {
-    const window = positions.slice(index, index + width);
-    if (new Set(window.map((hit) => hit.literal)).size !== OWNED_KIND_LITERALS.length) continue;
-    const span = window[width - 1]!.at - window[0]!.at;
-    if (smallest === undefined || span < smallest) smallest = span;
+    return ts.forEachChild(node, visit) ?? false;
   }
-  return smallest;
+  return visit(file);
 }
+
+test('M-4a: distinguish repeated membership from a compact per-kind switch', () => {
+  const values = OWNED_KINDS.map((kind) => JSON.stringify(kind));
+  expect(hasOwnedKindList(`new Set([${values.join(',')}])`)).toBe(true);
+  expect(hasOwnedKindList(values.map((v) => `kind === ${v}`).join(' || '))).toBe(true);
+  const arms = values.map((v, i) => `case ${v}: return ${i};`).join('');
+  expect(hasOwnedKindList(`function read(kind) {switch(kind){${arms}}}`)).toBe(false);
+});
 
 /** One full identity per kind of the compiler-owned union (exhaustive). */
 function identityFor(kind: GeneratedElementHostIdentity['kind']): GeneratedElementHostIdentity {
@@ -324,46 +328,20 @@ test('M-4a: the owned-kind verdict is ONE exported owner, with no second copy in
   }
   expect(ownsGeneratedLaneKind(undefined)).toBe(false);
 
-  // Drift guard: a second owned-kind LIST must not exist anywhere in
-  // `packages/router/src` outside the identity owner. The owner's own set spans
-  // ~40 characters; the two legitimate multi-kind readers
-  // (`island-scanner.ts`, `entry-orchestrator.ts`) switch over the union and
-  // mention the literals about 1,000 characters apart — far above the bound.
-  const OWNED_LIST_MAX_SPAN = 400;
-  const scanned = routerSources(ROUTER_SRC).map((file) => ({
-    file,
-    span: ownedKindLiteralSpan(readFileSync(file, 'utf8')),
-  }));
-  const ownerSpan = scanned.find((entry) => entry.file === LANE_VERDICT_OWNER)?.span;
-  expect(ownerSpan, 'the identity owner must carry the one owned-kind list').toBeLessThan(
-    OWNED_LIST_MAX_SPAN,
-  );
-  const secondLists = scanned
-    .filter(
-      (entry) =>
-        entry.file !== LANE_VERDICT_OWNER &&
-        entry.span !== undefined &&
-        entry.span <= OWNED_LIST_MAX_SPAN,
-    )
-    .map((entry) => relative(REPO_ROOT, entry.file));
-  expect(secondLists).toEqual([]);
-  // Anti-vacuity, both halves: the scan visited the real router source tree,
-  // and it still SEES a legitimate multi-kind reader outside the owner (a
-  // `switch` over the identity union) — so "no second list" cannot pass by
-  // scanning nothing.
-  expect(scanned.length).toBeGreaterThan(100);
-  const legitimateMultiKindReaders = scanned.filter(
-    (entry) => entry.file !== LANE_VERDICT_OWNER && entry.span !== undefined,
-  );
-  expect(legitimateMultiKindReaders.length).toBeGreaterThan(0);
-
-  // Name guard: the constant's name lives in the owner only; a renamed copy is
-  // caught by the list-span guard above.
-  const nameCopies = routerSources(ROUTER_SRC)
-    .filter((file) => file !== LANE_VERDICT_OWNER)
-    .filter((file) => readFileSync(file, 'utf8').includes('GENERATED_LANE_OWNED_KINDS'))
-    .map((file) => relative(REPO_ROOT, file));
-  expect(nameCopies).toEqual([]);
+  const files = routerSources(ROUTER_SRC);
+  expect(files.length).toBeGreaterThan(100);
+  const readers: string[] = [];
+  const owners: string[] = [];
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    if (file !== LANE_VERDICT_OWNER)
+      expect(source, relative(REPO_ROOT, file)).not.toContain('GENERATED_LANE_OWNED_KINDS');
+    if (!OWNED_KINDS.every((kind) => source.includes(kind))) continue;
+    if (hasOwnedKindList(source)) owners.push(file);
+    else readers.push(file);
+  }
+  expect(owners).toEqual([LANE_VERDICT_OWNER]);
+  expect(readers.length).toBeGreaterThan(0);
 
   // Both consumers read the ONE predicate; neither keeps a kind list of its own.
   for (const consumer of ['client-island-entries.ts', 'page-classification.ts']) {
@@ -385,6 +363,7 @@ test('M-4a: both consumers resolve every identity kind exactly as the ONE verdic
   const kinds: GeneratedElementHostIdentity['kind'][] = [
     'producer',
     'missing-producer',
+    'light-producer',
     'light-no-producer',
     'lane-declined',
     'lane-refused',
