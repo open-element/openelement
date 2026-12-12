@@ -36,11 +36,7 @@ import {
   stableModuleId,
 } from '@openelement/compiler';
 import { join, resolve } from 'pathe';
-import {
-  readComponentDeclaration,
-  sidecarSourceFile,
-  type ComponentDeclaration,
-} from './component-declaration.ts';
+import { readComponentDeclaration, type ComponentDeclaration } from './component-declaration.ts';
 import { islandStyleDeclarationFor } from './island-style-declarations.ts';
 import {
   createServerComponentSourceResolver,
@@ -131,11 +127,7 @@ function generatedCandidateSite(
   const scanned =
     styleContext === undefined ? undefined : islandStyleDeclarationFor(styleContext, file);
   if (scanned !== undefined) return { tag: scanned.tagName, root: scanned.root };
-  const reading = readComponentDeclaration(
-    source,
-    fallbackTag,
-    sidecarSourceFile(source, file, sources),
-  );
+  const reading = readComponentDeclaration(source, fallbackTag, file, sources);
   return reading.kind === 'declared' ? reading.declaration : undefined;
 }
 

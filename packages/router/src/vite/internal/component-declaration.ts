@@ -94,14 +94,14 @@ export function mayDeclareComponent(source: string): boolean {
  */
 export function sidecarSourceFile(
   source: string,
-  file: string | undefined,
+  file: string,
   sources: ModuleScanSources | undefined,
 ): ts.SourceFile {
-  if (file !== undefined && sources?.sourceFile !== undefined) {
+  if (sources?.sourceFile !== undefined) {
     return sources.sourceFile(file, source, ts.ScriptKind.TSX);
   }
   return ts.createSourceFile(
-    file ?? 'island-module.tsx',
+    file,
     source,
     ts.ScriptTarget.Latest,
     /* setParentNodes */ true,
@@ -116,15 +116,16 @@ export function sidecarSourceFile(
  * It is only a FALLBACK: a sidecar that pins `tag` wins, and a module with no
  * fallback and no pinned tag is `absent` — it has no identity to admit.
  *
- * `sourceFile` is the shared AST from {@linkcode sidecarSourceFile} (DUP-06);
- * absent means the reader parses the source itself.
+ * Request the pass AST only after the text prefilter admits a possible sidecar.
  */
 export function readComponentDeclaration(
   source: string,
   fallbackTag?: string,
-  sourceFile?: ts.SourceFile,
+  file?: string,
+  sources?: ModuleScanSources,
 ): ComponentDeclarationReading {
   if (!mayDeclareComponent(source)) return { kind: 'absent' };
+  const sourceFile = file === undefined ? undefined : sidecarSourceFile(source, file, sources);
   let config: StaticIslandConfig;
   try {
     const parsed = readIslandConfig(source, sourceFile);
@@ -177,11 +178,7 @@ export function readPageLocalGeneratedSite(
   file: string,
   sources: ModuleScanSources | undefined,
 ): PageLocalGeneratedSite | undefined {
-  const reading = readComponentDeclaration(
-    source,
-    undefined,
-    sidecarSourceFile(source, file, sources),
-  );
+  const reading = readComponentDeclaration(source, undefined, file, sources);
   if (reading.kind !== 'declared' || reading.declaration.tag === undefined) return undefined;
   return { tagName: reading.declaration.tag, root: reading.declaration.root ?? 'light' };
 }

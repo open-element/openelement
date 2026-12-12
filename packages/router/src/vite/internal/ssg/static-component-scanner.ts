@@ -8,11 +8,7 @@ import type { StaticComponentDecl } from '@openelement/protocol/ssg';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { analyzeModuleSemantics } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
-import {
-  readComponentDeclaration,
-  sidecarSourceFile,
-  type ComponentDeclaration,
-} from '../component-declaration.ts';
+import { readComponentDeclaration, type ComponentDeclaration } from '../component-declaration.ts';
 import type { IslandStyleDeclaration } from '../island-style-declarations.ts';
 import { readPageModuleFacts } from './page-classification.ts';
 import { readPageArgument } from './page-module-source.ts';
@@ -148,11 +144,7 @@ function pageLocalDeclaration(
   if (semantics.defaultCompiledTag !== undefined || !semantics.hasGeneratedElementSidecar) {
     return undefined;
   }
-  const reading = readComponentDeclaration(
-    source,
-    tagName,
-    sidecarSourceFile(source, file, sources),
-  );
+  const reading = readComponentDeclaration(source, tagName, file, sources);
   if (reading.kind !== 'declared') return undefined;
   const declaration = reading.declaration;
   const root: 'light' | 'shadow' | 'closed' = declaration.root ?? 'light';
@@ -189,11 +181,7 @@ function pageModuleStyleDeclaration(
   islandsRoot: string,
   sources: ModuleScanSources | undefined,
 ): IslandStyleDeclaration | undefined {
-  const reading = readComponentDeclaration(
-    source,
-    undefined,
-    sidecarSourceFile(source, file, sources),
-  );
+  const reading = readComponentDeclaration(source, undefined, file, sources);
   if (reading.kind !== 'declared') return undefined;
   const declaration = reading.declaration;
   // A page module must pin its own tag: it has no islands-dir path to derive one.

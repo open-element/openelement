@@ -29,6 +29,7 @@ import { readIslandConfig } from '../src/vite/internal/ssg/island-sidecar-config
 import { scanForeignTags } from '../src/vite/internal/ssg/foreign-tag-scanner.ts';
 import {
   readComponentDeclaration,
+  readPageLocalGeneratedSite,
   sidecarSourceFile,
 } from '../src/vite/internal/component-declaration.ts';
 
@@ -92,6 +93,24 @@ test('the foreign-tag scan asks ONCE per module through the pass, under the REAL
   expect(requests).not.toContain('foreign-tag-module.tsx');
 });
 
+test('page-local discovery parses only possible sidecars and reuses the pass snapshot', () => {
+  const pass = createScanPass(createDirectScanSources());
+  expect(readPageLocalGeneratedSite(PAGE_SOURCE, routeFile, pass)).toBeUndefined();
+  expect(pass.stats.parses).toBe(0);
+
+  expect(readPageLocalGeneratedSite(ISLAND_SOURCE, islandFile, pass)).toEqual({
+    tagName: 'my-island',
+    root: 'shadow',
+  });
+  expect(pass.stats.parses).toBe(1);
+
+  const invalid = ISLAND_SOURCE.replace('root: "shadow"', 'styles: getStyles()');
+  expect(readPageLocalGeneratedSite(invalid, islandFile, pass)).toBeUndefined();
+  expect(pass.stats.parses).toBe(2);
+  expect(readComponentDeclaration(invalid, undefined, islandFile, pass).kind).toBe('invalid');
+  expect(pass.stats.parses).toBe(2);
+});
+
 test('the island sidecar AST comes from the pass parse memo: ONE parse across stages', async () => {
   const pass = createScanPass(createDirectScanSources());
   // Stage 1: the island metadata scan parses the sidecar through the pass.
@@ -101,11 +120,7 @@ test('the island sidecar AST comes from the pass parse memo: ONE parse across st
   expect(parsesAfterIslandScan).toBe(1);
   // Stage 2: the declared-tag reader asks for the same module in the same pass
   // — a memo hit, no second AST.
-  const reading = readComponentDeclaration(
-    ISLAND_SOURCE,
-    undefined,
-    sidecarSourceFile(ISLAND_SOURCE, islandFile, pass),
-  );
+  const reading = readComponentDeclaration(ISLAND_SOURCE, undefined, islandFile, pass);
   expect(reading.kind).toBe('declared');
   expect(pass.stats.parses).toBe(parsesAfterIslandScan);
   expect(pass.stats.hits).toBeGreaterThan(0);
@@ -115,7 +130,7 @@ test('the shared AST answers exactly what a local parse answered', () => {
   const pass = createScanPass(createDirectScanSources());
   const shared = sidecarSourceFile(ISLAND_SOURCE, islandFile, pass);
   expect(readIslandConfig(ISLAND_SOURCE, shared)).toEqual(readIslandConfig(ISLAND_SOURCE));
-  expect(readComponentDeclaration(ISLAND_SOURCE, 'fallback-tag', shared)).toEqual(
+  expect(readComponentDeclaration(ISLAND_SOURCE, 'fallback-tag', islandFile, pass)).toEqual(
     readComponentDeclaration(ISLAND_SOURCE, 'fallback-tag'),
   );
   // The AST is the source's own tree: the reader answered from the module the
