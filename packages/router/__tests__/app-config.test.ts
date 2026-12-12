@@ -265,6 +265,7 @@ test('app config: the retired lit renderer fails with an explicit migration erro
       resolveAppConfig({
         root: process.cwd(),
         configFile: '/tmp/openelement.config.ts',
+        // @ts-expect-error Retired values still need a migration diagnostic for JavaScript callers.
         importedConfig: defineConfig({ renderer: 'lit' }),
       }),
     OpenElementError,

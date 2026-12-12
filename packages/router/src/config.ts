@@ -216,8 +216,8 @@ export interface UnocssOptions {
 
 /** Overrides accepted by an `openelement.config.ts` file (unknown keys fail closed). */
 export interface OpenElementUserConfig {
-  /** Page renderer. Omit to keep the compiled native renderer. */
-  renderer?: 'native' | 'lit';
+  /** The native renderer is the only supported page renderer and the default. */
+  renderer?: 'native';
   /** Source roots; moves the tokens/layout/head conventions with them. */
   dirs?: OpenElementDirsConfig;
   /**
