@@ -30,6 +30,7 @@ import {
   declaredStaticLiteral,
   type ElementContext,
   elementContext,
+  childContext,
   referencedRecipeIds,
   staticElementDirectory,
 } from './structure.ts';
@@ -101,16 +102,19 @@ export function emitClaimedDirectory(
   return adopted;
 }
 
-// SVG ancestors are valid here. Check the claimed element's own namespace.
-export function emitClaimSvgNamespace(
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+type OwnNamespace = 'svg' | 'html-in-svg';
+
+export function emitClaimOwnNamespace(
   state: EmitState,
   nodeExpr: string,
+  namespace: OwnNamespace,
   where: string,
   anchor?: SpanLike,
 ): void {
   push(
     state,
-    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
+    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE)}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
 }
 
@@ -212,7 +216,7 @@ export function tryEmitCompactElementClaim(
   elementVar: string,
   tag: string,
   attributes: readonly FunctionModelAttribute[],
-  namespace: 'html' | 'svg',
+  namespace: OwnNamespace | undefined,
   emptyChildren: boolean,
   where: string,
   anchor?: SpanLike,
@@ -224,12 +228,14 @@ export function tryEmitCompactElementClaim(
   compact.usedFile = true;
   compact.usedClaimEl = true;
   if (namespace === 'svg') compact.usedSvg = true;
+  if (namespace === 'html-in-svg') compact.usedHtmlInSvg = true;
+  const namespaceArg = namespace === 'svg' ? ', 1' : namespace === 'html-in-svg' ? ', 2' : '';
   const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
   const line = anchor?.line ?? 0;
   const column = anchor?.column ?? 0;
   push(
     state,
-    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespace === 'svg' ? ', 1' : ''});`,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg});`,
     anchor,
   );
   return true;
@@ -248,7 +254,7 @@ export function hasMultipleClaimElements(
         if (!node.tag.includes('-')) count++;
         const current = elementContext(context, node.tag);
         if (current !== 'html' || staticElementDirectory(node.children) === null) {
-          visit(node.children, current);
+          visit(node.children, childContext(current, node.tag));
         }
       } else if (node.kind === 'fragment') {
         visit(node.children, context);
@@ -286,12 +292,16 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
   if (compact.usedClaimEl) {
     const mismatch = state.helpers.use('leafClaimMismatch');
     const htmlCheck = `${state.helpers.use('assertElementInHtmlNamespace')}(el, where, origin);`;
-    const namespaceCheck = compact.usedSvg
-      ? `if (svg) ${state.helpers.use('assertElementInNamespace')}(el, ${JSON.stringify(SVG_NAMESPACE)}, where, origin); else ${htmlCheck}`
+    const own = compact.usedSvg || compact.usedHtmlInSvg;
+    const uri = compact.usedHtmlInSvg
+      ? `ns === 2 ? ${JSON.stringify(HTML_NAMESPACE)} : ${JSON.stringify(SVG_NAMESPACE)}`
+      : JSON.stringify(SVG_NAMESPACE);
+    const namespaceCheck = own
+      ? `if (ns) ${state.helpers.use('assertElementInNamespace')}(el, ${uri}, where, origin); else ${htmlCheck}`
       : htmlCheck;
     const assertSeed = state.helpers.use('assertStaticAttributeSeed');
     lines.push(
-      `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${compact.usedSvg ? ', svg' : ''}) {`,
+      `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${own ? ', ns' : ''}) {`,
       '    const el = cursor.node;',
       '    const origin = line === 0 ? undefined : { file: __oe_file, line, column };',
       `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,

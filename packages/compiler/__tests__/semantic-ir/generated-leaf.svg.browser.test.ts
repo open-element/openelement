@@ -84,6 +84,8 @@ function Chart() {
   const rows = signal([{ id: 1, points: [2] }]);
   return <div><svg>
     {active.value ? <path /> : <line />}
+    <desc>{active.value ? <span>hello</span> : <b>bye</b>}</desc>
+    <title>{rows.value.map(row => <i key={row.id} />)}</title>
     {rows.value.map(row => <g key={row.id}>{row.points.map(r => <circle r={r} />)}</g>)}
   </svg><span /></div>;
 }`,
@@ -124,11 +126,26 @@ function Chart() {
       };
     });
     const svg = 'http://www.w3.org/2000/svg';
-    const span = ['span', 'http://www.w3.org/1999/xhtml', null];
+    const html = 'http://www.w3.org/1999/xhtml';
+    const span = ['span', html, null];
     expect(result).toEqual({
-      before: [['path', svg, null], ['g', svg, null], ['circle', svg, '2'], span],
+      before: [
+        ['path', svg, null],
+        ['desc', svg, null],
+        span,
+        ['title', svg, null],
+        ['i', html, null],
+        ['g', svg, null],
+        ['circle', svg, '2'],
+        span,
+      ],
       after: [
         ['line', svg, null],
+        ['desc', svg, null],
+        ['b', html, null],
+        ['title', svg, null],
+        ['i', html, null],
+        ['i', html, null],
         ['g', svg, null],
         ['circle', svg, '3'],
         ['circle', svg, '4'],
@@ -138,6 +155,66 @@ function Chart() {
       ],
       claimable: false,
     });
+  } finally {
+    await page.close();
+  }
+});
+
+test('SVG desc and title keep HTML descendants and can re-enter SVG during mount and claim', async () => {
+  const fixture = compileFixture(
+    `function Label() {
+  return <svg><desc><span><i /></span><b /></desc><title><b /><svg><circle /></svg></title><path /></svg>;
+}`,
+    '/proj/label.tsx',
+  );
+  const wire = ssr(fixture.loaded, 'Label')();
+  expect(wire).not.toContain('<!--oe:r:');
+  const page = await suite.newPage(fixture);
+  try {
+    const result = await page.evaluate((html) => {
+      const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+        __oeRuntime: RuntimePage;
+        __oeModule: PageModule;
+      };
+      const scope = new runtime.LifetimeScope();
+      const recipe = () => recipes.createLabelRecipe!(scope, { props: {} });
+      const mounted = document.createElement('main');
+      const host = document.createElement('main');
+      host.innerHTML = html;
+      const elements = (root: Element) => [...root.querySelectorAll('*')];
+      const before = elements(host);
+      try {
+        runtime.insertRecipe(scope, recipe(), mounted);
+        runtime.claimRecipe(scope, recipe(), host);
+        const after = elements(host);
+        const wrong = document.createElement('main');
+        wrong.innerHTML = html;
+        wrong
+          .querySelector('span')!
+          .replaceWith(document.createElementNS(before[0]!.namespaceURI, 'span'));
+        let error = '';
+        try {
+          runtime.claimRecipe(scope, recipe(), wrong);
+        } catch (failure) {
+          error = (failure as Error).message;
+        }
+        return {
+          mounted: elements(mounted).map((el) => el.namespaceURI),
+          parsed: before.map((el) => el.namespaceURI),
+          retained: before.length === after.length && before.every((el, i) => el === after[i]),
+          error,
+        };
+      } finally {
+        scope.dispose();
+      }
+    }, wire);
+    const svg = 'http://www.w3.org/2000/svg';
+    const html = 'http://www.w3.org/1999/xhtml';
+    const namespaces = [svg, svg, html, html, html, svg, html, svg, svg, svg];
+    expect(result.parsed).toEqual(namespaces);
+    expect(result.mounted).toEqual(namespaces);
+    expect(result.retained).toBe(true);
+    expect(result.error).toContain('wrong namespace at /0/0/0');
   } finally {
     await page.close();
   }

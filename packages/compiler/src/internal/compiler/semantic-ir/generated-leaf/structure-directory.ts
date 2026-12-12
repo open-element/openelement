@@ -37,13 +37,19 @@ const DIRECTORY_EXCLUDED_TAGS: ReadonlySet<string> = new Set([
   'math',
 ]);
 
-// A restricted HTML ancestor disables static ranges without changing how
-// elements are created. SVG descendants also inherit their namespace.
-export type ElementContext = 'html' | 'restricted-html' | 'svg';
+// Only ordinary HTML permits static ranges. HTML under SVG has a foreign
+// ancestor, so claim checks its own namespace instead of the whole chain.
+export type ElementContext = 'html' | 'restricted-html' | 'svg' | 'html-in-svg';
 
 export function elementContext(parent: ElementContext, tag: string): ElementContext {
-  if (parent === 'svg' || tag === 'svg') return 'svg';
-  return parent === 'html' && directoryParentAllowed(tag) ? 'html' : 'restricted-html';
+  if (tag === 'svg') return 'svg';
+  if (parent !== 'html') return parent;
+  return directoryParentAllowed(tag) ? 'html' : 'restricted-html';
+}
+
+// The integration point itself is SVG. Only its children switch to HTML.
+export function childContext(current: ElementContext, tag: string): ElementContext {
+  return current === 'svg' && (tag === 'desc' || tag === 'title') ? 'html-in-svg' : current;
 }
 
 function flattenFragments(nodes: readonly FunctionModelNode[]): FunctionModelNode[] {

@@ -49,6 +49,7 @@ import {
   emissionNodes,
   type ElementContext,
   elementContext,
+  childContext,
   staticElementDirectory,
   textOrdinal,
 } from './structure.ts';
@@ -264,13 +265,10 @@ export function emitNode(
     if (ranges !== null)
       emitMountedDirectory(state, ranges, records, { kind: 'element', name: varName });
     else {
-      // The admitted tag grammar is lowercase (`TAG_PATTERN`), so camelCase SVG
-      // tags (`foreignObject`, `linearGradient`) are outside this lane; the
-      // subtree keeps its namespace. An SVG subtree needing one of them stays
-      // unsupported instead of silently mis-namespaced.
+      const children = childContext(current, node.tag);
       for (const child of emissionNodes(state, node.children)) {
         const childSink: SinkEntry[] = [];
-        emitNode(state, child, childSink, records, current);
+        emitNode(state, child, childSink, records, children);
         appendSinkToElement(state, childSink, varName);
       }
     }

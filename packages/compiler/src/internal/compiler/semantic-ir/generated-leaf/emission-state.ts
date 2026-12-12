@@ -226,6 +226,7 @@ export interface EmitState {
   claimCompact?: {
     readonly file: string;
     usedSvg: boolean;
+    usedHtmlInSvg: boolean;
     usedFile: boolean;
     usedLoc: boolean;
     usedEmpty: boolean;

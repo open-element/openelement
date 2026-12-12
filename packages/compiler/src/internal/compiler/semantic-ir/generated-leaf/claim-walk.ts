@@ -35,6 +35,7 @@ import {
   textOrdinal,
   type ElementContext,
   elementContext,
+  childContext,
   staticElementDirectory,
 } from './structure.ts';
 import { clientOnlyAttributeAdmitted, emitClientOnlyInstall } from './mount-emission.ts';
@@ -49,7 +50,7 @@ import {
 } from './claim-cursor.ts';
 import { type ClaimNodeHandlers } from './claim-walk-contract.ts';
 import {
-  emitClaimSvgNamespace,
+  emitClaimOwnNamespace,
   emitClaimHtmlNamespace,
   emitClaimStaticAttributeSeed,
   emitClaimTextSlotWrite,
@@ -179,7 +180,7 @@ export function emitClaimInto(
       // route through the host-aware runtime predicates below.
       const isNestedHost = node.tag.includes('-');
       const current = elementContext(context, node.tag);
-      const elementNamespace = current === 'svg' ? 'svg' : 'html';
+      const ownNamespace = current === 'svg' || current === 'html-in-svg' ? current : undefined;
       const usedCompactEl =
         !isNestedHost &&
         tryEmitCompactElementClaim(
@@ -188,7 +189,7 @@ export function emitClaimInto(
           name,
           node.tag,
           node.attributes,
-          elementNamespace,
+          ownNamespace,
           node.children.length === 0,
           here,
           node.span,
@@ -201,8 +202,8 @@ export function emitClaimInto(
           `expected element '${node.tag}' at ${here}`,
           node.span,
         );
-        if (elementNamespace === 'svg') {
-          emitClaimSvgNamespace(state, name, here, node.span);
+        if (ownNamespace !== undefined) {
+          emitClaimOwnNamespace(state, name, ownNamespace, here, node.span);
         } else {
           emitClaimHtmlNamespace(state, name, here, node.span);
         }
@@ -232,7 +233,7 @@ export function emitClaimInto(
         const span = attribute.span;
         const accessor = attribute.accessor ?? '';
         const adoptsInputValue =
-          elementNamespace === 'html' &&
+          current !== 'svg' &&
           node.tag === 'input' &&
           channel === 'property' &&
           attributeName === 'value';
@@ -314,7 +315,7 @@ export function emitClaimInto(
           () => {},
           name,
           false,
-          current,
+          childContext(current, node.tag),
         );
         emitClaimCursorEnd(state, childCursor, here, node.span);
         if (saved !== null) {

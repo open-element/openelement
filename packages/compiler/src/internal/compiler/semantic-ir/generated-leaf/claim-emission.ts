@@ -273,6 +273,7 @@ export function emitClaimFunction(
     state.claimCompact = {
       file,
       usedSvg: false,
+      usedHtmlInSvg: false,
       usedFile: false,
       usedLoc: false,
       usedEmpty: false,
