@@ -251,3 +251,15 @@ test('the emitted CSP header application rebuilds an immutable answer (V3-M1)', 
   expect(response.headers.get('Content-Security-Policy')).toEqual("default-src 'self'");
   expect(response.headers.get('Location')).toEqual('https://app.test/next');
 });
+
+test('CORS and the action channel preserve both Vary fields at dispatch', async () => {
+  const app = createWinterCgApp();
+  app.use('*', createCorsMiddleware({ origin: ['https://app.test'] }));
+  app.use('*', (request) => {
+    const scope = boundRequestScope(request)!;
+    scope.header('Vary', 'X-OpenElement-Action');
+    return Promise.resolve(scope.text('invalid', 422));
+  });
+  const response = await app.fetch(new Request('https://app.test/form', { method: 'POST' }));
+  expect(response.headers.get('vary')).toBe('X-OpenElement-Action, Origin');
+});

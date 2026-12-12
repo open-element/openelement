@@ -252,3 +252,25 @@ test('morph: a consumed prop seed is never written back onto the live host', () 
   const shadowText = (liveShadow.childNodes[0] as FakeElement).childNodes[0] as FakeText;
   expect(shadowText.data, 'the page shadow tree still morphs in place').toEqual('v2');
 });
+
+test.each([['b', 'a'], ['a', 'b'], ['b']])(
+  'changed island stays unique at %s %s',
+  (...ids: string[]) => {
+    const { align, doc, incomingQueue } = makeHarness({ tags: ['row-item'] });
+    const row = (id: string) => {
+      const node = el('row-item');
+      node.id = id;
+      return node;
+    };
+    for (const id of ['a', 'b']) {
+      const old = row(id);
+      old.shadowRoot = new FakeNode();
+      doc.body.appendChild(old);
+    }
+    const fresh = ids.map(row);
+    incomingQueue.push({ title: 'next', body: el('body', ...fresh) });
+    expect(align.morphDocument('', null, null)).toBe(true);
+    expect(doc.body.childNodes).toHaveLength(ids.length);
+    fresh.forEach((item, i) => expect(doc.body.childNodes[i]).toBe(item));
+  },
+);

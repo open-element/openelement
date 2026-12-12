@@ -163,6 +163,7 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
   }
 
   function onSubmit(event: Event): void {
+    if (event.defaultPrevented) return;
     const form = event.target as HTMLFormElement;
     if (!(form instanceof win.HTMLFormElement)) return;
     if (!form.hasAttribute('data-open-enhance')) return;
@@ -250,6 +251,7 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
           return {
             html: html,
             url: response.url,
+            redirected: response.redirected,
             status: response.status,
             type: response.headers.get('content-type') || '',
           };
@@ -283,7 +285,9 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
             );
             if (!proceed) return;
           }
-          if (morphDocument(result.html, form, regionName)) {
+          if (
+            morphDocument(result.html, form, regionName, result.redirected && result.status === 200)
+          ) {
             scanSubmitRoots(doc);
             observeVisible();
             // #565: the fragment never travels over the wire; keep the local one

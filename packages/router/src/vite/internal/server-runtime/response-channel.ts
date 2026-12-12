@@ -64,6 +64,15 @@ export function mergeChannelHeaders(
         merged.append('set-cookie', value);
         return;
       }
+      if (lower === 'vary' && merged.has(key)) {
+        // Outer middleware may have appended dimensions after the response copied the channel.
+        const fields = new Map<string, string>();
+        for (const field of [merged.get(key), value].join(',').split(',')) {
+          const name = field.trim();
+          if (name) fields.set(name.toLowerCase(), name);
+        }
+        value = fields.has('*') ? '*' : [...fields.values()].join(', ');
+      }
       merged.set(key, value);
       return;
     }

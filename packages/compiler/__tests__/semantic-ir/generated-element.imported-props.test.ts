@@ -72,6 +72,8 @@ async function buildChunks(config: InlineConfig) {
     .filter((output) => output.type === 'chunk');
 }
 
+const waitForWatch = <T>(check: () => T) => vi.waitFor(check, 5_000);
+
 function watchProps(config: InlineConfig, hmr?: boolean) {
   return createServer({
     ...config,
@@ -852,12 +854,17 @@ test('a solution project uses a uniquely owning configuration and reloads its op
   const server = await watchProps(config);
   try {
     expect(await transformedPropertyType(server.environments.client)).toBe('number');
+    await waitForWatch(() => {
+      expect(server.watcher.getWatched()[root]).toEqual(
+        expect.arrayContaining(['tsconfig.json', 'tsconfig.app.json']),
+      );
+    });
     writeChild(['']);
-    await vi.waitFor(async () => {
+    await waitForWatch(async () => {
       expect(await transformedPropertyType(server.environments.client)).toBe('string');
     });
     writeChild(['.app', '']);
-    await vi.waitFor(async () => {
+    await waitForWatch(async () => {
       expect(await transformedPropertyType(server.environments.client)).toBe('number');
     });
     writeFileSync(join(root, 'tsconfig.duplicate.json'), readFileSync(child, 'utf8'));
@@ -868,7 +875,7 @@ test('a solution project uses a uniquely owning configuration and reloads its op
         references: [{ path: './tsconfig.app.json' }, { path: './tsconfig.duplicate.json' }],
       }),
     );
-    await vi.waitFor(async () => {
+    await waitForWatch(async () => {
       await expect(server.transformRequest('/counter.tsx')).rejects.toThrow(
         'cannot resolve the props type "CounterProps" from "./input"',
       );
@@ -922,7 +929,6 @@ test.each([
     const server = await watchProps({ ...config, plugins: [...config.plugins, counter] }, hmr);
     const environments = [server.environments.client, server.environments.ssr];
     // Both watcher delivery and the instrumented TypeScript transforms need time under coverage.
-    const waitForWatch = <T>(check: () => T) => vi.waitFor(check, 5_000);
     const types = () => Promise.all(environments.map(transformedPropertyType));
     const refuse = (message: string) =>
       Promise.all(
