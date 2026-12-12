@@ -1,22 +1,7 @@
-/**
- * consumer-packaged-ui-app-sources.ts — the embedded appliance sources of the
- * packed-artifact UI-appliance consumer walkthrough
- * (tools/release/consumer-packaged-ui-app.ts).
- *
- * These are the exact source texts the leg writes into its scratch consumer:
- * the dependency-only utility-widget probe (S-C2/S-13), the UI-lab page and
- * route, and the anchors/markers the assembler and the build assertions rely
- * on. Keeping the texts next to their shared facts means a template drift is
- * visible here instead of spread through the lifecycle code.
- */
+/** Scratch consumer sources and shared CSS probes for the packed UI walkthrough. */
 
 export const UTILITY_WIDGET_TAG = 'utility-widget';
-/**
- * The widget's utility classes — the ONLY rules the component sheet may hold.
- * `bg-probe` is a role from THIS PACKAGE's declared theme source (ADR-0167): the
- * appliance declares no Tailwind configuration at all, so the rule can only
- * exist because the package declared both the requirement and the source.
- */
+/** Only the widget's package declares the theme source for `bg-probe` (ADR-0167). */
 export const UTILITY_WIDGET_CANDIDATES = ['p-8', 'font-semibold', 'rotate-45', 'bg-probe'] as const;
 /** The package-owned theme role the widget paints with. */
 export const PROBE_ROLE = '--color-probe';
@@ -24,14 +9,13 @@ export const PROBE_ROLE = '--color-probe';
 export const PROBE_ROLE_VALUE = 'oklch(0.62 0.19 275)';
 /** The widget's declared theme source (package-relative, shipped in the tarball). */
 export const PROBE_THEME_SOURCE = './src/theme.css';
-/** Utilities nothing in the appliance mentions: a full utility bundle would
- * carry them, a per-candidate compile cannot. */
-export const ABSENT_UTILITY_PROBES = ['rotate-90', 'p-96', 'underline'] as const;
-/** The light root's own utility: the document sheet compiles it, and the
- * component sheet carries it too (a light root can render inside a shadow
- * tree). */
+/** Valid utilities unused by the starter, UI lab and their dependencies. */
+export const ABSENT_UTILITY_PROBES = ['rotate-90', 'p-96', 'overline'] as const;
+/** Link decoration on the starter's retained About page. */
+export const STARTER_ABOUT_UTILITY = 'underline';
+/** Padding on the UI lab page. */
 export const LIGHT_ROOT_UTILITY = 'p-4';
-/** The starter island's own utility: shadow-root component CSS from local source. */
+/** Added to the starter counter and checked by its browser padding probe. */
 export const STARTER_ISLAND_UTILITY = 'p-2';
 
 export const UTILITY_WIDGET_COMPONENT = `/**
