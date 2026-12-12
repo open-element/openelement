@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { build } from 'vite';
 import { createRecipe } from '../src/internal/compiled/leaf-runtime.ts';
 import {
+  createDirectLightElementClass,
   createGeneratedElementClass,
   createGeneratedElementClassWithFeatures,
   createGeneratedLightElementClassWithFeatures,
@@ -63,6 +64,21 @@ test('GeneratedElementShell attaches __ssr by default and omits it when OE_DOCUM
   expect(ClientCtor.observedAttributes).toEqual(['title']);
   expect('__ssr' in ClientCtor).toBe(false);
   expect(ClientCtor.__ssr).toBeUndefined();
+});
+
+test('direct light and full light factories reject focus delegation before class construction', () => {
+  const createRecipe = vi.fn();
+  const invalid = { tag: 'oe-light-focus', delegatesFocus: true, createRecipe };
+  const expected = expect.objectContaining({
+    code: 'OE_COMPILER_INVALID_SOURCE',
+    phase: 'build',
+    message: expect.stringContaining('delegatesFocus requires a shadow root'),
+  });
+  expect(() => createGeneratedLightElementClassWithFeatures(invalid, {})).toThrowError(expected);
+  expect(() => createDirectLightElementClass(invalid)).toThrowError(expected);
+  expect(createRecipe).not.toHaveBeenCalled();
+  const Light = createDirectLightElementClass({ ...invalid, delegatesFocus: false });
+  expect('delegatesFocus' in Light).toBe(false);
 });
 
 test('the light client factory refuses an existing open root before creating a recipe', () => {

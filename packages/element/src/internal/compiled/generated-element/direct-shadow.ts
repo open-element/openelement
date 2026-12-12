@@ -7,7 +7,11 @@ import type { LifetimeScope } from '../lifetime-scope.ts';
 import { isExpandedLightRootHost } from '../runtime/claim-invariants.ts';
 import { projectOwnGeneratedLeaf, type Projection, type Recipe } from '../runtime/recipe.ts';
 import { removeNodes } from '../runtime/values.ts';
-import { assertGeneratedElementTag, normalizeGeneratedStyles } from './descriptor.ts';
+import {
+  assertGeneratedElementTag,
+  assertGeneratedLightFocus,
+  normalizeGeneratedStyles,
+} from './descriptor.ts';
 import {
   generatedClientStyles,
   finishGeneratedConnection,
@@ -65,17 +69,12 @@ type DirectRoot<R> = {
   readonly root: R;
   readonly created: boolean;
 };
-type ResolveRoot<R> = (
-  host: HTMLElement,
-  state: { root: DirectRoot<R> | null },
-  delegatesFocus: boolean,
-) => DirectRoot<R>;
-
-const openRoot: ResolveRoot<ShadowRoot> = (host, state, delegatesFocus) => {
-  const resolved = (state.root ??= resolveGeneratedOpenRoot(host, delegatesFocus));
-  assertGeneratedRootOptions(resolved.root, 'open', delegatesFocus);
-  return resolved;
-};
+type ResolveRoot<R> = (host: HTMLElement, state: { root: DirectRoot<R> | null }) => DirectRoot<R>;
+type Project<R> = (
+  state: { readonly bindings: Bindings | null; regionState: RegionState },
+  owner: LifetimeScope,
+  root: R,
+) => Projection<Record<string, unknown>>;
 
 const lightRoot: ResolveRoot<HTMLElement> = (host, state) => {
   if (state.root === null) {
@@ -88,23 +87,40 @@ const lightRoot: ResolveRoot<HTMLElement> = (host, state) => {
 export function createDirectLightElementClass(
   options: DirectRecipeOptions,
 ): GeneratedElementConstructor {
-  return buildRecipeClass(options, lightRoot);
+  assertGeneratedLightFocus(options.delegatesFocus);
+  return buildDirectClass(options, lightRoot, recipeProjection(options));
 }
 
 export function createDirectShadowElementClass(
   options: DirectRecipeOptions,
 ): GeneratedElementConstructor {
-  return buildRecipeClass(options, openRoot);
+  return buildOpenClass(options, recipeProjection(options));
 }
 
-function buildRecipeClass<R extends HTMLElement | ShadowRoot>(
-  options: DirectRecipeOptions,
-  resolveRoot: ResolveRoot<R>,
-): GeneratedElementConstructor {
-  return buildDirectClass(options, resolveRoot, (state, owner, root) => {
+function recipeProjection(options: DirectRecipeOptions): Project<HTMLElement | ShadowRoot> {
+  return (state, owner, root) => {
     const recipe = options.createRecipe(owner, { bindings: state.bindings!, props: emptyProps });
     return projectGeneratedRegion(state, owner, recipe, root);
-  });
+  };
+}
+
+function buildOpenClass(
+  options: DirectDriverOptions,
+  project: Project<ShadowRoot>,
+): GeneratedElementConstructor {
+  const delegatesFocus = options.delegatesFocus === true;
+  const ctor = buildDirectClass<ShadowRoot>(
+    options,
+    (host, state) => {
+      const resolved = (state.root ??= resolveGeneratedOpenRoot(host, delegatesFocus));
+      assertGeneratedRootOptions(resolved.root, 'open', delegatesFocus);
+      return resolved;
+    },
+    project,
+  );
+  if (delegatesFocus)
+    Object.defineProperty(ctor, 'delegatesFocus', { configurable: true, value: true });
+  return ctor;
 }
 
 /** The compiler supplies the same mount and claim bodies without a Recipe envelope. */
@@ -112,7 +128,7 @@ export function createDirectShadowElementClassWithProjection(
   options: DirectShadowProjectionOptions,
 ): GeneratedElementConstructor {
   const { source, mount, claim } = options;
-  return buildDirectClass(options, openRoot, (state, owner, root) => {
+  return buildOpenClass(options, (state, owner, root) => {
     const host: DirectLeafHost = { bindings: state.bindings!, propDeps: [] };
     if (state.regionState === 'present') {
       return projectOwnGeneratedLeaf(
@@ -138,17 +154,9 @@ export function createDirectShadowElementClassWithProjection(
 function buildDirectClass<R extends HTMLElement | ShadowRoot>(
   options: DirectDriverOptions,
   resolveRoot: ResolveRoot<R>,
-  project: (
-    state: {
-      readonly bindings: Bindings | null;
-      regionState: RegionState;
-    },
-    owner: LifetimeScope,
-    root: R,
-  ) => Projection<Record<string, unknown>>,
+  project: Project<R>,
 ): GeneratedElementConstructor {
   assertGeneratedElementTag(options.tag);
-  const delegatesFocus = options.delegatesFocus === true;
   const styles = normalizeGeneratedStyles(options.styles);
 
   class DirectElement extends OpenElementBase implements GeneratedElement {
@@ -173,7 +181,7 @@ function buildDirectClass<R extends HTMLElement | ShadowRoot>(
       const hadInstance = state.instance !== null;
       let connection: LifetimeScope | null = null;
       try {
-        const { root, kind, created } = resolveRoot(this, state, delegatesFocus);
+        const { root, kind, created } = resolveRoot(this, state);
         const selectedStyles = generatedClientStyles(
           this.constructor,
           styles,
@@ -259,11 +267,5 @@ function buildDirectClass<R extends HTMLElement | ShadowRoot>(
     value: Object.freeze([]),
   });
   Object.defineProperty(DirectElement, '__oeTag', { value: options.tag });
-  if (delegatesFocus) {
-    Object.defineProperty(DirectElement, 'delegatesFocus', {
-      configurable: true,
-      value: true,
-    });
-  }
   return DirectElement;
 }

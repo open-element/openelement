@@ -91,6 +91,10 @@ export function assertGeneratedElementTag(tag: string): void {
   }
 }
 
+export function assertGeneratedLightFocus(delegatesFocus: boolean | undefined): void {
+  if (delegatesFocus) descriptorError('delegatesFocus requires a shadow root');
+}
+
 export function normalizeGeneratedStyles(
   declaredStyles: readonly StyleSheetLike[] | undefined,
 ): readonly StyleSheetLike[] {
@@ -146,9 +150,7 @@ function normalizeDescriptorWithRows(
     descriptorError('delegatesFocus must be a boolean when present');
   }
   const delegatesFocus = descriptor.delegatesFocus === true;
-  if (rootMode === 'light' && delegatesFocus) {
-    descriptorError('delegatesFocus requires a shadow root');
-  }
+  if (rootMode === 'light') assertGeneratedLightFocus(delegatesFocus);
   if (descriptor.formAssociated !== undefined && typeof descriptor.formAssociated !== 'boolean') {
     descriptorError('formAssociated must be a boolean when present');
   }
