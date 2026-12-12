@@ -35,6 +35,8 @@ import {
   textOrdinal,
   type ElementContext,
   elementContext,
+  namespaceCode,
+  svgLocalName,
   childContext,
   staticElementDirectory,
 } from './structure.ts';
@@ -50,6 +52,7 @@ import {
 } from './claim-cursor.ts';
 import { type ClaimNodeHandlers } from './claim-walk-contract.ts';
 import {
+  claimedLocalName,
   emitClaimOwnNamespace,
   emitClaimHtmlNamespace,
   emitClaimStaticAttributeSeed,
@@ -182,13 +185,22 @@ export function emitClaimInto(
       const current = elementContext(context, node.tag);
       const ownNamespace =
         current === 'html' || current === 'restricted-html' ? undefined : current;
+      const ns = namespaceCode(current, state.hostVar);
+      const tag = JSON.stringify(node.tag);
+      const adjusted = JSON.stringify(svgLocalName(node.tag));
+      const tagExpr =
+        current === 'svg'
+          ? adjusted
+          : (current === 'inherited' || current === 'recipe') && adjusted !== tag
+            ? `(${ns} === 1 ? ${adjusted} : ${tag})`
+            : tag;
       const usedCompactEl =
         !isNestedHost &&
         tryEmitCompactElementClaim(
           state,
           cursor,
           name,
-          node.tag,
+          tagExpr,
           node.attributes,
           ownNamespace,
           node.children.length === 0,
@@ -199,7 +211,7 @@ export function emitClaimInto(
         emitClaimTake(state, cursor, name, here, node.span);
         emitClaimMismatch(
           state,
-          `${name}.nodeType !== 1 || ${state.helpers.global('String')}(${name}.localName || ${name}.tagName || "").toLowerCase() !== ${JSON.stringify(node.tag)}`,
+          `${name}.nodeType !== 1 || ${claimedLocalName(state, name, ns)} !== ${tagExpr}`,
           `expected element '${node.tag}' at ${here}`,
           node.span,
         );

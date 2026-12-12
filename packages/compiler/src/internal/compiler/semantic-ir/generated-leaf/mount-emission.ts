@@ -49,6 +49,7 @@ import {
   emissionNodes,
   type ElementContext,
   elementContext,
+  svgLocalName,
   namespaceCode,
   childContext,
   staticElementDirectory,
@@ -125,9 +126,8 @@ export function emitNode(
       !node.tag.includes('-') &&
       !node.attributes.some((attribute) => attribute.name.toLowerCase() === 'is');
     const doc = state.helpers.global('document');
-    const tag = JSON.stringify(node.tag);
-    const createHtml = `${doc}.createElement(${tag})`;
-    const createSvg = `${doc}.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${tag})`;
+    const createHtml = `${doc}.createElement(${JSON.stringify(node.tag)})`;
+    const createSvg = `${doc}.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(svgLocalName(node.tag))})`;
     const create =
       current === 'svg'
         ? createSvg

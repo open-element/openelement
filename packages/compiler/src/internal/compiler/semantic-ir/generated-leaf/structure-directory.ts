@@ -53,10 +53,27 @@ export function elementContext(parent: ElementContext, tag: string): ElementCont
   return directoryParentAllowed(tag) ? 'html' : 'restricted-html';
 }
 
+// HTML's foreign-content parser adjusts these local names. createElementNS
+// preserves the supplied spelling, so mount and claim need the same mapping.
+// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
+const svgLocalNames = new Map(
+  `altGlyph altGlyphDef altGlyphItem animateColor animateMotion animateTransform clipPath
+   feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting
+   feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR
+   feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting
+   feSpotLight feTile feTurbulence foreignObject glyphRef linearGradient radialGradient textPath`
+    .split(/\s+/)
+    .map((name) => [name.toLowerCase(), name]),
+);
+
+export function svgLocalName(tag: string): string {
+  return svgLocalNames.get(tag) ?? tag;
+}
+
 // The integration point itself is SVG. Only its children switch to HTML.
 export function childContext(current: ElementContext, tag: string): ElementContext {
   return (current === 'svg' || current === 'inherited' || current === 'recipe') &&
-    (tag === 'desc' || tag === 'title')
+    (tag === 'desc' || tag === 'title' || tag === 'foreignobject')
     ? 'html-in-svg'
     : current;
 }

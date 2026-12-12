@@ -35,6 +35,7 @@ export {
   directoryParentAllowed,
   type ElementContext,
   elementContext,
+  svgLocalName,
   namespaceCode,
   childContext,
   isDirectoryRootComponent,

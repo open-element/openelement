@@ -55,9 +55,7 @@ describe('generated-element SVG subtrees', () => {
   });
 
   test('camelCase SVG tags stay outside the admitted tag grammar', () => {
-    // `TAG_PATTERN` is lowercase-only, so `foreignObject`/`linearGradient` are
-    // refused instead of being created in the wrong namespace; the subtree's
-    // namespace stays SVG for every admitted (lowercase) descendant.
+    // The parser adjusts lowercase tags in SVG. The source grammar stays lowercase.
     expect(() =>
       compile('  return <svg viewBox="0 0 16 16"><foreignObject></foreignObject></svg>;\n'),
     ).toThrow(/OEIR_LEAF_UNSUPPORTED_TAG/);

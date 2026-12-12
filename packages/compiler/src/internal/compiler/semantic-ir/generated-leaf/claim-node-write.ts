@@ -226,11 +226,20 @@ export function emitClaimStaticAttributeSeed(
   );
 }
 
+/** HTML compares folded names. SVG DOM local names are case-sensitive. */
+export function claimedLocalName(state: EmitState, element: string, namespace: string): string {
+  if (namespace === '1') return `${element}.localName`;
+  const html = `${state.helpers.global('String')}(${element}.localName || ${element}.tagName || "").toLowerCase()`;
+  return namespace && namespace !== '2'
+    ? `(${namespace} === 1 ? ${element}.localName : ${html})`
+    : html;
+}
+
 export function tryEmitCompactElementClaim(
   state: EmitState,
   cursor: string,
   elementVar: string,
-  tag: string,
+  tagExpr: string,
   attributes: readonly FunctionModelAttribute[],
   namespace: OwnNamespace | undefined,
   emptyChildren: boolean,
@@ -253,7 +262,7 @@ export function tryEmitCompactElementClaim(
   const column = anchor?.column ?? 0;
   push(
     state,
-    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg});`,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg});`,
     anchor,
   );
   return true;
@@ -324,7 +333,7 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
       `    const origin = line === 0 ? ${state.helpers.global('undefined')} : { file: __oe_file, line, column };`,
       `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,
       '    cursor.node = el.nextSibling;',
-      `    if (el.nodeType !== 1 || ${state.helpers.global('String')}(el.localName || el.tagName || "").toLowerCase() !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
+      `    if (el.nodeType !== 1 || ${claimedLocalName(state, 'el', own ? 'ns' : '')} !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
       `    ${namespaceCheck}`,
       `    ${assertSeed}(el, attrs, where, skip, origin);`,
       `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where, origin);`,
