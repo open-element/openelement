@@ -66,9 +66,6 @@ export class FunctionFrontendBuilder {
   declare ensureRecipeId: ExpressionMethods['ensureRecipeId'];
   declare registerChildrenRecipe: ExpressionMethods['registerChildrenRecipe'];
   declare expression: ExpressionMethods['expression'];
-  declare misplacedRefCall: ExpressionMethods['misplacedRefCall'];
-  declare refHandleReadIn: ExpressionMethods['refHandleReadIn'];
-  declare containsPropsChildrenRead: ExpressionMethods['containsPropsChildrenRead'];
   declare refIntrinsicImport: ExpressionMethods['refIntrinsicImport'];
   declare admitsLifecycle: LifecycleMethods['admitsLifecycle'];
   declare buildLifecycleHook: LifecycleMethods['buildLifecycleHook'];

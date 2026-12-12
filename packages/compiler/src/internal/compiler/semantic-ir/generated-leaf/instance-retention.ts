@@ -122,87 +122,32 @@ function setupGatewayPasses(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   imports: ModuleImportContext | undefined,
 ): boolean {
-  // `signal`/`computed` are the only host-binding resource kinds. A `local`
-  // snapshot and a `16b-REF` handle are BOTH retained setup values: the handle
-  // is built by the factory (its notification callback, when present, reads the
-  // same captured scope), so both belong in `setupLocals`.
-  const hostBindings = new Set(
-    component.resources
-      .filter((resource) => resource.kind === 'signal' || resource.kind === 'computed')
-      .map((r) => r.name),
-  );
-  const setupLocals = new Set(
-    component.resources
-      .filter(
-        (resource) =>
-          (resource.kind === 'local' || resource.kind === 'ref' || resource.kind === 'context') &&
-          resource.recipeId === null &&
-          resource.expression !== null,
-      )
-      .map((resource) => resource.name),
-  );
-  for (const { name } of component.propsPattern?.bindings ?? []) setupLocals.add(name);
-  // `16b-LC` nested/hostless depth-1: a lifecycle callback is placement work,
-  // not a resource, but it reads the SAME retained setup scope. Any read the
-  // setup gateway cannot evaluate (host binding, recipe reference) keeps the
-  // component out of the retained-child plan (the lane's existing
-  // `UNBOUND_BINDING` gate then refuses the module).
-  for (const hook of component.lifecycle) {
-    const record = records.get(hook.callback.id);
-    if (record === undefined) return false;
-    if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
-    if (
-      !record.reads.every((read) =>
-        setupReadAllowed(read, setupLocals, component.propsParam, imports),
-      )
-    ) {
-      return false;
-    }
-  }
-  // `16b-CTX`: a provider THUNK is placement work too — it is re-read inside the
-  // retained factory on every connect, so it must be evaluable there.
-  for (const provider of component.contextProviders) {
-    for (const ref of [provider.token, provider.value]) {
-      const record = records.get(ref.id);
-      if (record === undefined) return false;
-      if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
-      if (
-        !record.reads.every((read) =>
-          setupReadAllowed(read, setupLocals, component.propsParam, imports),
-        )
-      ) {
-        return false;
-      }
-    }
-  }
+  // Setup snapshots, ref handles and context values share one retained scope.
+  const setupLocals = new Set<string>();
+  const expressions: LoweredExpressionRecord['id'][] = [];
   for (const resource of component.resources) {
     if (resource.recipeId !== null || resource.expression === null) continue;
-    if (resource.kind !== 'local' && resource.kind !== 'ref' && resource.kind !== 'context') {
+    if (resource.kind !== 'local' && resource.kind !== 'ref' && resource.kind !== 'context')
       continue;
-    }
-    const record = records.get(resource.expression.id);
-    if (record === undefined) return false;
-    if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
-    for (const read of record.reads) {
-      if (isPropsRead(read, component.propsParam)) continue;
-      if (setupLocals.has(read.name) || setupLocals.has(read.binding.name)) continue;
-      if (
-        read.value === 'plain' &&
-        read.binding.name === read.name &&
-        read.binding.scope.path === 'global'
-      ) {
-        continue;
-      }
-      // `16b-CTX`: a static import is a direct module reference (never a host
-      // binding), so a token imported from a tokens module is evaluable here.
-      if (imports !== undefined && imports.byLocal.has(read.name)) continue;
-      if (hostBindings.has(read.name) || hostBindings.has(read.binding.name)) return false;
-      // Every remaining read becomes a host binding in `declareReads`; the
-      // retained setup scope has no bindings channel.
-      return false;
-    }
+    setupLocals.add(resource.name);
+    expressions.push(resource.expression.id);
   }
-  return true;
+  for (const { name } of component.propsPattern?.bindings ?? []) setupLocals.add(name);
+  for (const hook of component.lifecycle) expressions.push(hook.callback.id);
+  for (const provider of component.contextProviders)
+    expressions.push(provider.token.id, provider.value.id);
+
+  // Resolve after collecting all locals so forward references have the same scope.
+  return expressions.every((id) => {
+    const record = records.get(id);
+    return (
+      record !== undefined &&
+      !record.lowered.includes(RECIPE_REFERENCE_CALLEE) &&
+      record.reads.every((read) =>
+        setupReadAllowed(read, setupLocals, component.propsParam, imports),
+      )
+    );
+  });
 }
 
 /**

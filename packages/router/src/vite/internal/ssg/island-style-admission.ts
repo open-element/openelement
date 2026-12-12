@@ -319,48 +319,26 @@ export function admitIslandStyles(
     readonly root: 'light' | 'shadow' | 'closed' | undefined;
   },
 ): string[] {
+  function register(root: 'light' | 'shadow'): string[] {
+    registerIslandStyleDeclaration(styleContext, {
+      tagName: input.tagName,
+      root,
+      moduleId: input.absoluteModuleId,
+      filePath: input.filePath,
+      islandsDir: normalizeSeparators(input.islandsDir),
+      specifiers: input.styles,
+    });
+    return [...input.styles];
+  }
+
   switch (input.identity.kind) {
     case 'light-producer':
     case 'light-no-producer':
-      registerIslandStyleDeclaration(styleContext, {
-        tagName: input.tagName,
-        root: 'light',
-        moduleId: input.absoluteModuleId,
-        filePath: input.filePath,
-        islandsDir: normalizeSeparators(input.islandsDir),
-        specifiers: input.styles,
-      });
-      return [...input.styles];
+      return register('light');
     case 'producer':
-      // M09-2e / #1803: the DSD style-link carrier exists for a shadow host
-      // with a compiled producer. The client build joins this declaration to
-      // the emitted asset and the generated SSR entry declares the canonical
-      // marked `<link>` inside the template; a missing asset fails closed there.
-      registerIslandStyleDeclaration(styleContext, {
-        tagName: input.tagName,
-        root: 'shadow',
-        moduleId: input.absoluteModuleId,
-        filePath: input.filePath,
-        islandsDir: normalizeSeparators(input.islandsDir),
-        specifiers: input.styles,
-      });
-      return [...input.styles];
+      return register('shadow');
     case 'missing-producer':
-      // 2026-11-20: a CLIENT-ONLY island has no template because it has no
-      // server render at all — the browser creates the root and the compiler's
-      // emitted `.css` import plus the shell's adoption is a complete delivery.
-      // Refusing here would reject a sheet the build can actually deliver.
-      if (input.clientOnly) {
-        registerIslandStyleDeclaration(styleContext, {
-          tagName: input.tagName,
-          root: 'shadow',
-          moduleId: input.absoluteModuleId,
-          filePath: input.filePath,
-          islandsDir: normalizeSeparators(input.islandsDir),
-          specifiers: input.styles,
-        });
-        return [...input.styles];
-      }
+      if (input.clientOnly) return register('shadow');
       throw buildError(
         ISLAND_STYLES_SHADOW_UNWIRED_CODE,
         `Island "${input.filePath}" (<${input.tagName}>) declares openElement.styles on a ` +
@@ -372,63 +350,17 @@ export function admitIslandStyles(
           'and the browser adopts the emitted import (GH issue #1800).',
       );
     case 'lane-refused': {
-      // #1847: the scan's single-module compile has no cross-module recipe facts
-      // (a Vite host produces them AFTER this pass), so a COMPOSING island — the
-      // CRM `customer-form` shape, an island rendering an imported function
-      // component — is refused here while the recipe transform admits it. "The
-      // transform is the authoritative reporter" only holds for a module the
-      // transform ALSO refuses; for the admitted composition this branch used to
-      // be the silent drop itself (build green, no asset, no link, no
-      // diagnostic).
-      //
-      // Gate on the compiler's own evidence: only a refusal made EXCLUSIVELY of
-      // unresolved external-component references is the conservative cross-module
-      // answer. Any other refusal code is a fact the transform will hit too, so
-      // the pre-existing "record nothing, the transform reports it" posture is
-      // kept for it (a genuinely refused module never ships).
+      // #1847: the scan precedes cross-module recipe resolution. Only an
+      // unresolved component alone can defer to the authored root here.
       const crossModuleComposition =
         input.identity.diagnostics.length > 0 &&
         input.identity.diagnostics.every(
           (diagnostic) => diagnostic.code === CROSS_MODULE_COMPONENT_REFUSAL_CODE,
         );
       if (!crossModuleComposition) return [];
-      // Deliver on the AUTHORED root's carrier, which is the only root fact this
-      // pass owns.
-      if (input.root !== 'shadow' && input.root !== 'closed') {
-        // A light root's sheet is a document resource + an emitted client asset;
-        // its delivery never depends on the DSD host producer this pass cannot
-        // prove. A genuinely refused module still fails the build on the
-        // transform's authored diagnostic before anything ships.
-        registerIslandStyleDeclaration(styleContext, {
-          tagName: input.tagName,
-          root: 'light',
-          moduleId: input.absoluteModuleId,
-          filePath: input.filePath,
-          islandsDir: normalizeSeparators(input.islandsDir),
-          specifiers: input.styles,
-        });
-        return [...input.styles];
-      }
-      if (input.clientOnly) {
-        // A client-only shadow island has no server render/template: the browser
-        // creates the root and the compiler's module-graph import + shell
-        // adoption is the complete delivery — the same rule as the
-        // `missing-producer` client-only case above.
-        registerIslandStyleDeclaration(styleContext, {
-          tagName: input.tagName,
-          root: 'shadow',
-          moduleId: input.absoluteModuleId,
-          filePath: input.filePath,
-          islandsDir: normalizeSeparators(input.islandsDir),
-          specifiers: input.styles,
-        });
-        return [...input.styles];
-      }
-      // A SERVER-RENDERED shadow composite must declare its sheet INSIDE the DSD
-      // template, and this pass cannot prove the cross-module transform emits
-      // the host producer for it (the generated entry cannot pair one from a
-      // `lane-refused` identity). Dropping the sheet is the defect, so fail
-      // closed with the existing coded shadow-carrier refusal.
+      if (input.root !== 'shadow' && input.root !== 'closed') return register('light');
+      if (input.clientOnly) return register('shadow');
+      // Server-rendered shadow styles need a proven DSD producer.
       throw buildError(
         ISLAND_STYLES_SHADOW_UNWIRED_CODE,
         `Island "${input.filePath}" (<${input.tagName}>) composes an imported component and ` +

@@ -412,6 +412,25 @@ describe('16b-REF node handle — emitted artifact contract (Node)', () => {
     expect(messages(thrown).join('\n')).toContain('field');
   });
 
+  test.each([
+    ['field.current ?? ref() ?? props.children', 'props.children is a recipe projection channel'],
+    ['field.current ?? ref()', 'ref(...) is a COMPILED DECLARATION'],
+  ])('expression refusal priority is independent of source order in %s', (expression, expected) => {
+    const result = compileFunctionModule(
+      `import { ref } from '@openelement/element';
+       function Card(props) {
+         const field = ref<HTMLInputElement>();
+         return <span>{${expression}}</span>;
+       }`,
+      '/proj/src/ref-priority.tsx',
+      {
+        importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+        lifecycleAdmission: { admission: 'root', root: 'Card' },
+      },
+    );
+    expect(result.diagnostics[0]?.message).toContain(expected);
+  });
+
   test('R14 a model compiled with an admission the generator cannot carry never drops the handle', () => {
     // The frontend admits module-wide; the GENERATOR owns placement. A handle in
     // a component the retention plan does not carry as a retained setup body has

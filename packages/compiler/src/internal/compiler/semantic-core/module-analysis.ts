@@ -435,6 +435,18 @@ function analyzeSourceModule(
     }
   }
 
+  function recordRegistration(node: ts.CallExpression): void {
+    const tag = stringArgument(node);
+    if (tag && isCustomElementTag(tag)) defined.add(tag);
+    const first = node.arguments[0];
+    if (
+      (tag !== undefined && tag === exportedTagName) ||
+      (first && ts.isIdentifier(first) && first.text === 'tagName')
+    ) {
+      usesExportedTagName = true;
+    }
+  }
+
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const expression = node.expression;
@@ -463,15 +475,7 @@ function analyzeSourceModule(
             ),
           )
         ) {
-          const tag = stringArgument(node);
-          if (tag && isCustomElementTag(tag)) defined.add(tag);
-          if (tag !== undefined && tag === exportedTagName) usesExportedTagName = true;
-          if (
-            node.arguments[0] &&
-            ts.isIdentifier(node.arguments[0]) &&
-            node.arguments[0].text === 'tagName'
-          )
-            usesExportedTagName = true;
+          recordRegistration(node);
         }
         const isElementJsxFactory =
           imports.isRuntimeNamedImport(
@@ -498,15 +502,7 @@ function analyzeSourceModule(
         expression.name.text === 'define' &&
         isCustomElementsRegistry(expression.expression, imports)
       ) {
-        const tag = stringArgument(node);
-        if (tag && isCustomElementTag(tag)) defined.add(tag);
-        if (tag !== undefined && tag === exportedTagName) usesExportedTagName = true;
-        if (
-          node.arguments[0] &&
-          ts.isIdentifier(node.arguments[0]) &&
-          node.arguments[0].text === 'tagName'
-        )
-          usesExportedTagName = true;
+        recordRegistration(node);
       }
     }
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {

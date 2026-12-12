@@ -1,15 +1,4 @@
-/**
- * The function frontend expression pass: recipe identity and expression lowering.
- *
- * Split out of `function-frontend.ts` (Alpha18 bigpass-l2); every body below is
- * the original builder's method text moved verbatim. The methods live in a
- * receiver-typed method table that `function-frontend-builder.ts` installs on
- * the ONE builder prototype: the frontend is a single state machine whose
- * passes call each other in both directions (an expression lowers a JSX recipe
- * through the node walk, the node walk lowers slots back through the expression
- * pass), so a table keeps the bodies byte-identical while every module stays a
- * DAG leaf that imports only the type of the shared receiver.
- */
+/** Expression lowering and JSX recipe identity for the function frontend. */
 
 import ts from 'typescript';
 import type { LowerExpressionOptions } from './expression-registry.ts';
@@ -21,6 +10,57 @@ import type { EvaluationMode } from './scope-resolution.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
 export const RECIPE_REFERENCE_CALLEE = '__oe_recipe_ref';
+
+// Walk the value once. Nested JSX is lowered separately as a recipe.
+// Keep diagnostic priority independent of source order: children, ref call, handle.
+function expressionReads(
+  builder: FunctionFrontendBuilder,
+  node: ts.Node,
+  checkHandles: boolean,
+): {
+  children: boolean;
+  misplacedRef: ts.CallExpression | null;
+  handle: string | null;
+} {
+  const props = builder.currentPropsParam;
+  let misplacedRef: ts.CallExpression | null = null;
+  let handle: string | null = null;
+  function visit(current: ts.Node): boolean {
+    if (
+      ts.isJsxElement(current) ||
+      ts.isJsxSelfClosingElement(current) ||
+      ts.isJsxFragment(current)
+    )
+      return false;
+    if (
+      props !== null &&
+      ts.isPropertyAccessExpression(current) &&
+      ts.isIdentifier(current.expression) &&
+      current.expression.text === props &&
+      current.name.text === 'children'
+    )
+      return true;
+    if (
+      misplacedRef === null &&
+      ts.isCallExpression(current) &&
+      builder.refIntrinsicImport(current) !== null
+    ) {
+      misplacedRef = current;
+    }
+    if (
+      checkHandles &&
+      handle === null &&
+      ts.isIdentifier(current) &&
+      builder.refHandleNames.has(current.text) &&
+      builder.resolved.resolveIdentifier(current)?.origin.form === 'local'
+    ) {
+      handle = current.text;
+    }
+    return ts.forEachChild(current, visit) ?? false;
+  }
+  const children = visit(node);
+  return { children, misplacedRef, handle };
+}
 
 export const expressionMethods = {
   // ── recipe identity ────────────────────────────────────────────────────
@@ -80,7 +120,12 @@ export const expressionMethods = {
     // `props.children && …` test would otherwise pass the opaque recipe object
     // to a value consumer. JSX subtrees are skipped: they are replaced by recipe
     // references, and their own child slots are built by the node walk.
-    if (this.containsPropsChildrenRead(node)) {
+    const { children, misplacedRef, handle } = expressionReads(
+      this,
+      node,
+      mode !== 'handler' && options.asyncEvent !== true && this.refHandleNames.size > 0,
+    );
+    if (children) {
       this.fail(
         node,
         CODES.form,
@@ -94,7 +139,6 @@ export const expressionMethods = {
     // stand-in and then throw at MOUNT — a build defect surfacing as a runtime
     // one. Refuse it at the authored span instead; the legal spelling is
     // `const handle = ref(cb?)` then `ref={handle}`.
-    const misplacedRef = this.misplacedRefCall(node);
     if (misplacedRef !== null) {
       this.fail(
         misplacedRef,
@@ -112,19 +156,16 @@ export const expressionMethods = {
     // would emit a snapshot that never refreshes — the silently-stale surface
     // class this lane exists to remove. Fail closed at the read, with the
     // authored span, instead of compiling a one-shot write.
-    if (mode !== 'handler' && options.asyncEvent !== true) {
-      const handle = this.refHandleReadIn(node);
-      if (handle !== null) {
-        this.fail(
-          node,
-          CODES.form,
-          `the ref handle '${handle}' is an attach/detach-only value: 'current' is written when ` +
-            'the node attaches and cleared when it detaches, and it notifies nothing. Read it ' +
-            'inside a ref attribute `ref={(el) => …}` or a callback body (ref(...) notification, ' +
-            'onConnect/onDispose/onPropertyChange/onError, event handler), not in a tracked slot',
-        );
-        return null;
-      }
+    if (handle !== null) {
+      this.fail(
+        node,
+        CODES.form,
+        `the ref handle '${handle}' is an attach/detach-only value: 'current' is written when ` +
+          'the node attaches and cleared when it detaches, and it notifies nothing. Read it ' +
+          'inside a ref attribute `ref={(el) => …}` or a callback body (ref(...) notification, ' +
+          'onConnect/onDispose/onPropertyChange/onError, event handler), not in a tracked slot',
+      );
+      return null;
     }
     const asyncEvent =
       options.asyncEvent === true ||
@@ -150,105 +191,6 @@ export const expressionMethods = {
       return null;
     }
     return { id: record.id, mode, span: record.authoredSpan };
-  },
-
-  /**
-   * `16b-REF` — the first `ref(...)` CALL in this expression that is not the
-   * initializer of a ref-handle declaration, or `null`.
-   *
-   * `buildDeclaration` consumes the declaration's own call before any general
-   * lowering, so a call reaching {@linkcode expression} is by definition in a
-   * value position. Matching is binding provenance (a namespace member or a
-   * different module's `ref` is not the intrinsic), and JSX subtrees are
-   * skipped: their attribute positions are lowered by the node walk, whose own
-   * `ref` attribute handling is the SUPPORTED way to hand a handle to a node.
-   */
-  misplacedRefCall(this: FunctionFrontendBuilder, node: ts.Node): ts.Node | null {
-    let found: ts.Node | null = null;
-    const visit = (current: ts.Node): void => {
-      if (found !== null) return;
-      if (
-        ts.isJsxElement(current) ||
-        ts.isJsxSelfClosingElement(current) ||
-        ts.isJsxFragment(current)
-      ) {
-        return;
-      }
-      if (ts.isCallExpression(current) && this.refIntrinsicImport(current) !== null) {
-        found = current;
-        return;
-      }
-      ts.forEachChild(current, visit);
-    };
-    visit(node);
-    return found;
-  },
-
-  /**
-   * `16b-REF` — the first ref-handle name this expression reads, or `null`.
-   *
-   * Reads are matched by RESOLVED BINDING, not by spelling: a handle name is in
-   * {@linkcode refHandleNames} only for this component, and a local shadow in a
-   * nested scope resolves to a different binding. JSX subtrees are skipped for
-   * the same reason as {@linkcode containsPropsChildrenRead}: they become
-   * recipes, and their own attribute positions are classified separately.
-   */
-  refHandleReadIn(this: FunctionFrontendBuilder, node: ts.Node): string | null {
-    if (this.refHandleNames.size === 0) return null;
-    let found: string | null = null;
-    const visit = (current: ts.Node): void => {
-      if (found !== null) return;
-      if (
-        ts.isJsxElement(current) ||
-        ts.isJsxSelfClosingElement(current) ||
-        ts.isJsxFragment(current)
-      ) {
-        return;
-      }
-      if (ts.isIdentifier(current) && this.refHandleNames.has(current.text)) {
-        const binding = this.resolved.resolveIdentifier(current);
-        if (binding !== undefined && binding.origin.form === 'local') {
-          found = current.text;
-          return;
-        }
-      }
-      ts.forEachChild(current, visit);
-    };
-    visit(node);
-    return found;
-  },
-
-  /**
-   * Does this expression read `props.children` outside any replaced JSX subtree?
-   * JSX nodes are skipped because the expression lowering replaces them with a
-   * recipe reference; their child slots belong to the later node walk.
-   */
-  containsPropsChildrenRead(this: FunctionFrontendBuilder, node: ts.Node): boolean {
-    const propsParam = this.currentPropsParam;
-    if (propsParam === null) return false;
-    let found = false;
-    const visit = (current: ts.Node): void => {
-      if (found) return;
-      if (
-        ts.isJsxElement(current) ||
-        ts.isJsxSelfClosingElement(current) ||
-        ts.isJsxFragment(current)
-      ) {
-        return;
-      }
-      if (
-        ts.isPropertyAccessExpression(current) &&
-        ts.isIdentifier(current.expression) &&
-        current.expression.text === propsParam &&
-        current.name.text === 'children'
-      ) {
-        found = true;
-        return;
-      }
-      ts.forEachChild(current, visit);
-    };
-    visit(node);
-    return found;
   },
 
   /**

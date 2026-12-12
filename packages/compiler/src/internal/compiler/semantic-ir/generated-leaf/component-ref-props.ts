@@ -17,10 +17,83 @@ import {
   registerRefresh,
 } from './emission.ts';
 import {
+  type FunctionModelComponent,
   type FunctionModelAttribute,
   type FunctionModelComponentRef,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { localComponentAcceptsReference } from './structure-claimability.ts';
+
+/** Mount and SSR must agree on what a local child can receive and own. */
+export function admitLocalComponentRef(
+  state: EmitState,
+  node: FunctionModelComponentRef,
+  target: FunctionModelComponent,
+): boolean {
+  const span = node.span;
+  if (!localComponentAcceptsReference(target, node)) {
+    diag(
+      state,
+      'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+      `component '<${node.name}>' does not declare a props parameter, but this reference passes props or children`,
+      span,
+    );
+    return false;
+  }
+  if (
+    target.resources.some((resource) => resource.kind === 'signal' || resource.kind === 'computed')
+  ) {
+    diag(
+      state,
+      'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+      `component '<${node.name}>' owns signal/computed resources; a child instance cannot resolve host bindings without sharing the parent instance (M06b2/M07 own it)`,
+      span,
+    );
+    return false;
+  }
+  return true;
+}
+
+/** Null is a valid absent value. Undefined signals a diagnosed refusal. */
+export function resolveComponentChildren(
+  state: EmitState,
+  node: FunctionModelComponentRef,
+  phase: 'mount' | 'claim' | 'ssr',
+  projectsChildren: boolean,
+): string | null | undefined {
+  const id = node.childrenRecipeId;
+  if (id === null && !node.forwardsChildren && projectsChildren) {
+    diag(
+      state,
+      'OEIR_LEAF_MISSING_CHILDREN',
+      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
+      node.span,
+    );
+    return undefined;
+  }
+  const server = phase === 'ssr';
+  const recipe = node.forwardsChildren
+    ? server
+      ? state.ssrChildrenRenderVar
+      : state.childrenRecipeVar
+    : id === null
+      ? null
+      : ((server ? state.ssrRecipeVars : state.recipeVars).get(id) ?? null);
+  if (id === null || recipe !== null) return recipe;
+  const missing =
+    phase === 'claim'
+      ? 'claim-time recipe'
+      : server
+        ? 'emitted SSR render function (it is not reachable from any admitted root)'
+        : 'emitted recipe (it is not reachable from any admitted root)';
+  diag(
+    state,
+    'OEIR_LEAF_MISSING_RECIPE',
+    `children recipe '${id}' of '<${node.name}>' has no ${missing}`,
+    node.span,
+  );
+  return undefined;
+}
 
 const CREATE_SPREAD_PROPS = `${INTERNAL_PREFIX}createSpreadProps`;
 
