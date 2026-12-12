@@ -4,7 +4,12 @@ import {
   createClaimSuite,
   type CompiledFixture as Fixture,
 } from './testlib/m08-browser-harness.ts';
-export { ssr, SETUPSUITE_TIMEOUT } from './testlib/m08-browser-harness.ts';
+export {
+  type RuntimePage,
+  type PageModule,
+  ssr,
+  SETUPSUITE_TIMEOUT,
+} from './testlib/m08-browser-harness.ts';
 import type { Page } from 'playwright';
 
 export const FILE = '/proj/src/claim-list-browser.tsx';
@@ -42,36 +47,4 @@ export let page: Page;
 export async function prepare(generated = fixture()): Promise<Fixture> {
   page = await suite.newPage(generated);
   return generated;
-}
-
-export interface RuntimePage {
-  claimRecipe(
-    owner: unknown,
-    recipe: unknown,
-    parent: Node,
-  ): {
-    readonly nodes: readonly Node[];
-    dispose(detach?: boolean): void;
-  };
-  insertRecipe(
-    owner: unknown,
-    recipe: unknown,
-    parent: Node,
-  ): { readonly nodes: readonly Node[]; dispose(detach?: boolean): void };
-  LifetimeScope: new () => { dispose(detach?: boolean): void };
-  signal<T>(value: T): { value: T };
-  runtimeProbe: {
-    reset(): void;
-    snapshot(): {
-      subscriptions: number;
-      unsubscribed: number;
-      owners: number;
-      projections: number;
-      rangeCleanups: number;
-    };
-  };
-}
-
-export interface PageModule {
-  [name: string]: (owner: unknown, host: unknown) => unknown;
 }

@@ -29,7 +29,7 @@ import {
   recordFor,
   declareReads,
 } from './emission.ts';
-import { emitClaimAttributeWrite } from './claim-attribute-write.ts';
+import { emitAttributeWrite } from './attribute-write.ts';
 import {
   normalizeTextRuns,
   textOrdinal,
@@ -229,15 +229,12 @@ export function emitClaimInto(
         }
         const slot = prepareClaimSlot(state, attribute.expression, records);
         if (slot === null) return;
-        const attributeName = attribute.name;
-        const channel = attribute.channel;
-        const span = attribute.span;
-        const accessor = attribute.accessor ?? '';
+        const { span, accessor = '' } = attribute;
         const adoptsInputValue =
           current !== 'svg' &&
           node.tag === 'input' &&
-          channel === 'property' &&
-          attributeName === 'value';
+          attribute.channel === 'property' &&
+          attribute.name === 'value';
         const tracking = runtimeSignalTracking(state, slot.record, records, slot.dependencies);
         if (tracking !== null) {
           phase2.push(() =>
@@ -247,16 +244,14 @@ export function emitClaimInto(
               tracking,
               span,
               (value, inputValueClaim) =>
-                emitClaimAttributeWrite(
+                emitAttributeWrite(
                   state,
                   name,
-                  attributeName,
-                  channel,
+                  attribute,
                   slot.record,
-                  span,
-                  inputValueClaim,
-                  '',
+                  'claim',
                   value,
+                  inputValueClaim,
                 ),
               adoptsInputValue,
               accessor,
@@ -270,15 +265,14 @@ export function emitClaimInto(
             slot.dependencies,
             span,
             (inputValueClaim) =>
-              emitClaimAttributeWrite(
+              emitAttributeWrite(
                 state,
                 name,
-                attributeName,
-                channel,
+                attribute,
                 slot.record,
-                span,
+                'claim',
+                undefined,
                 inputValueClaim,
-                accessor,
               ),
             adoptsInputValue,
           ),

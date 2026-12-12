@@ -8,6 +8,7 @@
  * value-shape channel (`classValueOf`, omitted when empty).
  */
 
+import { emitAttributeGuard } from './attribute-write.ts';
 import { type FunctionModelAttribute } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
@@ -115,11 +116,7 @@ export function emitSsrDynamicAttribute(
     push(state, `${slotCaptureVar} = ${valueVar} ?? "";`, attribute.span);
   }
   push(state, `if (${valueVar} !== null) {`, attribute.span);
-  push(
-    state,
-    `  ${state.helpers.use('assertSafeUrlAttribute')}(${literal}, ${valueVar});`,
-    attribute.span,
-  );
+  emitAttributeGuard(state, attribute, valueVar);
   push(
     state,
     `  ${outVar}.push(${JSON.stringify(` ${attribute.name}="`)}, ${state.helpers.use('escapeAttrValue')}(${valueVar}), ${JSON.stringify('"')});`,

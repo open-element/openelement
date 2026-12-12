@@ -6,7 +6,7 @@
  * - `mount-sink.ts` — sink entries and the append helpers;
  * - `mount-dispatch.ts` — the recursive nested-body entry point the branch/
  *   list/recipe families call back through;
- * - `mount-dom-emission.ts` — text/attribute writes and event/ref installation;
+ * - `mount-dom-emission.ts` — text writes and event/ref installation;
  * - `mount-when-emission.ts` — conditional branches and nested builders;
  * - `mount-list-emission.ts` — keyed/unkeyed list entries and reconciliation;
  * - `mount-component-ref-emission.ts` — module-local/cross-module component refs;
@@ -60,9 +60,9 @@ import {
   emitTextWrite,
   clientOnlyAttributeAdmitted,
   emitClientOnlyInstall,
-  emitAttributeWrite,
   attributeAdmitted,
 } from './mount-dom-emission.ts';
+import { emitAttributeWrite } from './attribute-write.ts';
 import { emitCondition } from './mount-when-emission.ts';
 import { emitList } from './mount-list-emission.ts';
 import { emitComponentRef } from './mount-component-ref-emission.ts';
@@ -182,10 +182,12 @@ export function emitNode(
       // Compare after coercion so each refresh still observes the authored
       // expression and repairs DOM edits. A custom element can observe an
       // assignment even when the assigned value matches.
-      const compareLiveValue =
+      const mode =
         compareEntryDataAttributes &&
         attribute.channel === 'attribute' &&
-        attribute.name.toLowerCase().startsWith('data-');
+        attribute.name.toLowerCase().startsWith('data-')
+          ? 'compare'
+          : 'mount';
       const tracking = runtimeSignalTracking(state, record, records, dependencies);
       if (tracking !== null) {
         emitRuntimeSignalSlot(
@@ -193,18 +195,7 @@ export function emitNode(
           record,
           tracking,
           attribute.span,
-          (value) =>
-            emitAttributeWrite(
-              state,
-              varName,
-              attribute.name,
-              attribute.channel,
-              record,
-              attribute.span,
-              compareLiveValue,
-              '',
-              value,
-            ),
+          (value) => emitAttributeWrite(state, varName, attribute, record, mode, value),
           state.listDepth > 0 ? (refresh) => registerRefresh(state, refresh) : undefined,
           attribute.accessor ?? '',
         );
@@ -212,16 +203,7 @@ export function emitNode(
       }
       if (dependencies.length === 0) {
         if (!readsEntryLocal(state, record)) {
-          emitAttributeWrite(
-            state,
-            varName,
-            attribute.name,
-            attribute.channel,
-            record,
-            attribute.span,
-            false,
-            attribute.accessor ?? '',
-          );
+          emitAttributeWrite(state, varName, attribute, record, 'mount');
           continue;
         }
         // Entry-local read without a reactive dependency: the enclosing entry
@@ -230,16 +212,7 @@ export function emitNode(
         registerRefresh(
           state,
           emitLocalRefresh(state, attribute.span, () =>
-            emitAttributeWrite(
-              state,
-              varName,
-              attribute.name,
-              attribute.channel,
-              record,
-              attribute.span,
-              compareLiveValue,
-              attribute.accessor ?? '',
-            ),
+            emitAttributeWrite(state, varName, attribute, record, mode),
           ),
         );
         continue;
@@ -247,16 +220,7 @@ export function emitNode(
       const refresh = nextName(state, 'refresh');
       push(state, `function ${refresh}() {`, attribute.span);
       state.indent += 1;
-      emitAttributeWrite(
-        state,
-        varName,
-        attribute.name,
-        attribute.channel,
-        record,
-        attribute.span,
-        compareLiveValue,
-        attribute.accessor ?? '',
-      );
+      emitAttributeWrite(state, varName, attribute, record, mode);
       state.indent -= 1;
       push(state, `}`);
       push(state, `${refresh}();`);

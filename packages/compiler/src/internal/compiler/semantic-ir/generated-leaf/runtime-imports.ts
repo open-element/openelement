@@ -15,7 +15,6 @@ export const GENERATED_LEAF_RUNTIME_SPECIFIER =
   '@openelement/element/internal/compiled/leaf-runtime';
 
 const RUNTIME_IMPORTS = [
-  'assertSafeUrlAttribute',
   'attributeValueOf',
   'bindSignalWrites',
   'createRecipe',
@@ -31,6 +30,7 @@ type OptionalRuntimeImport =
   | 'assertElementInHtmlNamespace'
   | 'assertElementInNamespace'
   | 'assertNestedHostStaticAttributeSeed'
+  | 'assertSafeUrlAttribute'
   | 'assertStaticAttributeSeed'
   | 'assertTextSlotMarker'
   | 'assertWhenAnchor'

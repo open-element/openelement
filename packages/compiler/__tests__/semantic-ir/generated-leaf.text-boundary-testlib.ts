@@ -1,5 +1,6 @@
 /** Shared helpers for the M08 text-boundary browser suite. */
 import {
+  claimPage,
   compileFixture,
   createClaimSuite,
   type CompiledFixture as Fixture,
@@ -7,7 +8,6 @@ import {
 export { ssr, SETUPSUITE_TIMEOUT } from './testlib/m08-browser-harness.ts';
 import type { JSHandle } from 'playwright';
 import { onTestFinished } from 'vitest';
-import type { PageModule, RuntimePage } from './generated-leaf.claim-list-testlib.ts';
 
 const FILE = '/proj/src/text-boundary-browser.tsx';
 
@@ -53,50 +53,12 @@ const suite = createClaimSuite('M08-text-boundary');
 export const { setupSuite, teardownSuite } = suite;
 let generated: Fixture | undefined;
 
-// This function runs in the fixture page. The handle keeps real DOM nodes,
-// scopes and observers on the browser side of the Playwright boundary.
-function helpers() {
-  const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
-    __oeRuntime: RuntimePage;
-    __oeModule: PageModule;
-  };
-  function parse(html: string) {
-    const host = document.createElement('div');
-    document.body.replaceChildren(host);
-    host.innerHTML = html;
-    return host;
-  }
-  function observe(host: Element) {
-    const mutations: string[] = [];
-    const record = (records: MutationRecord[]) => {
-      for (const change of records) mutations.push(change.type);
-    };
-    const observer = new MutationObserver(record);
-    observer.observe(host, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-    });
-    return {
-      take() {
-        record(observer.takeRecords());
-        return mutations.splice(0);
-      },
-      disconnect() {
-        observer.disconnect();
-      },
-    };
-  }
-  return { runtime, factories, parse, observe };
-}
-
 export async function prepare(): Promise<{
   generated: Fixture;
-  browser: JSHandle<ReturnType<typeof helpers>>;
+  browser: JSHandle<ReturnType<typeof claimPage>>;
 }> {
   generated ??= compileFixture(SOURCE, FILE);
   const page = await suite.newPage(generated);
   onTestFinished(() => page.close());
-  return { generated, browser: await page.evaluateHandle(helpers) };
+  return { generated, browser: await page.evaluateHandle(claimPage) };
 }

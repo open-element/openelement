@@ -185,3 +185,74 @@ export function createClaimSuite(label: string) {
     },
   };
 }
+
+export interface RuntimePage {
+  claimRecipe(
+    owner: unknown,
+    recipe: unknown,
+    parent: Node,
+  ): {
+    readonly nodes: readonly Node[];
+    dispose(detach?: boolean): void;
+  };
+  insertRecipe(
+    owner: unknown,
+    recipe: unknown,
+    parent: Node,
+  ): { readonly nodes: readonly Node[]; dispose(detach?: boolean): void };
+  LifetimeScope: new () => { dispose(detach?: boolean): void };
+  signal<T>(value: T): { value: T };
+  computed<T>(fn: () => T): { readonly value: T };
+  runtimeProbe: {
+    reset(): void;
+    snapshot(): {
+      subscriptions: number;
+      unsubscribed: number;
+      owners: number;
+      projections: number;
+      rangeCleanups: number;
+    };
+  };
+}
+
+export interface PageModule {
+  [name: string]: (owner: unknown, host: unknown) => unknown;
+}
+
+// This function runs in the fixture page. The handle keeps real DOM nodes,
+// scopes and observers on the browser side of the Playwright boundary.
+export function claimPage() {
+  const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+    __oeRuntime: RuntimePage;
+    __oeModule: PageModule;
+  };
+  function parse(html: string) {
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    host.innerHTML = html;
+    return host;
+  }
+  function observe(host: Element) {
+    const mutations: string[] = [];
+    const record = (records: MutationRecord[]) => {
+      for (const change of records) mutations.push(change.type);
+    };
+    const observer = new MutationObserver(record);
+    observer.observe(host, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    return {
+      take() {
+        record(observer.takeRecords());
+        return mutations.splice(0);
+      },
+      disconnect() {
+        observer.disconnect();
+      },
+    };
+  }
+  return { runtime, factories, parse, observe };
+}

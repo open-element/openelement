@@ -4,18 +4,22 @@
  * text-slot boundaries visible across that transition.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
-import { chromium, type Browser } from 'playwright';
-import { build } from 'vite';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { bindRuntime, instantiate } from './testlib/leaf-runtime.ts';
+import { STREAM_FRAME_URL_ATTRIBUTES } from '@openelement/protocol/stream-frame-policy';
+import {
+  claimPage,
+  compileFixture,
+  createClaimSuite,
+  ssr,
+  SETUPSUITE_TIMEOUT,
+  type CompiledFixture,
+} from './testlib/m08-browser-harness.ts';
+import { instantiate } from './testlib/leaf-runtime.ts';
 import { computed, signal } from '../../../element/src/internal/signal/framework.ts';
-import { ELEMENT_CLASSIFIER as CLASSIFIER, REPO_ROOT } from './testlib/element-classifier.ts';
+import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 
 const FILE = '/proj/src/dynamic-ssr.tsx';
 
@@ -76,29 +80,8 @@ function Composed(props) {
 }
 `;
 
-type SsrFunction = (
-  props?: Record<string, unknown>,
-  host?: { readonly bindings: Record<string, unknown> },
-) => string;
-
-interface GeneratedFixture {
-  readonly module: string;
-  readonly loaded: Record<string, unknown>;
-}
-
-function fixture(): GeneratedFixture {
-  const front = compileFunctionModule(SOURCE, FILE, { importClassifier: CLASSIFIER });
-  expect(front.diagnostics, 'frontend admission').toEqual([]);
-  const generated = generateLeafModule(front.module!);
-  expect(generated.diagnostics.map((item) => item.message)).toEqual([]);
-  expect(generated.module).not.toBeNull();
-  return { module: generated.module!, loaded: instantiate(generated.module!) };
-}
-
-function ssr(loaded: Record<string, unknown>, name: string): SsrFunction {
-  const value = loaded[`${name}__ssr`];
-  if (typeof value !== 'function') throw new Error(`missing ${name}__ssr`);
-  return value as SsrFunction;
+function fixture(): CompiledFixture {
+  return compileFixture(SOURCE, FILE);
 }
 
 function dynamicHost(): {
@@ -114,7 +97,7 @@ function dynamicHost(): {
 }
 
 describe('M08-1b dynamic SSR producer — Node contract', () => {
-  let generated: GeneratedFixture;
+  let generated: CompiledFixture;
 
   beforeAll(() => {
     generated = fixture();
@@ -179,6 +162,39 @@ describe('M08-1b dynamic SSR producer — Node contract', () => {
     ).toThrow('OEIR_LEAF_MISSING_VALUE: shown');
   });
 
+  test.each([...STREAM_FRAME_URL_ATTRIBUTES, 'hReF', 'formAction'])(
+    'guards %s across all three producers',
+    (name) => {
+      const generated = compileFixture(
+        `function Link(props) { return <a ${name}={props.url}>go</a>; }`,
+        FILE,
+      );
+      expect(generated.module.match(/assertSafeUrlAttribute\(/g)).toHaveLength(3);
+      expect(() =>
+        ssr(generated.loaded, 'Link')({ url: 'data:text/html,invalid' }, { bindings: {} }),
+      ).toThrow(expect.objectContaining({ code: 'OE_UNSAFE_URL_SINK' }));
+    },
+  );
+
+  test.each(['srCDoc', 'ONclick', 'DATA-oe-test'])(
+    'keeps the protocol refusal for a model-supplied %s',
+    (name) => {
+      const front = compileFunctionModule(
+        'function Link(props) { return <a title={props.url}>go</a>; }',
+        FILE,
+        { importClassifier: CLASSIFIER },
+      );
+      const root = front.module!.components[0]!.roots[0]!;
+      if (root.kind !== 'element') throw new Error('expected an anchor');
+      Object.assign(root.attributes[0]!, { name });
+      const module = generateLeafModule(front.module!).module!;
+      expect(module.match(/assertSafeUrlAttribute\(/g)).toHaveLength(3);
+      expect(() => ssr(instantiate(module), 'Link')({ url: 'ordinary' }, { bindings: {} })).toThrow(
+        expect.objectContaining({ code: 'OE_UNSAFE_URL_SINK' }),
+      );
+    },
+  );
+
   test('unsafe URL values are refused before a byte is produced; safe URLs escape', () => {
     const link = ssr(generated.loaded, 'Link');
     expect(link({ url: 'https://example.com/?a=1&b=2' }, { bindings: {} })).toBe(
@@ -194,7 +210,7 @@ describe('M08-1b dynamic SSR producer — Node contract', () => {
     expect((caught as { code?: string }).code).toBe('OE_UNSAFE_URL_SINK');
   });
 
-  test('conditions, keyed lists, void elements and composition enter the producer; property stays absent', () => {
+  test('conditions, keyed lists, void elements, composition and properties emit SSR producers', () => {
     // M08-2 admits a condition: its branch selection is a request-time fact, so
     // the producer is present even when both branches are static.
     expect(generated.module).toContain('function Conditional__ssr');
@@ -295,90 +311,54 @@ describe('M08-1b dynamic SSR producer — Node contract', () => {
   });
 });
 
-let runtimeBundle = '';
-let runtimeBundleDir = '';
-
-function harnessModule(module: string): string {
-  const factories = [...module.matchAll(/^export function (create\w+Recipe)\(/gm)].map(
-    (match) => match[1]!,
-  );
-  const body = bindRuntime(module, 'window.__oeRuntime');
-  return `(function () {\n${body}\nwindow.__oeModule = { ${factories.join(', ')} };\n})();\n`;
-}
-
-async function buildRuntimeBundle(): Promise<string> {
-  const dir = mkdtempSync(join(tmpdir(), 'oe-m08-1b-runtime-'));
-  runtimeBundleDir = dir;
-  const entry = join(dir, 'entry.ts');
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  writeFileSync(
-    entry,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `export { assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, isWhenEndMarker, leafClaimMismatch } from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export { emitComment, MARKERS, markerText, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
-      `export { computed, signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry, formats: ['iife'], name: '__oeRuntime', fileName: () => 'runtime.js' },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (output as Array<{ type: string; code?: string }>).find(
-    (item) => item.type === 'chunk',
-  );
-  if (chunk?.code === undefined) throw new Error('runtime bundle produced no chunk');
-  return chunk.code;
-}
-
-interface BrowserResult {
-  readonly claimError: string | null;
-  readonly claimMutations: number;
-  readonly sameNode: boolean;
-  readonly adopted: boolean;
-  readonly title: string | null;
-  readonly dataN: string | null;
-  readonly hidden: boolean;
-  readonly pText: string;
-  readonly spanText: string;
-  readonly afterPText: string;
-  readonly afterSpanText: string;
-  readonly afterDataN: string | null;
-  readonly afterHidden: boolean;
-  readonly updateMutations: number;
-}
-
 describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
-  let browser: Browser;
-  beforeAll(async () => {
-    runtimeBundle = await buildRuntimeBundle();
-    browser = await chromium.launch();
-  }, 60_000);
+  const suite = createClaimSuite('dynamic SSR');
+  beforeAll(suite.setupSuite, SETUPSUITE_TIMEOUT);
+  afterAll(suite.teardownSuite);
 
-  afterAll(async () => {
+  test('dynamic URL writes reject unsafe changes before mount, claim or refresh can write', async () => {
+    const generated = fixture();
+    const page = await suite.newPage(generated);
     try {
-      await browser?.close();
+      const browser = await page.evaluateHandle(claimPage);
+      const results = await browser.evaluate(
+        ({ runtime, factories }, html) => {
+          const unsafe = 'j&#10avascript:invalid';
+          return ['mount', 'claim', 'refresh'].map((phase) => {
+            const host = document.createElement('main');
+            if (phase !== 'mount') host.innerHTML = html;
+            const props = { url: phase === 'refresh' ? '/ok' : unsafe };
+            const propsChanged = runtime.signal(0);
+            const scope = new runtime.LifetimeScope();
+            try {
+              const recipe = factories.createLinkRecipe!(scope, {
+                props,
+                propsChanged,
+                bindings: {},
+              });
+              if (phase === 'mount') runtime.insertRecipe(scope, recipe, host);
+              else runtime.claimRecipe(scope, recipe, host);
+              if (phase === 'refresh') {
+                props.url = unsafe;
+                propsChanged.value++;
+              }
+              return null;
+            } catch (error) {
+              return [(error as { code?: string }).code, host.innerHTML];
+            } finally {
+              scope.dispose();
+            }
+          });
+        },
+        ssr(generated.loaded, 'Link')({ url: '/ok' }, { bindings: {} }),
+      );
+      expect(results).toEqual([
+        ['OE_UNSAFE_URL_SINK', ''],
+        ['OE_UNSAFE_URL_SINK', '<a href="/ok">go</a>'],
+        ['OE_UNSAFE_URL_SINK', '<a href="/ok">go</a>'],
+      ]);
     } finally {
-      if (runtimeBundleDir !== '') rmSync(runtimeBundleDir, { recursive: true, force: true });
+      await page.close();
     }
   });
 
@@ -387,38 +367,12 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
     const { host } = dynamicHost();
     const html = ssr(generated.loaded, 'Dynamic')({ title: 'a&b"c', label: 'x<y' }, host);
 
-    const page = await browser.newPage();
+    const page = await suite.newPage(generated);
     try {
-      await page.addScriptTag({ content: runtimeBundle });
-      await page.addScriptTag({ content: harnessModule(generated.module) });
-      const result = (await page.evaluate(
-        async ({ html, initial }) => {
-          interface SignalLike<T> {
-            value: T;
-          }
-          interface Scope {
-            dispose(detach?: boolean): void;
-          }
-          interface Projection {
-            readonly nodes: readonly Node[];
-            dispose(detach?: boolean): void;
-          }
-          interface Runtime {
-            claimRecipe(owner: unknown, recipe: unknown, parent: Node): Projection;
-            LifetimeScope: new () => Scope;
-            signal<T>(value: T): SignalLike<T>;
-            computed<T>(fn: () => T): { readonly value: T };
-          }
-          const runtime = (window as unknown as { __oeRuntime: Runtime }).__oeRuntime;
-          const factories = (
-            window as unknown as {
-              __oeModule: Record<string, (owner: unknown, host: unknown) => unknown>;
-            }
-          ).__oeModule;
-          document.body.innerHTML = '<div id="host"></div>';
-          const host = document.getElementById('host') as HTMLElement;
-          // The real browser parser consumes the Node-generated string.
-          host.innerHTML = html;
+      const browser = await page.evaluateHandle(claimPage);
+      const result = await browser.evaluate(
+        async ({ runtime, factories, parse, observe }, { html, initial }) => {
+          const host = parse(html);
           const parsed = host.firstChild as Element;
 
           const props = { title: initial.title, label: initial.label };
@@ -433,33 +387,13 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
             propsChanged,
           });
 
-          const mutations: string[] = [];
-          const observer = new MutationObserver((records) => {
-            for (const record of records) mutations.push(record.type);
-          });
-          observer.observe(host, {
-            subtree: true,
-            childList: true,
-            characterData: true,
-            attributes: true,
-          });
-
-          let claimError: string | null = null;
-          let projection: Projection | undefined;
-          try {
-            projection = runtime.claimRecipe(scope, recipe, host);
-          } catch (error) {
-            claimError = error instanceof Error ? error.message : String(error);
-          }
-          for (const record of observer.takeRecords()) mutations.push(record.type);
-          const claimMutations = mutations.length;
+          const observer = observe(host);
+          const projection = runtime.claimRecipe(scope, recipe, host);
+          const claimMutations = observer.take().length;
           const section = host.firstChild as Element;
           const before = {
             sameNode: section === parsed,
-            adopted:
-              projection !== undefined &&
-              projection.nodes.length > 0 &&
-              projection.nodes[0] === parsed,
+            adopted: projection.nodes[0] === parsed,
             title: section?.getAttribute('title') ?? null,
             dataN: section?.getAttribute('data-n') ?? null,
             hidden: section?.hasAttribute('hidden') ?? false,
@@ -473,34 +407,27 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
           shown.value = true;
           await Promise.resolve();
           await Promise.resolve();
-          for (const record of observer.takeRecords()) mutations.push(record.type);
+          const updateMutations = observer.take().length;
           observer.disconnect();
-          projection?.dispose(false);
+          projection.dispose(false);
           const afterSection = host.firstChild as Element;
           return {
-            claimError,
             claimMutations,
-            sameNode: before.sameNode,
-            adopted: before.adopted,
-            title: before.title,
-            dataN: before.dataN,
-            hidden: before.hidden,
-            pText: before.pText,
-            spanText: before.spanText,
+            ...before,
             afterPText: afterSection?.querySelector('p')?.textContent ?? '',
             afterSpanText: afterSection?.querySelector('span')?.textContent ?? '',
             afterDataN: afterSection?.getAttribute('data-n') ?? null,
             afterHidden: afterSection?.hasAttribute('hidden') ?? false,
-            updateMutations: mutations.length - claimMutations,
+            updateMutations,
           };
         },
         {
           html,
           initial: { label: 'x<y', count: 12, shown: false, title: 'a&b"c' },
         },
-      )) as BrowserResult;
+      );
 
-      expect(result.claimError).toBeNull();
+      expect(result.adopted).toBe(true);
       expect(result.claimMutations).toBe(0);
       expect(result.sameNode).toBe(true);
       expect(result.title).toBe('a&b"c');
@@ -528,37 +455,12 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
     const label = signal('a');
     const html = ssr(generated.loaded, 'Mixed')({}, { bindings: { label } });
 
-    const page = await browser.newPage();
+    const page = await suite.newPage(generated);
     try {
-      await page.addScriptTag({ content: runtimeBundle });
-      await page.addScriptTag({ content: harnessModule(generated.module) });
-      const result = (await page.evaluate(
-        async ({ html }) => {
-          interface SignalLike<T> {
-            value: T;
-          }
-          interface Scope {
-            dispose(detach?: boolean): void;
-          }
-          interface Projection {
-            readonly nodes: readonly Node[];
-            readonly owner: Scope;
-            dispose(detach?: boolean): void;
-          }
-          interface Runtime {
-            claimRecipe(owner: unknown, recipe: unknown, parent: Node): Projection;
-            LifetimeScope: new () => Scope;
-            signal<T>(value: T): SignalLike<T>;
-          }
-          const runtime = (window as unknown as { __oeRuntime: Runtime }).__oeRuntime;
-          const factories = (
-            window as unknown as {
-              __oeModule: Record<string, (owner: unknown, host: unknown) => unknown>;
-            }
-          ).__oeModule;
-          document.body.innerHTML = '<div id="host"></div>';
-          const host = document.getElementById('host') as HTMLElement;
-          host.innerHTML = html;
+      const browser = await page.evaluateHandle(claimPage);
+      const result = await browser.evaluate(
+        async ({ runtime, factories, parse, observe }, { html }) => {
+          const host = parse(html);
           const parsed = host.firstChild as Element;
           const section = parsed.querySelector('section') as Element;
 
@@ -569,25 +471,9 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
             bindings: { label },
             propsChanged: runtime.signal(0),
           });
-          const mutations: string[] = [];
-          const observer = new MutationObserver((records) => {
-            for (const record of records) mutations.push(record.type);
-          });
-          observer.observe(host, {
-            subtree: true,
-            childList: true,
-            characterData: true,
-            attributes: true,
-          });
-          let claimError: string | null = null;
-          let projection: Projection | undefined;
-          try {
-            projection = runtime.claimRecipe(scope, recipe, host);
-          } catch (error) {
-            claimError = error instanceof Error ? error.message : String(error);
-          }
-          for (const record of observer.takeRecords()) mutations.push(record.type);
-          const claimMutations = mutations.length;
+          const observer = observe(host);
+          const projection = runtime.claimRecipe(scope, recipe, host);
+          const claimMutations = observer.take().length;
           const rangeComments = [...section.childNodes]
             .filter((node) => node.nodeType === 8)
             .map((node) => node.nodeValue ?? '');
@@ -596,13 +482,13 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
           label.value = 'z';
           await Promise.resolve();
           await Promise.resolve();
-          for (const record of observer.takeRecords()) mutations.push(record.type);
+          const updateMutations = observer.take().length;
           observer.disconnect();
-          projection?.dispose(false);
+          projection.dispose(false);
           return {
-            claimError,
             claimMutations,
-            sameNode: projection !== undefined && projection.nodes[0] === parsed,
+            updateMutations,
+            sameNode: projection.nodes[0] === parsed,
             rangeComments,
             sectionInterior: [...section.children].map((node) => node.textContent ?? ''),
             spanText,
@@ -610,17 +496,8 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
           };
         },
         { html },
-      )) as {
-        claimError: string | null;
-        claimMutations: number;
-        sameNode: boolean;
-        rangeComments: string[];
-        sectionInterior: string[];
-        spanText: string;
-        afterSpanText: string;
-      };
-
-      expect(result.claimError).toBeNull();
+      );
+      expect(result.updateMutations).toBeGreaterThan(0);
       expect(result.claimMutations).toBe(0);
       expect(result.sameNode).toBe(true);
       // The server bytes carry the same paired markers the mount writes; the
