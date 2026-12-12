@@ -479,6 +479,7 @@ export function PageHome(props: {
                       {' 0'}
                     </span>
                     <open-counter
+                      data-pagefind-ignore
                       label={props.counterLabel}
                       reset={props.counterReset}
                       increment={props.counterAction}
@@ -494,7 +495,9 @@ export function PageHome(props: {
               <div class='home-layers' role='group' aria-label={props.layerTitle}>
                 <p class='home-layer-hint'>
                   <span class='home-layer-hint-fine'>{props.layerHint}</span>
-                  <span class='home-layer-hint-touch'>{props.layerHintTouch}</span>
+                  <span class='home-layer-hint-touch' data-pagefind-ignore>
+                    {props.layerHintTouch}
+                  </span>
                 </p>
                 <button
                   type='button'
