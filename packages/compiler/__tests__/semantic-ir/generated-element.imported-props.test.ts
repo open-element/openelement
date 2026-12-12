@@ -92,6 +92,12 @@ async function transformedPropertyType(environment: DevEnvironment) {
   )?.[1];
 }
 
+function expectTransformedType(environment: DevEnvironment, type: string, timeout = 2_000) {
+  return vi.waitFor(async () => expect(await transformedPropertyType(environment)).toBe(type), {
+    timeout,
+  });
+}
+
 test.each([
   ['/counter.tsx', '/tsconfig.json'],
   ['C:\\counter.tsx', 'C:/tsconfig.json'],
@@ -375,6 +381,23 @@ test('two component files share the project checker until the project changes', 
   }
 });
 
+function checkJsx(root: string, tag: string, entries: string[], options: ts.CompilerOptions = {}) {
+  const jsx = join(root, 'jsx.d.ts');
+  writeFileSync(
+    jsx,
+    `declare namespace JSX { interface IntrinsicElements { ${tag}: { children?: string } } }`,
+  );
+  return ts.getPreEmitDiagnostics(
+    ts.createProgram([...entries, jsx], {
+      strict: true,
+      noEmit: true,
+      types: [],
+      jsx: ts.JsxEmit.Preserve,
+      ...options,
+    }),
+  );
+}
+
 test('concrete TypeScript field proofs drive the same generated descriptors and JSX spread', async () => {
   const { root, config } = writeFixture();
   const forms = [
@@ -409,25 +432,11 @@ test('concrete TypeScript field proofs drive the same generated descriptors and 
     );
     return path;
   });
-  const jsx = join(root, 'jsx.d.ts');
-  writeFileSync(
-    jsx,
-    'declare namespace JSX { interface IntrinsicElements { span: { children?: string } } }',
-  );
   const plugin = compiledElementPlugin({
     generatedElementSite: () => ({ tag: 'proof-counter', root: 'shadow' }),
   });
   try {
-    expect(
-      ts.getPreEmitDiagnostics(
-        ts.createProgram([...entries, jsx], {
-          strict: true,
-          noEmit: true,
-          types: [],
-          jsx: ts.JsxEmit.Preserve,
-        }),
-      ),
-    ).toEqual([]);
+    expect(checkJsx(root, 'span', entries)).toEqual([]);
     const chunks = await buildChunks({
       ...config,
       plugins: [plugin],
@@ -628,20 +637,13 @@ test('relative type-package metadata can add, reselect, and restore an entry in 
     const environment = server.environments.client;
     expect(await transformedPropertyType(environment)).toBe('string');
     await vi.waitFor(() => expect(server.watcher.getWatched()[directory]).toContain('index.ts'));
-    const expectType = (type: string) =>
-      vi.waitFor(
-        async () => {
-          expect(await transformedPropertyType(environment)).toBe(type);
-        },
-        { timeout: 2_000 },
-      );
 
     writeFileSync(manifest, JSON.stringify({ types: './selected.ts' }));
-    await expectType('number');
+    await expectTransformedType(environment, 'number');
     writeFileSync(manifest, JSON.stringify({ types: './alternative.ts' }));
-    await expectType('boolean');
+    await expectTransformedType(environment, 'boolean');
     rmSync(manifest);
-    await expectType('string');
+    await expectTransformedType(environment, 'string');
   } finally {
     await server.close();
     rmSync(root, { recursive: true, force: true });
@@ -663,25 +665,18 @@ test('Vite follows declaration and manifest changes for a bare linked workspace 
   const server = await watchProps(config, false);
   try {
     const environment = server.environments.client;
-    const expectType = (type: string) =>
-      vi.waitFor(
-        async () => {
-          expect(await transformedPropertyType(environment)).toBe(type);
-        },
-        { timeout: 2_000 },
-      );
     expect(await transformedPropertyType(environment)).toBe('string');
     await vi.waitFor(() => expect(server.watcher.getWatched()[packageRoot]).toContain('index.ts'));
     writeFileSync(fallback, 'export type Input = { label: boolean };');
-    await expectType('boolean');
+    await expectTransformedType(environment, 'boolean');
     writeFileSync(manifest, JSON.stringify({ types: './number.ts' }));
-    await expectType('number');
+    await expectTransformedType(environment, 'number');
     writeFileSync(manifest, JSON.stringify({ types: './string.ts' }));
-    await expectType('string');
+    await expectTransformedType(environment, 'string');
     rmSync(manifest);
-    await expectType('boolean');
+    await expectTransformedType(environment, 'boolean');
     writeFileSync(fallback, 'export type Input = { label: string };');
-    await expectType('string');
+    await expectTransformedType(environment, 'string');
   } finally {
     await server.close();
     rmSync(root, { recursive: true, force: true });
@@ -819,25 +814,14 @@ test('creating a missing declaration recovers a refused transform without editin
 test('a default interface needs a separate named export to satisfy a named type import', async () => {
   const { root, entry, config } = writeFixture();
   const typeModule = join(root, 'input.ts');
-  const jsx = join(root, 'jsx.d.ts');
   const defaultInterface = 'export default interface Input { label: string }';
-  writeFileSync(
-    jsx,
-    'declare namespace JSX { interface IntrinsicElements { button: { children?: string } } }',
-  );
   writeFileSync(typeModule, defaultInterface);
   const checkTypeScript = () =>
-    ts.getPreEmitDiagnostics(
-      ts.createProgram([entry, jsx], {
-        strict: true,
-        noEmit: true,
-        types: [],
-        target: ts.ScriptTarget.ES2022,
-        module: ts.ModuleKind.ESNext,
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
-        jsx: ts.JsxEmit.Preserve,
-      }),
-    );
+    checkJsx(root, 'button', [entry], {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+    });
   const buildConfig = { ...config, build: { write: false, rolldownOptions: { input: entry } } };
   try {
     expect(checkTypeScript().map((diagnostic) => diagnostic.code)).toContain(2614);
@@ -879,13 +863,9 @@ test('a solution project uses a uniquely owning configuration and reloads its op
       );
     });
     writeChild(['']);
-    await waitForWatch(async () => {
-      expect(await transformedPropertyType(server.environments.client)).toBe('string');
-    });
+    await expectTransformedType(server.environments.client, 'string', 5_000);
     writeChild(['.app', '']);
-    await waitForWatch(async () => {
-      expect(await transformedPropertyType(server.environments.client)).toBe('number');
-    });
+    await expectTransformedType(server.environments.client, 'number', 5_000);
     writeFileSync(join(root, 'tsconfig.duplicate.json'), readFileSync(child, 'utf8'));
     writeFileSync(
       join(root, 'tsconfig.json'),

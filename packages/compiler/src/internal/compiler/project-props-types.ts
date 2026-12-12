@@ -3,11 +3,9 @@ import {
   canonicalPath,
   createModuleEffectRecorder,
   createProjectModuleCache,
-  type CompilerModuleProject,
   type CompilerProjectHandle,
   type CompilerTypeProjects,
   type ModuleInput,
-  type ProjectModuleResolver,
   type ProjectTypeObservation,
   projectOwner,
 } from './project-module-cache.ts';
@@ -62,15 +60,7 @@ interface ProjectRevision {
   readonly declarationCandidate: (file: string) => boolean;
 }
 
-export type {
-  CompilerModuleProject,
-  CompilerProjectHandle,
-  CompilerTypeProjects,
-  ModuleInput,
-  ProjectModuleResolver,
-  ProjectTypeObservation,
-};
-export { projectOwner };
+export type { ProjectTypeObservation };
 
 /** Vite observes mutable workspace links at their physical target, outside node_modules. */
 function linkedWorkspacePath(path: string): string | undefined {
@@ -458,19 +448,16 @@ export function createCompilerTypeProjects(): CompilerTypeProjects {
     // Global declarations can contribute through project membership without an
     // import edge from the component. Follow their real module edges as well.
     input.observe?.declarationScope(current.declarationCandidate);
-    for (const dependency of current.ambient) {
-      const key = canonicalPath(dependency.file);
-      if (seen.has(key)) continue;
+    function enqueue(dependency: Dependency, key = canonicalPath(dependency.file)) {
+      if (seen.has(key)) return;
       seen.add(key);
       watchDependency(input, dependency);
-      pending.push(dependency.file);
+      if (!dependency.missing) pending.push(dependency.module ?? dependency.file);
     }
+    for (const dependency of current.ambient) enqueue(dependency);
     for (const owner of pending) {
       for (const [key, dependency] of current.edges.get(canonicalPath(owner)) ?? []) {
-        if (seen.has(key)) continue;
-        seen.add(key);
-        watchDependency(input, dependency);
-        if (!dependency.missing) pending.push(dependency.module ?? dependency.file);
+        enqueue(dependency, key);
       }
     }
   }
