@@ -5,7 +5,9 @@ import {
   type CompiledFixture as Fixture,
 } from './testlib/m08-browser-harness.ts';
 export { ssr, SETUPSUITE_TIMEOUT } from './testlib/m08-browser-harness.ts';
-import type { Page } from 'playwright';
+import type { JSHandle } from 'playwright';
+import { onTestFinished } from 'vitest';
+import type { PageModule, RuntimePage } from './generated-leaf.claim-list-testlib.ts';
 
 const FILE = '/proj/src/text-boundary-browser.tsx';
 
@@ -49,33 +51,52 @@ function TableCell(props) {
 
 const suite = createClaimSuite('M08-text-boundary');
 export const { setupSuite, teardownSuite } = suite;
-export let page: Page;
 let generated: Fixture | undefined;
 
-export interface Prepared {
-  readonly generated: Fixture;
+// This function runs in the fixture page. The handle keeps real DOM nodes,
+// scopes and observers on the browser side of the Playwright boundary.
+function helpers() {
+  const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+    __oeRuntime: RuntimePage;
+    __oeModule: PageModule;
+  };
+  function parse(html: string) {
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    host.innerHTML = html;
+    return host;
+  }
+  function observe(host: Element) {
+    const mutations: string[] = [];
+    const record = (records: MutationRecord[]) => {
+      for (const change of records) mutations.push(change.type);
+    };
+    const observer = new MutationObserver(record);
+    observer.observe(host, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    return {
+      take() {
+        record(observer.takeRecords());
+        return mutations.splice(0);
+      },
+      disconnect() {
+        observer.disconnect();
+      },
+    };
+  }
+  return { runtime, factories, parse, observe };
 }
 
-export async function prepare(): Promise<Prepared> {
+export async function prepare(): Promise<{
+  generated: Fixture;
+  browser: JSHandle<ReturnType<typeof helpers>>;
+}> {
   generated ??= compileFixture(SOURCE, FILE);
-  page = await suite.newPage(generated);
-  return { generated };
-}
-
-export interface PairSnapshot {
-  readonly claimError: string | null;
-  readonly claimMutations: number;
-  readonly nodes: readonly string[];
-  readonly sameRoot: boolean;
-  readonly sameStart: boolean;
-  readonly sameEnd: boolean;
-  readonly textA: string;
-  readonly textB: string;
-  readonly staticText: string;
-  readonly updateMutations: readonly string[];
-  readonly textBNodeSame: boolean;
-  readonly startSameAfterUpdate: boolean;
-  readonly endSameAfterUpdate: boolean;
-  readonly afterDefaultDispose: number;
-  readonly afterDetachDispose: number;
+  const page = await suite.newPage(generated);
+  onTestFinished(() => page.close());
+  return { generated, browser: await page.evaluateHandle(helpers) };
 }
