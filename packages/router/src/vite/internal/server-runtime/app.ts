@@ -205,7 +205,10 @@ const FRAME_URL_ATTRIBUTES = new Map([
  */
 function readUrlProtocol(value: string | undefined): string | null {
   if (!value) return null;
-  return URL.parse(decodeUrlSchemeCharacterReferences(value))?.protocol ?? null;
+  const decoded = value.includes('&') ? decodeUrlSchemeCharacterReferences(value) : value;
+  // Without a base URL a protocol requires a colon, possibly supplied by a reference.
+  if (!decoded.includes(':')) return null;
+  return URL.parse(decoded)?.protocol ?? null;
 }
 
 function isJavaScriptUrl(value: string | undefined): boolean {

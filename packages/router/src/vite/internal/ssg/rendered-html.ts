@@ -252,9 +252,9 @@ export function visitRenderedTags(
       continue;
     }
     const closing = next === '/';
-    tagName.lastIndex = start + (closing ? 2 : 1);
-    const tag = tagName.exec(html);
-    if (!tag) {
+    const nameStart = start + (closing ? 2 : 1);
+    tagName.lastIndex = nameStart;
+    if (!tagName.test(html)) {
       index = start + 1;
       continue;
     }
@@ -271,7 +271,7 @@ export function visitRenderedTags(
     }
     const parsed = readAttributes(html, tagName.lastIndex);
     if (!parsed) return false;
-    const name = tag[0].toLowerCase();
+    const name = html.slice(nameStart, tagName.lastIndex).toLowerCase();
     const { attributes } = parsed;
     index = parsed.end;
     const htmlRules = htmlContent();
@@ -345,10 +345,9 @@ export function visitRenderedTags(
       }
       continue;
     }
-    const root = foreignRoots[foreignRoots.length - 1];
-    const foreignContent = !htmlRules && root !== undefined;
-    if (foreignContent) {
-      const point = integrationPoint(name, attributes, root.namespace);
+    const foreignRoot = htmlRules ? undefined : foreignRoots[foreignRoots.length - 1];
+    if (foreignRoot) {
+      const point = integrationPoint(name, attributes, foreignRoot.namespace);
       if (point === 'unprovable') return false;
       if (point === 'html') {
         // A self-closing integration point is empty; its children region never
@@ -374,12 +373,10 @@ export function visitRenderedTags(
       // subtree as MathML (`<math><svg>`) would misread its SVG integration
       // points, so the subtree is unreadable. Every other cross-namespace root
       // keeps the enclosing namespace and is modelled correctly.
-      if (foreignContent && name === 'svg' && root!.namespace === 'math') return false;
+      if (name === 'svg' && foreignRoot?.namespace === 'math') return false;
       // A foreign element inherits the adjusted current node's namespace; an
       // HTML-created root takes its tag name's namespace.
-      const namespace: ForeignNamespace = foreignContent
-        ? root!.namespace
-        : (name as ForeignNamespace);
+      const namespace = foreignRoot?.namespace ?? (name as ForeignNamespace);
       foreignRoots.push({ name, namespace });
       // A nested foreign subtree is markup whose structure the region's close
       // cannot prove anymore.
@@ -391,7 +388,7 @@ export function visitRenderedTags(
     // PLAINTEXT is an HTML parser state. Inside foreign content the element is
     // an ordinary foreign element and later markup is still parsed, so the walk
     // keeps scanning instead of stopping here.
-    if (name === 'plaintext' && !foreignContent) return true;
+    if (name === 'plaintext' && !foreignRoot) return true;
     if (!RAW_TEXT_TAGS.has(name)) {
       // A child element whose close the scan cannot follow may still be open
       // when the integration point's end tag arrives, so that close is not
@@ -404,7 +401,7 @@ export function visitRenderedTags(
     }
     const raw = readRawText(html, index, name);
     if (raw === undefined) return false;
-    if (foreignContent) {
+    if (foreignRoot) {
       // In foreign content these spellings are ordinary foreign elements whose
       // children the browser parses as markup, so the scan may only skip a
       // region that cannot contain a tag.

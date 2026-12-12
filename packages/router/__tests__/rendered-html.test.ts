@@ -78,6 +78,26 @@ test('tag names start at the opening delimiter and preserve attribute and openin
   ]);
 });
 
+test('tag offsets survive non-ASCII content and nested shadow and SVG boundaries', () => {
+  const html =
+    '🌐<é><template shadowrootmode="open"><SVG><foreignObject><IMG alt="中">' +
+    '</foreignObject></SVG></template><X-Next></X-Next>';
+  const seen: Array<[string, boolean, number]> = [];
+  expect(
+    visitRenderedTags(html, ({ name, inOpenShadow }, end) => {
+      seen.push([name, inOpenShadow, end]);
+    }),
+  ).toBe(true);
+  expect(seen).toEqual([
+    ['template', false, html.indexOf('<SVG>')],
+    ['svg', true, html.indexOf('<foreignObject>')],
+    ['foreignobject', true, html.indexOf('<IMG')],
+    ['img', true, html.indexOf('</foreignObject>')],
+    ['x-next', false, html.indexOf('</X-Next>')],
+  ]);
+  expect(visit(html + '<div title="unfinished').complete).toBe(false);
+});
+
 test('normal comments still hide their content from the walk', () => {
   const { tags, complete } = visit('<!-- <my-counter></my-counter> --><p>Copy</p>');
   expect(complete).toBe(true);

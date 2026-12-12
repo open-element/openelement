@@ -155,6 +155,7 @@ test('trusted JavaScript navigation carries late activations even before the fir
   expect(rows(host)).toEqual([['my-counter', 'load', file]]);
   for (const link of [
     '<a href="javascript:add()">Add</a>',
+    '<a href="JaVaScRiPt&#x3a;add()">Add</a>',
     '<a href="&#31;&#9;java&#115cript&colon;add()">Add</a>',
     '<a href="java&Tab;script&#58;add()">Add</a>',
     // V1-04: the protocol decoder is the ONE reader of the entity-decoded
@@ -180,6 +181,8 @@ test('trusted JavaScript navigation carries late activations even before the fir
     escaped,
     sandboxed,
     '<a href="/help#javascript:">Help</a>',
+    '<a href="javascript%3Aadd()">Relative URL</a>',
+    '<a href="javascript&colon">Incomplete reference</a>',
     '<a href="javascript://[">Invalid navigation URL</a>',
     '<a href="data:text/plain,Reference">Reference document</a>',
     '<a href="vbscript:">Legacy protocol</a>',
