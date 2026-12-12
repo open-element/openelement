@@ -198,7 +198,7 @@ export function emitClaimInto(
         emitClaimTake(state, cursor, name, here, node.span);
         emitClaimMismatch(
           state,
-          `${name}.nodeType !== 1 || String(${name}.localName || ${name}.tagName || "").toLowerCase() !== ${JSON.stringify(node.tag)}`,
+          `${name}.nodeType !== 1 || ${state.helpers.global('String')}(${name}.localName || ${name}.tagName || "").toLowerCase() !== ${JSON.stringify(node.tag)}`,
           `expected element '${node.tag}' at ${here}`,
           node.span,
         );

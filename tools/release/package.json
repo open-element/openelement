@@ -22,6 +22,7 @@
     "graph:check": "node ../repo/run-in.ts --root ../.. -- node tools/release/check-package-graph.ts",
     "consumer:packaged-app": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-native.ts",
     "gate:packed": "node ../repo/gate.ts --descriptor packed",
+    "gate:packed:publish-dry-run": "node ../repo/gate.ts --descriptor packed-publish-dry-run",
     "typecheck": "node ../repo/run-in.ts --root ../.. -- tsc --noEmit -p tools/tsconfig.json",
     "test": "node ../repo/run-in.ts --root ../.. -- vitest run --project tools",
     "consumer:packaged-unocss": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-unocss.ts",

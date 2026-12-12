@@ -115,27 +115,51 @@ test('verify checks tracked outputs before the site build and retains standalone
   ]);
 });
 
-test('both root release gates pack before the stock ABI consumer', () => {
+test('the root release gates differ only in the single producer before all packed checks', () => {
   const release = gateStepLists(scriptsAt('./package.json'), ['gate:release']);
-  const packed = gateStepLists(scriptsAt('../release/package.json'), ['gate:packed']);
+  const packed = gateStepLists(scriptsAt('../release/package.json'), [
+    'gate:packed',
+    'gate:packed:publish-dry-run',
+  ]);
   const nested = new Map([
     ['@openelement/tools-repo#gate:release', release.get('gate:release')!],
     ['@openelement/tools-release#gate:packed', packed.get('gate:packed')!],
+    [
+      '@openelement/tools-release#gate:packed:publish-dry-run',
+      packed.get('gate:packed:publish-dry-run')!,
+    ],
   ]);
-  const pack = '@openelement/tools-release#pack:dry-run';
-  const stock = '@openelement/tools-repo#component-abi:stock-consumer:check';
   const root = gateStepLists(scriptsAt('../../package.json'), ['gate:release', 'release:check']);
+  const pack = '@openelement/tools-release#pack:dry-run';
+  const publish = '@openelement/tools-release#publish:npm:dry-run';
+  const stock = '@openelement/tools-repo#component-abi:stock-consumer:check';
 
-  for (const [name, rootSteps] of root) {
-    const steps = rootSteps.flatMap((step) => nested.get(step) ?? [step]);
+  function expand(name: string, producer: string) {
+    const steps = root.get(name)!.flatMap((step) => nested.get(step) ?? [step]);
     expect(
-      steps.filter((step) => step === pack),
+      steps.filter((step) => step === pack || step === publish),
       name,
-    ).toHaveLength(1);
+    ).toEqual([producer]);
+    expect(steps.slice(0, steps.indexOf(producer)), name).toEqual([
+      ...release.get('gate:release')!,
+      '@openelement/tools-repo#generate:all',
+      '@openelement/tools-release#typecheck',
+    ]);
+    const checks = steps.slice(steps.indexOf(producer) + 1);
+    expect(checks.slice(0, 3), name).toEqual([
+      '@openelement/tools-release#package-artifacts:check:prepacked',
+      '@openelement/tools-release#pack-surface:check',
+      stock,
+    ]);
     expect(
       steps.filter((step) => step === stock),
       name,
     ).toHaveLength(1);
-    expect(steps.indexOf(stock), name).toBeGreaterThan(steps.indexOf(pack));
+    return steps;
   }
+
+  const ordinary = expand('gate:release', pack);
+  expect(expand('release:check', publish)).toEqual(
+    ordinary.map((step) => (step === pack ? publish : step)),
+  );
 });

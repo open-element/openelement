@@ -45,6 +45,11 @@ function visitAs<T extends ts.Node>(visit: ChildVisitor, node: T): T {
   return visit(node) as T;
 }
 
+/** Binding patterns contain runtime expressions in defaults and computed keys. */
+function visitBindingName(name: ts.BindingName, visit: ChildVisitor): ts.BindingName {
+  return ts.isIdentifier(name) ? name : visitAs(visit, name);
+}
+
 function isThisParameter(parameter: ts.ParameterDeclaration): boolean {
   return ts.isIdentifier(parameter.name) && parameter.name.text === 'this';
 }
@@ -65,9 +70,14 @@ function eraseParameters(
       changed = true;
       continue;
     }
+    const name = visitBindingName(parameter.name, visit);
     const initializer =
       parameter.initializer === undefined ? undefined : visitAs(visit, parameter.initializer);
-    if (!parameterNeedsErasure(parameter) && initializer === parameter.initializer) {
+    if (
+      !parameterNeedsErasure(parameter) &&
+      name === parameter.name &&
+      initializer === parameter.initializer
+    ) {
       erased.push(parameter);
       continue;
     }
@@ -78,7 +88,7 @@ function eraseParameters(
           parameter,
           parameter.modifiers,
           parameter.dotDotDotToken,
-          parameter.name,
+          name,
           undefined,
           undefined,
           initializer,
@@ -265,7 +275,7 @@ export function eraseTypeScriptSyntax(node: ts.Node, visit: ChildVisitor): ts.No
     return withAuthoredRange(
       ts.factory.updateVariableDeclaration(
         node,
-        node.name,
+        visitBindingName(node.name, visit),
         undefined,
         undefined,
         node.initializer === undefined ? undefined : visitAs(visit, node.initializer),

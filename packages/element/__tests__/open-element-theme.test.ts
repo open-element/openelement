@@ -16,8 +16,8 @@ interface ThemeDomHarness {
   created: () => number;
   /** How many observers were disconnected. */
   disconnected: () => number;
-  /** Fire the CURRENT observer's callback with one theme-attribute mutation. */
-  fireThemeMutation: () => void;
+  /** Fire the observer registered on a document root. */
+  fireThemeMutation: (root?: HTMLElement) => void;
   restore: () => void;
 }
 
@@ -27,14 +27,21 @@ function installThemeDom(): ThemeDomHarness {
   const previousObserver = globalThis.MutationObserver;
   let created = 0;
   let disconnected = 0;
-  let callback: MutationCallback | undefined;
+  const callbacks = new Map<Node, MutationCallback>();
   class Observer {
-    constructor(observerCallback: MutationCallback) {
+    target!: Node;
+    callback: MutationCallback;
+    constructor(callback: MutationCallback) {
       created++;
-      callback = observerCallback;
+      this.callback = callback;
     }
-    observe(): void {}
+    observe(target: Node, options: MutationObserverInit): void {
+      this.target = target;
+      callbacks.set(target, this.callback);
+      expect(options).toEqual({ attributes: true, attributeFilter: [THEME_ATTRIBUTE] });
+    }
     disconnect(): void {
+      callbacks.delete(this.target);
       disconnected++;
     }
   }
@@ -46,8 +53,8 @@ function installThemeDom(): ThemeDomHarness {
     dataset,
     created: () => created,
     disconnected: () => disconnected,
-    fireThemeMutation: () =>
-      callback?.(
+    fireThemeMutation: (root = document.documentElement) =>
+      callbacks.get(root)?.(
         [{ type: 'attributes', attributeName: THEME_ATTRIBUTE } as unknown as MutationRecord],
         {} as MutationObserver,
       ),
@@ -207,7 +214,7 @@ test('a reconnect resyncs a manager-written data-theme to the current document t
 
     // The host is disconnected, the document theme changes, and the manager's
     // own attribute survives on the element. The reconnect must treat that
-    // attribute as MANAGER state (the WeakSet says we wrote it), not as a
+    // attribute as MANAGER state (it matches the last broadcast), not as a
     // host-declared value, and resync it — the pre-fix code left the stale
     // `dark` in place and the host never followed the document again.
     manager.disconnect(host);
@@ -265,11 +272,169 @@ test('a host-declared data-theme is still never touched on reconnect (S1-01)', (
     manager.connect(host);
     manager.disconnect(host);
     manager.connect(host);
+    expect(harness.created()).toBe(0);
     // The host declared its data-theme itself: the manager never wrote it, so
     // the reconnect resync must not overwrite it with the document theme.
     expect(writes).toEqual([]);
     harness.fireThemeMutation();
     expect(writes).toEqual([]);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a host-owned theme neither receives broadcasts nor keeps the observer alive', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const own = themeHost('own');
+    const managed = themeHost('managed');
+    own.host.setAttribute(THEME_ATTRIBUTE, 'local');
+    manager.connect(managed.host);
+    manager.connect(own.host);
+    harness.dataset.theme = 'dark';
+    harness.fireThemeMutation();
+    expect(managed.writes).toEqual([`managed:${THEME_ATTRIBUTE}=dark`]);
+    expect(own.writes).toEqual([`own:${THEME_ATTRIBUTE}=local`]);
+    manager.disconnect(managed.host);
+    expect(harness.disconnected()).toBe(1);
+    manager.disconnect(own.host);
+    expect(harness.disconnected()).toBe(1);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('repeat connect reclassifies a host that declares and then removes its own theme', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const { host } = themeHost('change');
+    manager.connect(host);
+    host.setAttribute(THEME_ATTRIBUTE, 'local');
+    manager.connect(host);
+    expect(harness.disconnected()).toBe(1);
+    host.removeAttribute(THEME_ATTRIBUTE);
+    manager.connect(host);
+    expect(harness.created()).toBe(2);
+    harness.dataset.theme = 'dark';
+    harness.fireThemeMutation();
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+
+    // The observer can also discover the last removal before disconnect runs.
+    Object.defineProperty(host, 'isConnected', { value: false });
+    harness.fireThemeMutation();
+    expect(harness.disconnected()).toBe(2);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a theme declared while disconnected takes over until the host removes it (S1-01)', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const { host } = themeHost('override');
+    harness.dataset.theme = 'dark';
+    manager.connect(host);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+    manager.disconnect(host);
+    host.setAttribute(THEME_ATTRIBUTE, 'local');
+    manager.connect(host);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('local');
+    expect(harness.created()).toBe(1);
+
+    // Returning to the old broadcast value must not revive its stale ownership.
+    manager.reset();
+    harness.dataset.theme = 'light';
+    host.setAttribute(THEME_ATTRIBUTE, 'dark');
+    manager.connect(host);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+    expect(harness.created()).toBe(1);
+
+    host.removeAttribute(THEME_ATTRIBUTE);
+    manager.connect(host);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('light');
+    expect(harness.created()).toBe(2);
+    delete harness.dataset.theme;
+    harness.fireThemeMutation();
+    expect(host.hasAttribute(THEME_ATTRIBUTE)).toBe(false);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a host adopted into another document follows only its new root', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const local = themeHost('local');
+    const moved = themeHost('moved');
+    const frame = { documentElement: { dataset: { theme: 'light' } } } as Document;
+    harness.dataset.theme = 'dark';
+    manager.connect(local.host);
+    manager.connect(moved.host);
+    expect(harness.created()).toBe(1);
+
+    // Adoption can change ownerDocument before disconnectedCallback runs.
+    Object.defineProperty(moved.host, 'ownerDocument', { value: frame });
+    manager.disconnect(moved.host);
+    manager.connect(moved.host);
+    expect(moved.host.getAttribute(THEME_ATTRIBUTE)).toBe('light');
+    expect(harness.created()).toBe(2);
+    harness.dataset.theme = 'contrast';
+    frame.documentElement.dataset.theme = 'sepia';
+    harness.fireThemeMutation();
+    expect(local.host.getAttribute(THEME_ATTRIBUTE)).toBe('contrast');
+    expect(moved.host.getAttribute(THEME_ATTRIBUTE)).toBe('light');
+    harness.fireThemeMutation(frame.documentElement);
+    expect(moved.host.getAttribute(THEME_ATTRIBUTE)).toBe('sepia');
+
+    manager.disconnect(moved.host);
+    expect(harness.disconnected()).toBe(1);
+    manager.reset();
+    expect(harness.disconnected()).toBe(2);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('discarding an iframe releases its theme subscription, including on window reuse', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const view = new EventTarget();
+    const hide = (persisted: boolean) =>
+      view.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+    const frame = (theme: string) => ({
+      documentElement: { dataset: { theme } },
+      defaultView: view,
+    });
+    const first = frame('light');
+    const { host } = themeHost('frame');
+    const move = (target: typeof first) => {
+      Object.defineProperty(host, 'ownerDocument', { configurable: true, value: target });
+      manager.connect(host);
+    };
+    move(first);
+    hide(true);
+    first.documentElement.dataset.theme = 'sepia';
+    harness.fireThemeMutation(first.documentElement as HTMLElement);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('sepia');
+
+    // Removing the frame does not disconnect the custom elements in its document.
+    hide(false);
+    expect(harness.disconnected()).toBe(1);
+    manager.disconnect(host);
+    const second = frame('dark');
+    move(second);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+    manager.disconnect(host);
+    move(second);
+    manager.reset();
+    hide(false);
+    // Both an ordinary disconnect and reset removed their own pagehide handlers.
+    expect(harness.disconnected()).toBe(3);
   } finally {
     harness.restore();
   }

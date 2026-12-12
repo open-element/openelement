@@ -34,6 +34,7 @@ import {
   MOUNT_SCOPE,
   type RetentionPlan,
   MOUNT_HOST,
+  emitHostBindings,
   TRANSACTION_VAR,
   CLAIM_PARENT,
   MOUNT_PROPS,
@@ -68,7 +69,7 @@ import {
   emitClaimTimeRecipes,
 } from './claim-composition.ts';
 import { emitConditionClaim } from './claim-condition.ts';
-import { avoidShadowedListMinimum, emitClaimList } from './claim-list.ts';
+import { emitClaimList } from './claim-list.ts';
 import {
   CLAIM_ACTIVATION,
   claimError,
@@ -240,12 +241,6 @@ export function emitClaimFunction(
   }
   // A18-06 increment B: the SAME shared classification pass the mount body uses.
   const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
-  const imports = emission.imports;
-  state.claimShadowsMath =
-    propsName === 'Math' ||
-    localLines.some(({ name }) => name === 'Math') ||
-    imports?.byLocal.has('Math') === true ||
-    imports?.preambleShadowsMath === true;
   const conditions = setupConditions(state, records);
   const leafSetup = state.leafBody && localLines.length > 0;
   // 16b-LC retained-child: the ROOT retaining body opens exactly one instance pass before
@@ -364,7 +359,7 @@ export function emitClaimFunction(
       push(state, `const ${state.childrenRecipeVar} = ${MOUNT_PROPS}.children;`);
       push(
         state,
-        `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new Error("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
+        `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
       );
     }
     emitClaimHtmlNamespace(state, CLAIM_PARENT, '/', component.span);
@@ -436,28 +431,18 @@ export function emitClaimFunction(
   ) {
     prologue.push(`  const ${propsName} = ${MOUNT_PROPS};`);
   }
-  if (state.requiredBindings.size > 0) {
-    prologue.push(
-      `  const ${INTERNAL_PREFIX}requireBinding = (name) => { const value = ${MOUNT_HOST}.bindings[name]; if (value === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: " + name); return value; };`,
-    );
-    for (const binding of [...state.requiredBindings].sort()) {
-      prologue.push(
-        `  const ${binding} = ${INTERNAL_PREFIX}requireBinding(${JSON.stringify(binding)});`,
-      );
-    }
-  }
+  emitHostBindings(state, prologue);
   // `16b-LC` option 1a: the claim is a NEW connection, so the retained connect
   // callbacks are replayed here on the fresh per-connection scope before any
   // claim work. No setup is repeated (the callbacks come from the retained
   // instance record) and the probe is absent on the hook-free bytes path.
   if (connectReplaySource !== null) {
-    for (const line of emitLifecycleReplay(connectReplaySource)) prologue.push(line);
+    for (const line of emitLifecycleReplay(state, connectReplaySource)) prologue.push(line);
   }
   if (connectEnvReplaySource !== null) {
-    for (const line of emitLifecycleEnvReplay(connectEnvReplaySource)) prologue.push(line);
+    for (const line of emitLifecycleEnvReplay(state, connectEnvReplaySource)) prologue.push(line);
   }
   for (const line of compactClaimPrologueLines(state)) prologue.push(line);
-  if (state.requiredBindings.has('Math')) avoidShadowedListMinimum(state);
   const shift = fragmentLineCount(prologue);
   return {
     lines: [...prologue, ...state.lines, '}', ''],

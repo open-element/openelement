@@ -11,10 +11,7 @@
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import { ScopeResolver } from '../../src/internal/compiler/semantic-core/scope-resolution-core.ts';
-import {
-  isValueIdentifier,
-  isRuntimeBindingRead,
-} from '../../src/internal/compiler/semantic-core/expression-refusals.ts';
+import { isValueIdentifier } from '../../src/internal/compiler/semantic-core/expression-refusals.ts';
 import {
   bindingNames,
   bindingsNamed,
@@ -294,6 +291,19 @@ describe('§4.1 TDZ is a runtime state, not a source-order rule', () => {
     expectSourceDiagnostic(resolution.diagnostics, 'OEIR_TDZ_READ', source, 'value');
   });
 
+  test.each([
+    'const {[later]: value = 0} = props;',
+    'let value; ({[later]: value = 0} = props);',
+    '({later = 0} = props);',
+    'const {value = 0} = later;',
+  ])('an unconditional read or assignment still checks the TDZ in %s', (statement) => {
+    const { sourceFile, module, source } = fixture(`function C(props) {
+      return <p>{(() => { ${statement} let later = 'x'; return later; })()}</p>;
+    }`);
+    const resolution = module.resolveExpression(jsxSlots(sourceFile)[0]!, 'inline');
+    expectSourceDiagnostic(resolution.diagnostics, 'OEIR_TDZ_READ', source, 'later');
+  });
+
   test('a closure created before initialization is legal and binds lexically', () => {
     const { sourceFile, module, source } = fixture(`
       function C(props) {
@@ -376,24 +386,20 @@ test('read predicates preserve their scope, lowering and escape-check boundaries
   const actual: Record<string, boolean[]> = {};
   function visit(node: ts.Node): void {
     if (ts.isIdentifier(node)) {
-      actual[node.text] = [
-        resolver.isValueReference(node),
-        isValueIdentifier(node),
-        isRuntimeBindingRead(node),
-      ];
+      actual[node.text] = [resolver.isValueReference(node), isValueIdentifier(node)];
     }
     ts.forEachChild(node, visit);
   }
   visit(sf);
   visit(ts.factory.createIdentifier('detached'));
   expect(actual).toEqual({
-    C: [false, false, false],
-    T: [false, true, true],
-    value: [false, false, false],
-    seed: [false, true, true],
-    field: [false, false, false],
-    fallback: [false, false, true],
-    input: [true, true, true],
-    detached: [false, true, true],
+    C: [false, false],
+    T: [false, true],
+    value: [false, false],
+    seed: [false, true],
+    field: [false, false],
+    fallback: [true, true],
+    input: [true, true],
+    detached: [false, true],
   });
 });

@@ -70,7 +70,7 @@ import { HOST_ATTRIBUTES_KEY, HOST_ATTRIBUTES_VAR } from './emit-contract.ts';
 import { IDENTIFIER, emptyResult, hostTemplateRoot, moduleDiagnostic } from './emit-support.ts';
 import { collidingGeneratedNames } from '../generated-names.ts';
 import { buildPropertyEmission } from './emit-property.ts';
-import { NESTED_HOST_RECORD_ARG, admitsDirectShadowDriver } from './emit-shadow-driver.ts';
+import { NESTED_HOST_RECORD_ARG, directElementFactory } from './emit-shadow-driver.ts';
 
 export function generateElementModule(
   module: FunctionModelModule,
@@ -276,7 +276,7 @@ export function generateElementModule(
   const delegatesFocus = options.delegatesFocus === true;
   const formAssociated = options.formAssociated === true;
   const supports = leaf.hostFeatures;
-  const direct = admitsDirectShadowDriver(module, leaf, options);
+  const direct = directElementFactory(module, leaf, options);
   const hasDeclaredProperties = (options.properties?.length ?? 0) !== 0;
   const rowless = supports !== null && !hasDeclaredProperties;
   const hostPropsSeedImport = rowless
@@ -305,11 +305,13 @@ export function generateElementModule(
   const fields = hostFeatures.map(([key, , local]) => `${key}: ${local}`).join(', ');
   const featureArgument =
     supports === null || direct ? '' : fields === '' ? ', {}' : `, { ${fields} }`;
-  const shellFactory = direct
-    ? 'createDirectShadowElementClassWithProjection'
-    : supports === null
+  const shellFactory =
+    direct ??
+    (supports === null
       ? 'createGeneratedElementClass'
-      : 'createGeneratedElementClassWithFeatures';
+      : omitSsr && templateRoot === null
+        ? 'createGeneratedLightElementClassWithFeatures'
+        : 'createGeneratedElementClassWithFeatures');
   if (delegatesFocus && templateRoot === null) {
     return emptyResult(leaf, [
       moduleDiagnostic(
@@ -429,7 +431,7 @@ export function generateElementModule(
     ...(clientStyles.length === 0
       ? []
       : [`  styles: [${clientStyles.map((_, index) => names.styleImport(index)).join(', ')}],`]),
-    ...(direct
+    ...(direct && templateRoot !== null
       ? [
           `  source: ${JSON.stringify(`${module.file}#${rootName}`)},`,
           `  mount: ${rootName}${MOUNT_SUFFIX},`,

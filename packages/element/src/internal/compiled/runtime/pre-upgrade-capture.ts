@@ -274,10 +274,9 @@ export function ensurePreHydrationClickCapture(
   }
   preUpgradeCaptureRoots.set(pageKey, declared);
   if (preUpgradeCaptureTargets.has(target)) return;
-  // The accept closure holds the LIVE declared set: later merges into the
-  // same Set are visible to the filter without reinstalling listeners.
-  const accept = (event: Event, eventTarget: EventTarget): boolean =>
-    acceptPendingIslandEvent(event, eventTarget, declared);
+  // The live set includes declarations merged after these listeners were installed.
+  const accept = (_: Event, eventTarget: EventTarget, path?: EventTarget[]): boolean =>
+    acceptPendingIslandEvent(path, eventTarget, declared);
   for (const type of SUPPORTED_PRE_UPGRADE_EVENTS) {
     listenForPreUpgradeEvent(target, type, preUpgradePendingRecords, accept);
   }

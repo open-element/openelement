@@ -106,7 +106,10 @@ function emitExternalComponentRef(
   );
   state.indent -= 1;
   push(state, `} catch (error) { ${scopeVar}.dispose(true); throw error; }`);
-  push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  push(
+    state,
+    `${scopeVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${nodesVar}));`,
+  );
   sink.push({ kind: 'spread', name: nodesVar });
 }
 

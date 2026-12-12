@@ -98,6 +98,23 @@ function readRawText(
   return { contentStart: from, closeStart: match.index, end: parsed.end };
 }
 
+function isAsciiLetter(code: number): boolean {
+  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+}
+
+/** The scan admits only [A-Za-z][A-Za-z0-9:._-]*. */
+function readTagNameEnd(html: string, start: number): number {
+  if (!isAsciiLetter(html.charCodeAt(start))) return start;
+  for (let end = start + 1; end < html.length; end++) {
+    const code = html.charCodeAt(end);
+    if (isAsciiLetter(code) || (code >= 48 && code <= 57)) continue;
+    // The remaining punctuation is ':', '.', '_' and '-'.
+    if (code === 58 || code === 46 || code === 95 || code === 45) continue;
+    return end;
+  }
+  return html.length;
+}
+
 export interface RenderedTag {
   name: string;
   attributes: ReadonlyMap<string, string>;
@@ -175,13 +192,13 @@ function readCommentEnd(html: string, start: number): number | undefined {
  */
 function integrationPoint(
   name: string,
-  attributes: ReadonlyMap<string, string>,
+  attributes: ReadonlyMap<string, string> | undefined,
   namespace: ForeignNamespace,
 ): 'html' | 'none' | 'unprovable' {
   if (namespace === 'svg') return SVG_INTEGRATION_POINTS.has(name) ? 'html' : 'none';
   if (MATHML_TEXT_INTEGRATION_POINTS.has(name)) return 'html';
   if (name !== 'annotation-xml') return 'none';
-  const encoding = attributes.get('encoding');
+  const encoding = attributes?.get('encoding');
   if (encoding === undefined) return 'none';
   if (encoding.includes('&')) return 'unprovable';
   return HTML_INTEGRATION_POINT_ENCODINGS.has(encoding.toLowerCase()) ? 'html' : 'none';
@@ -196,7 +213,25 @@ export function visitRenderedTags(
   html: string,
   visit: (tag: RenderedTag, openingEnd: number) => boolean | void,
 ): boolean {
-  const tagName = /[A-Za-z][A-Za-z0-9:._-]*/y;
+  return scanRenderedTags(html, (name, attributes, inOpenShadow, end) =>
+    visit({ name, attributes: attributes ?? new Map(), inOpenShadow }, end),
+  );
+}
+
+/**
+ * The request-time bootstrap and the manifest only inspect tags. Pass the
+ * fields directly so bare tags allocate neither a tag object nor an empty Map.
+ * Visitors retaining a full tag use visitRenderedTags for distinct attributes.
+ */
+export function scanRenderedTags(
+  html: string,
+  visit: (
+    name: string,
+    attributes: ReadonlyMap<string, string> | undefined,
+    inOpenShadow: boolean,
+    openingEnd: number,
+  ) => boolean | void,
+): boolean {
   let index = 0;
   const templates: Array<'inert' | 'open' | 'closed'> = [];
   let inertTemplates = 0;
@@ -231,14 +266,14 @@ export function visitRenderedTags(
   while (index < html.length) {
     const start = html.indexOf('<', index);
     if (start < 0) break;
-    if (html.startsWith('<!--', start)) {
-      const end = readCommentEnd(html, start);
-      if (end === undefined) return false;
-      index = end;
-      continue;
-    }
     const next = html[start + 1];
     if (next === '!' || next === '?') {
+      if (html.startsWith('<!--', start)) {
+        const end = readCommentEnd(html, start);
+        if (end === undefined) return false;
+        index = end;
+        continue;
+      }
       // A CDATA section is recognized only while the adjusted current node is
       // not an HTML element; after a breakout the same bytes are a bogus
       // comment ending at the first `>`, after which markup is live. This scan
@@ -252,17 +287,24 @@ export function visitRenderedTags(
       continue;
     }
     const closing = next === '/';
-    tagName.lastIndex = start + (closing ? 2 : 1);
-    const tag = tagName.exec(html);
-    if (!tag) {
+    const nameStart = start + (closing ? 2 : 1);
+    const nameEnd = readTagNameEnd(html, nameStart);
+    if (nameEnd === nameStart) {
       index = start + 1;
       continue;
     }
-    const parsed = readAttributes(html, tagName.lastIndex);
-    if (!parsed) return false;
-    const name = tag[0].toLowerCase();
-    const { attributes } = parsed;
-    index = parsed.end;
+    // A bare HTML end tag has no effect outside templates and foreign roots.
+    // Other endings still need the attribute parser to prove their boundary.
+    const bare = html[nameEnd] === '>';
+    if (bare && closing && templates.length === 0 && foreignRoots.length === 0) {
+      index = nameEnd + 1;
+      continue;
+    }
+    const parsed = bare ? undefined : readAttributes(html, nameEnd);
+    if (!bare && !parsed) return false;
+    const name = html.slice(nameStart, nameEnd).toLowerCase();
+    const attributes = parsed?.attributes;
+    index = parsed?.end ?? nameEnd + 1;
     const htmlRules = htmlContent();
     if (closing) {
       if (htmlRules) {
@@ -310,8 +352,7 @@ export function visitRenderedTags(
     }
     if (
       inertTemplates === 0 &&
-      visit({ name, attributes, inOpenShadow: openRoots > 0 && closedRoots === 0 }, parsed.end) ===
-        false
+      visit(name, attributes, openRoots > 0 && closedRoots === 0, index) === false
     ) {
       return true;
     }
@@ -320,7 +361,7 @@ export function visitRenderedTags(
       // no inert contents, so its children are readable markup and the HTML
       // template bookkeeping below does not apply. Fail closed.
       if (foreignRoots.length > 0) return false;
-      const value = attributes.get('shadowrootmode')?.toLowerCase();
+      const value = attributes?.get('shadowrootmode')?.toLowerCase();
       // HTML decodes character references before testing this enumerated
       // attribute. Treat entity-bearing modes as potentially open.
       const mode = value?.includes('&') ? 'open' : value;
@@ -334,27 +375,26 @@ export function visitRenderedTags(
       }
       continue;
     }
-    const root = foreignRoots[foreignRoots.length - 1];
-    const foreignContent = !htmlRules && root !== undefined;
-    if (foreignContent) {
-      const point = integrationPoint(name, attributes, root.namespace);
+    const foreignRoot = htmlRules ? undefined : foreignRoots[foreignRoots.length - 1];
+    if (foreignRoot) {
+      const point = integrationPoint(name, attributes, foreignRoot.namespace);
       if (point === 'unprovable') return false;
       if (point === 'html') {
         // A self-closing integration point is empty; its children region never
         // opens, so later markup is still foreign.
-        if (!parsed.selfClosing) {
+        if (!parsed?.selfClosing) {
           htmlRegions.push({ tag: name, depth: foreignRoots.length, unprovable: false });
         }
         continue;
       }
       // A self-closing foreign element takes no children, so no content region
       // exists to skip as raw text.
-      if (parsed.selfClosing) continue;
+      if (parsed?.selfClosing) continue;
     }
     if (FOREIGN_CONTENT_ROOTS.has(name)) {
       // An HTML-context foreign root honors the self-closing flag too, so
       // `<svg/>`/`<math/>` take no children and leave the scan in HTML content.
-      if (parsed.selfClosing) continue;
+      if (parsed?.selfClosing) continue;
       // The parser keeps a foreign element in the adjusted current node's
       // namespace, with one exception: an `svg` start tag whose adjusted
       // current node is a MathML `annotation-xml` is routed through the HTML
@@ -363,12 +403,10 @@ export function visitRenderedTags(
       // subtree as MathML (`<math><svg>`) would misread its SVG integration
       // points, so the subtree is unreadable. Every other cross-namespace root
       // keeps the enclosing namespace and is modelled correctly.
-      if (foreignContent && name === 'svg' && root!.namespace === 'math') return false;
+      if (name === 'svg' && foreignRoot?.namespace === 'math') return false;
       // A foreign element inherits the adjusted current node's namespace; an
       // HTML-created root takes its tag name's namespace.
-      const namespace: ForeignNamespace = foreignContent
-        ? root!.namespace
-        : (name as ForeignNamespace);
+      const namespace = foreignRoot?.namespace ?? (name as ForeignNamespace);
       foreignRoots.push({ name, namespace });
       // A nested foreign subtree is markup whose structure the region's close
       // cannot prove anymore.
@@ -380,7 +418,7 @@ export function visitRenderedTags(
     // PLAINTEXT is an HTML parser state. Inside foreign content the element is
     // an ordinary foreign element and later markup is still parsed, so the walk
     // keeps scanning instead of stopping here.
-    if (name === 'plaintext' && !foreignContent) return true;
+    if (name === 'plaintext' && !foreignRoot) return true;
     if (!RAW_TEXT_TAGS.has(name)) {
       // A child element whose close the scan cannot follow may still be open
       // when the integration point's end tag arrives, so that close is not
@@ -393,7 +431,7 @@ export function visitRenderedTags(
     }
     const raw = readRawText(html, index, name);
     if (raw === undefined) return false;
-    if (foreignContent) {
+    if (foreignRoot) {
       // In foreign content these spellings are ordinary foreign elements whose
       // children the browser parses as markup, so the scan may only skip a
       // region that cannot contain a tag.

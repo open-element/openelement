@@ -32,7 +32,7 @@ function KeyedWork(props) {
 function instrumentMatcher(module: string): string {
   const sites = [
     ['if (entry !== undefined && entry.key === key)', 'positions += Number(entry !== undefined)'],
-    ['const key = entry[field];', 'indexed++'],
+    ['const key = entries[index][field];', 'indexed++'],
   ] as const;
   for (const [site, counter] of sites) {
     expect(module.split(site), site).toHaveLength(2);
@@ -606,3 +606,91 @@ test.each(['native', 'fallback'] as const)(
     }
   },
 );
+
+test('mount-only lists scan for a following sibling only when placement needs it', async () => {
+  await prepare(
+    fixture(`import { signal } from '@openelement/element';
+function List() {
+  const items = signal([]);
+  const rows = <ul>{items.value.map(item => <li key={item.id}>{item.label}</li>)}<li>end</li></ul>;
+  return <div>{rows}</div>;
+}`),
+  );
+  try {
+    const result = await page.evaluate(() => {
+      const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+        __oeRuntime: RuntimePage;
+        __oeModule: PageModule;
+      };
+      const scope = new runtime.LifetimeScope();
+      const host = document.createElement('main');
+      const initial = ['a', 'b', 'a', 'c', 'd'].map((id, index) => ({ id, label: String(index) }));
+      const items = runtime.signal(initial);
+      try {
+        const recipe = factories.createListRecipe!(scope, { props: {}, bindings: { items } });
+        runtime.insertRecipe(scope, recipe, host);
+        const list = host.querySelector('ul')!;
+        const original = [...list.children];
+        // A non-wire list has to find its tail from the anchor before placement.
+        const next = Object.getOwnPropertyDescriptor(Node.prototype, 'nextSibling')!.get!;
+        let scans = 0;
+        Object.defineProperty(list.firstChild!, 'nextSibling', {
+          get() {
+            scans++;
+            return next.call(this);
+          },
+        });
+        const snapshot = () => ({
+          rows: [...list.children].map((el) => original.indexOf(el)),
+          text: list.textContent,
+          scans,
+        });
+        const [a, b, duplicate, c, d] = initial;
+        // Reorder the middle while retaining the first and last entries.
+        items.value = [a!, c!, duplicate!, b!, d!];
+        const middleSwap = snapshot();
+        // Matching tail identity is not sufficient once its node is detached.
+        original[4]!.remove();
+        items.value = initial.slice();
+        const detachedTail = snapshot();
+        duplicate!.label = 'changed';
+        items.value = [a!, duplicate!, d!];
+        const removed = snapshot();
+        items.value = [c!, a!, duplicate!, d!];
+        const prepended = snapshot();
+        items.value = [d!, a!];
+        const reordered = snapshot();
+        original[0]!.remove();
+        items.value = [a!];
+        const repaired = snapshot();
+        items.value = [];
+        const cleared = snapshot();
+        items.value = [c!];
+        return {
+          middleSwap,
+          detachedTail,
+          removed,
+          prepended,
+          reordered,
+          repaired,
+          cleared,
+          appended: snapshot(),
+        };
+      } finally {
+        scope.dispose();
+      }
+    });
+    expect(result).toEqual({
+      middleSwap: { rows: [0, 3, 2, 1, 4, 5], text: '03214end', scans: 0 },
+      detachedTail: { rows: [0, 1, 2, 3, 4, 5], text: '01234end', scans: 1 },
+      removed: { rows: [0, 2, 4, 5], text: '0changed4end', scans: 1 },
+      prepended: { rows: [-1, 0, 2, 4, 5], text: '30changed4end', scans: 1 },
+      reordered: { rows: [4, 0, 5], text: '40end', scans: 2 },
+      repaired: { rows: [0, 5], text: '0end', scans: 3 },
+      cleared: { rows: [5], text: 'end', scans: 3 },
+      appended: { rows: [-1, 5], text: '3end', scans: 4 },
+    });
+  } finally {
+    await page.close();
+  }
+});

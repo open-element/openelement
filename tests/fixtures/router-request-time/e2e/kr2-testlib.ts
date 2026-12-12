@@ -221,7 +221,14 @@ export function hrefSignature(links: readonly MarkedLinkState[]): string {
 /** Bounded gate: every load-strategy island tag on the page must define. */
 export async function defineEveryIsland(page: Page): Promise<void> {
   await page.waitForFunction(
-    (tags: string[]) => tags.every((tag) => customElements.get(tag) !== undefined),
+    async (tags: string[]) => {
+      // A registry update can complete without a frame for Playwright's default polling.
+      await Promise.all(tags.map((tag) => customElements.whenDefined(tag)));
+      if (!tags.every((tag) => customElements.get(tag) !== undefined)) {
+        throw new Error('An island definition was missing after whenDefined resolved');
+      }
+      return true;
+    },
     ISLAND_TAGS,
     { timeout: GATE_TIMEOUT_MS },
   );

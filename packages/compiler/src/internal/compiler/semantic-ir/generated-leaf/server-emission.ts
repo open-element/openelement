@@ -121,7 +121,8 @@ export function emitSsrFunction(
       placements: [],
     };
   }
-  const dynamicHelpers = new EmissionHelpers();
+  const dynamicHelpers = new EmissionHelpers(helpers.captures);
+  dynamicHelpers.registerComponent(component);
   const emitted = emitDynamicSsrFunction(
     file,
     component,

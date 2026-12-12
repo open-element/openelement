@@ -42,30 +42,32 @@ function List(props) {
 
 test('mount and claim visit unused entries only when a previous entry was unmatched', () => {
   const module = generate(KEYED_LIST);
-  expect(module).not.toMatch(/const (?:__oe_)?used = new Set\(\);/);
-  expect(module).toContain('if ((__oe_used?.size ?? __oe_next.length) < __oe_previous.length) {');
-  expect(module).toContain('if (count < previous.length) {');
-  expect(module).toContain('if (!used?.has(entry)) entry.owner.dispose(true);');
+  expect(module).not.toContain('new Set(entries.slice(');
+  expect(module).toContain('match.remaining = entries.slice(match.count);');
+  expect(module).toContain('if (__oe_matchEntry.count < __oe_previous.length) {');
+  expect(module).toContain('if (matchEntry.count < previous.length) {');
 });
 
 describe('A18-02 — order-unchanged tail fast path', () => {
-  test('the placement tail is guarded by identity plus node attachment', () => {
+  test('the placement tail is guarded by matched occurrence order and node attachment', () => {
     const mount = mountPart(generate(KEYED_LIST));
-    expect(mount).toContain('let __oe_unchangedOrder = __oe_next.length === __oe_previous.length;');
     expect(mount).toContain(
-      'if (__oe_entry !== __oe_previous[__oe_index] || __oe_entry.nodes[0]?.parentNode !== __oe_parent) { __oe_unchangedOrder = false; break; }',
+      '!__oe_matchEntry.reordered && __oe_matchEntry.count === __oe_next.length',
     );
+    expect(mount).toContain('__oe_next[__oe_index].nodes[0]?.parentNode === __oe_parent;');
     const guardAt = mount.indexOf('if (!__oe_unchangedOrder) {');
     const reconcileAt = mount.indexOf('reconcileEachEntries(');
     expect(guardAt).toBeGreaterThan(-1);
     expect(reconcileAt).toBeGreaterThan(guardAt);
+    expect(mount).not.toContain('previousNodes');
   });
 
   test('the non-wire placement path is inside the same guard', () => {
     const mount = mountPart(generate(MOUNT_ONLY_LIST));
     const guardAt = mount.indexOf('if (!__oe_unchangedOrder) {');
-    const previousNodesAt = mount.indexOf('previousNodes');
+    const tailGuardAt = mount.indexOf('if (__oe_last !== __oe_previous.at(-1)');
     expect(guardAt).toBeGreaterThan(-1);
-    expect(previousNodesAt).toBeGreaterThan(guardAt);
+    expect(tailGuardAt).toBeGreaterThan(guardAt);
+    expect(mount.indexOf('previousNodes')).toBeGreaterThan(tailGuardAt);
   });
 });

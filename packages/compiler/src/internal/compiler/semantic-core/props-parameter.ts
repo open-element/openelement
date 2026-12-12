@@ -27,7 +27,7 @@
  *   cannot freeze an expression into a descriptor row. A static default on a
  *   PLAIN IDENTIFIER binding keeps that binding a LIVE props member: the
  *   parameter stays `destructured`, and the read site emits the fallback
- *   `(props.<path> === undefined ? <literal> : props.<path>)`. A default on an
+ *   `(props.<path> === void 0 ? <literal> : props.<path>)`. A default on an
  *   element whose NAME is not a plain identifier (a nested pattern) still
  *   forces the whole parameter to `snapshot`, because no props-record access
  *   path can reproduce a default that belongs to the nested pattern itself;
@@ -51,9 +51,8 @@ import { authoredPropsType } from './parse-module.ts';
 import { resolvePropsTypeMembers, type PropsTypeModuleResolver } from './props-type.ts';
 
 /**
- * The compiler-owned record name a destructured parameter lowers to. It is the
- * emitted function's props alias, so an authored body binding with this name
- * collides and fails closed (the emitter's existing collision diagnostic).
+ * Preferred record name for a destructured parameter. The frontend picks a
+ * free suffix when an authored binding would capture the generated reads.
  */
 export const PROPS_RECORD_NAME = 'props';
 
@@ -236,7 +235,7 @@ function walkPattern(
       }
       // A19-01: a STATIC literal default on a PLAIN IDENTIFIER binding no longer
       // demotes the whole parameter. The binding stays a LIVE props member and
-      // the read site carries the `=== undefined` fallback (see
+      // the read site carries the `=== void 0` fallback (see
       // `staticDefaultLiteral`), so a post-mount property write still
       // re-renders. An element whose NAME is not a plain identifier keeps the
       // snapshot behaviour: its default belongs to the nested pattern itself,
@@ -360,7 +359,7 @@ function isStaticPropertyName(node: ts.PropertyName): boolean {
  *
  * A rest element and a computed property name are never live. A default keeps
  * the element live only when it is a STATIC literal on a PLAIN IDENTIFIER name
- * — the read site then carries the `=== undefined` fallback. A default on a
+ * — the read site then carries the `=== void 0` fallback. A default on a
  * nested pattern keeps the current snapshot behaviour.
  *
  * This is the ELEMENT-level predicate. The PARAMETER-level decision belongs to

@@ -52,6 +52,7 @@ interface SsrComposition {
  * it — the same internal-identity treatment as `OEIR_LEAF_CLAIM_MISMATCH`.
  */
 const SERVER_TEXT_THENABLE = 'OE_SERVER_TEXT_THENABLE';
+const SERVER_CHILDREN_LENGTH_OVERFLOW = 'OE_SERVER_CHILDREN_LENGTH_OVERFLOW';
 
 /**
  * The four-line twin of the router's `isThenable` (`page-render.ts`): that
@@ -126,7 +127,7 @@ export function __h(
   }
   let open = `<${tag}`;
   let sinkContent: string | undefined;
-  for (const [name, value] of Object.entries(attrs ?? {})) {
+  for (const [name, value] of attrs ? Object.entries(attrs) : []) {
     if (name === 'innerHTML') {
       // The trusted-HTML sink: brand check first, raw content as the element's
       // children. A forged value (plain object or bare string) fails closed.
@@ -175,11 +176,22 @@ export function __h(
     open += serializeHostAttribute(name, serialized);
   }
   if (VOID_TAGS.has(tag)) return `${open}>`;
-  const content =
-    sinkContent ??
-    (children ?? [])
-      .map((child) => (child === null || child === undefined ? '' : displayValue(child)))
-      .join('');
+  let content = sinkContent ?? '';
+  if (sinkContent === undefined && children) {
+    // Match Array.map's initial length and hole checks even if coercion mutates children.
+    // A proxy can report a fractional length or exceed the array size map would allow.
+    const length = Math.trunc(children.length);
+    if (length > 0xffff_ffff) {
+      throw frameworkError(
+        SERVER_CHILDREN_LENGTH_OVERFLOW,
+        '[openElement] __h received a child count exceeding the maximum array length.',
+        { phase: 'ssr' },
+      );
+    }
+    for (let index = 0; index < length; index++) {
+      if (index in children) content += displayValue(children[index]);
+    }
+  }
   return `${open}>${content}</${tag}>`;
 }
 

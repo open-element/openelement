@@ -5,7 +5,7 @@
  * An exported function returning JSX compiles to a plain TS
  * function that composes the Element server constructor helpers:
  *
- *   __h("article", { class: "card" }, [__h("h2", {}, [__t(props.name)])])
+ *   __h("article", { class: "card" }, [__h("h2", void 0, [__t(props.name)])])
  *
  * - dynamic text rides `__t` (the ONE DSD-serializer escapeText);
  * - attribute values cross `__h`'s one `escapeAttr` + shared URL screen;

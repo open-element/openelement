@@ -401,7 +401,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     pushParts(
       setupState,
       [
-        `if (${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY} !== undefined) ${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY}((`,
+        `if (${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY}((`,
         { record: hook.record },
         '));',
       ],
@@ -420,7 +420,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     pushParts(
       setupState,
       [
-        `if (${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY} !== undefined) ${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY}((`,
+        `if (${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY}((`,
         { record: hook.record },
         '));',
       ],

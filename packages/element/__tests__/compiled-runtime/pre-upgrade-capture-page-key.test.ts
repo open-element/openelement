@@ -13,6 +13,7 @@
  * contributes its declared tags to the document-keyed set the filter reads.
  */
 import { expect, test } from 'vitest';
+import { acceptPendingIslandEvent } from '../../src/internal/compiled/runtime/pre-upgrade-event-path.ts';
 import { type FacadeDom, FacadeElement, installFacadeDom } from './facade-dom.ts';
 import { click } from './pre-upgrade-helpers.ts';
 
@@ -34,6 +35,74 @@ function detach(...hosts: FacadeElement[]): void {
     if (host.parentNode) host.parentNode.removeChild(host);
   }
 }
+
+test('one composed path supplies both the captured target and its pending owner', () => {
+  const host = new FacadeElement('oe-page-snapshot', dom.document);
+  const shadow = host.attachShadow({ mode: 'open' });
+  const button = new FacadeElement('button', dom.document);
+  shadow.appendChild(button);
+  attach(host);
+  let reads = 0;
+  host.addEventListener(
+    'click',
+    (event) => {
+      expect(event.target).toBe(host);
+      event.composedPath = () => (++reads === 1 ? [button, shadow, host] : []);
+    },
+    { capture: true, once: true },
+  );
+  try {
+    ensurePreHydrationClickCapture(asNode(host), ['oe-page-snapshot']);
+    button.dispatchEvent(click());
+    expect(reads).toBe(1);
+    const fired: string[] = [];
+    button.addEventListener('click', () => fired.push('button'));
+    replayPreUpgradeCaptures(asNode(host));
+    expect(fired).toEqual(['button']);
+  } finally {
+    detach(host);
+  }
+});
+
+test.each([
+  { path: 'throwing', expected: 1 },
+  { path: 'empty', expected: 0 },
+])('a $path composed path replays $expected clicks', ({ path, expected }) => {
+  const host = new FacadeElement('oe-fallback', dom.document);
+  const button = new FacadeElement('button', dom.document);
+  host.attachShadow({ mode: 'open' }).appendChild(button);
+  attach(host);
+  button.addEventListener(
+    'click',
+    (event) => {
+      event.composedPath = () => {
+        if (path === 'throwing') throw new Error('unavailable');
+        return [];
+      };
+    },
+    { capture: true, once: true },
+  );
+  try {
+    ensurePreHydrationClickCapture(asNode(button), ['OE-FALLBACK']);
+    button.dispatchEvent(click());
+    let replayed = 0;
+    button.addEventListener('click', () => replayed++);
+    replayPreUpgradeCaptures(asNode(host));
+    expect(replayed).toBe(expected);
+  } finally {
+    detach(host);
+  }
+});
+
+test('an unreadable ancestor falls back only when no tags are declared', () => {
+  const broken = {
+    get parentNode() {
+      throw new Error('unreadable');
+    },
+  } as unknown as EventTarget;
+  expect(acceptPendingIslandEvent(undefined, broken, new Set(['oe-fallback']))).toBe(false);
+  expect(acceptPendingIslandEvent(undefined, broken, new Set())).toBe(true);
+});
 
 test('a capture installed on an element still feeds the nested-pending-island filter', () => {
   const outer = new FacadeElement('oe-page-key-outer', dom.document);

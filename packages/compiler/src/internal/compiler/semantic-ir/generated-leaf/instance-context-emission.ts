@@ -127,7 +127,7 @@ export function emitSsrContextScope(state: EmitState): void {
   // image of the client's depth-1 hostless owner.
   push(
     state,
-    `const ${GENERATED_CONTEXT_SCOPE_RECORD} = ${SSR_CONTEXT_PARAM} === undefined ? ${state.helpers.use('createRenderContextScope')}() : ${SSR_CONTEXT_PARAM}.owner();`,
+    `const ${GENERATED_CONTEXT_SCOPE_RECORD} = ${SSR_CONTEXT_PARAM} === ${state.helpers.global('undefined')} ? ${state.helpers.use('createRenderContextScope')}() : ${SSR_CONTEXT_PARAM}.owner();`,
   );
 }
 

@@ -151,7 +151,8 @@ then the www test task for site tests. Node tests that launch Playwright still
 need installed browsers. Element's browser-mode project has its own task.
 See [Development](../CONTRIBUTING.md#development) for test selection.
 
-`release:check` runs the release gate, the packed gate and the publish dry-run.
+`release:check` runs the release checks and stages the packed gate's tarballs
+once with the npm publish dry run.
 The release gate compares the tracked artifacts before general generation,
 then checks the release ledger and Site display against live npm evidence.
 The command writes local artifacts and uses the network. Publication requires
@@ -211,7 +212,7 @@ graph; it does not execute the gate.
 | --- | --- |
 | `vp run check` | `fmt:check` → `lint` → `typecheck` → `@openelement/tools-repo#lint:markdown` → `@openelement/www#check:public-docs` → `check:file-size` → `check:examples` |
 | `vp run gate:release` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` |
-| `vp run release:check` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` → `@openelement/tools-release#publish:npm:dry-run` |
+| `vp run release:check` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed:publish-dry-run` |
 | `vp run saas:verify` | `@openelement/saas#check` → `@openelement/saas#test` |
 | `vp run saas:workers` | `@openelement/saas#build` → `@openelement/saas#nitro:build-workers` → `@openelement/tools-repo#workers:boundary-check` |
 | `vp run site:build` | `@openelement/www#build` |
@@ -221,11 +222,11 @@ graph; it does not execute the gate.
 | `vp run verify:core` | `@openelement/tools-repo#gate:source` → `@openelement/tools-release#gate:packed` |
 <!-- derived:gates:end -->
 
-Both root release entries run the stock component ABI consumer in
-`@openelement/tools-release#gate:packed`. The packed gate builds the release
-tarballs in staging before that consumer installs them. The consumer still
-rejects missing or stale artifacts when run on its own. The consumer builds the
-candidate site and checks the error-page anchor for the diagnostic returned by
+The root `gate:release` stages tarballs with `pack:dry-run`. The root
+`release:check` uses `publish:npm:dry-run` for that step. Both run the same
+artifact checks and consumers against the staged tarballs. The stock component
+ABI consumer still rejects missing or stale artifacts when run on its own.
+It builds the candidate site and checks the error-page anchor for the diagnostic returned by
 the stylesheet failure and repair. Full CI qualification and the Windows
 gate run it in Chromium. The private
 `@openelement/tools-repo#gate:release` task covers the preceding release checks.

@@ -26,6 +26,33 @@ describe('M08 list — Chromium claim, update and dispose', () => {
       mapper: `<li key={item.id}><b>{item.label}</b><i>{index + 1}</i><span>{item.label + ':' + (index + 1)}</span></li>`,
     },
     {
+      name: 'mapper parameters named next and nextIndex',
+      params: 'next, nextIndex',
+      mapper: `<li key={next.id}><b>{next.label}</b><i>{nextIndex + 1}</i><span>{next.label + ':' + (nextIndex + 1)}</span></li>`,
+    },
+    {
+      name: 'browser global and runtime helper as mapper parameters',
+      params: 'document, displayValue',
+      mapper: `<li key={document.id}><b>{document.label}</b><i>{displayValue + 1}</i><span>{document.label + ':' + (displayValue + 1)}</span></li>`,
+    },
+    {
+      name: 'entry helpers, shorthand keys and nested shadowing',
+      params: 'displayValue, Math',
+      mapper: `{
+        const removeNodes = displayValue.label;
+        const document = Math + 1;
+        const record = { removeNodes, document };
+        return <li key={displayValue.id}><b>{record.removeNodes}</b><i>{record.document}</i><span>{((displayValue) => displayValue)(removeNodes) + ':' + document}</span></li>;
+      }`,
+    },
+    {
+      name: 'block local named activate',
+      mapper: `{
+        const activate = item.label;
+        return <li key={item.id}><b>{activate}</b><i>{index + 1}</i><span>{activate + ':' + (index + 1)}</span></li>;
+      }`,
+    },
+    {
       name: 'index-only block locals',
       mapper: `{
         const position = index + 1;
@@ -43,12 +70,12 @@ describe('M08 list — Chromium claim, update and dispose', () => {
     },
   ])(
     '$name claim without writes and refresh item/index independently on retained nodes',
-    async ({ mapper }) => {
+    async ({ mapper, params = 'item, index' }) => {
       const generated = await prepare(
         fixture(`import { signal } from '@openelement/element';
 function Indexed(props) {
   const items = signal([]);
-  return <ul>{items.value.map((item, index) => ${mapper})}</ul>;
+  return <ul>{items.value.map((${params}) => ${mapper})}</ul>;
 }
 `),
       );
@@ -322,7 +349,18 @@ function Indexed(props) {
     await page.close();
   });
   test('keyed text refresh preserves equal live text and repairs outside edits in mount and claim', async () => {
-    const generated = await prepare();
+    // Both the mapper and its index may shadow names used by the generated updater and cleanup.
+    const generated = await prepare(
+      fixture(`import { signal } from '@openelement/element';
+function Keyed() {
+  const items = signal([]);
+  return <ul>{items.value.map((next, removeNodes) => {
+    const document = next;
+    return <li key={document.id}>{document.label}</li>;
+  })}</ul>;
+}
+`),
+    );
     const html = ssr(generated.loaded, 'Keyed')(
       {},
       { bindings: { items: { value: [{ id: 'a', label: 'Alpha' }] } } },
@@ -624,15 +662,101 @@ function Indexed(props) {
     }
   });
 
-  test('failed claim list additions release every new subscription and leave rows available for retry', async () => {
-    const generated = await prepare(
-      fixture(`import { signal } from '@openelement/element';
+  const subscribedRows = () =>
+    fixture(`import { signal } from '@openelement/element';
 function Rows() {
   const items = signal([]);
   const count = signal(1);
   return <ul>{items.value.map((item) => <li key={item.id}><b>{count.value}</b>{item.label}</li>)}</ul>;
-}`),
-    );
+}`);
+
+  test.each(['mount', 'claim'])(
+    '%s releases only new owners on failure and deletes in previous order',
+    async (mode) => {
+      const generated = await prepare(subscribedRows());
+      const original = ['a', 'b', 'c', 'c', 'd'].map((id, index) => ({ id, label: String(index) }));
+      const html = ssr(generated.loaded, 'Rows')(
+        {},
+        { bindings: { items: { value: original }, count: { value: 1 } } },
+      );
+      try {
+        const result = await page.evaluate(
+          ({ mode, html, original }) => {
+            const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+              __oeRuntime: RuntimePage;
+              __oeModule: PageModule;
+            };
+            const host = document.createElement('main');
+            if (mode === 'claim') host.innerHTML = html;
+            let subscriptions = 0;
+            const released: number[] = [];
+            const count = {
+              value: 1,
+              subscribe() {
+                const id = subscriptions++;
+                return () => released.push(id);
+              },
+            };
+            const items = runtime.signal(original);
+            const owner = new runtime.LifetimeScope();
+            const recipe = recipes.createRowsRecipe!(owner, {
+              props: {},
+              bindings: { items, count },
+            });
+            const projection =
+              mode === 'mount'
+                ? runtime.insertRecipe(owner, recipe, host)
+                : runtime.claimRecipe(owner, recipe, host);
+            const rows = () => [...host.querySelectorAll('li')];
+            const before = rows();
+            const identity = () => rows().map((row) => before.indexOf(row));
+            const fresh = { id: 'e', label: 'new' };
+            const failure = new Error('interrupted after subscription');
+            const bad = {
+              id: 'bad',
+              get label(): string {
+                throw failure;
+              },
+            };
+            let originalError = false;
+            try {
+              items.value = [
+                original[0]!,
+                original[2]!,
+                fresh,
+                original[1]!,
+                { ...fresh, id: 'f' },
+                original[3]!,
+                bad,
+              ];
+            } catch (error) {
+              originalError = error === failure;
+            }
+            const rollback = { originalError, released: released.splice(0), identity: identity() };
+            items.value = [original[0]!, original[4]!, fresh, original[2]!];
+            const mixed = { released: released.splice(0), identity: identity() };
+            items.value = [];
+            const cleared = { released: released.splice(0), identity: identity() };
+            projection.dispose(true);
+            owner.dispose();
+            return { rollback, mixed, cleared, released };
+          },
+          { mode, html, original },
+        );
+        expect(result).toEqual({
+          rollback: { originalError: true, released: [7, 6, 5], identity: [0, 1, 2, 3, 4] },
+          mixed: { released: [1, 3], identity: [0, 4, -1, 2] },
+          cleared: { released: [0, 4, 8, 2], identity: [] },
+          released: [],
+        });
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  test('failed claim list additions release every new subscription and leave rows available for retry', async () => {
+    const generated = await prepare(subscribedRows());
     const first = { id: 'a', label: 'A' };
     const html = ssr(generated.loaded, 'Rows')(
       {},

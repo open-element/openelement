@@ -32,13 +32,17 @@ export function emitTextWrite(
 ): void {
   const read = value ?? { record };
   if (!compare) {
-    pushParts(state, [`${targetVar}.nodeValue = displayValue((`, read, '));']);
+    pushParts(state, [
+      `${targetVar}.nodeValue = ${state.helpers.use('displayValue')}((`,
+      read,
+      '));',
+    ]);
     return;
   }
   // Evaluate and coerce once before reading the live node. An author edit can
   // differ from the previous render even when the expression returns the same value.
   const valueVar = `${INTERNAL_PREFIX}textValue`;
-  pushParts(state, [`const ${valueVar} = displayValue((`, read, '));']);
+  pushParts(state, [`const ${valueVar} = ${state.helpers.use('displayValue')}((`, read, '));']);
   push(state, `if (${targetVar}.nodeValue !== ${valueVar}) ${targetVar}.nodeValue = ${valueVar};`);
 }
 
@@ -208,7 +212,11 @@ export function emitAttributeWrite(
   if (channel === 'boolean') {
     pushParts(
       state,
-      [`${elementVar}.toggleAttribute(${literal}, Boolean((`, read, `${accessor})));`],
+      [
+        `${elementVar}.toggleAttribute(${literal}, ${state.helpers.global('Boolean')}((`,
+        read,
+        `${accessor})));`,
+      ],
       anchor,
     );
     return;
@@ -227,13 +235,17 @@ export function emitAttributeWrite(
     return;
   }
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = attributeValueOf((`, read, `${accessor}));`], anchor);
+  pushParts(
+    state,
+    [`const ${valueVar} = ${state.helpers.use('attributeValueOf')}((`, read, `${accessor}));`],
+    anchor,
+  );
   if (compareLiveValue) {
     push(state, `if (${elementVar}.getAttribute(${literal}) === ${valueVar}) return;`, anchor);
   }
   push(state, `if (${valueVar} === null) ${elementVar}.removeAttribute(${literal});`, anchor);
   push(state, `else {`, anchor);
-  push(state, `  assertSafeUrlAttribute(${literal}, ${valueVar});`, anchor);
+  push(state, `  ${state.helpers.use('assertSafeUrlAttribute')}(${literal}, ${valueVar});`, anchor);
   push(state, `  ${elementVar}.setAttribute(${literal}, ${valueVar});`, anchor);
   push(state, `}`, anchor);
 }

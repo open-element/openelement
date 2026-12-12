@@ -83,7 +83,7 @@ export function emitNode(
     const varName = nextName(state, 'text');
     push(
       state,
-      `const ${varName} = document.createTextNode(${JSON.stringify(node.value)});`,
+      `const ${varName} = ${state.helpers.global('document')}.createTextNode(${JSON.stringify(node.value)});`,
       node.span,
     );
     sink.push({ kind: 'node', name: varName });
@@ -126,8 +126,8 @@ export function emitNode(
     push(
       state,
       current === 'svg'
-        ? `const ${varName} = document.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(node.tag)});`
-        : `const ${varName} = document.createElement(${JSON.stringify(node.tag)});`,
+        ? `const ${varName} = ${state.helpers.global('document')}.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(node.tag)});`
+        : `const ${varName} = ${state.helpers.global('document')}.createElement(${JSON.stringify(node.tag)});`,
       node.span,
     );
     for (const attribute of node.attributes) {
@@ -293,7 +293,11 @@ export function emitNode(
       sink.push({ kind: 'node', name: boundaryStart });
       const boundaryEnd = nextName(state, 'textEnd');
       textVar = nextName(state, 'text');
-      push(state, `const ${textVar} = document.createTextNode("");`, node.span);
+      push(
+        state,
+        `const ${textVar} = ${state.helpers.global('document')}.createTextNode("");`,
+        node.span,
+      );
       sink.push({ kind: 'node', name: textVar });
       push(
         state,
@@ -303,7 +307,11 @@ export function emitNode(
       sink.push({ kind: 'node', name: boundaryEnd });
     } else {
       textVar = nextName(state, 'text');
-      push(state, `const ${textVar} = document.createTextNode("");`, node.span);
+      push(
+        state,
+        `const ${textVar} = ${state.helpers.global('document')}.createTextNode("");`,
+        node.span,
+      );
       sink.push({ kind: 'node', name: textVar });
     }
     const tracking = runtimeSignalTracking(state, record, records, dependencies);

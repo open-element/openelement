@@ -58,7 +58,7 @@ describe('artifact: the generative constructor shape', () => {
     expect(result!.components).toEqual(['Card']);
     expect(result!.code).toContain('export function Card(props: { name: string })');
     expect(result!.code).toContain('__h("article", { "class": "card" }');
-    expect(result!.code).toContain('__h("h2", { }');
+    expect(result!.code).toContain('__h("h2", void 0');
     expect(result!.code).toContain('__t(props.name)');
     // The JSX is gone from the artifact: the constructor is generated code.
     expect(result!.code).not.toContain('<article');
@@ -78,14 +78,16 @@ describe('artifact: the generative constructor shape', () => {
     expect(result!.code).toContain('"id": props.id');
   });
 
-  test('each Block items map to __h through the item parameter', () => {
+  test('each Block maps plain item tags to literals while __t still reads the item', () => {
     const result = compile(`
       export function List(props: { rows: Array<{ id: string; label: string }> }) {
         return <ul>{props.rows.map((row) => <li key={row.id}>{row.label}</li>)}</ul>;
       }
     `);
     expect(result!.code).toContain('props.rows.map((item) =>');
-    expect(result!.code).toContain('__t(item.label)');
+    expect(result!.code).toContain(
+      String.raw`"\u003Cli\u003E" + __t(item.label) + "\u003C/li\u003E"`,
+    );
   });
 
   test('per-item attribute slots ([name, itemField]) reach the constructor', () => {
@@ -106,6 +108,7 @@ describe('artifact: the generative constructor shape', () => {
       }
     `);
     expect(result!.code).toContain('"href": item.href');
+    expect(result!.code).toContain('__h("a",');
     expect(result!.code).toContain('__t(item.label)');
   });
 
@@ -116,8 +119,8 @@ describe('artifact: the generative constructor shape', () => {
       }
     `);
     expect(result!.code).toContain('props.loading');
-    expect(result!.code).toContain('__h("span", { }, [__t("saving")])');
-    expect(result!.code).toContain('__h("span", { }, [__t("idle")])');
+    expect(result!.code).toContain('__h("span", void 0, [__t("saving")])');
+    expect(result!.code).toContain('__h("span", void 0, [__t("idle")])');
   });
 
   test('inline conditional classes keep the authored condition text', () => {
@@ -150,7 +153,7 @@ describe('artifact: the generative constructor shape', () => {
     expect(result!.code).toContain("import { Shell } from './shell.tsx';");
     expect(result!.code).toContain('Shell({');
     expect(result!.code).toContain('"title": props.title');
-    expect(result!.code).toContain('__h("p", { }, [__t("body")])');
+    expect(result!.code).toContain('__h("p", void 0, [__t("body")])');
     // Children compose through the children prop as final HTML.
     expect(result!.code).toContain('"children": [');
   });
@@ -184,6 +187,13 @@ describe('artifact: the generative constructor shape', () => {
     );
     expect(result!.code).toContain('__ssr("oe-panel", {');
     expect(result!.code).toContain('"name": props.name');
+  });
+
+  test('empty attributes are omitted only for __h, including around a compiled host', () => {
+    const result = compile('export function Page() { return <main><oe-panel /></main>; }', {
+      compiledTags: ['oe-panel'],
+    });
+    expect(result!.code).toContain('__h("main", void 0, [__ssr("oe-panel", { })])');
   });
 
   test('an admitted __ssr host keeps its children as the authored-order composition record', () => {

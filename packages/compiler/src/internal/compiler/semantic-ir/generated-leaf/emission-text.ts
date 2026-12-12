@@ -105,17 +105,27 @@ export function pushParts(state: EmitState, parts: readonly LinePart[], anchor?:
       continue;
     }
     const record = part.record;
-    const lowered = record.lowered.trim();
+    // A2 segments refer to the raw printer output. Only the first retained
+    // line loses columns when we strip the printer's leading whitespace.
+    const unpadded = record.lowered.trimStart();
+    const leading = record.lowered.slice(0, record.lowered.length - unpadded.length);
+    const firstLine = 1 + countLineBreaks(leading);
+    const firstColumn = leading.length - leading.lastIndexOf('\n') - 1;
+    const lowered = unpadded.trimEnd();
     const startLine = lineNumber;
     const startColumn = column;
-    // The placement start maps to the authored expression start; the A2
-    // segments (which may start after trimmed markers) provide finer anchors.
+    // addSegment keeps the first mapping at each position. Preserve a name
+    // that now coincides with the authored expression's start.
+    const first = record.segments[0];
     addSegment(
       state,
       startLine,
       startColumn,
       record.authoredSpan.line,
       record.authoredSpan.column - 1,
+      first?.generatedLine === firstLine && first.generatedColumn === firstColumn
+        ? first.name
+        : undefined,
     );
     state.placements.push({
       exprId: record.id,
@@ -127,9 +137,9 @@ export function pushParts(state: EmitState, parts: readonly LinePart[], anchor?:
     for (const segment of record.segments) {
       addSegment(
         state,
-        startLine + segment.generatedLine - 1,
-        segment.generatedLine === 1
-          ? startColumn + segment.generatedColumn
+        startLine + segment.generatedLine - firstLine,
+        segment.generatedLine === firstLine
+          ? startColumn + segment.generatedColumn - firstColumn
           : segment.generatedColumn,
         segment.sourceLine,
         segment.sourceColumn,

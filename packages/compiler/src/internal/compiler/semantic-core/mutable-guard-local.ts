@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { CODES, unwrap } from './component-body-grammar.ts';
-import { isRuntimeBindingRead } from './expression-refusals.ts';
+import { isValueIdentifier } from './expression-refusals.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 import { isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
 import {
@@ -70,7 +70,7 @@ export function buildMutableGuardLocal(
       forbidden &&
       ts.isIdentifier(node) &&
       node.text === id.name &&
-      isRuntimeBindingRead(node) &&
+      isValueIdentifier(node) &&
       host.resolved.resolveIdentifier(node)?.id === id
     ) {
       return node;
@@ -97,7 +97,7 @@ export function buildMutableGuardLocal(
     const start = node.getStart(host.sourceFile);
     const invalid = (child: ts.Node): ts.Node | undefined => {
       if (isAssignment(child) || isUpdate(child)) return child;
-      if (ts.isIdentifier(child) && isRuntimeBindingRead(child)) {
+      if (ts.isIdentifier(child) && isValueIdentifier(child)) {
         const resolved = host.resolved.resolveIdentifier(child);
         if (
           resolved !== undefined &&

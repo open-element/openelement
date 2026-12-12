@@ -9,6 +9,14 @@ import {
 
 const generated = compileFixture(
   `import { signal } from '@openelement/element';
+function Destructured({label}) {
+  const props = signal(1);
+  return <p>{label + props.value}|{props.value + label}</p>;
+}
+function Named(input) {
+  const props = signal(1);
+  return <p>{input.label + props.value}|{props.value + input.label}</p>;
+}
 function Snapshot(props) {
   const visible = props.visible;
   const label = props.mark();
@@ -43,6 +51,133 @@ function panelHtml(visible = true): string {
 const suite = createClaimSuite('condition claim');
 beforeAll(suite.setupSuite, SETUPSUITE_TIMEOUT);
 afterAll(suite.teardownSuite);
+
+test.each([
+  [
+    'props and setup',
+    `function Row(document) {
+    const displayValue = document.label;
+    return <p>{displayValue}</p>;
+  }`,
+  ],
+  [
+    'a list mapper named props with a live destructured alias',
+    `function Row({label: text = 'missing'}) {
+      const items = [{id: 1, label: 'inner'}];
+      return <div>{items.map(props => {
+        const record = {text};
+        return <p key={props.id}>{record.text}</p>;
+      })}</div>;
+    }`,
+  ],
+  [
+    'module host bindings read after the first expression',
+    `const displayValue = 'unused';
+    const escapeText = 'unused';
+    const document = 'unused';
+    function Row(props) {
+      return <section><i>{props.show}</i><p>{displayValue + escapeText + document}</p></section>;
+    }`,
+  ],
+  [
+    'guard locals',
+    `function Row(props) {
+    if (props.show) {
+      const document = props;
+      const displayValue = document.label;
+      return <p>{displayValue}</p>;
+    }
+    return <em>hidden</em>;
+  }`,
+  ],
+])('%s cannot capture generated helpers in SSR, mount or claim', async (_, source) => {
+  const fixture = compileFixture(source, '/proj/src/row.tsx');
+  const props = { show: true, label: 'A & B' };
+  const bindings = { displayValue: 'A', escapeText: ' & ', document: 'B' };
+  const html = ssr(fixture.loaded, 'Row')(props, { bindings });
+  expect(html).toContain('A &amp; B');
+  const page = await suite.newPage(fixture);
+  try {
+    const results = await page.evaluate(
+      ({ html, props, bindings }) => {
+        const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+          __oeRuntime: RuntimePage;
+          __oeModule: PageModule;
+        };
+        return [false, true].map((claim) => {
+          const host = document.createElement('main');
+          if (claim) host.innerHTML = html;
+          const original = host.querySelector('p');
+          const scope = new runtime.LifetimeScope();
+          const recipe = recipes.createRowRecipe!(scope, {
+            props,
+            bindings,
+            propsChanged: runtime.signal(0),
+          });
+          const projection = claim
+            ? runtime.claimRecipe(scope, recipe, host)
+            : runtime.insertRecipe(scope, recipe, host);
+          const row = host.querySelector('p');
+          const matched = row?.textContent === props.label && (!claim || row === original);
+          projection.dispose(true);
+          scope.dispose();
+          return matched && !host.hasChildNodes();
+        });
+      },
+      { html, props, bindings },
+    );
+    expect(results).toEqual([true, true]);
+  } finally {
+    await page.close();
+  }
+});
+
+test.each(['Destructured', 'Named'])(
+  '%s subscribes to both the props channel and a signal named props in either read order',
+  async (name) => {
+    const html = ssr(generated.loaded, name)({ label: 'A' }, { bindings: { props: { value: 1 } } });
+    const page = await suite.newPage(generated);
+    try {
+      const results = await page.evaluate(
+        ({ html, name }) => {
+          const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+            __oeRuntime: RuntimePage;
+            __oeModule: PageModule;
+          };
+          return [false, true].map((claim) => {
+            const host = document.createElement('main');
+            if (claim) host.innerHTML = html;
+            const scope = new runtime.LifetimeScope();
+            const props = { label: 'A' };
+            const propsChanged = runtime.signal(0);
+            const count = runtime.signal(1);
+            const recipe = recipes[`create${name}Recipe`]!(scope, {
+              props,
+              propsChanged,
+              bindings: { props: count },
+            });
+            const projection = claim
+              ? runtime.claimRecipe(scope, recipe, host)
+              : runtime.insertRecipe(scope, recipe, host);
+            const text = [host.textContent];
+            count.value = 2;
+            text.push(host.textContent);
+            props.label = 'B';
+            propsChanged.value++;
+            text.push(host.textContent);
+            projection.dispose(true);
+            scope.dispose();
+            return text;
+          });
+        },
+        { html, name },
+      );
+      expect(results).toEqual(Array(2).fill(['A1|1A', 'A2|2A', 'B2|2B']));
+    } finally {
+      await page.close();
+    }
+  },
+);
 
 test('a setup-local condition snapshot survives the claim walk and evaluates setup once', async () => {
   const html = ssr(generated.loaded, 'Snapshot')({ visible: true, mark: () => 'same' });

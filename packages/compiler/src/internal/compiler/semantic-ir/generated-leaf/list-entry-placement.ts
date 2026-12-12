@@ -1,5 +1,5 @@
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
-import { type EmitState, LIST_ENTRY_INDEX, nextName, push } from './emission.ts';
+import { type EmitState, nextName, push } from './emission.ts';
 
 /** Marked regions can change an entry's siblings without replacing its boundary nodes. */
 export function hasStructuralEntrySiblings(nodes: readonly FunctionModelNode[]): boolean {
@@ -15,10 +15,8 @@ export function hasStructuralEntrySiblings(nodes: readonly FunctionModelNode[]):
 /** Index this list's outer boundaries by identity, independently of nested key markers. */
 export function emitEntryStartIndex(state: EmitState, entries: string): string {
   const starts = nextName(state, 'entryStarts');
-  push(
-    state,
-    `const ${starts} = ${LIST_ENTRY_INDEX}(${entries}.map((entry) => ({ start: entry.nodes[0] })), "start");`,
-  );
+  push(state, `const ${starts} = new ${state.helpers.global('Set')}();`);
+  push(state, `for (const entry of ${entries}) ${starts}.add(entry.nodes[0]);`);
   return starts;
 }
 
@@ -60,24 +58,14 @@ export function emitClaimListPlacement(state: EmitState, endVar: string): void {
   push(state, `const parent = ${endVar}.parentNode;`);
   push(state, 'if (parent === null) return next;');
   push(state, `let reference = ${endVar};`);
-  push(state, 'let nextIndex = next.length - 1;');
-  push(state, 'const hasInsertions = next.length > count;');
-  push(state, 'let reordered = false;');
   push(state, 'let intact = true;');
   push(
     state,
-    'verifyOrder: for (let entryIndex = (used === undefined ? count : previous.length) - 1; entryIndex >= 0; entryIndex--) {',
+    'verifyOrder: for (let entryIndex = (remaining ? previous.length : prefix) - 1; entryIndex >= 0; entryIndex--) {',
   );
   state.indent += 1;
+  push(state, 'if (entryIndex >= prefix && remaining[entryIndex - prefix]) continue;');
   push(state, 'const entry = previous[entryIndex];');
-  push(state, 'if (used !== undefined) {');
-  state.indent += 1;
-  push(state, 'if (!used.has(entry)) continue;');
-  push(state, 'while (hasInsertions && !used.has(next[nextIndex])) nextIndex--;');
-  push(state, 'if (entry !== next[nextIndex]) reordered = true;');
-  push(state, 'nextIndex--;');
-  state.indent -= 1;
-  push(state, '}');
   push(state, 'for (let nodeIndex = entry.nodes.length - 1; nodeIndex >= 0; nodeIndex--) {');
   state.indent += 1;
   push(state, 'const node = entry.nodes[nodeIndex];');
@@ -94,6 +82,6 @@ export function emitClaimListPlacement(state: EmitState, endVar: string): void {
   push(state, '}');
   push(
     state,
-    `if (!intact || reordered || hasInsertions) ${state.helpers.use('reconcileEachEntries')}(next, parent, ${endVar}, intact && reordered ? previous : []);`,
+    `if (!intact || matchEntry.reordered || staged) ${state.helpers.use('reconcileEachEntries')}(next, parent, ${endVar}, intact && matchEntry.reordered ? previous : []);`,
   );
 }

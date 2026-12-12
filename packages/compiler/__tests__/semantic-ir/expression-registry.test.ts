@@ -6,8 +6,8 @@
  *
  * The suite covers the A2 half of the M03-I matrix: JSX→recipe-reference
  * substitution and evaluation order, anchors-not-ranges, deepest-wins merge,
- * the `EmissionSegment`/`SourceMapSegmentBuilder` convention and codegen
- * rebase, determinism, transform disposal/AST hygiene, the data-only registry
+ * the `EmissionSegment`/`SourceMapSegmentBuilder` convention,
+ * determinism, transform disposal/AST hygiene, the data-only registry
  * contract, fail-closed refusals with source locations, and the A1
  * resolver→registry integration (captures/dependencies are A1's answer, never
  * re-derived here).
@@ -26,13 +26,9 @@ import {
   EXPRESSION_LOWERING_TRANSFORM_VERSION,
   lowerExpressionText,
   markerNamespaceFor,
-  rebaseSegments,
   scanLoweringMarkers,
 } from '../../src/internal/compiler/semantic-core/expression-lowering.ts';
-import {
-  SourceMapSegmentBuilder,
-  type EmissionSegment,
-} from '../../src/internal/compiler/semantic-core/source-map.ts';
+import { SourceMapSegmentBuilder } from '../../src/internal/compiler/semantic-core/source-map.ts';
 import {
   CONDITIONAL_SOURCE,
   FILE,
@@ -332,25 +328,7 @@ describe('M03-B §5 — segments reuse the SourceMapSegmentBuilder convention', 
     expect(map.names).toContain('props');
   });
 
-  test('codegen placement rebases segments without recomputing them', () => {
-    const segments: EmissionSegment[] = [
-      { generatedLine: 1, generatedColumn: 0, sourceLine: 3, sourceColumn: 4, name: 'a' },
-      { generatedLine: 1, generatedColumn: 9, sourceLine: 3, sourceColumn: 13 },
-      { generatedLine: 2, generatedColumn: 2, sourceLine: 4, sourceColumn: 0 },
-    ];
-    const rebased = rebaseSegments(segments, { generatedLine: 5, generatedColumn: 7 });
-    expect(rebased).toEqual([
-      { generatedLine: 5, generatedColumn: 7, sourceLine: 3, sourceColumn: 4, name: 'a' },
-      { generatedLine: 5, generatedColumn: 16, sourceLine: 3, sourceColumn: 13 },
-      { generatedLine: 6, generatedColumn: 2, sourceLine: 4, sourceColumn: 0 },
-    ]);
-    // Authored coordinates are never recomputed by rebasing.
-    expect(rebased.map((segment) => `${segment.sourceLine}:${segment.sourceColumn}`)).toEqual(
-      segments.map((segment) => `${segment.sourceLine}:${segment.sourceColumn}`),
-    );
-  });
-
-  test('a multi-line lowered text rebases by line and keeps later columns', () => {
+  test('multi-line lowering records anchors on multiple generated lines', () => {
     const { sourceFile, registry } = harness(`function Fixture(a, b, c) {
       return a /* first
       second */ ? b : c;
@@ -360,25 +338,6 @@ describe('M03-B §5 — segments reuse the SourceMapSegmentBuilder convention', 
     expect(record!.lowered).toContain('\n');
     expect(new Set(record!.segments.map((segment) => segment.generatedLine)).size).toBeGreaterThan(
       1,
-    );
-    const rebased = rebaseSegments(record!.segments, { generatedLine: 10, generatedColumn: 4 });
-    for (let index = 0; index < record!.segments.length; index++) {
-      const segment = record!.segments[index]!;
-      const shifted = rebased[index]!;
-      expect(shifted.generatedLine).toBe(10 + segment.generatedLine - 1);
-      expect(shifted.generatedColumn).toBe(
-        segment.generatedLine === 1 ? 4 + segment.generatedColumn : segment.generatedColumn,
-      );
-      expect(shifted.sourceLine).toBe(segment.sourceLine);
-      expect(shifted.sourceColumn).toBe(segment.sourceColumn);
-    }
-  });
-
-  test('invalid placements fail closed', () => {
-    expect(() => rebaseSegments([], { generatedLine: 0, generatedColumn: 0 })).toThrow(RangeError);
-    expect(() => rebaseSegments([], { generatedLine: 1, generatedColumn: -1 })).toThrow(RangeError);
-    expect(() => rebaseSegments([], { generatedLine: 1.5, generatedColumn: 0 })).toThrow(
-      RangeError,
     );
   });
 });

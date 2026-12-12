@@ -66,6 +66,63 @@ function sheetDeliveredByLink(target: StyleAdoptionTarget, sheet: StyleSheetLike
   return false;
 }
 
+/** A snapshot in cascade order. Registered sheets are already unique. */
+export function requestedStyles(
+  manager: OpenElementThemeManager,
+  component?: StyleSheetLike | StyleSheetLike[],
+): StyleSheetLike[] {
+  const styles = manager.getStyles();
+  if (Array.isArray(component) && component.length > 1) {
+    const unique = new Set(styles);
+    for (const sheet of component) unique.add(sheet);
+    return [...unique];
+  }
+  const sheet = Array.isArray(component) ? component[0] : component;
+  if (sheet && !styles.includes(sheet)) styles.push(sheet);
+  return styles;
+}
+
+/**
+ * Replace only this scope's previous adoptions. A sheet already present on
+ * the target or delivered by a marked link is never ours to remove.
+ */
+export function adoptStyles(
+  target: StyleAdoptionTarget,
+  styles: StyleSheetLike[],
+  previous?: StyleSheetLike[],
+): StyleSheetLike[] {
+  const current: readonly unknown[] = target.adoptedStyleSheets;
+  // Each scope adds at most one occurrence. Leave any later duplicates alone.
+  const prior = previous?.length ? new Set<unknown>(previous) : undefined;
+  const existing = prior ? current.filter((sheet) => !prior.delete(sheet)) : current;
+  const owned = styles.filter(
+    (sheet) => !existing.includes(sheet) && !sheetDeliveredByLink(target, sheet),
+  );
+  // A reconnect with unchanged styles must not move them after sheets
+  // added by another owner in the meantime (cascade order matters).
+  if (
+    current.length !== existing.length + owned.length ||
+    owned.length !== (previous?.length ?? 0) ||
+    owned.some((sheet, i) => sheet !== previous?.[i])
+  ) {
+    const next = owned.length ? [...existing, ...owned] : existing;
+    // The live list can already contain a valid prefix when a later sheet
+    // is refused (e.g. a sheet constructed in another document).
+    const before = current.slice() as CSSStyleSheet[];
+    try {
+      target.adoptedStyleSheets = next as CSSStyleSheet[];
+    } catch (error) {
+      try {
+        target.adoptedStyleSheets = before;
+      } catch {
+        // A target that also refuses restoration must not mask the first error.
+      }
+      throw error;
+    }
+  }
+  return owned;
+}
+
 /**
  * The broadcast attribute this manager owns on every connected compiled host.
  * Single source (P6/P8): the compiled claim reads this name to classify the
@@ -79,17 +136,10 @@ export const THEME_ATTRIBUTE = 'data-theme';
 /** Owns global styles and document-theme propagation for OpenElement hosts. */
 export class OpenElementThemeManager {
   #styles: StyleSheetLike[] = [];
-  #connected = new Set<HTMLElement>();
-  /** Hosts that declared their own data-theme at connect time (#773). */
-  #selfThemed = new Set<HTMLElement>();
-  /**
-   * Hosts whose current data-theme was applied by this manager (WeakSet so
-   * discarded hosts can be GC'd). Without this, a manager-applied attribute
-   * surviving a disconnect — or a {@linkcode reset} — would be misread as
-   * host-owned on reconnect. Kept across reset() for that reason.
-   */
-  #broadcastApplied = new WeakSet<HTMLElement>();
-  #observer?: MutationObserver;
+  /** Each document root shares one observer among its subscribing hosts. */
+  #roots = new Map<HTMLElement, { hosts: Set<HTMLElement>; release: () => void }>();
+  /** Last broadcast per host, retained weakly across disconnect and reset. */
+  #broadcastApplied = new WeakMap<HTMLElement, string>();
 
   registerStyles(sheets: unknown | unknown[]): void {
     for (const sheet of Array.isArray(sheets) ? sheets : [sheets]) {
@@ -104,7 +154,7 @@ export class OpenElementThemeManager {
   }
 
   /**
-   * The styles-only reset. Connected hosts and the document observer stay
+   * The styles-only reset. Connected hosts and their observers stay
    * tracked: they are still live, and the base class keeps calling
    * `connect`/`disconnect` for them, so forgetting them here would silently
    * stop one connect's theme propagation. Use {@linkcode reset} for the
@@ -115,62 +165,59 @@ export class OpenElementThemeManager {
   }
 
   /**
-   * Release the resettable process-level facts this manager owns: registered
-   * global styles, connected/self-themed host records and the document
-   * MutationObserver. The instance identity is retained (every host reaches it
-   * through the module binding), so this is the one reset for a test/HMR
-   * harness that reuses the process singleton; a live host is expected to
-   * connect again afterwards.
-   *
-   * The broadcast bookkeeping (`#broadcastApplied`) is deliberately NOT
-   * discarded. It is a WeakSet, so it owns nothing to release and cannot leak;
-   * what it records is the fact that THIS manager wrote a host's current
-   * data-theme. A still-live host keeps that attribute across the reset, so
-   * dropping the record would make its reconnect classify the manager-written
-   * attribute as host-declared (#773) and silently stop every later theme
-   * broadcast to that host.
+   * Release global styles, subscribers and document observers for test/HMR
+   * isolation. A live host keeps its attribute across reset, so retain the last
+   * broadcast value to distinguish it from a host override on reconnect (#773).
    */
   reset(): void {
     this.#styles.length = 0;
-    this.#connected.clear();
-    this.#selfThemed.clear();
-    this.#observer?.disconnect();
-    this.#observer = undefined;
+    for (const { release } of this.#roots.values()) release();
   }
 
   applyStyles(target: StyleAdoptionTarget, component?: StyleSheetLike | StyleSheetLike[]): void {
-    const componentStyles = component ? (Array.isArray(component) ? component : [component]) : [];
-    const existing: readonly unknown[] = target.adoptedStyleSheets;
-    // A sheet the target's own DSD markup already delivers as a marked
-    // `<link rel="stylesheet">` is NOT adopted again (alpha15 S lane): the
-    // declarative reference is the delivery, and a second constructable copy
-    // would apply the same rules twice. Every other sheet keeps today's
-    // behavior, and sheets the target already adopted are preserved untouched.
-    const missing = [...new Set([...this.#styles, ...componentStyles])].filter(
-      (sheet) => !existing.includes(sheet) && !sheetDeliveredByLink(target, sheet),
-    );
-    if (missing.length > 0) {
-      target.adoptedStyleSheets = [...existing, ...missing] as unknown as CSSStyleSheet[];
-    }
+    adoptStyles(target, requestedStyles(this, component));
   }
 
   connect(host: HTMLElement): void {
-    this.#connected.add(host);
-    if (host.hasAttribute(THEME_ATTRIBUTE) && !this.#broadcastApplied.has(host)) {
-      // The host owns its data-theme: broadcasts must not overwrite or remove
-      // it (#773). Recorded here so the MutationObserver path can apply the
-      // same guard as the connect path. An attribute we applied ourselves on
-      // a previous connect is not host-owned.
-      this.#selfThemed.add(host);
-    } else {
-      // Either the host carries no data-theme yet, or the value it carries is
-      // THIS manager's own write from an earlier connection. In both cases the
-      // manager is the single owner of that attribute value, and a reconnect
-      // must resync it to the document's CURRENT theme instead of leaving a
-      // stale manager-written value in place (S1-01).
-      this.#syncTheme(host);
+    const current = host.getAttribute(THEME_ATTRIBUTE);
+    if (current !== null && current !== this.#broadcastApplied.get(host)) {
+      // A repeated connect can switch a subscriber to a host-owned theme (#773).
+      this.#broadcastApplied.delete(host);
+      this.disconnect(host);
+      return;
     }
-    this.#installObserver();
+    const owner = host.ownerDocument ?? globalThis.document;
+    const root = owner?.documentElement;
+    if (root && typeof MutationObserver !== 'undefined') {
+      let group = this.#roots.get(root);
+      if (!group) {
+        const hosts = new Set<HTMLElement>();
+        const observer = new MutationObserver(() => {
+          const theme = root.dataset?.theme;
+          for (const subscriber of hosts) {
+            if (subscriber.isConnected) this.#syncTheme(subscriber, theme);
+            else this.disconnect(subscriber);
+          }
+        });
+        observer.observe(root, { attributes: true, attributeFilter: [THEME_ATTRIBUTE] });
+        // Discarding an iframe need not disconnect its custom elements. Retain
+        // a cached page's subscription so it still works on history traversal.
+        const view = owner === globalThis.document ? null : owner.defaultView;
+        const release = (event?: PageTransitionEvent) => {
+          if (event?.persisted) return;
+          view?.removeEventListener('pagehide', release);
+          observer.disconnect();
+          hosts.clear();
+          this.#roots.delete(root);
+        };
+        view?.addEventListener('pagehide', release);
+        group = { hosts, release };
+        this.#roots.set(root, group);
+      }
+      group.hosts.add(host);
+    }
+    // Resync a manager-written attribute that survived disconnect or reset.
+    this.#syncTheme(host, root?.dataset?.theme, current);
   }
 
   /**
@@ -185,54 +232,28 @@ export class OpenElementThemeManager {
    * attribute need to be NOW" with one rule — the reconnect path is exactly the
    * case where the answer changed while the host was disconnected.
    */
-  #syncTheme(host: HTMLElement): void {
-    const theme =
-      typeof document === 'undefined' ? undefined : document.documentElement?.dataset?.theme;
+  #syncTheme(
+    host: HTMLElement,
+    theme: string | undefined,
+    current = host.getAttribute(THEME_ATTRIBUTE),
+  ): void {
     if (theme) {
-      if (host.getAttribute(THEME_ATTRIBUTE) !== theme) host.setAttribute(THEME_ATTRIBUTE, theme);
-      this.#broadcastApplied.add(host);
+      if (current !== theme) host.setAttribute(THEME_ATTRIBUTE, theme);
+      this.#broadcastApplied.set(host, theme);
       return;
     }
     // No document theme means no broadcast value: remove THIS manager's own
     // attribute and forget the host, exactly as a theme removal broadcast does.
-    if (host.hasAttribute(THEME_ATTRIBUTE)) host.removeAttribute(THEME_ATTRIBUTE);
+    if (current !== null) host.removeAttribute(THEME_ATTRIBUTE);
     this.#broadcastApplied.delete(host);
   }
 
   disconnect(host: HTMLElement): void {
-    this.#connected.delete(host);
-    this.#selfThemed.delete(host);
-    if (this.#connected.size === 0) {
-      this.#observer?.disconnect();
-      this.#observer = undefined;
-    }
-  }
-
-  #installObserver(): void {
-    if (
-      this.#observer ||
-      typeof document === 'undefined' ||
-      typeof MutationObserver === 'undefined'
-    )
+    // Adoption can change ownerDocument before the old document's disconnect.
+    for (const { hosts, release } of this.#roots.values()) {
+      if (!hosts.delete(host)) continue;
+      if (hosts.size === 0) release();
       return;
-    const observer = new MutationObserver((mutations) => {
-      if (!mutations.some((m) => m.type === 'attributes' && m.attributeName === THEME_ATTRIBUTE)) {
-        return;
-      }
-      for (const host of this.#connected) {
-        if (!host.isConnected) {
-          this.#connected.delete(host);
-          this.#selfThemed.delete(host);
-          continue;
-        }
-        if (this.#selfThemed.has(host)) continue;
-        this.#syncTheme(host);
-      }
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: [THEME_ATTRIBUTE],
-    });
-    this.#observer = observer;
+    }
   }
 }

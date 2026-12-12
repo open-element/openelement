@@ -16,7 +16,6 @@ import { expect, test } from 'vitest';
 import {
   environmentModuleGraphs,
   invalidateEnvironmentModuleFiles,
-  invalidateEnvironmentModules,
   invalidateModuleFile,
   invalidateModuleGraphId,
   invalidateModuleNode,
@@ -136,8 +135,9 @@ test('rule: every Vite environment graph participates, not only the union view',
   const ssr = fakeGraph([{ id: 'entry' }]);
   const server = fakeServer(client.graph, ssr.graph);
   expect(environmentModuleGraphs(server)).toHaveLength(2);
-  const dropped = invalidateEnvironmentModules(server, (id) => id === 'entry');
-  expect(dropped).toBe(2);
+  for (const graph of environmentModuleGraphs(server)) {
+    expect(invalidateModuleGraphId(graph, 'entry')).toBe(true);
+  }
   expect(client.calls).toHaveLength(1);
   expect(ssr.calls).toHaveLength(1);
 });

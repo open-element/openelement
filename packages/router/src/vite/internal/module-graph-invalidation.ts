@@ -164,23 +164,3 @@ export function invalidateEnvironmentModuleFiles(
   }
   return invalidated;
 }
-
-/**
- * Invalidate, in EVERY environment graph of one dev server, the nodes one id
- * predicate selects. Returns how many nodes were dropped (a caller's log line).
- */
-export function invalidateEnvironmentModules(
-  server: ViteDevServer,
-  applies: (id: string) => boolean,
-  options: ModuleInvalidationOptions<EnvironmentModuleNode> = {},
-): number {
-  let dropped = 0;
-  for (const graph of environmentModuleGraphs(server)) {
-    for (const [id, module] of graph.idToModuleMap) {
-      if (!applies(id)) continue;
-      invalidateModuleNode(graph, module, options);
-      dropped += 1;
-    }
-  }
-  return dropped;
-}
