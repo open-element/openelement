@@ -17,9 +17,9 @@ import {
 } from './generated-element-host-metadata.ts';
 import {
   type IslandDeliveryStrategy,
-  resolveIslandDeliveryTags,
+  type IslandDeliveryMeta,
+  packageDeliveryTags,
   validateIslandDeliveryExportNames,
-  validateIslandDeliveryTags,
   validateIslandMediaQuery,
   resolveIslandHydrate,
   resolveIslandSsrDsd,
@@ -204,27 +204,10 @@ export function buildPackageIslandDecls(
             `Package manifest declaration "${d.tagName}" is missing openElement.module`,
           );
         }
-        const declarationDelivery = d as typeof d & {
-          tags?: readonly string[];
-          tagNames?: readonly string[];
-          exportNames?: Readonly<Record<string, string>>;
-        };
-        const delivery = openElement as typeof openElement & {
-          hydrate?: IslandDeliveryStrategy;
-          media?: unknown;
-          tags?: readonly string[];
-          tagNames?: readonly string[];
-          exportNames?: Readonly<Record<string, string>>;
-        };
-        const tags = resolveIslandDeliveryTags(
-          d.tagName,
-          declarationDelivery.tags ?? delivery.tags,
-          declarationDelivery.tagNames ?? delivery.tagNames,
-          d.tagName,
-        );
-        validateIslandDeliveryTags(tags, d.tagName);
+        const delivery = openElement as typeof openElement & IslandDeliveryMeta;
+        const tags = packageDeliveryTags(d);
         const exportNames = validateIslandDeliveryExportNames(
-          declarationDelivery.exportNames ?? delivery.exportNames,
+          (d as IslandDeliveryMeta).exportNames ?? delivery.exportNames,
           tags,
           d.tagName,
         );

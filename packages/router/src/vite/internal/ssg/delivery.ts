@@ -7,6 +7,7 @@
  * rendering. A capability module may expose one or many element constructors.
  */
 
+import type { OpenElementDeclaration } from '@openelement/protocol/manifest';
 import type {
   ClientIslandEntry,
   IslandDecl,
@@ -125,6 +126,19 @@ export function resolveIslandDeliveryTags(
     }
   }
   return validatedTags ?? validatedTagNames ?? [primaryTag];
+}
+
+// Package producers may put aliases on the declaration or its extension.
+// Prefer each outer spelling independently, then check that both agree.
+export function packageDeliveryTags(
+  declaration: OpenElementDeclaration & IslandDeliveryMeta,
+): string[] {
+  const extension = declaration.openElement as IslandDeliveryMeta | undefined;
+  return resolveIslandDeliveryTags(
+    declaration.tagName,
+    declaration.tags ?? extension?.tags,
+    declaration.tagNames ?? extension?.tagNames,
+  );
 }
 
 export function validateIslandDeliveryExportNames(

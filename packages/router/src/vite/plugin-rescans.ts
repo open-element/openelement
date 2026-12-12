@@ -33,8 +33,8 @@ import {
   scanDeclaredTagsInto,
   scanIslandsIntoCtx,
   scanRoutesAndStaticComponents,
-  syncEntryDescriptor,
 } from './plugin-scan-phase1.ts';
+import { syncEntryDescriptor } from './plugin-entry.ts';
 import { scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
 
 /**
@@ -168,7 +168,7 @@ export async function rescanIslands(
   // those entries is re-derived in the same pass (ADR-0185 D-1; B4).
   await scanRecipeModuleGraphInto(state, sources);
   await deriveDevRouteDocumentStyleLinks(state, sources);
-  syncEntryDescriptor(state, state.ctx.phase1.cachedRoutes || []);
+  syncEntryDescriptor(state);
 }
 
 /**

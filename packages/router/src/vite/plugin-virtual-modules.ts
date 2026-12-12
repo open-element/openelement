@@ -39,13 +39,7 @@ export function createVirtualEntryPlugin(state: OpenPluginState): Plugin {
         // regeneration is only a fallback for the pre-buildStart placeholder.
         const entryCode = state.entryDescriptor
           ? renderEntry(state.entryDescriptor)
-          : generateEntry(
-              state,
-              state.ctx.phase1.cachedRoutes || [],
-              state.ctx.phase1.islandTagNames,
-              state.ctx.phase1.packageManifests,
-              state.ctx.phase1.islandFiles,
-            );
+          : generateEntry(state);
         return `import '${VIRTUAL_POLYFILL_ID}';\n` + entryCode;
       }
     },

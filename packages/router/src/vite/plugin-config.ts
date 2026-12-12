@@ -549,13 +549,7 @@ export function createConfigHooks(
       // The real entry with actual routes is generated in buildStart() which runs later.
       // The returned code string is discarded: the call's job is to populate
       // entryDescriptor, which virtualEntryPlugin.load() renders from.
-      generateEntry(
-        state,
-        [],
-        state.ctx.phase1.islandTagNames,
-        state.ctx.phase1.packageManifests,
-        state.ctx.phase1.islandFiles,
-      );
+      generateEntry(state, []);
     },
   };
 }

@@ -39,7 +39,7 @@ import { owningPackageName, owningPackageRoot, packageNameAt } from '../package-
 import { walkModuleGraph, type ModuleWalkResolver } from '../module-graph-walk.ts';
 import { readScannedSource } from '../scan-pass.ts';
 import { loadPackageManifest } from './island-scanner.ts';
-import { resolveIslandDeliveryTags } from './delivery.ts';
+import { packageDeliveryTags } from './delivery.ts';
 
 const log = createLogger('derived-admission');
 
@@ -370,31 +370,6 @@ function derivationSeeds(root: string, input: DeriveAdmissionInput): string[] {
   return seeds;
 }
 
-/** The delivery tags one manifest claims (the admission-eligible declarations). */
-export function manifestTagClaims(manifest: OpenElementPackageManifest): string[] {
-  const claims: string[] = [];
-  for (const declaration of manifest.declarations) {
-    if (!declaration.openElement?.module) continue;
-    const delivery = declaration as typeof declaration & {
-      tags?: readonly string[];
-      tagNames?: readonly string[];
-    };
-    const openElement = declaration.openElement as typeof declaration.openElement & {
-      tags?: readonly string[];
-      tagNames?: readonly string[];
-    };
-    for (const tag of resolveIslandDeliveryTags(
-      declaration.tagName,
-      delivery.tags ?? openElement?.tags,
-      delivery.tagNames ?? openElement?.tagNames,
-      declaration.tagName,
-    )) {
-      claims.push(tag);
-    }
-  }
-  return claims;
-}
-
 export interface MergeAdmittedManifestsInput {
   /** The explicitly declared packages' manifests (they outrank derived claims). */
   explicit: readonly OpenElementPackageManifest[];
@@ -414,78 +389,74 @@ export interface MergedAdmission {
  *
  * Explicit priority: when a derived package claims a tag an explicit package
  * also claims, the derived claim yields (the whole declaration is dropped; the
- * package's other tags stay). When two DERIVED packages (or a derived and an
- * already-ambiguous explicit pair) claim the same tag with no explicit owner,
- * the scan fails closed — that is the one ambiguity no automatic rule may
- * resolve. Two EXPLICIT packages keep their existing downstream guard (the
- * client build's one-to-one tag ownership), which this merge does not preempt.
+ * package's other declarations stay). Only surviving derived declarations
+ * compete for ownership. Explicit-vs-explicit conflicts retain their existing
+ * downstream one-to-one ownership check.
  */
 export function mergeAdmittedManifests(input: MergeAdmittedManifestsInput): MergedAdmission {
   const explicitNames = new Set(input.explicit.map((manifest) => manifest.packageName));
 
-  // Tag → explicit owners (for the priority decision) and derived owners (for
-  // the fail-closed conflict check).
-  const tagOwners = new Map<string, { packageName: string; explicit: boolean }[]>();
-  const claim = (manifest: OpenElementPackageManifest, explicit: boolean): void => {
-    for (const tag of manifestTagClaims(manifest)) {
-      const owners = tagOwners.get(tag) ?? [];
-      if (owners.some((owner) => owner.packageName === manifest.packageName)) continue;
-      owners.push({ packageName: manifest.packageName, explicit });
-      tagOwners.set(tag, owners);
+  const explicitTags = new Set<string>();
+  for (const manifest of input.explicit) {
+    for (const declaration of manifest.declarations) {
+      if (!declaration.openElement?.module) continue;
+      for (const tag of packageDeliveryTags(declaration)) explicitTags.add(tag);
     }
-  };
-  for (const manifest of input.explicit) claim(manifest, true);
-  for (const manifest of input.derived) claim(manifest, false);
+  }
 
-  // Fail closed on a derived-vs-derived conflict with no explicit owner.
-  for (const [tag, owners] of [...tagOwners].sort(([a], [b]) => a.localeCompare(b))) {
-    const derived = owners.filter((owner) => !owner.explicit);
-    if (derived.length < 2) continue;
-    const names = derived
-      .map((owner) => owner.packageName)
-      .sort()
-      .join('", "');
+  const manifests = [...input.explicit];
+  const yielded: Array<{ packageName: string; tags: string[] }> = [];
+  const tagOwners = new Map<string, Set<string>>();
+  let firstConflict: string | undefined;
+  for (const manifest of input.derived) {
+    const { packageName } = manifest;
+    if (explicitNames.has(packageName)) continue;
+    const lost = new Set<string>();
+    const declarations = manifest.declarations.filter((declaration) => {
+      if (!declaration.openElement?.module) return true;
+      const tags = packageDeliveryTags(declaration);
+      const conflicts = tags.filter((tag) => explicitTags.has(tag));
+      if (conflicts.length) {
+        for (const tag of conflicts) lost.add(tag);
+        return false;
+      }
+      for (const tag of tags) {
+        const owners = tagOwners.get(tag) ?? new Set<string>();
+        owners.add(packageName);
+        tagOwners.set(tag, owners);
+        if (
+          owners.size === 2 &&
+          (firstConflict === undefined || tag.localeCompare(firstConflict) < 0)
+        ) {
+          firstConflict = tag;
+        }
+      }
+      return true;
+    });
+    if (!lost.size) {
+      manifests.push(manifest);
+      continue;
+    }
+    if (declarations.length) manifests.push({ ...manifest, declarations });
+    const tags = [...lost].sort();
+    yielded.push({ packageName, tags });
+    log.info(
+      `Package "${packageName}" yields <${tags.join('>, <')}> to the explicitly declared owner(s).`,
+    );
+  }
+
+  // Keep the diagnostic deterministic without sorting every delivered tag.
+  if (firstConflict !== undefined) {
+    const names = [...(tagOwners.get(firstConflict) ?? [])].sort().join('", "');
     // Reported through the scan-phase fatal seam (#1616): the bundler's
     // buildStart error surface does not carry the thrown message to the CLI
     // on rolldown-vite 8 (pre-existing; verified on the alpha15 baseline).
     throw buildError(
       PackageAdmissionErrorCode.TAG_CONFLICT,
-      `Two derived component packages claim the tag <${tag}>: "${names}". The scan cannot ` +
+      `Two derived component packages claim the tag <${firstConflict}>: "${names}". The scan cannot ` +
         'pick an owner for a tag two packages both declare. Declare the intended owner in ' +
         '`packageIslands` in openelement.config.ts (an explicit entry outranks a derived ' +
         "claim), or stop importing one of the packages' element modules.",
-    );
-  }
-
-  // Explicit priority: a derived declaration whose tag an explicit package
-  // claims yields to it.
-  const yielded: Array<{ packageName: string; tags: string[] }> = [];
-  const manifests = [...input.explicit];
-  for (const manifest of input.derived) {
-    if (explicitNames.has(manifest.packageName)) continue;
-    const lost = new Set<string>();
-    for (const tag of manifestTagClaims(manifest)) {
-      const owners = tagOwners.get(tag);
-      if (owners?.some((owner) => owner.explicit && owner.packageName !== manifest.packageName)) {
-        lost.add(tag);
-      }
-    }
-    if (lost.size === 0) {
-      manifests.push(manifest);
-      continue;
-    }
-    const kept = {
-      ...manifest,
-      declarations: manifest.declarations.filter((declaration) => {
-        const tags = manifestTagClaims({ ...manifest, declarations: [declaration] });
-        return !tags.some((tag) => lost.has(tag));
-      }),
-    };
-    if (kept.declarations.length > 0) manifests.push(kept);
-    yielded.push({ packageName: manifest.packageName, tags: [...lost].sort() });
-    log.info(
-      `Package "${manifest.packageName}" yields <${[...lost].sort().join('>, <')}> to the ` +
-        'explicitly declared owner(s).',
     );
   }
 
