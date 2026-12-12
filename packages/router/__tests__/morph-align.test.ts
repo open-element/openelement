@@ -252,3 +252,47 @@ test('morph: a consumed prop seed is never written back onto the live host', () 
   const shadowText = (liveShadow.childNodes[0] as FakeElement).childNodes[0] as FakeText;
   expect(shadowText.data, 'the page shadow tree still morphs in place').toEqual('v2');
 });
+
+test.each([['b', 'a'], ['a', 'b'], ['b']])(
+  'changed island stays unique at %s %s',
+  (...ids: string[]) => {
+    const { align, doc, incomingQueue } = makeHarness({ tags: ['row-item'] });
+    const row = (id: string) => {
+      const node = el('row-item');
+      node.id = id;
+      return node;
+    };
+    for (const id of ['a', 'b']) {
+      const old = row(id);
+      old.shadowRoot = new FakeNode();
+      doc.body.appendChild(old);
+    }
+    const fresh = ids.map(row);
+    incomingQueue.push({ title: 'next', body: el('body', ...fresh) });
+    expect(align.morphDocument('', null, null)).toBe(true);
+    expect(doc.body.childNodes).toHaveLength(ids.length);
+    fresh.forEach((item, i) => expect(doc.body.childNodes[i]).toBe(item));
+  },
+);
+
+test('structural matches preserve sibling order without rescanning an incompatible prefix', () => {
+  const { align, doc, incomingQueue } = makeHarness();
+  let reads = 0;
+  class Prefix extends FakeElement {
+    override get nextSibling() {
+      reads++;
+      return super.nextSibling;
+    }
+  }
+  const size = 64;
+  const prefix = Array.from({ length: size }, () => new Prefix('SPAN'));
+  const rows = Array.from({ length: size }, () => el('p'));
+  for (const node of [...prefix, ...rows]) doc.body.appendChild(node);
+  incomingQueue.push({
+    title: 'reordered',
+    body: el('body', ...rows.map(() => el('p')), ...prefix.map(() => el('span'))),
+  });
+  expect(align.morphDocument('', null, null)).toBe(true);
+  [...rows, ...prefix].forEach((item, i) => expect(doc.body.childNodes[i]).toBe(item));
+  expect(reads).toBeLessThanOrEqual(size * 2);
+});

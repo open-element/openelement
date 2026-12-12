@@ -25,7 +25,12 @@ interface MorphAlignDeps {
 }
 
 export interface MorphAlign {
-  morphDocument: (html: string, form: HTMLFormElement | null, regionName: string | null) => boolean;
+  morphDocument: (
+    html: string,
+    form: HTMLFormElement | null,
+    regionName: string | null,
+    redirected?: boolean,
+  ) => boolean;
 }
 
 export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
@@ -141,32 +146,32 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     return false;
   }
 
-  function compatible(a: Node, b: Node): boolean {
-    return (
-      a.nodeType === b.nodeType &&
-      (a.nodeType !== 1 || (a as Element).tagName === (b as Element).tagName)
-    );
+  function shape(node: Node): string | number {
+    return node.nodeType === 1 ? (node as Element).tagName : node.nodeType;
   }
 
   function morphChildren(oldParent: Node, newParent: Node): void {
-    // An ordered walk (#554, rewritten for #580). Old children
-    // are indexed by id (id'd nodes are consumed ONLY by an id match); each
-    // new child in order matches by id else structurally ahead of the
-    // reference point; the match is morphed and MOVED into position (moves
-    // preserve shadow roots and state); unmatched new nodes are inserted in
-    // place (with DSD instantiation); only never-matched old nodes are
-    // removed — there is no lookahead window, so deletion is exact.
-    const oldKids = Array.prototype.slice.call(oldParent.childNodes) as Node[];
-    const newKids = Array.prototype.slice.call(newParent.childNodes) as Node[];
-    const oldById: Record<string, Node> = {};
-    for (let i = 0; i < oldKids.length; i++) {
-      const ok = oldKids[i] as HTMLElement;
-      if (ok.nodeType === 1 && ok.id && !oldById[ok.id]) oldById[ok.id] = ok;
+    if (!oldParent.firstChild && !newParent.firstChild) return;
+    // Reserve the first occurrence of each id. Structural matches consume
+    // the other children in original sibling order, even across long moves.
+    const remaining = new Set(oldParent.childNodes);
+    const oldById = new Map<string, ChildNode>();
+    const byShape = new Map<string | number, ChildNode[]>();
+    for (const child of remaining) {
+      const id = child.nodeType === 1 && (child as Element).id;
+      if (id && !oldById.has(id)) {
+        oldById.set(id, child);
+        continue;
+      }
+      const key = shape(child);
+      const siblings = byShape.get(key);
+      if (siblings) siblings.push(child);
+      else byShape.set(key, [child]);
     }
-    const usedOld: Node[] = [];
+    // Pop from the end instead of shifting every remaining sibling.
+    for (const siblings of byShape.values()) siblings.reverse();
     let ref = oldParent.firstChild;
-    for (let j = 0; j < newKids.length; j++) {
-      const n = newKids[j] as HTMLElement;
+    for (const n of Array.from(newParent.childNodes)) {
       // A <template shadowrootmode> child is never light DOM: it carries the
       // incoming shadow tree and is consumed by morphNode's DSD branch
       // (shadowTemplate). Inserting it as a plain child would leave an inert
@@ -176,34 +181,17 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
       // lets the deletion pass below collect a stale inert template left by
       // an earlier buggy morph.
       if (isShadowRootTemplate(n)) continue;
-      let o: Node | null = null;
-      if (
-        n.nodeType === 1 &&
-        n.id &&
-        oldById[n.id] &&
-        usedOld.indexOf(oldById[n.id]) === -1 &&
-        compatible(oldById[n.id], n)
-      ) {
-        o = oldById[n.id];
-      } else {
-        let c = ref;
-        while (c) {
-          if (
-            usedOld.indexOf(c) === -1 &&
-            compatible(c, n) &&
-            !(c.nodeType === 1 && (c as HTMLElement).id && oldById[(c as HTMLElement).id] === c)
-          ) {
-            o = c;
-            break;
-          }
-          c = c.nextSibling;
-        }
-      }
+      const id = n.nodeType === 1 && (n as Element).id;
+      const keyed = id && oldById.get(id);
+      const key = shape(n);
+      const o =
+        keyed && remaining.has(keyed) && shape(keyed) === key ? keyed : byShape.get(key)?.pop();
       if (o) {
-        usedOld.push(o);
-        morphNode(o, n);
-        if (o !== ref) oldParent.insertBefore(o, ref);
-        ref = o.nextSibling;
+        remaining.delete(o);
+        // Replacement detaches o. Only the live node can anchor the next sibling.
+        const live = morphNode(o, n);
+        if (o !== ref) oldParent.insertBefore(live, ref);
+        ref = live.nextSibling;
       } else {
         // Instantiate BEFORE insertion: upgrade reactions for a defined custom
         // element fire synchronously with the DOM call, and the hydration path
@@ -215,37 +203,35 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
         repairShadowUpgrades(created);
       }
     }
-    for (let k = 0; k < oldKids.length; k++) {
-      if (usedOld.indexOf(oldKids[k]) === -1) {
-        (oldKids[k] as unknown as { remove(): void }).remove();
-      }
-    }
+    for (const child of remaining) child.remove();
   }
 
-  function morphNode(oldEl: Node, newEl: Node): void {
-    if (!compatible(oldEl, newEl)) {
-      const created: ShadowRoot[] = [];
-      instantiateDsd(newEl, created);
-      (oldEl as Element).replaceWith(newEl);
-      repairShadowUpgrades(created);
-      return;
-    }
+  function replaceNode(oldEl: Node, newEl: Node): Node {
+    const created: ShadowRoot[] = [];
+    instantiateDsd(newEl, created);
+    (oldEl as ChildNode).replaceWith(newEl);
+    repairShadowUpgrades(created);
+    return newEl;
+  }
+
+  function morphNode(oldEl: Node, newEl: Node): Node {
+    if (shape(oldEl) !== shape(newEl)) return replaceNode(oldEl, newEl);
     if (oldEl.nodeType === 3) {
       if ((oldEl as unknown as Text).data !== (newEl as unknown as Text).data) {
         (oldEl as unknown as Text).data = (newEl as unknown as Text).data;
       }
-      return;
+      return oldEl;
     }
-    if (oldEl.nodeType !== 1) return;
+    if (oldEl.nodeType !== 1) return oldEl;
     const oldElement = oldEl as Element;
     const newElement = newEl as Element;
     if (oldElement.tagName === 'SCRIPT') {
       // Keep the live script node (#563): replacing it would re-execute the
       // island client entry and double every listener; a changed src is left
       // stale by design (parsed scripts never execute anyway).
-      return;
+      return oldEl;
     }
-    if (oldElement.hasAttribute('data-open-preserve')) return;
+    if (oldElement.hasAttribute('data-open-preserve')) return oldEl;
     const isPageRoot =
       oldElement.hasAttribute(PAGE_ROOT_ATTRIBUTE) && newElement.hasAttribute(PAGE_ROOT_ATTRIBUTE);
     const isIsland = !isPageRoot && tags.includes(oldElement.tagName.toLowerCase());
@@ -266,19 +252,11 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
         // host and its activation state.
         syncAttrs(oldElement, newElement);
         morphChildren((oldElement as HTMLElement).shadowRoot as ShadowRoot, newTemplate.content);
-        return;
+        return oldEl;
       }
-      if (islandIntact(oldElement, newElement)) return;
+      if (islandIntact(oldElement, newElement)) return oldEl;
       if ((oldElement as HTMLElement).shadowRoot) {
-        // Hydrated island whose surface changed: replace (state resets by
-        // design); the replacement is DSD-instantiated BEFORE the swap so the
-        // upgrade hydrates the server's render, not a client-initial one
-        // (#579); the WebKit upgrade repair runs after the swap (#604).
-        const created: ShadowRoot[] = [];
-        instantiateDsd(newElement, created);
-        oldElement.replaceWith(newElement);
-        repairShadowUpgrades(created);
-        return;
+        return replaceNode(oldElement, newElement);
       }
       // Unhydrated island: morph it like any other element below.
     }
@@ -294,10 +272,11 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
         // alone leaves slotted content stale, so descend into non-empty light
         // DOM too. An empty light DOM means the template was the whole story.
         if (oldElement.childNodes.length > 0) morphChildren(oldElement, newElement);
-        return;
+        return oldEl;
       }
     }
     morphChildren(oldElement, newElement);
+    return oldEl;
   }
 
   function findDeep(root: ParentNode, selector: string): Element | null {
@@ -350,12 +329,22 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     return true;
   }
 
+  function styles(head: HTMLHeadElement): string {
+    return Array.from(
+      head.querySelectorAll('link[rel~="stylesheet" i], style, base[href]'),
+      (node) => node.outerHTML,
+    ).join('');
+  }
+
   function morphDocument(
     html: string,
     form: HTMLFormElement | null,
     regionName: string | null,
+    redirected = false,
   ): boolean {
     const incoming = new win.DOMParser().parseFromString(html, 'text/html');
+    // A redirected GET can safely load its own document resources. Never discard a 422 echo.
+    if (redirected && styles(doc.head) !== styles(incoming.head)) return false;
     if (incoming.title) doc.title = incoming.title;
     // #603: a morph is not a navigation — focus and viewport must not jump.
     const focus = captureFocus();

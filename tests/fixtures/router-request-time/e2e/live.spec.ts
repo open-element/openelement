@@ -926,3 +926,43 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
       .toContain('visible');
   });
 });
+
+test('a cancelled submit stays local and a redirected stylesheet loads natively', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    document.addEventListener(
+      'open:enhance-ready',
+      () => (document.documentElement.dataset.ready = 'yes'),
+    ),
+  );
+  await page.goto('/form');
+  await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
+  await waitForPageClaim(page, 'form-page');
+  await page.route('**/form', (route) =>
+    route.fulfill({ status: 303, headers: { location: '/styled/42' } }),
+  );
+  const form = page.locator('form[data-open-enhance]').first();
+  const calls = await form.evaluate((node) => {
+    const original = window.fetch;
+    let count = 0;
+    window.fetch = (...args) => {
+      count++;
+      return original(...args);
+    };
+    try {
+      node.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+      (node as HTMLFormElement).requestSubmit();
+      return count;
+    } finally {
+      window.fetch = original;
+    }
+  });
+  expect(calls).toBe(0);
+  const post = page.waitForRequest(
+    (r) => r.method() === 'POST' && r.headers()['x-openelement-action'] === 'enhance',
+  );
+  await page.click('#submit');
+  await post;
+  await expect(page.locator('#styled-page-main')).toHaveCSS('color', 'rgb(10, 10, 10)');
+});

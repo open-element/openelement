@@ -358,7 +358,7 @@ test('dev keeps API methods and page actions on their exact paths', async () => 
   expect(methodMismatch.status).toEqual(405);
   expect(methodMismatch.headers.get('allow')).toEqual('GET, HEAD, POST');
   expect(methodMismatch.headers.get('cache-control')).toBe('no-store');
-  expect(methodMismatch.headers.get('vary')).toBe('x-openelement-action');
+  expect(methodMismatch.headers.get('vary')).toBe('x-openelement-action, Origin');
   expect(methodMismatch.headers.get('content-type')).toBe('text/plain; charset=UTF-8');
   expect(await methodMismatch.text()).toBe('Method Not Allowed');
 
