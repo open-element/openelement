@@ -66,6 +66,52 @@ function sheetDeliveredByLink(target: StyleAdoptionTarget, sheet: StyleSheetLike
   return false;
 }
 
+/** A snapshot in cascade order. Registered sheets are already unique. */
+export function requestedStyles(
+  manager: OpenElementThemeManager,
+  component?: StyleSheetLike | StyleSheetLike[],
+): StyleSheetLike[] {
+  const styles = manager.getStyles();
+  if (Array.isArray(component) && component.length > 1) {
+    const unique = new Set(styles);
+    for (const sheet of component) unique.add(sheet);
+    return [...unique];
+  }
+  const sheet = Array.isArray(component) ? component[0] : component;
+  if (sheet && !styles.includes(sheet)) styles.push(sheet);
+  return styles;
+}
+
+/**
+ * Replace only this scope's previous adoptions. A sheet already present on
+ * the target or delivered by a marked link is never ours to remove.
+ */
+export function adoptStyles(
+  target: StyleAdoptionTarget,
+  styles: StyleSheetLike[],
+  previous?: StyleSheetLike[],
+): StyleSheetLike[] {
+  const current: readonly unknown[] = target.adoptedStyleSheets;
+  // Each scope adds at most one occurrence. Leave any later duplicates alone.
+  const prior = previous?.length ? new Set<unknown>(previous) : undefined;
+  const existing = prior ? current.filter((sheet) => !prior.delete(sheet)) : current;
+  const owned = styles.filter(
+    (sheet) => !existing.includes(sheet) && !sheetDeliveredByLink(target, sheet),
+  );
+  // A reconnect with unchanged styles must not move them after sheets
+  // added by another owner in the meantime (cascade order matters).
+  if (
+    current.length !== existing.length + owned.length ||
+    owned.length !== (previous?.length ?? 0) ||
+    owned.some((sheet, i) => sheet !== previous?.[i])
+  ) {
+    target.adoptedStyleSheets = (
+      owned.length ? [...existing, ...owned] : existing
+    ) as CSSStyleSheet[];
+  }
+  return owned;
+}
+
 /**
  * The broadcast attribute this manager owns on every connected compiled host.
  * Single source (P6/P8): the compiled claim reads this name to classify the
@@ -139,19 +185,7 @@ export class OpenElementThemeManager {
   }
 
   applyStyles(target: StyleAdoptionTarget, component?: StyleSheetLike | StyleSheetLike[]): void {
-    const componentStyles = component ? (Array.isArray(component) ? component : [component]) : [];
-    const existing: readonly unknown[] = target.adoptedStyleSheets;
-    // A sheet the target's own DSD markup already delivers as a marked
-    // `<link rel="stylesheet">` is NOT adopted again (alpha15 S lane): the
-    // declarative reference is the delivery, and a second constructable copy
-    // would apply the same rules twice. Every other sheet keeps today's
-    // behavior, and sheets the target already adopted are preserved untouched.
-    const missing = [...new Set([...this.#styles, ...componentStyles])].filter(
-      (sheet) => !existing.includes(sheet) && !sheetDeliveredByLink(target, sheet),
-    );
-    if (missing.length > 0) {
-      target.adoptedStyleSheets = [...existing, ...missing] as unknown as CSSStyleSheet[];
-    }
+    adoptStyles(target, requestedStyles(this, component));
   }
 
   connect(host: HTMLElement): void {
