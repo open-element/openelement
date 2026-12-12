@@ -22,19 +22,22 @@ export interface InputValueClaim {
 
 const urlAttributes: readonly string[] = STREAM_FRAME_URL_ATTRIBUTES;
 
+/** Only the protocol's URL names depend on the runtime value. An empty
+ * value checks the name half. Malformed names still require a guard. */
+export function needsAttributeGuard(name: string): boolean {
+  return (
+    !ATTRIBUTE_PATTERN.test(name) ||
+    unsafeStreamFrameAttribute(name, '') ||
+    urlAttributes.includes(name.toLowerCase())
+  );
+}
+
 export function emitAttributeGuard(
   state: EmitState,
   { name, span }: FunctionModelDynamicAttribute,
   valueVar: string,
 ): void {
-  // An empty value checks the name half of the protocol. Only the protocol's
-  // URL names depend on the runtime value. Keep the guard for malformed names.
-  if (
-    ATTRIBUTE_PATTERN.test(name) &&
-    !unsafeStreamFrameAttribute(name, '') &&
-    !urlAttributes.includes(name.toLowerCase())
-  )
-    return;
+  if (!needsAttributeGuard(name)) return;
   push(
     state,
     `  ${state.helpers.use('assertSafeUrlAttribute')}(${JSON.stringify(name)}, ${valueVar});`,

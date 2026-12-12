@@ -10,6 +10,7 @@ import { type LoweredExpressionRecord } from '../../semantic-core/expression-reg
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import {
   type EmitState,
+  type LinePart,
   push,
   INTERNAL_PREFIX,
   LIST_ENTRY_MATCHER,
@@ -57,7 +58,7 @@ export function listEntryFacts(node: FunctionModelList): ListEntryFacts {
 
 const ENTRY_VALUES = `${INTERNAL_PREFIX}entryValues`;
 
-/** Bind values evaluated with the key to the live entry's refresh closures. */
+/** Bind values evaluated with the key to the live entry. */
 export function emitEntryLocalBindings(
   state: EmitState,
   locals: readonly FunctionModelBranchLocal[],
@@ -80,7 +81,7 @@ export function entryValuesParameter(locals: readonly FunctionModelBranchLocal[]
 /**
  * Emit the per-entry list builder: binds the authored mapper parameter, builds
  * the entry's detached nodes on the entry owner scope and returns an `update`
- * hook so a keyed reuse re-evaluates the entry's refresh closures in place
+ * hook so a keyed reuse re-evaluates the entry's bindings in place
  * (DOM identity is preserved; per-read props replacement stays M06b/M07).
  */
 export function emitEntryBuilder(
@@ -132,7 +133,7 @@ export function emitEntryBuilder(
   if (!singleElement) push(state, `const ${entryNodes} = [];`);
   push(state, `let ${itemName} = ${itemParam};`);
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
-  const collector: string[] = [];
+  const collector: LinePart[] = [];
   state.refreshStack.push(collector);
   const rebindLocals = emitEntryLocalBindings(state, locals ?? [], true);
   for (const node of prepared) {
@@ -160,11 +161,11 @@ export function emitEntryBuilder(
     ...(hasIndex ? [`${indexName} = ${indexParam};`] : []),
     ...rebindLocals,
   ];
-  const updateBody = [...rebind, ...collector.map((name) => `${name}(true);`)].join(' ');
-  push(
-    state,
-    `return { key: ${keyParam}, owner: ${scopeParam}, nodes: ${entryNodes}, update(${params}) { ${updateBody} } };`,
-  );
+  pushParts(state, [
+    `return { key: ${keyParam}, owner: ${scopeParam}, nodes: ${entryNodes}, update(${params}) { ${rebind.join(' ')}`,
+    ...collector,
+    ' } };',
+  ]);
   state.textOrdinals = outerOrdinals;
   state.scopeVar = outerScope;
   state.keyedEntry = outerKeyedEntry;

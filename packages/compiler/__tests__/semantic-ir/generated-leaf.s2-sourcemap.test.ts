@@ -18,7 +18,7 @@ function Board(props) {
   const count = signal(0);
   return <section>
     {open.value ? <p class="on">open</p> : <em class="off">closed</em>}
-    <ul>{items.value.map((item) => <li key={item.id}>{item.label}: {count.value}</li>)}</ul>
+    <ul>{items.value.map((item) => <li key={item.id} data-kind={item.kind}>{item.label}: {count.value}</li>)}</ul>
     <p id="draft" contenteditable="true">note</p>
   </section>;
 }
@@ -99,6 +99,7 @@ const TARGETS: readonly Target[] = [
   { role: 'condition test', pattern: /open\s*\.\s*value/g, authored: 'open.value' },
   { role: 'list items', pattern: /items\s*\.\s*value/g, authored: 'items.value.map' },
   { role: 'list key', pattern: /item\s*\.\s*id/g, authored: 'item.id' },
+  { role: 'entry attribute', pattern: /item\s*\.\s*kind/g, authored: 'item.kind' },
   { role: 'entry slot 0', pattern: /item\s*\.\s*label/g, authored: 'item.label' },
   { role: 'entry slot 1', pattern: /count\s*\.\s*value/g, authored: 'count.value' },
 ];
@@ -175,6 +176,8 @@ describe('M08 S2 acceptance — independent source-map decode', () => {
     expect(update.some((range) => range.startLine > claim!.startLine)).toBe(true);
     expect(update.some((range) => range.startLine < claim!.startLine)).toBe(true);
 
+    // Includes the second placements of item.kind and item.label in update().
+    decodeTargets(map, lines, [byName.get('Board__mount')!], 'mount and reuse');
     const ssrDecoded = decodeTargets(map, lines, [ssr!], 'SSR');
     const claimDecoded = decodeTargets(map, lines, [claim!], 'claim');
     const updateDecoded = decodeTargets(map, lines, update, 'update');

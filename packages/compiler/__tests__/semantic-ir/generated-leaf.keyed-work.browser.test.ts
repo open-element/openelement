@@ -338,7 +338,7 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
 test('a retained row arm keeps child state, repairs live bindings and releases on switch or error', async () => {
   const generated = fixture(
     SOURCE(
-      '{item.enabled ? <article data-id={item.id} title="authored"><oe-keyed-state /><input value="seed" /><h2>{item.label}</h2></article> : <i>off<input value={item.label} /></i>}',
+      '{item.enabled ? <article data-id={item.id} data-site={item.tag`attr`} title="authored"><oe-keyed-state /><input value="seed" /><h2>{item.label}{(item.tag`text`).suffix}</h2></article> : <i>off<input value={item.label} /></i>}',
     ),
   );
   await prepare(generated);
@@ -365,7 +365,17 @@ test('a retained row arm keeps child state, repairs live bindings and releases o
       customElements.define('oe-keyed-state', Child);
       const host = document.createElement('main');
       document.body.append(host);
-      const row = { key: 0, enabled: false, id: 'initial', label: 'Initial' };
+      const sites = new Set<readonly string[]>();
+      const row = {
+        key: 0,
+        enabled: false,
+        id: 'initial',
+        label: 'Initial',
+        tag(strings: TemplateStringsArray) {
+          sites.add(strings.raw);
+          return { suffix: '' };
+        },
+      };
       const items = runtime.signal([row]);
       const scope = new runtime.LifetimeScope();
       const recipe = factories.createKeyedWorkRecipe!(scope, {
@@ -483,6 +493,7 @@ test('a retained row arm keeps child state, repairs live bindings and releases o
       const disposed = host.childNodes.length === 0;
       host.remove();
       return {
+        templateSites: sites.size,
         startsClosed,
         propertyArmRebuilt,
         startsSeeded,
@@ -501,6 +512,7 @@ test('a retained row arm keeps child state, repairs live bindings and releases o
       };
     });
     expect(result).toEqual({
+      templateSites: 2,
       startsClosed: true,
       propertyArmRebuilt: true,
       startsSeeded: true,

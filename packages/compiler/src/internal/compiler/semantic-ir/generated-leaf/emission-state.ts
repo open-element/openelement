@@ -11,6 +11,7 @@ import type {
   FunctionModelComponentRef,
   FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
+import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import type { IrDiagnostic } from '../types.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import type { EmissionSegment } from '../../semantic-core/source-map.ts';
@@ -28,6 +29,8 @@ export interface ExpressionPlacement {
   /** 0-based authored column of the expression start. */
   readonly authoredColumn: number;
 }
+
+export type LinePart = string | { readonly record: LoweredExpressionRecord };
 
 export interface EmitState {
   readonly component: FunctionModelComponent;
@@ -106,8 +109,8 @@ export interface EmitState {
   readonly recipeVars: Map<string, string>;
   /** Entry-mapper names bound in the current generated builder (not host bindings). */
   readonly entryNames: Set<string>;
-  /** Refresh-function collectors for the enclosing list-entry builder (if any). */
-  readonly refreshStack: string[][];
+  /** Refresh statements for each enclosing entry or retained branch, in DOM order. */
+  readonly refreshStack: LinePart[][];
   /** Number of enclosing list-entry templates, which own child prop refreshes on reuse. */
   listDepth: number;
   /** Whether the current mounted entry has an authored key. */

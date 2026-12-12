@@ -63,7 +63,7 @@ import {
   emitClientOnlyInstall,
   attributeAdmitted,
 } from './mount-dom-emission.ts';
-import { emitAttributeWrite } from './attribute-write.ts';
+import { emitAttributeWrite, needsAttributeGuard } from './attribute-write.ts';
 import { emitCondition } from './mount-when-emission.ts';
 import { emitList } from './mount-list-emission.ts';
 import { emitComponentRef } from './mount-component-ref-emission.ts';
@@ -72,6 +72,15 @@ import {
   emitChildrenProjection,
   emitMountedDirectory,
 } from './mount-recipe-emission.ts';
+
+// Only duplicate simple reads. In particular a tagged template must keep one
+// call site so its tag sees the same template object on every update.
+function simpleEntryRead({ anchors }: LoweredExpressionRecord): boolean {
+  return (
+    anchors.length > 0 &&
+    anchors.every(({ kind }) => kind === 'Identifier' || kind === 'PropertyAccessExpression')
+  );
+}
 
 export function emitNode(
   state: EmitState,
@@ -206,16 +215,15 @@ export function emitNode(
           emitAttributeWrite(state, varName, attribute, record, 'mount');
           continue;
         }
-        // Entry-local read without a reactive dependency: the enclosing entry
-        // builder's `update(next)` re-binds the mapper parameter, so the write
-        // must re-run from a registered refresh closure (M06b2c).
-        registerRefresh(
-          state,
-          emitLocalRefresh(state, attribute.span, () =>
-            emitAttributeWrite(state, varName, attribute, record, mode),
-          ),
-        );
-        continue;
+        if (mode === 'compare' && simpleEntryRead(record) && !needsAttributeGuard(attribute.name)) {
+          state.helpers.needsEntryAttribute = true;
+          emitLocalRefresh(state, attribute.span, [
+            `__oe_writeAttr(${varName}, ${JSON.stringify(attribute.name)}, ${state.helpers.use('attributeValueOf')}((`,
+            { record },
+            `${attribute.accessor ?? ''})));`,
+          ]);
+          continue;
+        }
       }
       const refresh = nextName(state, 'refresh');
       push(state, `function ${refresh}() {`, attribute.span);
@@ -300,14 +308,15 @@ export function emitNode(
         emitTextWrite(state, textVar, record);
         return;
       }
-      // Entry-local read without a reactive dependency: the entry update hook
-      // re-binds the mapper parameter, so the text write must re-run from a
-      // registered refresh closure (M06b2c — unkeyed/same-key reuse).
-      registerRefresh(
-        state,
-        emitLocalRefresh(state, node.span, () => emitTextWrite(state, textVar, record, true)),
-      );
-      return;
+      if (simpleEntryRead(record)) {
+        state.helpers.needsEntryText = true;
+        emitLocalRefresh(state, node.span, [
+          `__oe_writeText(${textVar}, ${state.helpers.use('displayValue')}((`,
+          { record },
+          ')));',
+        ]);
+        return;
+      }
     }
     const refresh = nextName(state, 'refresh');
     push(state, `function ${refresh}() {`, node.span);

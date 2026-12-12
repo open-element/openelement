@@ -348,7 +348,7 @@ function Indexed(props) {
     });
     await page.close();
   });
-  test('keyed text refresh preserves equal live text and repairs outside edits in mount and claim', async () => {
+  test('keyed attributes and text preserve read order and repair outside edits in mount and claim', async () => {
     // Both the mapper and its index may shadow names used by the generated updater and cleanup.
     const generated = await prepare(
       fixture(`import { signal } from '@openelement/element';
@@ -356,7 +356,7 @@ function Keyed() {
   const items = signal([]);
   return <ul>{items.value.map((next, removeNodes) => {
     const document = next;
-    return <li key={document.id}>{document.label}</li>;
+    return <li key={document.id} data-label={document.label}>{document.label}</li>;
   })}</ul>;
 }
 `),
@@ -394,7 +394,12 @@ function Keyed() {
         const selected = document.getSelection()!;
         selected.setBaseAndExtent(second, 1, second, 3);
         const observer = new MutationObserver(() => {});
-        observer.observe(host, { subtree: true, childList: true, characterData: true });
+        observer.observe(host, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
         const trace: string[] = [];
         const row = (id: string, text: string) => ({
           id,
@@ -417,15 +422,24 @@ function Keyed() {
           selected.focusNode === second &&
           selected.focusOffset === 3;
         first.nodeValue = 'foreign';
+        entries[0]!.setAttribute('data-label', 'outside');
         observer.takeRecords();
         items.value = [row('a', 'Alpha'), row('b', 'Beta!')];
         const changedMutations = observer.takeRecords().map(({ type, target }) => ({
           type,
-          index: target === first ? 0 : target === second ? 1 : -1,
+          index:
+            target === first || target === entries[0]
+              ? 0
+              : target === second || target === entries[1]
+                ? 1
+                : -1,
         }));
         observer.disconnect();
         const updated = [...host.querySelectorAll('li')];
-        const contents = updated.map((entry) => entry.textContent);
+        const contents = updated.map((entry) => [
+          entry.getAttribute('data-label'),
+          entry.textContent,
+        ]);
         const sameNodes =
           (mode === 'mount' || borrowed === entries[0]) &&
           updated.length === entries.length &&
@@ -457,20 +471,21 @@ function Keyed() {
         equalMutations: [],
         keepsSelection: true,
         changedMutations: [
+          { type: 'attributes', index: 0 },
           { type: 'characterData', index: 0 },
+          { type: 'attributes', index: 1 },
           { type: 'characterData', index: 1 },
         ],
-        contents: ['Alpha', 'Beta!'],
-        trace: [
-          'read:a',
-          'coerce:a',
-          'read:b',
-          'coerce:b',
-          'read:a',
-          'coerce:a',
-          'read:b',
-          'coerce:b',
+        contents: [
+          ['Alpha', 'Alpha'],
+          ['Beta!', 'Beta!'],
         ],
+        trace: ['a', 'b', 'a', 'b'].flatMap((id) => [
+          `read:${id}`,
+          `coerce:${id}`,
+          `read:${id}`,
+          `coerce:${id}`,
+        ]),
         sameNodes: true,
         subscriptions: 1,
         unsubscribed: 1,

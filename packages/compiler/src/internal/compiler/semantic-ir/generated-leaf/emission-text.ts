@@ -8,7 +8,7 @@
 
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import type { EmitState } from './emission-state.ts';
+import type { EmitState, LinePart } from './emission-state.ts';
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import { INTERNAL_PREFIX } from './emission-names.ts';
 
@@ -29,8 +29,6 @@ export interface SpanLike {
   /** 1-based authored column. */
   readonly column: number;
 }
-
-type LinePart = string | { readonly record: LoweredExpressionRecord };
 
 function currentColumn(state: EmitState): number {
   return state.indent * 2;
@@ -157,20 +155,12 @@ export function pushParts(state: EmitState, parts: readonly LinePart[], anchor?:
 
 /** Register one generated refresh function with the enclosing entry builder. */
 export function registerRefresh(state: EmitState, name: string): void {
-  const collector = state.refreshStack[state.refreshStack.length - 1];
-  if (collector !== undefined) collector.push(name);
+  state.refreshStack.at(-1)?.push(` ${name}(true);`);
 }
 
 /**
- * True when the record reads a name bound by an enclosing list-entry builder
- * (the mapper parameter) or by an enclosing entry-local scope. Such a read has
- * no reactive dependency: a keyed reuse or an unkeyed positional reuse re-binds
- * the parameter through `update(next)`. A zero-dependency slot that reads an
- * entry-local name must therefore still register a refresh closure, otherwise it
- * keeps the first snapshot (the M06b2c defect). A block-bodied mapper's entry
- * locals (`const text = item.label;`) are recorded in `state.guardLocals`, not in
- * `state.entryNames`, and `update(next)` re-evaluates them before the collected
- * refresh closures run.
+ * Entry updates rebind the item, index and mapper locals before refreshing
+ * their readers, even when a slot has no independent reactive dependency.
  */
 export function readsEntryLocal(state: EmitState, record: LoweredExpressionRecord): boolean {
   // Outside an entry builder there is nothing to re-run against (a component
@@ -184,20 +174,11 @@ export function readsEntryLocal(state: EmitState, record: LoweredExpressionRecor
   );
 }
 
-/**
- * Emit `function <refresh>() { <write> } <refresh>();` and return the refresh
- * name. The caller decides whether it registers with the enclosing entry builder
- * and whether dependency subscriptions are added (zero-dependency vs tracked).
- */
-export function emitLocalRefresh(state: EmitState, anchor: SpanLike, write: () => void): string {
-  const refresh = nextName(state, 'refresh');
-  push(state, `function ${refresh}() {`, anchor);
-  state.indent += 1;
-  write();
-  state.indent -= 1;
-  push(state, `}`);
-  push(state, `${refresh}();`);
-  return refresh;
+/** An entry-only read has no subscriber. Repeat the mapped call in update,
+ * keeping the read and coercion at the original slot in both passes. */
+export function emitLocalRefresh(state: EmitState, anchor: SpanLike, call: LinePart[]): void {
+  pushParts(state, call, anchor);
+  state.refreshStack.at(-1)?.push(' ', ...call);
 }
 
 export function nextName(state: EmitState, prefix: string): string {

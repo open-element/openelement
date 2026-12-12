@@ -97,6 +97,8 @@ export class EmissionHelpers {
   private globals?: Set<BodyGlobal>;
   private aliases?: Set<RuntimeImport | BodyGlobal>;
   needsListMatching = false;
+  needsEntryAttribute = false;
+  needsEntryText = false;
   needsPropWriteBinding = false;
   needsSpreadProps = false;
 
