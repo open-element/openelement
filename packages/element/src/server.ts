@@ -178,7 +178,9 @@ export function __h(
   let content = sinkContent ?? '';
   if (sinkContent === undefined && children) {
     // Match Array.map's initial length and hole checks even if coercion mutates children.
-    const length = children.length;
+    // A proxy can report a fractional length or exceed the array size map would allow.
+    const length = Math.trunc(children.length);
+    if (length > 0xffff_ffff) throw new RangeError('Invalid array length');
     for (let index = 0; index < length; index++) {
       if (index in children) content += displayValue(children[index]);
     }

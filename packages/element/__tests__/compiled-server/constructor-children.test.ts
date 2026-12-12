@@ -34,3 +34,39 @@ test('__h ignores children for void elements and trusted HTML, including empty H
   expect(__h('br', {}, children)).toBe('<br>');
   expect(__h('div', { innerHTML: trustedHtml('') }, children)).toBe('<div></div>');
 });
+
+test('__h reads a proxied array length once and truncates before visiting children', () => {
+  let reads = 0;
+  const children = new Proxy(['first', 'second'], {
+    get(target, key, receiver) {
+      if (key === 'length') {
+        reads++;
+        return 1.5;
+      }
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  expect(__h('p', {}, children)).toBe('<p>first</p>');
+  expect(reads).toBe(1);
+});
+
+test('__h handles empty and invalid array lengths before inspecting any child', () => {
+  const render = (length: number | bigint) =>
+    __h(
+      'p',
+      {},
+      new Proxy(['unused'], {
+        get(target, key, receiver) {
+          return key === 'length' ? length : Reflect.get(target, key, receiver);
+        },
+        has() {
+          throw new Error('inspected a child');
+        },
+      }),
+    );
+  expect(render(-1)).toBe('<p></p>');
+  expect(render(NaN)).toBe('<p></p>');
+  expect(() => render(1n)).toThrow(TypeError);
+  expect(() => render(Infinity)).toThrow(RangeError);
+  expect(() => render(2 ** 32)).toThrow(RangeError);
+});
