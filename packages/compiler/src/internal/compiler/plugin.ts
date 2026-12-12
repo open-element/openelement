@@ -227,7 +227,8 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     observe?: ProjectTypeObservation,
   ) {
     const toModuleId = (path: string) => stableModuleId(path, root, workspace);
-    const project = projectTypes.get().forModule({
+    const owner = projectTypes.get();
+    const project = owner.forModule({
       source,
       id,
       file,
@@ -305,6 +306,16 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
             compileOptions,
             project.resolve,
             project.parsed,
+            (text, path) =>
+              owner
+                .forModule({
+                  source: text,
+                  id: toModuleId(path),
+                  file: path,
+                  root,
+                  toModuleId,
+                })
+                .parsed(),
           ),
         );
       },

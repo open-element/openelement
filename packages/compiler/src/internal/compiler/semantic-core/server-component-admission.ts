@@ -16,7 +16,7 @@
 import ts from 'typescript';
 import { type CompilerFail } from './compiler-diagnostics.ts';
 import { type CompiledField } from './analyze-module.ts';
-import { authoredPropsType, typescriptParser } from './parse-module.ts';
+import { authoredPropsType, type ParsedModule } from './parse-module.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import { projectServerProps } from './server-project-types.ts';
 import {
@@ -260,8 +260,7 @@ export function typeParametersTextOf(component: AdmittedComponent): string {
 }
 
 /** Exported server function components of one module: name → whether it is async. */
-export function exportedServerComponents(source: string, fileName: string): Map<string, boolean> {
-  const parsed = typescriptParser.parseModule(source, fileName);
+export function exportedServerComponents(parsed: ParsedModule): Map<string, boolean> {
   const components = new Map<string, boolean>();
   if (parsed.syntaxDiagnostics.length === 0) {
     for (const statement of parsed.sourceFile.statements) {

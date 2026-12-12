@@ -48,7 +48,7 @@ import { isCompoundText } from './component-text-grammar.ts';
 import { unwrapServerExpression } from './analyze-module.ts';
 import { serverLocalRoot } from './lower-program-support.ts';
 import { type CompiledElementSourceMap, SourceMapSegmentBuilder } from './source-map.ts';
-import { type ParsedModule, typescriptParser } from './parse-module.ts';
+import { type ParsedModule, type ParserPort, typescriptParser } from './parse-module.ts';
 import { isJsxModuleId } from './jsx-module-id.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import { genericServerCallProblem, projectNestedPrimitiveText } from './server-project-types.ts';
@@ -193,6 +193,7 @@ function compileServerModule(
   options: ServerComponentCompileOptions,
   project?: PropsTypeModuleResolver,
   precomputedCandidates?: readonly ts.Statement[],
+  parseImport: ParserPort['parseModule'] = typescriptParser.parseModule,
 ): CompileServerComponentResult | null {
   const sf = parsed.sourceFile;
   if (parsed.syntaxDiagnostics.length > 0) {
@@ -272,8 +273,9 @@ function compileServerModule(
       if (importedModule === undefined) continue;
       if (typeof importedModule !== 'string' && !isJsxModuleId(importedModule.fileName)) continue;
       const importedComponents = exportedServerComponents(
-        typeof importedModule === 'string' ? importedModule : importedModule.source,
-        typeof importedModule === 'string' ? `${fileName}→${specifier}` : importedModule.fileName,
+        typeof importedModule === 'string'
+          ? typescriptParser.parseModule(importedModule, `${fileName}→${specifier}`)
+          : parseImport(importedModule.source, importedModule.fileName),
       );
       for (const { imported, local } of bindings) {
         if (!importedComponents.has(imported)) continue;
@@ -485,6 +487,7 @@ export function compileServerComponentInProject(
   options: ServerComponentCompileOptions = {},
   project?: PropsTypeModuleResolver,
   preParsed?: () => ParsedModule,
+  parseImport?: ParserPort['parseModule'],
 ): CompileServerComponentResult | null {
   if (!isJsxModuleId(id)) return null;
   if (!code.includes('export') || !code.includes('<')) return null;
@@ -495,5 +498,5 @@ export function compileServerComponentInProject(
     if (parsed.syntaxDiagnostics.length > 0) return null;
     if (serverComponentNearMiss(parsed.sourceFile, []) === undefined) return null;
   }
-  return compileServerModule(parsed, code, id, options, project, candidates);
+  return compileServerModule(parsed, code, id, options, project, candidates, parseImport);
 }

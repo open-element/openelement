@@ -151,6 +151,33 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
 });
 
 describe('cross-phase AST & component analysis cache', () => {
+  test('server parents share the strict parse of a resolved child until its source changes', () => {
+    const project = compiledElementPlugin().api!.openElementProject;
+    const page =
+      "import Child from './child.jsx'; export async function Page() { return <Child />; }";
+    const child = 'export default async function View() { return <p>child</p>; }';
+    const compile = (id: string, source: string, resolved = true) =>
+      project.compileServerComponent(page, id, id, {
+        resolveModule: () => (resolved ? { fileName: 'child.jsx', source } : source),
+      })?.code;
+    const parse = vi.spyOn(typescriptParser, 'parseModule');
+    try {
+      expect(compile('first.tsx', child)).toContain('await Child({');
+      expect(compile('second.tsx', child)).toContain('await Child({');
+      expect(parse.mock.calls.filter(([source]) => source === child)).toHaveLength(1);
+
+      const sync = child.replace('async ', '');
+      expect(compile('first.tsx', sync)).not.toContain('await Child({');
+      expect(() => compile('first.tsx', sync + ' const broken = ;')).toThrow(CompiledElementError);
+      expect(compile('first.tsx', child)).toContain('await Child({');
+
+      expect(compile('second.tsx', sync, false)).toContain('Child({');
+      expect(parse).toHaveBeenCalledWith(sync, 'second.tsx→./child.jsx');
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   test('reuses parsed AST, frontend IR, component analysis, and graph facts across adopted phases while replaying watch files', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-cross-phase-cache-')));
     const typesFile = join(root, 'types.ts');
