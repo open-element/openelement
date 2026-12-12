@@ -23,12 +23,15 @@ export function deepGetElementById(
 ): HTMLElement | null {
   const decoded = decodeFragmentId(id);
   if (decoded === null) return null;
-  const direct = root.getElementById(decoded);
-  if (direct) return direct as HTMLElement;
-  for (const element of root.querySelectorAll('*')) {
-    if (!element.shadowRoot) continue;
-    const nested = deepGetElementById(decoded, element.shadowRoot);
-    if (nested) return nested;
+  return (root.getElementById(decoded) as HTMLElement | null) ?? findInShadowRoots(root, decoded);
+}
+
+/** The root itself was already checked. A decoded id can contain literal % or #. */
+function findInShadowRoots(root: Document | ShadowRoot, id: string): HTMLElement | null {
+  for (const { shadowRoot } of root.querySelectorAll('*')) {
+    if (!shadowRoot) continue;
+    const nested = shadowRoot.getElementById(id) ?? findInShadowRoots(shadowRoot, id);
+    if (nested) return nested as HTMLElement;
   }
   return null;
 }
@@ -42,15 +45,11 @@ function anchorFromEvent(event: MouseEvent): HTMLAnchorElement | null {
   return null;
 }
 
-function scrollToHash(hash: string, behavior: ScrollBehavior): HTMLElement | null {
-  if (hash.length <= 1) return null;
-  const target = deepGetElementById(hash);
-  if (!target) return null;
+function scrollToTarget(target: HTMLElement, behavior: ScrollBehavior): void {
   currentTarget?.removeAttribute('data-open-target');
   target.setAttribute('data-open-target', '');
   currentTarget = target;
   target.scrollIntoView({ behavior, block: 'start' });
-  return target;
 }
 
 interface DeepFragmentOptions {
@@ -68,7 +67,12 @@ export function ensureDeepFragmentNavigation(options: DeepFragmentOptions = {}):
   if (installed || options.enabled === false || typeof document === 'undefined') return;
   installed = true;
 
-  const scrollCurrent = () => scrollToHash(location.hash, 'auto');
+  const scrollCurrent = () => {
+    const hash = location.hash;
+    if (hash.length <= 1) return;
+    const target = deepGetElementById(hash);
+    if (target) scrollToTarget(target, 'auto');
+  };
   document.addEventListener(
     'click',
     (event) => {
@@ -85,22 +89,23 @@ export function ensureDeepFragmentNavigation(options: DeepFragmentOptions = {}):
       const anchor = anchorFromEvent(mouse);
       if (!anchor || anchor.target || anchor.hasAttribute('download')) return;
       const url = new URL(anchor.href, location.href);
-      const fragmentId = decodeFragmentId(url.hash);
+      const hash = url.hash;
       if (
-        !url.hash ||
+        !hash ||
         url.origin !== location.origin ||
         url.pathname !== location.pathname ||
-        url.search !== location.search ||
-        fragmentId === null ||
-        document.getElementById(fragmentId)
+        url.search !== location.search
       )
         return;
+      const fragmentId = decodeFragmentId(hash);
+      if (fragmentId === null || document.getElementById(fragmentId)) return;
+      const target = findInShadowRoots(document, fragmentId);
+      if (!target) return;
       const reduced =
         typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const target = scrollToHash(url.hash, reduced ? 'auto' : 'smooth');
-      if (!target) return;
+      scrollToTarget(target, reduced ? 'auto' : 'smooth');
       event.preventDefault();
-      history.pushState(null, '', url.hash);
+      history.pushState(null, '', hash);
     },
     true,
   );
