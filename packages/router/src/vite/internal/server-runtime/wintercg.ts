@@ -106,9 +106,8 @@ export interface OpenElementRequestScope {
 
 const TEXT_PLAIN = 'text/plain; charset=UTF-8';
 const TEXT_HTML = 'text/html; charset=UTF-8';
-// Avoid Undici's separate string conversion pass. Leave native Fetch hosts
-// their string path, since passing bytes can force an additional copy.
-const htmlEncoder = globalThis.process?.versions?.undici ? new TextEncoder() : null;
+// Encode once to standard UTF-8, including replacement of lone surrogates.
+const htmlEncoder = new TextEncoder();
 
 /**
  * Creates one per-request scope. Exported for the generated wiring's test
@@ -159,7 +158,7 @@ export function createRequestScope(
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_PLAIN }, headers),
       }),
     html: (html, status = 200, headers) =>
-      new Response(htmlEncoder && typeof html === 'string' ? htmlEncoder.encode(html) : html, {
+      new Response(typeof html === 'string' ? htmlEncoder.encode(html) : html, {
         status,
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_HTML }, headers),
       }),

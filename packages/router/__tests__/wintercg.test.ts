@@ -41,7 +41,9 @@ test('the scope folds channel headers into every constructed response', async ()
   scope.header('Cache-Control', 'no-store');
   const html = '<p>汉字 🚀 \ud800</p>';
   const page = scope.html(html, 404);
-  expect(await page.arrayBuffer()).toEqual(await new Response(html).arrayBuffer());
+  expect(await page.arrayBuffer()).toEqual(
+    new TextEncoder().encode('<p>汉字 🚀 \ufffd</p>').buffer,
+  );
   expect(page.status).toEqual(404);
   expect(page.headers.get('Content-Type')).toEqual('text/html; charset=UTF-8');
   expect(page.headers.get('Cache-Control')).toEqual('no-store');
