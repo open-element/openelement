@@ -210,7 +210,7 @@ test('a reconnect resyncs a manager-written data-theme to the current document t
 
     // The host is disconnected, the document theme changes, and the manager's
     // own attribute survives on the element. The reconnect must treat that
-    // attribute as MANAGER state (the WeakSet says we wrote it), not as a
+    // attribute as MANAGER state (it matches the last broadcast), not as a
     // host-declared value, and resync it — the pre-fix code left the stale
     // `dark` in place and the host never followed the document again.
     manager.disconnect(host);
@@ -321,6 +321,40 @@ test('repeat connect reclassifies a host that declares and then removes its own 
     Object.defineProperty(host, 'isConnected', { value: false });
     harness.fireThemeMutation();
     expect(harness.disconnected()).toBe(2);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a theme declared while disconnected takes over until the host removes it (S1-01)', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const { host } = themeHost('override');
+    harness.dataset.theme = 'dark';
+    manager.connect(host);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+    manager.disconnect(host);
+    host.setAttribute(THEME_ATTRIBUTE, 'local');
+    manager.connect(host);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('local');
+    expect(harness.created()).toBe(1);
+
+    // Returning to the old broadcast value must not revive its stale ownership.
+    manager.reset();
+    harness.dataset.theme = 'light';
+    host.setAttribute(THEME_ATTRIBUTE, 'dark');
+    manager.connect(host);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+    expect(harness.created()).toBe(1);
+
+    host.removeAttribute(THEME_ATTRIBUTE);
+    manager.connect(host);
+    expect(host.getAttribute(THEME_ATTRIBUTE)).toBe('light');
+    expect(harness.created()).toBe(2);
+    delete harness.dataset.theme;
+    harness.fireThemeMutation();
+    expect(host.hasAttribute(THEME_ATTRIBUTE)).toBe(false);
   } finally {
     harness.restore();
   }

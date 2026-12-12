@@ -138,13 +138,8 @@ export class OpenElementThemeManager {
   #styles: StyleSheetLike[] = [];
   /** Only hosts that follow the document theme need a broadcast subscription. */
   #connected = new Set<HTMLElement>();
-  /**
-   * Hosts whose current data-theme was applied by this manager (WeakSet so
-   * discarded hosts can be GC'd). Without this, a manager-applied attribute
-   * surviving a disconnect — or a {@linkcode reset} — would be misread as
-   * host-owned on reconnect. Kept across reset() for that reason.
-   */
-  #broadcastApplied = new WeakSet<HTMLElement>();
+  /** Last broadcast per host, retained weakly across disconnect and reset. */
+  #broadcastApplied = new WeakMap<HTMLElement, string>();
   #observer?: MutationObserver;
 
   registerStyles(sheets: unknown | unknown[]): void {
@@ -171,20 +166,9 @@ export class OpenElementThemeManager {
   }
 
   /**
-   * Release the resettable process-level facts this manager owns: registered
-   * global styles, subscribed hosts and the document
-   * MutationObserver. The instance identity is retained (every host reaches it
-   * through the module binding), so this is the one reset for a test/HMR
-   * harness that reuses the process singleton; a live host is expected to
-   * connect again afterwards.
-   *
-   * The broadcast bookkeeping (`#broadcastApplied`) is deliberately NOT
-   * discarded. It is a WeakSet, so it owns nothing to release and cannot leak;
-   * what it records is the fact that THIS manager wrote a host's current
-   * data-theme. A still-live host keeps that attribute across the reset, so
-   * dropping the record would make its reconnect classify the manager-written
-   * attribute as host-declared (#773) and silently stop every later theme
-   * broadcast to that host.
+   * Release global styles, subscribers and the document observer for test/HMR
+   * isolation. A live host keeps its attribute across reset, so retain the last
+   * broadcast value to distinguish it from a host override on reconnect (#773).
    */
   reset(): void {
     this.#styles.length = 0;
@@ -198,14 +182,16 @@ export class OpenElementThemeManager {
   }
 
   connect(host: HTMLElement): void {
-    if (host.hasAttribute(THEME_ATTRIBUTE) && !this.#broadcastApplied.has(host)) {
+    const current = host.getAttribute(THEME_ATTRIBUTE);
+    if (current !== null && current !== this.#broadcastApplied.get(host)) {
       // A repeated connect can switch a subscriber to a host-owned theme (#773).
+      this.#broadcastApplied.delete(host);
       this.disconnect(host);
       return;
     }
     this.#connected.add(host);
     // Resync a manager-written attribute that survived disconnect or reset.
-    this.#syncTheme(host);
+    this.#syncTheme(host, current);
     this.#installObserver();
   }
 
@@ -221,17 +207,17 @@ export class OpenElementThemeManager {
    * attribute need to be NOW" with one rule — the reconnect path is exactly the
    * case where the answer changed while the host was disconnected.
    */
-  #syncTheme(host: HTMLElement): void {
+  #syncTheme(host: HTMLElement, current = host.getAttribute(THEME_ATTRIBUTE)): void {
     const theme =
       typeof document === 'undefined' ? undefined : document.documentElement?.dataset?.theme;
     if (theme) {
-      if (host.getAttribute(THEME_ATTRIBUTE) !== theme) host.setAttribute(THEME_ATTRIBUTE, theme);
-      this.#broadcastApplied.add(host);
+      if (current !== theme) host.setAttribute(THEME_ATTRIBUTE, theme);
+      this.#broadcastApplied.set(host, theme);
       return;
     }
     // No document theme means no broadcast value: remove THIS manager's own
     // attribute and forget the host, exactly as a theme removal broadcast does.
-    if (host.hasAttribute(THEME_ATTRIBUTE)) host.removeAttribute(THEME_ATTRIBUTE);
+    if (current !== null) host.removeAttribute(THEME_ATTRIBUTE);
     this.#broadcastApplied.delete(host);
   }
 
