@@ -9,7 +9,6 @@
 import type { RegisteredStyleRequest } from './style-requests.ts';
 import { BuildEnvironment, createIdResolver, type Plugin } from 'vite';
 import {
-  analyzeModuleSemantics,
   type ClassCandidateRegistry,
   CompiledElementError,
   prepareServerComponentImports,
@@ -18,7 +17,6 @@ import {
   type GeneratedRecipeModuleAdmission,
   stableModuleId,
 } from '@openelement/compiler';
-import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
 import { resolveViteServerComponentSource } from './server-component-host.ts';
 import { walkModuleGraph, type ModuleWalkResolver } from './module-graph-walk.ts';
 import { registerArtifactCandidates } from './collect-shadow-candidates.ts';
@@ -183,10 +181,9 @@ export function serverRenderedStyleEdgesPlugin(
           styleContext,
           seeds,
           candidates,
-          new Set(admittedPackages),
+          admissionMode === 'manual' ? new Set(admittedPackages) : undefined,
           sources,
           resolvedRoot,
-          admissionMode,
           serverComponentTags,
           serverResolver ?? this,
           componentModules,
@@ -234,12 +231,10 @@ async function discoverServerRenderedModules(
   styleContext: object,
   seeds: ServerRenderedSeeds,
   candidates: ClassCandidateRegistry,
-  admittedPackages: ReadonlySet<string>,
+  manualPackages: ReadonlySet<string> | undefined,
   sources?: Map<string, string>,
   /** The Vite build's resolved root (the plugin's `configResolved`); the process working directory only stands in when absent. */
   root?: string,
-  /** The admission mode the scan resolved; 'auto' owns the reporting, so the walk stays silent. */
-  admissionMode: 'auto' | 'manual' = 'auto',
   /** The admitted static component tags the server function component lane routes through `__ssr`. */
   serverComponentTags: readonly string[] = [],
   resolver: ModuleWalkResolver = this,
@@ -315,18 +310,16 @@ async function discoverServerRenderedModules(
   // The walk's module-graph facts ride the client build's compiler project (the
   // same one its transform compiles these modules with, DUP-01); a host with no
   // project (a direct scan) owns an explicit one.
-  const walk = await walkModuleGraph(resolver, roots, {
-    sources: passSources ?? scanSourcesForProject(project),
-  });
+  const scan = passSources ?? scanSourcesForProject(project);
+  const walk = await walkModuleGraph(resolver, roots, { sources: scan });
   if (walk.truncated) {
     this.warn(
       'Server-rendered module discovery stopped at its module bound; some server-only ' +
         'sheets may not be emitted (reported, never silent).',
     );
   }
-  /** The compiled ELEMENT modules the walk reached, package ones included. */
   const compiler = project ?? sourceCompiler;
-  const elementFiles: string[] = [];
+  const elementFiles: string[] | undefined = manualPackages && [];
   for (const file of walk.files) {
     // DUP-02: the walk above already read this module through the pass (when the
     // build owns one), and the pass holds the exact bytes the walk analyzed.
@@ -395,7 +388,7 @@ async function discoverServerRenderedModules(
         candidates.register(compilerModuleId, generated.classCandidates, {
           shadow: declared.root === 'shadow',
         });
-        elementFiles.push(file);
+        elementFiles?.push(file);
         continue;
       }
       // Falling through — never `continue` — because a declaration the lane
@@ -446,18 +439,19 @@ async function discoverServerRenderedModules(
       candidates.register(file, serverCompiled.classCandidates ?? [], { shadow: false });
       continue;
     }
-    // Packed generated modules supply their class candidates. A generated
-    // sidecar also identifies unadmitted components for the package warning.
     registerArtifactCandidates(source, file, candidates);
-    if (moduleDeclaresGeneratedElement(source, file)) elementFiles.push(file);
+    if (elementFiles) {
+      try {
+        if (scan.analyzeRouterModule(source, file).hasGeneratedElementSidecar)
+          elementFiles.push(file);
+      } catch {
+        // The compiler reports parse failures. They do not establish package ownership.
+      }
+    }
   }
-  reportUnadmittedComponentPackages.call(
-    this,
-    elementFiles,
-    admittedPackages,
-    effectiveRoot,
-    admissionMode,
-  );
+  if (manualPackages && elementFiles?.length) {
+    reportUnadmittedComponentPackages.call(this, elementFiles, manualPackages, effectiveRoot);
+  }
   this.info(
     `Server-rendered discovery walked ${walk.files.length} module(s) and declared ${declaredEdges.size} ` +
       'stylesheet edge(s) for emission',
@@ -483,33 +477,12 @@ async function discoverServerRenderedModules(
  * there), so the walk keeps its mouth shut — this report is the manual-mode
  * boundary.
  */
-/**
- * Whether this module declares a GENERATED element: it carries the island
- * policy sidecar the generated-element lane reads. The predicate is the
- * compiler's own module-semantics fact, so every consumer (this walk, the auto
- * admission derivation, the island scan) sees ONE definition of "component
- * module" instead of re-deriving it from a decorator spelling.
- */
-function moduleDeclaresGeneratedElement(source: string, file: string): boolean {
-  try {
-    return analyzeModuleSemantics(source, file, {
-      vocabulary: ROUTER_MODULE_VOCABULARY,
-    }).hasGeneratedElementSidecar;
-  } catch {
-    // An unparseable module is not evidence of a component; the compiler lane
-    // owns that refusal and reports it with its own code.
-    return false;
-  }
-}
-
 function reportUnadmittedComponentPackages(
-  this: { warn(message: string): void; info(message: string): void },
+  this: { warn(message: string): void },
   elementFiles: readonly string[],
   admittedPackages: ReadonlySet<string>,
   root: string,
-  mode: 'auto' | 'manual',
 ): void {
-  if (mode === 'auto') return;
   const appPackageName = packageNameAt(root);
   const offenders = new Set<string>();
   for (const file of elementFiles) {
@@ -558,14 +531,3 @@ async function emitServerRenderedEdges(
     await emission.emit(this as unknown as StyleAssetEmitContext, request);
   }
 }
-
-/**
- * Emit one registered edge's asset through the build's ONE emission state.
- *
- * Mechanical extraction of what the virtual style module's `load` hook always
- * did: process the sheet through Vite's CSS pipeline, derive the canonical
- * identity, compute the content-addressed file name, deduplicate, emit through
- * the same owner and record it in the same styles map. Two callers share it —
- * the graph path and the server-rendered discovery pass — so there is still one
- * emitter, one hash, one dedup map and one manifest.
- */
