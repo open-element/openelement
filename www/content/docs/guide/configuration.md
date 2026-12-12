@@ -28,11 +28,11 @@ export default defineConfig({
 
 ## openElement() umbrella
 
-`openElement()` wraps `openPipeline` with the unified SSG and island plugin set. In an application **it takes no arguments**: `plugins: [...openElement()]`. Framework options have exactly one home, `openelement.config.ts` (see below), and passing them inline while that file carries options is a hard error. The low-level `openPipeline()` from `@openelement/router/vite` keeps its own explicit config shape for callers that build a pipeline directly.
+The starter calls `plugins: [...openElement()]` in `vite.config.ts` and puts framework options in `openelement.config.ts`. To configure the plugin directly, use `openElement(options)` and remove the framework options from the config file. Setting options in both places fails the build. The low-level `openPipeline()` entry has its own option names.
 
 ## openelement.config.ts
 
-The optional, near-empty config file: `export default defineConfig({ ... })` from `@openelement/router`. Every option it omits comes from a file convention, and the conventions follow the `dirs` block:
+Import `defineConfig` from `@openelement/router` and export your settings with `export default defineConfig({ ... })`. You can omit this file. The default paths follow the `dirs` block.
 
 | Option | Convention when omitted |
 | --- | --- |
@@ -46,27 +46,25 @@ The shared base is the three roots' longest common directory: `dirs: { routes: '
 
 ### tokens.css or theme.css
 
-The two sheets serve different roles:
+The starter uses only `theme.css`. If you supply both sheets, both apply.
 
-- `tokens.css` is the generic token convention above: a plain stylesheet the framework inlines into every document `<head>`, no build step and no Tailwind involved. Its presence is what triggers it — create the file and it is inlined on every page; `styles: { tokens }` points the convention at a different file.
-- `theme.css` is the starter's Tailwind sheet. It is not a framework convention — the scaffold names it explicitly through `tailwind: { theme: ['app/styles/theme.css'] }` in `openelement.config.ts`. That key is independent of the convention above: dev compiles the declared sources and serves the compiled sheet through a head link, and the build emits the same compile as a content-addressed asset under `client/assets/` (`/client/assets/<hash>.css`, the name read from the build's own manifest — never a hand-written file name). Roles land in the Tailwind `theme` layer rather than as a raw inlined block.
-
-A starter project keeps its tokens in the `theme.css` sheet it declares, so there is one token source rather than two — but that is a project choice, not a rule the framework enforces. What it does enforce is one *home* for framework options: passing options inline to `openElement()` while `openelement.config.ts` carries them is a hard error. If you keep both a `tokens.css` convention file and a `tailwind.theme` sheet, both take effect and you own keeping them consistent.
+- When `tokens.css` exists, the framework inlines its plain CSS in each document’s `<head>`. This works without Tailwind. Set `styles.tokens` to use a different file. When an engine’s theme list includes the conventional token file, the engine compiles it and the framework skips automatic inlining.
+- The starter specifies `tailwind: { theme: ['app/styles/theme.css'] }` in `openelement.config.ts`. The dev server links the compiled stylesheet from the document. The production build writes it to `client/assets/` and generates the link for you.
 
 ### One policy, two stylesheet channels
 
-The styling surface is two deliveries, and which one a sheet takes is decided by its ROLE rather than by the file it lives in:
+In the starter, Tailwind compiles separate stylesheets for the document and server-rendered shadow roots.
 
 | channel | what it carries | how it is delivered |
 | --- | --- | --- |
-| document | the token/role table, the engine's preflight layers, and the utilities the light DOM uses | a compiled, content-addressed stylesheet linked from every document's `<head>` (the engine's own compile, driven by the selected provider) |
-| component | utility classes used inside shadow roots | Server-rendered components link the stylesheet in their DSD templates. Client-only shadow components apply it through `adoptedStyleSheets` after creating the root. |
+| document | Theme variables, the Preflight reset and light DOM utilities | Each page links the sheet in its `<head>`. |
+| component | Theme variables and utilities without the Preflight reset | Components such as `my-counter` link the sheet in their Declarative Shadow DOM (DSD) templates. |
 
-The document sheet supplies global resets and design tokens. The component sheet contains utilities only. See [Styling](/guide/styling) for authored CSS.
+A client-only shadow component has no DSD template and does not receive the shared utility sheet automatically. Declare its own CSS file in `styles`, as `live-timer` does. See [Styling](/guide/styling).
 
-`tailwind` decides whether the pipeline exists at all, and a package can declare that need itself. With the key omitted, Tailwind compiles **only when an admitted package declares it**: an `openElement.tailwind` block (`OpenElementExtensions`, the framework's namespaced extension to the standard package manifest — not a second metadata format, and not `custom-elements.json`: the Custom Elements Manifest remains the generic interchange authority for tags, attributes, members, events, slots and parts) in an admitted package — declared explicitly or derived from the app's real imports, see `packageIslands` below — either requires the compile (`required: true` — disabling the entry then fails the build with a coded diagnostic instead of shipping unstyled components) or offers the package-owned sources that compile with it (`sources: ['./theme.css']`, package-relative, resolved inside the installed package). A consumer never repeats an owner's source: declared sources compile first, the application's `theme` entries after them, and a source reached twice under different spellings compiles once (deduplicated by the file it resolves to). Local application classes never turn the pipeline on by themselves — an application that authors its own utilities declares `tailwind` itself. `true` compiles the declared sources with none of the application's; `false` switches the pipeline off entirely (no peer is loaded, nothing is compiled, no stylesheet is emitted) and fails closed when an admitted component requires it.
+Enable one style engine at a time. If you omit both keys, Tailwind runs only when a component package your app uses declares style sources or a compilation requirement in `openElement.tailwind`. Package `sources` resolve relative to the package. The build deduplicates files and loads package styles before your theme. An explicit `false` disables automatic compilation when no other engine is enabled. The build then fails if a package declares `required: true`.
 
-Accepted keys — anything else fails the build with this list:
+The config file accepts the following keys. Unknown keys produce an error.
 
 - `renderer` — the Native rendering backend, set to `'native'` by default.
 - `dirs` — `{ routes, islands, components }`.
@@ -74,6 +72,8 @@ Accepted keys — anything else fails the build with this list:
 - `packageIslands` — how component packages are admitted. Omitted or `'auto'` (the default): the build derives the admitted set at scan time — every package-owned element module your routes, pages, layouts, islands and components really import (bundler-resolved) is attributed to its owner package, and a package with a valid openElement manifest is admitted with no configuration. An array adds explicit entries on top of the derivation (e.g. `['@openelement/ui']`); an explicit entry outranks a derived claim when two packages declare the same tag. `'manual'` turns the derivation off: only listed packages are admitted, and an imported-but-unlisted component package is reported with the explicit fix. A package whose element modules the app imports but which carries no valid manifest is never admitted (there is nothing to admit) and is reported — the one true mistake class. The derivation also folds every admitted package into the SSR externalization list (an admitted package is bundled, not imported at run time), which is why there is no `ssr.noExternal` key.
 - `head` — the structured document-head channel: `title`, `description`, `lang`, `favicon`, `ogImage`, `stylesheets: string[]` and `scripts: { src, defer?, crossOrigin?, integrity? }[]`. Scripts and stylesheets serialize through the framework's own link/script writer, so a config entry and an inline `inject` entry emit identical bytes. `inject` itself — the framework's raw-HTML channel — deliberately has no home here. `lang` sets `<html lang>` and defaults to `en`; when `i18n` is configured, the locale derived from the request path overrides it (ADR-0172).
 - `styles` — `{ tokens }` to point the token convention at another file.
+- `tailwind` accepts a boolean or `{ theme: ['app/styles/theme.css'] }`. Set it to `true` for the default theme and package-declared sources.
+- `unocss` accepts a boolean or `{ config: 'uno.config.ts', theme: ['app/styles/tokens.css'] }`. Both fields are optional. Use plain CSS for the theme files.
 - `i18n` — `{ locales, defaultLocale }`; the build expands every route under each additional locale prefix.
 - `viewTransition` / `speculation` — booleans. The object forms are a possible future widening of these two keys.
   This `viewTransition` is the BUILD-side switch (whether client navigation carries the View Transition meta). It is a different knob from the client router's `viewTransitions` option (`createRouter`, default off) — the switch that wraps each navigation's render in `document.startViewTransition` and stays opt-in for the input-suppression reasons its JSDoc records.
@@ -110,7 +110,7 @@ The reference site highlights language-tagged code fences at build time with Shi
 
 ### vite.config.ts — middleware.use
 
-`middleware.use` is the one framework option that stays inline: the config file's `middleware` block carries `corsOrigin` only, so a project that needs a middleware chain passes it through `openElement(...)` and therefore keeps that call as its framework-options home (a non-empty `openelement.config.ts` next to inline options is a hard error). Use the inline form *or* the file, never both.
+The `middleware` block in `openelement.config.ts` accepts only `corsOrigin`. To use `middleware.use`, move your framework options into `openElement(...)` so the two configurations do not conflict.
 
 ```ts
 import { defineConfig } from 'vite';

@@ -220,7 +220,9 @@ npm start      # 起真实构建产物，包含请求时路由
 
 ## 样式与 Tailwind 预设
 
-脚手架只有一种形态：Tailwind-ON——接好 preset 的 `vite.config.ts`、`app/styles/theme.css` 这张 `@theme` 角色表（语义角色落在 Tailwind 默认尺度上），以及精确的 `tailwindcss` / `@tailwindcss/vite` 开发依赖。没有旗标，也没有第二种模板：样式面不是脚手架变体。关掉 Tailwind 是项目内改动而不是一个旗标，而它由两种不同的改动组成。把 `tailwind` 指向你自己的样式表，仍然是选择 Tailwind：这个键就是选择引擎的地方，流水线照旧运行、照旧编译你声明的来源，组件用到的工具类依旧来自引擎——换的是 token 来源，不是编译器。删掉该键则整条流水线关闭（对 plan 来说 `false` 与缺省相同，除非某个被准入的包自己声明了 `openElement.tailwind` 需求）：不加载 peer，也不产出工具样式表。token 文件提供的是 CSS 自定义属性，不提供 starter 标记里已经写好的那些工具类，所以删掉该键的项目要么自己撰写这些样式，要么别在标记里用它们。那种模式下 `app/styles/tokens.css` 这条约定为文档提供 token——它不是编译器的替代品。
+起步项目默认使用 Tailwind，并固定了 `tailwindcss` 和 `@tailwindcss/vite` 的开发依赖版本。要改配色，请编辑 `app/styles/theme.css`。要改用自己的主题文件，请在 `openelement.config.ts` 中调整 `tailwind.theme`，Tailwind 会继续编译工具类。
+
+如果要关闭自动编译，请设置 `tailwind: false` 并自行替换页面和计数器使用的工具类。`app/styles/tokens.css` 可以提供 CSS 变量。仅删除 `tailwind` 配置会恢复自动选择，依赖的组件包仍可能启用编译。若组件包要求编译，显式关闭时构建会报错。
 
 [样式](/zh/guide/styling)讲页面样式放在哪里、什么会跨越 shadow 边界；[配置](/zh/guide/configuration)记录 `tailwind` 这个键本身。
 

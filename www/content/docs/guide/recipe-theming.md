@@ -1,6 +1,6 @@
 ---
 title: 'Theme with tokens'
-lede: 'Rebrand a site through :root custom properties — including a dark variant — without touching component styles.'
+lede: 'Update the starter’s theme variables and verify links, the counter and the timer in light and dark modes.'
 navLabel: 'Theming'
 order: 121
 section: 'Recipes'
@@ -8,36 +8,36 @@ section: 'Recipes'
 
 ## Tokens first
 
-Pages read semantic roles (`--brand`, `--text-primary`, `--bg-base`); components never hardcode a palette. So a theme is a `:root` override sheet, not a fork of every component. This is the contract from [Styling](/guide/styling): custom properties inherit through shadow boundaries.
+In the starter, links, counter buttons and timer digits share `--color-brand`. Button text uses `--color-brand-ink`. Change these two values together to keep the labels readable.
 
 ## The override sheet
 
+Append these rules to `app/styles/theme.css`. The `:root` selector sets the variables in the document. The `:host` selector sets the same values in the component sheet that the server-rendered counter loads. The client-only timer inherits the variables from the document.
+
 ```css
-:root {
-  --brand: #0f766e;
-  --brand-hover: #115e59;
-  --brand-subtle: rgb(15 118 110 / 0.12);
+:root,
+:host {
+  --color-brand: #0f766e;
+  --color-brand-ink: #ffffff;
 }
 
-:root[data-theme='dark'] {
-  --brand: #2dd4bf;
-  --brand-hover: #5eead4;
-  --bg-base: #0b0f0e;
-  --text-primary: #e7efed;
+@media (prefers-color-scheme: dark) {
+  :root,
+  :host {
+    --color-brand: #2dd4bf;
+    --color-brand-ink: #042f2e;
+  }
 }
 ```
 
-Adopt it as a document-level stylesheet (or inline it in the layout head). Every shadow tree inherits the new ink on next paint — no component rebuild.
-
 ## The checklist
 
-- Override **roles**, never raw scales: `--brand` and `--bg-*`/`--text-*`, not `--violet-7`. Raw scales are tuned per theme; roles already encode the pairing.
-- Ship both themes together. A light-only override leaves dark mode wearing half a brand.
-- Keep the AA pairing: body text needs 4.5:1 against its surface in both themes. Check the two surfaces your theme touches most (page base, cards) and stop there.
-- Status colors (`--success`, `--warning`, `--error`, `--info`) are semantic too — re-tint them only if the brand demands it, and keep their subtle washes translucent.
+- Open the home page. Check that the guide link, counter buttons and timer digits all use the new color.
+- Switch to dark mode and check all three again. Focus the buttons with the keyboard and check text contrast and the focus outline.
+- If one component keeps the old color, inspect its host’s computed styles. A value declared on the host overrides the inherited document value.
 
 ## See also
 
 - [Styling](/guide/styling) — where page styles live and what crosses a shadow boundary.
-- [Design System](/architecture/design-system) — the token roles this recipe overrides.
+- [Design System](/architecture/design-system) — how the documentation site names its roles.
 - [Glossary](/guide/glossary) — Custom Element, shadow root, DSD in one place.
