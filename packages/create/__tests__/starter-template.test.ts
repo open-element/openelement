@@ -472,7 +472,9 @@ test('the client-only clock styles its display in its own shadow stylesheet (#15
     readTemplate(`app/islands/${name}.css`)
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .trim();
-  expect(sheet('my-counter')).toMatch(/^:host\s*\{[^{}]*\}$/);
+  expect(sheet('my-counter')).toMatch(
+    /^:host\s*\{[^{}]*\}\s*:host\(:not\(:defined\)\) button\s*\{\s*display: none;\s*\}$/,
+  );
   const timer = sheet('live-timer');
   // No DSD link delivers utility classes into this client-created shadow root.
   expect(timer).toMatch(/^:host\s*\{[^{}]*\}\s*#elapsed\s*\{[^{}]*\}$/);
@@ -482,36 +484,15 @@ test('the client-only clock styles its display in its own shadow stylesheet (#15
   expect(clock).toContain('font-variant-numeric: tabular-nums');
 });
 
-test('starter owns a concrete --color-brand palette entry without a UI package dependency', () => {
-  // Tailwind-ON form: --color-brand seats on the --color-primary role, and
-  // the role itself sits on a concrete Tailwind scale step (violet).
+test('starter shares light and dark ink and paper across the document and islands (#1582)', () => {
   const theme = readTemplate('app/styles/theme.css');
+  expect(theme).toContain('--color-primary: var(--color-ink)');
   expect(theme).toContain('--color-brand: var(--color-primary)');
-  expect(theme).toContain('--color-primary: var(--color-violet-700)');
-});
-
-test('dark prefers-color-scheme block re-seats the brand palette (#1582)', () => {
-  // The dark block redefined only the neutral surfaces, so the light
-  // violet-700 brand rode into OS dark mode at ≈2.8:1 on zinc-950. Every
-  // palette entry a utility consumes for the brand channel re-seats in the
-  // dark block, on a step that clears 4.5:1 (violet-400 on zinc-950: 6.98:1;
-  // violet-950 ink on violet-400: 5.36:1). --color-ok re-seats on the dark
-  // *-foreground ink for the same reason: the badge reads it as text on a
-  // low-% tint of itself, and the light ink on a dark page is unreadable.
-  const theme = readTemplate('app/styles/theme.css');
-  const dark = theme.slice(theme.indexOf('@media (prefers-color-scheme: dark)'));
-  expect(dark.length > 0, 'theme.css carries a prefers-color-scheme dark block').toBeTruthy();
-  for (const entry of [
-    '--color-brand:',
-    '--color-brand-ink:',
-    '--color-brand-soft:',
-    '--color-ok:',
-  ]) {
-    expect(dark.includes(entry), `dark block must re-seat ${entry}`).toBeTruthy();
+  expect(theme).toContain('--color-brand-ink: var(--color-paper)');
+  for (const token of ['ink', 'paper', 'brand-soft', 'ok']) {
+    expect(theme).toContain(`--color-${token}: light-dark(`);
   }
-  expect(dark).toContain('--color-brand: var(--color-violet-400)');
-  expect(dark).toContain('--color-brand-ink: var(--color-violet-950)');
-  expect(dark).toContain('--color-ok: var(--color-zinc-100)');
+  expect(theme).toContain('@media (forced-colors: active)');
 });
 
 test('TypeScript starter sources are pack-safe template payloads', () => {

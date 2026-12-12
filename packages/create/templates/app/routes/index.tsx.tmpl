@@ -3,42 +3,52 @@ import { definePage } from "@openelement/router";
 export function HomePage() {
   return (
     <div class="page-content">
-      <h1 class="mb-4 max-w-[22ch] text-[clamp(2rem,6vw,3.2rem)] leading-[1.1] font-bold tracking-tight text-balance">
-        Rendered before JavaScript arrives
-      </h1>
-      <p class="text-lg leading-relaxed text-ink-soft">
-        Edit <code class="font-mono text-brand">app/routes/index.tsx</code> and save to update this
-        page.
-      </p>
-      <a
-        class="mt-2 inline-flex min-h-11 items-center font-semibold text-brand hover:underline"
-        href="https://openelement.org/guide/getting-started/"
+      <div>
+        <h1 class="headline">Rendered before JavaScript arrives</h1>
+        <p class="mt-6 max-w-[44ch] text-lg text-ink-soft">
+          Edit <code class="font-mono text-brand">app/routes/index.tsx</code> to change this
+          heading. Save the file to see it update in development.
+        </p>
+        <a class="action" href="https://openelement.org/guide/getting-started/">
+          Build your first route
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 8h11m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" />
+          </svg>
+        </a>
+      </div>
+
+      <section
+        class="rounded-(--radius-l) border border-line bg-surface px-5 sm:px-7"
+        aria-label="Island examples"
       >
-        Build your first route →
-      </a>
-      <div class="mt-8 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
-        <section class="flex flex-col rounded-(--radius-l) border border-line bg-paper p-6">
-          <h2 class="text-xl font-semibold">Interactive island</h2>
-          <p class="mt-2 mb-5 text-ink-soft">
-            The count arrives in the HTML. JavaScript activates the buttons when the browser is
-            idle.
+        <div class="py-6">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-lg font-semibold">Interactive island</h2>
+            <code class="text-xs text-ink-soft">app/islands/my-counter.tsx</code>
+          </div>
+          <p class="mt-2 text-ink-soft">
+            HTML sets the initial count. Try the buttons once JavaScript loads.
           </p>
-          <div class="mt-auto">
-            <noscript>Initial count </noscript>
+          <div class="mt-4 flex flex-wrap items-center gap-2 sm:gap-4">
+            <span class="font-mono text-sm">Count</span>
             <my-counter></my-counter>
           </div>
-        </section>
-        <section class="flex flex-col rounded-(--radius-l) border border-line bg-paper p-6">
-          <h2 class="text-xl font-semibold">Client-only timer</h2>
-          <p class="mt-2 mb-5 text-ink-soft">
-            The browser starts this timer and measures time since the page began loading.
-          </p>
-          <div class="mt-auto min-h-11">
+        </div>
+        <div class="border-t border-line py-6">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-lg font-semibold">Client-only timer</h2>
+            <code class="text-xs text-ink-soft">app/islands/live-timer.tsx</code>
+          </div>
+          <p class="mt-2 text-ink-soft">The browser measures time since the page began loading.</p>
+          <div class="mt-4 min-h-11">
             <live-timer></live-timer>
             <noscript>Enable JavaScript to start the timer.</noscript>
+            <span class="timer-note">
+              Waiting for JavaScript. If needed, check for blocked scripts and reload.
+            </span>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -46,6 +56,6 @@ export function HomePage() {
 export default definePage(HomePage, {
   head: {
     title: "Rendered before JavaScript arrives",
-    description: "A prerendered page with an interactive counter and a client-only timer.",
+    description: "Edit the home page and build your first route with openElement.",
   },
 });

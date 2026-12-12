@@ -15,14 +15,18 @@ test('client-only timer ticks and adopts its own shadow stylesheet', async ({ pa
       return sheets.length === 1 && sheets[0] instanceof CSSStyleSheet;
     }),
   ).toBe(true);
-  for (const colorScheme of ['light', 'dark'] as const) {
+  await expect(page.locator('.timer-note')).toBeHidden();
+  const button = page.locator('my-counter button').first();
+  for (const [colorScheme, ink, paper] of [
+    ['light', 'rgb(21, 21, 21)', 'rgb(247, 247, 247)'],
+    ['dark', 'rgb(242, 242, 242)', 'rgb(14, 14, 14)'],
+  ] as const) {
     await page.emulateMedia({ colorScheme });
-    const brand = await page
-      .locator('main code')
-      .first()
-      .evaluate((el) => getComputedStyle(el).color);
-    await expect(elapsed).toHaveCSS('color', brand);
-    await expect(page.locator('my-counter button').first()).toHaveCSS('background-color', brand);
+    await expect(page.locator('body')).toHaveCSS('background-color', paper);
+    await expect(page.locator('main code').first()).toHaveCSS('color', ink);
+    await expect(elapsed).toHaveCSS('color', ink);
+    await expect(button).toHaveCSS('background-color', ink);
+    await expect(button).toHaveCSS('color', paper);
   }
 });
 
@@ -67,8 +71,15 @@ for (const scenario of ['alone', 'after third-party clicks', 'after clicks insid
         }
       });
     }
-    const plus = counter.getByRole('button', { name: '+' });
-    await plus.evaluate((button) => (button as HTMLButtonElement).click());
+    // Exercise framework replay with a visible SSR control while idle is held.
+    // The starter normally hides controls until the island upgrades.
+    await counter.evaluate((host) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync('button { display: inline-flex !important; }');
+      host.shadowRoot!.adoptedStyleSheets.push(sheet);
+    });
+    const plus = counter.getByRole('button', { name: 'Increase count (+)' });
+    await plus.click();
     await page.evaluate(() => document.dispatchEvent(new Event('oe-test-release-idle')));
     await expect
       .poll(() => page.evaluate(() => customElements.get('my-counter') !== undefined))

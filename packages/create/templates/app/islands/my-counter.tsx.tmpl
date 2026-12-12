@@ -13,7 +13,7 @@ export default function MyCounter() {
   const count = signal(0);
 
   return (
-    <div class="inline-flex min-h-11 items-center gap-4">
+    <div class="inline-flex min-h-11 items-center gap-2">
       <button
         type="button"
         class="counter-step"
@@ -36,6 +36,14 @@ export default function MyCounter() {
         onClick={() => count.value++}
       >
         +
+      </button>
+      <button
+        type="button"
+        class="min-h-11 min-w-11 cursor-pointer rounded-(--radius-l) border border-solid border-line bg-transparent px-2 font-sans text-sm text-brand hover:border-brand"
+        aria-label="Reset count"
+        onClick={() => (count.value = 0)}
+      >
+        Reset
       </button>
     </div>
   );

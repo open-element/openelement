@@ -1,56 +1,36 @@
 @theme static {
-  --color-background: var(--color-white);
-  --color-foreground: var(--color-zinc-950);
-
-  --color-card: var(--color-white);
-
-  --color-primary: var(--color-violet-700);
-  --color-primary-foreground: var(--color-violet-50);
-
-  --color-secondary: var(--color-violet-100);
-  --color-secondary-foreground: var(--color-violet-900);
-
-  --color-muted-foreground: var(--color-zinc-600);
-
-  --color-border: var(--color-violet-200);
-
-  --color-paper: var(--color-background);
-  --color-surface: var(--color-card);
-  --color-ink: var(--color-foreground);
-  --color-ink-soft: var(--color-muted-foreground);
-  --color-line: var(--color-border);
+  --color-paper: light-dark(#f7f7f7, #0e0e0e);
+  --color-surface: light-dark(#ffffff, #191919);
+  --color-ink: light-dark(#151515, #f2f2f2);
+  --color-ink-soft: light-dark(#595959, #a5a5a5);
+  --color-line: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 14%));
+  --color-primary: var(--color-ink);
   --color-brand: var(--color-primary);
-  --color-brand-ink: var(--color-primary-foreground);
-  --color-brand-soft: var(--color-secondary);
-
-  --color-ok: var(--color-secondary-foreground);
-
-  --font-sans: system-ui, -apple-system, sans-serif;
+  --color-brand-ink: var(--color-paper);
+  --color-brand-soft: light-dark(#efefef, #232323);
+  --color-ok: light-dark(#363636, #d6d6d6);
+  --font-sans: Inter, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 :root {
-  --radius-s: 6px;
-  --radius-l: 16px;
-  --content-width: 49rem;
+  --radius-l: 8px;
+  --content-width: 80rem;
+  color-scheme: light;
 }
 
-:root[data-theme="dark"],
-:host([data-theme="dark"]) {
-  --color-background: var(--color-zinc-950);
-  --color-foreground: var(--color-zinc-50);
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+}
 
-  --color-card: var(--color-zinc-900);
+[data-theme="light"] {
+  color-scheme: light;
+}
 
-  --color-primary: var(--color-violet-400);
-  --color-primary-foreground: var(--color-violet-950);
-
-  --color-secondary: var(--color-zinc-800);
-  --color-secondary-foreground: var(--color-zinc-100);
-
-  --color-muted-foreground: var(--color-zinc-400);
-
-  --color-border: var(--color-zinc-800);
+[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 body {
@@ -66,46 +46,70 @@ body {
   color: var(--color-brand-ink);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root,
-  :host {
-    --color-paper: var(--color-zinc-950);
-    --color-surface: var(--color-zinc-900);
-    --color-ink: var(--color-zinc-50);
-    --color-ink-soft: var(--color-zinc-400);
-    --color-line: var(--color-zinc-800);
-    --color-brand: var(--color-violet-400);
-    --color-brand-ink: var(--color-violet-950);
-    --color-brand-soft: var(--color-zinc-800);
-    --color-ok: var(--color-zinc-100);
-  }
-}
-
-@media (forced-colors: active) {
-  :root,
-  :host {
-    --color-background: Canvas;
-    --color-foreground: CanvasText;
-    --color-card: Canvas;
-    --color-primary: ButtonText;
-    --color-primary-foreground: Canvas;
-    --color-secondary: ButtonFace;
-    --color-secondary-foreground: ButtonText;
-    --color-muted-foreground: GrayText;
-    --color-border: CanvasText;
-  }
-}
-
 :focus-visible {
   outline: 3px solid var(--color-brand);
   outline-offset: 3px;
 }
 
-@utility counter-step {
-  @apply size-11 cursor-pointer rounded-(--radius-s) border border-brand bg-brand text-xl font-semibold text-brand-ink hover:bg-paper hover:text-brand;
+.site-head nav a,
+.site-foot a {
+  @apply inline-flex min-h-11 min-w-11 items-center justify-center;
+}
 
-  @media (scripting: none) {
+nav a[aria-current="page"],
+nav a:hover,
+footer a:hover {
+  @apply text-brand underline underline-offset-4;
+}
+
+.page-content {
+  @apply mx-auto grid min-w-0 max-w-2xl items-center gap-10 text-pretty;
+}
+
+.page-content:has(> section) {
+  @apply lg:max-w-none lg:grid-cols-2 lg:gap-16;
+}
+
+.headline {
+  @apply max-w-[10em] text-balance font-semibold text-ink-soft first-line:text-ink;
+  font-size: clamp(2rem, 4.8vw, 3.875rem);
+  line-height: 1.06;
+  letter-spacing: -0.04em;
+}
+
+code {
+  overflow-wrap: anywhere;
+}
+
+.action,
+.counter-step {
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-(--radius-l) border border-brand bg-brand font-semibold text-brand-ink hover:bg-paper hover:text-brand;
+}
+
+.action {
+  @apply mt-7 gap-3 px-5 text-sm;
+}
+
+.counter-step {
+  @apply size-11 text-xl;
+}
+
+live-timer:defined ~ .timer-note {
+  display: none;
+}
+
+@media (scripting: none) {
+  .timer-note {
     display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .action,
+  .counter-step {
+    background: ButtonFace;
+    color: ButtonText;
+    border-color: currentColor;
   }
 }
 

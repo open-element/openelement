@@ -1,42 +1,46 @@
 import { defineIslandConfig } from "@openelement/router";
 
-export const openElement = defineIslandConfig({ tag: "app-layout" });
+export const openElement = defineIslandConfig({
+  tag: "app-layout",
+  properties: { currentPath: { default: "" } },
+});
 
-export default function Layout() {
+export default function Layout(props: { currentPath: string }) {
   return (
-    <div>
+    <div class="flex min-h-svh flex-col bg-paper">
       <a class="sr-only focus:not-sr-only" href="#content">
         Skip to content
       </a>
       <header class="site-head border-b border-line">
-        <div class="mx-auto flex max-w-(--content-width) flex-wrap items-center justify-between gap-2 px-5 py-3">
-          <a class="py-2 text-lg font-bold tracking-tight hover:text-brand" href="/">
+        <div class="mx-auto w-full max-w-(--content-width) px-3 sm:px-10 flex min-h-16 flex-wrap items-center justify-between gap-x-2">
+          <a
+            class="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold tracking-tight sm:gap-2"
+            href="/"
+          >
+            <img src="/openelement-mark.svg" alt="" width="32" height="32" />
             openElement
           </a>
-          <nav aria-label="Main" class="flex gap-4 text-[0.95rem] font-medium text-ink-soft">
-            <a class="py-2 hover:text-brand" href="/">
+          <nav aria-label="Main" class="flex gap-1.5 font-mono text-xs text-ink-soft sm:gap-6">
+            <a href="/" aria-current={props.currentPath === "/" ? "page" : undefined}>
               Home
             </a>
-            <a class="py-2 hover:text-brand" href="/about">
+            <a href="/about" aria-current={props.currentPath === "/about" ? "page" : undefined}>
               About
             </a>
-            <a class="py-2 hover:text-brand" href="/api/ping">
-              API
-            </a>
+            <a href="/api/ping">API ping</a>
           </nav>
         </div>
       </header>
-      <main id="content" class="mx-auto max-w-(--content-width) px-5 py-12">
+      <main
+        id="content"
+        class="mx-auto w-full max-w-(--content-width) px-3 sm:px-10 grid flex-1 items-center py-12 sm:py-20"
+      >
         <slot></slot>
       </main>
-      <footer class="site-foot border-t border-line text-sm text-ink-soft">
-        <div class="mx-auto flex max-w-(--content-width) flex-wrap justify-between gap-4 p-5">
-          <a class="hover:text-brand" href="https://openelement.org">
-            openelement.org
-          </a>
-          <a class="hover:text-brand" href="https://openelement.org/guide/deployment/">
-            Deployment guide
-          </a>
+      <footer class="site-foot border-t border-line text-ink-soft">
+        <div class="mx-auto w-full max-w-(--content-width) px-3 sm:px-10 flex min-h-16 flex-wrap items-center justify-between gap-x-3 font-mono text-xs">
+          <a href="https://openelement.org">openelement.org</a>
+          <a href="https://openelement.org/guide/deployment/">Deployment guide</a>
         </div>
       </footer>
     </div>

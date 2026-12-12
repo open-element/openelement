@@ -3,14 +3,13 @@ import { definePage } from "@openelement/router";
 export function NotFoundPage() {
   return (
     <div class="page-content">
-      <h1 class="mb-2 text-4xl font-bold tracking-tight">404</h1>
-      <p class="text-ink-soft">The page you are looking for does not exist.</p>
-      <a
-        class="mt-2 inline-flex min-h-11 items-center font-semibold text-brand hover:underline"
-        href="/"
-      >
-        Back to the homepage
-      </a>
+      <div>
+        <h1 class="headline">404</h1>
+        <p class="mt-6 text-lg text-ink-soft">No page matches this address.</p>
+        <a class="action" href="/">
+          Back to the homepage
+        </a>
+      </div>
     </div>
   );
 }

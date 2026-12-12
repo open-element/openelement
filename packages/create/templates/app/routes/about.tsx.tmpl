@@ -3,32 +3,44 @@ import { definePage } from "@openelement/router";
 export function AboutPage() {
   return (
     <div class="page-content">
-      <h1 class="mb-4 text-[clamp(1.9rem,5vw,2.6rem)] leading-tight font-bold tracking-tight text-balance">
-        Static first, interactive where it counts
-      </h1>
-      <p class="max-w-[58ch] text-lg text-ink-soft">
-        This page loads with just HTML and CSS. The{" "}
-        <a class="text-brand underline underline-offset-4" href="/">
-          home page
-        </a>{" "}
-        adds a counter and a timer.
-      </p>
-      <h2 class="mt-8 mb-3 text-xl font-semibold">Make a change</h2>
-      <ul class="list-disc space-y-2 pl-5 text-ink-soft">
-        <li>
-          Add a page under <code class="font-mono text-brand">app/routes/</code>.
-        </li>
-        <li>
-          Edit the counter or timer under <code class="font-mono text-brand">app/islands/</code>.
-        </li>
-        <li>
-          Try{" "}
-          <a class="text-brand underline underline-offset-4" href="/api/ping">
-            /api/ping
-          </a>{" "}
-          for a request-time JSON response.
-        </li>
-      </ul>
+      <div>
+        <h1 class="headline">Static first, interactive where it counts</h1>
+        <p class="mt-6 max-w-[44ch] text-lg text-ink-soft">
+          This page needs no JavaScript. It shares its layout with the{" "}
+          <a class="text-brand underline underline-offset-4" href="/">
+            home page
+          </a>
+          .
+        </p>
+      </div>
+      <section>
+        <h2 class="mb-4 text-xl font-semibold">Make a change</h2>
+        <ul class="divide-y divide-line border-y border-line text-ink-soft">
+          <li class="py-4">
+            Copy the{" "}
+            <a
+              class="text-brand underline underline-offset-4"
+              href="https://openelement.org/guide/getting-started/#build-a-page"
+            >
+              page example
+            </a>{" "}
+            into <code class="text-brand">app/routes/hello.tsx</code> and visit{" "}
+            <code class="text-brand">/hello</code>.
+          </li>
+          <li class="py-4">
+            Add interactive islands in <code class="text-brand">app/islands/</code>.
+          </li>
+          <li>
+            <a
+              class="inline-flex min-h-14 items-center text-brand underline underline-offset-4"
+              href="/api/ping"
+            >
+              /api/ping
+            </a>{" "}
+            returns JSON on each request.
+          </li>
+        </ul>
+      </section>
     </div>
   );
 }
