@@ -295,6 +295,10 @@ describe('§4.1 TDZ is a runtime state, not a source-order rule', () => {
     'const {[later]: value = 0} = props;',
     'let value; ({[later]: value = 0} = props);',
     '({later = 0} = props);',
+    '({b: later = 0} = props);',
+    '[later = 0] = props;',
+    'let value; [value = later];',
+    'let value; ({x: value = later});',
     'const {value = 0} = later;',
   ])('an unconditional read or assignment still checks the TDZ in %s', (statement) => {
     const { sourceFile, module, source } = fixture(`function C(props) {

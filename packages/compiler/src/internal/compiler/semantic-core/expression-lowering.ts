@@ -23,13 +23,13 @@ import ts from 'typescript';
 import type { ScopeDiagnostic, SourceSpan } from './scope-resolution.ts';
 import {
   collectContextRefusals,
+  isBindingWrite,
   isJsxNode,
   isValueIdentifier,
   refusal,
   sourceSpan,
 } from './expression-refusals.ts';
 export { isJsxNode } from './expression-refusals.ts';
-import { unwrapExpression } from './scope-resolution-contract.ts';
 import type { EmissionSegment } from './source-map.ts';
 import { collectErasureBoundaryRefusals, eraseTypeScriptSyntax } from './type-erasure.ts';
 import {
@@ -50,7 +50,7 @@ export {
 } from './expression-lowering-markers.ts';
 
 /** Bump when the marker/print/erasure pipeline changes; recorded in the registry. */
-export const EXPRESSION_LOWERING_TRANSFORM_VERSION = 'alpha16a-m03-i3.2';
+export const EXPRESSION_LOWERING_TRANSFORM_VERSION = 'alpha16a-m03-i3.3';
 
 /** A recipe reference supplied by the caller: `callee("id")` replaces the JSX. */
 export interface RecipeReference {
@@ -136,55 +136,6 @@ interface ReplacementResult {
 }
 
 const JAVASCRIPT_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-
-/** Follow a binding through transparent wrappers and nested assignment patterns.
- * A member access ends the walk: writing obj.value never rebinds obj. */
-function isBindingWrite(identifier: ts.Identifier): boolean {
-  let throughAggregate = false;
-  for (let child: ts.Node = identifier; child.parent; child = child.parent) {
-    const parent = child.parent;
-    if (ts.isBinaryExpression(parent)) {
-      const operator = parent.operatorToken.kind;
-      return (
-        parent.left === child &&
-        operator >= ts.SyntaxKind.FirstAssignment &&
-        operator <= ts.SyntaxKind.LastAssignment
-      );
-    }
-    // Deleting a temporary object or array only reads its contents.
-    if (ts.isDeleteExpression(parent)) return !throughAggregate;
-    if (ts.isPostfixUnaryExpression(parent)) return true;
-    if (ts.isPrefixUnaryExpression(parent)) {
-      return (
-        parent.operator === ts.SyntaxKind.PlusPlusToken ||
-        parent.operator === ts.SyntaxKind.MinusMinusToken
-      );
-    }
-    if (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) {
-      return parent.initializer === child;
-    }
-    if (ts.isShorthandPropertyAssignment(parent)) {
-      if (parent.name !== child) return false;
-      if (parent.objectAssignmentInitializer !== undefined) return true;
-      continue;
-    }
-    if (ts.isObjectLiteralExpression(parent) || ts.isArrayLiteralExpression(parent)) {
-      throughAggregate = true;
-      continue;
-    }
-    if (
-      ts.isPropertyAssignment(parent) ||
-      ts.isSpreadElement(parent) ||
-      ts.isSpreadAssignment(parent) ||
-      ts.isExpressionWithTypeArguments(parent) ||
-      unwrapExpression(parent) !== parent
-    ) {
-      continue;
-    }
-    return false;
-  }
-  return false;
-}
 
 function replaceJsxReferences(
   sourceFile: ts.SourceFile,

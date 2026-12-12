@@ -15,7 +15,6 @@ import {
   diag,
   type EmitState,
   fragmentLineCount,
-  isPropsRead,
   push,
   pushParts,
 } from './emission.ts';
@@ -46,6 +45,7 @@ import {
   emitSetupSteps,
   prepareDisposeHooks,
   setupOrder,
+  setupReadsProps,
 } from './component-setup.ts';
 
 /** Decide whether a LEAF instance body needs its retained factory. */
@@ -66,7 +66,6 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     propsName,
     localLines,
     conditions,
-    admittedHooks,
     connectHooks,
     disposeHooks,
     changeHooks,
@@ -100,32 +99,10 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   }
   if (state.diagnostics.length > 0)
     return { diagnostics: state.diagnostics, lines: [], segments: [], placements: [] };
-  const setupReadsProps =
-    [...localLines, ...conditions].some((line) =>
-      (line.record?.reads ?? []).some((read) => isPropsRead(read, propsName)),
-    ) ||
-    admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read, propsName))) ||
-    // `16b-CTX`: the provider THUNKS and the consumer TOKENS also live in the
-    // retained factory, so either reading props needs the same alias. Without
-    // this the emitted factory references an undeclared `props` (a runtime
-    // ReferenceError on the first connect).
-    component.contextProviders.some((provider) =>
-      [records.get(provider.token.id), records.get(provider.value.id)].some((record) =>
-        (record?.reads ?? []).some((read) => isPropsRead(read, propsName)),
-      ),
-    ) ||
-    component.resources.some(
-      (resource) =>
-        resource.kind === 'context' &&
-        (records
-          .get(resource.expression?.id ?? '')
-          ?.reads.some((read) => isPropsRead(read, propsName)) ??
-          false),
-    );
   const setupPrologue: string[] = [
     `function ${component.name}${LEAF_SETUP_SUFFIX}(${INTERNAL_PREFIX}owner, ${MOUNT_PROPS}, ${MOUNT_HOST}) {`,
   ];
-  if (setupReadsProps && propsName !== null) {
+  if (propsName !== null && setupReadsProps(inputs)) {
     // The retaining site passes the per-read props record it built for the
     // reference; setup snapshots its getter VALUES once. This is the same
     // accepted ADR-0173 setup-once limitation the root factory has.

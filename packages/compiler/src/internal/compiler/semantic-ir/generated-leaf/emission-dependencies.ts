@@ -13,7 +13,7 @@ import type {
   FunctionModelAttribute,
 } from '../../semantic-core/function-frontend.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import type { BindingId, ResolvedRead } from '../../semantic-core/scope-resolution.ts';
+import type { ResolvedRead } from '../../semantic-core/scope-resolution.ts';
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import type { EmitState } from './emission-state.ts';
 import {
@@ -120,7 +120,7 @@ export function declareReads(
     if (state.entryNames.has(read.name) || state.entryNames.has(read.binding.name)) {
       continue;
     }
-    if (isPropsRead(read, state.propsName)) {
+    if (isPropsRead(read)) {
       if (state.propsName === null) {
         diag(
           state,
@@ -209,35 +209,10 @@ export function declareReads(
   return true;
 }
 
-/**
- * Whether one read is a read of the component's props record: the NAMED props
- * parameter, or one member of a DESTRUCTURED parameter (A18-06 / #1820: such a
- * read resolves to `propMember` and lowers to `props.<member>`, so it must
- * refresh through the host `propsChanged`/`propDeps` channels exactly like a
- * named-record read rather than become a host binding).
- *
- * The named branch reads the AUTHORED parameter name (`state.propsName` /
- * `component.propsParam`) rather than the literal record spelling: the grammar
- * admits any identifier as the named props parameter, and classifying by the
- * literal made every read of a parameter not spelled `props` a host-binding
- * demand — which emits `const <name> = __oe_requireBinding("<name>")` beside
- * the mount prologue's `const <name> = __oe_props` and produces an invalid
- * module. A parameter spelled `props` keeps exactly today's classification.
- *
- * `null` (a component with no named props record) falls back to the
- * compiler-owned record name, which is what keeps `declareReads`'s
- * `OEIR_LEAF_UNSUPPORTED_PROPS` refusal reachable: a read of a binding named
- * like the compiler-owned record is a props read with no parameter to alias.
- */
-export function isPropsRead(
-  read:
-    | ResolvedRead
-    | { readonly name: string; readonly binding: BindingId; readonly propMember?: string },
-  propsName: string | null,
-): boolean {
-  if (read.propMember !== undefined) return true;
-  const record = propsName ?? PROPS_RECORD_NAME;
-  return read.name === record || read.binding.name === record;
+/** Only the resolver knows whether a binding comes from a props parameter.
+ * A local or imported binding can have exactly the same spelling. */
+export function isPropsRead(read: ResolvedRead): boolean {
+  return read.propMembers !== undefined;
 }
 
 export interface Dependency {
@@ -267,9 +242,7 @@ export function dependencyNames(
   // A prop-driven list used to re-read every key on any prop write. Preserve
   // the key's outer props reads when narrowing that already-live list.
   const ids = includeKeyProps
-    ? record.reads
-        .filter((read) => isPropsRead(read, state.propsName))
-        .map(({ binding }) => binding)
+    ? record.reads.filter(isPropsRead).map(({ binding }) => binding)
     : record.dependencies;
   for (const id of ids) {
     const read = byKey.get(bindingKey(id));
@@ -288,7 +261,7 @@ export function dependencyNames(
     if (state.entryNames.has(read.name) || state.entryNames.has(read.binding.name)) {
       continue;
     }
-    const fromProps = isPropsRead(read, state.propsName);
+    const fromProps = isPropsRead(read);
     // `16b-CTX`: a consumer is a component-local setup value, so it is neither a
     // props read nor a host binding. It still refreshes through the ordinary
     // `bindSignalWrites` subscription below — the signal protocol is the same
@@ -336,7 +309,7 @@ export function dependencyNames(
         // The emitted record is distinct from an authored signal named props.
         names.push({ name: state.propsName ?? PROPS_RECORD_NAME, fromProps: true, local });
       }
-      const fields = read.propMember === undefined ? read.propMembers : [read.propMember];
+      const fields = read.propMembers;
       if (fields == null) propKeys = null;
       else for (const field of fields) propKeys?.add(field);
     } else if (!names.some((entry) => entry.name === read.name)) {

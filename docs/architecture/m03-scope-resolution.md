@@ -30,7 +30,6 @@ without changing the binding's identity. [Resolver implementation](../../package
 | `let`/`const` shadowing an outer name | new binding in the inner scope; outer untouched |
 | duplicate `let`/`const` in the same scope | **diagnostic** `OEIR_DUPLICATE_DECLARATION` |
 | `import x` + local `const x` in module scope | **diagnostic** `OEIR_IMPORT_CONFLICT` |
-| parameter + `var` of the same name in the body | one binding (function-scoped var merges into the parameter scope) |
 | class **declaration** | two bindings: an outer `class` binding in the enclosing scope, plus an inner `class-name` binding visible only inside the class body — so `static create() { return new Counter(); }` resolves to the inner one, and `new Counter()` outside resolves to the outer one |
 | named **class expression** `const Factory = class Internal {}` | `Internal` is a `class-name` binding visible **only** inside the class body; `Factory` is an ordinary `const` |
 | anonymous class expression `const F = class {}` | only the outer `const` binding |
@@ -40,22 +39,25 @@ without changing the binding's identity. [Resolver implementation](../../package
 
 ## 4. JavaScript scope and values
 
-Preserve lexical shadowing, function-scoped `var` hoisting, block scopes,
-parameter default visibility, per-iteration `let` scope, and class-name
-visibility. The temporal dead zone follows runtime evaluation order. A closure
-can capture a binding before initialization and run after initialization.
+Computed method keys run in the enclosing scope. Parameter defaults see the
+parameter bindings and outer scope. Names introduced by the function body
+are invisible there, including in closures created by a default.
 
-The original props object parameter carries the prop origin. A destructuring
-DECLARATION inside the body (`const { a } = props`) is an ordinary local
-snapshot, including nested patterns, defaults and rest. A destructured
-PARAMETER (`function C({ a })`) is lowered onto the same named record by the
-function frontend (A18-06 / #1820): each shorthand/renamed member binding
-carries the `prop-param-member` origin with its record member name, its reads
-lower to live `props.<member>` reads, and it is therefore a prop read rather
-than a snapshot; rest elements, default values, nested patterns and computed
-names stay refused with a source-located diagnostic. A JSX binding subscribes
-when its expression reads the original prop directly. The same distinction
-applies to early snapshots of signal values.
+The resolver diagnoses straight-line temporal dead zone reads in the same
+statement list. A closure can capture a value before initialization and run
+later. A destructuring default runs only when the input is `undefined`. Both
+cases leave the timing check to JavaScript.
+
+A named props parameter provides live fields. For an object parameter,
+[the classifier](../../packages/compiler/src/internal/compiler/semantic-core/props-parameter.ts)
+selects one behavior for the entire pattern.
+
+- Flat aliases and static string, number or boolean defaults stay live.
+  A nested path without defaults also stays live and tracks its outer field.
+- Rest or a default combined with nesting makes a setup snapshot.
+- Array patterns, computed keys and dynamic defaults produce diagnostics.
+
+Destructuring inside the function body always takes a snapshot.
 [Authoring contract](./tsx-author-candidate-contract.md)
 
 ## 5. Reads, captures and dependency edges

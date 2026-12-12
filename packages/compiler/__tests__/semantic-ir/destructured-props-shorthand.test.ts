@@ -94,10 +94,15 @@ test('the default of an assignment to a local reads and tracks the prop', () => 
 test.each([
   '(({value: local = prefix}) => local)({})',
   '(([local = prefix]) => local)([])',
+  '((local = prefix) => { const prefix = 0; return local; })()',
+  '(({local = () => prefix}) => { var prefix = 0; return local(); })({})',
+  'Object.keys({ [prefix](prefix) {} })[0]',
+  'Object.keys({ get [prefix as string]() { const prefix = 0; return prefix; } })[0]',
+  'Object.keys({ set [((prefix) => prefix)(prefix)](prefix: string) {} })[0]',
   '(({value: local = prefix as string}: {value?: string}) => local)({})',
   '(() => { const {local = prefix} = {}; return local; })()',
   '(() => { const {local = prefix}: {local?: string} = {}; return local; })()',
-])('a binding default reads and subscribes to the aliased prop in %s', (expression) => {
+])('a default or computed key subscribes to the outer prop in %s', (expression) => {
   const { code, render } = compile(`function Rows({title: prefix = 'fallback'}) {
     return <p>{${expression}}</p>;
   }`);
@@ -117,19 +122,22 @@ test.each([
   expect(render({})).toContain('ok');
 });
 
-test.each(['const {b = later} = props.data;', 'let b; ({b = later} = props.data);'])(
-  'a skipped default leaves a possible TDZ read to runtime: %s',
-  (statement) => {
-    const { render } = compile(`function Rows(props) {
+test.each([
+  'const {b = later} = props.data;',
+  'let b; ({b = later} = props.data);',
+  'let b; ({b: b = later} = props.data);',
+  'let b; ([b = later] = [props.data.b]);',
+  'let b; ([{b: b = later}] = [props.data]);',
+])('a skipped default leaves a possible TDZ read to runtime: %s', (statement) => {
+  const { render } = compile(`function Rows(props) {
       return <p>{(() => { ${statement} const later = 1; return b; })()}</p>;
     }`);
-    expect(render({ data: { b: 'ok' } })).toContain('ok');
-    expect(() => render({ data: {} })).toThrow(ReferenceError);
-    expect(() => render({ data: { b: undefined } })).toThrow(
-      "Cannot access 'later' before initialization",
-    );
-  },
-);
+  expect(render({ data: { b: 'ok' } })).toContain('ok');
+  expect(() => render({ data: {} })).toThrow(ReferenceError);
+  expect(() => render({ data: { b: undefined } })).toThrow(
+    "Cannot access 'later' before initialization",
+  );
+});
 
 test('a binding default reads a preceding local shadow without subscribing to the prop', () => {
   const { code, render } = compile(`function Rows({prefix}) {
@@ -175,6 +183,7 @@ test.each([
   '(({local = ++prefix}) => local)({})',
   'prefix &&= 1',
   'prefix++',
+  '({[prefix++]() {}})',
   '--prefix',
   '(prefix as number)++',
   '++(prefix!)',

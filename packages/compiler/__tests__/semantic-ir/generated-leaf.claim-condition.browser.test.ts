@@ -13,6 +13,10 @@ function Destructured({label}) {
   const props = signal(1);
   return <p>{label + props.value}|{props.value + label}</p>;
 }
+function NoProps() {
+  const props = signal(1);
+  return <p>{props.value}</p>;
+}
 function Named(input) {
   const props = signal(1);
   return <p>{input.label + props.value}|{props.value + input.label}</p>;
@@ -132,8 +136,8 @@ test.each([
   }
 });
 
-test.each(['Destructured', 'Named'])(
-  '%s subscribes to both the props channel and a signal named props in either read order',
+test.each(['Destructured', 'Named', 'NoProps'])(
+  '%s keeps a signal named props independent of the props channel',
   async (name) => {
     const html = ssr(generated.loaded, name)({ label: 'A' }, { bindings: { props: { value: 1 } } });
     const page = await suite.newPage(generated);
@@ -172,7 +176,8 @@ test.each(['Destructured', 'Named'])(
         },
         { html, name },
       );
-      expect(results).toEqual(Array(2).fill(['A1|1A', 'A2|2A', 'B2|2B']));
+      const expected = name === 'NoProps' ? ['1', '2', '2'] : ['A1|1A', 'A2|2A', 'B2|2B'];
+      expect(results).toEqual(Array(2).fill(expected));
     } finally {
       await page.close();
     }

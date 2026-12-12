@@ -1,16 +1,4 @@
-/**
- * The resolver scope-construction walk: statements, functions, blocks, classes, loops, switches and binding-name expressions.
- *
- * Split out of `scope-resolution.ts` (Alpha18 bigpass-l2); every body below is
- * the original resolver's method text moved verbatim. The methods live in a
- * receiver-typed table that `scope-resolution-core.ts` installs on the ONE
- * resolver prototype: scope construction, statement walking, expression
- * classification and the §5 resolution API all share one mutable resolver
- * state and call each other in both directions, so a table keeps the bodies
- * byte-identical while every module stays a DAG leaf that imports only the
- * type of the shared receiver.
- */
-
+/** Build lexical scopes and classify local initializers. */
 import ts from 'typescript';
 import { classifyPropsParameter } from './props-parameter.ts';
 import {
@@ -147,9 +135,12 @@ export const statementWalkMethods = {
   },
 
   buildFunctionScope(this: ScopeResolver, node: ScopeFunctionNode, parent: ScopeNode): void {
+    // A method key executes while the object is built, outside the method.
+    const key = node.name && ts.isComputedPropertyName(node.name) ? node.name : undefined;
+    if (key) this.walkExpression(parent, key.expression);
     const scope = this.createScope(
       'function',
-      this.spanOfRange(this.functionScopeStart(node), node.getEnd()),
+      this.spanOfRange(key?.getEnd() ?? this.functionScopeStart(node), node.getEnd()),
       node,
       parent,
       true,
@@ -160,11 +151,30 @@ export const statementWalkMethods = {
       this.declareBinding(scope, node.name.text, 'function', node.name, true, null, null);
     }
     for (const parameter of node.parameters) {
-      const livePropsParameter =
-        this.propsParameters.has(parameter) &&
-        classifyPropsParameter(parameter).kind !== 'snapshot';
       if (ts.isIdentifier(parameter.name) && parameter.name.text === 'this') continue;
-      this.declarePattern(scope, parameter.name, 'param', true, null, livePropsParameter);
+      const props = this.propsParameters.has(parameter) ? classifyPropsParameter(parameter) : null;
+      if (props?.kind === 'named') {
+        const binding = this.declareBinding(
+          scope,
+          props.name,
+          'param',
+          parameter.name,
+          true,
+          null,
+          null,
+        );
+        binding.origin = { form: 'prop-param' };
+        binding.value = 'prop';
+      } else if (props?.kind === 'destructured') {
+        // The classifier owns the live/snapshot split and each leaf's access path.
+        for (const { name, node, path } of props.bindings) {
+          const binding = this.declareBinding(scope, name, 'param', node, true, null, null);
+          binding.origin = { form: 'prop-param-member', propName: path[0]! };
+          binding.value = 'prop';
+        }
+      } else {
+        this.declarePattern(scope, parameter.name, 'param', true, null);
+      }
       this.walkBindingNameExpressions(scope, parameter.name);
       this.walkExpression(scope, parameter.initializer);
     }
@@ -327,22 +337,13 @@ export const statementWalkMethods = {
   /** Build scopes for expressions embedded in binding patterns (defaults). */
   walkBindingNameExpressions(this: ScopeResolver, scope: ScopeNode, name: ts.BindingName): void {
     if (ts.isIdentifier(name)) return;
-    if (ts.isObjectBindingPattern(name)) {
-      for (const element of name.elements) {
-        if (element.propertyName !== undefined && ts.isComputedPropertyName(element.propertyName)) {
-          this.walkExpression(scope, element.propertyName.expression);
-        }
-        this.walkBindingNameExpressions(scope, element.name);
-        this.walkExpression(scope, element.initializer);
+    for (const element of name.elements) {
+      if (ts.isOmittedExpression(element)) continue;
+      if (element.propertyName && ts.isComputedPropertyName(element.propertyName)) {
+        this.walkExpression(scope, element.propertyName.expression);
       }
-      return;
-    }
-    if (ts.isArrayBindingPattern(name)) {
-      for (const element of name.elements) {
-        if (ts.isOmittedExpression(element)) continue;
-        this.walkBindingNameExpressions(scope, element.name);
-        this.walkExpression(scope, element.initializer);
-      }
+      this.walkBindingNameExpressions(scope, element.name);
+      this.walkExpression(scope, element.initializer);
     }
   },
 
@@ -372,7 +373,7 @@ export const statementWalkMethods = {
         // which is exactly the shape a derived node then reads.
         const callee = unwrapExpression(value.expression);
         if (ts.isIdentifier(callee)) {
-          const target = this.lookupAuthored(this.scopeAt(callee.getStart(this.sf)), callee.text);
+          const target = this.lookupAuthored(callee);
           const calleeValue =
             target?.importInfo == null
               ? undefined
@@ -396,7 +397,7 @@ export const statementWalkMethods = {
       }
     }
     if (ts.isIdentifier(value)) {
-      const target = this.lookupAuthored(this.scopeAt(value.getStart(this.sf)), value.text);
+      const target = this.lookupAuthored(value);
       if (target !== undefined) {
         // A18-06 / #1820: a destructured props member read is a VALUE read of
         // the live record, so `const initial = count` is the documented setup
@@ -428,7 +429,7 @@ export const statementWalkMethods = {
     const classifier = this.options.importClassifier;
     const callee = unwrapExpression(call.expression);
     if (ts.isIdentifier(callee)) {
-      const target = this.lookupAuthored(this.scopeAt(callee.getStart(this.sf)), callee.text);
+      const target = this.lookupAuthored(callee);
       if (target === undefined || target.importInfo === null) {
         return { kind: 'unclassified' };
       }
@@ -442,7 +443,7 @@ export const statementWalkMethods = {
     }
     if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)) {
       const object = callee.expression;
-      const target = this.lookupAuthored(this.scopeAt(object.getStart(this.sf)), object.text);
+      const target = this.lookupAuthored(object);
       if (target === undefined || target.importInfo === null) {
         return { kind: 'unclassified' };
       }

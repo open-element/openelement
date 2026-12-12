@@ -23,8 +23,8 @@
  * constructs (`this`/`arguments`/`super`/`new.target`/`await`/`yield`/`eval`)
  * stay refused by the caller's context matrix.
  *
- * The visitor preserves authored positions on every rebuilt node
- * (`ts.setTextRange`), so the A2 marker/anchor pipeline keeps reporting node
+ * The TypeScript factory update methods retain authored ranges on rebuilt
+ * nodes, so the A2 marker/anchor pipeline keeps reporting node
  * starts for the surviving nodes: erasure changes the printed text, never the
  * provenance arithmetic.
  */
@@ -32,13 +32,10 @@
 import ts from 'typescript';
 import { refusal } from './expression-refusals.ts';
 import type { ScopeDiagnostic } from './scope-resolution.ts';
+import { isScopeFunctionNode } from './scope-resolution-contract.ts';
 
 /** Continues the full lowering traversal for a node this visitor does not erase. */
 export type ChildVisitor = (node: ts.Node) => ts.Node;
-
-function withAuthoredRange<T extends ts.Node>(updated: T, original: ts.Node): T {
-  return ts.setTextRange(updated, original);
-}
 
 /** Type-assert a visited child back to the factory's expected child type. */
 function visitAs<T extends ts.Node>(visit: ChildVisitor, node: T): T {
@@ -50,181 +47,87 @@ function visitBindingName(name: ts.BindingName, visit: ChildVisitor): ts.Binding
   return ts.isIdentifier(name) ? name : visitAs(visit, name);
 }
 
-function isThisParameter(parameter: ts.ParameterDeclaration): boolean {
-  return ts.isIdentifier(parameter.name) && parameter.name.text === 'this';
-}
-
-function parameterNeedsErasure(parameter: ts.ParameterDeclaration): boolean {
-  return parameter.type !== undefined || parameter.questionToken !== undefined;
-}
-
-/** Erase parameter annotations, optional markers and `this` parameters. */
-function eraseParameters(
-  parameters: ts.NodeArray<ts.ParameterDeclaration>,
-  visit: ChildVisitor,
-): readonly ts.ParameterDeclaration[] {
-  let changed = false;
-  const erased: ts.ParameterDeclaration[] = [];
-  for (const parameter of parameters) {
-    if (isThisParameter(parameter)) {
-      changed = true;
-      continue;
-    }
-    const name = visitBindingName(parameter.name, visit);
-    const initializer =
-      parameter.initializer === undefined ? undefined : visitAs(visit, parameter.initializer);
-    if (
-      !parameterNeedsErasure(parameter) &&
-      name === parameter.name &&
-      initializer === parameter.initializer
-    ) {
-      erased.push(parameter);
-      continue;
-    }
-    changed = true;
-    erased.push(
-      withAuthoredRange(
-        ts.factory.updateParameterDeclaration(
-          parameter,
-          parameter.modifiers,
-          parameter.dotDotDotToken,
-          name,
-          undefined,
-          undefined,
-          initializer,
-        ),
+/** The factory reuses unchanged nodes and retains source ranges on updates. */
+function eraseCallable(node: ts.Node, visit: ChildVisitor): ts.Node | undefined {
+  if (!isScopeFunctionNode(node) || ts.isConstructorDeclaration(node)) return undefined;
+  const parameters = ts.visitNodes(
+    node.parameters,
+    (parameter: ts.ParameterDeclaration) => {
+      if (ts.isIdentifier(parameter.name) && parameter.name.text === 'this') return undefined;
+      return ts.factory.updateParameterDeclaration(
         parameter,
-      ),
+        parameter.modifiers,
+        parameter.dotDotDotToken,
+        visitBindingName(parameter.name, visit),
+        undefined,
+        undefined,
+        parameter.initializer && visitAs(visit, parameter.initializer),
+      );
+    },
+    ts.isParameter,
+  );
+  if (ts.isArrowFunction(node)) {
+    return ts.factory.updateArrowFunction(
+      node,
+      node.modifiers,
+      undefined,
+      parameters,
+      undefined,
+      node.equalsGreaterThanToken,
+      visitAs(visit, node.body),
     );
   }
-  return changed ? erased : parameters;
-}
-
-function eraseCallableParts<
-  TNode extends ts.SignatureDeclarationBase & { readonly body?: ts.Node },
->(
-  node: TNode,
-  visit: ChildVisitor,
-): {
-  readonly parameters: readonly ts.ParameterDeclaration[];
-  readonly body: TNode['body'];
-  readonly unchanged: boolean;
-} {
-  const parameters = eraseParameters(node.parameters, visit);
-  const body = (node.body === undefined ? undefined : visitAs(visit, node.body)) as TNode['body'];
-  const unchanged =
-    node.typeParameters === undefined &&
-    node.type === undefined &&
-    parameters === node.parameters &&
-    body === node.body;
-  return { parameters, body, unchanged };
-}
-
-function eraseCallable(node: ts.Node, visit: ChildVisitor): ts.Node | undefined {
-  if (ts.isArrowFunction(node)) {
-    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
-    return unchanged
-      ? node
-      : withAuthoredRange(
-          ts.factory.updateArrowFunction(
-            node,
-            node.modifiers,
-            undefined,
-            parameters,
-            undefined,
-            node.equalsGreaterThanToken,
-            body,
-          ),
-          node,
-        );
-  }
   if (ts.isFunctionExpression(node)) {
-    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
-    return unchanged
-      ? node
-      : withAuthoredRange(
-          ts.factory.updateFunctionExpression(
-            node,
-            node.modifiers,
-            node.asteriskToken,
-            node.name,
-            undefined,
-            parameters,
-            undefined,
-            body,
-          ),
-          node,
-        );
+    return ts.factory.updateFunctionExpression(
+      node,
+      node.modifiers,
+      node.asteriskToken,
+      node.name,
+      undefined,
+      parameters,
+      undefined,
+      visitAs(visit, node.body),
+    );
   }
+  const body = node.body && visitAs(visit, node.body);
   if (ts.isFunctionDeclaration(node)) {
-    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
-    return unchanged
-      ? node
-      : withAuthoredRange(
-          ts.factory.updateFunctionDeclaration(
-            node,
-            node.modifiers,
-            node.asteriskToken,
-            node.name,
-            undefined,
-            parameters,
-            undefined,
-            body,
-          ),
-          node,
-        );
+    return ts.factory.updateFunctionDeclaration(
+      node,
+      node.modifiers,
+      node.asteriskToken,
+      node.name,
+      undefined,
+      parameters,
+      undefined,
+      body,
+    );
   }
+  // A computed key can itself contain erased syntax and live prop reads.
+  const name = ts.isComputedPropertyName(node.name) ? visitAs(visit, node.name) : node.name;
   if (ts.isMethodDeclaration(node)) {
-    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
-    return unchanged
-      ? node
-      : withAuthoredRange(
-          ts.factory.updateMethodDeclaration(
-            node,
-            node.modifiers,
-            node.asteriskToken,
-            node.name,
-            node.questionToken,
-            undefined,
-            parameters,
-            undefined,
-            body,
-          ),
-          node,
-        );
+    return ts.factory.updateMethodDeclaration(
+      node,
+      node.modifiers,
+      node.asteriskToken,
+      name,
+      node.questionToken,
+      undefined,
+      parameters,
+      undefined,
+      body,
+    );
   }
   if (ts.isGetAccessorDeclaration(node)) {
-    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
-    return unchanged
-      ? node
-      : withAuthoredRange(
-          ts.factory.updateGetAccessorDeclaration(
-            node,
-            node.modifiers,
-            node.name,
-            parameters,
-            undefined,
-            body,
-          ),
-          node,
-        );
+    return ts.factory.updateGetAccessorDeclaration(
+      node,
+      node.modifiers,
+      name,
+      parameters,
+      undefined,
+      body,
+    );
   }
-  if (ts.isSetAccessorDeclaration(node)) {
-    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
-    return unchanged
-      ? node
-      : withAuthoredRange(
-          ts.factory.updateSetAccessorDeclaration(
-            node,
-            node.modifiers,
-            node.name,
-            parameters,
-            body,
-          ),
-          node,
-        );
-  }
-  return undefined;
+  return ts.factory.updateSetAccessorDeclaration(node, node.modifiers, name, parameters, body);
 }
 
 /**
@@ -246,41 +149,32 @@ export function eraseTypeScriptSyntax(node: ts.Node, visit: ChildVisitor): ts.No
   if (ts.isExpressionWithTypeArguments(node)) return visitAs(visit, node.expression);
   if (ts.isCallExpression(node)) {
     if (node.typeArguments === undefined || node.typeArguments.length === 0) return undefined;
-    return withAuthoredRange(
-      ts.factory.updateCallExpression(
-        node,
-        visitAs(visit, node.expression),
-        undefined,
-        node.arguments.map((argument) => visitAs(visit, argument)),
-      ),
+    return ts.factory.updateCallExpression(
       node,
+      visitAs(visit, node.expression),
+      undefined,
+      node.arguments.map((argument) => visitAs(visit, argument)),
     );
   }
   if (ts.isNewExpression(node)) {
     if (node.typeArguments === undefined || node.typeArguments.length === 0) return undefined;
-    return withAuthoredRange(
-      ts.factory.updateNewExpression(
-        node,
-        visitAs(visit, node.expression),
-        undefined,
-        node.arguments === undefined
-          ? undefined
-          : node.arguments.map((argument) => visitAs(visit, argument)),
-      ),
+    return ts.factory.updateNewExpression(
       node,
+      visitAs(visit, node.expression),
+      undefined,
+      node.arguments === undefined
+        ? undefined
+        : node.arguments.map((argument) => visitAs(visit, argument)),
     );
   }
   if (ts.isVariableDeclaration(node)) {
     if (node.type === undefined && node.exclamationToken === undefined) return undefined;
-    return withAuthoredRange(
-      ts.factory.updateVariableDeclaration(
-        node,
-        visitBindingName(node.name, visit),
-        undefined,
-        undefined,
-        node.initializer === undefined ? undefined : visitAs(visit, node.initializer),
-      ),
+    return ts.factory.updateVariableDeclaration(
       node,
+      visitBindingName(node.name, visit),
+      undefined,
+      undefined,
+      node.initializer === undefined ? undefined : visitAs(visit, node.initializer),
     );
   }
   return eraseCallable(node, visit);
