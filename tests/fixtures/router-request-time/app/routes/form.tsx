@@ -30,6 +30,9 @@ export function action(ctx: { formData: FormData }): OpenElementActionFailure<Fo
 }
 
 export const actions = {
+  styled(): never {
+    throw redirect('/styled/42', 303);
+  },
   shout(ctx: { formData: FormData }): never {
     const message = String(ctx.formData.get('message') ?? '').trim() || 'silence';
     throw redirect(`/live?x=${encodeURIComponent(message.toUpperCase())}`);
