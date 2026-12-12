@@ -29,16 +29,8 @@ export function signal<T>(initialValue: T): WritableSignal<T> {
       s.value = value;
     },
     subscribe(fn: (value: T) => void): Unsubscribe {
-      // The subscribed read is the ONLY tracked step. @preact/signals-core's
-      // own `Signal#subscribe` runs the callback inside `untracked()`, so a
-      // callback that reads other signals must not turn this subscription into
-      // a dependency of them: otherwise an unrelated write re-delivers the
-      // unchanged subscribed value, and that dependency set re-runs every
-      // sibling write-subscription on each write.
-      const dispose = preactEffect(() => {
-        const value = s.value;
-        preactUntracked(() => fn(value));
-      });
+      // Keep the engine’s Symbol.dispose off the public unsubscribe function.
+      const dispose = s.subscribe(fn);
       return () => dispose();
     },
   };
@@ -53,12 +45,7 @@ export function computed<T>(fn: () => T): ReadonlySignal<T> {
       return c.value;
     },
     subscribe(fn: (value: T) => void): Unsubscribe {
-      // Same one-tracked-read rule as `signal().subscribe` above: the derived
-      // read is tracked, the callback is not.
-      const dispose = preactEffect(() => {
-        const value = c.value;
-        preactUntracked(() => fn(value));
-      });
+      const dispose = c.subscribe(fn);
       return () => dispose();
     },
   };

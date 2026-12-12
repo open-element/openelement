@@ -79,6 +79,18 @@ test('signal and computed subscriptions notify synchronously and dispose idempot
   expect(seen).toEqual([2, 4]);
 });
 
+test('subscriptions hide engine disposers and ignore callback return values', () => {
+  const source = signal(0);
+  let cleanups = 0;
+  for (const value of [source, computed(() => source.value * 2)]) {
+    const stop = value.subscribe(() => () => cleanups++);
+    expect(Symbol.dispose in stop).toBe(false);
+    source.value++;
+    stop();
+  }
+  expect(cleanups).toBe(0);
+});
+
 test('subscription callbacks are delivered untracked, matching the engine signal they wrap', () => {
   // @preact/signals-core's Signal#subscribe runs the subscriber inside
   // `untracked()`: only the subscribed read is tracked. The branded wrapper
