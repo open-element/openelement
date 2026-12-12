@@ -90,7 +90,7 @@ test('reads in spread, computed keys, conditions and defaults preserve member wr
 
 test('deleting a temporary aggregate only reads its values', () => {
   const { render } = compile(`function Rows({prefix}) {
-    return <p>{(() => { delete [prefix]; delete ({prefix}); return prefix; })()}</p>;
+    return <p>{(() => { delete [prefix]; delete ({prefix} as const); return prefix; })()}</p>;
   }`);
   let reads = 0;
   const html = render({
@@ -112,6 +112,8 @@ test.each([
   '(prefix satisfies number) = 1',
   'delete prefix',
   'delete (prefix as string)',
+  'delete (prefix<number>)',
+  'delete (((prefix<number>)!) satisfies unknown)',
   '({x: prefix} = {})',
   '([prefix = 2] = [])',
   '([...prefix] = [])',

@@ -140,6 +140,7 @@ const JAVASCRIPT_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 /** Follow a binding through transparent wrappers and nested assignment patterns.
  * A member access ends the walk: writing obj.value never rebinds obj. */
 function isBindingWrite(identifier: ts.Identifier): boolean {
+  let throughAggregate = false;
   for (let child: ts.Node = identifier; child.parent; child = child.parent) {
     const parent = child.parent;
     if (ts.isBinaryExpression(parent)) {
@@ -150,7 +151,8 @@ function isBindingWrite(identifier: ts.Identifier): boolean {
         operator <= ts.SyntaxKind.LastAssignment
       );
     }
-    if (ts.isDeleteExpression(parent)) return unwrapExpression(parent.expression) === identifier;
+    // Deleting a temporary object or array only reads its contents.
+    if (ts.isDeleteExpression(parent)) return !throughAggregate;
     if (ts.isPostfixUnaryExpression(parent)) return true;
     if (ts.isPrefixUnaryExpression(parent)) {
       return (
@@ -166,10 +168,12 @@ function isBindingWrite(identifier: ts.Identifier): boolean {
       if (parent.objectAssignmentInitializer !== undefined) return true;
       continue;
     }
+    if (ts.isObjectLiteralExpression(parent) || ts.isArrayLiteralExpression(parent)) {
+      throughAggregate = true;
+      continue;
+    }
     if (
       ts.isPropertyAssignment(parent) ||
-      ts.isObjectLiteralExpression(parent) ||
-      ts.isArrayLiteralExpression(parent) ||
       ts.isSpreadElement(parent) ||
       ts.isSpreadAssignment(parent) ||
       ts.isExpressionWithTypeArguments(parent) ||
