@@ -13,7 +13,7 @@ import { chromium, type Browser } from 'playwright';
 import { build } from 'vite';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import * as compiledRuntime from '../../../element/src/internal/compiled/leaf-runtime.ts';
+import { bindRuntime, instantiate } from './testlib/leaf-runtime.ts';
 import { computed, signal } from '../../../element/src/internal/signal/framework.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER, REPO_ROOT } from './testlib/element-classifier.ts';
 
@@ -84,34 +84,6 @@ type SsrFunction = (
 interface GeneratedFixture {
   readonly module: string;
   readonly loaded: Record<string, unknown>;
-}
-
-const RUNTIME = { ...compiledRuntime };
-const SSR_EXPORT = /^export function ([\w$]+)\(/gm;
-const RUNTIME_IMPORT = /^import \{([^}]+)\} from [^;]+;$/m;
-
-/**
- * Instantiate the emitted module without a bundler: the single runtime import
- * is replaced by a destructure of the same real runtime module the browser
- * harness bundles. This is the same contract the Vite shim in the M08-1a
- * suite provides, without a second copy of the escape/coercion table.
- */
-function instantiate(module: string): Record<string, unknown> {
-  const exported = [...module.matchAll(SSR_EXPORT)].map((match) => match[1]!);
-  const importMatch = module.match(RUNTIME_IMPORT);
-  if (importMatch === null) throw new Error('generated module has no runtime import');
-  const imported = importMatch[1]!
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-  const body = module
-    .replace(RUNTIME_IMPORT, `const { ${imported.join(', ')} } = __oe_runtime;`)
-    .replace(/^export function /gm, 'function ');
-  const factory = new Function(
-    '__oe_runtime',
-    `"use strict";\n${body}\nreturn { ${exported.join(', ')} };`,
-  ) as (runtime: Record<string, unknown>) => Record<string, unknown>;
-  return factory(RUNTIME);
 }
 
 function fixture(): GeneratedFixture {
@@ -327,18 +299,10 @@ let runtimeBundle = '';
 let runtimeBundleDir = '';
 
 function harnessModule(module: string): string {
-  const importMatch = module.match(RUNTIME_IMPORT);
-  if (importMatch === null) throw new Error('generated module has no runtime import');
-  const imported = importMatch[1]!
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
   const factories = [...module.matchAll(/^export function (create\w+Recipe)\(/gm)].map(
     (match) => match[1]!,
   );
-  const body = module
-    .replace(RUNTIME_IMPORT, `const { ${imported.join(', ')} } = window.__oeRuntime;`)
-    .replace(/^export function /gm, 'function ');
+  const body = bindRuntime(module, 'window.__oeRuntime');
   return `(function () {\n${body}\nwindow.__oeModule = { ${factories.join(', ')} };\n})();\n`;
 }
 
