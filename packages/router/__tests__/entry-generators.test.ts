@@ -85,6 +85,11 @@ test('whole-entry scheduler imports follow the admitted strategy inventory', () 
   expect(neither).not.toContain('installMediaStrategy');
   expect(neither).not.toContain('./vis.ts');
   const visibleOnly = generateClientEntry([entry, visible], options);
+  // #868: the scheduler owns the deep visible scan and observer lifecycle.
+  expect(visibleOnly).toMatch(
+    /^import \{[^}]*\binstallVisibleStrategy\b[^}]*\} from 'virtual:open-client-runtime\/scheduler';/m,
+  );
+  expect(visibleOnly).not.toContain('IntersectionObserver');
   expect(visibleOnly).toContain('visible: installVisibleStrategy');
   expect(visibleOnly).not.toContain('installMediaStrategy');
   const mediaOnly = generateClientEntry([entry, media], options);
@@ -353,8 +358,7 @@ test('#868 client entry bundles the real scheduler module (#606 single owner)', 
   ]);
   expect(code.includes('createIslandScheduler')).toBeTruthy();
   expect(code.includes('virtual:open-client-runtime/scheduler')).toBeTruthy();
-  // The visible-strategy deep query lives in the scheduler module, not inline.
-  expect(!code.includes('queryAllDeep')).toBeTruthy();
+  expect(code).not.toContain('IntersectionObserver');
   assertEntrySyntax(code);
 });
 

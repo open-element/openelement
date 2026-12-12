@@ -11,7 +11,7 @@ export interface ReadyEvent {
   islands: readonly string[];
 }
 
-/** Minimal fake element tree with optional shadow roots (for queryAllDeep). */
+/** Minimal element tree with optional shadow roots for deep host discovery. */
 
 export class FakeElement {
   tagName: string;
