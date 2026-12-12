@@ -545,75 +545,99 @@ function Keyed() {
     }
   });
 
-  test('duplicate keys claim in occurrence order across a reorder; unsupported mount markers refuse claim', async () => {
-    const generated = await prepare();
-    const original = [
-      { id: 'a', label: 'A1' },
-      { id: 'b', label: 'B' },
-      { id: 'a', label: 'A2' },
-    ];
-    const html = ssr(generated.loaded, 'Keyed')({}, { bindings: { items: { value: original } } });
-    try {
-      const result = await page.evaluate(
-        ({ html, original }) => {
-          const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
-            __oeRuntime: RuntimePage;
-            __oeModule: PageModule;
-          };
-          const host = document.createElement('main');
-          host.innerHTML = html;
-          document.body.append(host);
-          const rows = () => [...host.querySelectorAll('li')];
-          const borrowed = rows();
-          const owner = new runtime.LifetimeScope();
-          const items = runtime.signal<Array<{ id: unknown; label: string }>>([
-            original[0]!,
-            original[2]!,
-            original[1]!,
-          ]);
-          const createRecipe = () =>
-            recipes.createKeyedRecipe!(owner, { props: {}, bindings: { items } });
-          const projection = runtime.claimRecipe(owner, createRecipe(), host);
-          const reordered = rows().map((row) => borrowed.indexOf(row));
-          projection.dispose(true);
-          items.value = [{ id: {}, label: 'unsupported' }];
-          const mounted = runtime.insertRecipe(owner, createRecipe(), host);
-          const unsupported = rows()[0];
-          const marker = unsupported!.previousSibling as Comment;
-          mounted.dispose(false);
-          const before = host.innerHTML;
-          const observer = new MutationObserver(() => {});
-          observer.observe(host, { subtree: true, childList: true, characterData: true });
-          runtime.runtimeProbe.reset();
-          let code: string | undefined;
-          try {
-            runtime.claimRecipe(owner, createRecipe(), host);
-          } catch (error) {
-            code = (error as { code?: string }).code;
-          }
-          return {
-            reordered,
-            code,
-            marker: marker.data,
-            writes: observer.takeRecords().length,
-            same: rows()[0] === unsupported && host.innerHTML === before,
-            subscriptions: runtime.runtimeProbe.snapshot().subscriptions,
-          };
-        },
-        { html, original },
+  test.each(['flat', 'nested'])(
+    'duplicate keys claim in occurrence order across a reorder; unsupported mount markers refuse claim (%s)',
+    async (shape) => {
+      const generated = await prepare(
+        shape === 'flat'
+          ? fixture()
+          : fixture(`import { signal } from '@openelement/element';
+function Keyed() {
+  const items = signal([]);
+  return <ul>{items.value.map((item, index) => {
+    const text = item.label + index;
+    return <li key={item.id}>{item.label ? <b>{text}</b> : null}</li>;
+  })}</ul>;
+}`),
       );
-      expect(result).toEqual({
-        reordered: [0, 2, 1],
-        code: 'OEIR_LEAF_CLAIM_MISMATCH',
-        marker: 'oe:k:u',
-        writes: 0,
-        same: true,
-        subscriptions: 0,
-      });
-    } finally {
-      await page.close();
-    }
-  });
+      const original = [
+        { id: 'a', label: 'A1' },
+        { id: 'b', label: 'B' },
+        { id: 'a', label: 'A2' },
+      ];
+      const html = ssr(generated.loaded, 'Keyed')({}, { bindings: { items: { value: original } } });
+      try {
+        const result = await page.evaluate(
+          ({ html, original }) => {
+            const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+              __oeRuntime: RuntimePage;
+              __oeModule: PageModule;
+            };
+            const host = document.createElement('main');
+            host.innerHTML = html;
+            document.body.append(host);
+            const rows = () => [...host.querySelectorAll('li')];
+            const borrowed = rows();
+            const owner = new runtime.LifetimeScope();
+            const reads: string[] = [];
+            const items = runtime.signal<Array<{ id: unknown; label: string }>>(
+              [original[0]!, original[2]!, original[1]!].map(({ id, label }) => ({
+                get id() {
+                  reads.push(label);
+                  return id;
+                },
+                label,
+              })),
+            );
+            const createRecipe = () =>
+              recipes.createKeyedRecipe!(owner, { props: {}, bindings: { items } });
+            const projection = runtime.claimRecipe(owner, createRecipe(), host);
+            const reordered = rows().map((row) => borrowed.indexOf(row));
+            const labels = rows().map((row) => row.textContent);
+            projection.dispose(true);
+            items.value = [{ id: {}, label: 'unsupported' }];
+            const mounted = runtime.insertRecipe(owner, createRecipe(), host);
+            const unsupported = rows()[0];
+            const marker = unsupported!.previousSibling as Comment;
+            mounted.dispose(false);
+            const before = host.innerHTML;
+            const observer = new MutationObserver(() => {});
+            observer.observe(host, { subtree: true, childList: true, characterData: true });
+            runtime.runtimeProbe.reset();
+            let code: string | undefined;
+            try {
+              runtime.claimRecipe(owner, createRecipe(), host);
+            } catch (error) {
+              code = (error as { code?: string }).code;
+            }
+            return {
+              reordered,
+              labels,
+              reads,
+              code,
+              marker: marker.data,
+              writes: observer.takeRecords().length,
+              same: rows()[0] === unsupported && host.innerHTML === before,
+              subscriptions: runtime.runtimeProbe.snapshot().subscriptions,
+            };
+          },
+          { html, original },
+        );
+        expect(result).toEqual({
+          reordered: [0, 2, 1],
+          reads: ['A1', 'A2', 'B'],
+          labels: shape === 'flat' ? ['A1', 'A2', 'B'] : ['A10', 'A21', 'B2'],
+          code: 'OEIR_LEAF_CLAIM_MISMATCH',
+          marker: 'oe:k:u',
+          writes: 0,
+          same: true,
+          subscriptions: 0,
+        });
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   test('a list waits for the enclosing shared cursor before opening subscriptions or inserting', async () => {
     const generated = await prepare();

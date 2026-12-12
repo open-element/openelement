@@ -328,11 +328,12 @@ export function emitClaimList(
     `const ${tokenVar} = ${parsedVar}.token !== "u" ? ${parsedVar}.token : ${state.helpers.use('readEntryKeyMarker')}(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span, state)});`,
   );
   push(state, `${cursor}.node = ${markerVar}.nextSibling;`);
-  let itemArg = 'null';
-  const fields = listInputFields(node);
-  let args = ', null'.repeat(fields.length);
+  const fields = ['item', ...listInputFields(node)];
+  const inputArgs = (input?: string) =>
+    fields.map((field) => (input ? `${input}.${field}` : 'null')).join(', ');
+  let client: string | undefined;
   if (prebound) {
-    const client = nextName(state, 'clientEntry');
+    client = nextName(state, 'clientEntry');
     const position = nextName(state, 'clientPosition');
     push(state, `const ${position} = ${clientByToken}.get(${tokenVar})?.pop();`);
     const mismatch = `${state.helpers.use('entrySeedMismatch')}([...${wireTokensVar}, ${tokenVar}], ${tokensVar}) + ${JSON.stringify(` at ${here}/each`)}`;
@@ -341,8 +342,6 @@ export function emitClaimList(
       `if (${position} === ${state.helpers.global('undefined')}) throw ${claimErrorFrom(state, mismatch, node.span)};`,
     );
     push(state, `const ${client} = ${inputsVar}[${position}];`);
-    itemArg = `${client}.item`;
-    args = fields.map((field) => `, ${client}.${field}`).join('');
   }
   const ownerVar = nextName(state, 'entryOwner');
   push(state, `const ${ownerVar} = ${state.scopeVar}.child();`);
@@ -350,7 +349,7 @@ export function emitClaimList(
   push(state, `let ${builtVar};`);
   push(state, 'try {');
   state.indent += 1;
-  push(state, `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, ${itemArg}${args});`);
+  push(state, `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, ${inputArgs(client)});`);
   state.indent -= 1;
   push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
   const ownedNodes = nextName(state, 'ownedNodes');
@@ -359,12 +358,14 @@ export function emitClaimList(
     state,
     `${ownerVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${ownedNodes}));`,
   );
-  const seededEntryVar = nextName(state, 'entry');
+  // A structural entry already captured its matched input above. Flat
+  // entries must wait until the whole server structure has been checked.
+  const seed = client ? `key: ${client}.key` : `token: ${tokenVar}, key: null, input: null`;
   push(
     state,
-    `const ${seededEntryVar} = { token: ${tokenVar}, key: null, item: null${fields.map((field) => `, ${field}: null`).join('')}, assigned: false, owner: ${ownerVar}, nodes: ${ownedNodes}, activate: ${builtVar}.activate, update: ${builtVar}.update };`,
+    `${seededVar}.push({ ${seed}, owner: ${ownerVar}, nodes: ${ownedNodes}, activate: ${builtVar}.activate, update: ${builtVar}.update });`,
   );
-  push(state, `${seededVar}.push(${seededEntryVar}); ${wireTokensVar}.push(${tokenVar});`);
+  push(state, `${wireTokensVar}.push(${tokenVar});`);
   adopt(markerVar);
   const adoptedChildVar = nextName(state, 'entryChild');
   push(state, `for (const ${adoptedChildVar} of ${builtVar}.nodes) {`);
@@ -395,25 +396,21 @@ export function emitClaimList(
     state,
     `if (${mismatchVar} !== null) throw ${claimErrorFrom(state, seedDetail, node.span)};`,
   );
-  const seedByToken = nextName(state, 'seedByToken');
-  push(state, `const ${seedByToken} = ${LIST_ENTRY_INDEX}(${seededVar}, "token");`);
-  push(
-    state,
-    `for (const { token, key, item${fields.map((field) => `, ${field}`).join('')} } of ${inputsVar}) {`,
-  );
-  state.indent += 1;
-  push(state, 'if (token === null) continue;');
-  push(state, `const position = ${seedByToken}.get(token)?.pop();`);
-  push(
-    state,
-    `if (position !== ${state.helpers.global('undefined')}) { const entry = ${seededVar}[position]; entry.assigned = true; entry.key = key; entry.item = item;${fields.map((field) => ` entry.${field} = ${field};`).join('')} }`,
-  );
-  state.indent -= 1;
-  push(state, '}');
-  push(
-    state,
-    `for (const entry of ${seededVar}) if (!entry.assigned) throw ${claimError(state, `server entry key has no client item at ${here}/each`, node.span)};`,
-  );
+  if (!prebound) {
+    const seedByToken = nextName(state, 'seedByToken');
+    push(state, `const ${seedByToken} = ${LIST_ENTRY_INDEX}(${seededVar}, "token");`);
+    push(state, `for (const input of ${inputsVar}) {`);
+    push(state, `  const position = ${seedByToken}.get(input.token)?.pop();`);
+    push(
+      state,
+      `  if (position !== ${state.helpers.global('undefined')}) { const entry = ${seededVar}[position]; entry.key = input.key; entry.input = input; }`,
+    );
+    push(state, '}');
+    push(
+      state,
+      `for (const entry of ${seededVar}) if (entry.input === null) throw ${claimError(state, `server entry key has no client item at ${here}/each`, node.span)};`,
+    );
+  }
 
   const entriesVar = nextName(state, 'eachEntries');
   push(state, `let ${entriesVar} = [];`);
@@ -430,10 +427,10 @@ export function emitClaimList(
   const entry = state.claimEntry;
   const activation = entry?.activate ?? phase2;
   activation.push(() => {
-    push(
-      state,
-      `for (const entry of ${seededVar}) { entry.activate(entry.item${fields.map((field) => `, entry.${field}`).join('')}); entry.item = null;${node.locals === undefined ? '' : ' entry.values = null;'} }`,
-    );
+    const activate = prebound
+      ? 'entry.activate();'
+      : `{ entry.activate(${inputArgs('entry.input')}); entry.input = null; }`;
+    push(state, `for (const entry of ${seededVar}) ${activate}`);
   });
   const combinedDependencies = [...slot.dependencies, ...keyDependencies];
   if (combinedDependencies.length > 0) {
