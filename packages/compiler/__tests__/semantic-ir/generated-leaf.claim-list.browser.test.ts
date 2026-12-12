@@ -26,6 +26,18 @@ describe('M08 list — Chromium claim, update and dispose', () => {
       mapper: `<li key={item.id}><b>{item.label}</b><i>{index + 1}</i><span>{item.label + ':' + (index + 1)}</span></li>`,
     },
     {
+      name: 'mapper parameters named next and nextIndex',
+      params: 'next, nextIndex',
+      mapper: `<li key={next.id}><b>{next.label}</b><i>{nextIndex + 1}</i><span>{next.label + ':' + (nextIndex + 1)}</span></li>`,
+    },
+    {
+      name: 'block local named activate',
+      mapper: `{
+        const activate = item.label;
+        return <li key={item.id}><b>{activate}</b><i>{index + 1}</i><span>{activate + ':' + (index + 1)}</span></li>;
+      }`,
+    },
+    {
       name: 'index-only block locals',
       mapper: `{
         const position = index + 1;
@@ -43,12 +55,12 @@ describe('M08 list — Chromium claim, update and dispose', () => {
     },
   ])(
     '$name claim without writes and refresh item/index independently on retained nodes',
-    async ({ mapper }) => {
+    async ({ mapper, params = 'item, index' }) => {
       const generated = await prepare(
         fixture(`import { signal } from '@openelement/element';
 function Indexed(props) {
   const items = signal([]);
-  return <ul>{items.value.map((item, index) => ${mapper})}</ul>;
+  return <ul>{items.value.map((${params}) => ${mapper})}</ul>;
 }
 `),
       );

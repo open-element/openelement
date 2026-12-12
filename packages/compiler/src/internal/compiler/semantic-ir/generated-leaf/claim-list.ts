@@ -485,12 +485,8 @@ function emitClaimEntryBuilder(
 ): void {
   const { indexName, indexParam, locals } = entry;
   const hasIndex = indexName !== undefined && indexParam !== undefined;
-  const valuesParam = entryValuesParameter(locals);
-  push(
-    state,
-    `function ${functionName}(${scopeParam}, ${cursorParam}, ${itemParam}${hasIndex ? `, ${indexParam}` : ''}${valuesParam}) {`,
-    anchor,
-  );
+  const params = `${itemParam}${hasIndex ? `, ${indexParam}` : ''}${entryValuesParameter(locals)}`;
+  push(state, `function ${functionName}(${scopeParam}, ${cursorParam}, ${params}) {`, anchor);
   state.indent += 1;
   const outerScope = state.scopeVar;
   const outerOrdinals = state.textOrdinals;
@@ -544,19 +540,22 @@ function emitClaimEntryBuilder(
   // `update(next)` must be able to call the same closures after rebinding item.
   emitPhase2Steps(state, phase2);
   const rebind = [
-    `${itemName} = next;`,
-    ...(hasIndex ? [`${indexName} = nextIndex;`] : []),
+    `${itemName} = ${itemParam};`,
+    ...(hasIndex ? [`${indexName} = ${indexParam};`] : []),
     ...rebindLocals,
   ].join(' ');
-  const params = `next${hasIndex ? ', nextIndex' : ''}${valuesParam}`;
-  push(state, `function activate(${prebound ? '' : params}) {`);
+  const activate = nextName(state, 'entryActivate');
+  push(state, `function ${activate}(${prebound ? '' : params}) {`);
   state.indent += 1;
   if (!prebound) push(state, rebind);
   for (const step of entryState.activate) step();
   state.indent -= 1;
   push(state, '}');
   const update = [rebind, ...entryState.refreshes.map((name) => `${name}(true);`)].join(' ');
-  push(state, `return { nodes: ${nodesVar}, activate, update(${params}) { ${update} } };`);
+  push(
+    state,
+    `return { nodes: ${nodesVar}, activate: ${activate}, update(${params}) { ${update} } };`,
+  );
   if (!outerEntryName) state.entryNames.delete(itemName);
   if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
   state.guardLocals = outerGuardLocals;

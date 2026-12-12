@@ -98,11 +98,9 @@ export function emitEntryBuilder(
 ): void {
   const { indexName, indexParam, locals } = entry;
   const hasIndex = indexName !== undefined && indexParam !== undefined;
-  push(
-    state,
-    `function ${functionName}(${scopeParam}, ${itemParam}${hasIndex ? `, ${indexParam}` : ''}${entryValuesParameter(locals)}) {`,
-    anchor,
-  );
+  // Reuse private parameter names for updates. The mapper itself may bind next or nextIndex.
+  const params = `${itemParam}${hasIndex ? `, ${indexParam}` : ''}${entryValuesParameter(locals)}`;
+  push(state, `function ${functionName}(${scopeParam}, ${params}) {`, anchor);
   state.indent += 1;
   const outerScope = state.scopeVar;
   const outerOrdinals = state.textOrdinals;
@@ -157,15 +155,12 @@ export function emitEntryBuilder(
   state.guardLocals = outerGuardLocals;
   state.claimShadowsMath = outerShadowsMath;
   const rebind = [
-    `${itemName} = next;`,
-    ...(hasIndex ? [`${indexName} = nextIndex;`] : []),
+    `${itemName} = ${itemParam};`,
+    ...(hasIndex ? [`${indexName} = ${indexParam};`] : []),
     ...rebindLocals,
   ];
   const updateBody = [...rebind, ...collector.map((name) => `${name}(true);`)].join(' ');
-  push(
-    state,
-    `return { nodes: ${INTERNAL_PREFIX}nodes, update(next${hasIndex ? ', nextIndex' : ''}${entryValuesParameter(locals)}) { ${updateBody} } };`,
-  );
+  push(state, `return { nodes: ${INTERNAL_PREFIX}nodes, update(${params}) { ${updateBody} } };`);
   state.textOrdinals = outerOrdinals;
   state.scopeVar = outerScope;
   state.keyedEntry = outerKeyedEntry;
