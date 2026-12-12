@@ -1,5 +1,5 @@
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
-import { type EmitState, LIST_ENTRY_INDEX, nextName, push } from './emission.ts';
+import { type EmitState, nextName, push } from './emission.ts';
 
 /** Marked regions can change an entry's siblings without replacing its boundary nodes. */
 export function hasStructuralEntrySiblings(nodes: readonly FunctionModelNode[]): boolean {
@@ -15,10 +15,8 @@ export function hasStructuralEntrySiblings(nodes: readonly FunctionModelNode[]):
 /** Index this list's outer boundaries by identity, independently of nested key markers. */
 export function emitEntryStartIndex(state: EmitState, entries: string): string {
   const starts = nextName(state, 'entryStarts');
-  push(
-    state,
-    `const ${starts} = ${LIST_ENTRY_INDEX}(${entries}.map((entry) => ({ start: entry.nodes[0] })), "start");`,
-  );
+  push(state, `const ${starts} = new ${state.helpers.global('Set')}();`);
+  push(state, `for (const entry of ${entries}) ${starts}.add(entry.nodes[0]);`);
   return starts;
 }
 

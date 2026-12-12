@@ -92,11 +92,17 @@ type BodyGlobal = (typeof GENERATED_BODY_GLOBALS)[number] | 'TypeError';
 /** Shared by the module's emitters. Only generated call sites register helpers. */
 export class EmissionHelpers {
   private readonly imports = new Set<RuntimeImport>(RUNTIME_IMPORTS);
+  readonly captures?: ReadonlyMap<string, 'import' | 'local'>;
   private shadows?: Set<string>;
+  private globals?: Set<BodyGlobal>;
   private aliases?: Set<RuntimeImport | BodyGlobal>;
   needsListMatching = false;
   needsPropWriteBinding = false;
   needsSpreadProps = false;
+
+  constructor(captures?: EmissionHelpers['captures']) {
+    this.captures = captures;
+  }
 
   // A local can hide helpers in nested builders too. Subsequent generated
   // sites in the module can reuse the same private alias.
@@ -124,11 +130,26 @@ export class EmissionHelpers {
   }
 
   global(name: BodyGlobal): string {
-    return this.reference(name);
+    const reference = this.reference(name);
+    if (this.captures?.get(name) === 'import' && (name !== 'undefined' || reference === name)) {
+      (this.globals ??= new Set()).add(name);
+    }
+    return reference;
+  }
+
+  /** In addition to phase bodies, the module-level helpers and recipe factory
+   * read globals directly. Only include helpers emitted in this module. */
+  importConflicts(requiresPropsChanged: boolean): string[] {
+    const names: string[] = [...(this.globals ?? [])];
+    if (this.needsListMatching) names.push('Map', 'undefined');
+    if (this.needsPropWriteBinding) names.push('undefined');
+    if (this.needsSpreadProps) names.push('Proxy', 'Reflect');
+    if (requiresPropsChanged) names.push('undefined', 'Error');
+    return names;
   }
 
   private reference(name: RuntimeImport | BodyGlobal): string {
-    if (!this.shadows?.has(name)) return name;
+    if (!this.shadows?.has(name) && this.captures?.get(name) !== 'local') return name;
     if (name === 'undefined') return 'void 0';
     (this.aliases ??= new Set()).add(name);
     return name === 'document' ? '__oe_readDocument()' : `__oe_runtime_${name}`;
@@ -150,6 +171,9 @@ export class EmissionHelpers {
   /** Commit the imports of an SSR attempt that produced code. */
   mergeRuntime(emitted: EmissionHelpers): void {
     for (const name of emitted.imports) this.imports.add(name);
+    if (emitted.globals !== undefined) {
+      for (const name of emitted.globals) (this.globals ??= new Set()).add(name);
+    }
     if (emitted.aliases !== undefined) {
       for (const name of emitted.aliases) (this.aliases ??= new Set()).add(name);
     }

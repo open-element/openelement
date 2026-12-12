@@ -11,6 +11,7 @@
  */
 
 import type { FunctionModelImport } from '../../semantic-core/function-frontend.ts';
+import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 
 /**
  * The module's static import table as the generated lane may keep it.
@@ -22,7 +23,8 @@ import type { FunctionModelImport } from '../../semantic-core/function-frontend.
  */
 export interface ModuleImportContext {
   readonly byLocal: ReadonlyMap<string, FunctionModelImport>;
-  readonly used: Map<string, FunctionModelImport>;
+  /** First emitted read of a static import, keyed by its unique local name. */
+  readonly used: Map<string, SourceSpan>;
   /** Exact lexical identities with a native retained module declaration. */
   readonly retainedFunctions?: ReadonlySet<string>;
 }

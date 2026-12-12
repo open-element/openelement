@@ -1,6 +1,7 @@
 /** Coordinate code generation for a validated function-component module. */
 
 import { CREATE_SPREAD_PROPS_HELPER } from './component-ref-props.ts';
+import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { parsesGeneratedModule } from '../../semantic-core/parse-module.ts';
 import {
   type CompiledElementSourceMap,
@@ -197,7 +198,6 @@ export function generateLeafModule(
     };
   }
 
-  const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
   if (module.components.length === 0) {
     return refusedModule([
       {
@@ -219,6 +219,17 @@ export function generateLeafModule(
     ...createImportContext(module),
     retainedFunctions: options.modulePreamble?.retainedFunctions,
   };
+  // Host reads become prologue declarations. Even a late read can shadow the
+  // first helper call, so collect free names while indexing expressions.
+  const records = new Map<string, LoweredExpressionRecord>();
+  let captures: Map<string, 'import' | 'local'> | undefined;
+  for (const record of module.expressions.expressions) {
+    records.set(record.id, record);
+    for (const { name } of record.captures) {
+      if (options.modulePreamble?.runtimeBindings.has(name)) continue;
+      (captures ??= new Map()).set(name, importContext.byLocal.has(name) ? 'import' : 'local');
+    }
+  }
   // The ONE per-emission context (S4-01): the module-wide tables every emitter
   // reads live HERE, in an object this call owns and threads through the
   // emitters. A model generated more than once gets a fresh answer per call, a
@@ -244,7 +255,7 @@ export function generateLeafModule(
     return refusedModule([cycle]);
   }
   const chunks: string[] = [];
-  const helpers = new EmissionHelpers();
+  const helpers = new EmissionHelpers(captures);
   const diagnostics: IrDiagnostic[] = [];
   const segments: EmissionSegment[] = [];
   let rootClaim = false;
@@ -356,17 +367,38 @@ export function generateLeafModule(
   if (diagnostics.length > 0) {
     return refusedModule(diagnostics);
   }
-  const authoredImports = [...importContext.used.values()].sort((left, right) =>
-    left.specifier === right.specifier
-      ? left.imported < right.imported
-        ? -1
-        : left.imported > right.imported
-          ? 1
-          : 0
-      : left.specifier < right.specifier
-        ? -1
-        : 1,
-  );
+  // A retained preamble has its own lexical check. Bare leaf imports instead
+  // occupy the same scope as runtime imports and the globals helpers read.
+  if (options.modulePreamble === undefined && importContext.used.size > 0) {
+    const collision = authoredNameCollision(
+      [...runtimeImports, ...helpers.importConflicts(requiresPropsChanged)],
+      importContext.used.keys(),
+    );
+    if (collision !== undefined) {
+      return refusedModule([
+        {
+          severity: 'error',
+          code: 'OEIR_LEAF_INVALID_BINDING',
+          message: `the import "${collision}" collides with a generated name; use a different import alias`,
+          span: importContext.used.get(collision)!,
+          origin: 'source',
+        },
+      ]);
+    }
+  }
+  const authoredImports = [...importContext.used.keys()]
+    .map((name) => importContext.byLocal.get(name)!)
+    .sort((left, right) =>
+      left.specifier === right.specifier
+        ? left.imported < right.imported
+          ? -1
+          : left.imported > right.imported
+            ? 1
+            : 0
+        : left.specifier < right.specifier
+          ? -1
+          : 1,
+    );
   const externalImports = [...(emission.externalComponents?.used ?? [])].sort((left, right) =>
     left.identity < right.identity ? -1 : left.identity > right.identity ? 1 : 0,
   );

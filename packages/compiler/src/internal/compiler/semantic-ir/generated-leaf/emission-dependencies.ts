@@ -162,12 +162,9 @@ export function declareReads(
     // module re-emits the import at the same graph position, so the value needs
     // no host binding and no shell channel. The resource checks below stay
     // first: a component-local declaration shadows the import.
-    const imported = state.emission.imports.byLocal.get(read.name);
-    if (imported !== undefined) {
-      state.emission.imports.used.set(
-        `${imported.specifier}#${imported.imported}#${imported.local}`,
-        imported,
-      );
+    const { byLocal, used } = state.emission.imports;
+    if (byLocal.has(read.name)) {
+      if (!used.has(read.name)) used.set(read.name, read.span);
       continue;
     }
     const resource = state.component.resources.find((candidate) => candidate.name === read.name);

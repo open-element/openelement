@@ -1,6 +1,10 @@
 import { expect, test } from 'vitest';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { generate } from './generated-leaf-testlib.ts';
+import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
+import {
+  generateLeafModule,
+  GENERATED_LEAF_RUNTIME_SPECIFIER,
+} from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
+import { FILE, generate } from './generated-leaf-testlib.ts';
 
 const helperSpellings =
   '.propDepsFor reconcileEachEntries( beginInstancePass( endInstancePass( joinInstancePass( ' +
@@ -65,4 +69,43 @@ test('compiler-generated keyed placement and component refs request their capabi
   expect(result.module).toContain('function __oe_matchListEntries(');
   expect(result.module).toContain('propDeps: [], propDepsFor: __oe_host.propDepsFor };');
   expect(result.module).toContain('.propDepsFor?.child([["text", [label], []]])');
+});
+
+function generateWithImport(source: string) {
+  const front = compileFunctionModule(source, FILE, {
+    importClassifier: {
+      classifySymbol: () => 'value',
+      classifyValue: () => 'plain',
+      classifyCall: () => undefined,
+    },
+  });
+  expect(front.diagnostics).toEqual([]);
+  return generateLeafModule(front.module!);
+}
+
+test.each(['Map', 'Set', 'TypeError', 'undefined', 'displayValue', 'document', 'escapeText'])(
+  'rejects an emitted %s import that would capture a generated name at the authored read',
+  (name) => {
+    const source = `import { format as ${name} } from './format.ts';
+      function Row(props) {
+        return <ul>{props.items.map(item => <li key={item.id}>{${name}(item)}</li>)}</ul>;
+      }`;
+    const result = generateWithImport(source);
+    expect(result.diagnostics).toMatchObject([
+      { code: 'OEIR_LEAF_INVALID_BINDING', span: { start: source.indexOf(name + '(item)') } },
+    ]);
+    expect(result.module).toBeNull();
+  },
+);
+
+test('unused bindings and globals outside the emitted feature set do not collide', () => {
+  const result =
+    generateWithImport(`import { a as Map, b as Set, c as displayValue } from './format.ts';
+    const escapeText = 'unused';
+    function Row(props) { return <p>{Map(Set(props.value))}</p>; }`);
+  expect(result.diagnostics).toEqual([]);
+  expect(result.module).toContain('import { a as Map }');
+  expect(result.module).toContain('import { b as Set }');
+  expect(result.module).not.toContain('c as displayValue');
+  expect(result.module).not.toContain('__oe_runtime_');
 });

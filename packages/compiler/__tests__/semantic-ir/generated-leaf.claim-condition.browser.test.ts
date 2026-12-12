@@ -53,6 +53,15 @@ test.each([
   }`,
   ],
   [
+    'module host bindings read after the first expression',
+    `const displayValue = 'unused';
+    const escapeText = 'unused';
+    const document = 'unused';
+    function Row(props) {
+      return <section><i>{props.show}</i><p>{displayValue + escapeText + document}</p></section>;
+    }`,
+  ],
+  [
     'guard locals',
     `function Row(props) {
     if (props.show) {
@@ -66,12 +75,13 @@ test.each([
 ])('%s cannot capture generated helpers in SSR, mount or claim', async (_, source) => {
   const fixture = compileFixture(source, '/proj/src/row.tsx');
   const props = { show: true, label: 'A & B' };
-  const html = ssr(fixture.loaded, 'Row')(props);
+  const bindings = { displayValue: 'A', escapeText: ' & ', document: 'B' };
+  const html = ssr(fixture.loaded, 'Row')(props, { bindings });
   expect(html).toContain('A &amp; B');
   const page = await suite.newPage(fixture);
   try {
     const results = await page.evaluate(
-      ({ html, props }) => {
+      ({ html, props, bindings }) => {
         const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
           __oeRuntime: RuntimePage;
           __oeModule: PageModule;
@@ -83,6 +93,7 @@ test.each([
           const scope = new runtime.LifetimeScope();
           const recipe = recipes.createRowRecipe!(scope, {
             props,
+            bindings,
             propsChanged: runtime.signal(0),
           });
           const projection = claim
@@ -95,7 +106,7 @@ test.each([
           return matched && !host.hasChildNodes();
         });
       },
-      { html, props },
+      { html, props, bindings },
     );
     expect(results).toEqual([true, true]);
   } finally {
