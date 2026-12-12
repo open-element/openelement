@@ -46,7 +46,7 @@ export function parsesGeneratedModule(text: string, fileName: string): boolean {
     fileName,
     text,
     ts.ScriptTarget.ES2022,
-    true,
+    false, // Only syntax diagnostics are read, so parent links are unnecessary.
     ts.ScriptKind.JS,
   );
   const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
