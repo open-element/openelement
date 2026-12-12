@@ -19,33 +19,18 @@
  * resource must never be dropped on this path.
  */
 
-import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { runBuild, write } from './composition-build-testlib.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
 const fixtureRoots: string[] = [];
 let appDir: string;
 let buildLogs = '';
-
-async function write(joinedPath: string, content: string): Promise<void> {
-  await mkdir(joinedPath.slice(0, joinedPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinedPath, content, 'utf8');
-}
 
 /** Zero islands, no enhanced forms, Tailwind ON, one static shadow component. */
 async function buildCssOnlyFixture(): Promise<string> {
@@ -158,10 +143,8 @@ export default function AliasCard() {
 
 beforeAll(async () => {
   appDir = await buildCssOnlyFixture();
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
-  build.stdout.on('data', (chunk) => (buildLogs += chunk));
-  build.stderr.on('data', (chunk) => (buildLogs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
+  const { code, output } = await runBuild(appDir);
+  buildLogs = output;
   expect(code, `CSS-only Tailwind fixture build failed:\n${buildLogs}`).toEqual(0);
   if (process.env.OE_KEEP_FIXTURE) console.log(`[fixture] ${appDir}`);
 }, 240_000);

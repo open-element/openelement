@@ -8,9 +8,9 @@ import { dirname, join } from 'node:path';
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
-export async function write(path: string, content: string): Promise<void> {
+export async function write(path: string, content: string | Uint8Array): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content, 'utf8');
+  await writeFile(path, content);
 }
 
 /** Match the consumer layout without hoisted compiler or protocol dependencies. */

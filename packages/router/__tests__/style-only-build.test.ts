@@ -21,32 +21,17 @@
  * Phase 2 gate and the style-only emission path in buildClient).
  */
 
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, expect, test } from 'vitest';
+import { runBuild, write } from './composition-build-testlib.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
 const fixtureRoots: string[] = [];
-
-async function write(joinedPath: string, content: string): Promise<void> {
-  await mkdir(joinedPath.slice(0, joinedPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinedPath, content, 'utf8');
-}
 
 /** The server-only app: one light-root page component with its own sheet. */
 async function createServerOnlyFixture(authoredSheet: boolean): Promise<string> {
@@ -135,11 +120,7 @@ async function createServerOnlyFixture(authoredSheet: boolean): Promise<string> 
 }
 
 async function buildFixture(cwd: string): Promise<string> {
-  let logs = '';
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd });
-  build.stdout.on('data', (chunk) => (logs += chunk));
-  build.stderr.on('data', (chunk) => (logs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('close', (c) => resolve(c ?? -1)));
+  const { code, output: logs } = await runBuild(cwd);
   expect(code, `server-only fixture build failed:\n${logs}`).toEqual(0);
   return logs;
 }

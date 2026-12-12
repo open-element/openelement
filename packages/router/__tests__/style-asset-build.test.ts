@@ -23,26 +23,16 @@
  *     cannot drift.
  */
 
-import { spawn } from 'node:child_process';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { runBuild, write } from './composition-build-testlib.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { styleAssetFileName } from '../src/vite/internal/style-assets.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
 /** Sheets authored to round-trip the SSR rule parser byte-for-byte (one rule
  * per line, no nested braces, trailing newline): the DSD text is the parsed
@@ -61,11 +51,6 @@ const UNREFERENCED_SHEET = `:host { display: inline; }
 `;
 
 const fixtureRoots: string[] = [];
-
-async function write(joinPath: string, content: string): Promise<void> {
-  await mkdir(joinPath.slice(0, joinPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinPath, content, 'utf8');
-}
 
 function islandSource(tag: string): string {
   return [
@@ -285,10 +270,8 @@ let buildLogs = '';
 
 beforeAll(async () => {
   appDir = await buildFixture();
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
-  build.stdout.on('data', (chunk) => (buildLogs += chunk));
-  build.stderr.on('data', (chunk) => (buildLogs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
+  const { code, output } = await runBuild(appDir);
+  buildLogs = output;
   expect(code, `style-asset fixture build failed:\n${buildLogs}`).toEqual(0);
   if (process.env.OE_KEEP_FIXTURE) console.log(`[fixture] ${appDir}`);
 }, 240_000);

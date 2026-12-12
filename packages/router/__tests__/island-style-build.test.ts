@@ -1,24 +1,14 @@
 /** Router CLI budget for adding a declared stylesheet to one island. */
 
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { runBuild, write } from './composition-build-testlib.ts';
 import { styleAssetFileName } from '../src/vite/internal/style-assets.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 const BASE = '/sub/';
 const STYLED_TAG = 'gen-style-card';
 const PLAIN_TAG = 'gen-style-plain';
@@ -26,11 +16,6 @@ const PLAIN_TAG = 'gen-style-plain';
 const SHEET = `.gen-style-card { color: rgb(1, 2, 3); }\n.card-title { font-weight: 700; }\n`;
 
 const fixtureRoots: string[] = [];
-
-async function write(joinPath: string, content: string): Promise<void> {
-  await mkdir(joinPath.slice(0, joinPath.lastIndexOf('/')), { recursive: true });
-  await writeFile(joinPath, content, 'utf8');
-}
 
 /** One generated-element (function) island module, light root by default. */
 function generatedIslandSource(
@@ -178,19 +163,6 @@ async function createFixture(): Promise<string> {
     join(appDir, 'node_modules', 'hono'),
   );
   return appDir;
-}
-
-/** Run the real Router build CLI in the fixture app. */
-async function runBuild(
-  appDir: string,
-  extraArgs: readonly string[] = [],
-): Promise<{ code: number; output: string }> {
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI, ...extraArgs], { cwd: appDir });
-  let output = '';
-  build.stdout.on('data', (chunk) => (output += chunk));
-  build.stderr.on('data', (chunk) => (output += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
-  return { code, output };
 }
 
 /** The emitted `.css` asset file names (`dist/client/assets`), sorted. */
