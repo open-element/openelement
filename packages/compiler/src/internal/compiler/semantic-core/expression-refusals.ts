@@ -38,7 +38,6 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   if (ts.isPropertyAccessExpression(parent)) return parent.expression === node;
   if (ts.isQualifiedName(parent)) return false;
   if (ts.isPropertyAssignment(parent)) return parent.name !== node;
-  if (ts.isShorthandPropertyAssignment(parent)) return parent.name === node;
   if (ts.isBindingElement(parent)) return false;
   // A declaration's NAME is not a value read, but its INITIALIZER expression
   // is: `const x = a`, `f(a = 1, …)` and a property initializer all evaluate

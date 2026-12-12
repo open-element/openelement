@@ -29,6 +29,7 @@ import {
   sourceSpan,
 } from './expression-refusals.ts';
 export { isJsxNode } from './expression-refusals.ts';
+import { unwrapExpression } from './scope-resolution-contract.ts';
 import type { EmissionSegment } from './source-map.ts';
 import { collectErasureBoundaryRefusals, eraseTypeScriptSyntax } from './type-erasure.ts';
 import {
@@ -49,7 +50,7 @@ export {
 } from './expression-lowering-markers.ts';
 
 /** Bump when the marker/print/erasure pipeline changes; recorded in the registry. */
-export const EXPRESSION_LOWERING_TRANSFORM_VERSION = 'alpha16a-m03-i3.1';
+export const EXPRESSION_LOWERING_TRANSFORM_VERSION = 'alpha16a-m03-i3.2';
 
 /** A recipe reference supplied by the caller: `callee("id")` replaces the JSX. */
 export interface RecipeReference {
@@ -136,6 +137,51 @@ interface ReplacementResult {
 
 const JAVASCRIPT_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
+/** Follow a binding through transparent wrappers and nested assignment patterns.
+ * A member access ends the walk: writing obj.value never rebinds obj. */
+function isBindingWrite(identifier: ts.Identifier): boolean {
+  for (let child: ts.Node = identifier; child.parent; child = child.parent) {
+    const parent = child.parent;
+    if (ts.isBinaryExpression(parent)) {
+      const operator = parent.operatorToken.kind;
+      return (
+        parent.left === child &&
+        operator >= ts.SyntaxKind.FirstAssignment &&
+        operator <= ts.SyntaxKind.LastAssignment
+      );
+    }
+    if (ts.isDeleteExpression(parent)) return unwrapExpression(parent.expression) === identifier;
+    if (ts.isPostfixUnaryExpression(parent)) return true;
+    if (ts.isPrefixUnaryExpression(parent)) {
+      return (
+        parent.operator === ts.SyntaxKind.PlusPlusToken ||
+        parent.operator === ts.SyntaxKind.MinusMinusToken
+      );
+    }
+    if (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) {
+      return parent.initializer === child;
+    }
+    if (ts.isShorthandPropertyAssignment(parent)) {
+      if (parent.name !== child) return false;
+      if (parent.objectAssignmentInitializer !== undefined) return true;
+      continue;
+    }
+    if (
+      ts.isPropertyAssignment(parent) ||
+      ts.isObjectLiteralExpression(parent) ||
+      ts.isArrayLiteralExpression(parent) ||
+      ts.isSpreadElement(parent) ||
+      ts.isSpreadAssignment(parent) ||
+      ts.isExpressionWithTypeArguments(parent) ||
+      unwrapExpression(parent) !== parent
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
 function replaceJsxReferences(
   sourceFile: ts.SourceFile,
   root: ts.Node,
@@ -182,6 +228,28 @@ function replaceJsxReferences(
         replaced.add(positioned);
         return positioned;
       }
+      // A shorthand is both a key and a read. Only expand the read, leaving
+      // shadowed locals and the authored key intact.
+      if (options.rewriteIdentifier && ts.isShorthandPropertyAssignment(node)) {
+        const value = ts.visitNode(node.name, visit, ts.isExpression);
+        if (value === node.name) {
+          return ts.factory.updateShorthandPropertyAssignment(
+            node,
+            node.name,
+            ts.visitNode(node.objectAssignmentInitializer, visit, ts.isExpression),
+          );
+        }
+        // Keep leading trivia on the key only.
+        ts.setTextRange(value, { pos: node.name.getStart(sourceFile), end: node.name.end });
+        // A literal __proto__: value sets the prototype instead of defining a property.
+        const key =
+          node.name.text === '__proto__'
+            ? ts.factory.createComputedPropertyName(
+                ts.setTextRange(ts.factory.createStringLiteral(node.name.text), node.name),
+              )
+            : node.name;
+        return ts.setTextRange(ts.factory.createPropertyAssignment(key, value), node);
+      }
       // A18-06 / #1820: a resolved destructured-props read becomes the named
       // record read. The replacement keeps the authored range, so provenance,
       // anchors and source maps still point at the authored identifier.
@@ -191,7 +259,20 @@ function replaceJsxReferences(
         isValueIdentifier(node)
       ) {
         const rewritten = options.rewriteIdentifier(node);
-        if (rewritten !== undefined) return ts.setTextRange(rewritten, node);
+        if (rewritten !== undefined) {
+          if (isBindingWrite(node)) {
+            diagnostics.push(
+              refusal(
+                sourceFile,
+                node,
+                'OEIR_EXPRESSION_INVALID',
+                `cannot write to the live destructured prop '${node.text}'. Copy its value to a local variable before reassigning it.`,
+              ),
+            );
+            return node;
+          }
+          return ts.setTextRange(rewritten, node);
+        }
       }
       // Erasure runs in the same traversal/print as the JSX substitution, so
       // one transform + one printer pass covers both (M03-B Route 3).
