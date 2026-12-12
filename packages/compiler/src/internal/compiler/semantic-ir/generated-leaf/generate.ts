@@ -61,12 +61,6 @@ function createImportContext(module: FunctionModelModule): ModuleImportContext {
   return { byLocal, used: new Map() };
 }
 
-/** The returned facts of a refused emission: no module means no declarations. */
-const EMPTY_EMISSION_FACTS = {
-  phases: new Map<string, EmittedLeafPhases>(),
-  ownIdentifierTokens: new Set<string>(),
-} as const;
-
 /** One re-emitted static import, verbatim in form and specifier. */
 function emitAuthoredImport(entry: FunctionModelImport): string {
   const from = JSON.stringify(entry.specifier);
@@ -187,29 +181,41 @@ export function generateLeafModule(
     readonly omitSsr?: boolean;
   } = {},
 ): GeneratedLeafModule {
-  const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
-  if (module.components.length === 0) {
+  const requiredBindings = new Set<string>();
+  const requiredProps = new Set<string>();
+  const placements: ExpressionPlacement[] = [];
+  let requiresPropsChanged = false;
+
+  // No emitted module means no declarations or class candidates. Keep the
+  // binding requirements and placements collected before the refusal.
+  function refusedModule(errors: readonly IrDiagnostic[]): GeneratedLeafModule {
     return {
       module: null,
-      ...EMPTY_EMISSION_FACTS,
+      phases: new Map(),
+      ownIdentifierTokens: new Set<string>(),
       sourceMap: null,
-      placements: [],
+      placements: [...placements],
       rootInstanceFactory: null,
       hostFeatures: null,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
       classCandidates: [],
-      diagnostics: [
-        {
-          severity: 'error',
-          code: 'OEIR_LEAF_MISSING_COMPONENT',
-          message: 'the module has no function component to generate',
-          span: { file: module.file, start: 0, end: 0, line: 1, column: 1 },
-          origin: 'module',
-        },
-      ],
+      requiredBindings: [...requiredBindings].sort(),
+      requiredProps: [...requiredProps].sort(),
+      requiresPropsChanged,
+      diagnostics: errors,
     };
+  }
+
+  const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
+  if (module.components.length === 0) {
+    return refusedModule([
+      {
+        severity: 'error',
+        code: 'OEIR_LEAF_MISSING_COMPONENT',
+        message: 'the module has no function component to generate',
+        span: { file: module.file, start: 0, end: 0, line: 1, column: 1 },
+        origin: 'module',
+      },
+    ]);
   }
   const componentByName = new Map(
     module.components.map((component) => [component.name, component] as const),
@@ -244,28 +250,12 @@ export function generateLeafModule(
   };
   const cycle = findMountCycle(module);
   if (cycle !== null) {
-    return {
-      module: null,
-      ...EMPTY_EMISSION_FACTS,
-      sourceMap: null,
-      placements: [],
-      rootInstanceFactory: null,
-      hostFeatures: null,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      classCandidates: [],
-      diagnostics: [cycle],
-    };
+    return refusedModule([cycle]);
   }
   const chunks: string[] = [];
   const helpers = new EmissionHelpers();
   const diagnostics: IrDiagnostic[] = [];
-  const requiredBindings = new Set<string>();
-  const requiredProps = new Set<string>();
   const segments: EmissionSegment[] = [];
-  const placements: ExpressionPlacement[] = [];
-  let requiresPropsChanged = false;
   let rootClaim = false;
   // T3 / 16b-LC-1: the root setup factory emitted by the component chunk (at
   // most one component is the root), reported from the SAME decision that
@@ -372,22 +362,7 @@ export function generateLeafModule(
     });
   }
   if (diagnostics.length > 0) {
-    return {
-      module: null,
-      ...EMPTY_EMISSION_FACTS,
-      sourceMap: null,
-      placements: [...placements],
-      // No module exists, so no declaration exists: keep the invariant
-      // "non-null exactly when the factory was emitted".
-      rootInstanceFactory: null,
-      hostFeatures: null,
-      // A refused module contributes no candidates (nothing shipped to style).
-      classCandidates: [],
-      requiredBindings: [...requiredBindings].sort(),
-      requiredProps: [...requiredProps].sort(),
-      requiresPropsChanged,
-      diagnostics,
-    };
+    return refusedModule(diagnostics);
   }
   const authoredImports = [...importContext.used.values()].sort((left, right) =>
     left.specifier === right.specifier
@@ -485,27 +460,15 @@ export function generateLeafModule(
     options.deferArtifactParseCheck !== true &&
     !parsesGeneratedModule(text, 'generated-leaf.js')
   ) {
-    return {
-      module: null,
-      ...EMPTY_EMISSION_FACTS,
-      sourceMap: null,
-      placements: [...placements],
-      rootInstanceFactory: null,
-      hostFeatures: null,
-      classCandidates: [],
-      requiredBindings: [...requiredBindings].sort(),
-      requiredProps: [...requiredProps].sort(),
-      requiresPropsChanged,
-      diagnostics: [
-        {
-          severity: 'error',
-          code: 'OEIR_LEAF_INVALID_ARTIFACT',
-          message: 'the emitted module does not parse as JavaScript',
-          span: { file: module.file, start: 0, end: 0, line: 1, column: 1 },
-          origin: 'module',
-        },
-      ],
-    };
+    return refusedModule([
+      {
+        severity: 'error',
+        code: 'OEIR_LEAF_INVALID_ARTIFACT',
+        message: 'the emitted module does not parse as JavaScript',
+        span: { file: module.file, start: 0, end: 0, line: 1, column: 1 },
+        origin: 'module',
+      },
+    ]);
   }
   const headerShift = headerLines.length + (preamble?.lineCount ?? 0);
   const moduleSegments = segments.map((segment) => ({

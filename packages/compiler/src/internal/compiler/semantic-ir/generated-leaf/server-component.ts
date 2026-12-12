@@ -10,10 +10,7 @@
 import { type FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { componentProjectsChildren } from './structure.ts';
-import {
-  listComponentRefAdmitted,
-  localComponentAcceptsReference,
-} from './structure-claimability.ts';
+import { listComponentRefAdmitted } from './structure-claimability.ts';
 import {
   type EmitState,
   recordFor,
@@ -29,7 +26,12 @@ import {
   SSR_HELPER_PREFIX,
   SSR_SUFFIX,
 } from './emission.ts';
-import { admitComponentRefProps, emitComponentRefProps } from './component-ref-props.ts';
+import {
+  admitComponentRefProps,
+  resolveComponentChildren,
+  admitLocalComponentRef,
+  emitComponentRefProps,
+} from './component-ref-props.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
   componentNeedsSsrContextScope,
@@ -84,29 +86,8 @@ function emitSsrExternalComponentRef(
   // passed in the child's props record and the child's exported `ssr` wrapper
   // forwards it to every projection. The wrapper is content-only and stays
   // synchronous; no host byte or renderer handle escapes the parent's graph.
-  if (node.childrenRecipeId === null && !node.forwardsChildren && external.projectsChildren) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_CHILDREN',
-      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
-      span,
-    );
-    return false;
-  }
-  const childrenRenderVar = node.forwardsChildren
-    ? state.ssrChildrenRenderVar
-    : node.childrenRecipeId === null
-      ? null
-      : (state.ssrRecipeVars.get(node.childrenRecipeId) ?? null);
-  if (node.childrenRecipeId !== null && childrenRenderVar === null) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_RECIPE',
-      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no emitted SSR render function (it is not reachable from any admitted root)`,
-      span,
-    );
-    return false;
-  }
+  const childrenRenderVar = resolveComponentChildren(state, node, 'ssr', external.projectsChildren);
+  if (childrenRenderVar === undefined) return false;
   const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar, {
     server: true,
   });
@@ -139,27 +120,7 @@ export function emitSsrComponentRef(
     // other unresolved tag keeps the authored refusal.
     return emitSsrExternalComponentRef(state, node, outVar, records);
   }
-  if (!localComponentAcceptsReference(target, node)) {
-    diag(
-      state,
-      'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' does not declare a props parameter, but this reference passes props or children`,
-      span,
-    );
-    return false;
-  }
-  const ownedBindings = target.resources.filter(
-    (resource) => resource.kind === 'signal' || resource.kind === 'computed',
-  );
-  if (ownedBindings.length > 0) {
-    diag(
-      state,
-      'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' owns signal/computed resources; a child instance cannot resolve host bindings without sharing the parent instance (M06b2/M07 own it)`,
-      span,
-    );
-    return false;
-  }
+  if (!admitLocalComponentRef(state, node, target)) return false;
   if (node.childrenRecipeId !== null && state.recipeDepth > 0) {
     diag(
       state,
@@ -169,33 +130,9 @@ export function emitSsrComponentRef(
     );
     return false;
   }
-  if (
-    node.childrenRecipeId === null &&
-    !node.forwardsChildren &&
-    componentProjectsChildren(target)
-  ) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_CHILDREN',
-      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
-      span,
-    );
-    return false;
-  }
-  const childrenRenderVar = node.forwardsChildren
-    ? state.ssrChildrenRenderVar
-    : node.childrenRecipeId === null
-      ? null
-      : (state.ssrRecipeVars.get(node.childrenRecipeId) ?? null);
-  if (node.childrenRecipeId !== null && childrenRenderVar === null) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_RECIPE',
-      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no emitted SSR render function (it is not reachable from any admitted root)`,
-      span,
-    );
-    return false;
-  }
+  const projectsChildren = componentProjectsChildren(target);
+  const childrenRenderVar = resolveComponentChildren(state, node, 'ssr', projectsChildren);
+  if (childrenRenderVar === undefined) return false;
   let propsExpr = '{}';
   if (node.spreadProps !== undefined) {
     const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar, {
@@ -253,7 +190,7 @@ export function emitSsrComponentRef(
   const childScopeArg = componentNeedsSsrContextScope(target, state.componentByName)
     ? `, ${GENERATED_CONTEXT_SCOPE_RECORD}`
     : '';
-  if (componentProjectsChildren(target)) {
+  if (projectsChildren) {
     if (childrenRenderVar === null) return false;
     push(
       state,

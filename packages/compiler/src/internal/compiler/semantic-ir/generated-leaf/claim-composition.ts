@@ -32,7 +32,7 @@ import {
   registerExternalComponentUse,
 } from './emission.ts';
 import { emitLocalChildInstance } from './child-instance-lifecycle.ts';
-import { emitComponentRefProps } from './component-ref-props.ts';
+import { resolveComponentChildren, emitComponentRefProps } from './component-ref-props.ts';
 import { crossModuleChildrenRecipeIds } from './children-channel.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
@@ -162,29 +162,13 @@ function emitClaimExternalComponentRef(
   // claim body accepts THIS module's cursor object (see `emitClaimTimeRecipes`),
   // so the adopted children range continues exactly where the child's own walk
   // is standing and the node identity is the server bytes' (no re-creation).
-  if (node.childrenRecipeId === null && !node.forwardsChildren && external.projectsChildren) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_CHILDREN',
-      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
-      span,
-    );
-    return;
-  }
-  const childrenRecipeVar = node.forwardsChildren
-    ? state.childrenRecipeVar
-    : node.childrenRecipeId === null
-      ? null
-      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
-  if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_RECIPE',
-      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no claim-time recipe`,
-      span,
-    );
-    return;
-  }
+  const childrenRecipeVar = resolveComponentChildren(
+    state,
+    node,
+    'claim',
+    external.projectsChildren,
+  );
+  if (childrenRecipeVar === undefined) return;
   const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar);
   if (props === null) return;
   registerExternalComponentUse(state.emission, external);
@@ -262,21 +246,8 @@ export function emitClaimComponentRef(
     emitClaimExternalComponentRef(state, node, records, parentExpr, collect, cursor, phase2);
     return;
   }
-  const childrenRecipeVar = node.forwardsChildren
-    ? state.childrenRecipeVar
-    : node.childrenRecipeId === null
-      ? null
-      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
-  if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_RECIPE',
-      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no claim-time recipe`,
-      span,
-    );
-    return;
-  }
-
+  const childrenRecipeVar = resolveComponentChildren(state, node, 'claim', false);
+  if (childrenRecipeVar === undefined) return;
   const id = state.counter.value++;
   const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar, {
     id,

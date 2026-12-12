@@ -63,7 +63,11 @@ import {
 } from './mount-emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
 import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
-import { type EmittedComponent, assembleComponent } from './component-assembly.ts';
+import {
+  type EmittedComponent,
+  assembleComponent,
+  refusedComponent,
+} from './component-assembly.ts';
 import {
   type ComponentSetupInputs,
   emitRootSetupFactory,
@@ -171,16 +175,7 @@ export function emitComponent(
     projectionOwnState,
   };
   if (claimable && !assertTextBoundaryContext(state, component.roots)) {
-    return {
-      lines: [],
-      diagnostics: state.diagnostics,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent(state.diagnostics);
   }
   if (
     propsName !== null &&
@@ -200,16 +195,7 @@ export function emitComponent(
   const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
   const conditions = setupConditions(state, records);
   if (state.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: state.diagnostics,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent(state.diagnostics);
   }
   if (!IDENTIFIER_PATTERN.test(component.name) || component.name.startsWith(INTERNAL_PREFIX)) {
     diag(
@@ -218,16 +204,7 @@ export function emitComponent(
       `component '${component.name}' is not usable`,
       component.span,
     );
-    return {
-      lines: [],
-      diagnostics: state.diagnostics,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent(state.diagnostics);
   }
 
   // `16b-LC` nested/hostless depth-1: the frontend admits the intrinsics
@@ -339,16 +316,7 @@ export function emitComponent(
     admittedHooks.push({ kind: hook.kind, record, receivesEnv: hook.receivesEnv, span: hook.span });
   }
   if (state.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: state.diagnostics,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent(state.diagnostics);
   }
   const connectHooks = admittedHooks.filter((hook) => hook.kind === 'connect');
   const disposeHooks = admittedHooks.filter((hook) => hook.kind === 'dispose');
@@ -388,42 +356,24 @@ export function emitComponent(
     // also refused by the unchanged binding gate; this diagnostic keeps the
     // drop impossible in the intermediate artifact too. Existing code, no new
     // diagnostic vocabulary.)
-    return {
-      lines: [],
-      diagnostics: [
-        ...state.diagnostics,
-        {
-          severity: 'error',
-          code: 'OEIR_LEAF_UNSUPPORTED_BINDING',
-          message:
-            'the root setup reads a host binding, so the admitted lifecycle hooks and context ' +
-            'providers cannot be carried by the retained instance factory; the generated ' +
-            'element lane has no binding channel',
-          span: { file: '', start: 0, end: 0, line: 1, column: 1 },
-          origin: 'module',
-        },
-      ],
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent([
+      ...state.diagnostics,
+      {
+        severity: 'error',
+        code: 'OEIR_LEAF_UNSUPPORTED_BINDING',
+        message:
+          'the root setup reads a host binding, so the admitted lifecycle hooks and context ' +
+          'providers cannot be carried by the retained instance factory; the generated ' +
+          'element lane has no binding channel',
+        span: { file: '', start: 0, end: 0, line: 1, column: 1 },
+        origin: 'module',
+      },
+    ]);
   }
 
   const rootFactory = rootSetup ? emitRootSetupFactory(setupInputs) : null;
   if (rootFactory !== null && rootFactory.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: rootFactory.diagnostics,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent(rootFactory.diagnostics);
   }
   let setupLines: readonly string[] = rootFactory?.lines ?? [];
   let setupSegments: readonly EmissionSegment[] = rootFactory?.segments ?? [];
@@ -441,16 +391,7 @@ export function emitComponent(
   const { leafSetup } = planLeafSetup(setupInputs);
   const leafFactory = leafSetup ? emitLeafSetupFactory(setupInputs) : null;
   if (leafFactory !== null && leafFactory.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: leafFactory.diagnostics,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent(leafFactory.diagnostics);
   }
   if (leafFactory !== null) {
     setupLines = leafFactory.lines;
@@ -498,16 +439,7 @@ export function emitComponent(
   // reference them.
   emitRecipes(state, file, records);
   if (state.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: state.diagnostics,
-      requiredBindings: [],
-      requiredProps: [],
-      requiresPropsChanged: false,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent(state.diagnostics);
   }
   const rootDirectory = state.emitDirectoryMarkers ? staticElementDirectory(component.roots) : null;
   if (rootDirectory !== null) {

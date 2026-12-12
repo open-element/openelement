@@ -69,6 +69,23 @@ export interface EmittedComponent {
   readonly hasSsr?: boolean;
 }
 
+/** A late claim/SSR refusal still reports the mount phase's binding requirements. */
+export function refusedComponent(
+  diagnostics: readonly IrDiagnostic[],
+  state?: EmitState,
+): EmittedComponent {
+  return {
+    lines: [],
+    diagnostics,
+    requiredBindings: state ? [...state.requiredBindings].sort() : [],
+    requiredProps: state ? [...state.requiredProps].sort() : [],
+    requiresPropsChanged: state?.requiresPropsChanged ?? false,
+    rootInstanceFactory: null,
+    segments: [],
+    placements: [],
+  };
+}
+
 /** Everything the tail needs from the component's emitted state. */
 export interface ComponentAssemblyInputs {
   readonly file: string;
@@ -215,16 +232,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
         )
       : null;
   if (claim !== null && claim.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: [...state.diagnostics, ...claim.diagnostics],
-      requiredBindings: [...state.requiredBindings].sort(),
-      requiredProps: [...state.requiredProps].sort(),
-      requiresPropsChanged: state.requiresPropsChanged,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent([...state.diagnostics, ...claim.diagnostics], state);
   }
   if (state.requiresPropsChanged) {
     // The root instance's defining scope is the host props channel: the
@@ -285,16 +293,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
           ssrPropsSource,
         );
   if (ssr !== null && ssr.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: [...state.diagnostics, ...ssr.diagnostics],
-      requiredBindings: [...state.requiredBindings].sort(),
-      requiredProps: [...state.requiredProps].sort(),
-      requiresPropsChanged: state.requiresPropsChanged,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
+    return refusedComponent([...state.diagnostics, ...ssr.diagnostics], state);
   }
   const ssrLines = ssr?.lines ?? [];
   // Chunk offsets are physical lines: a multi-line lowered expression inside an

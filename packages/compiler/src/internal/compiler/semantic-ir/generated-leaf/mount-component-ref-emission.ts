@@ -14,12 +14,13 @@ import {
   MOUNT_SUFFIX,
 } from './emission.ts';
 import { emitLocalChildInstance } from './child-instance-lifecycle.ts';
-import { emitComponentRefProps } from './component-ref-props.ts';
-import { componentProjectsChildren } from './structure.ts';
 import {
-  listComponentRefAdmitted,
-  localComponentAcceptsReference,
-} from './structure-claimability.ts';
+  resolveComponentChildren,
+  admitLocalComponentRef,
+  emitComponentRefProps,
+} from './component-ref-props.ts';
+import { componentProjectsChildren } from './structure.ts';
+import { listComponentRefAdmitted } from './structure-claimability.ts';
 
 /**
  * One CROSS-MODULE function-component reference.
@@ -74,29 +75,13 @@ function emitExternalComponentRef(
   // A18-06 children channel across modules: the same `props.children` recipe
   // slot the module-local path passes. The recipe object (definition owner +
   // mount) is caller-owned data; the child's generated body only inserts it.
-  if (node.childrenRecipeId === null && !node.forwardsChildren && external.projectsChildren) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_CHILDREN',
-      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
-      span,
-    );
-    return;
-  }
-  const childrenRecipeVar = node.forwardsChildren
-    ? state.childrenRecipeVar
-    : node.childrenRecipeId === null
-      ? null
-      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
-  if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_RECIPE',
-      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no emitted recipe (it is not reachable from any admitted root)`,
-      span,
-    );
-    return;
-  }
+  const childrenRecipeVar = resolveComponentChildren(
+    state,
+    node,
+    'mount',
+    external.projectsChildren,
+  );
+  if (childrenRecipeVar === undefined) return;
   const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar);
   if (props === null) return;
   registerExternalComponentUse(state.emission, external);
@@ -163,31 +148,7 @@ export function emitComponentRef(
     emitExternalComponentRef(state, node, sink, records);
     return;
   }
-  if (!localComponentAcceptsReference(target, node)) {
-    diag(
-      state,
-      'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' does not declare a props parameter, but this reference passes props or children`,
-      span,
-    );
-    return;
-  }
-  const ownedBindings = target.resources.filter(
-    (resource) => resource.kind === 'signal' || resource.kind === 'computed',
-  );
-  if (ownedBindings.length > 0) {
-    diag(
-      state,
-      'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' owns signal/computed resources; a child instance cannot resolve host bindings without sharing the parent instance (M06b2/M07 own it)`,
-      span,
-    );
-    return;
-  }
-  // Children recipe (M06b2a). The definition site is the mount scope the ref is
-  // emitted in: a ref inside a reusable recipe body would need the children
-  // recipe to be created per insertion (its definition owner is the recipe
-  // instance scope), so that nesting stays refused with a stated reason.
+  if (!admitLocalComponentRef(state, node, target)) return;
   if (node.childrenRecipeId !== null && state.recipeDepth > 0) {
     diag(
       state,
@@ -197,38 +158,13 @@ export function emitComponentRef(
     );
     return;
   }
-  // A component that projects `props.children` statically needs a recipe: a
-  // reference without JSX children would mount with an absent recipe (the
-  // runtime check below documents the host/root case). Fail closed at compile
-  // time where the absence is known.
-  if (
-    node.childrenRecipeId === null &&
-    !node.forwardsChildren &&
-    componentProjectsChildren(target)
-  ) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_CHILDREN',
-      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
-      span,
-    );
-    return;
-  }
-  const childrenRecipeVar = node.forwardsChildren
-    ? state.childrenRecipeVar
-    : node.childrenRecipeId === null
-      ? null
-      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
-  if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
-    diag(
-      state,
-      'OEIR_LEAF_MISSING_RECIPE',
-      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no emitted recipe (it is not reachable from any admitted root)`,
-      span,
-    );
-    return;
-  }
-
+  const childrenRecipeVar = resolveComponentChildren(
+    state,
+    node,
+    'mount',
+    node.childrenRecipeId === null && !node.forwardsChildren && componentProjectsChildren(target),
+  );
+  if (childrenRecipeVar === undefined) return;
   const id = state.counter.value++;
   const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar, {
     id,
