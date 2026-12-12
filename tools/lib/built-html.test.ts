@@ -156,3 +156,23 @@ test('S5-03: every migrated built-HTML gate reads through the one parser', async
     }
   }
 });
+
+test('paired readers ignore markup in scripts, comments and quoted attributes', () => {
+  const html = [
+    '<script>const fake = "<a>fake</a>";</script>',
+    '<a title="<!--">real<!-- </a> --> label</a>',
+    '<a>next</a>',
+  ].join('');
+  expect(findElements(html, 'a').map((tag) => tag.content)).toEqual([
+    'real<!-- </a> --> label',
+    'next',
+  ]);
+  expect(findTagsNamed(html, 'a')).toHaveLength(2);
+});
+
+test('raw text cannot introduce tags or consume a later real tag as a comment', () => {
+  const html =
+    '<script>const s = "<!--";</script><style>b::after{content:"<a>"}</style><a>real</a>';
+  expect(findTags(html).map((tag) => tag.name)).toEqual(['script', 'style', 'a']);
+  expect(findTags('<script>const s = "<a>fake</a>"')).toEqual([]);
+});

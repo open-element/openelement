@@ -16,16 +16,13 @@
  */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../site-config.ts';
 import { attributeValue, findElements } from '../../tools/lib/built-html.ts';
 import { normalize as posixNormalize } from 'node:path/posix';
 import {
-  anchorsFragment,
-  extractBuiltLinks,
+  inspectPage,
+  type BuiltPageSeo,
   findCrossPageSeoFailures,
-  findSeoFailures,
   type LinkFailure,
-  pageSeo,
   resolveBuiltPath,
 } from './lib/site-links.ts';
 import { apiReference } from '../app/data/_generated-api-reference.ts';
@@ -56,23 +53,25 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
     files.add(rel);
     if (entryPath.endsWith('.html')) htmlFiles.push(entryPath);
   }
+  htmlFiles.sort();
   const exists = (file: string) => files.has(file);
-  const htmlCache = new Map<string, string>();
-  const readHtml = async (file: string): Promise<string> => {
-    const cached = htmlCache.get(file);
-    if (cached !== undefined) return cached;
-    const text = await readFile(join(scanRoot, file), 'utf8');
-    htmlCache.set(file, text);
-    return text;
+  const cache = new Map<string, ReturnType<typeof inspectPage>>();
+  const readPage = async (file: string) => {
+    const cached = cache.get(file);
+    if (cached) return cached;
+    const html = await readFile(join(scanRoot, file), 'utf8');
+    const page = inspectPage(html, file);
+    cache.set(file, page);
+    return page;
   };
 
-  const pages: ReturnType<typeof pageSeo>[] = [];
-  for (const htmlFile of htmlFiles.sort()) {
+  const pages: BuiltPageSeo[] = [];
+  for (const htmlFile of htmlFiles) {
     const relative = htmlFile.slice(scanRoot.length + 1);
-    const html = await readHtml(relative);
-    failures.push(...findSeoFailures(html, relative));
-    pages.push(pageSeo(html, relative, SITE_LOCALES, SITE_DEFAULT_LOCALE));
-    for (const link of extractBuiltLinks(relative, html)) {
+    const page = await readPage(relative);
+    failures.push(...page.failures);
+    pages.push(page.seo);
+    for (const link of page.links) {
       let target: string | null;
       if (link.path === '') {
         target = relative;
@@ -81,8 +80,8 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
       } else {
         // Relative link: resolve against the page's directory, normalizing
         // '.'/'..' segments so self-references resolve to the page itself.
-        const baseDir = relative.slice(0, relative.lastIndexOf('/'));
-        target = resolveBuiltPath(posixNormalize(`${baseDir}/${link.path}`), exists);
+        const baseDir = relative.slice(0, relative.lastIndexOf('/') + 1);
+        target = resolveBuiltPath(posixNormalize(`${baseDir}${link.path}`), exists);
       }
       if (target === null) {
         failures.push({
@@ -91,7 +90,7 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
         });
         continue;
       }
-      if (link.fragment !== '' && !anchorsFragment(await readHtml(target), link.fragment)) {
+      if (link.fragment !== '' && !(await readPage(target)).hasAnchor(link.fragment)) {
         failures.push({
           file: `${link.from}:${link.line}`,
           message: `broken fragment '#${link.fragment}' in '${link.path || relative}'`,
@@ -139,7 +138,7 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
         });
         continue;
       }
-      if (fragment !== '' && !anchorsFragment(await readHtml(target), fragment)) {
+      if (fragment !== '' && !(await readPage(target)).hasAnchor(fragment)) {
         failures.push({
           file: `_redirects:${index + 1}`,
           message: `redirect fragment '#${fragment}' missing in '${to}'`,
@@ -162,9 +161,9 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
   );
   const seeAlsoHeading = /<h2[^>]*id="(see-also|另见)"[^>]*>/;
   const sectionEnd = /<h2[\s>]|<footer[\s>]|<nav[\s>]|<aside[\s>]/;
-  for (const htmlFile of htmlFiles.sort()) {
+  for (const htmlFile of htmlFiles) {
     const relative = htmlFile.slice(scanRoot.length + 1);
-    const html = await readHtml(relative);
+    const { html } = await readPage(relative);
     const heading = seeAlsoHeading.exec(html);
     if (!heading) continue;
     const afterHeading = html.slice(heading.index + heading[0].length);
@@ -196,9 +195,9 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
       failures.push({ file: page, message: 'built reference page is missing' });
       continue;
     }
-    const html = await readHtml(page);
+    const { hasAnchor } = await readPage(page);
     for (const record of apiReference.searchRecords) {
-      if (!anchorsFragment(html, record.anchor)) {
+      if (!hasAnchor(record.anchor)) {
         failures.push({
           file: page,
           message: `generated searchRecord anchor '#${record.anchor}' (${record.title}) is not rendered`,

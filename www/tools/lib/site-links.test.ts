@@ -5,18 +5,10 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { writePublishOutput } from '../../../packages/router/src/vite/internal/publish-manifest.ts';
 import { checkBuiltLinks } from '../check-site-links.ts';
-import {
-  anchorsFragment,
-  extractBuiltLinks,
-  findCrossPageSeoFailures,
-  findSeoFailures,
-  pageSeo,
-  resolveBuiltPath,
-} from './site-links.ts';
+import { inspectPage, findCrossPageSeoFailures, resolveBuiltPath } from './site-links.ts';
 
-test('extractBuiltLinks: keeps internal targets, skips external/protocol/fragment-only', () => {
-  const links = extractBuiltLinks(
-    'index.html',
+test('inspectPage keeps internal targets including fragments and skips external URLs', () => {
+  const { links } = inspectPage(
     [
       '<a href="/guide/getting-started">x</a>',
       '<a href="/guide/api#signals">y</a>',
@@ -27,7 +19,9 @@ test('extractBuiltLinks: keeps internal targets, skips external/protocol/fragmen
       '<script src="/assets/app.js"></script>',
       '<img src="data:image/png;base64,xx">',
     ].join('\n'),
+    'index.html',
   );
+  expect(links.map((link) => link.line)).toEqual([1, 2, 3, 7]);
   expect(links.map((link) => [link.path, link.fragment])).toEqual([
     ['/guide/getting-started', ''],
     ['/guide/api', 'signals'],
@@ -57,14 +51,20 @@ test('resolveBuiltPath: routes, files and assets', () => {
   expect(resolveBuiltPath('/assets/missing.js', exists)).toEqual(null);
 });
 
-test('anchorsFragment: id and name anchor the fragment', () => {
-  const html = '<section id="signals"></section><a name="legacy"></a>';
-  expect(anchorsFragment(html, 'signals')).toEqual(true);
-  expect(anchorsFragment(html, 'legacy')).toEqual(true);
-  expect(anchorsFragment(html, 'missing')).toEqual(false);
+test('indexAnchors accepts ids, names, decoded fragments and literal malformed escapes', () => {
+  const { hasAnchor } = inspectPage(
+    '<section id="signals"></section><a name="legacy"></a><p id="中文"></p><p id="%ZZ"></p>',
+    'index.html',
+  );
+  for (const fragment of ['signals', 'legacy', '中文', encodeURIComponent('中文'), '%ZZ']) {
+    expect(hasAnchor(fragment)).toBe(true);
+  }
+  expect(hasAnchor('missing')).toBe(false);
+  expect(hasAnchor('%XX')).toBe(false);
 });
 
 test('findSeoFailures: title/description/og:title/canonical/hreflang invariants (#1307)', () => {
+  const findSeoFailures = (html: string, file: string) => inspectPage(html, file).failures;
   // Link attribute order matches the framework serializer (#1326): rel, href,
   // then hreflang. The checker is order-tolerant; the fixture tracks the
   // single writer's real output.
@@ -146,19 +146,19 @@ test('pageSeo extracts title/description and resolves locale from path', () => {
   const html =
     '<head><title>T — openElement</title>' +
     '<meta name="description" content="D for the page, long enough."/></head>';
-  expect(pageSeo(html, 'zh/apilist/index.html', ['en', 'zh'], 'en')).toEqual({
+  expect(inspectPage(html, 'zh/apilist/index.html', ['en', 'zh'], 'en').seo).toEqual({
     file: 'zh/apilist/index.html',
     title: 'T — openElement',
     description: 'D for the page, long enough.',
     locale: 'zh',
   });
-  expect(pageSeo(html, 'apilist/index.html', ['en', 'zh'], 'en').locale).toEqual('en');
+  expect(inspectPage(html, 'apilist/index.html', ['en', 'zh'], 'en').seo.locale).toEqual('en');
 });
 
 test('pageSeo: locale detection follows the explicit default, not array order', () => {
-  const seo = pageSeo('<title>x</title>', 'guide/install/index.html', ['zh', 'en'], 'en');
+  const seo = inspectPage('<title>x</title>', 'guide/install/index.html', ['zh', 'en'], 'en').seo;
   expect(seo.locale).toEqual('en');
-  const zh = pageSeo('<title>x</title>', 'zh/guide/install/index.html', ['zh', 'en'], 'en');
+  const zh = inspectPage('<title>x</title>', 'zh/guide/install/index.html', ['zh', 'en'], 'en').seo;
   expect(zh.locale).toEqual('zh');
 });
 
@@ -194,7 +194,7 @@ test(
           '<link rel="canonical" href="https://openelement.org/">' +
           '<link rel="alternate" href="https://openelement.org/" hreflang="en">' +
           '<link rel="alternate" href="https://openelement.org/zh" hreflang="zh">' +
-          '<link rel="stylesheet" href="/assets/site-chrome.css"></head>',
+          '<link rel="stylesheet" href="/assets/site-chrome.css"></head><a href="assets/site-chrome.css">CSS</a>',
       );
       writeFileSync(join(dist, 'assets/site-chrome.css'), ':root {}');
       // Seal only index.html (simulating an omitted Phase 1 CSS asset in dist-public).
@@ -209,6 +209,9 @@ test(
       // Once sealed in dist-public, the stylesheet link resolves cleanly.
       writePublishOutput(dist, ['index.html', 'assets/site-chrome.css']);
       const afterSeal = await checkBuiltLinks(dist);
+      expect(
+        afterSeal.some((f) => f.message.includes("broken internal link 'assets/site-chrome.css'")),
+      ).toBe(false);
       expect(
         afterSeal.some((f) => f.message.includes("broken internal link '/assets/site-chrome.css'")),
       ).toBe(false);
