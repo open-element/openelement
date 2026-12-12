@@ -32,6 +32,7 @@ export default function MyCounter() {
       <button
         type="button"
         class="counter-step"
+        id="increment"
         aria-label="Increase count (+)"
         onClick={() => count.value++}
       >
@@ -39,9 +40,15 @@ export default function MyCounter() {
       </button>
       <button
         type="button"
-        class="min-h-11 min-w-11 cursor-pointer rounded-(--radius-l) border border-solid border-line bg-transparent px-2 font-sans text-sm text-brand hover:border-brand"
+        class="min-h-11 min-w-11 cursor-pointer rounded-(--radius-l) border border-solid border-brand bg-transparent px-2 font-sans text-sm text-brand enabled:hover:bg-brand-soft disabled:cursor-not-allowed disabled:border-line disabled:text-ink-soft"
         aria-label="Reset count"
-        onClick={() => (count.value = 0)}
+        disabled={count.value === 0}
+        onClick={({ currentTarget: reset }: Event) => {
+          count.value = 0;
+          (reset as HTMLElement).parentElement
+            ?.querySelector<HTMLButtonElement>("#increment")
+            ?.focus();
+        }}
       >
         Reset
       </button>
