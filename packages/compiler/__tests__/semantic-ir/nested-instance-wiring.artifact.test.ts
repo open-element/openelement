@@ -421,10 +421,11 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(ledgerText(module)).toEqual([]);
     expect(module).not.toContain('__oe_host.instance');
     expect(module).not.toContain('__oe_setup = __oe_host.setup');
-    // The ADR-0183 selector updates child host literals even when ledger
-    // wiring falls back. The earlier mount-cycle verdict below still holds.
+    // Both byte pins keep the ADR-0183 host literals. The only change since
+    // 56d540170 is dropping an unused URL guard import for static classes.
+    expect(module).not.toContain('assertSafeUrlAttribute');
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      'b0ed5c9d41d2b47f3b6fe49e7b8548d1d58f56e0b06730b7c275a78b100093d5',
+      '0a52732d20878b1e3e4fef5ecca84f3b535c40f42094f44b9a995dd24ce6c7c8',
     );
     // A reachable root reference keeps the existing mount-cycle refusal, and the
     // marker adds no diagnostic: with and without the root marker the refusal is
@@ -438,7 +439,7 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(withMarker.diagnostics.map((item) => item.code)).toEqual(['OEIR_LEAF_COMPONENT_CYCLE']);
   });
 
-  test('R6 a module that retains nothing is byte-identical to HEAD 2545e0ac6', () => {
+  test('R6 a module that retains nothing keeps the legacy factory (byte pin)', () => {
     const module = compile(NO_REF_SOURCE);
     expect(ledgerText(module)).toEqual([]);
     expect(module).not.toContain('__oe_host.instance');
@@ -447,8 +448,9 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     // exact `mountHost` bytes).
     expect(module).not.toContain('instance: __oe_host.instance');
     expect(module).not.toContain('generatedElementLedger');
+    expect(module).not.toContain('assertSafeUrlAttribute');
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      'baf64ddd675ff9be51a60aeb01fa735418410af0aac8eab6a1df0ba3343a1052',
+      '18106c4404873017248d04c264eba6b7af0c491a8119c3526e0169267c26e754',
     );
     // Hostless leaf (direct leaf tests) stays byte-identical to the pre-change
     // hostless emission too: no marker, no factory, no alias.
