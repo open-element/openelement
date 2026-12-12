@@ -55,11 +55,11 @@
  * parses already reuse the `sourceFile` and `analyzeRouterModule` memos,
  * so they require no additional disk reads.
  */
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'pathe';
 import ts from 'typescript';
 import type { ProjectModuleGraphFacts } from './compiler-project.ts';
 import type { ModuleScanSources } from './scan-module-sources.ts';
+import { safeReadFile } from './ssg/route-scanner-fs.ts';
 
 /** What one pass actually performed (cache misses) versus served from the memo. */
 export interface ScanPassStats {
@@ -71,17 +71,6 @@ export interface ScanPassStats {
   parses: number;
   /** Requests served from this pass's memo (reads, analyses and parses alike). */
   hits: number;
-}
-
-/** The not-found error codes a memoized read answers `undefined` for. */
-const NOT_FOUND_CODES = new Set(['ENOENT', 'ENOTDIR']);
-
-function isNotFound(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    NOT_FOUND_CODES.has((error as { code?: string }).code ?? '')
-  );
 }
 
 /** The pass's read/analysis/parse memo, handed to every stage of one pass. */
@@ -118,8 +107,7 @@ export function createScanPass(base: ModuleScanSources): ScanPass {
       return memoized;
     }
     stats.reads += 1;
-    const pending = readFile(key, 'utf8').catch((error: unknown) => {
-      if (isNotFound(error)) return undefined;
+    const pending = safeReadFile(key).catch((error: unknown) => {
       // A transient I/O failure must not be memoized as a snapshot answer: the
       // next stage may succeed (a file being replaced under a watcher run).
       reads.delete(key);
@@ -171,11 +159,5 @@ export async function readScannedSource(
   sources: ModuleScanSources | undefined,
   file: string,
 ): Promise<string | undefined> {
-  if (sources?.readSource !== undefined) return await sources.readSource(file);
-  try {
-    return await readFile(file, 'utf8');
-  } catch (error) {
-    if (isNotFound(error)) return undefined;
-    throw error;
-  }
+  return await (sources?.readSource !== undefined ? sources.readSource(file) : safeReadFile(file));
 }
