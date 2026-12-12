@@ -11,7 +11,7 @@
  *   - link-delivered sheets are skipped, everything else is adopted, and
  *     unmarked/foreign links never satisfy the delivery check.
  */
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import {
   STYLE_SHEET_READY,
   STYLE_SHEET_URL,
@@ -201,6 +201,33 @@ test('a failed same-root adoption leaves the previous ownership intact', () => {
   Object.defineProperty(root, 'adoptedStyleSheets', { writable: true });
   scope.disconnect();
   expect(root.adoptedStyleSheets).toEqual([]);
+});
+
+test('a foreign shadow root owns its adoptions but a light child shares that tree', () => {
+  vi.stubGlobal('ShadowRoot', class {});
+  try {
+    const root = rootWithLinks([]);
+    Object.assign(root, { nodeType: 11, getRootNode: () => root });
+    // A light element can expose its own properties with these names.
+    const light = {
+      nodeType: 1,
+      host: {},
+      adoptedStyleSheets: [],
+      getRootNode: () => root,
+    } as unknown as HTMLElement;
+    const owned = sheetWithUrl('/owned.css');
+    const shared = sheetWithUrl('/shared.css');
+    const shadowScope = new CompiledStyleScope();
+    const lightScope = new CompiledStyleScope();
+    shadowScope.connect(root, owned);
+    lightScope.connect(light, shared);
+    expect(root.adoptedStyleSheets).toEqual([owned, shared]);
+    lightScope.disconnect();
+    shadowScope.disconnect();
+    expect(root.adoptedStyleSheets).toEqual([shared]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('moving from an owned root to a shared tree leaves light styles installed', () => {

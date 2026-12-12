@@ -58,15 +58,17 @@ export function staticStyleReadiness(
 }
 
 function isShadowRoot(root: CompiledStyleRoot): root is ShadowRoot {
-  return typeof ShadowRoot !== 'undefined'
-    ? root instanceof ShadowRoot
-    : 'host' in root && 'adoptedStyleSheets' in root;
+  // Only the shadow root is a document fragment. Its constructor can belong
+  // to another window. DOM-free hosts can supply a root without nodeType.
+  return (
+    'host' in root &&
+    (root.nodeType === 11 || (typeof ShadowRoot === 'undefined' && 'adoptedStyleSheets' in root))
+  );
 }
 
 /**
- * The adoption target one compiled root's sheets belong to: the root itself
- * for a shadow-root component; for a light-root component, the tree the
- * element is actually IN — its `getRootNode()`, which is the document for a
+ * A light-root component shares the tree the element is actually IN —
+ * its `getRootNode()`, which is the document for a
  * document-level component and the ENCLOSING SHADOW ROOT when a parent
  * component's DSD template owns the subtree.
  *
@@ -78,8 +80,7 @@ function isShadowRoot(root: CompiledStyleRoot): root is ShadowRoot {
  * into another shadow root — between two connections, and the sheets must land
  * in the tree the element is in NOW.
  */
-function adoptionTargetOf(root: CompiledStyleRoot): StyleAdoptionTarget {
-  if (isShadowRoot(root)) return root;
+function lightAdoptionTarget(root: HTMLElement): StyleAdoptionTarget {
   const tree = root.getRootNode();
   if (tree && 'adoptedStyleSheets' in tree) return tree as StyleAdoptionTarget;
   // A detached element whose root cannot adopt still falls back to its owner
@@ -141,7 +142,8 @@ export class CompiledStyleScope {
     // A style-free host needs no adoption target.
     if (styles.length === 0) return;
 
-    const target = adoptionTargetOf(root);
+    const shadow = isShadowRoot(root);
+    const target = shadow ? root : lightAdoptionTarget(root);
     if (!('adoptedStyleSheets' in target)) {
       fail(
         StyleErrorCode.ADOPTED_STYLES_UNSUPPORTED,
@@ -151,7 +153,7 @@ export class CompiledStyleScope {
     const installed = adoptStyles(target, styles, this.#adoptedSheets);
     // A light component shares its containing tree, even inside a shadow root.
     // Record ownership only after the adoption succeeds.
-    if (isShadowRoot(root)) {
+    if (shadow) {
       this.#root = root;
       this.#adoptedSheets = installed;
     }
