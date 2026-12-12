@@ -125,42 +125,21 @@ function ancestorPath(target: EventTarget): readonly unknown[] {
  * island can still capture through a settled ancestor. Undeclared custom
  * elements never claim a queue slot on their own.
  *
- * Legacy: with no declared set (empty/omitted — direct kernel callers and
- * older ensure() calls without tags), falls back to the dash heuristic so
- * existing call sites keep working.
+ * The facade normalizes tags once when it installs capture. An empty set
+ * retains the dash heuristic for calls without declared tags.
  */
-function declaredTagCount(declaredTags: ReadonlySet<string> | readonly string[]): number {
-  // Array.isArray does not narrow readonly arrays under strict settings;
-  // branch on the runtime shape explicitly instead.
-  if (typeof (declaredTags as ReadonlySet<string>).size === 'number') {
-    return (declaredTags as ReadonlySet<string>).size;
-  }
-  return (declaredTags as readonly string[]).length;
-}
-
 export function acceptPendingIslandEvent(
-  event: Event,
+  composed: readonly EventTarget[] | undefined,
   target: EventTarget,
-  declaredTags?: ReadonlySet<string> | readonly string[],
+  declaredTags: ReadonlySet<string>,
 ): boolean {
-  return acceptPendingPath(composedPathOf(event), target, declaredTags);
-}
-
-export function acceptPendingPath(
-  composed: EventTarget[] | undefined,
-  target: EventTarget,
-  declaredTags?: ReadonlySet<string> | readonly string[],
-): boolean {
-  const hasDeclared = declaredTags !== undefined && declaredTagCount(declaredTags) > 0;
+  const hasDeclared = declaredTags.size > 0;
   try {
     const path = composed ?? ancestorPath(target);
     if (hasDeclared) {
-      const lookup = Array.isArray(declaredTags)
-        ? new Set(declaredTags.map((tag) => tag.toLowerCase()))
-        : (declaredTags as ReadonlySet<string>);
       for (const node of path) {
         const tag = tagNameOf(node);
-        if (tag && lookup.has(tag)) return !isPreUpgradeIslandSettled(node as object);
+        if (tag && declaredTags.has(tag)) return !isPreUpgradeIslandSettled(node as object);
       }
       return false;
     }

@@ -20,7 +20,7 @@ import {
   type PreUpgradeEventCapture,
   type PreUpgradeRecordStore,
   SUPPORTED_PRE_UPGRADE_EVENTS,
-  acceptPendingPath,
+  acceptPendingIslandEvent,
   composedParentNode,
   createPreUpgradeRecordStore,
   isInsideRoot,
@@ -276,7 +276,7 @@ export function ensurePreHydrationClickCapture(
   if (preUpgradeCaptureTargets.has(target)) return;
   // The live set includes declarations merged after these listeners were installed.
   const accept = (_: Event, eventTarget: EventTarget, path?: EventTarget[]): boolean =>
-    acceptPendingPath(path, eventTarget, declared);
+    acceptPendingIslandEvent(path, eventTarget, declared);
   for (const type of SUPPORTED_PRE_UPGRADE_EVENTS) {
     listenForPreUpgradeEvent(target, type, preUpgradePendingRecords, accept);
   }

@@ -64,26 +64,44 @@ test('one composed path supplies both the captured target and its pending owner'
   }
 });
 
-test('unavailable paths use ancestors, empty paths and unreadable ancestors stay distinct', () => {
+test.each([
+  { path: 'throwing', expected: 1 },
+  { path: 'empty', expected: 0 },
+])('a $path composed path replays $expected clicks', ({ path, expected }) => {
   const host = new FacadeElement('oe-fallback', dom.document);
   const button = new FacadeElement('button', dom.document);
   host.attachShadow({ mode: 'open' }).appendChild(button);
-  const tags = ['OE-FALLBACK'];
-  const event = click();
-  event.composedPath = () => {
-    throw new Error('unavailable');
-  };
+  attach(host);
+  button.addEventListener(
+    'click',
+    (event) => {
+      event.composedPath = () => {
+        if (path === 'throwing') throw new Error('unavailable');
+        return [];
+      };
+    },
+    { capture: true, once: true },
+  );
+  try {
+    ensurePreHydrationClickCapture(asNode(button), ['OE-FALLBACK']);
+    button.dispatchEvent(click());
+    let replayed = 0;
+    button.addEventListener('click', () => replayed++);
+    replayPreUpgradeCaptures(asNode(host));
+    expect(replayed).toBe(expected);
+  } finally {
+    detach(host);
+  }
+});
+
+test('an unreadable ancestor falls back only when no tags are declared', () => {
   const broken = {
     get parentNode() {
       throw new Error('unreadable');
     },
   } as unknown as EventTarget;
-  const input = event as unknown as Event;
-  expect(acceptPendingIslandEvent(input, asNode(button), tags)).toBe(true);
-  expect(acceptPendingIslandEvent(input, broken, tags)).toBe(false);
-  expect(acceptPendingIslandEvent(input, broken)).toBe(true);
-  event.composedPath = () => [];
-  expect(acceptPendingIslandEvent(input, asNode(button), tags)).toBe(false);
+  expect(acceptPendingIslandEvent(undefined, broken, new Set(['oe-fallback']))).toBe(false);
+  expect(acceptPendingIslandEvent(undefined, broken, new Set())).toBe(true);
 });
 
 test('a capture installed on an element still feeds the nested-pending-island filter', () => {
