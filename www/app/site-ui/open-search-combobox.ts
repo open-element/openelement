@@ -375,8 +375,8 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     // written explicitly because spreadProps diffs attributes against its own
     // snapshot and cannot observe a manual override.
     if (content instanceof HTMLElement) {
-      // A reused row can anchor a fresh query halfway down the list.
-      if (resetScroll && !api.highlightedValue) content.scrollTop = 0;
+      // Read first so Firefox finishes snapping to a reused row during layout.
+      if (resetScroll && !api.highlightedValue && content.scrollTop !== 0) content.scrollTop = 0;
       const hasOptions = content.querySelector('a.result') !== null;
       if (hasOptions) {
         if (content.getAttribute('role') !== 'listbox') content.setAttribute('role', 'listbox');
