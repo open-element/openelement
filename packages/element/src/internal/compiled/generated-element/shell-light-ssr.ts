@@ -48,12 +48,8 @@ export function lightSsrProducerWithoutRows(
  * Wrap a light-root producer so it receives the same seeded, resolved props a
  * shadow root's `__ssrHost` gives its template.
  *
- * `input` is what an SSR caller can supply — the host attribute pairs the
- * serializer already carries, or a plain props record. Both are folded through
- * the SAME two helpers the shadow lane uses (`seedGeneratedElementHostProperties`
- * for the attribute wire, `resolveGeneratedElementProps` for the declared
- * defaults), so a light and a shadow root cannot disagree about what a row's
- * server value is.
+ * The shared host seeder combines supplied props and attribute pairs.
+ * Resolve remaining defaults from the shell's already-normalized descriptor.
  */
 export function lightSsrProducer(
   descriptor: NormalizedDescriptor,
@@ -70,6 +66,20 @@ export function lightSsrProducer(
    */
   nestedHost?: unknown,
 ) => unknown {
+  // Project the normalized descriptor to the seeder's public rows once per
+  // class. Keep the string parameter default marker and defer factory calls
+  // and supplied property reads to each render.
+  const rows = descriptor.properties.map((property) => ({
+    name: property.name,
+    attribute: property.attribute,
+    type: property.type,
+    reflect: property.reflect,
+    ...(property.defaultValue !== undefined
+      ? { default: property.defaultValue }
+      : property.type === 'string' && property.defaultFactory !== undefined
+        ? { default: property.defaultFactory }
+        : {}),
+  }));
   return (
     input?: unknown,
     attributes?: readonly (readonly [string, string])[],
@@ -77,22 +87,6 @@ export function lightSsrProducer(
   ) => {
     const supplied =
       input !== null && typeof input === 'object' ? (input as Record<string, unknown>) : undefined;
-    // The seeder is typed against the PUBLIC property row (`default`) while the
-    // shell holds the NORMALIZED one (`defaultValue`); projecting between them is
-    // this wrapper's job. Passing normalized rows straight through made the
-    // seeder see `default: undefined` and take its boolean-presence branch for a
-    // STRING row.
-    const rows = descriptor.properties.map((property) => ({
-      name: property.name,
-      attribute: property.attribute,
-      type: property.type,
-      reflect: property.reflect,
-      ...(property.defaultValue !== undefined
-        ? { default: property.defaultValue }
-        : property.type === 'string' && property.defaultFactory !== undefined
-          ? { default: property.defaultFactory }
-          : {}),
-    }));
     const seeded = seedGeneratedElementHostProperties(rows, supplied, attributes);
     // Resolve to the complete server props record from the ALREADY-NORMALIZED
     // rows: `resolveGeneratedElementProps` would re-normalize a descriptor this
