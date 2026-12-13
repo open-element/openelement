@@ -72,18 +72,18 @@ test('vpPackEntries rejects non-src targets and missing root entry', () => {
 test('asset export targets ship verbatim: no compile entry, default-only export shape', () => {
   const ui = pkg('@openelement/ui', {
     '.': './src/index.ts',
-    './instance-state': './src/instance-state.ts',
+    './manifest': './src/manifest.ts',
     './theme.css': './src/theme.css',
   });
-  expect(vpPackEntries(ui)).toEqual(['src/index.ts', 'src/instance-state.ts']);
+  expect(vpPackEntries(ui)).toEqual(['src/index.ts', 'src/manifest.ts']);
   const manifest = synthesizedPackedManifest(ui) as {
     exports: Record<string, Record<string, string>>;
   };
   expect(manifest.exports['./theme.css']).toEqual({ default: './src/theme.css' });
-  expect(manifest.exports['./instance-state']).toEqual({
-    types: './src/instance-state.d.ts',
-    import: './src/instance-state.js',
-    default: './src/instance-state.js',
+  expect(manifest.exports['./manifest']).toEqual({
+    types: './src/manifest.d.ts',
+    import: './src/manifest.js',
+    default: './src/manifest.js',
   });
   assertThrowsIncludes(
     () =>

@@ -130,7 +130,6 @@ manifest; the per-component JSDoc is the source of truth for those.
 @openelement/ui/open-dialog
 @openelement/ui/open-dropdown
 @openelement/ui/theme.css              (the @theme role source; compiled through the router Tailwind entry)
-@openelement/ui/instance-state         (per-element instance state store; tree-shakeable leaf)
 @openelement/ui/manifest               (generated WC package manifest; node-safe leaf)
 ```
 

@@ -68,7 +68,6 @@ export const OPENELEMENT_EXPORT_FILES: Record<string, Record<string, string>> = 
   },
   ui: {
     '.': 'src/index.ts',
-    'instance-state': 'src/instance-state.ts',
     manifest: 'src/manifest.ts',
     'open-button': 'src/open-button.tsx',
     'open-code-block': 'src/open-code-block.tsx',

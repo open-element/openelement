@@ -15,7 +15,7 @@ import { join, relative } from 'node:path';
 import { expect, test } from 'vitest';
 import {
   environmentModuleGraphs,
-  invalidateEnvironmentModuleFiles,
+  invalidateEnvironmentModules,
   invalidateModuleFile,
   invalidateModuleGraphId,
   invalidateModuleNode,
@@ -51,13 +51,9 @@ function fakeGraph(nodes: readonly FakeNode[], byFile?: Map<string, Set<FakeNode
   return { graph, calls };
 }
 
-/** A fake dev server with the two environment graphs the dev server really has. */
-function fakeServer(client: InvalidationGraph<FakeNode>, ssr: InvalidationGraph<FakeNode>) {
+function fakeServer(...graphs: InvalidationGraph<FakeNode>[]) {
   return {
-    environments: {
-      client: { moduleGraph: client },
-      ssr: { moduleGraph: ssr },
-    },
+    environments: Object.fromEntries(graphs.map((moduleGraph, i) => [i, { moduleGraph }])),
   } as unknown as Parameters<typeof environmentModuleGraphs>[0];
 }
 
@@ -95,7 +91,7 @@ test('rule: invalidateModuleGraphId answers hit/miss instead of throwing', () =>
   expect(calls.map((call) => call.node)).toEqual(['virtual-entry']);
 });
 
-test('rule: invalidateModuleFile drops every node a file maps to and collects ids', () => {
+test('rule: invalidateModuleFile drops every node a file maps to', () => {
   const nodes: FakeNode[] = [
     { id: '/app/route.tsx', file: '/app/route.tsx' },
     { id: '/app/route.tsx?used', file: '/app/route.tsx' },
@@ -105,10 +101,8 @@ test('rule: invalidateModuleFile drops every node a file maps to and collects id
     nodes,
     new Map([['/app/route.tsx', new Set([nodes[0]!, nodes[1]!])]]),
   );
-  const invalidated: string[] = [];
-  invalidateModuleFile(graph, '/app/route.tsx', invalidated);
+  invalidateModuleFile(graph, '/app/route.tsx');
   expect(calls.map((call) => call.node)).toEqual(['/app/route.tsx', '/app/route.tsx?used']);
-  expect(invalidated).toEqual(['/app/route.tsx', '/app/route.tsx?used']);
 });
 
 test('rule: a host spelling mismatch falls back to real-path identity, never virtual ids', () => {
@@ -130,28 +124,20 @@ test('rule: no matching node is a no-op (not an error)', () => {
   expect(calls).toEqual([]);
 });
 
-test('rule: every Vite environment graph participates, not only the union view', () => {
-  const client = fakeGraph([{ id: 'entry' }]);
-  const ssr = fakeGraph([{ id: 'entry' }]);
-  const server = fakeServer(client.graph, ssr.graph);
-  expect(environmentModuleGraphs(server)).toHaveLength(2);
-  for (const graph of environmentModuleGraphs(server)) {
-    expect(invalidateModuleGraphId(graph, 'entry')).toBe(true);
+test('one edit invalidates file and virtual transforms in every environment', () => {
+  const environments = ['client', 'ssr', 'worker'].map((name) => {
+    const node = { id: '/app/a.tsx?' + name };
+    return fakeGraph([node, { id: 'entry' }], new Map([['/app/a.tsx', new Set([node])]]));
+  });
+  const server = fakeServer(...environments.map(({ graph }) => graph));
+  invalidateEnvironmentModules(server, {
+    files: ['/app/a.tsx'],
+    ids: ['entry'],
+    indexedOnly: true,
+  });
+  for (const { graph, calls } of environments) {
+    expect(calls.map((call) => call.node)).toEqual([...graph.idToModuleMap.keys()]);
   }
-  expect(client.calls).toHaveLength(1);
-  expect(ssr.calls).toHaveLength(1);
-});
-
-test('rule: a file set is invalidated in every environment and its ids returned', () => {
-  const clientNodes: FakeNode[] = [{ id: '/app/a.tsx' }];
-  const ssrNodes: FakeNode[] = [{ id: '/app/a.tsx' }, { id: '/app/b.tsx' }];
-  const client = fakeGraph(clientNodes, new Map([['/app/a.tsx', new Set(clientNodes)]]));
-  const ssr = fakeGraph(ssrNodes, new Map([['/app/a.tsx', new Set([ssrNodes[0]!])]]));
-  const server = fakeServer(client.graph, ssr.graph);
-  const invalidated = invalidateEnvironmentModuleFiles(server, ['/app/a.tsx']);
-  expect(invalidated).toEqual(['/app/a.tsx', '/app/a.tsx']);
-  expect(client.calls).toHaveLength(1);
-  expect(ssr.calls).toHaveLength(1);
 });
 
 /** Every production source file under a directory (recursive, no build output). */

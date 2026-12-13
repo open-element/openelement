@@ -9,6 +9,7 @@
  * modules and keeps the class itself — this is the module the emitted module's
  * `createGeneratedElementClass` call reaches.
  */
+import { RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
 import { OpenElementBase } from '../../../open-element-base.ts';
 import { themeHosts } from '../../../open-element-styles.ts';
 import { bindSignalWrites } from '../runtime/bindings.ts';
@@ -86,7 +87,7 @@ function buildGeneratedElementClass<P extends object>(
   const normalized = normalize(descriptor as GeneratedElementDescriptor);
   const formMapping = normalized.form;
   if (formMapping !== null && Form === undefined) {
-    descriptorError('formAssociated requires the form-enabled class factory');
+    descriptorError(verbose && 'formAssociated requires the form-enabled class factory');
   }
   const serverMetadata =
     typeof OE_DOCUMENT_CLIENT_BUILD === 'undefined' || OE_DOCUMENT_CLIENT_BUILD !== true;

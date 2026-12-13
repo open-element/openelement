@@ -275,11 +275,3 @@ export function installedPackageManifest(
     version: manifest.version,
   };
 }
-
-/**
- * Whether the host resolver is available in this process. Node-only build code
- * may check it before calling identity helpers; there is no fallback walk.
- */
-export function packageIdentityAvailable(): boolean {
-  return typeof findPackageJSON === 'function';
-}

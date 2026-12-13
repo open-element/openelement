@@ -23,17 +23,10 @@
  * import { OpenButton } from '@openelement/ui/open-button';
  * ```
  *
- * There is no bulk registration call: every first-party element is emitted by
- * the build and defined by the generated island entry, so `registerOpenUi` was
- * retired in 1.0.0-alpha.16 (it had been an empty compatibility surface).
+ * The generated island entry registers each component.
  *
  * @module @openelement/ui
  */
-
-// Per-instance mutable state for compiled classes (host-scoped, garbage-
-// collected with the host; a side-effect-free module — import the
-// './instance-state' subpath from islands to keep chunks minimal).
-export { readInstanceState, writeInstanceState } from './instance-state.ts';
 
 // Components
 export { default as OpenButton } from './open-button.tsx';

@@ -945,7 +945,7 @@
           ]
         },
         "./internal/package-identity": {
-          "publicShapeSha256": "3fef419fa4b135cb1f043904cffa3ad56f1717a9fa9af0189fa588ed38f28443",
+          "publicShapeSha256": "e708becb5564ea0c74148663643fbba6d54824a3e1fd1e704eae7e33c53325b1",
           "publicSymbols": [
             "InstalledPackage=type:{readonly name:string;readonly root:string;readonly version:string}",
             "PackageManifest=type:{readonly name?:unknown;readonly version?:unknown}",
@@ -954,7 +954,6 @@
             "nearestPackageRoot=value:{call:(file:string)=>union(string|undefined)}",
             "owningPackageName=value:{call:(file:string)=>union(string|undefined)}",
             "owningPackageRoot=value:{call:(file:string,packageName:string,cache:union(Map<string, string | null>|undefined))=>union(string|undefined)}",
-            "packageIdentityAvailable=value:{call:()=>union(false|true)}",
             "packageNameAt=value:{call:(directory:string)=>union(string|undefined)}",
             "readPackageManifestAt=value:{call:(directory:string)=>union(undefined|{readonly name?:unknown;readonly version?:unknown})}"
           ]
@@ -1255,9 +1254,8 @@
           "publicSymbols": []
         },
         "./install-command": {
-          "publicShapeSha256": "1a95918ed0b6461fb893b004475f170288c42bec4e33eeec67b303454d6fa9da",
+          "publicShapeSha256": "85ae58f6412e5111496c532c90822f3d221f90fe38b890bd5995847a0bdf971a",
           "publicSymbols": [
-            "CREATE_INSTALL_TAG=value:\"latest\"",
             "CREATE_NPM_CREATE_SCOPE=value:\"@openelement\"",
             "CREATE_PACKAGE_SPECIFIER=value:\"@openelement/create\"",
             "CREATE_PROJECT_PLACEHOLDER=value:\"<project-name>\"",
@@ -1270,7 +1268,6 @@
       "name": "@openelement/ui",
       "exports": {
         ".": "./src/index.ts",
-        "./instance-state": "./src/instance-state.ts",
         "./manifest": "./src/manifest.ts",
         "./open-button": "./src/open-button.tsx",
         "./open-code-block": "./src/open-code-block.tsx",
@@ -1282,7 +1279,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "59bb59aa0aa4280f2388ceb84e0371e89468529493bb3ec3c96074e0c38c6403",
+          "publicShapeSha256": "904336cca83a5b93c8d71e3b8980b113111a6aefdbb693df0c37308716fa454d",
           "publicSymbols": [
             "OpenButton=value:{call:(props:{disabled:union(false|true);href:string;size:string;target:string;type:string;variant:string})=>Element}",
             "OpenCodeBlock=value:{call:(props:{copyLabel:string})=>Element}",
@@ -1290,16 +1287,7 @@
             "OpenDropdown=value:{call:(props:{anchorName:string})=>Element}",
             "OpenInput=value:{call:(props:{disabled:union(false|true);error:string;label:string;name:string;placeholder:string;required:union(false|true);type:string;value:string})=>Element}",
             "OpenThemeToggle=value:{call:(props:{theme:string})=>Element}",
-            "manifest=value:OpenElementPackageManifest",
-            "readInstanceState=value:{call:<T>(host:object,key:string,init:{call:()=>T})=>T}",
-            "writeInstanceState=value:{call:(host:object,key:string,value:unknown)=>void}"
-          ]
-        },
-        "./instance-state": {
-          "publicShapeSha256": "3a9df6d46e27bd7ef65470eaf57f307e78d0674c215caef86bc20b864d0801d5",
-          "publicSymbols": [
-            "readInstanceState=value:{call:<T>(host:object,key:string,init:{call:()=>T})=>T}",
-            "writeInstanceState=value:{call:(host:object,key:string,value:unknown)=>void}"
+            "manifest=value:OpenElementPackageManifest"
           ]
         },
         "./manifest": {

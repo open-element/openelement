@@ -10,15 +10,7 @@
  *
  * Every slot is written through a SCOPED, TYPED accessor: `createHostStateScope`
  * takes the owning module's schema once and prefixes slot names with its
- * namespace. Three drifted module-level stores used to hold this state
- * (`instance-state` slots with untyped string keys, the copy-feedback timer
- * map, and each machine's own conventions); one store with one schema per
- * module keeps typo'd keys and cross-module collisions a compile error, and
- * gives reset one meaning.
- *
- * `instance-state.ts` stays the public compatibility facade over this store
- * (its signatures are pinned in the public interface snapshot); product modules
- * import the scoped face from here.
+ * namespace. Each module can clear its own slots without disturbing other scopes.
  *
  * @module ./host-state.ts
  */
@@ -33,18 +25,6 @@ function storeOf(host: object): Map<string, unknown> {
     stores.set(host, store);
   }
   return store;
-}
-
-/** Read an unscoped slot (the public facade's spelling). Internal. */
-export function readHostSlot<T>(host: object, key: string, init: () => T): T {
-  const store = storeOf(host);
-  if (!store.has(key)) store.set(key, init());
-  return store.get(key) as T;
-}
-
-/** Overwrite an unscoped slot (the public facade's spelling). Internal. */
-export function writeHostSlot(host: object, key: string, value: unknown): void {
-  storeOf(host).set(key, value);
 }
 
 /**
@@ -73,10 +53,13 @@ export function createHostStateScope<T extends Record<string, unknown>>(
   return {
     namespace,
     read<K extends keyof T & string>(host: object, key: K, init: () => T[K]): T[K] {
-      return readHostSlot(host, prefix + key, init);
+      const store = storeOf(host);
+      const slot = prefix + key;
+      if (!store.has(slot)) store.set(slot, init());
+      return store.get(slot) as T[K];
     },
     write<K extends keyof T & string>(host: object, key: K, value: T[K]): void {
-      writeHostSlot(host, prefix + key, value);
+      storeOf(host).set(prefix + key, value);
     },
     clear(host: object): void {
       const store = stores.get(host);

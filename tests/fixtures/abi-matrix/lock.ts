@@ -154,11 +154,6 @@ export interface MatrixCell {
 export interface CandidatePlan {
   readonly note: string;
   readonly targetVersion: string;
-  readonly versionBump: {
-    readonly when: string;
-    readonly command: string;
-    readonly fromVersions: readonly string[];
-  };
   readonly finalQualification: string;
 }
 
@@ -304,14 +299,6 @@ function validateCandidate(value: unknown, versions: VersionTable): void {
     `${path}/targetVersion`,
     `must equal versions.runtime.candidate (${versions.runtime.candidate})`,
   );
-  const bump = value.versionBump;
-  must(isRecord(bump), `${path}/versionBump`, 'must be an object');
-  nonEmptyString(bump.when, `${path}/versionBump/when`);
-  nonEmptyString(bump.command, `${path}/versionBump/command`);
-  must(Array.isArray(bump.fromVersions), `${path}/versionBump/fromVersions`, 'must be an array');
-  for (const [index, from] of (bump.fromVersions as unknown[]).entries()) {
-    nonEmptyString(from, `${path}/versionBump/fromVersions[${index}]`);
-  }
   nonEmptyString(value.finalQualification, `${path}/finalQualification`);
 }
 

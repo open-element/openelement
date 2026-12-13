@@ -29,16 +29,9 @@
     "versionsIndependent": "schemaVersion, abiVersion and runtime.version are three independent exact checks: the published and candidate artifacts in this lock carry the same schema/ABI generations and differ only in the runtime pin, which is exactly what the cross-version cells exercise."
   },
   "candidate": {
-    "note": "The candidate side of the matrix is built from the candidate tree at run time, never from a committed artifact. When the candidate tree's version is already targetVersion the run packs it directly; while the tree is still at a listed prior version the runner stages the target version with the release tooling in a TEMPORARY worktree (the repository version is not changed) so the runtime pins of the two generations are genuinely distinct.",
+    "note": "The candidate artifacts are built from the source tree under test.",
     "targetVersion": "1.0.0-alpha.19",
-    "versionBump": {
-      "when": "candidate packages/element/package.json version !== targetVersion",
-      "command": "node tools/repo/version-bump.ts <targetVersion> --write",
-      "fromVersions": [
-        "1.0.0-alpha.18"
-      ]
-    },
-    "finalQualification": "When the candidate tree is already 1.0.0-alpha.19 the runner builds directly from the candidate tree; if run before a version bump it stages targetVersion in a temporary worktree and must be re-run once the real bump lands."
+    "finalQualification": "The source version must match targetVersion before any candidate cache lookup or artifact build."
   },
   "artifacts": {
     "element-a18": {
@@ -133,7 +126,7 @@
         }
       ],
       "sha256Policy": "recorded per run — the cache manifest and the evidence JSON carry the sha256; one candidate content key must always yield the same bytes or the run fails closed",
-      "generator": "pack:dry-run in the candidate tree (direct when it is already targetVersion, otherwise in a temporary worktree after version-bump --write)",
+      "generator": "pack:dry-run in the candidate tree",
       "generation": "candidate"
     },
     "toolchain-a19": {

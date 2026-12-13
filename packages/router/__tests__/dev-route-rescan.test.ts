@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
@@ -157,10 +157,7 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     const sent: unknown[] = [];
     const invalidated: string[] = [];
     const graphs = testDevModuleGraphs((id, env) => invalidated.push(env + ':' + id));
-    for (const graph of [
-      graphs.moduleGraph,
-      ...Object.values(graphs.environments).map((e) => e.moduleGraph),
-    ]) {
+    for (const { moduleGraph: graph } of Object.values(graphs.environments)) {
       Object.defineProperty(graph, 'idToModuleMap', {
         get() {
           throw new Error('unexpected module graph traversal');
@@ -202,10 +199,10 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     const page = `import { definePage } from '@openelement/router';
 export const Page = () => <h1>First</h1>;
 export default definePage(Page);`;
-    const save = async (source: string) => {
+    const save = async (source: string, watched = routeFile) => {
       sent.length = 0;
       await writeFile(routeFile, source);
-      watcher.emit('change', routeFile);
+      watcher.emit('change', watched);
       await waitFor(() => sent.length > 0, 'page update without overlay');
       return sent[0];
     };
@@ -215,6 +212,18 @@ export default definePage(Page);`;
       event: 'open:page-text',
       data: { from: 'First', to: 'Second' },
     });
+    // Chokidar reports the link, but only SSR knows the real path has a shared importer.
+    const linkedDir = join(dir, 'linked-routes');
+    await symlink(routesDir, linkedDir, 'junction');
+    const physical = normalizeModuleId(realpathSync.native(routeFile));
+    graphs.environments.ssr.moduleGraph.getModulesByFile = (file) =>
+      file === physical
+        ? new Set([{ id: physical, importers: new Set([{ id: '/shared.ts', type: 'js' }]) }])
+        : new Set();
+    expect(await save(page.replace('First', 'Third'), join(linkedDir, 'index.tsx'))).toMatchObject({
+      type: 'full-reload',
+    });
+    expect(invalidated).toContain('ssr:' + physical);
     expect(await save(page + '\nconst broken = ;')).toMatchObject({ type: 'full-reload' });
   } finally {
     await rm(dir, { recursive: true }).catch(() => {});

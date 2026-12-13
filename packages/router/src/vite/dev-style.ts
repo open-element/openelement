@@ -36,7 +36,7 @@
 import process from 'node:process';
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import { isJsxModuleId } from '@openelement/compiler';
-import { invalidateModuleGraphId } from './internal/module-graph-invalidation.ts';
+import { invalidateEnvironmentModules } from './internal/module-graph-invalidation.ts';
 import { createLogger } from '@openelement/element';
 import {
   renderTailwindEntry,
@@ -54,7 +54,7 @@ const log = createLogger('router-vite:style-dev');
 
 /** Drop the cached virtual entry module so the next request re-evaluates it. */
 function invalidateEntryModule(server: ViteDevServer): void {
-  invalidateModuleGraphId(server.moduleGraph, RESOLVED_ENTRY_ID);
+  invalidateEnvironmentModules(server, { ids: [RESOLVED_ENTRY_ID] });
 }
 
 /** The peer's plugin hooks this wrapper proxies. */

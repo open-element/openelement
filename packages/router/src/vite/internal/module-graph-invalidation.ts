@@ -8,24 +8,9 @@
  * ids, the `.mdx` virtual ids, the dev component-sheet adapter, the dev style
  * edge adapters, the HMR shape check and the request-start SSR error recovery.
  *
- * Before this module each of those sites called
- * `graph.invalidateModule(...)` by hand and each restated Vite's parameter list
- * and the "which graph / which id / which file" resolution. That is eleven
- * copies of one operation with quietly different rules: some walked
- * `getModuleById`, some `getModulesByFile`, some `idToModuleMap`, some every
- * Vite environment (client AND the SSR runner) and some the legacy union graph.
- *
- * THE RULE, ONCE. {@linkcode invalidateModuleNode} is the only place that calls
- * Vite's cache-drop operation; every other export here is a named SELECTION rule
- * over the graph, and every consumer goes through one of them:
- *
- * - {@linkcode invalidateModuleGraphId} — one id in one graph;
- * - {@linkcode invalidateModuleFile} — every node the graph parsed for one
- *   authored file, with the real-path identity fallback (the rule the watcher
- *   already documented);
- * - {@linkcode environmentModuleGraphs} — EVERY environment of the dev server
- *   (client and SSR keep separate transform caches; the legacy
- *   `server.moduleGraph` is only a union view).
+ * Each environment owns its own transform cache. The watcher batches authored files
+ * and virtual ids in one pass through every environment. Only invalidateModuleNode
+ * calls Vite's cache-drop operation.
  *
  * LIFETIME: this module owns no cache and no state. A caller passes the graph and
  * the node it means; invalidation is still the caller's decision, made where the
@@ -36,14 +21,11 @@
  * second Router rule.
  */
 
-import type { EnvironmentModuleGraph, EnvironmentModuleNode, ViteDevServer } from 'vite';
+import type { EnvironmentModuleGraph, ViteDevServer } from 'vite';
 import { realPathKey } from './real-path-key.ts';
 
 /**
- * The graph operations invalidation reads, structural on purpose: the modern
- * `EnvironmentModuleGraph` and Vite's deprecated per-server union `ModuleGraph`
- * both satisfy it, so a caller may pass either without the helper owning which
- * graph kind a feature uses.
+ * Structural graph operations shared with the narrower SSR recovery graph.
  */
 export interface InvalidationGraph<Node extends { readonly id: string | null }> {
   getModuleById(id: string): Node | undefined;
@@ -120,20 +102,17 @@ export function environmentModuleGraphs(server: ViteDevServer): EnvironmentModul
  * real-path identity match over the graph's own ids — never a case fold, never a
  * path-suffix guess.
  *
- * `invalidated` collects the dropped ids for a caller that reports/counts them;
- * the optional invalidation options ride every node of the file.
+ * Indexed lookups avoid scanning unrelated modules on ordinary file changes.
  */
 export function invalidateModuleFile<Node extends { readonly id: string | null }>(
   graph: InvalidationGraph<Node>,
   file: string,
-  invalidated: string[] = [],
   options: ModuleInvalidationOptions<Node> & { readonly indexedOnly?: boolean } = {},
 ): void {
   const direct = graph.getModulesByFile?.(file);
   if (direct !== undefined && direct.size > 0) {
     for (const module of direct) {
       invalidateModuleNode(graph, module, options);
-      invalidated.push(module.id ?? file);
     }
     return;
   }
@@ -146,24 +125,27 @@ export function invalidateModuleFile<Node extends { readonly id: string | null }
     if (cleanId.startsWith('\0')) continue;
     if (realPathKey(cleanId) !== wanted) continue;
     invalidateModuleNode(graph, module, options);
-    invalidated.push(id);
   }
 }
 
 /**
- * Invalidate every node the graph holds for each of `files`, in EVERY
- * environment graph of one dev server. Returns the dropped ids (the watcher's
- * log line counts them).
+ * Drop file transforms and virtual entries in one pass across all environments.
  */
-export function invalidateEnvironmentModuleFiles(
+export function invalidateEnvironmentModules(
   server: ViteDevServer,
-  files: Iterable<string>,
-  invalidated: string[] = [],
-  options: ModuleInvalidationOptions<EnvironmentModuleNode> = {},
-): string[] {
-  const fileList = [...files];
+  {
+    files = [],
+    ids = [],
+    indexedOnly,
+  }: {
+    files?: readonly string[] | ReadonlySet<string>;
+    ids?: readonly string[];
+    indexedOnly?: boolean;
+  },
+): void {
+  const options = { indexedOnly };
   for (const graph of environmentModuleGraphs(server)) {
-    for (const file of fileList) invalidateModuleFile(graph, file, invalidated, options);
+    for (const file of files) invalidateModuleFile(graph, file, options);
+    for (const id of ids) invalidateModuleGraphId(graph, id);
   }
-  return invalidated;
 }

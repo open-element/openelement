@@ -44,20 +44,26 @@ import {
 } from './internal/dev-watch-registration.ts';
 import {
   environmentModuleGraphs,
-  invalidateEnvironmentModuleFiles,
-  invalidateModuleFile,
-  invalidateModuleGraphId,
+  invalidateEnvironmentModules,
 } from './internal/module-graph-invalidation.ts';
 import { isSourceModulePath } from './internal/source-extensions.ts';
 import { installDevSsrErrorRecovery } from './internal/dev-ssr-error-recovery.ts';
 
 const log = createLogger('router-vite');
 
+function modulePaths(file: string, physical: string): Set<string> {
+  return new Set([normalizeModuleId(file), normalizeModuleId(physical)]);
+}
+
 // Stylesheets (including Tailwind) can watch a page without consuming its exports.
-function hasSharedImporter(server: ViteDevServer, file: string): boolean {
-  for (const mod of server.moduleGraph.getModulesByFile?.(file) ?? []) {
-    for (const parent of mod.importers) {
-      if (parent.type !== 'css' && parent.id !== RESOLVED_ENTRY_ID) return true;
+function hasSharedImporter(server: ViteDevServer, paths: ReadonlySet<string>): boolean {
+  for (const graph of environmentModuleGraphs(server)) {
+    for (const path of paths) {
+      for (const mod of graph.getModulesByFile(path) ?? []) {
+        for (const parent of mod.importers) {
+          if (parent.type !== 'css' && parent.id !== RESOLVED_ENTRY_ID) return true;
+        }
+      }
     }
   }
   return false;
@@ -185,13 +191,6 @@ export function createConfigureServerHook(
         return path !== '' && path !== '..' && !path.startsWith('../') && !isAbsolute(path);
       };
 
-      const invalidateVirtualEntries = (ids: string[]): void => {
-        // The browser and the SSR runner hold independent transform caches.
-        for (const graph of environmentModuleGraphs(server)) {
-          for (const id of ids) invalidateModuleGraphId(graph, id);
-        }
-      };
-
       /**
        * Serialize descriptor rescans and recipe-graph re-derivations behind one
        * debounced queue. A new event arriving during a scan marks another pass
@@ -292,35 +291,35 @@ export function createConfigureServerHook(
                 // ordinary module HMR owns the update.
                 return;
               }
+              let recipeConsumerFiles: Set<string> | undefined;
               if (recipeFactsChanged) {
-                // The parent-side transforms and the recipe-module transforms
-                // embed the OLD facts; replacing `state.recipeModuleGraph` alone
-                // leaves those cached module bytes in place (the recorded
-                // ADR-0185 limitation). Invalidate the fact-consuming modules in
-                // EVERY environment (client and SSR keep separate graphs) before
-                // the reload, then the virtual entries as before.
-                const recipeConsumerFiles = new Set([
+                // Include consumers of both the old and new recipe facts.
+                recipeConsumerFiles = new Set([
                   ...(previousRecipeGraph?.factConsumerFiles ?? []),
                   ...(state.recipeModuleGraph?.factConsumerFiles ?? []),
                   ...files,
                 ]);
-                invalidateEnvironmentModuleFiles(server, recipeConsumerFiles);
+              }
+              invalidateEnvironmentModules(server, {
+                files: recipeConsumerFiles,
+                ids: [
+                  RESOLVED_ENTRY_ID,
+                  // This module seeds the element runtime's nested-host set from
+                  // the same descriptor as the regenerated entry. Re-evaluate it
+                  // after route/island rescans so a removed tag is removed from
+                  // the runtime set and a newly reachable tag becomes expandable.
+                  DEV_STYLE_LINKS_MODULE_ID,
+                  // A fact change re-transforms the client document path; the
+                  // entry module must not keep bytes transformed against the old
+                  // facts (the island-rescan path already invalidates it).
+                  ...(scanIslandsNow || recipeFactsChanged ? [RESOLVED_CLIENT_ENTRY_ID] : []),
+                ],
+              });
+              if (recipeConsumerFiles) {
                 log.info(
                   `Cross-module recipe facts changed: ${recipeConsumerFiles.size} module(s) invalidated`,
                 );
               }
-              invalidateVirtualEntries([
-                RESOLVED_ENTRY_ID,
-                // This module seeds the element runtime's nested-host set from
-                // the same descriptor as the regenerated entry. Re-evaluate it
-                // after route/island rescans so a removed tag is removed from
-                // the runtime set and a newly reachable tag becomes expandable.
-                DEV_STYLE_LINKS_MODULE_ID,
-                // A fact change re-transforms the client document path; the
-                // entry module must not keep bytes transformed against the old
-                // facts (the island-rescan path already invalidates it).
-                ...(scanIslandsNow || recipeFactsChanged ? [RESOLVED_CLIENT_ENTRY_ID] : []),
-              ]);
               // Every page imports the same SSR entry. A reload while any route
               // is broken would replace a working document with the SSR error.
               if (scanRoutesNow) {
@@ -334,7 +333,8 @@ export function createConfigureServerHook(
                 for (const file of files) {
                   const checkSyntax = overlay && file.endsWith('.tsx');
                   if (!checkSyntax && !canPatch) continue;
-                  const path = relative(absoluteRoutesDir, realPathKey(file));
+                  const physical = realPathKey(file);
+                  const path = relative(absoluteRoutesDir, physical);
                   const next = state.ctx.phase1.cachedRoutes.find((r) => r.filePath === path);
                   if (next?.source === undefined) {
                     pageErrors.delete(path);
@@ -354,7 +354,7 @@ export function createConfigureServerHook(
                   }
                   if (!canPatch || !previous) continue;
                   const edit = pageTextEdit(previous, next, source);
-                  if (!edit || hasSharedImporter(server, file)) continue;
+                  if (!edit || hasSharedImporter(server, modulePaths(file, physical))) continue;
                   const layout = state.resolvedOptions.layout;
                   const data = {
                     ...edit,
@@ -392,18 +392,14 @@ export function createConfigureServerHook(
         const key = realPathKey(file);
         const mdx = file.endsWith('.mdx');
         if (event === 'change' || mdx) {
-          const ids: string[] = [];
-          const paths = new Set([normalizeModuleId(file), normalizeModuleId(key)]);
-          for (const path of paths) {
-            if (mdx) ids.push(mdxVirtualModuleId(path));
-            if (event === 'change') {
-              invalidateModuleFile(server.moduleGraph, path, [], {
-                indexedOnly: !server.config.resolve?.preserveSymlinks,
-              });
-            }
-          }
+          const paths = modulePaths(file, key);
+          const ids = mdx ? Array.from(paths, (path) => mdxVirtualModuleId(path)) : [];
           if (event === 'change') ids.push(RESOLVED_ENTRY_ID);
-          invalidateVirtualEntries(ids);
+          invalidateEnvironmentModules(server, {
+            files: event === 'change' ? paths : undefined,
+            indexedOnly: !server.config.resolve?.preserveSymlinks,
+            ids,
+          });
         }
 
         const source = isSourceModulePath(file);
