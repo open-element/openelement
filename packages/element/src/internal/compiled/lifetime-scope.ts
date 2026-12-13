@@ -16,7 +16,6 @@ export class LifetimeScope {
   #cleanups: Array<() => void> | null = null;
   #rangeCleanups: Array<() => void> | null = null;
   #controller?: AbortController;
-  #active = false;
   #disposed = false;
   #detachOwnedNodes = false;
 
@@ -46,23 +45,10 @@ export class LifetimeScope {
     return this.#disposed;
   }
 
-  get active(): boolean {
-    return this.#active;
-  }
-
   get signal(): AbortSignal {
     this.#controller ??= new AbortController();
     if (this.#disposed && !this.#controller.signal.aborted) this.#controller.abort();
     return this.#controller.signal;
-  }
-
-  connect(): void {
-    if (this.#disposed) {
-      throw frameworkError(KernelErrorCode.DISPOSED, 'cannot activate a disposed LifetimeScope', {
-        phase: 'csr',
-      });
-    }
-    this.#active = true;
   }
 
   add(cleanup: () => void): void {
@@ -83,18 +69,6 @@ export class LifetimeScope {
     else this.#rangeCleanups.push(cleanup);
   }
 
-  setTimeout(handler: TimerHandler, timeout?: number): number {
-    const id = globalThis.setTimeout(handler, timeout);
-    this.add(() => globalThis.clearTimeout(id));
-    return id;
-  }
-
-  requestAnimationFrame(callback: FrameRequestCallback): number {
-    const id = globalThis.requestAnimationFrame(callback);
-    this.add(() => globalThis.cancelAnimationFrame(id));
-    return id;
-  }
-
   /**
    * Dispose once. A second call returns immediately, so `dispose(true)` does
    * not upgrade a scope already disposed with `dispose(false)`: the range
@@ -106,7 +80,6 @@ export class LifetimeScope {
     if (this.#disposed) return;
     this.#disposed = true;
     this.#detachOwnedNodes = detachOwnedNodes;
-    this.#active = false;
     // Every phase runs before the first failure resurfaces (the shared rule in
     // `first-error.ts`); the abort/children/cleanup phases all belong to ONE
     // teardown, so they share one sink instead of four hand-rolled flags.
