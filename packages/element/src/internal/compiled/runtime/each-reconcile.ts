@@ -58,18 +58,6 @@ export function reconcileEachEntries(
   previous: ReadonlyArray<EachReconcileEntryView>,
 ): void {
   if (parent === null || next.length === 0) return;
-  if (next.length === previous.length) {
-    let allIdenticalAndAttached = true;
-    for (let index = 0; index < next.length; index += 1) {
-      const entry = next[index]!;
-      if (entry !== previous[index] || entry.nodes[0]?.parentNode !== parent) {
-        allIdenticalAndAttached = false;
-        break;
-      }
-    }
-    // Only a complete pass over distinct entries can skip placement.
-    if (allIdenticalAndAttached && new Set(next).size === next.length) return;
-  }
   let stable: Uint8Array | undefined;
   if (previous.length > 0) {
     const oldPosition = new Map<EachReconcileEntryView, number>();

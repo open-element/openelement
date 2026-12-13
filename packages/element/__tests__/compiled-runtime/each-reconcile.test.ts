@@ -89,6 +89,21 @@ test('the same order is zero operations', () => {
   expect(doc.counts.removals).toEqual(0);
 });
 
+test('a tail swap checks attachment only once in the unchanged prefix', () => {
+  const { parent, tail, entries, firstNodes } = fixture(200);
+  let reads = 0;
+  Object.defineProperty(firstNodes[100]!, 'parentNode', {
+    get() {
+      reads += 1;
+      return parent;
+    },
+  });
+  const next = entries.slice();
+  [next[198], next[199]] = [next[199], next[198]];
+  reconcileEachEntries(next, parent, tail, entries);
+  expect(reads).toBe(1);
+});
+
 test('a two-entry reversal keeps the tail-side entry and moves the head', () => {
   const { doc, parent, tail, entries, firstNodes } = fixture(2);
   const reversed = entries.slice().reverse();
