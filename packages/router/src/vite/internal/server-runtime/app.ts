@@ -36,7 +36,7 @@ import {
   ISLAND_CATALOGUE_SCRIPT_TYPE,
   resolveDocumentIslandCatalogue,
 } from '../ssg/document-island-catalogue.ts';
-import { scanRenderedTags } from '../ssg/rendered-html.ts';
+import { contextTags, scanRenderedTags } from '../ssg/rendered-html.ts';
 import { createActionBodyLimit } from './action-runtime.ts';
 import { createLayoutRuntime, createStatusHtml } from './document-runtime.ts';
 import type { LayoutRuntime, StatusHtmlRenderer } from './document-runtime.ts';
@@ -174,6 +174,12 @@ type TagAttributes = ReadonlyMap<string, string>;
 
 const FRAME_TAGS = new Set(['iframe', 'object', 'embed', 'frame']);
 
+// Only plain, attribute-free HTML can prove the absence of client work
+// without walking every node. Custom element names always include a hyphen.
+const needsWalk = new RegExp(
+  `<(?!(?:/)?[a-z][a-z0-9]*>)|<(?:${[...contextTags, ...FRAME_TAGS].join('|')})>`,
+);
+
 /**
  * Read the protocol the browser sees: attribute character references are
  * decoded before a URL is parsed. V1-04: the decoder is the protocol's ONE
@@ -282,7 +288,10 @@ function documentClientFacts(
       canRunElementScript(name, attributes);
     return !authoredCode;
   };
-  if (html !== undefined) {
+  if (
+    html !== undefined &&
+    (needsWalk.test(html) || [...islands].some((tag) => !tag.includes('-')))
+  ) {
     const complete = scanRenderedTags(html, (name, attributes, inOpenShadow) => {
       if (islands.has(name)) observed.add(name);
       if (name === 'form' && attributes?.has('data-open-enhance')) enhanced = true;
