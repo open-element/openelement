@@ -64,8 +64,9 @@ export function longestIncreasingStablePositions(ordered: ArrayLike<number>): Ui
   for (let index = ordered.length - 1; index >= 0; index -= 1) {
     const value = ordered[index]!;
     if (value < 0) continue;
-    let low = 0;
+    // A new smallest head extends the entire chain, common in mostly ordered lists.
     let high = heads.length;
+    let low = high > 0 && ordered[heads[high - 1]!]! > value ? high : 0;
     while (low < high) {
       const middle = (low + high) >>> 1;
       if (ordered[heads[middle]!]! > value) low = middle + 1;
