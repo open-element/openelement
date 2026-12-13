@@ -342,10 +342,8 @@ describe('compact leaf claim codegen', () => {
     );
     expect(compiled.code.match(/__oe_claimEl\(/g)?.length).toBeGreaterThanOrEqual(13);
     expect(compiled.code.match(/__oe_loc\(/g)?.length).toBeGreaterThanOrEqual(10);
-    // Only event-handler `leafRuntimeError` retains inline `{ file: ... }`; all
-    // claim structural/marker origins collapse to `__oe_claimEl` / `__oe_loc`.
-    const literalOrigins = compiled.code.match(/\{ file: "app\/islands\/open-search\.tsx"/g) ?? [];
-    expect(literalOrigins.length).toBe(5);
+    expect(compiled.code).not.toContain('OEIR_LEAF_EVENT_HANDLER_INVALID');
+    expect(compiled.code).not.toContain('{ file: "app/islands/open-search.tsx"');
   });
 
   test('server-component OEC9000 flattens chained TypeScript DiagnosticMessageChain objects instead of [object Object]', () => {

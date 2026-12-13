@@ -43,7 +43,7 @@ import type { PropsMemberDefault } from './props-parameter.ts';
 import type { EmissionSegment } from './source-map.ts';
 import { collectRuntimeSignalReads, type RuntimeSignalReads } from './runtime-signal-reads.ts';
 import { bindingKey } from './scope-resolution.ts';
-import { emptySpan, sourceSpan } from './scope-resolution-contract.ts';
+import { emptySpan, sourceSpan, unwrapExpression } from './scope-resolution-contract.ts';
 import type {
   BindingId,
   EvaluationMode,
@@ -81,6 +81,7 @@ export interface LoweredExpressionRecord {
   /** Subset of `reads`; the reactive reads a tracked slot subscribes to. */
   readonly dependencies: readonly BindingId[];
   readonly runtimeSignalReads?: RuntimeSignalReads;
+  readonly inlineArrow?: true;
   readonly asyncEvent?: true;
   readonly declarationForm?: 'function';
   /** A1 unresolved reads outside replaced JSX (always empty when a record exists). */
@@ -397,6 +398,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       captures: resolved.captures,
       dependencies: resolved.dependencies,
       ...(runtimeSignalReads === undefined ? {} : { runtimeSignalReads }),
+      ...(ts.isArrowFunction(unwrapExpression(node)) ? { inlineArrow: true } : {}),
       ...(lowerOptions.asyncEvent === true ? { asyncEvent: true } : {}),
       ...(nativeDeclaration ? { declarationForm: 'function' } : {}),
       unresolvedReads: resolved.unresolvedReads,

@@ -233,7 +233,7 @@ describe('handler/ref parameters stay expression-local', () => {
     expect(compilation.module).not.toBeNull();
     expect(compilation.requiredBindings).toEqual([]);
     expect(compilation.module!).not.toContain('requireBinding("event")');
-    expect(compilation.module!).toContain('(event) =>');
+    expect(compilation.module!).toContain('removeEventListener("click", __oe_eventHandler');
   });
 
   test('a ref handler parameter is not a host binding', () => {
@@ -270,7 +270,12 @@ describe('handler/ref parameters stay expression-local', () => {
 
 describe('handler validation is emitted before installation', () => {
   test('event and ref values are screened for callability', () => {
-    const event = compileLeaf('function C() { return <button onClick={() => {}}>go</button>; }\n');
+    const arrow = compileLeaf('function C() { return <button onClick={() => {}}>go</button>; }\n');
+    expect(arrow.module).toContain('addEventListener("click", __oe_eventHandler');
+    expect(arrow.module).not.toContain('OEIR_LEAF_EVENT_HANDLER_INVALID');
+    const event = compileLeaf(
+      'function C() { const click = () => {}; return <button onClick={click}>go</button>; }\n',
+    );
     expect(event.module).toContain('leafRuntimeError("OEIR_LEAF_EVENT_HANDLER_INVALID"');
     expect(event.module).not.toContain('new Error("OEIR_LEAF_EVENT_HANDLER_INVALID');
     expect(

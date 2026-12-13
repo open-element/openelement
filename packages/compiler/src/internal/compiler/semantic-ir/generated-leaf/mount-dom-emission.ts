@@ -117,11 +117,13 @@ export function emitClientOnlyInstall(
     span,
   );
   if (attribute.channel === 'event') {
-    push(
-      state,
-      `if (typeof ${value} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(EVENT_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
-      span,
-    );
+    const arrow = record.inlineArrow && !attribute.accessor;
+    if (!arrow)
+      push(
+        state,
+        `if (typeof ${value} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(EVENT_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
+        span,
+      );
     if (refresh) {
       push(state, `${handlerVar} = ${value};`);
       state.indent--;
@@ -139,7 +141,9 @@ export function emitClientOnlyInstall(
       );
       return;
     }
-    const listenerVar = nextName(state, 'eventListener');
+    const boundary = moduleUsesErrorBoundary(state);
+    const listenerVar =
+      arrow && !refresh && !boundary ? handlerVar : nextName(state, 'eventListener');
     // `16b-EB`: a module that registers an `onError` handler routes a throwing
     // listener through the executor's `guardUpdate` with the shell's sink, so an
     // author handler failure is reported instead of escaping as uncaught
@@ -147,7 +151,7 @@ export function emitClientOnlyInstall(
     // listener (the pre-existing contract: platform dispatch is not a
     // suppression point).
     let listener = `(event) => ${handlerVar}(event)`;
-    if (moduleUsesErrorBoundary(state)) {
+    if (boundary) {
       const report = `${state.hostVar}.${ERROR_REPORT_PROPERTY}`;
       listener =
         record.asyncEvent === true
@@ -156,7 +160,7 @@ export function emitClientOnlyInstall(
     }
     const install = () => {
       if (refresh) push(state, `${refresh}();`);
-      push(state, `const ${listenerVar} = ${listener};`, span);
+      if (listenerVar !== handlerVar) push(state, `const ${listenerVar} = ${listener};`, span);
       push(
         state,
         `${elementVar}.addEventListener(${quoteGeneratedJavaScriptValue(eventName)}, ${listenerVar});`,
