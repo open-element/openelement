@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -467,6 +467,14 @@ test('neutrality guard rejects a packageManager pin on the scaffold', () => {
 // Tag the real source inputs in isolation so shallow checkouts exercise the
 // same contract as a published starter without relying on fetched tags.
 async function scratchReleaseRepo() {
+  // Git hooks can override -C and cwd for both fixture writes and the tag
+  // reader's subprocesses. Restore the worker environment even if setup fails.
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
+  }
   const repo = await mkdtemp(join(tmpdir(), 'pcq-release-line-'));
   const git = (...args: string[]) => {
     execFileSync(

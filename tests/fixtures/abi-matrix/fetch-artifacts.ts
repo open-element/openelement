@@ -583,10 +583,10 @@ export async function resolveAllArtifacts(
   const lockPath = join(FIXTURE_DIR, 'abi-matrix.lock.json');
   const lock = loadLock(lockPath);
   const lockSha256 = sha256Bytes(readFileSync(lockPath));
+  const candidate = describeCandidate(REPO_ROOT, lock);
   const cacheDir = resolve(options.cacheDir ?? DEFAULT_CACHE_DIR);
   if (options.offline !== true) mkdirSync(cacheDir, { recursive: true });
   const manifest: CacheManifest = readCacheManifest(cacheDir);
-  const candidate = describeCandidate(REPO_ROOT, lock);
   log(`building candidate ${candidate.version} from the source tree`);
 
   let pinnedTree: PinnedTreeProvenance = {
