@@ -486,6 +486,16 @@ test('reference exposes original source disclosure from a fragment without JavaS
     const canonicalSource = canonical.locator('.ref-detail p[lang="en"]');
     await expect(canonicalSource).toBeVisible();
     await expect(canonicalSource).toContainText('runs the callback on every connection');
+
+    const reexport = page.locator('#api-element-root-ActionContext');
+    await expect(reexport.locator('details')).toHaveCount(0);
+    await reexport
+      .getByRole('link', { name: '完整说明（@openelement/protocol · 顶层导出）' })
+      .click();
+    const original = page.locator('#api-protocol-root-ActionContext');
+    await expect(original).toBeFocused();
+    await original.locator('summary').press('Enter');
+    await expect(original.locator('.ref-options')).toContainText('formData: FormData');
   } finally {
     await context.close();
   }

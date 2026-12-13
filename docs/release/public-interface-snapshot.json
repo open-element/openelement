@@ -31,7 +31,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "50046f115023ba87d390cbfb4f9990471091f1229b45e4285f3dc368ecff6f0c",
+          "publicShapeSha256": "470342175b0d51db1d74e0b1b7c04a667c68b5fbfcb511ed25c5f5455f45b600",
           "publicSymbols": [
             "ACTION_FETCH_HEADER=value:\"x-openelement-action\"",
             "Action=type:{call:(ctx:{env:Env;formData:FormData;params:Record<string, string>;platform:union(Platform|undefined);request:Request;responseHeaders:Headers;route:Route})=>union(Promise<T>|T)}",
@@ -97,6 +97,7 @@
             "HydrationHint=type:{hydrate?:union(\"idle\"|\"load\"|\"none\"|\"only\"|\"visible\"|undefined);layer:union(\"dsd-interactive\"|\"dsd-static\"|\"light-dom\"|\"pure-island\");tagName:string}",
             "HydrationStrategy=type:union(\"idle\"|\"load\"|\"none\"|\"only\"|\"visible\")",
             "IDLE_FALLBACK_TIMEOUT_MS=value:50",
+            "INVALID_TAG_NAME_ERROR_CODE=value:\"OE_INVALID_TAG_NAME\"",
             "ISLAND_ADMISSION=value:{readonly exportName:string;readonly kind:\"static-sidecar\";readonly moduleSpecifier:string}",
             "ISLAND_PROPERTY_DEFAULT_MAX_DEPTH=value:8",
             "ISLAND_PROPERTY_FIELDS=value:ReadonlySet<string>",
@@ -195,6 +196,7 @@
             "STYLE_SHEET_LIVE=value:\"__openElementStyleSheetLive\"",
             "STYLE_SHEET_READY=value:\"__openElementStyleReady\"",
             "STYLE_SHEET_URL=value:\"__openElementStyleSheetUrl\"",
+            "SUBSCRIPTION_INVALID_ERROR_CODE=value:\"OE_RUNTIME_SUBSCRIPTION_INVALID\"",
             "SafeHtml=type:intersection(string&{readonly __safeHtml:typeof __safeHtml})",
             "SerializableValue=type:union(array(union(false|null|number|recursive(SerializableValue[])|string|true|{index:string=>union(false|null|number|recursive(SerializableValue[])|recursive({ [key: string]: SerializableValue; })|string|true)}))|false|null|number|string|true|{index:string=>union(array(union(false|null|number|recursive(SerializableValue[])|recursive({ [key: string]: SerializableValue; })|string|true))|false|null|number|recursive({ [key: string]: SerializableValue; })|string|true)})",
             "ServerErrorCode=value:{PROGRAM_INVALID:\"OPEN_ELEMENT_COMPILED_PROGRAM_INVALID\";SINK_REFUSED:\"OE_SERVER_SINK_REFUSED\"}",
@@ -290,7 +292,7 @@
           ]
         },
         "./errors": {
-          "publicShapeSha256": "a2d9a98cf53e2f877768861ef9b28bcc30e7476b0e87bbbd5062c25cfda6cb33",
+          "publicShapeSha256": "a0becf6e10053ea244b1875607ba2bfee993b72dec6b507a2a42286616c4d22e",
           "publicSymbols": [
             "AuthoringErrorCode=value:{INVALID_STRUCTURED_DATA:\"OE_INVALID_STRUCTURED_DATA\";INVALID_TAG_NAME:\"OE_INVALID_TAG_NAME\";PARAMS_ATTRIBUTE_TOO_LARGE:\"OE_PARAMS_ATTRIBUTE_TOO_LARGE\";UNSAFE_ATTRIBUTE_NAME:\"OE_UNSAFE_ATTRIBUTE_NAME\";UNSAFE_META_ATTRIBUTE:\"OE_UNSAFE_META_ATTRIBUTE\";UNSAFE_URL_SINK:\"OE_UNSAFE_URL_SINK\";UNTRUSTED_HTML_SINK:\"OE_UNTRUSTED_HTML_SINK\"}",
             "ClaimErrorCode=value:{DYNAMIC_NODE_IN_STATIC_REGION:\"OE_CLAIM_DYNAMIC_NODE_IN_STATIC_REGION\";ITEM_TEMPLATE_ANCHOR:\"OE_CLAIM_ITEM_TEMPLATE_ANCHOR\";PRE_UPGRADE_EVENTS_INVALID:\"OE_CLAIM_PRE_UPGRADE_EVENTS_INVALID\";STRUCTURE_MISMATCH:\"OPEN_ELEMENT_COMPILED_CLAIM_MISMATCH\"}",
@@ -304,12 +306,14 @@
             "ErrorSeverity=type:union(\"error\"|\"warning\")",
             "ErrorTelemetryHook=type:{call:(error:{readonly code:string;readonly phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");readonly recoverable:union(false|true);readonly severity:union(\"error\"|\"warning\");readonly statusCode?:union(number|undefined);toJSON:{call:()=>Record<string, unknown>}})=>void}",
             "FacadeErrorCode=value:{COMPOSITION_DEPTH:\"OE_SSR_COMPOSITION_DEPTH\";COMPUTED_FACTORY_MISSING:\"OE_COMPUTED_FACTORY_MISSING\";COMPUTED_READONLY:\"OE_COMPUTED_READONLY\";HANDLER_MISSING:\"OE_HANDLER_MISSING\";JSX_OUTSIDE_COMPILER:\"OE_JSX_OUTSIDE_COMPILER\";PROGRAM_MISSING:\"OE_PROGRAM_MISSING\";SSR_DOM_ACCESS_UNSUPPORTED:\"SSR_DOM_ACCESS_UNSUPPORTED\";STREAM_BUDGET_EXCEEDED:\"OE_STREAM_BUDGET_EXCEEDED\";STREAM_FIELD_INVALID:\"OE_STREAM_FIELD_INVALID\";STREAM_MANIFEST_MALFORMED:\"OE_STREAM_MANIFEST_MALFORMED\";STREAM_MANIFEST_MISMATCH:\"OE_STREAM_MANIFEST_MISMATCH\";STREAM_PENDING_READ:\"OE_STREAM_PENDING_READ\";STREAM_RESERVED_PROPERTY:\"OE_STREAM_RESERVED_PROPERTY\";STREAM_TYPE_MISMATCH:\"OE_STREAM_TYPE_MISMATCH\";STREAM_UNKNOWN_FIELD:\"OE_STREAM_UNKNOWN_FIELD\";STREAM_VALUE_NOT_SERIALIZABLE:\"OE_STREAM_VALUE_NOT_SERIALIZABLE\"}",
+            "INVALID_TAG_NAME_ERROR_CODE=value:\"OE_INVALID_TAG_NAME\"",
             "KernelErrorCode=value:{ATTACH_SHADOW_REQUIRED:\"OE_KERNEL_ATTACH_SHADOW_REQUIRED\";CLAIM_EXECUTOR_MISSING:\"OE_KERNEL_CLAIM_EXECUTOR_MISSING\";DISPOSED:\"OE_KERNEL_DISPOSED\";ROOT_NOT_OWNED:\"OE_KERNEL_ROOT_NOT_OWNED\";TAG_MISMATCH:\"OE_KERNEL_TAG_MISMATCH\"}",
             "OpenElementError=type:{readonly code:string;readonly phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");readonly recoverable:union(false|true);readonly severity:union(\"error\"|\"warning\");readonly statusCode?:union(number|undefined);toJSON:{call:()=>Record<string, unknown>}}|value:{construct:(message:string,options:{cause?:union(Error|undefined);code?:union(string|undefined);phase?:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\"|undefined);recoverable?:union(false|true|undefined);severity?:union(\"error\"|\"warning\"|undefined);statusCode?:union(number|undefined)})=>{readonly code:string;readonly phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");readonly recoverable:union(false|true);readonly severity:union(\"error\"|\"warning\");readonly statusCode?:union(number|undefined);toJSON:{call:()=>Record<string, unknown>}}}",
             "OpenElementErrorOptions=type:{cause?:union(Error|undefined);code?:union(string|undefined);phase?:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\"|undefined);recoverable?:union(false|true|undefined);severity?:union(\"error\"|\"warning\"|undefined);statusCode?:union(number|undefined)}",
             "ProgramErrorCode=value:{INVALID_PROGRAM:\"OE_PROGRAM_INVALID\";INVALID_SLOT:\"OE_PROGRAM_INVALID_SLOT\";INVALID_SOURCE_SEGMENT:\"OE_PROGRAM_INVALID_SOURCE_SEGMENT\";NON_NUMERIC_CONDITION:\"OE_PROGRAM_NON_NUMERIC_CONDITION\";NOT_SERIALIZABLE:\"OE_PROGRAM_NOT_SERIALIZABLE\"}",
             "RUNTIME_MESSAGES_ENABLED=value:union(false|true)",
             "RuntimeErrorCode=value:{BLOCK_BUILDERS_MISSING:\"OE_RUNTIME_BLOCK_BUILDERS_MISSING\";FIXED_PART_AS_ANCHOR:\"OE_RUNTIME_FIXED_PART_AS_ANCHOR\";FRESH_ROOT_NOT_EMPTY:\"OE_RUNTIME_FRESH_ROOT_NOT_EMPTY\";HOST_HANDLER_MISSING:\"OE_RUNTIME_HOST_HANDLER_MISSING\";HOST_REF_MISSING:\"OE_RUNTIME_HOST_REF_MISSING\";HOST_SIGNAL_MISSING:\"OE_RUNTIME_HOST_SIGNAL_MISSING\";ITEM_SLOT_OUTSIDE_REGION:\"OE_RUNTIME_ITEM_SLOT_OUTSIDE_REGION\";ITEM_SLOT_WITHOUT_DOCUMENT:\"OE_RUNTIME_ITEM_SLOT_WITHOUT_DOCUMENT\";ITEM_SLOT_WITHOUT_REGION:\"OE_RUNTIME_ITEM_SLOT_WITHOUT_REGION\";LEAF_CLAIM_UNAVAILABLE:\"OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE\";LIST_VALUE_NOT_ARRAY:\"OE_RUNTIME_LIST_VALUE_NOT_ARRAY\";PART_MISSING:\"OE_RUNTIME_PART_MISSING\";PATH_NOT_ELEMENT:\"OE_RUNTIME_PATH_NOT_ELEMENT\";PATH_UNRESOLVED:\"OE_RUNTIME_PATH_UNRESOLVED\";ROOT_WITHOUT_DOCUMENT:\"OE_RUNTIME_ROOT_WITHOUT_DOCUMENT\";SERIALIZED_ANCHOR_MISSING:\"OE_RUNTIME_SERIALIZED_ANCHOR_MISSING\";STATIC_RANGE_MISMATCH:\"OE_RUNTIME_STATIC_RANGE_MISMATCH\";SUBSCRIPTION_INVALID:\"OE_RUNTIME_SUBSCRIPTION_INVALID\"}",
+            "SUBSCRIPTION_INVALID_ERROR_CODE=value:\"OE_RUNTIME_SUBSCRIPTION_INVALID\"",
             "ServerErrorCode=value:{PROGRAM_INVALID:\"OPEN_ELEMENT_COMPILED_PROGRAM_INVALID\";SINK_REFUSED:\"OE_SERVER_SINK_REFUSED\"}",
             "StyleErrorCode=value:{ADOPTED_STYLES_UNSUPPORTED:\"OE_STYLES_ADOPTED_STYLES_UNSUPPORTED\";INVALID_STYLE_HREF:\"OE_STYLES_INVALID_HREF\";SHEET_LOAD_FAILED:\"OE_STYLES_SHEET_LOAD_FAILED\";SHEET_RULES_UNREADABLE:\"OE_STYLES_SHEET_RULES_UNREADABLE\"}",
             "frameworkError=value:{call:(code:string,message:string,options:Omit<OpenElementErrorOptions, \"code\">)=>{readonly code:string;readonly phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");readonly recoverable:union(false|true);readonly severity:union(\"error\"|\"warning\");readonly statusCode?:union(number|undefined);toJSON:{call:()=>Record<string, unknown>}}}",

@@ -120,7 +120,6 @@ export function createIslandSchedulerWithStrategies(
   // The probe functions live together near the end of this factory; the state
   // is declared here so `load()`'s resolution hook can never observe a
   // temporal-dead-zone binding.
-  const LATE_HOST_MAX_ATTEMPTS = 6;
   const LATE_HOST_DELAYS_MS = [0, 25, 100, 250, 750, 1500];
   const LATE_HOST_WINDOW_MS = 3000;
   const LATE_HOST_MAX_WINDOWS = 3;
@@ -133,7 +132,6 @@ export function createIslandSchedulerWithStrategies(
   let probeTimer = 0;
   let probeAwaiting = false;
   let probeDone = false;
-  let probeArmed = false;
   /**
    * Tags the probe has already handed to the rescan. A `visible` island whose
    * host exists is unconsumed until it intersects — a healthy state, not a
@@ -175,7 +173,7 @@ export function createIslandSchedulerWithStrategies(
         // inside them are heard.
         if (deps.onIslandLoaded) {
           win.setTimeout(() => {
-            if (deps.onIslandLoaded) deps.onIslandLoaded();
+            deps.onIslandLoaded?.();
           }, 0);
         }
       })
@@ -218,21 +216,13 @@ export function createIslandSchedulerWithStrategies(
   const media = optional.media?.(deps, { load, dispatchReady, armProbe });
 
   function rescan(): void {
-    // #1544/B2 follow-up: the ready-time scan is not the last word on the page
-    // scope. An enhanced response morphs new HTML in, and this function is the
-    // rescan the client runtime runs after every morph (#562). The first fix
-    // revisited only the eager buckets, which left an idle/media HOST that
-    // arrived after its strategy's one-shot opportunity was spent dead
-    // forever: the morph-inserted element kept its defer-hydration marker and
-    // never became interactive (F01). Re-run every unconsumed strategy here;
-    // load() nulls its map entry when a load starts, so an already-activated
-    // tag is skipped and open:ready keeps its one-event-per-activation shape.
+    // Morphing can introduce new hosts after any strategy has run.
     startBucket('load', strategies.load);
     startBucket('only', strategies.only);
     // Idle keeps its browser-idle semantics (the retry is scheduled, never
     // loaded synchronously); media re-reads the current match, since an
     // always-matching query has no future `change` event to recover on.
-    rescanIdle();
+    if (!idlePending && idleTags.some((tag) => map[tag])) scheduleIdle();
     media?.rescan();
     observeVisible?.();
   }
@@ -248,7 +238,6 @@ export function createIslandSchedulerWithStrategies(
    * pending attempt instead of stacking callbacks.
    */
   function scheduleIdle(): void {
-    if (idlePending) return;
     idlePending = true;
     const deferred = (): void => {
       idlePending = false;
@@ -266,20 +255,6 @@ export function createIslandSchedulerWithStrategies(
       win.requestAnimationFrame ||
       ((fn) => win.setTimeout(fn, deps.idleFallbackTimeoutMs));
     schedule(deferred);
-  }
-
-  /**
-   * The idle half of the post-morph rescan (F01): the construction-time idle
-   * callback is almost always spent by the time a morph delivers the first
-   * host, so a still-unconsumed factory means the attempt must be scheduled
-   * again. Idle semantics survive because the retry goes through the same
-   * idle primitive; a consumed tag is out of the map, so the rescan can never
-   * double-load.
-   */
-  function rescanIdle(): void {
-    if (idlePending) return;
-    if (!idleTags.some((tag) => Boolean(map[tag]))) return;
-    scheduleIdle();
   }
 
   if (idleTags.length > 0) scheduleIdle();
@@ -308,13 +283,10 @@ export function createIslandSchedulerWithStrategies(
    *   inside the same bounded budget. Arming from the deferred also cannot
    *   schedule a second idle step — this probe only rescans.
    */
-  function pendingTags(): string[] {
-    const out: string[] = [];
-    const seen = new Set<string>();
+  function pendingTags(): Set<string> {
+    const pending = new Set<string>();
     const add = (tag: string): void => {
-      if (!map[tag] || seen.has(tag) || probeSettled.has(tag)) return;
-      seen.add(tag);
-      out.push(tag);
+      if (map[tag] && !probeSettled.has(tag)) pending.add(tag);
     };
     for (const tag of strategies.load) add(tag);
     for (const tag of strategies.only) add(tag);
@@ -323,11 +295,11 @@ export function createIslandSchedulerWithStrategies(
       for (const tag of idleTags) add(tag);
     }
     media?.appendPending(add);
-    return out;
+    return pending;
   }
 
   /**
-   * One fused composed-tree walk: which of `tags` has a host right now.
+   * One fused composed-tree walk: remove each tag with a host from `pending`.
    *
    * The ready-time gate asks per tag; a probe repeats the question, so it
    * asks it for the whole pending set in a single traversal. Each visited
@@ -337,12 +309,11 @@ export function createIslandSchedulerWithStrategies(
    * one per pending tag. Descends through `shadowRoot`, so it sees any depth
    * of OPEN shadow root and stops silently at a closed one (the platform
    * exposes no entry point; the factory stays unconsumed, and the give-up
-   * event names the tag). Results come back in `tags` order.
+   * event names the tag). Results come back in insertion order.
    */
-  function collectHosts(root: ParentNode, tags: readonly string[]): string[] {
-    if (tags.length === 0) return [];
+  function collectHosts(root: ParentNode, pending: Set<string>): string[] {
+    const tags = [...pending];
     const selector = tags.join(',');
-    const pending = new Set(tags);
     const visit = (scope: ParentNode): void => {
       if (pending.size === 0) return;
       const hits = scope.querySelectorAll(selector);
@@ -385,29 +356,13 @@ export function createIslandSchedulerWithStrategies(
    */
   function probe(now: number): void {
     if (probeDone) return;
-    // The absolute wall-clock cap is the FIRST question of every probe entry
-    // (FR-03): a page can be suspended or its timers throttled, so a step
-    // scheduled inside the budget may run long after it. Past the cap this
-    // must give up without any DOM scan or activation: a timer that wakes at
-    // 10 s may not discover a host and let a window/attempt bound decide the
-    // budget later. elapsedMs is therefore always >= the cap here.
-    if (now - probeStartedAt >= LATE_HOST_MAX_TOTAL_MS) {
-      probeAgeOut(now);
-      return;
-    }
-    // The previous window ran out and nothing has loaded since: stop, and
-    // say so. Waiting forever for an activity signal would make the give-up
-    // diagnostic unreachable, which is exactly the silent-drop failure the
-    // probe exists to prevent.
-    if (probeAwaiting) {
-      const stranded = pendingTags();
-      probeDone = true;
-      probeAwaiting = false;
-      if (stranded.length > 0) giveUp(stranded, now);
+    // A throttled timer may wake past the absolute deadline. Never scan then.
+    if (probeAwaiting || now - probeStartedAt >= LATE_HOST_MAX_TOTAL_MS) {
+      giveUp(now);
       return;
     }
     const pending = pendingTags();
-    if (pending.length === 0) {
+    if (pending.size === 0) {
       probeDone = true;
       return;
     }
@@ -424,19 +379,19 @@ export function createIslandSchedulerWithStrategies(
       // than spend a further attempt rediscovering an empty pending set. A
       // partial hit keeps probing — the island that just landed may itself be
       // the component that creates the next late host.
-      if (pendingTags().length === 0) {
+      if (pendingTags().size === 0) {
         probeDone = true;
         return;
       }
     }
     probeAttempt++;
-    if (probeAttempt >= LATE_HOST_MAX_ATTEMPTS || now - probeStartTs >= LATE_HOST_WINDOW_MS) {
+    if (probeAttempt >= LATE_HOST_DELAYS_MS.length || now - probeStartTs >= LATE_HOST_WINDOW_MS) {
       // Recomputed, not the attempt's opening set: a partial hit settled some
       // tags, and the diagnostic must name only what is genuinely stranded.
-      endWindow(pendingTags(), now);
+      endWindow(now);
       return;
     }
-    scheduleProbe(LATE_HOST_DELAYS_MS[probeAttempt]);
+    scheduleProbe(LATE_HOST_DELAYS_MS[probeAttempt]!);
   }
 
   /**
@@ -446,9 +401,9 @@ export function createIslandSchedulerWithStrategies(
    * The wait for that signal is itself bounded — a page whose islands all
    * settled before the window closed gets its diagnostic now, not never.
    */
-  function endWindow(pending: readonly string[], now: number): void {
-    if (probeWindow >= LATE_HOST_MAX_WINDOWS || now - probeStartedAt >= LATE_HOST_MAX_TOTAL_MS) {
-      giveUp(pending, now);
+  function endWindow(now: number): void {
+    if (probeWindow >= LATE_HOST_MAX_WINDOWS) {
+      giveUp(now);
       return;
     }
     probeAwaiting = true;
@@ -470,35 +425,17 @@ export function createIslandSchedulerWithStrategies(
     // cap; reopening a window here would schedule a scan the contract forbids
     // and could still activate a host the cap already ruled out. Retire the
     // chain with the same observable signal instead.
+    win.clearTimeout(probeTimer);
+    probePending = false;
     if (now - probeStartedAt >= LATE_HOST_MAX_TOTAL_MS) {
-      probeAgeOut(now);
+      giveUp(now);
       return;
     }
     probeAwaiting = false;
     probeWindow++;
     probeAttempt = 0;
     probeStartTs = now;
-    // The spent window's give-up timer is replaced by the new window's first
-    // step, so a fresh window never leaves the old deadline armed behind it.
-    win.clearTimeout(probeTimer);
-    probePending = false;
     scheduleProbe(0);
-  }
-
-  /**
-   * The absolute wall-clock cap has passed. Every probe entry and every
-   * continuation-window entry funnels here: retire the chain, leave the
-   * factories unconsumed, and emit the same one give-up signal. No DOM scan
-   * and no activation happens on this path — the cap is a hard stop, not a
-   * question answered from the tree.
-   */
-  function probeAgeOut(now: number): void {
-    const stranded = pendingTags();
-    probeDone = true;
-    probeAwaiting = false;
-    win.clearTimeout(probeTimer);
-    probePending = false;
-    if (stranded.length > 0) giveUp(stranded, now);
   }
 
   /**
@@ -510,13 +447,15 @@ export function createIslandSchedulerWithStrategies(
    * page. Treat `pending` as a hint to cross-check against the page's own
    * island manifest, never as an error by itself.
    */
-  function giveUp(pending: readonly string[], now: number): void {
+  function giveUp(now: number): void {
+    const pending = pendingTags();
     probeDone = true;
     probeAwaiting = false;
+    if (!pending.size) return;
     doc.dispatchEvent(
       new win.CustomEvent('open:island-host-timeout', {
         detail: {
-          pending: pending,
+          pending: [...pending],
           attempts: probeAttempt,
           elapsedMs: now - probeStartedAt,
         },
@@ -529,12 +468,11 @@ export function createIslandSchedulerWithStrategies(
    * nothing is pending — so it is safe to call from every rescan.
    */
   function armProbe(): void {
-    if (probeArmed || probeDone) return;
-    if (pendingTags().length === 0) return;
-    probeArmed = true;
+    if (probeWindow > 0) return;
+    if (pendingTags().size === 0) return;
+    probeWindow = 1;
     probeStartedAt = probeNow();
     probeStartTs = probeStartedAt;
-    probeWindow = 1;
     scheduleProbe(0);
   }
 

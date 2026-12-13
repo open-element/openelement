@@ -35,6 +35,20 @@ test('the app binds one scope per dispatch, by request identity', async () => {
   expect(app.requestScope(first) === scope).toEqual(true);
 });
 
+test('HTML responses remain cloneable UTF-8 byte streams, including empty documents', async () => {
+  const scope = createRequestScope(new Request('https://app.test/'));
+  for (const text of ['', '<main>🚀 中文</main>']) {
+    const response = scope.html(text);
+    expect(response.headers.get('Content-Length')).toBeNull();
+    const copy = response.clone();
+    const reader = response.body!.getReader({ mode: 'byob' });
+    const { value, done } = await reader.read(new Uint8Array(64));
+    expect(value).toEqual(new TextEncoder().encode(text));
+    expect(done).toBe(!text);
+    expect(await copy.text()).toBe(text);
+  }
+});
+
 test('the scope folds channel headers into every constructed response', async () => {
   const request = new Request('https://app.test/');
   const scope = createRequestScope(request);
@@ -197,7 +211,7 @@ test('an unmatched request falls to the notFound terminal; missing terminal answ
   const app = getApp();
   app.notFound((_request, scope) => {
     scope.header('Cache-Control', 'no-store');
-    return scope.html('<main>styled 404</main>', 404);
+    return scope.html('<main>styled 404</main>', 404, { 'Content-Length': '23' });
   });
   const styled = await app.fetch(new Request('https://app.test/none'));
   expect(styled.status).toEqual(404);
@@ -205,6 +219,8 @@ test('an unmatched request falls to the notFound terminal; missing terminal answ
   expect(await styled.text()).toContain('styled 404');
   const head = await app.request('/none', { method: 'HEAD' });
   expect(head.status).toBe(404);
+  expect(styled.headers.get('Content-Length')).toBe('23');
+  expect(head.headers.get('Content-Length')).toBe('23');
   expect(head.headers.get('Content-Type')).toBe(styled.headers.get('Content-Type'));
   expect(head.body).toBeNull();
 });

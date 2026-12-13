@@ -106,8 +106,20 @@ export interface OpenElementRequestScope {
 
 const TEXT_PLAIN = 'text/plain; charset=UTF-8';
 const TEXT_HTML = 'text/html; charset=UTF-8';
-// Encode once to standard UTF-8, including replacement of lone surrogates.
 const htmlEncoder = new TextEncoder();
+
+// Response copies a BufferSource. Transfer the fresh UTF-8 buffer to a byte
+// stream instead, retaining BYOB support. Empty chunks cannot be enqueued.
+function htmlBody(html: string): BodyInit {
+  if (typeof html !== 'string' || !html) return html;
+  return new ReadableStream<Uint8Array>({
+    type: 'bytes',
+    start(controller) {
+      controller.enqueue(htmlEncoder.encode(html));
+      controller.close();
+    },
+  });
+}
 
 /**
  * Creates one per-request scope. Exported for the generated wiring's test
@@ -158,7 +170,7 @@ export function createRequestScope(
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_PLAIN }, headers),
       }),
     html: (html, status = 200, headers) =>
-      new Response(typeof html === 'string' ? htmlEncoder.encode(html) : html, {
+      new Response(htmlBody(html), {
         status,
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_HTML }, headers),
       }),

@@ -16,7 +16,10 @@
  * - `descriptor.ts` (this module) — descriptor normalization and SSR props
  *   resolution.
  */
-import { AuthoringErrorCode } from '@openelement/protocol/errors';
+import {
+  INVALID_TAG_NAME_ERROR_CODE,
+  RUNTIME_MESSAGES_ENABLED,
+} from '@openelement/protocol/errors';
 import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { descriptorError, isPrimitivePropertyType } from './descriptor-contract.ts';
 import {
@@ -85,7 +88,7 @@ export function assertGeneratedElementTag(tag: string): void {
   if (typeof tag !== 'string' || !tag.includes('-')) {
     descriptorError(
       'tag must be a hyphenated custom-element name',
-      AuthoringErrorCode.INVALID_TAG_NAME,
+      INVALID_TAG_NAME_ERROR_CODE,
       'validation',
     );
   }
@@ -119,9 +122,11 @@ export function normalizeGeneratedStyles(
       typeof (sheet as { replaceSync?: unknown }).replaceSync !== 'function'
     ) {
       descriptorError(
-        `styles[${index}] is not a stylesheet object: a client-only island's declared sheet must ` +
-          'arrive as the module-graph import the build intercepts, never as a string or a missing ' +
-          'binding (refusing instead of rendering the element unstyled)',
+        RUNTIME_MESSAGES_ENABLED
+          ? `styles[${index}] is not a stylesheet object: a client-only island's declared sheet must ` +
+              'arrive as the module-graph import the build intercepts, never as a string or a missing ' +
+              'binding (refusing instead of rendering the element unstyled)'
+          : `styles[${index}] is not a stylesheet object`,
       );
     }
   }

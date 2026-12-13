@@ -1,12 +1,6 @@
 /**
  * The pre-upgrade event PATH kernel: the bounded record queue, the capture
  * listener, the composed-path ownership/filter rules and replay/release.
- *
- * Split out of `pre-upgrade-events.ts` (Alpha18 wave-5 size pass); every
- * declaration below is the original file's text, moved verbatim (only the
- * export keywords were added so the facade registry and the entry facade can
- * reach them). It imports nothing from the capture registry, so the registry
- * can build on it without a cycle.
  */
 import { isPreUpgradeIslandSettled } from './pre-upgrade-replay-hook.ts';
 
@@ -90,9 +84,9 @@ export function tagNameOf(node: unknown): string {
   try {
     const element = node as { localName?: unknown; tagName?: unknown };
     if (!element || typeof element !== 'object') return '';
-    if (typeof element.localName === 'string') return element.localName.toLowerCase();
-    if (typeof element.tagName === 'string') return element.tagName.toLowerCase();
-    return '';
+    const local = element.localName;
+    const name = typeof local === 'string' ? local : element.tagName;
+    return typeof name === 'string' ? name.toLowerCase() : '';
   } catch {
     return '';
   }
@@ -103,14 +97,10 @@ function ancestorPath(target: EventTarget): readonly unknown[] {
   // directly, crossing shadow boundaries through hosts where visible.
   const out: unknown[] = [];
   let current: unknown = target;
-  let depth = 0;
-  while (current && typeof current === 'object' && depth < 1024) {
+  while (current && typeof current === 'object' && out.length < 1024) {
     out.push(current);
     const node = current as { parentNode?: unknown; host?: unknown };
-    if (node.parentNode) current = node.parentNode;
-    else if (node.host) current = node.host;
-    else break;
-    depth++;
+    current = node.parentNode || node.host;
   }
   return out;
 }
@@ -136,18 +126,13 @@ export function acceptPendingIslandEvent(
   const hasDeclared = declaredTags.size > 0;
   try {
     const path = composed ?? ancestorPath(target);
-    if (hasDeclared) {
-      for (const node of path) {
-        const tag = tagNameOf(node);
-        if (tag && declaredTags.has(tag)) return !isPreUpgradeIslandSettled(node as object);
-      }
-      return false;
-    }
     for (const node of path) {
-      if (!tagNameOf(node).includes('-')) continue;
-      // A pending host anywhere on the path (delayed / idle / visible /
-      // nested-late / morph-added) keeps the record capturable.
-      if (!isPreUpgradeIslandSettled(node as object)) return true;
+      const tag = tagNameOf(node);
+      if (hasDeclared) {
+        if (tag && declaredTags.has(tag)) return !isPreUpgradeIslandSettled(node as object);
+      } else if (tag.includes('-') && !isPreUpgradeIslandSettled(node as object)) {
+        return true;
+      }
     }
     // No island host (background) or every host settled (live traffic).
     return false;
@@ -343,26 +328,18 @@ export function replayOwnedPreUpgradeEvents<Record extends PreUpgradeEvent>(
       consumedEventRecords.add(record);
       continue;
     }
-    if (!isInsideRoot(root, record.target)) continue;
     const target = record.target;
-    if (record.event && typeof record.event === 'object') {
-      if (consumedEventObjects.has(record.event)) {
-        consumedEventRecords.add(record);
-        continue;
-      }
-      consumedEventObjects.add(record.event);
-    }
+    if (!isInsideRoot(root, target)) continue;
     consumedEventRecords.add(record);
+    const original = record.event;
+    if (original && typeof original === 'object') {
+      if (consumedEventObjects.has(original)) continue;
+      consumedEventObjects.add(original);
+    }
     // Fail closed on detached targets: an interaction whose node left the
     // document before its island hydrated replays nowhere (never throws,
     // never delivers to a recycled node, never retries on a later upgrade).
-    if (
-      isNodeValue(target) &&
-      typeof target.isConnected === 'boolean' &&
-      target.isConnected === false
-    ) {
-      continue;
-    }
+    if (target.isConnected === false) continue;
     if (typeof target.dispatchEvent !== 'function') continue;
     const event = materialize(record);
     if (!event) continue;
