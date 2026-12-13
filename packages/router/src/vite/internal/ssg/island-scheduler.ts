@@ -35,20 +35,19 @@ export function createIslandSchedulerWithStrategies(
   const LATE_HOST_WINDOW_MS = 3000;
   const LATE_HOST_MAX_WINDOWS = 3;
   const LATE_HOST_MAX_TOTAL_MS = 9000;
+  // Only armProbe starts the chain. Each timer schedules at most one successor,
+  // and a completed import cancels the waiting timer before opening a new window.
   let probeWindow = 0;
   let probeAttempt = 0;
   let probeStartTs = 0;
   let probeStartedAt = 0;
-  let probePending = false;
   let probeTimer = 0;
   let probeAwaiting = false;
-  let probeDone = false;
   // A visible host waiting for intersection is present, even with a live factory.
   const probeSettled = new Set<string>();
 
   function probeNow(): number {
-    const source = win.Date as unknown as { now?: () => number } | undefined;
-    return typeof source?.now === 'function' ? source.now() : Date.now();
+    return win.Date?.now?.() ?? Date.now();
   }
 
   function load(tag: string): boolean {
@@ -82,82 +81,67 @@ export function createIslandSchedulerWithStrategies(
     );
   }
 
-  startBucket('load', strategies.load);
-
-  startBucket('only', strategies.only);
+  function eager(): void {
+    startBucket('load', strategies.load);
+    startBucket('only', strategies.only);
+  }
+  eager();
 
   const observeVisible = optional.visible?.(deps, { load, startBucket, dispatchReady });
   const media = optional.media?.(deps, { load, dispatchReady, armProbe });
 
+  let idlePending = false;
+  function scheduleIdle(): void {
+    if (idlePending || !strategies.idle.some((tag) => map[tag])) return;
+    idlePending = true;
+    const run = () => {
+      idlePending = false;
+      startBucket('idle', strategies.idle);
+      armProbe();
+    };
+    const schedule = win.requestIdleCallback || win.requestAnimationFrame;
+    if (schedule) schedule.call(win, run);
+    else win.setTimeout(run, deps.idleFallbackTimeoutMs);
+  }
+
   function rescan(): void {
-    startBucket('load', strategies.load);
-    startBucket('only', strategies.only);
-    if (!idlePending && idleTags.some((tag) => map[tag])) scheduleIdle();
+    eager();
+    scheduleIdle();
     media?.rescan();
     observeVisible?.();
   }
 
-  const idleTags = strategies.idle;
-  let idlePending = false;
-
-  function scheduleIdle(): void {
-    idlePending = true;
-    const deferred = (): void => {
-      idlePending = false;
-      startBucket('idle', idleTags);
-      // The first idle callback may have run before a host arrived.
-      armProbe();
-    };
-    const schedule: (fn: () => void) => unknown =
-      win.requestIdleCallback ||
-      win.requestAnimationFrame ||
-      ((fn) => win.setTimeout(fn, deps.idleFallbackTimeoutMs));
-    schedule(deferred);
-  }
-
-  if (idleTags.length > 0) scheduleIdle();
+  scheduleIdle();
 
   function pendingTags(): Set<string> {
     const pending = new Set<string>();
     const add = (tag: string): void => {
       if (map[tag] && !probeSettled.has(tag)) pending.add(tag);
     };
-    for (const tag of strategies.load) add(tag);
-    for (const tag of strategies.only) add(tag);
-    for (const tag of strategies.visible) add(tag);
-    if (!idlePending) {
-      for (const tag of idleTags) add(tag);
-    }
+    strategies.load.forEach(add);
+    strategies.only.forEach(add);
+    strategies.visible.forEach(add);
+    if (!idlePending) strategies.idle.forEach(add);
     media?.appendPending(add);
     return pending;
   }
 
   function scheduleProbe(delayMs: number): void {
-    if (probePending || probeDone) return;
     try {
-      probePending = true;
-      probeTimer = win.setTimeout(() => {
-        probePending = false;
-        probe(probeNow());
-      }, delayMs);
+      probeTimer = win.setTimeout(() => probe(probeNow()), delayMs);
     } catch {
-      probePending = false;
-      probeDone = true;
+      probeAwaiting = false;
     }
   }
 
   function probe(now: number): void {
-    if (probeDone) return;
     // A throttled timer can wake past the deadline. Never scan on expiry.
     if (probeAwaiting || now - probeStartedAt >= LATE_HOST_MAX_TOTAL_MS) {
       giveUp(now);
       return;
     }
     const pending = pendingTags();
-    if (pending.size === 0) {
-      probeDone = true;
-      return;
-    }
+    if (pending.size === 0) return;
     const count = pending.size;
     visitHosts(doc, [...pending].join(','), (host) => {
       if (pending.delete(host.localName)) probeSettled.add(host.localName);
@@ -165,10 +149,7 @@ export function createIslandSchedulerWithStrategies(
     });
     if (pending.size < count) {
       rescan();
-      if (pendingTags().size === 0) {
-        probeDone = true;
-        return;
-      }
+      if (pendingTags().size === 0) return;
     }
     probeAttempt++;
     if (probeAttempt >= LATE_HOST_DELAYS_MS.length || now - probeStartTs >= LATE_HOST_WINDOW_MS) {
@@ -189,10 +170,9 @@ export function createIslandSchedulerWithStrategies(
 
   // Only a completed import can open another window within the absolute cap.
   function onIslandLoadActivity(): void {
-    if (probeDone || !probeAwaiting) return;
+    if (!probeAwaiting) return;
     const now = probeNow();
     win.clearTimeout(probeTimer);
-    probePending = false;
     if (now - probeStartedAt >= LATE_HOST_MAX_TOTAL_MS) {
       giveUp(now);
       return;
@@ -206,7 +186,6 @@ export function createIslandSchedulerWithStrategies(
 
   function giveUp(now: number): void {
     const pending = pendingTags();
-    probeDone = true;
     probeAwaiting = false;
     if (!pending.size) return;
     doc.dispatchEvent(
@@ -221,8 +200,7 @@ export function createIslandSchedulerWithStrategies(
   }
 
   function armProbe(): void {
-    if (probeWindow > 0) return;
-    if (pendingTags().size === 0) return;
+    if (probeWindow || !pendingTags().size) return;
     probeWindow = 1;
     probeStartedAt = probeNow();
     probeStartTs = probeStartedAt;

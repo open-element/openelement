@@ -90,6 +90,11 @@ test.each([
     catalogue: '[["gen-page","visible","/gen.js"],["x-card","visible","/card.js"]]',
     tags: ['gen-page', 'x-card'],
   },
+  {
+    catalogue:
+      '[["x-one","visible","/group.js",null,["/group.css"]],["x-two","visible","/group.js"]]',
+    tags: ['x-one', 'x-two'],
+  },
 ])(
   'document bootstrap installs capture only for declared activations: $catalogue',
   ({ catalogue, tags }) => {
@@ -104,6 +109,7 @@ test.each([
             textContent: catalogue,
           };
     const observeFormEnhancement = vi.fn(() => () => {});
+    const preload = vi.fn(() => new Promise<never>(() => {}));
     vi.stubGlobal('document', {
       addEventListener,
       readyState: 'loading',
@@ -114,9 +120,21 @@ test.each([
     try {
       startDocumentIslands({
         bootstrapUrl: src,
-        preload: (load) => load(),
+        preload,
         idleFallbackTimeoutMs: 1,
-        strategies: {},
+        strategies: {
+          visible: ({ map }) => {
+            if (tags[0] === 'x-one') {
+              expect(map['x-two']!()).toBe(map['x-one']!());
+              expect(preload).toHaveBeenCalledExactlyOnceWith(
+                expect.any(Function),
+                ['/group.css'],
+                src,
+              );
+            }
+            return () => {};
+          },
+        },
         actionHeader: 'X-Action',
         observeFormEnhancement,
       });

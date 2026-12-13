@@ -32,36 +32,32 @@ export function startDocumentIslands(options: DocumentIslandOptions): void {
   const catalogue = script?.matches(`script[type="${ISLAND_CATALOGUE_SCRIPT_TYPE}"]`)
     ? (JSON.parse(script.textContent || '[]') as IslandCatalogueEntry[])
     : [];
-  const tags: string[] = [];
   const map: IslandSchedulerDeps['map'] = Object.create(null);
   const strategies = { load: [], idle: [], visible: [], media: [], only: [] } as Record<
     IslandCatalogueEntry[1],
     string[]
   >;
   const mediaQueries: NonNullable<IslandSchedulerDeps['mediaQueries']> = Object.create(null);
-  const shared = new Map<string, NonNullable<IslandSchedulerDeps['map'][string]>>();
+  const shared: IslandSchedulerDeps['map'] = Object.create(null);
 
   ensureDeepFragmentNavigation();
   for (const [tag, strategy, activationUrl, query, css] of catalogue) {
-    tags.push(tag);
     strategies[strategy].push(tag);
     if (strategy === 'media' && query != null && typeof window.matchMedia === 'function') {
       mediaQueries[tag] = window.matchMedia(query);
     }
 
-    let factory = shared.get(activationUrl);
-    if (!factory) {
-      let pending: Promise<unknown> | undefined;
-      factory = () =>
-        (pending ??= options
-          .preload(() => import(/* @vite-ignore */ activationUrl), css, options.bootstrapUrl)
-          .then((module) => module?.default(tag)));
-      shared.set(activationUrl, factory);
-    }
-    map[tag] = factory;
+    // Keep the first tag and CSS for all hosts sharing an activation.
+    let pending: Promise<unknown> | undefined;
+    shared[activationUrl] ??= () =>
+      (pending ??= options
+        .preload(() => import(/* @vite-ignore */ activationUrl), css, options.bootstrapUrl)
+        .then((module) => module?.default(tag)));
+    map[tag] = shared[activationUrl];
   }
 
   // Install before the scheduler can start imports or upgrade existing hosts.
+  const tags = Object.keys(map);
   if (tags.length > 0) ensurePreHydrationClickCapture(document, tags);
   const log = { warn: (...args: unknown[]) => console.warn('[openElement]', ...args) };
   let scanEnhancement: (() => void) | undefined;
