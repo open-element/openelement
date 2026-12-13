@@ -472,30 +472,30 @@ test.describe('focus-visible rings on a real keyboard path', () => {
   });
 
   test('shift+tab returns to the stop the path came from', async ({ page }) => {
-    await page.goto(PAGE);
-    const key = () =>
-      page.evaluate(() => {
-        let element: Element | null = document.activeElement;
-        while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
-        return element
-          ? `${element.tagName.toLowerCase()}:${element.getAttribute('part') ?? ''}:${(element.textContent ?? '').trim().slice(0, 16)}`
-          : 'none';
-      });
-    // Tab to the second distinct stop: the first is the skip link, where
-    // Shift+Tab correctly stays put (it is the first tabbable in the page).
-    let first = 'none';
-    let second = 'none';
-    for (let index = 0; index < 25 && second === 'none'; index += 1) {
+    // WebKit can tab only to the code blocks here. Contributing has just
+    // one, so its next Tab leaves the page instead of reaching a second stop.
+    await page.goto('/guide/getting-started/');
+    await expect(page.locator('open-code-block pre[tabindex="0"]').nth(1)).toBeVisible();
+    const toggle = page.locator('open-theme-toggle').first();
+    await expect(toggle).toHaveAttribute('theme', /^(light|dark)$/);
+    const nextStop = async () => {
       await page.keyboard.press('Tab');
-      const key_ = await key();
-      if (first === 'none') first = key_;
-      else if (key_ !== first) second = key_;
-    }
-    expect(second, 'the path has a second stop').not.toBe('none');
+      return page.evaluateHandle(() => {
+        let element = document.activeElement;
+        while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+        if (!element || element === document.body || element === document.documentElement) {
+          throw new Error('Tab did not reach an in-page stop');
+        }
+        return element;
+      });
+    };
+    const first = await nextStop();
+    const second = await nextStop();
+    expect(await first.evaluate((node, other) => node === other, second)).toBe(false);
     await page.keyboard.press('Shift+Tab');
-    expect(await key(), 'Shift+Tab returns to the previous stop').toBe(first);
+    expect(await first.evaluate((node) => node.matches(':focus'))).toBe(true);
     await page.keyboard.press('Tab');
-    expect(await key(), 'Tab moves forward again').toBe(second);
+    expect(await second.evaluate((node) => node.matches(':focus'))).toBe(true);
   });
 });
 
