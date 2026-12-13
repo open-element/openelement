@@ -529,23 +529,19 @@ test.describe('focus-visible rings on a real keyboard path', () => {
 test.describe('open-theme-toggle', () => {
   test('clicking flips the button state and the resolved theme', async ({ page }) => {
     await page.goto(PAGE);
-    // The toggle's handler arrives with its upgrade; without this wait a click
-    // can land on a still-inert server-rendered button.
-    await page.waitForFunction(() => customElements.get('open-theme-toggle') !== undefined);
-    const toggle = page.locator('open-theme-toggle button[part=toggle]').first();
-    const before = await toggle.getAttribute('data-theme');
-    const themeBefore = await page.evaluate(() =>
-      document.documentElement.getAttribute('data-theme'),
-    );
+    // Initialization runs on the next frame after upgrade. The SSR button
+    // can still show dark while the document has already resolved to light.
+    const host = page.locator('open-theme-toggle').first();
+    const toggle = host.locator('button[part=toggle]');
+    await expect(host).toHaveAttribute('theme', /^(light|dark)$/);
+    const before = await host.getAttribute('theme');
+    const after = before === 'light' ? 'dark' : 'light';
+    const root = page.locator('html');
+    await expect(root).toHaveAttribute('data-theme', String(before));
+    await expect(toggle).toHaveAttribute('data-theme', String(before));
     await toggle.click();
-    await expect
-      .poll(() => toggle.getAttribute('data-theme'), { timeout: 10_000 })
-      .not.toBe(before);
-    const themeAfter = await page.evaluate(() =>
-      document.documentElement.getAttribute('data-theme'),
-    );
-    expect(themeAfter).not.toBe(themeBefore);
-    expect(await toggle.getAttribute('data-theme')).toBe(themeAfter);
+    await expect(toggle).toHaveAttribute('data-theme', after, { timeout: 10_000 });
+    await expect(root).toHaveAttribute('data-theme', after);
   });
 
   test('the system preference decides the first paint', async ({ page }) => {
