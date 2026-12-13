@@ -74,7 +74,20 @@ found that reducing suites could also reduce fault detection in their experiment
 
 ## Locating CI failures
 
-Open the failing job in [AutoFlow CI](./.github/workflows/autoflow-ci.yml) and reproduce the [relevant check](./docs/agent-contract.md#gate-semantics) locally. Run `pnpm exec vp run --no-cache verify:core` for both source and packed application checks. [Release qualification](./tools/repo/ci-qualification.ts) requires the Full workflow on the exact candidate, including its SHA guard and all required jobs.
+Open the failing job in [AutoFlow CI](./.github/workflows/autoflow-ci.yml) and reproduce the [relevant check](./docs/agent-contract.md#gate-semantics) locally. Run `pnpm exec vp run --no-cache verify:core` for both source and packed application checks.
+
+The local `tools/repo#gate:source` (19 steps) spans multiple CI tiers.
+Fifteen of those steps also run in CI through the fast jobs. The request-time
+and static-only fixture gates run in Full qualification.
+
+The [release qualification contract](./tools/repo/ci-qualification.ts)
+requires the exact-candidate Full dispatch with a successful SHA guard and
+every one of the nine qualification job IDs (twelve instances) successful.
+
+- Single runs include `lint`, `test`, `e2e`, `pack`, `bfcache` and `fresh-install`.
+- `e2e-full` runs `site-e2e` and `fixture-gates`.
+- `node-serve-smoke` runs on Node.js 24 and 26.
+- `packed-consumer-matrix` runs on `ubuntu-24.04` and `macos-latest`.
 
 ## Commits
 
