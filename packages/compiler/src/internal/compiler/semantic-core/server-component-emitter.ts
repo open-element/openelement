@@ -168,10 +168,9 @@ export class ConstructorEmitter {
         `sink ${part.k} cannot anchor in server function output`,
       );
     }
-    // Element node. A dynamic server text slot is recorded beside the tree so the
-    // protocol node vocabulary stays unchanged; it is not a tag.
-    const awaitedSlot = this.lowering.serverExpressionSlots?.get(node.id);
-    if (awaitedSlot !== undefined) return awaitedSlot;
+    const slot = this.lowering.serverExpressionSlots?.get(node.id);
+    if (typeof slot === 'string') return `__t(${slot})`;
+    if (slot) return `(${slot.test} ? ${this.node(slot.on, true)} : ${this.node(slot.off, true)})`;
     const componentCall = this.lowering.componentCalls.get(node.id);
     if (componentCall !== undefined) {
       const entries = componentCall.propsEntries.map(([name, value]) =>

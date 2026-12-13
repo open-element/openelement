@@ -655,6 +655,8 @@ export default definePage(AboutPage, { head: { title: 'About' } });
 
 带 key 的列表可以组合当前行的字段和字面量，结果按文本转义。例如 `{p.rows.map(row => <li key={row.id}>{row.channel + ' · ' + (row.status ?? 'Unknown')}</li>)}`。行内文本支持 `+`、`??`、`===`、`!==` 和三元表达式。若文案依赖外部变量或函数调用，请在渲染前算好并放入行数据。
 
+映射函数仍需返回带 key 的根元素。根元素内可以用三元表达式选择元素、转义文本或 `null`，例如 `{row.href ? <a href={row.href}>{row.title}</a> : row.hidden ? null : <span>{row.title}</span>}`。只执行选中的分支。条件与行内文本遵循相同的表达式规则，动态属性需直接绑定当前行的字段。
+
 ```ts
 // 描述符是数据，不是标记：head、renderIntent、props 与 error 就是
 // 全部表面——没有 render() 字段。

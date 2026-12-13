@@ -675,6 +675,8 @@ In a server page’s JSX children, a nested ternary can select an element or `nu
 
 A keyed list can combine row fields and literals in escaped text, as in `{p.rows.map(row => <li key={row.id}>{row.channel + ' · ' + (row.status ?? 'Unknown')}</li>)}`. Row text supports `+`, `??`, `===`, `!==` and ternaries. If a label depends on an outer variable or a function call, compute it before rendering and include it in the row.
 
+Keep the keyed element at the root of the mapper. Inside it, a ternary can select an element, escaped text or `null`, as in `{row.href ? <a href={row.href}>{row.title}</a> : row.hidden ? null : <span>{row.title}</span>}`. Only the selected branch runs. The test follows the same row expression rules as text. Bind dynamic attributes directly to row fields.
+
 ```ts
 // The descriptor is data, not markup: head, renderIntent, props and error are
 // the whole surface — there is no render() field.

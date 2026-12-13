@@ -2,7 +2,6 @@
 
 import ts from 'typescript';
 import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
-import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/part-program';
 import {
   isSafeAttributeName,
@@ -12,7 +11,6 @@ import {
   unwrapServerExpression,
 } from './analyze-module.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
-import { isCustomElementTag, isIntrinsicElementTag } from './module-analysis.ts';
 import {
   cleanJsxText,
   hasMeaningfulJsxChild,
@@ -56,6 +54,38 @@ function rowText(node: ts.Expression, param: string, fields: Set<string>): strin
       right = read(expr.right);
     if (left && right) return `(${left} ${op} ${right})`;
   }
+}
+
+function lowerItemChild(
+  lowering: Lowering,
+  node: ts.Expression,
+  param: string,
+  fields: Set<string>,
+): ProgramTreeNode {
+  const expr = unwrapServerExpression(node);
+  if (ts.isJsxElement(expr) || ts.isJsxSelfClosingElement(expr)) {
+    return lowering.lowerItemElement(expr, param, fields);
+  }
+  if (isRowField(expr, param) && !expr.questionDotToken) {
+    fields.add(expr.name.text);
+    return { k: 'ival', field: expr.name.text };
+  }
+  if (ts.isConditionalExpression(expr)) {
+    const test = rowText(expr.condition, param, fields);
+    if (test)
+      return lowering.serverSlot({
+        test,
+        on: lowerItemChild(lowering, expr.whenTrue, param, fields),
+        off: lowerItemChild(lowering, expr.whenFalse, param, fields),
+      });
+  }
+  const text = rowText(expr, param, fields);
+  if (text) return lowering.serverSlot(text);
+  return lowering.fail(
+    node,
+    'OEC9013',
+    `item text can use ${param}.<field> and primitive literals, combined with +, ??, ===, !== or a ternary expression`,
+  );
 }
 
 export const listMethods = {
@@ -171,19 +201,7 @@ export const listMethods = {
   ): ProgramTreeNode {
     const { tagName, attributes } = ts.isJsxElement(element) ? element.openingElement : element;
     const tag = tagName.getText(this.sf);
-    // Custom hosts can receive attributes but no slot children.
-    const isCustomHost = isCustomElementTag(tag);
-    if (!isIntrinsicElementTag(tag) && !isCustomHost) {
-      this.fail(
-        tagName,
-        'OEC9010',
-        'list Block item must be an intrinsic lowercase element or a custom-element host — ' +
-          'compose by tag name, not class values',
-      );
-    }
-    const itemTagReason = forbiddenSinkReason('tag', tag);
-    if (itemTagReason !== null) this.fail(tagName, 'OEC9010', itemTagReason);
-    const elementId = this.nextElementId();
+    const { elementId, isCustomHost } = this.admitElement(tagName, tag, true);
     const attrs: Array<[string, string]> = [];
     const iattrs: Array<[string, string]> = [];
     const attributeNames = new Set<string>();
@@ -212,25 +230,7 @@ export const listMethods = {
       if (!isSafeAttributeName(name) && !isItemEvent) {
         this.fail(prop, 'OEC9011', unsafeAttributeNameRefusal(name));
       }
-      const attributeKey = name.toLowerCase();
-      if (attributeNames.has(attributeKey)) {
-        this.fail(
-          prop,
-          'OEC9011',
-          `duplicate attribute "${name}" is unsupported — remove one; an element admits each ` +
-            'attribute once',
-        );
-      }
-      attributeNames.add(attributeKey);
-      if (!prop.initializer) {
-        attrs.push([name, '']);
-        continue;
-      }
-      if (ts.isStringLiteral(prop.initializer)) {
-        attrs.push([name, prop.initializer.text]);
-        if (name === 'class') this.collectClassCandidates(prop.initializer.text);
-        continue;
-      }
+      if (this.lowerStaticAttribute(prop, name, attributeNames, attrs)) continue;
       if (isItemEvent) this.fail(prop, 'OEC9031', serverEventHandlerRefusal(name));
       const expr = value ? unwrapServerExpression(value) : undefined;
       if (expr && isRowField(expr, param)) {
@@ -285,23 +285,8 @@ export const listMethods = {
         if (this.expressionContainsAwait(expr)) {
           this.fail(child, 'OEC9032', serverAwaitRefusal('listItem'));
         }
-        if (isRowField(expr, param) && !expr.questionDotToken) {
-          itemFields.add(expr.name.text);
-          children.push({ k: 'ival', field: expr.name.text });
-          continue;
-        }
-        const text = rowText(expr, param, itemFields);
-        if (text) {
-          const id = this.nextElementId();
-          this.serverExpressionSlots.set(id, `__t(${text})`);
-          children.push(this.addElement(id, 'slot', [], []));
-          continue;
-        }
-        this.fail(
-          child,
-          'OEC9013',
-          `item text can use ${param}.<field> and primitive literals, combined with +, ??, ===, !== or a ternary expression`,
-        );
+        children.push(lowerItemChild(this, expr, param, itemFields));
+        continue;
       }
       if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
         children.push(this.lowerItemElement(child, param, itemFields));
