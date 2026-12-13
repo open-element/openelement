@@ -69,6 +69,7 @@ export {
   push,
   pushParts,
   readsEntryLocal,
+  isEntryRead,
   registerRefresh,
 } from './emission-text.ts';
 export {

@@ -85,3 +85,27 @@ return <button onClick={button}>hold</button>;
 `)?.ssrHostExport,
   ).toBe('Listener__ssrHost');
 });
+
+test('native event bodies can fetch without exposing fetch to setup or SSR', () => {
+  const refresh = "const refresh = async () => { await fetch('/api/review'); };";
+  const button = 'return <button onClick={refresh}>refresh</button>;';
+  expect(compile(refresh + button)?.code).toMatch(/await\s+fetch\s*\(/);
+  expect(compile('const fetch = () => 42;' + refresh + button)?.code).toContain('const fetch =');
+  for (const local of [
+    "function refresh() { fetch('/api/review'); }",
+    "const refresh = () => fetch('/api/review');",
+  ]) {
+    const code = compile('onError(() => {});' + local + button)?.code;
+    expect(code).toMatch(/fetch\s*\(/);
+    expect(code).toContain('guardUpdate((event) =>');
+    expect(() => compile(local + 'refresh();' + button)).toThrow();
+  }
+  for (const body of [
+    refresh + "const response = fetch('/setup');" + button,
+    "return <p>{fetch('/ssr')}</p>;",
+    "return <button onClick={fetch('/attach')} />;",
+    "return <button ref={() => fetch('/ref')} />;",
+    "return <button onClick={() => (() => fetch('/nested'))()} />;",
+  ])
+    expect(() => compile(body)).toThrow(/OEIR_UNRESOLVED_BINDING.*fetch/);
+});

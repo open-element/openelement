@@ -166,11 +166,17 @@ export function readsEntryLocal(state: EmitState, record: LoweredExpressionRecor
   // Outside an entry builder there is nothing to re-run against (a component
   // mount has no `update` hook); keep today's static write byte-identical.
   if (state.refreshStack.length === 0 && state.claimEntry === null) return false;
-  return record.reads.some(
-    (read) =>
-      state.entryNames.has(read.name) ||
-      state.entryNames.has(read.binding.name) ||
-      state.guardLocals?.has(bindingKey(read.binding)) === true,
+  return record.reads.some((read) => isEntryRead(state, read));
+}
+
+export function isEntryRead(
+  state: EmitState,
+  read: LoweredExpressionRecord['reads'][number],
+): boolean {
+  return (
+    state.entryNames.has(read.name) ||
+    state.entryNames.has(read.binding.name) ||
+    state.guardLocals?.has(bindingKey(read.binding)) === true
   );
 }
 

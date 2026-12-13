@@ -110,12 +110,8 @@ export const declarationMethods = {
     if (ts.isCallExpression(value) && this.useHostIntrinsicImport(value) !== null) {
       return this.buildHostAccess(declaration, name, value);
     }
-    const asyncEvent = this.asyncEventBindings.has(declaration.name.getStart(this.sourceFile));
-    const expression = this.expression(
-      value,
-      'setup',
-      asyncEvent ? { asyncEvent: true } : undefined,
-    );
+    const event = this.eventBindings.has(declaration.name.getStart(this.sourceFile));
+    const expression = this.expression(value, 'setup', event ? { event: true } : undefined);
     return {
       name,
       kind: 'local',

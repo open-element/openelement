@@ -135,6 +135,7 @@ export interface LowerExpressionOptions {
    * live.
    */
   readonly propsMemberDefaults?: ReadonlyMap<string, PropsMemberDefault>;
+  readonly eventRoot?: ts.FunctionLikeDeclaration;
   readonly setupCondition?: true;
   readonly componentRegistry?: readonly (readonly [key: string, arm: number])[];
   readonly asyncEvent?: true;
@@ -361,7 +362,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     }
     // A1 is the authority for reads/captures/dependencies; never re-derive it.
     const resolved = filterResolution(
-      module.resolveExpression(node, mode),
+      module.resolveExpression(node, mode, lowerOptions.eventRoot),
       lowered.replacedJsxSpans,
     );
     if (resolved.diagnostics.length > 0) {

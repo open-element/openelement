@@ -43,7 +43,7 @@ export default function MyCounter(props: { count: number; label: string }) {
 
 只有 `string`、`number` 和 `boolean` 属性能通过 HTML attribute 传递。数组和对象需声明 `attribute: false`，通过 property 传入。派生值用 `computed` 定义，在 JSX 中读取它的 `.value`。`signal`、`computed` 和 `effect` 都由 Element 包导出。
 
-一次状态变化只刷新读取了该新值的那些槽位与属性。模板里写下的事件处理器（`onClick`、`onInput`）在元素 upgrade 时绑定；运行时不会用字符串做任何查找。服务端则由 `renderToString` 序列化同一个编译组件，因此两种输出背后是同一份程序，而不是两个会互相漂移的渲染器。
+状态变化时，组件会刷新读取该值的槽位与属性。浏览器在挂载节点或接管服务端渲染的 DOM 时，会为 `onClick`、`onInput` 等事件绑定原生监听器。服务端的 `renderToString` 只输出标记，省略事件处理器。
 
 ### shadow root 行为：delegatesFocus
 
@@ -99,7 +99,7 @@ island 仍然是一个组件、一份程序：不是 island 的页作用域组�
 
 更新列表时，请留意两点。
 
-- **在列表外处理事件。** 把事件处理器放在父元素上，通过条目的 key 查找当前数据。在行模板中直接声明处理器会触发 `OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`。
+- **在行内的原生元素上绑定事件。** 岛组件里可以写 `props.rows.map((row, index) => <button key={row.id} onClick={() => select(row.id, index)}>{row.label}</button>)`。列表重排或同一个 key 对应的数据被替换后，按钮保留原来的监听器，点击时使用更新后的行数据和索引。行模板仍不支持 `ref`。
 - **key 决定复用哪个节点。** 列表收到更新通知后，会重新读取每个条目的值。直接修改 `rows[3].label` 不会触发通知。建议替换变更的条目，例如 `{ ...row, label }`，再把新数组赋给信号。
 
 ## 测量更新

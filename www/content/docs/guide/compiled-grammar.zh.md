@@ -477,7 +477,7 @@ export default function MyStatus(props: { ready: boolean }) { return <div>{props
 
 ## 处理器是函数
 
-处理器属性取一个函数值：内联箭头函数，或从 setup 作用域读到的函数。运行时在元素 upgrade 时把它绑定，并以 DOM 事件调用它。这个值是在组件正文运行期间求值的，所以 `onClick={props.on()}` 并没有指名一个处理器——它在 setup 期间*调用*了 `props.on`，而它返回的值变成了处理器。那仍然能编译；错的是语义，所以请传引用。
+事件属性接收函数，例如 `onClick={props.on}` 或 `onClick={() => props.on()}`。写成 `onClick={props.on()}` 会在绑定时调用函数。原生事件的内联回调可以直接调用全局 `fetch`。在组件体内用 `function` 或 `const` 箭头函数声明的同步和异步处理器也可以调用它，前提是编译器能确认该函数仅用作原生事件监听器。此规则不适用于模块级处理器、setup 执行阶段或 SSR。
 
 ```tsx
 import { signal } from '@openelement/element';
@@ -498,7 +498,7 @@ export default function MyToggle(props: { enabled: boolean }) {
 }
 ```
 
-名为 `on*` 的属性在这里不像在类范式里那样被保留：props 表按字面读取，所以 `on` 是个普通成员。仍然成立的是：处理器位置取一个函数——一次调用的返回值不是处理器。
+键控列表中的原生元素可以使用 `onClick={row.handler}` 或内联回调。复用节点时，监听器保留，处理器随行数据更新。可以修改 `row.label` 等属性。为让多个处理器读到一致的值，编译器禁止给回调捕获的行参数、索引或行内局部变量重新赋值。行模板不支持 `ref`。自定义元素宿主和组件引用不支持事件与 `ref` 绑定。服务端函数页面不能绑定事件。
 
 ## 属性是字面量或受承认的通道
 

@@ -9,6 +9,8 @@ import {
   INTERNAL_PREFIX,
   nextName,
   pushParts,
+  registerRefresh,
+  isEntryRead,
   diag,
   originArgs,
   moduleUsesErrorBoundary,
@@ -50,16 +52,7 @@ function clientOnlyEventName(attributeName: string): string | null {
   return name.length > 0 && /^[a-z][a-z0-9-]*$/.test(name) ? name : null;
 }
 
-/**
- * Placement gate for the two client-only channels. Refused:
- *
- * - custom-element hosts (`<x-y>`): this slice admits the INTRINSIC DOM
- *   handler/ref channel; a host's event/ref contract belongs to its owner.
- * - list entry templates: a keyed entry update re-binds the mapper parameter
- *   without re-running the mount, so an installed listener/ref would keep the
- *   first entry's values over reused DOM. The M06b2c per-entry update hook owns
- *   that shape.
- */
+// List entries refresh event handlers, but refs still require a detach/rebind contract.
 export function clientOnlyAttributeAdmitted(
   state: EmitState,
   tag: string,
@@ -77,12 +70,11 @@ export function clientOnlyAttributeAdmitted(
     );
     return false;
   }
-  if (state.listDepth > 0) {
+  if (state.listDepth > 0 && label === 'ref') {
     diag(
       state,
       'OEIR_LEAF_UNSUPPORTED_ATTRIBUTE',
-      `the ${label} channel inside a list entry template needs the per-entry update hook ` +
-        '(M06b2c); keep the handler outside the list entry',
+      'ref inside a list entry template is unsupported; bind it outside the entry',
       span,
     );
     return false;
@@ -90,35 +82,53 @@ export function clientOnlyAttributeAdmitted(
   return true;
 }
 
-/**
- * Install one client-only attachment on an already-created element.
- *
- * - event: evaluate the handler record once (attach-time, matching the class
- *   path's handler Part), validate it is callable, then add one listener that
- *   calls it with the native event. No wrapper/try-catch: a throwing handler is
- *   platform dispatch, not a suppression point. The mount/claim scope owns the
- *   removal, so a throwing later installation step (or a throwing claim) runs
- *   this cleanup through the standard owner rollback while borrowed DOM stays.
- * - ref: evaluate the handler record once, validate callable, call it with the
- *   element and queue the class-path detach: call the returned unsubscribe (if
- *   it is a function) and then call the handler with `null`, even when the
- *   cleanup throws (`finally`).
- */
+/** Bind once per owned node. Entry updates replace the callable behind the listener. */
 export function emitClientOnlyInstall(
   state: EmitState,
   elementVar: string,
   attribute: Extract<FunctionModelAttribute, { readonly kind: 'dynamic' }>,
   record: LoweredExpressionRecord,
+  claimEntry: EmitState['claimEntry'] = null,
 ): void {
   const span = attribute.span;
   const handlerVar = nextName(state, attribute.channel === 'event' ? 'eventHandler' : 'refHandler');
-  pushParts(state, [`const ${handlerVar} = (`, { record }, `${attribute.accessor ?? ''});`], span);
+  const refresh =
+    attribute.channel === 'event' && state.listDepth > 0 ? nextName(state, 'refreshEvent') : null;
+  // A callback may resume after another keyed update. Capture the mapper's
+  // values for this render, while leaving signals and component state live.
+  const names = refresh
+    ? record.reads
+        .filter((read) => isEntryRead(state, read))
+        .map((read) => read.name)
+        .join(', ')
+    : '';
+  const value = refresh ? nextName(state, 'nextHandler') : handlerVar;
+  if (refresh) {
+    push(state, `let ${handlerVar}; function ${refresh}() {`, span);
+    state.indent++;
+  }
+  pushParts(
+    state,
+    [
+      `const ${value} = ${names ? `((${names}) => ` : ''}(`,
+      { record },
+      `${attribute.accessor ?? ''})${names ? `)(${names})` : ''};`,
+    ],
+    span,
+  );
   if (attribute.channel === 'event') {
     push(
       state,
-      `if (typeof ${handlerVar} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(EVENT_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
+      `if (typeof ${value} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(EVENT_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
       span,
     );
+    if (refresh) {
+      push(state, `${handlerVar} = ${value};`);
+      state.indent--;
+      push(state, '}');
+      if (claimEntry) claimEntry.refreshes.push(refresh);
+      else registerRefresh(state, refresh);
+    }
     const eventName = clientOnlyEventName(attribute.name);
     if (eventName === null) {
       diag(
@@ -144,17 +154,24 @@ export function emitClientOnlyInstall(
           ? `(event) => { void ${handlerVar}(event).catch(${report}); }`
           : `${state.helpers.use('guardUpdate')}(${listener}, ${report})`;
     }
-    push(state, `const ${listenerVar} = ${listener};`, span);
-    push(
-      state,
-      `${elementVar}.addEventListener(${quoteGeneratedJavaScriptValue(eventName)}, ${listenerVar});`,
-      span,
-    );
-    push(
-      state,
-      `${state.scopeVar}.add(() => ${elementVar}.removeEventListener(${quoteGeneratedJavaScriptValue(eventName)}, ${listenerVar}));`,
-      span,
-    );
+    const install = () => {
+      if (refresh) push(state, `${refresh}();`);
+      push(state, `const ${listenerVar} = ${listener};`, span);
+      push(
+        state,
+        `${elementVar}.addEventListener(${quoteGeneratedJavaScriptValue(eventName)}, ${listenerVar});`,
+        span,
+      );
+      push(
+        state,
+        `${state.scopeVar}.add(() => ${elementVar}.removeEventListener(${quoteGeneratedJavaScriptValue(eventName)}, ${listenerVar}));`,
+        span,
+      );
+    };
+    // Claim declares the handler at entry scope, but evaluates it only after
+    // structural verification and assignment of the matched client input.
+    if (claimEntry) claimEntry.activate.push(install);
+    else install();
     return;
   }
   push(

@@ -2,7 +2,7 @@
 
 import ts from 'typescript';
 import type { LowerExpressionOptions } from './expression-registry.ts';
-import { isAsyncEventValue } from './async-event-handlers.ts';
+import { eventFunction, isAsyncEventValue } from './async-event-handlers.ts';
 import { CODES, unwrap } from './component-body-grammar.ts';
 import { fromRefusal, lifecycleIntrinsicImport } from './function-frontend-support.ts';
 import type { FunctionExpressionRef, FunctionModelFragment } from './function-model.ts';
@@ -109,7 +109,6 @@ export const expressionMethods = {
     options: {
       readonly setupCondition?: true;
       readonly event?: true | undefined;
-      readonly asyncEvent?: true;
       readonly componentRegistry?: LowerExpressionOptions['componentRegistry'];
     } = {},
   ): FunctionExpressionRef | null {
@@ -120,10 +119,12 @@ export const expressionMethods = {
     // `props.children && …` test would otherwise pass the opaque recipe object
     // to a value consumer. JSX subtrees are skipped: they are replaced by recipe
     // references, and their own child slots are built by the node walk.
+    const asyncEvent =
+      options.event === true && isAsyncEventValue(node, this.resolved, this.eventBindings);
     const { children, misplacedRef, handle } = expressionReads(
       this,
       node,
-      mode !== 'handler' && options.asyncEvent !== true && this.refHandleNames.size > 0,
+      mode !== 'handler' && !asyncEvent && this.refHandleNames.size > 0,
     );
     if (children) {
       this.fail(
@@ -167,10 +168,9 @@ export const expressionMethods = {
       );
       return null;
     }
-    const asyncEvent =
-      options.asyncEvent === true ||
-      (options.event === true && isAsyncEventValue(node, this.resolved, this.asyncEventBindings));
+    const eventRoot = options.event ? eventFunction(node) : undefined;
     const { record, diagnostics } = this.registry.lower(node, mode, {
+      ...(eventRoot ? { eventRoot } : {}),
       ...(this.currentPropsRecord === null ? {} : { propsRecord: this.currentPropsRecord }),
       ...(this.currentPropsMemberPaths === null
         ? {}

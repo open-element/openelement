@@ -485,7 +485,7 @@ export default function MyStatus(props: { ready: boolean }) { return <div>{props
 
 ## Handlers are functions
 
-A handler attribute takes a function value: an inline arrow or a function read from setup scope. The runtime binds it when the element upgrades and invokes it with the DOM event. The value is evaluated while the component body runs, so `onClick={props.on()}` does not name a handler — it *calls* `props.on` during setup, and the value it returns becomes the handler. That still compiles; the mistake is semantic, so pass a reference.
+Pass a function to an event attribute, for example `onClick={props.on}` or `onClick={() => props.on()}`. Writing `onClick={props.on()}` calls it during binding. You can call global `fetch` directly in an inline native event callback or in a synchronous or asynchronous handler declared inside the component with `function` or a `const` arrow. The compiler must verify that the named handler is used only as a native listener. This rule excludes module-level handlers, setup code and SSR.
 
 ```tsx
 import { signal } from '@openelement/element';
@@ -506,7 +506,7 @@ export default function MyToggle(props: { enabled: boolean }) {
 }
 ```
 
-The props table accepts `on` as an ordinary member. What is still true is that the handler position takes a function — a call's return value is not a handler.
+In a keyed list, use `onClick={row.handler}` or an inline callback on a native element. A reused node keeps its listener and receives the current handler. You can change `row.label`. To keep handlers consistent, the compiler rejects reassignment of the captured row, index or mapper locals. List entries reject `ref`. Custom-element hosts and component references reject event and ref bindings. Server function pages cannot bind events.
 
 ## Attributes are literals or admitted channels
 
