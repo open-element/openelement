@@ -168,13 +168,13 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 
 ### 产物体积
 
-以下数字于 2026-12-13 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
+以下数字于 2026-12-14 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
 
 | 指标                  | 数值                                     |
 | ------------------- | -------------------------------------- |
 | 预渲染文档               | 66 个 HTML 文件                           |
 | `sitemap.xml` URL 数 | 64                                     |
-| 静态产物总量              | 10.2 MiB（10,650,227 B）                 |
+| 静态产物总量              | 8.6 MiB（9,068,380 B）                 |
 | island manifest     | 66 份——每页一份                             |
 | 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.3 MiB |
 
@@ -183,26 +183,26 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 10,650,227 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,068,380 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # 每种语言 page_count 32
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,374,125 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,374,165 B
 ```
 
 ### Island bundle
 
-下表基于 2026-12-13 的同一次站点构建，列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
+下表基于 2026-12-14 的同一次站点构建，列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
 
 | Chunk                         | 原始字节    | gzip -9 |
 | ----------------------------- | ------- | ------- |
-| 包含 Element 模块的 JavaScript（5 个文件） | 60,458 | 21,709 |
+| 包含 Element 模块的 JavaScript（5 个文件） | 60,292 | 21,652 |
 | `island-open-button` | 11,179 | 3,221 |
 | `island-open-code-block` | 6,256 | 2,481 |
 | `island-open-copy-button` | 7,841 | 2,447 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
 | `island-open-layer-strip` | 3,654 | 1,576 |
-| `island-open-page-rail` | 26,658 | 6,715 |
+| `island-open-page-rail` | 26,658 | 6,716 |
 | `island-open-registry-lookup` | 19,824 | 6,656 |
 | `island-open-search` | 49,677 | 12,491 |
 | `island-open-site-menu` | 5,750 | 2,173 |
@@ -225,9 +225,9 @@ done
 
 | 路由                       | 客户端载荷（原始） | 不同 chunk 数 |
 | ------------------------ | --------- | ---------- |
-| `/guide/mdx` | 164,975 B | 15 |
-| `/guide/getting-started` | 164,975 B | 15 |
-| `/` | 155,153 B | 17 |
+| `/guide/mdx` | 164,809 B | 15 |
+| `/guide/getting-started` | 164,809 B | 15 |
+| `/` | 154,987 B | 17 |
 
 66 份页面 manifest 合计声明了 11 个 island 标签、318 条记录。`open-search`、`open-site-menu` 和 `open-theme-toggle` 出现在每一页，`open-page-rail` 出现在 52 页，`open-code-block` 出现在 46 页，`open-button` 出现在 8 页。`open-copy-button` 出现在两种语言的首页和贡献指南，`open-registry-lookup` 出现在两种语言的错误参考和 API 参考。`open-counter`、`open-layer-strip` 和 `open-source-toggle` 出现在两种语言的首页。
 
