@@ -671,6 +671,10 @@ export default definePage(AboutPage, { head: { title: 'About' } });
 
 You can name the props parameter `p`, `props`, or another supported identifier. The helper names `__h`, `__t`, and `__ssr` are reserved. For example, with `p` as the parameter, `{p.claim ? <form title={p.title}>{p.label}</form> : null}` renders the form only when selected. The server escapes the title and label in their respective contexts. The `null` branch emits no markup.
 
+In a server page’s JSX children, a nested ternary can select an element or `null`. For example, `{p.hidden ? null : p.closed ? <b>Closed</b> : <i>Open</i>}` skips the read of `p.closed` when the row is hidden.
+
+A keyed list can combine row fields and literals in escaped text, as in `{p.rows.map(row => <li key={row.id}>{row.channel + ' · ' + (row.status ?? 'Unknown')}</li>)}`. Row text supports `+`, `??`, `===`, `!==` and ternaries. If a label depends on an outer variable or a function call, compute it before rendering and include it in the row.
+
 ```ts
 // The descriptor is data, not markup: head, renderIntent, props and error are
 // the whole surface — there is no render() field.

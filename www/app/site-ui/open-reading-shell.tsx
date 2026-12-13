@@ -87,20 +87,14 @@ function OpenReadingShell(props: {
 
   const breadcrumb = computed(() => props.metadata?.breadcrumb ?? '');
   const breadcrumbHref = computed(() => props.metadata?.breadcrumbHref ?? '');
-  // Block branches must be fully static (OEC9012), so both breadcrumb forms stay
-  // in the tree and toggle through `hidden` like the pager links below.
+  // Toggle the link and text in place, as with the pager links below.
   const hideBreadcrumbLink = computed(() => !props.metadata?.breadcrumbHref);
   const hideBreadcrumbText = computed(() => !!props.metadata?.breadcrumbHref);
   const breadcrumbLabel = computed(() => chrome.breadcrumb);
   const pageTitle = computed(() => props.metadata?.title ?? '');
   const accent = computed(() => props.metadata?.accent ?? '');
   const lede = computed(() => props.metadata?.lede ?? '');
-  // Source-freshness meta row: version mark + machine-derived update date. The
-  // row must not EXIST when there is nothing to show: the previous form rendered
-  // it always and only toggled `hidden`, so non-article pages shipped a hidden
-  // row with dangling "Applies to  · Updated " text and an empty `<time
-  // datetime>`. Compiled branches cannot interpolate text (OEC9012), so the row
-  // is a zero-or-one list — an empty list emits no element and no text.
+  // Omit the entire freshness row when either the version or date is missing.
   const freshnessRows = computed((): FreshnessRow[] =>
     props.metadata?.version && props.metadata?.updated
       ? [

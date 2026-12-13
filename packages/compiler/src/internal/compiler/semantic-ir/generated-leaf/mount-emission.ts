@@ -31,6 +31,7 @@ import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification
 import {
   type EmitState,
   push,
+  pushParts,
   nextName,
   recordFor,
   declareReads,
@@ -257,10 +258,9 @@ export function emitNode(
     if (record === null || !declareReads(state, record)) return;
     const dependencies = dependencyNames(state, record);
     if (dependencies === null) return;
-    let textVar: string;
-    if (state.emitTextBoundaries) {
-      const ordinal = textOrdinal(state, node);
-      if (ordinal === null) return;
+    const ordinal = state.emitTextBoundaries ? textOrdinal(state, node) : undefined;
+    if (ordinal === null) return;
+    if (ordinal !== undefined) {
       const boundaryStart = nextName(state, 'textStart');
       push(
         state,
@@ -268,30 +268,38 @@ export function emitNode(
         node.span,
       );
       sink.push({ kind: 'node', name: boundaryStart });
-      const boundaryEnd = nextName(state, 'textEnd');
-      textVar = nextName(state, 'text');
-      push(
-        state,
-        `const ${textVar} = ${state.helpers.global('document')}.createTextNode("");`,
-        node.span,
-      );
-      sink.push({ kind: 'node', name: textVar });
+    }
+    const tracking = runtimeSignalTracking(state, record, records, dependencies);
+    const local = tracking === null && dependencies.length === 0 && readsEntryLocal(state, record);
+    const boundaryEnd = ordinal === undefined ? undefined : nextName(state, 'textEnd');
+    const textVar = nextName(state, 'text');
+    const create = `const ${textVar} = ${state.helpers.global('document')}.createTextNode(`;
+    const direct = local && simpleEntryRead(record);
+    if (direct) {
+      // A fresh Text has no live value to reconcile. Only updates need a comparison.
+      const display = `${state.helpers.use('displayValue')}((`;
+      pushParts(state, [create + display, { record }, ')));'], node.span);
+      const value = `${textVar}Value`;
+      state.refreshStack
+        .at(-1)
+        ?.push(
+          ` const ${value} = ${display}`,
+          { record },
+          `)); if (${textVar}.nodeValue !== ${value}) ${textVar}.nodeValue = ${value};`,
+        );
+    } else {
+      push(state, `${create}"");`, node.span);
+    }
+    sink.push({ kind: 'node', name: textVar });
+    if (boundaryEnd !== undefined) {
       push(
         state,
         `const ${boundaryEnd} = ${state.helpers.use('emitComment')}(${state.helpers.use('textSlotMarker')}(${ordinal}, true));`,
         node.span,
       );
       sink.push({ kind: 'node', name: boundaryEnd });
-    } else {
-      textVar = nextName(state, 'text');
-      push(
-        state,
-        `const ${textVar} = ${state.helpers.global('document')}.createTextNode("");`,
-        node.span,
-      );
-      sink.push({ kind: 'node', name: textVar });
     }
-    const tracking = runtimeSignalTracking(state, record, records, dependencies);
+    if (direct) return;
     if (tracking !== null) {
       emitRuntimeSignalSlot(
         state,
@@ -303,20 +311,9 @@ export function emitNode(
       );
       return;
     }
-    if (dependencies.length === 0) {
-      if (!readsEntryLocal(state, record)) {
-        emitTextWrite(state, textVar, record);
-        return;
-      }
-      if (simpleEntryRead(record)) {
-        state.helpers.needsEntryText = true;
-        emitLocalRefresh(state, node.span, [
-          `__oe_writeText(${textVar}, ${state.helpers.use('displayValue')}((`,
-          { record },
-          ')));',
-        ]);
-        return;
-      }
+    if (dependencies.length === 0 && !local) {
+      emitTextWrite(state, textVar, record);
+      return;
     }
     const refresh = nextName(state, 'refresh');
     push(state, `function ${refresh}() {`, node.span);

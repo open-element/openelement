@@ -220,8 +220,7 @@ function OpenSearch(props: {
               ARIA graph: role=combobox on the input, role=listbox on the
               results, aria-activedescendant across them. The static markup
               carries only the chrome (ids, labels, classes); everything the
-              machine drives is applied at hydration and never SSR'd — the
-              Block branches below stay static (OEC9012). The visually hidden
+              machine drives is applied at hydration. The visually hidden
               label names the listbox through the machine's aria-labelledby
               wiring. */}
           <label id='open-search-results-label' class='sr-only' for='open-search-input'>

@@ -11,8 +11,8 @@
  */
 
 import ts from 'typescript';
-import { pageTextEdit } from './dev-page-hmr.ts';
-import type { Plugin, ViteDevServer } from 'vite';
+import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';
+import type { ErrorPayload, Plugin, ViteDevServer } from 'vite';
 import { createLogger } from '@openelement/element';
 import { isAbsolute, relative, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
@@ -156,6 +156,7 @@ export function createConfigureServerHook(
       let islandDirty = false;
       let recipeDirty = false;
       let structural = false;
+      const pageErrors = new Map<string, ErrorPayload['err']>();
       let packageDirty = false;
       const changedFiles = new Set<string>();
       let rescanTimer: ReturnType<typeof setTimeout> | undefined;
@@ -204,12 +205,12 @@ export function createConfigureServerHook(
               const scanPackagesNow = packageDirty || scanRoutesNow || scanIslandsNow;
               const previousRecipeGraph = state.recipeModuleGraph;
               const files = [...changedFiles];
+              const previousRoutes = state.ctx.phase1.cachedRoutes;
               const pageFile =
                 !structural && scanRoutesNow && !scanIslandsNow && files.length === 1
                   ? relative(absoluteRoutesDir, realPathKey(files[0]!))
                   : undefined;
-              const previous =
-                pageFile && state.ctx.phase1.cachedRoutes.find((r) => r.filePath === pageFile);
+              const previous = pageFile && previousRoutes.find((r) => r.filePath === pageFile);
               structural = false;
               changedFiles.clear();
               routeDirty = false;
@@ -312,7 +313,39 @@ export function createConfigureServerHook(
                 // facts (the island-rescan path already invalidates it).
                 ...(scanIslandsNow || recipeFactsChanged ? [RESOLVED_CLIENT_ENTRY_ID] : []),
               ]);
+              // Every page imports the same SSR entry. A reload while any route
+              // is broken would replace a working document with the SSR error.
+              const recovering = pageErrors.size > 0;
+              const hmr = server.config.server?.hmr;
+              if (scanRoutesNow && !(typeof hmr === 'object' && hmr.overlay === false)) {
+                for (const file of files) {
+                  if (!file.endsWith('.tsx')) continue;
+                  const path = relative(absoluteRoutesDir, realPathKey(file));
+                  const next = state.ctx.phase1.cachedRoutes.find((r) => r.filePath === path);
+                  if (!next?.source) {
+                    pageErrors.delete(path);
+                    continue;
+                  }
+                  if (
+                    !pageErrors.has(path) &&
+                    !next.functionPage &&
+                    !previousRoutes.some((r) => r.filePath === path && r.functionPage)
+                  )
+                    continue;
+                  const err = pageSyntaxError(
+                    sources.sourceFile(file, next.source, ts.ScriptKind.TSX),
+                  );
+                  if (err) pageErrors.set(path, err);
+                  else pageErrors.delete(path);
+                }
+              }
+              const pending = pageErrors.values().next().value;
+              if (pending) {
+                server.hot.send({ type: 'error', err: pending });
+                return;
+              }
               if (
+                !recovering &&
                 previous &&
                 !recipeFactsChanged &&
                 !state.ctx.plugins.i18nOptions &&
@@ -329,14 +362,11 @@ export function createConfigureServerHook(
                       (parent) => parent.type !== 'css' && parent.id !== RESOLVED_ENTRY_ID,
                     ),
                   );
-                const edit =
-                  !shared &&
-                  next?.source &&
-                  pageTextEdit(
-                    previous,
-                    next,
-                    sources.sourceFile(file, next.source, ts.ScriptKind.TSX),
-                  );
+                const source =
+                  !shared && next?.source
+                    ? sources.sourceFile(file, next.source, ts.ScriptKind.TSX)
+                    : undefined;
+                const edit = source && next && pageTextEdit(previous, next, source);
                 if (edit) {
                   const layout = state.resolvedOptions.layout;
                   const data = {

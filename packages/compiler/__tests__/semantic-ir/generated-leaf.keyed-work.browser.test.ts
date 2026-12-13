@@ -286,6 +286,8 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
         `[keyed-work] ${mode} ${JSON.stringify({ ...result.counts, focus: result.focus })}`,
       );
       const { initial, update100, updateSameObject, repair, swap, remove, toggle } = result.counts;
+      // Initial text belongs in createTextNode, without a second characterData write.
+      if (mode === 'mount') expect(initial.dom.text).toBe(0);
       expect(initial.created.rows).toBe(mode === 'claim' ? 0 : 1000);
       expect(remove.destroyed.rows).toBe(1);
       expect(toggle).toMatchObject({ created: { branches: 1 }, destroyed: { branches: 1 } });

@@ -15,6 +15,23 @@ import {
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
+// Server constructors evaluate only the selected arm, including nested blocks.
+function lowerWhen(
+  lowering: Lowering,
+  expr: ts.ConditionalExpression,
+  near: ts.Node,
+  path: number[],
+): ProgramTreeNode {
+  const test = lowering.parseCondition(expr.condition, near);
+  const on = lowering.lowerStaticBranch(expr.whenTrue, near);
+  const off = lowering.lowerStaticBranch(expr.whenFalse, near);
+  const index = lowering.addPart(
+    { k: 'when', signal: test.signal, test, on: [on], off: [off] },
+    path,
+  );
+  return { k: 'part', id: `p${index}`, index };
+}
+
 export const expressionMethods = {
   /**
    * Which refused position a child expression's await actually sits in — the
@@ -98,22 +115,14 @@ export const expressionMethods = {
       if (text === '') return null;
       return { k: 'text', value: text ?? '' };
     }
-    if (ts.isConditionalExpression(expr)) {
-      if (staticOnly) {
-        this.fail(child, 'OEC9012', 'nested Blocks are outside the compiler grammar');
-      }
-      const test = this.parseCondition(expr.condition, child);
-      const on = this.lowerStaticBranch(expr.whenTrue, child);
-      const off = this.lowerStaticBranch(expr.whenFalse, child);
-      const index = this.addPart(
-        { k: 'when', signal: test.signal, test, on: [on], off: [off] },
-        path,
-      );
-      return { k: 'part', id: `p${index}`, index };
-    }
+    if (ts.isConditionalExpression(expr)) return lowerWhen(this, expr, child, path);
     if (ts.isCallExpression(expr)) {
       if (staticOnly) {
-        this.fail(child, 'OEC9012', 'nested Blocks are outside the compiler grammar');
+        this.fail(
+          child,
+          'OEC9012',
+          'nested list mappings and other calls are unsupported in conditional branch children',
+        );
       }
       return this.lowerEach(expr, child, path);
     }
@@ -181,18 +190,7 @@ export const expressionMethods = {
     if (ts.isJsxSelfClosingElement(branch)) {
       return this.lowerElement(branch.tagName, branch.attributes, [], [0], branch, true);
     }
-    // The two near-misses an author (or agent) actually writes get their own
-    // nearest-legal-spelling hint (#1614): a nested ternary fails because one
-    // Block carries one condition, and a text-only ternary fails because a
-    // Block swaps elements, not text. A caller can supply a derived prop.
-    if (ts.isConditionalExpression(branch)) {
-      this.fail(
-        near,
-        'OEC9012',
-        'nested ternaries are outside the compiler grammar — one condition per Block; derive ' +
-          'the decision in the caller and pass it as a boolean prop',
-      );
-    }
+    if (ts.isConditionalExpression(branch)) return lowerWhen(this, branch, near, [0]);
     if (literalValue(branch) !== undefined) {
       this.fail(
         near,

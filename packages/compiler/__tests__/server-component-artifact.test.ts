@@ -501,6 +501,43 @@ test.each(['<User>', ''])(
   },
 );
 
+test('inferred loader results retain lazy nested branches and escaped list expressions', async () => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-loader-'));
+  try {
+    const result = projectServerFixture(
+      dir,
+      `
+      async function load() {
+        const hidden = false;
+        return { hidden, converted: false, rows: [{ id: '1', channel: '', status: '' }] };
+      }
+      export function Page(props: Awaited<ReturnType<typeof load>>) {
+        return <main>
+          {props.hidden ? null : props.converted ? <b>Closed</b> : <i>Open</i>}
+          <slot></slot><ul>{props.rows.map(l => <li key={l.id}>{l.channel + ' · ' + (l.status === '' ? 'Unknown' : l.status)}</li>)}</ul>
+        </main>;
+      }`,
+    );
+    const file = join(dir, 'render.ts');
+    writeFileSync(file, result.code);
+    const { Page } = await import(pathToFileURL(file).href);
+    expect(
+      Page({
+        hidden: true,
+        get converted() {
+          throw Error('unused');
+        },
+        rows: [],
+      }),
+    ).toBe('<main><slot></slot><ul></ul></main>');
+    expect(
+      Page({ hidden: false, converted: false, rows: [{ id: '1', channel: '<a>', status: '' }] }),
+    ).toBe('<main><i>Open</i><slot></slot><ul><li>&lt;a&gt; · Unknown</li></ul></main>');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a generic type parameter unused by the server props needs no runtime carrier', async () => {
   const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
   try {
@@ -522,6 +559,26 @@ test('a generic type parameter unused by the server props needs no runtime carri
 });
 
 test.each([
+  [
+    "function load(){return {['label']:'text'}}; export function Page(p: ReturnType<typeof load>){return <p>{p.label}</p>}",
+    /OEC9032: the server props type needs statically named properties/u,
+  ],
+  [
+    "function load(){return {get label(){return 'text'}}}; export function Page(p: ReturnType<typeof load>){return <p>{p.label}</p>}",
+    /OEC9032: the server props type needs statically named properties/u,
+  ],
+  ...["(row = { id: 'fallback' })", '(...row)', 'async row'].map((parameter): [string, RegExp] => [
+    `export function Page(p: {rows: Array<{id:string}>}){return <ul>{p.rows.map(${parameter} => <li key={row.id}>{row.id}</li>)}</ul>}`,
+    /OEC9013: list mapper must be a synchronous arrow with one named parameter and no default or rest binding/u,
+  ]),
+  [
+    "const item = {label:'outer'}; export function Page(p: {rows: Array<{id:string}>}){return <ul>{p.rows.map(l => <li key={l.id}>{l.id + item.label}</li>)}</ul>}",
+    /OEC9013: item text can use l\.<field> and primitive literals, combined with \+, \?\?, ===, !== or a ternary expression/u,
+  ],
+  [
+    'export function Page(p: {show:boolean, rows: Array<{id:string}>}){return <main>{p.show ? <ul>{p.rows.map(l => <li key={l.id}>{l.id}</li>)}</ul> : null}</main>}',
+    /OEC9012: nested list mappings and other calls are unsupported in conditional branch children/u,
+  ],
   [
     'export function Page<T>(props: { label: T }) { return <p>{props.label}</p>; }',
     /OEC9032: the TypeScript project cannot determine a server runtime type for props member "label"/u,

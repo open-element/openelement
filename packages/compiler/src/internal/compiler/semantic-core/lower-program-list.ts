@@ -11,6 +11,7 @@
  */
 
 import ts from 'typescript';
+import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/part-program';
 import {
@@ -30,6 +31,39 @@ import {
   serverEventHandlerRefusal,
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
+
+// Rebuild only row reads and scalar operators so renaming the mapper's
+// parameter to item cannot capture another binding or change a string literal.
+function rowText(node: ts.Expression, param: string, fields: string[]): string | undefined {
+  const expr = unwrapServerExpression(node);
+  if (
+    ts.isPropertyAccessExpression(expr) &&
+    ts.isIdentifier(expr.expression) &&
+    expr.expression.text === param &&
+    isIdentifier(expr.name.text) &&
+    !expr.questionDotToken
+  ) {
+    fields.push(expr.name.text);
+    return 'item.' + expr.name.text;
+  }
+  const literal = literalValue(expr);
+  if (literal !== undefined && (literal === null || typeof literal !== 'object'))
+    return quote(literal);
+  const read = (value: ts.Expression) => rowText(value, param, fields);
+  if (ts.isConditionalExpression(expr)) {
+    const test = read(expr.condition),
+      yes = read(expr.whenTrue),
+      no = read(expr.whenFalse);
+    if (test && yes && no) return `(${test} ? ${yes} : ${no})`;
+  }
+  if (ts.isBinaryExpression(expr)) {
+    const op = ts.tokenToString(expr.operatorToken.kind);
+    if (op !== '+' && op !== '??' && op !== '===' && op !== '!==') return;
+    const left = read(expr.left),
+      right = read(expr.right);
+    if (left && right) return `(${left} ${op} ${right})`;
+  }
+}
 
 export const listMethods = {
   lowerEach(
@@ -57,9 +91,16 @@ export const listMethods = {
     if (
       !ts.isArrowFunction(arrow) ||
       arrow.parameters.length !== 1 ||
-      !ts.isIdentifier(arrow.parameters[0].name)
+      !ts.isIdentifier(arrow.parameters[0].name) ||
+      arrow.parameters[0].initializer ||
+      arrow.parameters[0].dotDotDotToken ||
+      arrow.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)
     ) {
-      this.fail(near, 'OEC9013', 'list Block mapper must be a single-parameter arrow function');
+      this.fail(
+        arrow,
+        'OEC9013',
+        'list mapper must be a synchronous arrow with one named parameter and no default or rest binding',
+      );
     }
     if (ts.isBlock(arrow.body)) {
       this.fail(near, 'OEC9013', 'list Block mapper must return one JSX element');
@@ -285,7 +326,18 @@ export const listMethods = {
           children.push({ k: 'ival', field: expr.name.text });
           continue;
         }
-        this.fail(child, 'OEC9013', `item child must be {${param}.<field>}`);
+        const text = rowText(expr, param, itemFields);
+        if (text) {
+          const id = this.nextElementId();
+          this.serverExpressionSlots.set(id, `__t(${text})`);
+          children.push(this.addElement(id, 'slot', [], []));
+          continue;
+        }
+        this.fail(
+          child,
+          'OEC9013',
+          `item text can use ${param}.<field> and primitive literals, combined with +, ??, ===, !== or a ternary expression`,
+        );
       }
       if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
         children.push(this.lowerItemElement(child, param, itemFields));

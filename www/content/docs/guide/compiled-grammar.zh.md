@@ -651,6 +651,10 @@ export default definePage(AboutPage, { head: { title: 'About' } });
 
 参数可命名为 `p`、`props` 等受支持的标识符。请避开辅助函数保留名 `__h`、`__t` 和 `__ssr`。以 `p` 为参数时，`{p.claim ? <form title={p.title}>{p.label}</form> : null}` 只在条件成立时渲染表单。服务端分别按属性和文本的规则转义标题与标签。`null` 分支不输出标记。
 
+服务端页面的 JSX 子节点可以用嵌套三元表达式选择元素或 `null`。例如在 `{p.hidden ? null : p.closed ? <b>Closed</b> : <i>Open</i>}` 中，若 `p.hidden` 为真，服务端不会读取 `p.closed`。
+
+带 key 的列表可以组合当前行的字段和字面量，结果按文本转义。例如 `{p.rows.map(row => <li key={row.id}>{row.channel + ' · ' + (row.status ?? 'Unknown')}</li>)}`。行内文本支持 `+`、`??`、`===`、`!==` 和三元表达式。若文案依赖外部变量或函数调用，请在渲染前算好并放入行数据。
+
 ```ts
 // 描述符是数据，不是标记：head、renderIntent、props 与 error 就是
 // 全部表面——没有 render() 字段。

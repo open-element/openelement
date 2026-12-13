@@ -51,6 +51,30 @@ test('the 404 template reloads arbitrary unmatched URLs', () => {
   expect(pageTextEdit(home, { ...home, source: next }, file)?.to).toBe('Lost');
 });
 
+test('page edits follow fragments but never skip an early return or enter a custom host', () => {
+  const edit = (body: string) => {
+    const source = 'function Page(){' + body + '}';
+    const route = {
+      path: '/',
+      type: 'page' as const,
+      functionPage: 'Page',
+      filePath: 'index.tsx',
+      varName: 'Page',
+      source,
+    };
+    const next = source.replace('Before', 'After');
+    return pageTextEdit(
+      route,
+      { ...route, source: next },
+      ts.createSourceFile(route.filePath, next, ts.ScriptTarget.Latest, true),
+    );
+  };
+  const view = 'return <><main><><p>Before</p></></main></>';
+  expect(edit('const x = 1;' + view)?.tags).toEqual(['p', 'main']);
+  expect(edit('if (!ready) return null;' + view)).toBeUndefined();
+  expect(edit('return <app-card><p>Before</p></app-card>')).toBeUndefined();
+});
+
 test.each([
   ['/%61bout', '/about', 'updated'],
   ['/中文 页面/', '/中文 页面', 'updated'],

@@ -482,11 +482,6 @@ export function generateLeafModule(
       '}',
     );
   }
-  if (helpers.needsEntryText) {
-    headerLines.push(
-      'function __oe_writeText(node, value) { if (node.nodeValue !== value) node.nodeValue = value; }',
-    );
-  }
   if (helpers.needsPropWriteBinding) {
     headerLines.push(...PROP_WRITE_BINDING_HELPER);
   }
