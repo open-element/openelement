@@ -40,11 +40,10 @@ function rowText(node: ts.Expression, param: string, fields: string[]): string |
     ts.isPropertyAccessExpression(expr) &&
     ts.isIdentifier(expr.expression) &&
     expr.expression.text === param &&
-    isIdentifier(expr.name.text) &&
-    !expr.questionDotToken
+    isIdentifier(expr.name.text)
   ) {
     fields.push(expr.name.text);
-    return 'item.' + expr.name.text;
+    return (expr.questionDotToken ? 'item?.' : 'item.') + expr.name.text;
   }
   const literal = literalValue(expr);
   if (literal !== undefined && (literal === null || typeof literal !== 'object'))
@@ -166,6 +165,16 @@ export const listMethods = {
       },
       path,
     );
+    const receiver = unwrapServerExpression(callee.expression);
+    const props = ts.isPropertyAccessExpression(receiver) && !!receiver.questionDotToken;
+    if (props || callee.questionDotToken || expr.questionDotToken) {
+      (this.optionalListCalls ??= new Map()).set(index, {
+        props,
+        grouped: props && receiver !== callee.expression,
+        array: !!callee.questionDotToken,
+        method: !!expr.questionDotToken,
+      });
+    }
     return { k: 'part', id: `p${index}`, index };
   },
 
@@ -268,7 +277,9 @@ export const listMethods = {
         isIdentifier(attrExpr.name.text)
       ) {
         itemFields.push(attrExpr.name.text);
-        iattrs.push([name, attrExpr.name.text]);
+        const binding: [string, string] = [name, attrExpr.name.text];
+        if (attrExpr.questionDotToken) (this.optionalItemAttributes ??= new Set()).add(binding);
+        iattrs.push(binding);
         continue;
       }
       const literal = literalValue(prop.initializer.expression);
@@ -318,6 +329,7 @@ export const listMethods = {
         }
         if (
           ts.isPropertyAccessExpression(expr) &&
+          !expr.questionDotToken &&
           ts.isIdentifier(expr.expression) &&
           expr.expression.text === param &&
           isIdentifier(expr.name.text)

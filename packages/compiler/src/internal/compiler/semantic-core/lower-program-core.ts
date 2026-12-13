@@ -85,6 +85,12 @@ export class Lowering {
    */
   readonly serverExpressionSlots: Map<string, string> = new Map<string, string>();
   readonly serverAttributeReads: Map<number, string> = new Map<number, string>();
+  // Optional operators belong to individual reads, not to a field shared by several slots.
+  optionalListCalls?: Map<
+    number,
+    { props: boolean; grouped: boolean; array: boolean; method: boolean }
+  >;
+  optionalItemAttributes?: Set<readonly [string, string]>;
   readonly server: ServerComponentBindings;
   readonly plainFieldNames: Set<string>;
   readonly sf: ts.SourceFile;

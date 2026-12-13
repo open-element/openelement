@@ -154,7 +154,13 @@ export class ConstructorEmitter {
         const signal = this.identifier(part.signal, 'the list sink');
         // The mapper body is a constructor expression emitted from the lowered
         // item tree. Its literal boundary is covered by server-component-codegen-boundary.
-        return `${this.parameter}.${signal}.map((item) => ${this.node(part.item[0], true)}).join('')`;
+        const chain = this.lowering.optionalListCalls?.get(node.index);
+        const rows = `${this.parameter}${chain?.props ? '?.' : '.'}${signal}`;
+        // Grouping ends short-circuiting: (p?.rows).map must still throw for missing rows.
+        const receiver = chain?.grouped ? `(${rows})` : rows;
+        const map = `${receiver}${chain?.array ? '?.' : '.'}map${chain?.method ? '?.' : ''}`;
+        const html = `${map}((item) => ${this.node(part.item[0], true)}).join('')`;
+        return chain ? `(${html} ?? '')` : html;
       }
       return this.fail(
         this.sf,
@@ -248,9 +254,11 @@ export class ConstructorEmitter {
     // `__h` re-applies the value semantics the class serializer's
     // itemAttributeEmission owns: `true` emits a bare attribute,
     // false/null/undefined omit, anything else serializes with String().
-    for (const [name, field] of node.iattrs ?? []) {
+    for (const binding of node.iattrs ?? []) {
+      const [name, field] = binding;
+      const access = this.lowering.optionalItemAttributes?.has(binding) ? '?.' : '.';
       const itemField = this.identifier(field, 'the item attribute field');
-      attrEntries.push(`${quote(name)}: item.${itemField}`);
+      attrEntries.push(`${quote(name)}: item${access}${itemField}`);
     }
     // Avoid constructing empty attributes for __h. Preserve the props object for __ssr.
     const attrsText =

@@ -140,7 +140,7 @@ const INDEX_ROUTE = `import { definePage } from '@openelement/router';
 import '../islands/dev-css-card.tsx';
 import '../islands/dev-css-light-card.tsx';
 
-export function DevCssPage() {
+export const DevCssPage = () => {
   const padding = 'p-6';
   return (
     <main id='dev-css-page' class={padding}>
@@ -171,11 +171,9 @@ function writeFixture(): void {
   writeFileSync(join(FIXTURE_DIR, 'app/islands/card.css'), CARD_CSS, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/light-card.css'), LIGHT_CARD_CSS, 'utf8');
   // The stylesheet exercises both a public URL and a source-relative asset.
-  writeFileSync(join(FIXTURE_DIR, 'public/card.png'), Buffer.from(CARD_PNG_BASE64, 'base64'));
-  writeFileSync(
-    join(FIXTURE_DIR, 'app/islands/card-sibling.png'),
-    Buffer.from(CARD_PNG_BASE64, 'base64'),
-  );
+  const png = Buffer.from(CARD_PNG_BASE64, 'base64');
+  writeFileSync(join(FIXTURE_DIR, 'public/card.png'), png);
+  writeFileSync(join(FIXTURE_DIR, 'app/islands/card-sibling.png'), png);
   writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-card.tsx'), CARD_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-light-card.tsx'), LIGHT_CARD_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_ROUTE);
@@ -892,11 +890,10 @@ test('page text edits preserve islands, focus and input under a non-root base', 
       field.focus();
       return { field, host: document.querySelector('dev-css-card') };
     });
+    const edit = (text: string) =>
+      writeFileSync(route, INDEX_ROUTE.replace('unrelated document text', text));
     for (const value of ['Edited once', 'Edited twice', 'Edited']) {
-      writeFileSync(
-        route,
-        INDEX_ROUTE.replace('unrelated document text', '\n    ' + value + '\n  '),
-      );
+      edit('\n    ' + value + '\n  ');
       await page.getByText(value, { exact: true }).waitFor({ timeout: 5000 });
       expect(
         await input.evaluate(
@@ -930,16 +927,22 @@ test('page text edits preserve islands, focus and input under a non-root base', 
     await saveWhileBroken(INDEX_ROUTE);
     await saveWhileBroken(INDEX_ROUTE + '\nconst brokenAgain = ;');
     await saveWhileBroken();
-    writeFileSync(route, INDEX_ROUTE.replace('unrelated document text', 'Recovered'));
+    edit('Recovered');
     await page.getByText('Recovered', { exact: true }).waitFor({ timeout: 5000 });
     expect(await page.locator('vite-error-overlay').count()).toBe(0);
     expect(documents).toBe(1);
-    writeFileSync(
-      route,
-      INDEX_ROUTE.replace('unrelated document text', '<strong>Structural</strong>'),
-    );
-    await page.locator('#unrelated strong').waitFor({ timeout: 5000 });
+    await page.waitForLoadState('networkidle');
+    writeFileSync(route, '');
+    await page.locator('vite-error-overlay').waitFor({ state: 'attached', timeout: 10000 });
+    expect(await page.locator('#unrelated').textContent()).toBe('Recovered');
+    expect(documents).toBe(1);
+    writeFileSync(route, INDEX_ROUTE);
+    await page.getByText('unrelated document text', { exact: true }).waitFor({ timeout: 10000 });
+    await page.waitForLoadState('networkidle');
     expect(documents).toBe(2);
+    edit('<strong>Structural</strong>');
+    await page.locator('#unrelated strong').waitFor({ timeout: 5000 });
+    expect(documents).toBe(3);
   } finally {
     rmSync(ABOUT_ROUTE, { force: true });
     writeFileSync(route, INDEX_ROUTE);

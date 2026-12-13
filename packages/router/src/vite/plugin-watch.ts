@@ -322,7 +322,7 @@ export function createConfigureServerHook(
                   if (!file.endsWith('.tsx')) continue;
                   const path = relative(absoluteRoutesDir, realPathKey(file));
                   const next = state.ctx.phase1.cachedRoutes.find((r) => r.filePath === path);
-                  if (!next?.source) {
+                  if (next?.source === undefined) {
                     pageErrors.delete(path);
                     continue;
                   }

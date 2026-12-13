@@ -9,10 +9,12 @@ export function pageSyntaxError(file: ts.SourceFile): ErrorPayload['err'] | unde
     readonly parseDiagnostics?: readonly ts.Diagnostic[];
   };
   const error = parseDiagnostics?.[0];
-  if (!error) return;
-  const { line, character } = file.getLineAndCharacterOfPosition(error.start ?? 0);
+  if (!error && file.statements.length) return;
+  const { line, character } = file.getLineAndCharacterOfPosition(error?.start ?? 0);
   return {
-    message: ts.flattenDiagnosticMessageText(error.messageText, '\n'),
+    message: error
+      ? ts.flattenDiagnosticMessageText(error.messageText, '\n')
+      : 'Page module is empty',
     stack: '',
     id: file.fileName,
     loc: { file: file.fileName, line: line + 1, column: character },
@@ -49,37 +51,42 @@ export function pageTextEdit(
   )
     return;
 
-  const fn = file.statements.find(
-    (s): s is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(s) && s.name?.text === before.functionPage,
-  );
-  const statements = fn?.body?.statements;
-  const statement = statements?.at(-1);
-  if (!statements || !statement || !ts.isReturnStatement(statement)) return;
-  for (const s of statements) {
-    if (s === statement) break;
-    if (!ts.isVariableStatement(s) || !(s.declarationList.flags & ts.NodeFlags.Const)) return;
+  let root: ts.ConciseBody | undefined;
+  for (const s of file.statements) {
+    if (ts.isFunctionDeclaration(s) && s.name?.text === before.functionPage) root = s.body;
+    if (!ts.isVariableStatement(s) || !(s.declarationList.flags & ts.NodeFlags.Const)) continue;
+    const [decl] = s.declarationList.declarations;
+    if (
+      decl &&
+      ts.isIdentifier(decl.name) &&
+      decl.name.text === before.functionPage &&
+      decl.initializer &&
+      ts.isArrowFunction(decl.initializer)
+    )
+      root = decl.initializer.body;
   }
-  let root = statement.expression;
+  if (root && ts.isBlock(root)) {
+    const last = root.statements.at(-1);
+    if (!last || !ts.isReturnStatement(last)) return;
+    for (const s of root.statements) {
+      if (s === last) break;
+      if (!ts.isVariableStatement(s) || !(s.declarationList.flags & ts.NodeFlags.Const)) return;
+    }
+    root = last.expression;
+  }
   while (root && ts.isParenthesizedExpression(root)) root = root.expression;
   let start = 0;
   while (start < old.length && old[start] === next[start]) start++;
   const tags: string[] = [];
-  function visitChild(node: ts.JsxElement | ts.JsxFragment): PageEdit | undefined {
-    const child = node.children.find((c) => c.pos <= start && c.end > start);
-    return child && visit(child);
-  }
   const visit = (node: ts.Node): PageEdit | undefined => {
-    if (ts.isJsxFragment(node)) {
-      return visitChild(node);
-    }
     if (!ts.isJsxElement(node) || node.pos > start || node.end <= start) return;
     const tag = node.openingElement.tagName.getText(file);
     if (!/^[a-z][a-z0-9]*$/.test(tag)) return;
     tags.push(tag);
     const text = node.children[0];
     if (node.children.length !== 1 || !text || !ts.isJsxText(text)) {
-      return visitChild(node);
+      const child = node.children.find((c) => c.pos <= start && c.end > start);
+      return child && visit(child);
     }
     if (!/^(h[1-6]|p|span|strong|em|li|a|small|label|button|div)$/.test(tag)) return;
     const end = text.end + old.length - next.length;

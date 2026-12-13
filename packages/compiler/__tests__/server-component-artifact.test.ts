@@ -538,6 +538,37 @@ test('inferred loader results retain lazy nested branches and escaped list expre
   }
 });
 
+test('optional server lists and row reads keep their short-circuit boundaries', async () => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-optional-list-'));
+  try {
+    const result = compile(`
+      export function Page(p: { rows?: Array<{id: string; label: string} | null> }) {
+        return <ul>{p.rows?.map(row => <li key={row?.id} title={row?.label}>{row?.label}</li>)}</ul>;
+      }
+      export function Nested(p: { rows: Array<{id: string; label: string} | null> }) {
+        return <ul>{p?.rows.map?.(row => <li key={row?.id}>{row?.label ?? 'empty'}</li>)}</ul>;
+      }
+      export function Grouped(p: { rows: Array<{id: string}> }) {
+        return <ul>{(p?.rows).map(row => <li key={row.id}>{row.id}</li>)}</ul>;
+      }
+    `)!;
+    const file = join(dir, 'render.ts');
+    writeFileSync(file, result.code);
+    const { Page, Nested, Grouped } = await import(pathToFileURL(file).href);
+    expect(Page({})).toBe('<ul></ul>');
+    expect(Nested(null)).toBe('<ul></ul>');
+    expect(Nested({ rows: {} })).toBe('<ul></ul>');
+    expect(Nested({ rows: [null] })).toBe('<ul><li>empty</li></ul>');
+    expect(() => Nested({})).toThrow(TypeError);
+    expect(() => Grouped(null)).toThrow(TypeError);
+    expect(Page({ rows: [null, { id: '1', label: '<x>' }] })).toBe(
+      '<ul><li></li><li title="&lt;x&gt;">&lt;x&gt;</li></ul>',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a generic type parameter unused by the server props needs no runtime carrier', async () => {
   const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
   try {
