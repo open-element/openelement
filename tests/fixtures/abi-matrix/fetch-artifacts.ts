@@ -13,11 +13,7 @@
  *    built from the candidate tree. The tree is reconstructed in a DETACHED
  *    temporary worktree (HEAD plus every uncommitted tracked change and
  *    untracked, non-ignored file, so a developer's working tree is what is
- *    qualified) and, when the candidate is still at a prior version, stamped to
- *    the lock's candidate target with the release tooling (`version-bump --write`) in
- *    that temporary tree only — the repository version is never changed. Once
- *    the real candidate bump lands the same code path runs without the
- *    bump and the matrix must be re-run (the lock records that obligation).
+ *    qualified). The source version must match the locked candidate version.
  *
  * Everything is written under a git-ignored cache directory and hash-verified
  * fail-closed (see cache.ts). Any hash mismatch aborts; the matrix never uses an
@@ -91,12 +87,7 @@ export interface CandidateState {
   readonly dirtyFiles: readonly string[];
   /** Untracked, non-ignored files carried into the temporary tree. */
   readonly untrackedFiles: readonly string[];
-  /** The candidate tree's package version before staging. */
   readonly version: string;
-  /** The target version for candidate artifacts. */
-  readonly stagedVersion: string;
-  /** `direct` when the candidate already is the target version; else a temp-tree bump. */
-  readonly mode: 'direct' | 'temp-version-bump';
 }
 
 /** One materialized artifact plus the provenance the evidence reports. */
@@ -195,13 +186,9 @@ export function describeCandidate(repoRoot: string, lock: MatrixLock): Candidate
     .sort();
   const version = readPackageVersion(join(repoRoot, 'packages/element/package.json'));
   const target = lock.candidate.targetVersion;
-  const mode = version === target ? 'direct' : 'temp-version-bump';
-  if (mode === 'temp-version-bump' && !lock.candidate.versionBump.fromVersions.includes(version)) {
+  if (version !== target) {
     throw new CacheError(
-      `the candidate tree is at ${version}, which the lock does not stage to ${target} ` +
-        `(known staging sources: ${lock.candidate.versionBump.fromVersions.join(', ')}). Re-pin ` +
-        'tests/fixtures/abi-matrix/abi-matrix.lock.json for this release train — the matrix refuses ' +
-        'to guess which version the candidate side should be.',
+      `candidate version ${version} does not match locked target ${target} in abi-matrix.lock.json`,
     );
   }
   const overlayParts = [
@@ -219,12 +206,10 @@ export function describeCandidate(repoRoot: string, lock: MatrixLock): Candidate
     dirtyFiles,
     untrackedFiles,
     version,
-    stagedVersion: target,
-    mode,
   };
 }
 
-/** The cache key of a candidate-tree artifact (tree + overlay + staged version). */
+/** The cache key of a candidate-tree artifact (tree + overlay + source version). */
 export function candidateKey(
   lock: MatrixLock,
   candidate: CandidateState,
@@ -232,7 +217,7 @@ export function candidateKey(
 ): string {
   const artifact = lock.artifacts[artifactId]!;
   return artifactKey(artifactId, artifact, {
-    candidateTreeKey: `${candidate.treeSha}:${candidate.overlayKey}:${candidate.stagedVersion}`,
+    candidateTreeKey: `${candidate.treeSha}:${candidate.overlayKey}:${candidate.version}`,
   });
 }
 
@@ -364,8 +349,7 @@ function runStep(label: string, command: string, args: readonly string[], cwd: s
   }
 }
 
-/** Install and, when the tree is still the previous version, stamp it to the target. */
-function prepareCandidateTree(tree: string, candidate: CandidateState): void {
+function prepareCandidateTree(tree: string): void {
   try {
     runStep('candidate tree pnpm install', 'pnpm', ['install', '--frozen-lockfile'], tree);
   } catch (error) {
@@ -374,14 +358,6 @@ function prepareCandidateTree(tree: string, candidate: CandidateState): void {
       `cannot install the candidate tree (registry/store unavailable or the uncommitted changes ` +
         `altered dependencies): ${(error as Error).message}`,
       { cause: error },
-    );
-  }
-  if (candidate.mode === 'temp-version-bump') {
-    runStep(
-      'candidate version bump',
-      process.execPath,
-      ['tools/repo/version-bump.ts', candidate.stagedVersion, '--write'],
-      tree,
     );
   }
 }
@@ -407,10 +383,10 @@ function buildCandidateArtifacts(
   log: (message: string) => void,
 ): Map<string, Map<string, Buffer>> {
   const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-matrix-cand-')));
-  log(`candidate build tree: ${scratch} (${candidate.mode})`);
+  log(`candidate build tree: ${scratch}`);
   try {
     const tree = createCandidateTree(REPO_ROOT, candidate, scratch);
-    prepareCandidateTree(tree, candidate);
+    prepareCandidateTree(tree);
     runStep(
       'candidate pack:dry-run',
       process.execPath,
@@ -440,7 +416,7 @@ function buildCandidateArtifacts(
       );
     }
 
-    const version = candidate.stagedVersion;
+    const version = candidate.version;
     const result = new Map<string, Map<string, Buffer>>();
     for (const [artifactId, artifact] of Object.entries(lock.artifacts)) {
       if (artifact.source.type !== 'candidate-tree') continue;
@@ -607,20 +583,11 @@ export async function resolveAllArtifacts(
   const lockPath = join(FIXTURE_DIR, 'abi-matrix.lock.json');
   const lock = loadLock(lockPath);
   const lockSha256 = sha256Bytes(readFileSync(lockPath));
+  const candidate = describeCandidate(REPO_ROOT, lock);
   const cacheDir = resolve(options.cacheDir ?? DEFAULT_CACHE_DIR);
   if (options.offline !== true) mkdirSync(cacheDir, { recursive: true });
   const manifest: CacheManifest = readCacheManifest(cacheDir);
-  const candidate = describeCandidate(REPO_ROOT, lock);
-  if (candidate.mode === 'temp-version-bump') {
-    log(
-      `candidate tree is ${candidate.version}; the candidate side is staged to ` +
-        `${candidate.stagedVersion} in a temporary worktree (no repository version change)`,
-    );
-  } else {
-    log(
-      `candidate tree is already ${candidate.version}; the candidate side is built directly from it`,
-    );
-  }
+  log(`building candidate ${candidate.version} from the source tree`);
 
   let pinnedTree: PinnedTreeProvenance = {
     commit: '',

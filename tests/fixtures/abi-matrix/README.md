@@ -56,11 +56,8 @@ exact versions. Each cell uses the toolchain matching its runtime.
 The candidate side is built in a **detached temporary worktree** that reproduces the
 candidate tree (committed `HEAD` plus every uncommitted tracked change and
 untracked non-ignored file), so the matrix qualifies the developer's working
-tree, not a stale checkout. When the candidate is already `1.0.0-alpha.19`, the
-runner builds directly from it; if run before a version bump, the worktree is
-stamped to the target version with the release tooling
-(`node tools/repo/version-bump.ts <target> --write`) **in the temporary tree
-only**, and the matrix must be re-run after the real bump lands.
+tree. The source version must match the lock's candidate target before
+any cache lookup or build.
 
 Artifacts live in the git-ignored `.cache/` (restored in CI with
 `actions/cache`) and every file is sha256-verified fail-closed before use:
@@ -108,7 +105,7 @@ the observation and the rows that prove it.
 
 - `abi-matrix.lock.json` — the reviewed data contract: artifact sources, pins,
   the three-version table, the claims (rows: no N−1 promise, no ABI v2), the
-  candidate staging rule and the four cells with their expected outcomes.
+  candidate version check and the four cells with their expected outcomes.
 - `lock.ts` — lock schema + validation + the expectation algebra (dependency-free).
 - `cache.ts` — content-addressed, hash-verified fail-closed cache.
 - `fetch-artifacts.ts` — registry fetch, pinned-tree generation, candidate-tree

@@ -578,6 +578,17 @@ describe('previously untested refused shapes keep a located OEC9032', () => {
 });
 
 describe('a Promise is not a normal child (M14-2)', () => {
+  test('conditional JSX still refuses a Promise at its text sink', () => {
+    const source = `
+      export function Page(props: { show: boolean; p: Promise<string> }) {
+        return <main>{props.show ? <p>{props.p}</p> : null}</main>;
+      }
+    `;
+    expect(diagnosticsOf(source)).toMatchObject([
+      { code: 'OEC9032', ...locationOf(source, '{props.p}') },
+    ]);
+  });
+
   test('an annotated Promise prop read as text is refused at the read', () => {
     const source = `
       export async function Page(props: { p: Promise<string> }) {

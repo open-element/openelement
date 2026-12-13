@@ -40,48 +40,14 @@ function sectionFor(url: string, locale: string): string {
 /** spreadProps scopes its per-node attr diff by this id. */
 const MACHINE_SCOPE = 'open-search';
 
-export interface RuntimeCallbacks {
-  /** The controller's dialog close (machine dismissals funnel here). */
-  onClose: (host: SearchHost) => void;
-}
-
 export interface SearchRuntime {
-  /** Open the combobox popup (the dialog-open path). */
-  open: () => void;
-  /** Close the popup and reset the machine's input mirror. */
-  close: () => void;
-  /** Load (once) and run a Pagefind round against the field's value. */
-  runSearch: (host: SearchHost) => void;
-  /** Load the Pagefind index if it is not loaded yet. */
-  loadIndex: (host: SearchHost) => void;
-  /**
-   * Re-apply machine props and mirror the rendered hits into the machine's
-   * collection, so keyboard traversal walks the list the view shows.
-   */
-  syncHits: (host: SearchHost, hits: SearchHit[]) => void;
-  /**
-   * Teardown: remove listeners AND every machine-written attribute — the
-   * compiled runtime re-claims its SSR markup when the host re-connects and
-   * fails closed on any attribute the program does not declare.
-   */
-  teardown: () => void;
+  open(): void;
+  close(): void;
+  runSearch(): void;
+  loadIndex(): void;
+  syncHits(hits: SearchHit[]): void;
+  teardown(): void;
 }
-
-/** Per-host search-pipeline state (index handle + in-flight round guard). */
-interface PipelineState {
-  pagefind: PagefindModule | null;
-  loaded: boolean;
-  searchSequence: number;
-  /**
-   * How many times the Pagefind entry has been imported. Each retry imports
-   * a fresh URL: a failed dynamic import stays failed in the module map for
-   * its exact specifier, so only a cache-busting query turns the next open
-   * into a real network retry instead of a memoized rejection.
-   */
-  loadAttempts: number;
-}
-
-const pipelines = new WeakMap<SearchHost, PipelineState>();
 
 interface SearchCopy {
   noResults: (query: string) => string;
@@ -122,21 +88,27 @@ function toHit(hit: PagefindResultData, query: string, locale: string): SearchHi
   };
 }
 
-export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbacks): SearchRuntime {
-  let pipeline = pipelines.get(host);
-  if (!pipeline) {
-    pipeline = { pagefind: null, loaded: false, searchSequence: 0, loadAttempts: 0 };
-    pipelines.set(host, pipeline);
-  }
-  const ownedPipeline = pipeline;
-  /**
-   * Set by teardown. Every async continuation (query rounds, the Pagefind
-   * import, queued syncs) checks it before touching the DOM, so work
-   * scheduled by a removed runtime can never act on a reconnected host.
-   */
+export function connectSearchRuntime(
+  host: SearchHost,
+  onClose: (host: SearchHost) => void,
+): SearchRuntime {
+  // One runtime per connection. Closing keeps the index, teardown retires it.
+  let pagefind: PagefindModule | undefined;
+  let loaded = false;
+  let searchSequence = 0;
+  let loadAttempts = 0;
   let disposed = false;
   let positioningEpoch = 0;
   let readyPositioner: HTMLElement | null = null;
+
+  function keepPanelOpen(event: {
+    detail: { target: EventTarget | null };
+    preventDefault(): void;
+  }): void {
+    const target = event.detail.target;
+    if (target instanceof Node && host.querySelector('.panel')?.contains(target))
+      event.preventDefault();
+  }
 
   const machine = new VanillaMachine(combobox.machine, () => ({
     id: MACHINE_SCOPE,
@@ -184,47 +156,17 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
         scheduleSync();
       },
     },
-    onInputValueChange(details) {
-      // Only real typing drives Pagefind; machine-driven value writes
-      // (selection clear, close reset) come back with reason 'script'.
-      if (details.reason === 'input-change' || details.reason === undefined) {
-        // Search first, then ensure the index is on its way. Already-loaded
-        // runtimes answer from the cached module (loadIndex no-ops); a cold
-        // runtime gets its skeleton from runSearch's pre-load branch and the
-        // load's completion re-drives the same query (see loadIndex).
-        runtime.runSearch(host);
-        runtime.loadIndex(host);
-      }
-    },
-    // Moving focus from the input to the close button, a suggestion chip, or
-    // the docs link keeps the dialog open.
-    // Zag's content-scoped focus-outside would otherwise close the popup — and
-    // onOpenChange's false branch closes the whole dialog — before Tab can
-    // reach those controls. Pointer/focus outside the whole host still closes.
-    onFocusOutside(event) {
-      const target = event.detail.target;
-      const dialog = host.querySelector('.panel');
-      if (dialog && target instanceof Node && dialog.contains(target)) event.preventDefault();
-    },
-    onInteractOutside(event) {
-      const target = event.detail.target;
-      const dialog = host.querySelector('.panel');
-      if (dialog && target instanceof Node && dialog.contains(target)) event.preventDefault();
-    },
+    // Tab and pointer navigation inside the dialog must keep the popup open.
+    onFocusOutside: keepPanelOpen,
+    onInteractOutside: keepPanelOpen,
     onOpenChange(details) {
       const target = overlay(host);
       if (details.open) {
         if (target) target.hidden = false;
-        // The idle hint ("type at least 2 characters") is already in the
-        // server-rendered tree, and every close restores it. Re-running the
-        // empty query here only rewrote the same host props and scheduled a
-        // render that could land on top of the reader tabbing through the
-        // recovery controls (focus fell to <body>, so the trap restarted at
-        // the input). Only a non-empty field has a query worth re-driving.
-        // Wait for the first query before fetching the index.
-        if ((input(host)?.value.trim().length ?? 0) >= 2) runtime.runSearch(host);
+        // Keep the existing idle hint to avoid disturbing keyboard focus.
+        if ((input(host)?.value.trim().length ?? 0) >= 2) runSearch();
       } else if (target && !target.hidden) {
-        callbacks.onClose(host);
+        onClose(host);
       }
     },
   }));
@@ -309,8 +251,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
 
   const sync = (resetScroll = false): void => {
     const api = combobox.connect(machine.service, normalizeProps);
-    const apply = (key: string, selector: string, props: Record<string, unknown>) => {
-      const node = host.querySelector(selector);
+    const apply = (key: string, node: Element | null, props: Record<string, unknown>) => {
       if (!node) return;
       if (!touched.has(key)) {
         touched.set(key, { node, original: new Set(node.getAttributeNames()) });
@@ -319,7 +260,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       cleanups.set(key, spreadProps(node, props, MACHINE_SCOPE));
       return node;
     };
-    apply('control', `#${IDS.control}`, api.getControlProps());
+    apply('control', host.querySelector(`#${IDS.control}`), api.getControlProps());
     // The DOM input owns its value: the machine's inputValue lags one
     // microtask behind the user's keystroke (the machine learns it from the
     // input event payload), so re-applying `value` here would wipe the
@@ -328,7 +269,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     // machine; the controller clears the field explicitly on close.
     const inputProps: Record<string, unknown> = { ...api.getInputProps() };
     delete inputProps.value;
-    apply('input', `#${IDS.input}`, inputProps);
+    apply('input', host.querySelector(`#${IDS.input}`), inputProps);
     // Zag double-writes the positioner's style: the static shell comes in via
     // getPositionerProps() while @zag-js/popper writes --x/--y/--reference-width/
     // --z-index imperatively into the same style attribute — some of those
@@ -338,7 +279,11 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     const positionerProps: Record<string, unknown> = { ...api.getPositionerProps() };
     const positionerStyle = positionerProps.style;
     delete positionerProps.style;
-    const positioner = apply('positioner', `#${IDS.positioner}`, positionerProps);
+    const positioner = apply(
+      'positioner',
+      host.querySelector(`#${IDS.positioner}`),
+      positionerProps,
+    );
     // HTMLElement narrowing: the style declarations below need CSSStyleDeclaration.
     if (positioner instanceof HTMLElement && typeof positionerStyle === 'string') {
       if (positionerShell?.node !== positioner) {
@@ -364,7 +309,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       shellKeys.clear();
       for (const key of written) shellKeys.add(key);
     }
-    const content = apply('content', `#${IDS.content}`, api.getContentProps());
+    const content = apply('content', host.querySelector(`#${IDS.content}`), api.getContentProps());
     // The machine owns role=listbox on the results surface, but the role is
     // only valid while option children exist: the idle ("type at least 2
     // characters") and no-results states render a status message, not
@@ -384,31 +329,24 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
         content.removeAttribute('role');
       }
     }
-    apply('label', `#${IDS.label}`, api.getLabelProps());
+    apply('label', host.querySelector(`#${IDS.label}`), api.getLabelProps());
     // Per-hit option props: the anchors are declaratively rendered by the
     // island, so they are (re)spread after every render that changed them.
-    const stale = [...cleanups.keys()].filter((key) => key.startsWith('item:'));
-    for (const key of stale) {
-      cleanups.get(key)?.();
+    for (const [key, cleanup] of cleanups) {
+      if (!key.startsWith('item:')) continue;
+      cleanup();
       cleanups.delete(key);
       touched.delete(key);
     }
     for (const node of host.querySelectorAll<HTMLAnchorElement>('a.result')) {
-      const hit = host.hits.find((candidate) => candidate.href === node.getAttribute('href'));
-      if (!hit) continue;
-      const key = `item:${hit.key}`;
-      if (!touched.has(key)) {
-        touched.set(key, { node, original: new Set(node.getAttributeNames()) });
-      }
-      cleanups.get(key)?.();
-      cleanups.set(
-        key,
-        spreadProps(
+      const href = node.getAttribute('href');
+      const hit = host.hits.find((candidate) => candidate.href === href);
+      if (hit)
+        apply(
+          `item:${hit.key}`,
           node,
           api.getItemProps({ item: { value: hit.key, label: hit.title } }),
-          MACHINE_SCOPE,
-        ),
-      );
+        );
     }
     // The rendered hit list is committed after this sync's prop flush; one
     // frame later the scroller has its final rows and can tell the fade
@@ -416,56 +354,54 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     globalThis.requestAnimationFrame(syncResultsOverflow);
   };
 
-  async function loadIndex(nextHost: SearchHost): Promise<void> {
-    const state = pipelines.get(nextHost);
-    if (!state || state !== ownedPipeline || disposed || state.loaded) return;
-    state.loaded = true;
+  function showEmpty(message: string): void {
+    showMessage(host, message);
+    announce(host, message);
+    runtime.syncHits([]);
+  }
+
+  async function loadIndex(): Promise<void> {
+    if (disposed || loaded) return;
+    loaded = true;
     try {
-      const attempt = ++state.loadAttempts;
+      // Dynamic imports cache rejections by URL. Retry with a fresh URL.
+      const attempt = ++loadAttempts;
       const pagefindUrl =
         attempt === 1 ? '/pagefind/pagefind.js' : `/pagefind/pagefind.js?retry=${attempt}`;
       const module = (await import(/* @vite-ignore */ pagefindUrl)) as PagefindModule;
       // Pagefind selects the language from <html lang>, just like searchLocale().
       await module.init?.();
       await module.options?.({ ranking: { metaWeights: { title: 25 } } });
-      // Cache across dialog closes, never across host teardown and reconnect.
-      const current = pipelines.get(nextHost);
-      if (disposed || current !== ownedPipeline) return;
-      state.pagefind = module;
-      if (overlay(nextHost)?.hidden !== false) return;
-      runtime.runSearch(nextHost);
+      if (disposed) return;
+      pagefind = module;
+      if (overlay(host)?.hidden !== false) return;
+      runSearch();
     } catch {
-      if (disposed || pipelines.get(nextHost) !== ownedPipeline) return;
-      state.loaded = false;
-      if (overlay(nextHost)?.hidden !== false) return;
+      if (disposed) return;
+      loaded = false;
+      if (overlay(host)?.hidden !== false) return;
       console.warn('[open-search] search index missing — run pnpm --dir www run pagefind');
-      showMessage(nextHost, copy().indexMissing);
-      runtime.syncHits(nextHost, []);
-      announce(nextHost, copy().indexMissing);
+      showEmpty(copy().indexMissing);
     }
   }
 
-  function runSearch(nextHost: SearchHost): void {
-    const state = pipelines.get(nextHost);
-    if (!state || state !== ownedPipeline || disposed) return;
-    const query = input(nextHost)?.value.trim() ?? '';
+  function runSearch(): void {
+    if (disposed) return;
+    const query = input(host)?.value.trim() ?? '';
     if (query.length < 2) {
       // Bump the sequence even on this early return: an in-flight request
       // must not land afterwards and re-fill the results.
-      state.searchSequence++;
-      const emptyMessage = searchChromeStrings(searchLocale()).emptyMessage;
-      showMessage(nextHost, emptyMessage);
-      announce(nextHost, emptyMessage);
-      runtime.syncHits(nextHost, []);
+      searchSequence++;
+      showEmpty(searchChromeStrings(searchLocale()).emptyMessage);
       return;
     }
     // Show a skeleton only on first load. Leave existing hits until replaced.
-    if (!nextHost.hasHits) nextHost.searching = true;
-    announce(nextHost, searchChromeStrings(searchLocale()).loadingMessage);
-    if (!state.pagefind) return;
+    if (!host.hasHits) host.searching = true;
+    announce(host, searchChromeStrings(searchLocale()).loadingMessage);
+    if (!pagefind) return;
 
-    const sequence = ++state.searchSequence;
-    void state.pagefind
+    const sequence = ++searchSequence;
+    void pagefind
       .search(query)
       .then(async (response) => ({
         total: response.results.length,
@@ -473,19 +409,10 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       }))
       .then(({ hits, total }) => {
         // A newer query, close or teardown invalidates this round.
-        if (
-          sequence !== state.searchSequence ||
-          disposed ||
-          pipelines.get(nextHost) !== ownedPipeline
-        ) {
-          return;
-        }
-        nextHost.searching = false;
+        if (disposed || sequence !== searchSequence) return;
+        host.searching = false;
         if (hits.length === 0) {
-          const message = copy().noResults(query);
-          showMessage(nextHost, message);
-          announce(nextHost, message);
-          runtime.syncHits(nextHost, []);
+          showEmpty(copy().noResults(query));
           return;
         }
         const locale = searchLocale();
@@ -494,28 +421,23 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
         // Pagefind reports word positions, not match type. Describe only the
         // visible snippets without filtering or requesting another search.
         const phrase = normalizeExcerptText(query, locale).toLowerCase();
+        // A partial title match can outscore a full phrase in segmented text.
+        // Keep Pagefind order within each group and fetch no extra fragments.
+        const titleMatch = (hit: SearchHit) => hit.title.toLowerCase().includes(phrase);
+        visible.sort((a, b) => Number(titleMatch(b)) - Number(titleMatch(a)));
         const related =
           !/["“”]/u.test(query) &&
-          !visible.some(
-            ({ title, text }) =>
-              title.toLowerCase().includes(phrase) || text.toLowerCase().includes(phrase),
-          );
-        nextHost.hits = visible;
-        nextHost.hasHits = true;
-        nextHost.resultCount = related ? `${count} · ${copy().related}` : count;
-        announce(nextHost, nextHost.resultCount);
-        runtime.syncHits(nextHost, nextHost.hits);
+          !visible.some((hit) => titleMatch(hit) || hit.text.toLowerCase().includes(phrase));
+        host.hits = visible;
+        host.hasHits = true;
+        host.resultCount = related ? `${count} · ${copy().related}` : count;
+        announce(host, host.resultCount);
+        runtime.syncHits(host.hits);
       })
       .catch(() => {
         // A failed search keeps previous hits and clears only its own skeleton.
-        if (
-          sequence !== state.searchSequence ||
-          disposed ||
-          pipelines.get(nextHost) !== ownedPipeline
-        ) {
-          return;
-        }
-        nextHost.searching = false;
+        if (disposed || sequence !== searchSequence) return;
+        host.searching = false;
       });
   }
 
@@ -527,7 +449,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     close() {
       // Invalidate every in-flight round FIRST: any result landing after this
       // point is stale and must not re-fill the closed dialog.
-      ownedPipeline.searchSequence++;
+      searchSequence++;
       const api = combobox.connect(machine.service, normalizeProps);
       // Clear the highlight on every dismissal (Esc, close button, backdrop, result navigation) so
       // the input cannot keep pointing at an option node after the overlay
@@ -539,12 +461,12 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     },
     runSearch,
     loadIndex,
-    syncHits(nextHost, hits) {
+    syncHits(hits) {
       // Drop a stale highlight before spreading aria-activedescendant.
       const api = combobox.connect(machine.service, normalizeProps);
       if (api.highlightedValue && !hits.some((hit) => hit.key === api.highlightedValue)) {
         api.clearHighlightValue();
-        clearActiveDescendant(nextHost);
+        clearActiveDescendant(host);
       }
       machine.updateProps({
         collection: combobox.collection({
@@ -556,17 +478,15 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       // microtask above. Re-spread once after that commit so the items
       // receive their role=option / id / aria wiring even when the first
       // flush ran against the previous (empty) row set.
-      const sequence = ownedPipeline.searchSequence;
+      const sequence = searchSequence;
       globalThis.requestAnimationFrame(() => {
-        if (!disposed) sync(hits.length > 0 && sequence === ownedPipeline.searchSequence);
+        if (!disposed) sync(hits.length > 0 && sequence === searchSequence);
       });
     },
     teardown() {
       // Invalidate async work before a new runtime can claim this host.
       disposed = true;
-      ownedPipeline.searchSequence++;
       clearActiveDescendant(host);
-      if (pipelines.get(host) === ownedPipeline) pipelines.delete(host);
       unsubscribe();
       host.removeEventListener('scroll', onResultsScroll, true);
       clearControl.removeEventListener('click', onClear);

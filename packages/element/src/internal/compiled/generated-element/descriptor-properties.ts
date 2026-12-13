@@ -13,7 +13,11 @@ import {
   forbiddenSinkReason,
   isSafeAttributeName,
 } from '@openelement/protocol/forbidden-sinks';
-import { AuthoringErrorCode, frameworkError } from '@openelement/protocol/errors';
+import {
+  AuthoringErrorCode,
+  frameworkError,
+  RUNTIME_MESSAGES_ENABLED as verbose,
+} from '@openelement/protocol/errors';
 import {
   coercePropertyValue,
   type PropertyConversionRecord,
@@ -69,17 +73,19 @@ const UNTRUSTED_HTML_PROPERTY = 'OEIR_SHELL_UNTRUSTED_HTML_PROPERTY';
 export function normalizeProperty(property: GeneratedElementProperty): NormalizedProperty {
   const name = property.name;
   if (typeof name !== 'string' || name.length === 0) {
-    descriptorError('property name must be a non-empty string');
+    descriptorError(verbose && 'property name must be a non-empty string');
   }
   if (RESERVED_PROPERTY_NAMES.has(name)) {
-    descriptorError(`property name "${name}" collides with the element lifecycle surface`);
+    descriptorError(
+      verbose && `property name "${name}" collides with the element lifecycle surface`,
+    );
   }
   const sinkReason = forbiddenSinkReason('prop', name);
   if (sinkReason !== null) {
-    descriptorError(`property name "${name}" is not admissible: ${sinkReason}`);
+    descriptorError(verbose && `property name "${name}" is not admissible: ${sinkReason}`);
   }
   if (!PROPERTY_TYPES.has(property.type)) {
-    descriptorError(`property "${name}" has unsupported type ${String(property.type)}`);
+    descriptorError(verbose && `property "${name}" has unsupported type ${String(property.type)}`);
   }
 
   if (property.type === 'array' || property.type === 'object' || property.type === 'trustedHtml') {
@@ -88,19 +94,21 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
     // value (plain object/string) into trustedHtml.
     if (property.attribute !== null) {
       descriptorError(
-        `property "${name}" type ${property.type} is property-only and must declare ` +
-          'attribute: null (no attribute or JSON wire exists for it)',
+        verbose &&
+          `property "${name}" type ${property.type} is property-only and must declare ` +
+            'attribute: null (no attribute or JSON wire exists for it)',
       );
     }
     if (property.reflect === true) {
       descriptorError(
-        `property "${name}" type ${property.type} cannot reflect: it has no attribute`,
+        verbose && `property "${name}" type ${property.type} cannot reflect: it has no attribute`,
       );
     }
     if (property.type === 'trustedHtml') {
       if (typeof property.default !== 'string') {
         descriptorError(
-          `property "${name}" trustedHtml default must be the generated literal HTML string`,
+          verbose &&
+            `property "${name}" trustedHtml default must be the generated literal HTML string`,
         );
       }
       return {
@@ -113,8 +121,9 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
     }
     if (typeof property.default !== 'function') {
       descriptorError(
-        `property "${name}" ${property.type} default must be a generated fresh-literal factory ` +
-          '(the descriptor never holds a mutable module-level default)',
+        verbose &&
+          `property "${name}" ${property.type} default must be a generated fresh-literal factory ` +
+            '(the descriptor never holds a mutable module-level default)',
       );
     }
     return {
@@ -134,12 +143,12 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
   } else if (typeof property.attribute === 'string' && property.attribute.length > 0) {
     attribute = property.attribute.toLowerCase();
   } else {
-    descriptorError(`property "${name}" has an invalid attribute name`);
+    descriptorError(verbose && `property "${name}" has an invalid attribute name`);
   }
 
   if (attribute !== null && !isSafeAttributeName(attribute)) {
     descriptorError(
-      `property "${name}" attribute "${attribute}" is not a safe HTML attribute name`,
+      verbose && `property "${name}" attribute "${attribute}" is not a safe HTML attribute name`,
       AuthoringErrorCode.UNSAFE_ATTRIBUTE_NAME,
       'validation',
     );
@@ -150,7 +159,8 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
   const parameterDefault = hasParameterDefault(property);
   if (parameterDefault && typeof rawDefault === 'function' && rawDefault() !== undefined) {
     descriptorError(
-      `property "${name}" default must be a string primitive value; the parameter default carrier must return undefined`,
+      verbose &&
+        `property "${name}" default must be a string primitive value; the parameter default carrier must return undefined`,
     );
   }
   if (
@@ -161,8 +171,9 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
     typeof rawDefault !== 'boolean'
   ) {
     descriptorError(
-      `property "${name}" default must be a ${property.type} primitive value; a factory/literal ` +
-        'carrier belongs only to a property-only non-primitive row',
+      verbose &&
+        `property "${name}" default must be a ${property.type} primitive value; a factory/literal ` +
+          'carrier belongs only to a property-only non-primitive row',
     );
   }
   const defaultValue = parameterDefault
@@ -174,11 +185,12 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
       : defaultForType;
   if (!parameterDefault && typeof defaultValue !== property.type) {
     descriptorError(
-      `property "${name}" default must be a ${property.type}, got ${typeof defaultValue}`,
+      verbose &&
+        `property "${name}" default must be a ${property.type}, got ${typeof defaultValue}`,
     );
   }
   if (property.reflect === true && attribute === null) {
-    descriptorError(`property "${name}" requests reflection but declares no attribute`);
+    descriptorError(verbose && `property "${name}" requests reflection but declares no attribute`);
   }
 
   const conversion: PropertyConversionRecord = {

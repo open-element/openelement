@@ -78,7 +78,6 @@ test('LifetimeScope.dispose: one sink spans children, cleanups and range cleanup
     throw new Error('cleanup-later');
   });
   root.addRangeCleanup(() => ran.push('range'));
-  root.connect();
 
   // The child phase runs first and fails first; the parent cleanup and range
   // phases still run, and the later cleanup error never replaces the first.

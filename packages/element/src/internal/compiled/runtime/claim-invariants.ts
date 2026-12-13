@@ -8,7 +8,11 @@
  * @module ./claim-invariants.ts
  */
 
-import { frameworkError, OpenElementError } from '@openelement/protocol/errors';
+import {
+  frameworkError,
+  OpenElementError,
+  RUNTIME_MESSAGES_ENABLED,
+} from '@openelement/protocol/errors';
 import { DATA_OE_LIGHT } from '@openelement/protocol/part-program';
 import { DATA_OE_LIGHT_PROJECTION } from '../generated-element/runtime-only-host-attributes.ts';
 import {
@@ -169,38 +173,18 @@ export function staticAttributeSeedMismatch(
   dynamicNames: readonly string[] = [],
 ): string | null {
   const { attributes } = element;
-  if (declared.length === 0 && dynamicNames.length === 0) {
-    return attributes.length === 0
-      ? null
-      : `static attribute seed count is ${attributes.length}, declared 0`;
-  }
-  if (dynamicNames.length === 0) {
-    if (attributes.length !== declared.length) {
-      return `static attribute seed count is ${attributes.length}, declared ${declared.length}`;
-    }
-    for (let index = 0; index < declared.length; index += 1) {
-      const actual = attributes.item(index);
-      const expected = declared[index];
-      if (actual === null) break;
-      if (expected === undefined) return 'static attribute seed is shorter than declared';
-      const actualName = asciiLower(actual.name);
-      const expectedName = asciiLower(expected.name);
-      if (actualName !== expectedName) {
-        return `static attribute ${expectedName} is out of order (found ${actualName})`;
-      }
-      if (actual.value !== expected.value) {
-        return `static attribute ${expectedName} has value ${describe(actual.value)}, declared ${describe(expected.value)}`;
-      }
-      if (index + 1 === declared.length) return null;
-    }
+  const count = attributes.length;
+  const fixed = dynamicNames.length === 0;
+  if (fixed && count !== declared.length) {
+    return `static attribute seed count is ${count}, declared ${declared.length}`;
   }
   let liveCount = 0;
   let firstMismatch: string | null = null;
-  for (let index = 0; index < attributes.length; index += 1) {
+  for (let index = 0; index < count; index += 1) {
     const attribute = attributes.item(index);
     if (attribute === null) continue;
     const actualName = asciiLower(attribute.name);
-    if (dynamicNames.length > 0 && matchesDynamicName(actualName, dynamicNames)) continue;
+    if (!fixed && matchesDynamicName(actualName, dynamicNames)) continue;
     if (firstMismatch === null && liveCount < declared.length) {
       const expected = declared[liveCount];
       if (expected === undefined) {
@@ -214,6 +198,7 @@ export function staticAttributeSeedMismatch(
         }
       }
     }
+    if (fixed && firstMismatch !== null) return firstMismatch;
     liveCount += 1;
   }
   if (liveCount !== declared.length) {
@@ -246,7 +231,9 @@ export function isExpandedLightRootHost(element: Element): boolean {
   if (element.hasAttribute(DATA_OE_LIGHT_PROJECTION)) {
     throw leafRuntimeError(
       'OEIR_LEAF_UNSUPPORTED_LIGHT_SLOT_PROJECTION',
-      'caller content under a generated light root cannot be claimed interactively because the projected nodes cross parent and child ownership; use a shadow-root child with native slots or keep this composition non-interactive',
+      RUNTIME_MESSAGES_ENABLED
+        ? 'caller content under a generated light root cannot be claimed interactively because the projected nodes cross parent and child ownership; use a shadow-root child with native slots or keep this composition non-interactive'
+        : 'light-root slot projection is unsupported',
     );
   }
   return element.hasAttribute(DATA_OE_LIGHT);

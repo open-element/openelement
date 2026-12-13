@@ -99,7 +99,7 @@ Review one generated execution model, one signal model and one region owner for
 each claimed or mounted instance. Proof comes from authored cases in real
 browsers, produced server bytes, actual browser-entry graph artifacts and
 independent packed consumers. Each result belongs to its recorded revision and
-artifact scope. [Qualification contract](./alpha16-18-execution-plan.md) · [Semantic test matrix](./alpha16-18-semantic-test-matrix.md)
+artifact scope. [Runtime qualification](./compiler-and-element-runtime.md#qualification)
 
 Cold-load cost includes JavaScript requests and bytes across the reachable entry
 graph. Claim and later updates have separate costs in structure checks, binding

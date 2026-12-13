@@ -258,22 +258,21 @@ function directErrorCode(
 export function collectRuntimeCodes(text: string, path: string, failures: string[]): RuntimeCode[] {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const codes: RuntimeCode[] = [];
+  // Only earlier, same-module literal const bindings can supply a map value.
+  const literals = new Map<string, string>();
   const visit = (node: ts.Node): void => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      RUNTIME_MAP.test(node.name.text) &&
-      node.initializer
-    ) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       const statement = node.parent.parent;
-      const exported =
+      const topLevel = ts.isVariableStatement(statement) && statement.parent === source;
+      if (topLevel && statement.declarationList.flags & ts.NodeFlags.Const) {
+        const literal = unwrapExpression(node.initializer);
+        if (ts.isStringLiteralLike(literal)) literals.set(node.name.text, literal.text);
+      }
+      if (
+        RUNTIME_MAP.test(node.name.text) &&
         ts.isVariableStatement(statement) &&
-        ts.canHaveModifiers(statement) &&
-        (ts
-          .getModifiers(statement)
-          ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ??
-          false);
-      if (exported) {
+        statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+      ) {
         const mapName = node.name.text;
         const initializer = unwrapExpression(node.initializer);
         if (!ts.isObjectLiteralExpression(initializer)) {
@@ -286,9 +285,10 @@ export function collectRuntimeCodes(text: string, path: string, failures: string
               continue;
             }
             const valueNode = unwrapExpression(property.initializer);
-            const value =
-              ts.isStringLiteral(valueNode) || ts.isNoSubstitutionTemplateLiteral(valueNode)
-                ? valueNode.text
+            const value = ts.isStringLiteralLike(valueNode)
+              ? valueNode.text
+              : topLevel && ts.isIdentifier(valueNode)
+                ? (literals.get(valueNode.text) ?? '')
                 : '';
             if (value === '') {
               failures.push(`${path}: ${mapName}.${property.name.text} has no static value`);

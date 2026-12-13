@@ -93,14 +93,11 @@ on textarea. The property seed restores the initial body on the client, while
 the no-JavaScript textarea remains blank. [Property-seed seam](./seams.md) ·
 [Notes fixture](../../tests/fixtures/router-native-framework/)
 
-## 5. Old `__h` wire is incompatible
-
-The old `__h` / `__t` server output has no text markers. The generated claim
-reports `OEIR_LEAF_CLAIM_MISMATCH` on those pair-free bytes. The
+Missing text markers cause `OEIR_LEAF_CLAIM_MISMATCH`. The
 [clean-path browser case](../../packages/compiler/__tests__/semantic-ir/generated-leaf.claim.browser.clean-path-browser.test.ts)
-checks the refusal and claims the matched generated producer.
+checks both rejection and successful claim with the matching producer.
 
-## 6. Conditions and lists
+## 5. Conditions and lists
 
 The fixed `oe:when` and `oe:/when` pair bounds a condition without an ordinal
 or branch id. Mount and SSR emit the selected branch between those comments,
@@ -117,7 +114,7 @@ mapper parameter after same-key replacement. Branch builders keep their own
 refresh bindings. [List protocol](./m08-list-wire.md) ·
 [Keyed replacement browser case](../../packages/compiler/__tests__/semantic-ir/generated-leaf.keyed-work.browser.test.ts)
 
-## Evidence and history
+## Executable evidence
 
 - [Text wire compiler cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.text-boundary.test.ts)
   cover markers, normalization, source locations and parser admission.
@@ -129,9 +126,3 @@ refresh bindings. [List protocol](./m08-list-wire.md) ·
   failure. [Malformed claim cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.claim-negatives.browser.test.ts)
   check verification failures before activation. [Condition properties](../../packages/compiler/__tests__/semantic-ir/generated-element.condition-properties.browser.test.ts)
   covers retained host reconnect and update.
-
-The [original M08 local record](https://github.com/open-element/openelement/blob/0869f8892299d3b2e3531990b662085e35d5be7c/docs/architecture/m08-text-boundary.md)
-preserves the landing revisions, the textarea decision and the evidence
-limitations at that revision. Its historical scope was a local slice.
-[Current semantic verification](./alpha16-18-semantic-test-matrix.md) states
-how candidate evidence is collected and recorded.

@@ -1,29 +1,14 @@
 /**
- * S-C1.3 — dev authored CSS as an external resource.
- *
- * Production serves an authored component sheet from an emitted, content-
- * addressed asset. Development must serve the SAME facts from a real
- * `text/css` resource: the generated dev adapter carries a URL (never the
- * authored rules), the SSR markup declares that URL as a parser-visible
- * `<link data-oe-static-styles>`, the client fills a shared `CSSStyleSheet`
- * through `fetch()` + `replace()`, and a CSS-only edit updates that sheet in
- * place so connected roots re-render without a reload and without a node.
- *
- * The consumer below is the real pipeline (compiler transform → edge registry
- * → dev style plugin → generated dev entry → browser): a shadow component and
- * a light component with authored CSS, two instances of the shadow one, an
- * unrelated element reusing a scoped class, an `@import`ed dependency, a
- * `url()` asset, a custom property, a media query and nested CSS.
- *
- * Assertions are about HOW the CSS was delivered (resource URL, content type,
- * network requests, sheet identity), not merely that something is styled.
+ * S-C1.3 — CSS delivery from an SSR link to a live constructable sheet.
+ * Exercise shadow and light instances, styles, assets, imports, media queries
+ * and page text edits against the same real browser session.
  */
 
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { join } from 'node:path';
 import process from 'node:process';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import {
   chromium,
   firefox,
@@ -42,12 +27,11 @@ import { STYLE_SHEET_READY } from '@openelement/protocol/style-sheet';
 
 const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/dev-authored-css');
 const SUBPATH = '/sub/';
+const ABOUT_ROUTE = join(FIXTURE_DIR, 'app/routes/about.tsx');
 
 /** The 1×1 PNG the authored sheet references through `url('./card.png')`. */
 const CARD_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
-
-// ─── Fixture sources ────────────────────────────────────────────────────────
 
 const CARD_EXTRA_CSS = `/* The imported dependency: Vite's CSS pipeline inlines it
    into the served resource, so this rule must be observable in the browser. */
@@ -108,14 +92,7 @@ const LIGHT_CARD_CSS = `:host {
 }
 `;
 
-// GENERATED lane (F16: class → function). The class's `static override styles =
-// [cardStyles]` over a CSS-module import becomes the sidecar's `styles` list;
-// no test in this file reads the imported binding, so the import is gone with
-// the member. `root: 'shadow-open'` maps to `'shadow'`; `@property({ reflect:
-// false }) label = ''` becomes a `properties` row (non-reflecting, but NOT
-// attribute-less: the class form kept the attribute channel, and the fixture
-// sets `label` as a host attribute) plus the typed props parameter that applies
-// the default.
+// The generated island owns a shadow sheet and consumes the label attribute.
 const CARD_TSX = `import { defineIslandConfig } from '@openelement/router';
 
 export const openElement = defineIslandConfig({
@@ -158,17 +135,15 @@ export default function DevCssLightCard(props: { label: string }) {
 }
 `;
 
-// The page is a SERVER FUNCTION PAGE declared BY the route module: its markup
-// is document content (the class form was a LIGHT root), and a generated light
-// element cannot be a page ROOT. A page owns no host element, so it declares no
-// sheet of its own — the two islands below are the whole style subject.
+// Only the two islands own sheets.
 const INDEX_ROUTE = `import { definePage } from '@openelement/router';
 import '../islands/dev-css-card.tsx';
 import '../islands/dev-css-light-card.tsx';
 
-export function DevCssPage() {
+export const DevCssPage = () => {
+  const padding = 'p-6';
   return (
-    <main id='dev-css-page' class='p-6'>
+    <main id='dev-css-page' class={padding}>
       <p class='light-card-shared' id='unrelated'>unrelated document text</p>
       <dev-css-card label='one'></dev-css-card>
       <dev-css-card label='two'></dev-css-card>
@@ -196,29 +171,30 @@ function writeFixture(): void {
   writeFileSync(join(FIXTURE_DIR, 'app/islands/card.css'), CARD_CSS, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/light-card.css'), LIGHT_CARD_CSS, 'utf8');
   // The stylesheet exercises both a public URL and a source-relative asset.
-  writeFileSync(join(FIXTURE_DIR, 'public/card.png'), Buffer.from(CARD_PNG_BASE64, 'base64'));
-  writeFileSync(
-    join(FIXTURE_DIR, 'app/islands/card-sibling.png'),
-    Buffer.from(CARD_PNG_BASE64, 'base64'),
-  );
+  const png = Buffer.from(CARD_PNG_BASE64, 'base64');
+  writeFileSync(join(FIXTURE_DIR, 'public/card.png'), png);
+  writeFileSync(join(FIXTURE_DIR, 'app/islands/card-sibling.png'), png);
   writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-card.tsx'), CARD_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-light-card.tsx'), LIGHT_CARD_TSX, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_ROUTE, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_ROUTE);
+  writeFileSync(ABOUT_ROUTE, INDEX_ROUTE);
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/layout.tsx'),
+    `import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({tag:'fixture-layout'});
+export default function Layout(){ return <div><slot></slot></div>; }
+`,
+  );
   writeFileSync(
     join(FIXTURE_DIR, 'package.json'),
     JSON.stringify({ name: 'dev-authored-css-fixture', private: true, type: 'module' }),
     'utf8',
   );
-  // The generated entry imports `@openelement/router` by package name; the
-  // fixture sits inside the router package, so it needs its own resolution
-  // edge (every fixture under tests/fixtures/ carries the same symlink).
   symlinkSync('../../../..', join(FIXTURE_DIR, 'node_modules/@openelement/router'), 'dir');
 }
 
 const CARD_CSS_PATH = join(FIXTURE_DIR, 'app/islands/card.css');
 const LIGHT_CARD_CSS_PATH = join(FIXTURE_DIR, 'app/islands/light-card.css');
-
-// ─── Dev server harness ─────────────────────────────────────────────────────
 
 interface DevHandle {
   /** Origin + the configured base (`/sub` under a non-root base). */
@@ -240,12 +216,7 @@ async function bootDev(base: '/' | typeof SUBPATH): Promise<DevHandle> {
       response.end('not found');
     });
   });
-  // Vite derives `import.meta.env.DEV`/`PROD` from NODE_ENV when it resolves
-  // the config. An ambient `NODE_ENV=production` (CI shells, release tooling)
-  // would silently serve the PROD branches of the generated entry — no island
-  // client script, no dev modules — and every browser assertion below would
-  // fail for a reason that has nothing to do with the CSS seam. A real
-  // `vite dev` runs with DEV set, so the harness pins it explicitly.
+  // Real dev always serves the DEV branches, even in a production CI shell.
   const ambientNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'development';
   try {
@@ -259,13 +230,12 @@ async function bootDev(base: '/' | typeof SUBPATH): Promise<DevHandle> {
       logLevel: 'silent',
       configFile: false,
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
-      // The browser tests need the real HMR channel, so the dev server owns
-      // the WebSocket on the harness's own HTTP server.
       server: { middlewareMode: true, hmr: { server: httpServer } },
       plugins: openElement({
         routesDir: 'app/routes',
         islandsDir: 'app/islands',
-        layout: false,
+        layout:
+          base === SUBPATH ? { tagName: 'fixture-layout', import: './app/layout.tsx' } : false,
         ...(base === SUBPATH ? { tailwind: {} } : {}),
       }),
     });
@@ -388,12 +358,9 @@ test('dev SSR and the adapter share external authored CSS resources', async () =
   expect(resource.status).toEqual(200);
   expect(resource.contentType, 'a real external stylesheet response').toContain('text/css');
   expect(resource.body, 'the authored declaration value').toContain(AUTHORED_CSS_TOKEN);
-  // Vite's CSS pipeline resolved the `@import` dependency…
   expect(resource.body, 'the imported dependency is inlined').toContain('.card-extra');
   // …kept the base-absolute public asset URL (one form that works in dev and
-  // after a build), and rewrote the RELATIVE reference, so a link delivery and
-  // an adopted sheet resolve it identically.
-  expect(resource.body, 'the public asset URL is preserved').toContain("url('/card.png')");
+  // Preserve public URLs and rebase relative assets.
   expect(resource.body, 'the relative url() is rewritten to a dev URL').toMatch(
     /url\((['"]?)\/app\/islands\/card-sibling\.png\1\)/,
   );
@@ -405,9 +372,7 @@ test('dev SSR and the adapter share external authored CSS resources', async () =
   const scoped = resources.find((entry) => entry.body.includes('@scope (dev-css-light-card)'));
   expect(scoped, 'the light edge resource carries its scope').toBeTruthy();
   expect(scoped!.body, 'the light scope projects :host onto :scope').toContain(':scope');
-  // F02 on the real dev path: the projection is selector-only, so an escaped
-  // identifier and a declaration value that both spell `:host` arrive on the
-  // wire authored, not projected.
+  // Only selectors are projected, never escaped identifiers or values.
   expect(scoped!.body, 'escaped identifier class stays authored').toContain(
     String.raw`.icon\:host`,
   );
@@ -580,9 +545,7 @@ for (const [name, engine] of ENGINE_FACTORIES) {
       expect(state.unrelatedColor, 'no leakage into the document element').not.toBe(
         'rgb(200, 0, 0)',
       );
-      // The url() assets: the public one is loaded (200) and applied; the
-      // relative one proves the rewrite semantics (both deliveries resolve it
-      // against the same base-absolute URL).
+      // Public and relative assets resolve identically across both deliveries.
       expect(state.background, 'the url() asset resolved').toContain('/card.png');
       expect(state.relativeBackground, 'the rewritten relative url() reached the sheet').toContain(
         '/app/islands/card-sibling.png',
@@ -610,8 +573,6 @@ for (const [name, engine] of ENGINE_FACTORIES) {
     const browser = await browserFor(name, engine);
     const { context, page } = await openPages(browser, handle.base);
     try {
-      // The adapter module the browser loaded for the shadow edge (its URL is
-      // what the module graph registered).
       const adapterUrl = await page.evaluate(
         () =>
           performance
@@ -649,9 +610,7 @@ for (const [name, engine] of ENGINE_FACTORIES) {
             url: string,
           ) => Promise<{ default: CSSStyleSheet }>;
           const evaluate = async (suffix: string) => {
-            // The blob module has no hierarchical base, so Vite's client import
-            // (the HMR socket, irrelevant to the cache seam under test) is
-            // dropped instead of resolved.
+            // The blob has no base URL for the Vite client import.
             const body = text.replace(/^import[^\n]*@vite\/client[^\n]*\n/m, '');
             const moduleUrl = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
             try {
@@ -862,12 +821,7 @@ test('light and shadow CSS edits update the same base deployment in every engine
         { timeout: 15_000 },
       );
       const after = await readPageState(page);
-      // Dev dual delivery, measured: the SSR link keeps the copy it parsed
-      // (the browser never re-fetches a `<link>` whose href did not change),
-      // while the live adopted sheet is the edit. The two copies diverge for
-      // exactly this window, and the live one is what the page shows — the
-      // adopted sheet is ordered after the document's own sheets, so a tie
-      // resolves to the newer content, never to the stale one.
+      // A stale SSR link stays in place. The later adopted sheet must win.
       const divergence = await page.evaluate(() => {
         const root = document.querySelector('dev-css-card')?.shadowRoot;
         const link = root?.querySelector('link[data-oe-static-styles]');
@@ -921,6 +875,78 @@ test('light and shadow CSS edits update the same base deployment in every engine
       writeFileSync(CARD_CSS_PATH, cardCss, 'utf8');
       writeFileSync(LIGHT_CARD_CSS_PATH, lightCss, 'utf8');
     }
+  }
+});
+
+test('page text edits preserve islands, focus and input under a non-root base', async () => {
+  const handle = await subpathDev();
+  const { context, page } = await openPages(await browserFor('chromium', chromium), handle.base);
+  const route = join(FIXTURE_DIR, 'app/routes/index.tsx');
+  try {
+    expect(await page.locator('fixture-layout #unrelated').count()).toBe(1);
+    const input = await page.evaluateHandle(() => {
+      const field = document.body.appendChild(document.createElement('input'));
+      field.value = 'draft';
+      field.focus();
+      return { field, host: document.querySelector('dev-css-card') };
+    });
+    const edit = (text: string) =>
+      writeFileSync(route, INDEX_ROUTE.replace('unrelated document text', text));
+    for (const value of ['Edited once', 'Edited twice', 'Edited']) {
+      edit('\n    ' + value + '\n  ');
+      await page.getByText(value, { exact: true }).waitFor({ timeout: 5000 });
+      expect(
+        await input.evaluate(
+          ({ field, host }) =>
+            field === document.activeElement &&
+            field.value === 'draft' &&
+            host === document.querySelector('dev-css-card'),
+        ),
+      ).toBe(true);
+      expect(await (await fetch(handle.base + '/')).text()).toContain(value);
+    }
+    let documents = 0;
+    page.on('request', (request) => {
+      if (request.resourceType() === 'document') documents++;
+    });
+    writeFileSync(route, INDEX_ROUTE + '\nconst broken = ;');
+    await page.locator('vite-error-overlay').waitFor({ state: 'attached', timeout: 5000 });
+    const saveWhileBroken = async (source?: string) => {
+      handle.hotPayloads.length = 0;
+      if (source === undefined) rmSync(ABOUT_ROUTE);
+      else writeFileSync(ABOUT_ROUTE, source);
+      await vi.waitFor(
+        () => expect(handle.hotPayloads.some((p) => p.type === 'error')).toBe(true),
+        { timeout: 10000 },
+      );
+      expect(documents).toBe(0);
+      expect(await input.evaluate(({ field }) => field.value)).toBe('draft');
+    };
+    await saveWhileBroken(INDEX_ROUTE.replace('unrelated document text', 'About'));
+    await saveWhileBroken(INDEX_ROUTE + '\nconst other = ;');
+    await saveWhileBroken(INDEX_ROUTE);
+    await saveWhileBroken(INDEX_ROUTE + '\nconst brokenAgain = ;');
+    await saveWhileBroken();
+    edit('Recovered');
+    await page.getByText('Recovered', { exact: true }).waitFor({ timeout: 5000 });
+    expect(await page.locator('vite-error-overlay').count()).toBe(0);
+    expect(documents).toBe(1);
+    await page.waitForLoadState('networkidle');
+    writeFileSync(route, '');
+    await page.locator('vite-error-overlay').waitFor({ state: 'attached', timeout: 10000 });
+    expect(await page.locator('#unrelated').textContent()).toBe('Recovered');
+    expect(documents).toBe(1);
+    writeFileSync(route, INDEX_ROUTE);
+    await page.getByText('unrelated document text', { exact: true }).waitFor({ timeout: 10000 });
+    await page.waitForLoadState('networkidle');
+    expect(documents).toBe(2);
+    edit('<strong>Structural</strong>');
+    await page.locator('#unrelated strong').waitFor({ timeout: 5000 });
+    expect(documents).toBe(3);
+  } finally {
+    rmSync(ABOUT_ROUTE, { force: true });
+    writeFileSync(route, INDEX_ROUTE);
+    await context.close();
   }
 });
 

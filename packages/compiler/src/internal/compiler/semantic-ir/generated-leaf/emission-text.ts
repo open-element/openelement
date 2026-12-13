@@ -166,19 +166,18 @@ export function readsEntryLocal(state: EmitState, record: LoweredExpressionRecor
   // Outside an entry builder there is nothing to re-run against (a component
   // mount has no `update` hook); keep today's static write byte-identical.
   if (state.refreshStack.length === 0 && state.claimEntry === null) return false;
-  return record.reads.some(
-    (read) =>
-      state.entryNames.has(read.name) ||
-      state.entryNames.has(read.binding.name) ||
-      state.guardLocals?.has(bindingKey(read.binding)) === true,
-  );
+  return record.reads.some((read) => isEntryRead(state, read));
 }
 
-/** An entry-only read has no subscriber. Repeat the mapped call in update,
- * keeping the read and coercion at the original slot in both passes. */
-export function emitLocalRefresh(state: EmitState, anchor: SpanLike, call: LinePart[]): void {
-  pushParts(state, call, anchor);
-  state.refreshStack.at(-1)?.push(' ', ...call);
+export function isEntryRead(
+  state: EmitState,
+  read: LoweredExpressionRecord['reads'][number],
+): boolean {
+  return (
+    state.entryNames.has(read.name) ||
+    state.entryNames.has(read.binding.name) ||
+    state.guardLocals?.has(bindingKey(read.binding)) === true
+  );
 }
 
 export function nextName(state: EmitState, prefix: string): string {

@@ -1,25 +1,12 @@
-/**
- * Browser-only behavior of the open-search island — the light shell.
- *
- * Everything that can load on demand lives in open-search-combobox.ts (the
- * Zag combobox stack and the whole Pagefind pipeline) and enters the graph
- * through the dynamic import in openSearch(): zero runtime bytes ship before
- * the first dialog open — that is what holds the site's client-JS SLO
- * (www/site-budget.ts). This module owns the dialog-level modal state
- * (overlay/panel, the global shortcut, the focus trap, dismissal) and stays
- * in the always-shipped island payload.
- */
+/** Search dialog, keyboard and focus management. Zag loads on first open. */
 import {
   announce,
   input,
   overlay,
   SEARCH_OPEN_INTENT_KEY,
-  searchLocale,
   showMessage,
   type SearchHost,
 } from './open-search-shared.ts';
-import { searchChromeStrings } from './chrome-strings.ts';
-import { suggestNotFoundRoute } from './not-found-recovery.ts';
 import type { SearchRuntime } from './open-search-combobox.ts';
 
 interface SearchState {
@@ -34,12 +21,6 @@ interface SearchState {
    * invalidates everything scheduled by earlier sessions.
    */
   openSequence: number;
-  /**
-   * Bumped by uninstallSearch. Continuations hold the state object itself,
-   * so a removed install's stale work can be detected even after a
-   * reinstall created a fresh state for the same host element.
-   */
-  epoch: number;
   /**
    * The element that opened the dialog: focus returns here on dismissal
    * (P2 audit D3 — Escape/backdrop/result close must not drop focus on body).
@@ -205,55 +186,30 @@ function searchTrigger(host: SearchHost): HTMLElement | null {
   return active instanceof HTMLElement ? active : null;
 }
 
-/**
- * The guard every continuation runs before acting: the SAME install must
- * still be connected (state identity — a teardown+reinstall replaces the
- * object), no close/reopen may have happened since capture (sequence), and
- * the dialog this session belongs to must still be open.
- */
+// Reconnection replaces state; reopening advances the sequence.
 function isCurrentSession(host: SearchHost, state: SearchState, sequence: number): boolean {
   const current = states.get(host);
   return current === state && current.openSequence === sequence && overlay(host)?.hidden === false;
 }
 
-/**
- * Connect the runtime module on first open. The import is the lazy boundary:
- * the Zag + Pagefind stack parses only for a reader who actually opens
- * search.
- */
 function ensureRuntime(host: SearchHost): Promise<SearchRuntime> {
   const state = states.get(host);
   if (!state) return Promise.reject(new Error('open-search host is not installed'));
-  if (state.runtime) return Promise.resolve(state.runtime);
-  state.connectPromise ??= import('./open-search-combobox.ts').then(
-    async ({ connectSearchRuntime }) => {
-      // Ownership check BEFORE the connect: even awaiting a synchronous call
-      // yields a microtask, so two continuations of one in-flight import (a
-      // stale install and the reinstall that replaced it) interleave their
-      // connect segments — the stale one creates the shared pipeline, the
-      // fresh one adopts it, and the stale teardown then deletes it under the
-      // published runtime, whose every query silently no-ops on the
-      // pipeline-identity guard from then on. A stale continuation must bail
-      // before it can build anything.
-      if (states.get(host) !== state) {
-        throw new Error('open-search host was uninstalled before its import resolved');
-      }
-      const runtime = await connectSearchRuntime(host, {
-        onClose: closeSearch,
-      });
-      // Re-validate before publishing: an uninstall may have torn this state
-      // down (or a reinstall replaced it) while the connect ran. The stale
-      // runtime must never wire itself into the new install.
-      if (states.get(host) !== state) {
-        runtime.teardown();
-        throw new Error('open-search host was uninstalled while connecting');
-      }
-      state.runtime = runtime;
-      state.connectPromise = null;
-      return runtime;
-    },
-  );
-  const pending = state.connectPromise;
+  if (state.connectPromise) return state.connectPromise;
+  const pending = import('./open-search-combobox.ts').then(({ connectSearchRuntime }) => {
+    // An import can outlive its host. Never connect a previous installation.
+    if (states.get(host) !== state) {
+      throw new Error('open-search host was uninstalled before its import resolved');
+    }
+    const runtime = connectSearchRuntime(host, closeSearch);
+    if (states.get(host) !== state) {
+      runtime.teardown();
+      throw new Error('open-search host was uninstalled while connecting');
+    }
+    state.runtime = runtime;
+    return runtime;
+  });
+  state.connectPromise = pending;
   // A failed connect clears its own cache entry — and only its own, in case a
   // newer attempt took the slot — so the next open re-attempts the fetch
   // instead of replaying a memoized rejection forever.
@@ -268,7 +224,7 @@ export function installSearch(host: SearchHost): void {
   const recoveryTrigger = host.ownerDocument.querySelector<HTMLButtonElement>(
     'button[data-search-recovery]',
   );
-  const removeSuggestion = recoveryTrigger ? suggestNotFoundRoute(host.ownerDocument) : undefined;
+  let removeSuggestion: (() => void) | undefined;
   const openFromRecovery = (): void => {
     if (recoveryTrigger) openSearch(host, recoveryTrigger);
   };
@@ -296,7 +252,6 @@ export function installSearch(host: SearchHost): void {
     runtime: null,
     connectPromise: null,
     openSequence: 0,
-    epoch: 0,
     returnFocus: null,
     removeRecoveryTrigger: recoveryTrigger
       ? () => {
@@ -312,6 +267,15 @@ export function installSearch(host: SearchHost): void {
   if (recoveryTrigger) {
     recoveryTrigger.addEventListener('click', openFromRecovery);
     recoveryTrigger.hidden = false;
+    // A delayed suggestion must not outlive its 404 page or block search.
+    void import('./not-found-recovery.ts').then(
+      ({ suggestNotFoundRoute }) => {
+        if (states.get(host) === state && recoveryTrigger.isConnected) {
+          removeSuggestion = suggestNotFoundRoute(host.ownerDocument);
+        }
+      },
+      () => undefined,
+    );
   }
   globalThis.addEventListener('keydown', keydown, { capture: true });
 
@@ -331,11 +295,6 @@ export function uninstallSearch(host: SearchHost): void {
   if (!state) return;
   globalThis.removeEventListener('keydown', state.keydown, { capture: true });
   state.removeRecoveryTrigger?.();
-  // Invalidate every continuation captured against this install BEFORE the
-  // runtime goes away: pending open/focus/load work must not write into a
-  // reinstalled island (the reinstall's fresh state object fails the
-  // identity check above).
-  state.epoch++;
   state.focusGuard?.();
   // An open dialog must not outlive its controller: the modal keydown
   // listener is being removed, so a surviving overlay could never be
@@ -346,7 +305,7 @@ export function uninstallSearch(host: SearchHost): void {
   if (target) target.hidden = true;
   const field = input(host);
   if (field) field.value = '';
-  showMessage(host, searchChromeStrings(searchLocale()).emptyMessage);
+  showMessage(host);
   announce(host, '');
   // Teardown strips every machine-written attribute (the runtime owns that
   // contract): the compiled element runtime re-claims this markup if the
@@ -371,36 +330,16 @@ export function openSearch(host: SearchHost, opener = searchTrigger(host)): void
   const sequence = state.openSequence;
   target.hidden = false;
   lockModal(host, state);
-  // The runtime module loads on the first open; the machine's OPEN, the
-  // index load, and the input focus land once it is wired (same tick for
-  // every later open). Both continuations re-check the captured session:
-  // a close/reopen (sequence moved), a teardown (state replaced) or a
-  // closed overlay drops the stale work instead of acting on it.
+  // A close or reinstall can invalidate this session while the runtime loads.
   void ensureRuntime(host)
     .then((runtime) => {
       if (!isCurrentSession(host, state, sequence)) return;
-      // The popup IS the results surface: opening the dialog opens the
-      // combobox, so the guidance message shows before the first keystroke
-      // (the machine's OPEN writes it).
       runtime.open();
-      // The index is NOT loaded here (T10 R3): pagefind.js and its wasm
-      // (~86 KB compressed) used to ride every open, including opens that were
-      // closed again without a character typed. The first real input change
-      // triggers loadIndex instead.
-      // The dialog is fixed above the page: focusing the field must not
-      // scroll the document to the header's flow position (the reader would
-      // see the locked page jump to the top behind the scrim).
+      // The dialog is fixed above the page. Keep the locked document in place.
       const field = input(host);
       field?.focus({ preventScroll: true });
-      // Zag's `open` state entry schedules its own initial focus one frame
-      // later. If a keyboard reader reaches another dialog control inside
-      // that frame (Tab to Close), the machine's focus call must not yank
-      // focus back to the field. Watch intra-panel focus for the whole open
-      // session (released by closeSearch/uninstallSearch): a focus that
-      // arrives synchronously from the Tab trap (or a pointer/click on the
-      // panel) is the reader's choice; a bare programmatic focus on the
-      // field is the machine's initial focus and is returned to the control
-      // the reader had already reached.
+      // Zag focuses the field on the next frame. Respect a reader who already
+      // tabbed to another control, including on the first frame after opening.
       const panel = host.querySelector<HTMLElement>('.panel');
       let moved: HTMLElement | null = null;
       let fromPointer = false;
@@ -436,8 +375,6 @@ export function openSearch(host: SearchHost, opener = searchTrigger(host)): void
         panel?.removeEventListener('focusin', onPanelFocus, true);
         if (state.focusGuard === removeGuard) state.focusGuard = null;
       };
-      // A previous open's guard (same host, still inside its 500ms window)
-      // must not observe this open's focus at all.
       state.focusGuard?.();
       state.focusGuard = removeGuard;
       panel?.addEventListener('pointerdown', markPointer, true);
@@ -474,9 +411,9 @@ export function closeSearch(host: SearchHost): void {
   // The runtime may not be connected yet (Escape racing the first open); the
   // field + message reset below is the full close for that window.
   state?.runtime?.close();
-  showMessage(host, searchChromeStrings(searchLocale()).emptyMessage);
+  showMessage(host);
   announce(host, '');
-  state?.runtime?.syncHits(host, []);
+  state?.runtime?.syncHits([]);
   // Modal focus restoration (P2 audit D3, APG dialog pattern): a dismissal —
   // Escape, backdrop click, result click — returns the reader to the control
   // that opened the dialog instead of stranding focus on <body>.
@@ -495,13 +432,7 @@ export function closeSearchOnBackdrop(host: SearchHost, event: Event): void {
   if (!inPanel) closeSearch(host);
 }
 
-/**
- * Result-click dismissal, delegated from the results container: the compiled
- * list Block cannot carry per-item event handlers, so the view binds one
- * onClick on `.results` and this handler closes the search when the click
- * lands on a result link (the machine's Enter-path navigation also lands
- * here — clickIfLink dispatches a real click on the highlighted anchor).
- */
+// Zag dispatches a click on the highlighted anchor for keyboard selection.
 export function closeSearchFromResults(host: SearchHost, event: Event): void {
   const onResult = event
     .composedPath()
@@ -527,34 +458,20 @@ export function searchSuggestedTerm(host: SearchHost, event: Event): void {
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-/**
- * The compiled view's input binding. Typing is only possible while the
- * dialog is open, by which point the runtime module is loaded; the promise
- * keeps this binding valid even in that first-open window.
- */
+// The compiled input binding alone drives queries, including input that
+// arrives before Zag connects. Zag's listener updates machine state.
 export function searchFromInput(host: SearchHost): void {
   const state = states.get(host);
   if (!state) return;
   const sequence = state.openSequence;
   void ensureRuntime(host)
     .then((runtime) => {
-      // A close (sequence moved) or a teardown (state replaced) between the
-      // keystroke and the module load drops the search; the user's next
-      // keystroke in the live session re-fires it.
-      if (states.get(host) !== state || state.openSequence !== sequence) return;
-      runtime.runSearch(host);
-      // The machine attaches its own input listener when the runtime connects;
-      // a keystroke that wins the first-open race can reach this compiled
-      // binding before that listener exists. Loading the index here too makes
-      // the first REAL input pay for Pagefind regardless of which listener
-      // saw it first (loadIndex is idempotent).
-      runtime.loadIndex(host);
+      if (!isCurrentSession(host, state, sequence)) return;
+      runtime.runSearch();
+      runtime.loadIndex();
     })
     .catch(() => {
-      // This session's load failed while the reader was already typing:
-      // close/reset (there is no working dialog without the runtime). A
-      // stale session's failure leaves newer sessions alone.
-      if (states.get(host) !== state || state.openSequence !== sequence) return;
+      if (!isCurrentSession(host, state, sequence)) return;
       closeSearch(host);
     });
 }

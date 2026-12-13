@@ -40,9 +40,9 @@ export const recoveryGuides = {
     },
     zh: { href: '/guide/compiled-grammar#属性是字面量或受承认的通道', label: 'HTML 特性绑定' },
   },
-  blocks: {
-    en: { href: '/guide/compiled-grammar#branches-are-jsx-text-or-null', label: 'Conditional JSX' },
-    zh: { href: '/guide/compiled-grammar#分支是-jsx-文本或-null', label: '条件 JSX' },
+  serverJsx: {
+    en: { href: '/guide/compiled-grammar#a-page-is-a-server-function', label: 'Server JSX' },
+    zh: { href: '/guide/compiled-grammar#页面是服务端函数', label: '服务端 JSX' },
   },
   handlers: {
     en: { href: '/guide/compiled-grammar#handlers-are-functions', label: 'Event handlers' },
@@ -157,25 +157,25 @@ export const compilerRecovery: Readonly<Record<string, Recovery>> = {
     ],
   },
   OEC9012: {
-    guide: 'blocks',
+    guide: 'serverJsx',
     en: [
-      'A conditional branch or nested Block cannot be compiled as written.',
-      'Check the named branch for nesting and unsupported text, refs, or handlers. For a text-only choice, derive the text separately and bind it.',
+      'A server-rendered conditional contains an unsupported branch or binding.',
+      'Nested ternaries can select a JSX element or null. For a text-only choice, pass the label as a prop. Move list mapping and inline conditional classes outside the branch.',
     ],
     zh: [
-      '条件分支或嵌套 Block 无法按当前写法编译。',
-      '检查提示的分支中是否有嵌套、受限的文本、ref 或处理器。若条件只改变文本，先派生文本，再绑定。',
+      '服务端条件表达式中有不支持的分支或绑定。',
+      '嵌套三元表达式可以选择一个 JSX 元素或 null。若只切换文本，可通过 prop 传入文案。请把列表映射和内联条件样式类移到分支外。',
     ],
   },
   OEC9013: {
-    guide: 'jsx',
+    guide: 'serverJsx',
     en: [
       'The compiler rejected a JSX child, expression, or list mapper.',
-      'Use the full message to identify the rejected value. For a keyed list, check the mapper parameter and the single JSX item it returns. For a void tag, remove its children.',
+      'Check the expression named in the message. In a server list, return one keyed element per row. Its text can combine row fields and literals. Compute values that need outer variables before rendering. Void elements cannot have children.',
     ],
     zh: [
       '编译器拒绝了某个 JSX 子节点、表达式或列表映射函数。',
-      '根据完整消息定位被拒绝的值。若涉及带 key 的列表，检查映射函数的参数和它返回的单个 JSX 项；若涉及空元素，移除它的子节点。',
+      '检查消息指出的表达式。服务端列表的每行应返回一个带 key 的元素，行内文本可以组合当前行的字段和字面量。依赖外部变量的值请在渲染前算好。空元素不能有子节点。',
     ],
   },
   OEC9014: {

@@ -2,8 +2,8 @@
   "generatedFrom": "hand-maintained: last meaningful update per article and locale, validated against www/content/docs by check:content-dates",
   "articles": {
     "architecture/architecture": {
-      "en": "2026-12-11",
-      "zh": "2026-12-11"
+      "en": "2026-12-14",
+      "zh": "2026-12-14"
     },
     "architecture/design-system": {
       "en": "2026-11-25",
@@ -18,28 +18,28 @@
       "zh": "2026-11-25"
     },
     "guide/api": {
-      "en": "2026-12-10",
-      "zh": "2026-12-10"
+      "en": "2026-12-13",
+      "zh": "2026-12-13"
     },
     "guide/configuration": {
-      "en": "2026-12-12",
-      "zh": "2026-12-12"
+      "en": "2026-12-14",
+      "zh": "2026-12-14"
     },
     "guide/core-concepts": {
-      "en": "2026-12-12",
-      "zh": "2026-12-12"
+      "en": "2026-12-13",
+      "zh": "2026-12-13"
     },
     "guide/deployment": {
-      "en": "2026-12-10",
-      "zh": "2026-12-10"
+      "en": "2026-12-14",
+      "zh": "2026-12-14"
     },
     "guide/error-handling": {
       "en": "2026-12-06",
       "zh": "2026-12-06"
     },
     "guide/getting-started": {
-      "en": "2026-12-12",
-      "zh": "2026-12-12"
+      "en": "2026-12-14",
+      "zh": "2026-12-14"
     },
     "guide/glossary": {
       "en": "2026-11-25",
@@ -50,8 +50,8 @@
       "zh": "2026-11-24"
     },
     "guide/islands-and-ssr": {
-      "en": "2026-12-10",
-      "zh": "2026-12-10"
+      "en": "2026-12-13",
+      "zh": "2026-12-13"
     },
     "guide/mdx": {
       "en": "2026-11-25",
@@ -70,16 +70,16 @@
       "zh": "2026-12-12"
     },
     "guide/routing-and-data": {
-      "en": "2026-12-09",
-      "zh": "2026-12-09"
+      "en": "2026-12-14",
+      "zh": "2026-12-14"
     },
     "guide/compiled-grammar": {
-      "en": "2026-12-10",
-      "zh": "2026-12-10"
+      "en": "2026-12-13",
+      "zh": "2026-12-13"
     },
     "guide/security": {
-      "en": "2026-11-25",
-      "zh": "2026-11-25"
+      "en": "2026-12-13",
+      "zh": "2026-12-13"
     },
     "guide/styling": {
       "en": "2026-12-12",

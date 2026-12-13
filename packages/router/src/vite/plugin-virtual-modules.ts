@@ -3,6 +3,7 @@ import type { Plugin } from 'vite';
 import { CHUNK_SIZE_WARNING_LIMIT_KB } from './internal/paths.ts';
 import { renderEntry } from './internal/ssg/entry-orchestrator.ts';
 import { generateCustomElementsPolyfill } from './internal/ssg/ssr-polyfills.ts';
+import { DEV_PAGE_CLIENT } from './dev-page-hmr.ts';
 import { generateEntry } from './plugin-entry.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 
@@ -38,7 +39,7 @@ export function createVirtualEntryPlugin(state: OpenPluginState): Plugin {
         // The descriptor does not depend on late-settled plugin data, so
         // regeneration is only a fallback for the pre-buildStart placeholder.
         const entryCode = state.entryDescriptor
-          ? renderEntry(state.entryDescriptor)
+          ? renderEntry(state.entryDescriptor, DEV_PAGE_CLIENT)
           : generateEntry(state);
         return `import '${VIRTUAL_POLYFILL_ID}';\n` + entryCode;
       }

@@ -478,9 +478,7 @@ export default definePage(PageDocs, {
       examples: examples.map((example) => ({
         ...example,
         docHref: siteHref(example.docHref, resolved),
-        // Each-item children in the compiled grammar must be {item.<field>}
-        // (OEC9013), so the localized field labels ride on every card rather
-        // than being read from props.* inside the mapped item.
+        // Keep localized labels on the row so the mapper needs no outer props.
         fieldSource: text.fieldSource,
         fieldRun: example.run.startsWith('npm create ') ? text.fieldRunStarter : text.fieldRun,
         fieldDoc: text.fieldDoc,

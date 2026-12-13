@@ -12,7 +12,7 @@
  * handlers yet. These tests pin the unified key: every captured root of a page
  * contributes its declared tags to the document-keyed set the filter reads.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { acceptPendingIslandEvent } from '../../src/internal/compiled/runtime/pre-upgrade-event-path.ts';
 import { type FacadeDom, FacadeElement, installFacadeDom } from './facade-dom.ts';
 import { click } from './pre-upgrade-helpers.ts';
@@ -94,14 +94,19 @@ test.each([
   }
 });
 
-test('an unreadable ancestor falls back only when no tags are declared', () => {
+test('capture rejects unreadable ancestry and undeclared custom elements', () => {
+  const target = new EventTarget();
+  const listen = vi.spyOn(target, 'addEventListener');
+  ensurePreHydrationClickCapture(target, []);
+  expect(listen).not.toHaveBeenCalled();
   const broken = {
     get parentNode() {
       throw new Error('unreadable');
     },
   } as unknown as EventTarget;
   expect(acceptPendingIslandEvent(undefined, broken, new Set(['oe-fallback']))).toBe(false);
-  expect(acceptPendingIslandEvent(undefined, broken, new Set())).toBe(true);
+  const host = asNode(new FacadeElement('oe-undeclared', dom.document));
+  expect(acceptPendingIslandEvent([host], host, new Set())).toBe(false);
 });
 
 test('a capture installed on an element still feeds the nested-pending-island filter', () => {

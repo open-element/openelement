@@ -3,7 +3,7 @@
  * of the alpha-maturation "First cases", run against the REAL production
  * packages/ui components compiled through the pilot's official fixture path
  * (tools/compile-fixtures.ts -> generated/open-dialog.ts /
- * generated/open-dropdown.ts; their component-recipes.ts / instance-state.ts
+ * generated/open-dropdown.ts; their component-recipes.ts / host-state.ts
  * imports are served from packages/ui/src by the ui-source plugin — no
  * copies, no parallel fakes).
  *

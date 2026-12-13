@@ -7,9 +7,8 @@ summary: The private generated-leaf list wire, canonical primitive keys, occurre
 # M08 list wire protocol
 
 This protocol extends the generated-leaf range, text and condition markers.
-The original local slice record is dated 2026-11-13. [Range protocol](./m07-5-protocol-record.md)
+[Range protocol](./m07-5-protocol-record.md)
 · [Text and condition markers](./m08-text-boundary.md)
-· [Original M08 list decision and evidence](https://github.com/open-element/openelement/blob/2cce0ab1ba90ddffd52e115f68d7d443440bf103/docs/architecture/m08-list-wire.md)
 
 ## 1. Wire
 
@@ -96,8 +95,7 @@ persist until rebuild.
 The caller uses the same request snapshot for SSR and claim. The generated
 leaf wire carries DOM and markers. The caller supplies the `props` and
 `host.bindings` records to the renderer. The compiler checks the parsed
-structure and each admitted slot. This classification applies to evidence
-from the retired Alpha16–18 matrix and current verification.
+structure and each admitted slot.
 
 | Observed at claim | Result |
 | --- | --- |
@@ -141,7 +139,7 @@ when it changes the parsed structure. An EOF truncation such as
 `<!--oe:/each` can parse to the same comment as the full bytes. Transport and
 build boundaries own byte completeness.
 
-## 8. Executable evidence
+## 7. Executable evidence
 
 - Check canonical token encodings, marker families and S1–S3.
   [List keys](../../packages/element/__tests__/compiled-runtime/list-key.test.ts)
@@ -155,7 +153,3 @@ build boundaries own byte completeness.
   · [Board seed and claim](../../packages/compiler/__tests__/semantic-ir/generated-leaf.s2-ssr-claim.browser.test.ts)
 - Measure retained row work and exercise native and fallback placement during
   updates. [Browser keyed work](../../packages/compiler/__tests__/semantic-ir/generated-leaf.keyed-work.browser.test.ts)
-
-The original Node and Chromium results and the M08 review closure remain in
-the dated record. [Original verification](https://github.com/open-element/openelement/blob/2cce0ab1ba90ddffd52e115f68d7d443440bf103/docs/architecture/m08-list-wire.md#8-evidence)
-· [Signed Alpha16–18 evidence](./alpha16-18-semantic-test-matrix.md#alpha1618-evidence)

@@ -124,6 +124,12 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
           const watch = { subtree: true, childList: true, attributes: true, characterData: true };
           observer.observe(host, watch);
           const created = { rows: 0, branches: 0, rowBranches: 0 };
+          let mountedAttributeReads = 0;
+          const getAttribute = Element.prototype.getAttribute;
+          Element.prototype.getAttribute = function (name) {
+            if (name === 'data-id') mountedAttributeReads++;
+            return getAttribute.call(this, name);
+          };
           const createElement = document.createElement;
           const createTextNode = document.createTextNode;
           // Newly created nodes are detached while their first bindings run.
@@ -180,7 +186,7 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
               mode === 'claim'
                 ? runtime.claimRecipe(scope, recipe, host)
                 : runtime.insertRecipe(scope, recipe, host);
-            const initial = readCounts();
+            const initial = { ...readCounts(), attributeReads: mountedAttributeReads };
             const initialRows = rows();
             const initialBranch = branch();
             const sameOutput = () => {
@@ -272,6 +278,7 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
               },
             };
           } finally {
+            Element.prototype.getAttribute = getAttribute;
             document.createElement = createElement;
             document.createTextNode = createTextNode;
             observer.disconnect();
@@ -286,6 +293,9 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
         `[keyed-work] ${mode} ${JSON.stringify({ ...result.counts, focus: result.focus })}`,
       );
       const { initial, update100, updateSameObject, repair, swap, remove, toggle } = result.counts;
+      // Initial text belongs in createTextNode, without a second characterData write.
+      if (mode === 'mount') expect(initial.dom.text).toBe(0);
+      if (mode !== 'claim') expect(initial.attributeReads).toBe(0);
       expect(initial.created.rows).toBe(mode === 'claim' ? 0 : 1000);
       expect(remove.destroyed.rows).toBe(1);
       expect(toggle).toMatchObject({ created: { branches: 1 }, destroyed: { branches: 1 } });

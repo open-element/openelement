@@ -91,8 +91,9 @@ while retained private state stays with the keyed instance.
 A JSX children projection receives a caller-owned recipe. Each use creates its
 own projection, with a live cursor passed across an admitted in-build import
 when claiming. An ordinary function passed as a prop retains ordinary call
-semantics. Duplicate keys fail closed, and a positional list uses the
-corresponding index. [Cross-module children browser cases](../../packages/compiler/__tests__/semantic-ir/generated-element.cross-module-children.browser.test.ts) ·
+semantics. A keyed list consumes matching entries in occurrence order. A
+positional list uses the corresponding index. The retained instance ledger
+rejects a second visit to the same site in one pass. [Cross-module children browser cases](../../packages/compiler/__tests__/semantic-ir/generated-element.cross-module-children.browser.test.ts) ·
 [List claim and keyed identity](./m08-list-wire.md)
 
 ## 4.7 SSR, mount and claim
@@ -103,8 +104,4 @@ bindings. Verification compares phase-labelled counts, DOM and attributes,
 input and selection, marker/key order, bounded failure and authored error
 identity. The server emits HTML from the same semantic model through its own
 backend. [Compiler and runtime contract](./compiler-and-element-runtime.md) ·
-[Semantic verification](./alpha16-18-semantic-test-matrix.md)
-
-The [original §4 design and execution notes](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/jsx-value-and-children-model-execution.md)
-preserve the early sketches, milestone obligations and decisions that preceded
-the current implementation.
+[Runtime qualification](./compiler-and-element-runtime.md#qualification)

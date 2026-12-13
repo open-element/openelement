@@ -32,7 +32,9 @@ test('finalizeHtmlDocuments (view transitions) links a static stylesheet with th
     expect(content).not.toMatch(/<(?:script|style)\b|<meta name="view-transition"/);
 
     const css = readFileSync(join(tmp, asset!), 'utf8');
-    expect(css).toContain('@view-transition { navigation: auto; }');
+    expect(css).toMatch(
+      /^@media \(scripting: enabled\) \{\s*@view-transition \{ navigation: auto; \}/,
+    );
     expect(css).toMatch(
       /@media\s*\(prefers-reduced-motion: reduce\)\s*\{\s*@view-transition\s*\{\s*navigation: none;\s*\}\s*\}/,
     );
@@ -189,6 +191,7 @@ test('buildSpeculationRulesJson generates heuristic prerender rules from routes'
   ]);
 
   const parsed = JSON.parse(result);
+  expect(result).toBe(JSON.stringify(parsed));
   // Heuristic mode generates prerender rules (not prefetch)
   expect(parsed.prerender).toEqual(expect.anything());
   // Home page is a list rule (source + urls, no where)
@@ -240,12 +243,15 @@ test('buildSpeculationRulesJson escapes raw-text terminators in config patterns'
 
 test('buildSpeculationRulesJson generates user-provided prefetch rules', () => {
   const result = buildSpeculationRulesJson({
-    prefetch: ['/about', '/blog/*'],
+    prefetch: ['/book/about?q=a  b', '/blog/*'],
   });
 
   const parsed = JSON.parse(result);
-  expect(parsed.prefetch).toEqual(expect.anything());
-  expect(parsed.prefetch.length).toEqual(2);
+  expect(result).toBe(JSON.stringify(parsed));
+  expect(parsed.prefetch).toEqual([
+    { where: { href_matches: '/book/about?q=a  b' } },
+    { where: { href_matches: '/blog/*' } },
+  ]);
 });
 
 test('buildSpeculationRulesJson applies exclusion to user rules', () => {

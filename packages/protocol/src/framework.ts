@@ -209,45 +209,10 @@ export interface FrameworkOptions {
   layout?: LayoutConfig;
   /** Named layout declarations keyed by layout name. */
   layouts?: LayoutsConfig;
-  /** @dangerous injected as-is, only use with controlled content */
-  headExtras?: string;
   /** Document `<html>` attributes: the `lang` the document declares and the default `<title>`. */
   html?: {
     lang?: string;
     title?: string;
-  };
-  /** Document head/body injection channels: external stylesheets, scripts, and trusted raw head fragments. */
-  inject?: {
-    /** Stylesheets linked into the document head; each entry is an href or a link record with integrity/crossorigin/attrs. */
-    stylesheets?: Array<
-      | string
-      | {
-          href: string;
-          integrity?: string;
-          crossorigin?: 'anonymous' | 'use-credentials';
-          attrs?: Record<string, string | number | boolean>;
-        }
-    >;
-    /** Scripts emitted into the document; each entry is a src or a script record with type/async/defer/integrity/crossorigin/attrs. */
-    scripts?: Array<
-      | string
-      | {
-          src: string;
-          type?: string;
-          async?: boolean;
-          defer?: boolean;
-          integrity?: string;
-          crossorigin?: 'anonymous' | 'use-credentials';
-          attrs?: Record<string, string | number | boolean>;
-        }
-    >;
-    /**
-     * @dangerous fragments injected as-is. Trust boundary (same level as
-     * `trustedHtml`): never concatenate user-controlled content into these
-     * fragments; sanitize untrusted data at your own system boundary first.
-     * The framework only enforces no-`<script>` and no-executable-`<style>`.
-     */
-    headFragments?: string[];
   };
   /** SSR bundling switches; `noExternal` forces the named packages through the SSR bundle instead of an external import. */
   ssr?: {

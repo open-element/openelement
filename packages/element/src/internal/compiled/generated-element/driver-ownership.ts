@@ -58,22 +58,8 @@ export function releaseIgnoringErrors(steps: readonly (() => void)[]): void {
   }
 }
 
-/**
- * Adopt a CLIENT-ONLY island's declared sheets into the root this element owns
- * (2026-11-20 client style-adoption slice).
- *
- * Only a shell-created shadow root or a light root is a target here. An adopted
- * DSD root already carries the compiler's canonical marked `<link>` INSIDE its
- * template — that template is the sheet's delivery, and `sheetDeliveredByLink`
- * exists to keep a second constructable copy off it. The compiler never emits a
- * descriptor `styles` row for an SSR/DSD island, so this gate is the shell's own
- * statement of the same one-delivery rule, not a second policy.
- *
- * The scope is the class lane's `CompiledStyleScope`; `connect` is idempotent
- * (a sheet the root already adopted is not added twice), so a reconnect re-arms
- * the same root without a bookkeeping copy. Disconnect removes a shadow root's
- * adopted sheets only — a document's are shared per component type and stay.
- */
+// Only light roots and newly created shadow roots need declared sheets.
+// Adopted DSD roots already have marked stylesheet links.
 export function adoptGeneratedClientStyles(
   scope: CompiledStyleScope,
   root: HTMLElement | ShadowRoot,
@@ -82,7 +68,7 @@ export function adoptGeneratedClientStyles(
   canAdoptDeclared: boolean,
 ): void {
   const selected = generatedClientStyles(constructor, styles, canAdoptDeclared);
-  if (selected !== undefined) scope.connect(root, [...selected]);
+  if (selected !== undefined) scope.connect(root, selected);
 }
 
 export function generatedClientStyles(
@@ -90,14 +76,7 @@ export function generatedClientStyles(
   styles: readonly StyleSheetLike[],
   canAdoptDeclared: boolean,
 ): readonly StyleSheetLike[] | undefined {
-  // A dev live sheet is adopted even into an ADOPTED (DSD) root: that is the whole
-  // point of the field — dev must re-fill the same sheet object in place for HMR,
-  // which a `<link>` delivered sheet cannot do. Build never sets it, so the
-  // link-only rule is unchanged there.
-  //
-  // It is read off the CONSTRUCTOR, not the descriptor: the descriptor is a
-  // module-local constant the dev entry cannot reach, while the class it defines is
-  // a global the entry can annotate right after `customElements.define`.
+  // Dev installs mutable sheets on the constructor, even for adopted DSD roots.
   const devLive = (constructor as { __oeDevLiveStyles?: readonly StyleSheetLike[] } | undefined)
     ?.__oeDevLiveStyles;
   if (devLive !== undefined && devLive.length > 0) {

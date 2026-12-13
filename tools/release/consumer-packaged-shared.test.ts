@@ -72,10 +72,9 @@ test('consumerPnpmOverridesYaml preserves dev-server pins and emits literal file
   const app = await mkdtemp(join(tmpdir(), 'packed-overrides-'));
   const tarball = { name: '@openelement/router', path: "/tmp/owner's packs/router.tgz" };
   try {
-    await expect(readStarterPnpmOverrides(app, 'Older starter')).resolves.toEqual({});
     await expect(
       readStarterPnpmOverrides(app, 'Packed starter', STARTER_DEV_SERVER_PNPM_OVERRIDES),
-    ).rejects.toThrow('requires pnpm override');
+    ).rejects.toThrow('pnpm-workspace.yaml');
     const yaml = consumerPnpmOverridesYaml([tarball], STARTER_DEV_SERVER_PNPM_OVERRIDES);
     await writeFile(join(app, 'pnpm-workspace.yaml'), yaml);
     await expect(

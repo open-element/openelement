@@ -143,6 +143,9 @@ export const EachKeyErrorCode = {
   DUPLICATE_KEY: 'OE_EACH_KEY_DUPLICATE',
 } as const;
 
+/** A signal's `subscribe` returned something that is not an unsubscribe function. */
+export const SUBSCRIPTION_INVALID_ERROR_CODE = 'OE_RUNTIME_SUBSCRIPTION_INVALID';
+
 /**
  * Runtime execution failures raised while a compiled program is serialized,
  * built into fresh DOM, or re-read on a signal write (phase `render`).
@@ -157,7 +160,7 @@ export const RuntimeErrorCode = {
   /** A ref Part names a ref the host does not provide. */
   HOST_REF_MISSING: 'OE_RUNTIME_HOST_REF_MISSING',
   /** A signal's `subscribe` returned something that is not an unsubscribe function. */
-  SUBSCRIPTION_INVALID: 'OE_RUNTIME_SUBSCRIPTION_INVALID',
+  SUBSCRIPTION_INVALID: SUBSCRIPTION_INVALID_ERROR_CODE as typeof SUBSCRIPTION_INVALID_ERROR_CODE,
   /** A Part index in the program has no Part record. */
   PART_MISSING: 'OE_RUNTIME_PART_MISSING',
   /** A fixed Part was used where a dynamic anchor is required. */
@@ -272,10 +275,13 @@ export const CompilerErrorCode = {
   INVALID_SOURCE: 'OE_COMPILER_INVALID_SOURCE',
 } as const;
 
+/** A tag name is not a valid custom element name. */
+export const INVALID_TAG_NAME_ERROR_CODE = 'OE_INVALID_TAG_NAME';
+
 /** Attribute/authoring-surface failures (phase `validation`). */
 export const AuthoringErrorCode = {
   /** A tag name is not a valid custom element name. */
-  INVALID_TAG_NAME: 'OE_INVALID_TAG_NAME',
+  INVALID_TAG_NAME: INVALID_TAG_NAME_ERROR_CODE as typeof INVALID_TAG_NAME_ERROR_CODE,
   /** A `wrapInDocument` meta entry uses an attribute name HTML forbids. */
   UNSAFE_META_ATTRIBUTE: 'OE_UNSAFE_META_ATTRIBUTE',
   /**

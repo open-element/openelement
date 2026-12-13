@@ -27,6 +27,15 @@ const RAW_TEXT_TAGS = new Set([
 /** SVG and MathML roots: inside them the raw-text spellings above are markup. */
 const FOREIGN_CONTENT_ROOTS = new Set(['svg', 'math']);
 
+// A bare tag is context-free only outside parser state transitions. Keep
+// this vocabulary beside the walk so callers need no parallel tag lists.
+export const contextTags: readonly string[] = [
+  ...RAW_TEXT_TAGS,
+  ...FOREIGN_CONTENT_ROOTS,
+  'template',
+  'plaintext',
+];
+
 /**
  * Foreign elements whose children the parser processes as HTML again: the SVG
  * HTML integration points and the MathML text integration points. An embedded

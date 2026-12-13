@@ -151,7 +151,7 @@ discards stale backfills only at the owning point specified in ADR-0159.
 
 Record `Request.signal`, stream cancellation, and deployment close evidence
 separately for Nitro Node and Workers. Module-call, simulator, and real
-Workers deployment are distinct proof levels; provider/SaaS qualification
+Workers deployment are distinct proof levels; provider qualification
 does not block the framework candidate.
 
 ## Codegen and protocol fixture checklist

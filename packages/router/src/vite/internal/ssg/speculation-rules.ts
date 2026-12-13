@@ -27,7 +27,7 @@ export function buildSpeculationRulesJson(
       }));
     }
     addExclusions(rules, options.exclude ?? []);
-    return quoteGeneratedJavaScriptValue(rules, 2);
+    return quoteGeneratedJavaScriptValue(rules);
   }
 
   if (!routes?.length) return '';
@@ -61,7 +61,7 @@ export function buildSpeculationRulesJson(
     // correct behavior (#847).
     routes.filter((route) => route.type === 'api').map((route) => `${route.path}/*`),
   );
-  return quoteGeneratedJavaScriptValue(rules, 2);
+  return quoteGeneratedJavaScriptValue(rules);
 }
 
 function addExclusions(rules: Record<string, unknown[]>, patterns: string[]): void {

@@ -76,8 +76,8 @@ test('the reference distinguishes file configuration from the Vite plugin and pl
   const config = options('api-router-root-defineConfig');
   const plugin = options('api-router-vite-openElement');
   expect(config['dirs.routes']).toBe('string');
-  expect(config['inject.stylesheets']).toBeUndefined();
-  expect(plugin['inject.stylesheets']).toBeDefined();
+  expect(config['criticalAssets.styles']).toBeUndefined();
+  expect(plugin['criticalAssets.styles']).toBeDefined();
   expect(config.renderer).toBe('"native"');
   expect(plugin.renderer).toBe(config.renderer);
   expect(options('api-router-server-runtime-createRequestScope')).toEqual({});

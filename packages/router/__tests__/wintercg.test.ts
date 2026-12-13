@@ -5,10 +5,12 @@
  * the 404 terminal, and the never-rejecting dispatch.
  */
 import { expect, test, vi } from 'vitest';
+import { documentStreamParts, wrapInDocument } from '@openelement/element';
 import {
   boundRequestScope,
   createRequestScope,
   createWinterCgApp,
+  documentResponse,
   matchesMiddlewareScope,
 } from '../src/vite/internal/server-runtime/wintercg.ts';
 import type { WinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
@@ -33,6 +35,131 @@ test('the app binds one scope per dispatch, by request identity', async () => {
   expect(Boolean(scope)).toEqual(true);
   expect(boundRequestScope(second) === scope).toEqual(false);
   expect(app.requestScope(first) === scope).toEqual(true);
+});
+
+test('HTML responses remain cloneable UTF-8 byte streams, including empty documents', async () => {
+  const scope = createRequestScope(new Request('https://app.test/'));
+  for (const text of ['', '<main>🚀 中文</main>']) {
+    const response = scope.html(text);
+    expect(response.headers.get('Content-Length')).toBeNull();
+    const copy = response.clone();
+    const reader = response.body!.getReader({ mode: 'byob' });
+    const { value, done } = await reader.read(new Uint8Array(64));
+    expect(value).toEqual(new TextEncoder().encode(text));
+    expect(done).toBe(!text);
+    expect(await copy.text()).toBe(text);
+  }
+});
+
+test('GET encodes the rendered body separately from Unicode document markup', async () => {
+  const options = { title: '标题 🚀', cspNonce: 'abc', entryPreloads: ['/app.js'] };
+  const parts = documentStreamParts(options);
+  const scope = createRequestScope(new Request('https://app.test/'));
+  scope.header('Cache-Control', 'no-store');
+  scope.header('X-Request-Id', 'abc');
+  for (const html of ['<main>ASCII</main>', '', '\udc00🚀\ud800']) {
+    const response = documentResponse(scope, html, parts);
+    expect(response.headers.get('Content-Length')).toBeNull();
+    expect(response.headers.get('Content-Type')).toBe('text/html; charset=UTF-8');
+    expect(response.headers.get('Cache-Control')).toBe('private, no-cache');
+    expect(response.headers.get('X-Request-Id')).toBe('abc');
+    const copy = response.clone();
+    const reader = response.body!.getReader();
+    const encoder = new TextEncoder();
+    for (const part of [parts.prefix, html, parts.suffix].filter(Boolean)) {
+      expect((await reader.read()).value).toEqual(encoder.encode(part));
+    }
+    expect((await reader.read()).done).toBe(true);
+    expect(await copy.arrayBuffer()).toEqual(encoder.encode(wrapInDocument(html, options)).buffer);
+  }
+  const bytes = new Uint8Array([65]) as unknown as string;
+  expect(await scope.html(bytes).text()).toBe('A');
+  expect(await documentResponse(scope, bytes, parts).text()).toBe(wrapInDocument(bytes, options));
+  scope.header('Cache-Control', 'no-store');
+  expect(() => documentResponse(scope, Symbol() as unknown as string, parts)).toThrow(TypeError);
+  expect(scope.headers.get('Cache-Control')).toBe('no-store');
+});
+
+test('short documents send the head before encoding the body, even on errors', async () => {
+  const parts = documentStreamParts({
+    title: '测试',
+    cspNonce: 'abc',
+    scripts: [{ src: '/main.js' }],
+  });
+  const html = '<p>Body</p>';
+  for (const status of [undefined, 404, 422, 500]) {
+    const scope = createRequestScope(new Request('https://app.test/'));
+    scope.header('Cache-Control', 'no-store');
+    scope.header('Content-Security-Policy', "script-src 'nonce-abc'");
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+    try {
+      const response = documentResponse(scope, html, parts, status);
+      expect(response.status).toBe(status ?? 200);
+      expect(response.headers.get('Cache-Control')).toBe(status ? 'no-store' : 'private, no-cache');
+      expect(response.headers.get('Content-Security-Policy')).toBe("script-src 'nonce-abc'");
+      const reader = response.body!.getReader();
+      expect(encode).not.toHaveBeenCalled();
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe(parts.prefix);
+      await reader.cancel();
+      expect(encode.mock.calls).toEqual([[parts.prefix]]);
+    } finally {
+      encode.mockRestore();
+    }
+  }
+});
+
+test('large HTML encodes one bounded chunk per pull and stops on cancellation', async () => {
+  const scope = createRequestScope(new Request('https://app.test/'));
+  const limit = 128 * 1024;
+  const html = '字'.repeat(limit - 1) + '🚀' + 'a'.repeat(limit) + '\ud800';
+  const parts = { prefix: html + ' ', suffix: ' ' + html };
+  const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+  try {
+    const reader = documentResponse(scope, html, parts).body!.getReader({ mode: 'byob' });
+    expect(encode).not.toHaveBeenCalled();
+    const first = await reader.read(new Uint8Array(3 * limit));
+    expect(first.value?.length).toBe(3 * (limit - 1));
+    await reader.cancel();
+    expect(encode).toHaveBeenCalledTimes(1);
+  } finally {
+    encode.mockRestore();
+  }
+  const reader = documentResponse(scope, html, parts).body!.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let decoded = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    expect(value.length).toBeLessThanOrEqual(3 * limit);
+    decoded += decoder.decode(value);
+  }
+  expect(decoded).toBe((parts.prefix + html + parts.suffix).toWellFormed());
+  expect(await scope.html(html).text()).toBe(html.toWellFormed());
+});
+
+test('HEAD only encodes HTML if middleware reads it before disposal', async () => {
+  const app = getApp();
+  const html = '<main>中文 🚀</main>';
+  let observed = '';
+  app.use('/inspect', async (_request, next) => {
+    const response = await next();
+    observed = await response.clone().text();
+    return response;
+  });
+  const parts = documentStreamParts({ title: '读取' });
+  app.notFound((_request, scope) => documentResponse(scope, html, parts));
+  const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+  try {
+    expect((await app.request('/skip', { method: 'HEAD' })).body).toBeNull();
+    for (const part of [parts.prefix, html, parts.suffix])
+      expect(encode).not.toHaveBeenCalledWith(part);
+    expect((await app.request('/inspect', { method: 'HEAD' })).body).toBeNull();
+    expect(observed).toBe(parts.prefix + html + parts.suffix);
+    for (const part of [parts.prefix, html, parts.suffix])
+      expect(encode).toHaveBeenCalledWith(part);
+  } finally {
+    encode.mockRestore();
+  }
 });
 
 test('the scope folds channel headers into every constructed response', async () => {
@@ -197,7 +324,7 @@ test('an unmatched request falls to the notFound terminal; missing terminal answ
   const app = getApp();
   app.notFound((_request, scope) => {
     scope.header('Cache-Control', 'no-store');
-    return scope.html('<main>styled 404</main>', 404);
+    return scope.html('<main>styled 404</main>', 404, { 'Content-Length': '23' });
   });
   const styled = await app.fetch(new Request('https://app.test/none'));
   expect(styled.status).toEqual(404);
@@ -205,6 +332,8 @@ test('an unmatched request falls to the notFound terminal; missing terminal answ
   expect(await styled.text()).toContain('styled 404');
   const head = await app.request('/none', { method: 'HEAD' });
   expect(head.status).toBe(404);
+  expect(styled.headers.get('Content-Length')).toBe('23');
+  expect(head.headers.get('Content-Length')).toBe('23');
   expect(head.headers.get('Content-Type')).toBe(styled.headers.get('Content-Type'));
   expect(head.body).toBeNull();
 });

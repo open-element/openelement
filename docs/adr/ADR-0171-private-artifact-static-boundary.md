@@ -240,7 +240,7 @@ isolated `dist-public/` sibling is the static root for `oe start`, Nitro,
 Workers and uploads. Asset URLs retain their existing prefixes. The build
 assembles the public tree from registered prerendered routes, emitted browser
 assets, per-page island manifests and the configured Vite public directory.
-The site adds Pagefind, redirects, and the sitemap and robots files after
+The site adds Pagefind, and the sitemap and robots files after
 its site-specific producers finish. On Cloudflare Pages that verified file
 set becomes the existing `www/dist/` upload root.
 
@@ -255,10 +255,10 @@ Workers receive the already verified payload from the build host.
 The record was a single `version` + file list written by the Router build and
 re-sealed by the Site's sitemap emitter. That left two holes: the previous
 record stayed verifiable while a rebuild was rewriting the output it described,
-and the Site's intermediate re-seal points (Pagefind, redirects, `_headers`,
+and the Site's intermediate re-seal points (Pagefind, `_headers`,
 sitemap) were each reachable as a publishable snapshot.
 
-The record now carries a boolean `complete` stamp (format version 2):
+The record now carries a boolean `complete` stamp and an invocation owner (format version 3):
 
 - `invalidatePublishOutput()` drops the previous record at the start of every
   production build, BEFORE Phase 1 rewrites `dist`. A failed or in-flight
@@ -271,7 +271,7 @@ The record now carries a boolean `complete` stamp (format version 2):
   intermediate snapshot. The Site build does this explicitly
   (`oe build --publish-partial` in `www#build:router:framework`);
   `www/tools/emit-site-sitemap.ts` is the Site pipeline's final producer and
-  re-seals the complete record after Pagefind, redirects, `_headers` and the
+  re-seals the complete record after Pagefind, `_headers` and the
   sitemap/robots files have landed. `allowIncomplete` exists only for producers
   inside the owning pipeline (the Site's cache-header and sitemap emitters),
   and even they verify the staged record against the staged tree first.
@@ -283,4 +283,4 @@ builds a scratch application, fails a rebuild mid-way and asserts no record
 remains, then stages a `--publish-partial` build and asserts consumers refuse
 it until the final producer seals it; `packages/router/__tests__/publish-manifest.test.ts`
 pins the record contract (incomplete refused, invalidation drops the admission
-record, a v2 record without the boolean stamp refused).
+record, missing completeness or ownership stamps refused).

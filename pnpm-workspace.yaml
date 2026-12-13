@@ -4,7 +4,6 @@
 # single-level globs or plain paths, plus '!' exclusions.
 packages:
   - packages/*
-  - apps/*
   - www
   - tools/*
   - tests/fixtures/*

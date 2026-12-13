@@ -39,7 +39,6 @@ test('the root test axis is the resolved Node project set in config order', asyn
     'router',
     'create',
     'ui',
-    'saas',
     'www',
     'tools',
     'tests',
@@ -85,14 +84,14 @@ test('a browser-only project axis refuses without starting a browser', async () 
 });
 
 test('the spawned argv names one --project per derived project', () => {
-  expect(vitestProjectArgs(['element', 'saas'])).toEqual([
+  expect(vitestProjectArgs(['element', 'router'])).toEqual([
     'exec',
     'vitest',
     'run',
     '--project',
     'element',
     '--project',
-    'saas',
+    'router',
   ]);
   expect(() => vitestProjectArgs([])).toThrow('no vitest project to run');
 });

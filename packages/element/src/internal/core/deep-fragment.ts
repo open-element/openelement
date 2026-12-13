@@ -97,10 +97,9 @@ export function ensureDeepFragmentNavigation(options: DeepFragmentOptions = {}):
         url.search !== location.search
       )
         return;
-      const fragmentId = decodeFragmentId(hash);
-      if (fragmentId === null || document.getElementById(fragmentId)) return;
-      const target = findInShadowRoots(document, fragmentId);
-      if (!target) return;
+      const target = deepGetElementById(hash);
+      // Let the browser handle targets in the document's own light tree.
+      if (!target || document.contains(target)) return;
       const reduced =
         typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
       scrollToTarget(target, reduced ? 'auto' : 'smooth');

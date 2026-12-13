@@ -22,7 +22,7 @@ winner selection, method dispatch, cancellation and application outcomes.
 
 The `create` package is the supported creation entry for both products.
 [Compiler-native architecture](./compiler-native-architecture.md) describes the
-responsibilities of the compiler, Element and Router. `packages/ui` is an experimental product maintained in this repository outside the 1.0 stable promise. `www` is the official product surface. `apps/saas` is an independent first-party application in this repository, governed separately from the Alpha repository candidate; it is not a core product, not a public package, and not part of the Alpha repository GO criteria. Neither Site nor SaaS extends the Element/Router stable API promise, but both are owned and maintained by this repository.
+responsibilities of the compiler, Element and Router. `packages/ui` is an experimental product maintained in this repository outside the 1.0 stable promise. `www` is the official product surface. The website consumes the framework without extending its stable API.
 
 ## Accepted direction and evidence (2026-11-03; retirement executed 2026-11-08)
 

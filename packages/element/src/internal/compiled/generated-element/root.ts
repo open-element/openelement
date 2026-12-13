@@ -30,7 +30,7 @@
  * @module ./root.ts
  */
 
-import { frameworkError } from '@openelement/protocol/errors';
+import { frameworkError, RUNTIME_MESSAGES_ENABLED as explain } from '@openelement/protocol/errors';
 import type { RootMode } from '@openelement/protocol/part-program';
 
 /** Light descriptor on a host that already owns a shadow root. */
@@ -65,10 +65,11 @@ export interface ElementInternalsRecord {
   internals: ElementInternals | null;
 }
 
-function fail(code: string, message: string, cause?: Error): never {
-  throw frameworkError(code, `[generated-element] ${message}`, {
+// Guard prose at each call so the client build can drop it before minifying.
+function fail(code: string, message: string | false, cause?: Error): never {
+  throw frameworkError(code, `[generated-element] ${message || code}`, {
     phase: 'csr',
-    ...(cause === undefined ? {} : { cause }),
+    cause,
   });
 }
 
@@ -77,7 +78,7 @@ export function generatedRootKind(mode: RootMode | undefined): GeneratedRootKind
   if (mode === undefined || mode === 'light') return 'light';
   if (mode === 'shadow-open') return 'open';
   if (mode === 'shadow-closed') return 'closed';
-  return fail(SHELL_ROOT_MODE_MISMATCH, `unknown root mode ${JSON.stringify(mode)}`);
+  return fail(SHELL_ROOT_MODE_MISMATCH, explain && `unknown root mode ${JSON.stringify(mode)}`);
 }
 
 /**
@@ -114,14 +115,15 @@ export function assertGeneratedRootOptions(
   if (root.mode !== kind) {
     fail(
       SHELL_ROOT_MODE_MISMATCH,
-      `descriptor requests a ${kind} root but the existing root is ${root.mode}`,
+      explain && `descriptor requests a ${kind} root but the existing root is ${root.mode}`,
     );
   }
   const actual = root.delegatesFocus === true;
   if (actual !== delegatesFocus) {
     fail(
       SHELL_ROOT_OPTION_MISMATCH,
-      `delegatesFocus mismatch: descriptor ${String(delegatesFocus)}, existing root ${String(actual)}`,
+      explain &&
+        `delegatesFocus mismatch: descriptor ${String(delegatesFocus)}, existing root ${String(actual)}`,
     );
   }
 }
@@ -136,7 +138,7 @@ function attachRoot(
   } catch (error) {
     return fail(
       SHELL_ATTACH_SHADOW_FAILED,
-      `attachShadow({ mode: ${JSON.stringify(mode)} }) failed`,
+      explain && `attachShadow({ mode: ${JSON.stringify(mode)} }) failed`,
       error instanceof Error ? error : new Error(String(error)),
     );
   }
@@ -151,7 +153,8 @@ function closedRootFrom(internals: ElementInternals): ShadowRoot | null {
   if (!('shadowRoot' in internals)) {
     return fail(
       SHELL_CLOSED_ROOT_UNREACHABLE,
-      'ElementInternals.shadowRoot is unavailable, so an existing closed root cannot be distinguished from none',
+      explain &&
+        'ElementInternals.shadowRoot is unavailable, so an existing closed root cannot be distinguished from none',
     );
   }
   return internals.shadowRoot;
@@ -173,7 +176,8 @@ function discoverClosedRoot(
   if (typeof attachInternals !== 'function') {
     return fail(
       SHELL_CLOSED_ROOT_UNREACHABLE,
-      'closed root discovery needs ElementInternals.attachInternals(), which this platform does not provide',
+      explain &&
+        'closed root discovery needs ElementInternals.attachInternals(), which this platform does not provide',
     );
   }
   let internals: ElementInternals;
@@ -182,7 +186,8 @@ function discoverClosedRoot(
   } catch (error) {
     return fail(
       SHELL_CLOSED_ROOT_UNREACHABLE,
-      'ElementInternals were already attached outside this shell, so a closed root cannot be discovered',
+      explain &&
+        'ElementInternals were already attached outside this shell, so a closed root cannot be discovered',
       error instanceof Error ? error : new Error(String(error)),
     );
   }
@@ -198,7 +203,7 @@ export function assertGeneratedLightRoot(host: HTMLElement): void {
   if (host.shadowRoot !== null) {
     fail(
       SHELL_ROOT_MODE_MISMATCH,
-      'light root descriptor found an existing shadow root on the host',
+      explain && 'light root descriptor found an existing shadow root on the host',
     );
   }
 }
@@ -237,7 +242,7 @@ export function resolveGeneratedElementRoot(
   if (host.shadowRoot !== null) {
     fail(
       SHELL_ROOT_MODE_MISMATCH,
-      'closed root descriptor found an existing open root on the host',
+      explain && 'closed root descriptor found an existing open root on the host',
     );
   }
   const existing = discoverClosedRoot(host, discovery);
@@ -251,8 +256,9 @@ function assertDeclarativeRootAdopted(host: HTMLElement, kind: 'open' | 'closed'
   if (hasUnadoptedDsdTemplate(host)) {
     fail(
       SHELL_DSD_NOT_ADOPTED,
-      `a direct child template[shadowrootmode] was not adopted by the HTML parser; ` +
-        `the ${kind} root cannot be claimed (use the parser's DSD path, not innerHTML)`,
+      explain &&
+        `a direct child template[shadowrootmode] was not adopted by the HTML parser; ` +
+          `the ${kind} root cannot be claimed (use the parser's DSD path, not innerHTML)`,
     );
   }
 }

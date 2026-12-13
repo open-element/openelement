@@ -475,16 +475,11 @@ export function generateLeafModule(
   }
   if (helpers.needsEntryAttribute) {
     headerLines.push(
-      'function __oe_writeAttr(el, name, value) {',
-      '  if (el.getAttribute(name) === value) return;',
+      'function __oe_writeAttr(el, name, value, fresh) {',
+      '  if (!fresh && el.getAttribute(name) === value) return;',
       '  if (value === null) el.removeAttribute(name);',
       '  else el.setAttribute(name, value);',
       '}',
-    );
-  }
-  if (helpers.needsEntryText) {
-    headerLines.push(
-      'function __oe_writeText(node, value) { if (node.nodeValue !== value) node.nodeValue = value; }',
     );
   }
   if (helpers.needsPropWriteBinding) {

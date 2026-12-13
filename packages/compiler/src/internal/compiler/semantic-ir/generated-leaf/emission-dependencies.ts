@@ -24,7 +24,7 @@ import {
   MOUNT_HOST,
   RECIPE_REFERENCE_CALLEE,
 } from './emission-names.ts';
-import { type SpanLike, diag, nextName, push } from './emission-text.ts';
+import { type SpanLike, diag, nextName, push, isEntryRead } from './emission-text.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
 import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 
@@ -110,6 +110,16 @@ export function declareReads(
   localCaptures?: ReadonlySet<string>,
 ): boolean {
   for (const read of record.reads) {
+    // Both inline handlers and mapper-local callbacks can escape this render.
+    if (read.write && state.entryNames.size && isEntryRead(state, read)) {
+      diag(
+        state,
+        'OEIR_LEAF_UNSUPPORTED_ATTRIBUTE',
+        `cannot reassign list binding '${read.name}' in a callback; update a property or signal instead`,
+        read.write,
+      );
+      return false;
+    }
     if (state.guardLocals?.has(bindingKey(read.binding))) continue;
     if (state.emission.imports.retainedFunctions?.has(bindingKey(read.binding))) continue;
     if (localCaptures?.has(read.name) || localCaptures?.has(read.binding.name)) continue;

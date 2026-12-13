@@ -1,13 +1,5 @@
-/**
- * The process-level theme manager's lifetime contract (audit RK-13).
- *
- * `themeManager` is a module singleton shared by every compiled host, so a
- * test/HMR harness needs a reset that releases ALL of its state — not just the
- * registered styles. `reset()` is that boundary; `resetStyles()` stays the
- * styles-only reset because live hosts keep calling connect/disconnect.
- */
 import { expect, test } from 'vitest';
-import { OpenElementThemeManager, THEME_ATTRIBUTE } from '../src/open-element-theme.ts';
+import { ThemeHosts, THEME_ATTRIBUTE } from '../src/open-element-theme.ts';
 
 interface ThemeDomHarness {
   /** Mutable document stub the observer callback reads the theme from. */
@@ -101,7 +93,7 @@ function themeHost(name: string): { host: HTMLElement; writes: string[] } {
 test('theme manager disconnects its observer with the last host (#1099)', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     const { host } = themeHost('a');
     manager.connect(host);
     expect(harness.created()).toEqual(1);
@@ -119,7 +111,7 @@ test('theme manager disconnects its observer with the last host (#1099)', () => 
 test('reset() releases the connected set, theme bookkeeping and the observer (RK-13)', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     const stale = themeHost('stale');
     manager.connect(stale.host);
     manager.reset();
@@ -144,7 +136,7 @@ test('reset() releases the connected set, theme bookkeeping and the observer (RK
 test('a manager-themed host keeps broadcast tracking across reset() and reconnect (RK-13)', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     harness.dataset.theme = 'dark';
     const { host, writes } = themeHost('live');
     manager.connect(host);
@@ -170,43 +162,10 @@ test('a manager-themed host keeps broadcast tracking across reset() and reconnec
   }
 });
 
-test('reset() drops registered global styles; resetStyles() stays styles-only', () => {
-  const harness = installThemeDom();
-  try {
-    const manager = new OpenElementThemeManager();
-    const sheet = { cssRules: [], replaceSync: () => {} };
-    manager.registerStyles(sheet);
-    const shadowRoot = (): ShadowRoot =>
-      ({ adoptedStyleSheets: [], querySelectorAll: () => [] }) as unknown as ShadowRoot;
-    const before = shadowRoot();
-    manager.applyStyles(before);
-    expect(before.adoptedStyleSheets).toEqual([sheet]);
-
-    manager.reset();
-    expect(manager.getStyles()).toEqual([]);
-    const afterReset = shadowRoot();
-    manager.applyStyles(afterReset);
-    expect(afterReset.adoptedStyleSheets, 'reset() forgets the global sheets').toEqual([]);
-
-    // resetStyles() is the narrower contract: connected hosts keep their
-    // broadcast tracking, because they are still live.
-    const { host, writes } = themeHost('kept');
-    manager.connect(host);
-    manager.resetStyles();
-    harness.dataset.theme = 'light';
-    harness.fireThemeMutation();
-    expect(writes, 'resetStyles() does not drop the connected host').toEqual([
-      `kept:${THEME_ATTRIBUTE}=light`,
-    ]);
-  } finally {
-    harness.restore();
-  }
-});
-
 test('a reconnect resyncs a manager-written data-theme to the current document theme (S1-01)', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     harness.dataset.theme = 'dark';
     const { host, writes } = themeHost('re');
     manager.connect(host);
@@ -235,7 +194,7 @@ test('a reconnect resyncs a manager-written data-theme to the current document t
 test('a reconnect removes a manager-written data-theme when the document theme is gone (S1-01)', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     harness.dataset.theme = 'dark';
     const { host, writes } = themeHost('gone');
     manager.connect(host);
@@ -264,7 +223,7 @@ test('a reconnect removes a manager-written data-theme when the document theme i
 test('a host-declared data-theme is still never touched on reconnect (S1-01)', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     harness.dataset.theme = 'dark';
     const { host, writes } = themeHost('own');
     host.setAttribute(THEME_ATTRIBUTE, 'host-owned');
@@ -286,7 +245,7 @@ test('a host-declared data-theme is still never touched on reconnect (S1-01)', (
 test('a host-owned theme neither receives broadcasts nor keeps the observer alive', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     const own = themeHost('own');
     const managed = themeHost('managed');
     own.host.setAttribute(THEME_ATTRIBUTE, 'local');
@@ -308,7 +267,7 @@ test('a host-owned theme neither receives broadcasts nor keeps the observer aliv
 test('repeat connect reclassifies a host that declares and then removes its own theme', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     const { host } = themeHost('change');
     manager.connect(host);
     host.setAttribute(THEME_ATTRIBUTE, 'local');
@@ -333,7 +292,7 @@ test('repeat connect reclassifies a host that declares and then removes its own 
 test('a theme declared while disconnected takes over until the host removes it (S1-01)', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     const { host } = themeHost('override');
     harness.dataset.theme = 'dark';
     manager.connect(host);
@@ -367,7 +326,7 @@ test('a theme declared while disconnected takes over until the host removes it (
 test('a host adopted into another document follows only its new root', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     const local = themeHost('local');
     const moved = themeHost('moved');
     const frame = { documentElement: { dataset: { theme: 'light' } } } as Document;
@@ -402,7 +361,7 @@ test('a host adopted into another document follows only its new root', () => {
 test('discarding an iframe releases its theme subscription, including on window reuse', () => {
   const harness = installThemeDom();
   try {
-    const manager = new OpenElementThemeManager();
+    const manager = new ThemeHosts();
     const view = new EventTarget();
     const hide = (persisted: boolean) =>
       view.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));

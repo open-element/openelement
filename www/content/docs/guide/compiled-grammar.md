@@ -8,7 +8,7 @@ section: 'Core'
 
 This guide covers modules that generate a native Custom Element. The default export defines the host component. Local and imported function components can compose inside it without registering their own tags. Unsupported constructs produce build diagnostics.
 
-The examples describe the local Alpha19 candidate. Published Alpha18 packages may have earlier restrictions. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, the candidate also accepts a plain `openElement` object.
+The examples describe the local Alpha19 candidate. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, the candidate also accepts a plain `openElement` object.
 
 ## The laws
 
@@ -485,7 +485,7 @@ export default function MyStatus(props: { ready: boolean }) { return <div>{props
 
 ## Handlers are functions
 
-A handler attribute takes a function value: an inline arrow or a function read from setup scope. The runtime binds it when the element upgrades and invokes it with the DOM event. The value is evaluated while the component body runs, so `onClick={props.on()}` does not name a handler — it *calls* `props.on` during setup, and the value it returns becomes the handler. That still compiles; the mistake is semantic, so pass a reference.
+Pass a function to an event attribute, for example `onClick={props.on}` or `onClick={() => props.on()}`. Writing `onClick={props.on()}` calls it during binding. You can call global `fetch` directly in an inline native event callback or in a synchronous or asynchronous handler declared inside the component with `function` or a `const` arrow. The compiler must verify that the named handler is used only as a native listener. This rule excludes module-level handlers, setup code and SSR.
 
 ```tsx
 import { signal } from '@openelement/element';
@@ -506,7 +506,7 @@ export default function MyToggle(props: { enabled: boolean }) {
 }
 ```
 
-The props table accepts `on` as an ordinary member. What is still true is that the handler position takes a function — a call's return value is not a handler.
+In a keyed list, use `onClick={row.handler}` or an inline callback on a native element. A reused node keeps its listener and receives the current handler. You can change `row.label`. To keep handlers consistent, the compiler rejects reassignment of the captured row, index or mapper locals. List entries reject `ref`. Custom-element hosts and component references reject event and ref bindings. Server function pages cannot bind events.
 
 ## Attributes are literals or admitted channels
 
@@ -668,6 +668,14 @@ export function AboutPage(props: { title: string }) {
 
 export default definePage(AboutPage, { head: { title: 'About' } });
 ```
+
+You can name the props parameter `p`, `props`, or another supported identifier. The helper names `__h`, `__t`, and `__ssr` are reserved. For example, with `p` as the parameter, `{p.claim ? <form title={p.title}>{p.label}</form> : null}` renders the form only when selected. The server escapes the title and label in their respective contexts. The `null` branch emits no markup.
+
+In a server page’s JSX children, a nested ternary can select an element or `null`. For example, `{p.hidden ? null : p.closed ? <b>Closed</b> : <i>Open</i>}` skips the read of `p.closed` when the row is hidden.
+
+A keyed list can combine row fields and literals in escaped text, as in `{p.rows.map(row => <li key={row.id}>{row.channel + ' · ' + (row.status ?? 'Unknown')}</li>)}`. Row text supports `+`, `??`, `===`, `!==` and ternaries. If a label depends on an outer variable or a function call, compute it before rendering and include it in the row.
+
+Keep the keyed element at the root of the mapper. Inside it, a ternary can select an element, escaped text or `null`, as in `{row.href ? <a href={row.href}>{row.title}</a> : row.hidden ? null : <span>{row.title}</span>}`. Only the selected branch runs. The test follows the same row expression rules as text. Bind dynamic attributes directly to row fields.
 
 ```ts
 // The descriptor is data, not markup: head, renderIntent, props and error are

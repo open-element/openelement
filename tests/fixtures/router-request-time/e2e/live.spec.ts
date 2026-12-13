@@ -23,15 +23,26 @@ import {
  * instead of the PRG navigation, so `waitForURL` times out).
  */
 async function waitForPageClaim(page: Page, tag: string): Promise<void> {
-  await page.waitForFunction(
-    (pageTag: string) => {
-      const host = document.querySelector(pageTag);
-      return host !== null && !host.hasAttribute('data-oe-prop-seed');
-    },
-    tag,
-    { timeout: 10_000 },
-  );
+  await page.locator(`${tag}:defined:not([data-oe-prop-seed])`).waitFor({
+    state: 'attached',
+    timeout: 10_000,
+  });
 }
+
+// SSR exposes a usable native form before either the idle page or the
+// enhancement module is ready. A native POST cannot prove morph behavior.
+async function openEnhancedPage(page: Page, path: '/form' | '/boom'): Promise<void> {
+  await page.addInitScript(() =>
+    document.addEventListener(
+      'open:enhance-ready',
+      () => (document.documentElement.dataset.ready = 'yes'),
+    ),
+  );
+  await page.goto(path);
+  await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
+  await waitForPageClaim(page, path === '/boom' ? 'boom-page' : 'form-page');
+}
+
 test.describe('request-time rendering', () => {
   test('counter island hydrates on the request-time page', async ({ page }) => {
     await page.goto('/live?x=42');
@@ -457,7 +468,7 @@ test.describe('morph continuity hardening (ADR-0121, 0.42.0-alpha.5)', () => {
   });
 
   test('a 500 response navigates instead of morphing the error page (#552)', async ({ page }) => {
-    await page.goto('/boom');
+    await openEnhancedPage(page, '/boom');
     await expect(page.locator('#boundary')).toContainText('boom boundary');
     await page.evaluate(() => {
       (window as unknown as { __stillHere: number }).__stillHere = 1;
@@ -572,8 +583,8 @@ test.describe('round-2 morph client fixes (0.42.0-alpha.6)', () => {
   test('back after a reload following an enhanced submit reloads again (#578)', async ({
     page,
   }) => {
-    await page.goto('/form');
-    await waitForPageClaim(page, 'form-page');
+    await openEnhancedPage(page, '/form');
+    await expect(page.locator('live-counter:defined')).toHaveCount(1);
     await page.fill('#message', 'nav-guard');
     await page.click('#submit');
     await page.waitForURL('**/form?echoed=nav-guard');
@@ -930,15 +941,7 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
 test('a cancelled submit stays local and a redirected stylesheet loads natively', async ({
   page,
 }) => {
-  await page.addInitScript(() =>
-    document.addEventListener(
-      'open:enhance-ready',
-      () => (document.documentElement.dataset.ready = 'yes'),
-    ),
-  );
-  await page.goto('/form');
-  await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
-  await waitForPageClaim(page, 'form-page');
+  await openEnhancedPage(page, '/form');
   const form = page.locator('form[data-open-enhance]').first();
   const calls = await form.evaluate((node) => {
     const original = window.fetch;

@@ -85,4 +85,4 @@ matching `./open-<name>` subpath. The manifest generator uses that export to
 supply the compiler with an explicit generated custom-element site. It rejects
 unadmitted component modules before emitting metadata. The generated package
 manifest and standard Custom Elements Manifest have separate reproducibility
-checks. [Retained platform concerns](./alpha16-18-execution-plan.md#retained-platform-concerns)
+checks. [Runtime qualification](./compiler-and-element-runtime.md#qualification)

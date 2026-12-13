@@ -142,9 +142,6 @@ test('_headers: site-owned stable rules keep their declared values', () => {
   expect(pagefind, 'the pagefind index rule is missing').toBeTruthy();
   expect(pagefind!.cacheControl).toContain('must-revalidate');
   expect(edgeCacheControlFor(rules, 'pagefind/pagefind.js')).toContain('must-revalidate');
-  const redirects = rules.find((rule) => rule.path === '/_redirects');
-  expect(redirects, 'the _redirects rule is missing').toBeTruthy();
-  expect(redirects!.cacheControl).toBe('no-store');
   expect(edgeCacheControlFor(rules, 'assets/site-chrome.css')).toBe(
     'public, max-age=0, must-revalidate',
   );

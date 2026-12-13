@@ -352,7 +352,7 @@ export class OpenElementBuildContext {
 
   /** Populate Phase 3 invariants from resolved Vite config and framework options. */
   populatePhase3(
-    options: FrameworkOptions & { allowHeadExtrasScripts?: boolean },
+    options: FrameworkOptions & { headExtras?: string; allowHeadExtrasScripts?: boolean },
     config: ResolvedConfig,
     ssrNoExternal: (string | { __type: 'RegExp'; source: string; flags: string })[],
   ): void {

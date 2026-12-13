@@ -7,7 +7,6 @@ import type { SeamReport, SeamRow, SeamViolation } from './check-seams-evidence.
 import {
   EXPECTED_HEADER,
   GUARD_SCRIPT_SPELLING,
-  OWNER_BASELINE_PATH,
   OWNER_MARKER,
   TEST_FILE_SPELLING,
   VACCINE_CLAUSE,
@@ -94,21 +93,8 @@ export interface SeamCheckOptions {
    * check closed instead of assuming the evidence is reproducible.
    */
   tracked?: ReadonlySet<string>;
-  /**
-   * R1 increment enforcement. Omitted keeps the structural check only (the
-   * unit tests use synthetic tables); the CLI always supplies it for the
-   * real registry.
-   *
-   * `unmarked` is the frozen legacy set. `baseOwnerState` is the merge-base
-   * Owner state (seam name → marker present): the marker is monotone, so a
-   * baseline entry may only freeze a row that was UNMARKED there. `null` means
-   * the merge base is unreadable in this clone (shallow checkout): the
-   * row-level layer still runs and `historyLayer` reports `unverified`.
-   */
-  ownerRatchet?: {
-    unmarked: ReadonlySet<string>;
-    baseOwnerState: ReadonlyMap<string, boolean> | null;
-  };
+  /** All active names at the merge base, or null in a shallow checkout. */
+  baseSeams?: ReadonlySet<string> | null;
   /**
    * The guard-cell path tokens covered by `.gitignore`. Omitted means "ask
    * `git check-ignore`"; an unreadable Git fails the same way `tracked` does.
@@ -123,10 +109,8 @@ export function checkSeamsMarkdown(
   options: SeamCheckOptions = {},
 ): SeamReport {
   const violations: SeamViolation[] = [];
-  const ratchet = options.ownerRatchet;
-  const baseOwnerState = ratchet?.baseOwnerState ?? null;
-  const historyLayer: SeamReport['historyLayer'] =
-    baseOwnerState === null ? 'unverified' : 'verified';
+  const baseSeams = options.baseSeams ?? null;
+  const historyLayer: SeamReport['historyLayer'] = baseSeams === null ? 'unverified' : 'verified';
   const lines = markdown.split(/\r?\n/);
   const tableStart = lines.findIndex((line) => line.startsWith('|'));
   const tableLines: Array<{ line: number; text: string }> = [];
@@ -236,8 +220,6 @@ export function checkSeamsMarkdown(
   let explicitRows = 0;
   let markedRows = 0;
   const seamNames = new Map<string, number>();
-  const unmarkedSeams: Array<{ name: string; line: number }> = [];
-  const markedSeams = new Set<string>();
   for (const { line, cells, tokens } of rows) {
     if (cells.length !== EXPECTED_HEADER.length) {
       violations.push({
@@ -315,12 +297,8 @@ export function checkSeamsMarkdown(
         });
       }
     }
-    // R1: a row opts in exactly ONCE and names exactly one repo path as the
-    // owner; the path must exist. Rows without the marker join the frozen
-    // legacy set.
     if (row[1]!.includes(OWNER_MARKER)) {
       markedRows++;
-      markedSeams.add(seam);
       const markers = row[1]!.split(OWNER_MARKER).length - 1;
       const ownerPaths = backtickedTokens(row[1]!).filter(looksLikeRepoPath);
       if (markers !== 1 || ownerPaths.length !== 1) {
@@ -343,7 +321,11 @@ export function checkSeamsMarkdown(
         });
       }
     } else {
-      unmarkedSeams.push({ name: seam, line });
+      violations.push({
+        kind: 'owner-marker-missing',
+        line,
+        detail: `row ${JSON.stringify(seam)}: name one repo path with '${OWNER_MARKER}'`,
+      });
     }
     if (!guard.resolved.some((entry) => entry.test)) {
       violations.push({
@@ -361,81 +343,13 @@ export function checkSeamsMarkdown(
     violations.push({ kind: 'vacuous', line: tableStart + 1, detail: 'table has no data rows' });
   }
   const retired = checkRetirements(lines, tableEnd, seamNames, violations);
-  if (ratchet) {
-    // Row-level layer (no history needed): an unmarked row must be a frozen
-    // baseline entry, and every baseline entry must still name an UNMARKED row
-    // — the frozen set may only shrink as rows gain the marker.
-    for (const { name, line } of unmarkedSeams) {
-      if (!ratchet.unmarked.has(name)) {
-        violations.push({
-          kind: 'owner-baseline-missing',
-          line,
-          detail:
-            `row ${JSON.stringify(name)}: no '${OWNER_MARKER}' marker and not in ` +
-            `${OWNER_BASELINE_PATH} — new seam rows must name one owner`,
-        });
-      }
-    }
-    for (const name of ratchet.unmarked) {
-      if (!seamNames.has(name)) {
-        violations.push({
-          kind: 'owner-baseline-stale',
-          line: 0,
-          detail:
-            `${OWNER_BASELINE_PATH} lists ${JSON.stringify(name)}, which is not a row in the ` +
-            'registry — delete the stale entry (the set may only shrink)',
-        });
-      } else if (markedSeams.has(name)) {
-        violations.push({
-          kind: 'owner-baseline-marked',
-          line: 0,
-          detail:
-            `${OWNER_BASELINE_PATH} lists ${JSON.stringify(name)}, whose row is marked now — ` +
-            'delete the entry in the same change (the frozen set may only shrink)',
-        });
-      } else if (baseOwnerState === null) {
-        continue;
-      } else if (baseOwnerState.get(name) === undefined) {
-        violations.push({
-          kind: 'owner-baseline-unverifiable',
-          line: 0,
-          detail:
-            `${OWNER_BASELINE_PATH} lists ${JSON.stringify(name)}, which did not exist at the ` +
-            'merge base — a baseline may only freeze pre-existing rows, never absorb a new one',
-        });
-      } else if (baseOwnerState.get(name) === true) {
-        violations.push({
-          kind: 'owner-baseline-marked',
-          line: 0,
-          detail:
-            `${OWNER_BASELINE_PATH} lists ${JSON.stringify(name)}, which already carried the ` +
-            `'${OWNER_MARKER}' marker at the merge base — a baseline may only freeze rows that ` +
-            'were unmarked there (a demoted row cannot be laundered into it)',
-        });
-      }
-    }
-    // History layer: the marker is monotone — a row marked at the merge base
-    // may never be demoted, with or without a forged baseline entry.
-    if (baseOwnerState !== null) {
-      for (const [name, marked] of baseOwnerState) {
-        if (!marked || seamNames.has(name) || retired.has(name)) continue;
-        violations.push({
-          kind: 'owner-marked-removal',
-          line: 0,
-          detail: `row ${JSON.stringify(name)} was marked at the merge base — keep the active row or document its retirement under "Retired seams"`,
-        });
-      }
-      for (const { name, line } of unmarkedSeams) {
-        if (baseOwnerState.get(name) !== true) continue;
-        violations.push({
-          kind: 'owner-marked-regression',
-          line,
-          detail:
-            `row ${JSON.stringify(name)}: carried the '${OWNER_MARKER}' marker at the merge base ` +
-            'but is unmarked now — the marker is monotone (update the named path, never remove it)',
-        });
-      }
-    }
+  for (const name of baseSeams ?? []) {
+    if (seamNames.has(name) || retired.has(name)) continue;
+    violations.push({
+      kind: 'owner-removal',
+      line: 0,
+      detail: `row ${JSON.stringify(name)} existed at the merge base — keep it or document its retirement under "Retired seams"`,
+    });
   }
   return { rowCount, guardedRows, explicitRows, markedRows, historyLayer, violations };
 }

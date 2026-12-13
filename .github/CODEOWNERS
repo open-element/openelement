@@ -12,8 +12,3 @@
 # Release tooling and the workflows it gates
 /tools/release/ @SisyphusZheng
 /.github/workflows/ @SisyphusZheng
-
-# SaaS security, payment, and auth surfaces (auth-security, authorization,
-# stripe-*, supabase-server, service-role, rate-limit, malware-scanner,
-# cloudflare-*)
-/apps/saas/lib/ @SisyphusZheng

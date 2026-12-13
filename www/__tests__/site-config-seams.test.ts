@@ -25,10 +25,8 @@
  *    palette inside its shadow tree.
  * 3. Article collection URL prefixes — `www/content-collections.ts` (build
  *    metadata), `www/app/site-ui/article-page-model.ts` (runtime canonicals,
- *    pager) and the Node tooling readers `www/tools/lib/site-lastmod.ts`
- *    (sitemap dates) and `www/tools/lib/site-retired.ts` (redirect fragment
- *    verification and baseline title collection) all read the collection URL
- *    mapping, and the generated route directory under `www/app/routes/` mirrors
+ *    pager) and the Node tooling reader `www/tools/lib/site-lastmod.ts`
+ *    (sitemap dates) all read the collection URL mapping, and the generated route directory under `www/app/routes/` mirrors
  *    it. The URL facts must come from the ONE dependency-free declaration
  *    (www/lib/article-collection-routes.ts) and agree with the route files; a
  *    consumer that restates a prefix or enumerates the roster reds the guard.
@@ -396,7 +394,6 @@ const URL_MAP_CONSUMERS = [
   'www/content-collections.ts',
   'www/app/site-ui/article-page-model.ts',
   'www/tools/lib/site-lastmod.ts',
-  'www/tools/lib/site-retired.ts',
 ] as const;
 
 /** Drop comments so prose about a route is not read as a restated literal. */

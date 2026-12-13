@@ -55,7 +55,6 @@ import { genericServerCallProblem, projectNestedPrimitiveText } from './server-p
 import {
   SERVER_HELPERS,
   SERVER_HELPER_SPECIFIER,
-  SERVER_PROPS_PARAMETER,
   admitComponent,
   assertNoThisReads,
   exportedServerComponents,
@@ -286,7 +285,6 @@ function compileServerModule(
   }
 
   const serverBinding = {
-    parameter: SERVER_PROPS_PARAMETER,
     components: componentBindings,
     compiledTags: new Set(options.compiledTags ?? []),
     asyncComponents,
@@ -338,6 +336,10 @@ function compileServerModule(
     const component = admitComponent(statement, fail, project);
     assertNoThisReads(component.declaration, fail);
     const parameter = component.declaration.parameters[0];
+    const propsName = component.parameter ?? 'props';
+    if (parameter && (SERVER_HELPERS as readonly string[]).includes(propsName)) {
+      fail(parameter, 'OEC9032', `a server parameter cannot shadow '${propsName}'`);
+    }
     const emitOutput = (output: ts.Expression, locals?: ReadonlySet<string>): string => {
       const value = unwrapServerExpression(output);
       if (ts.isStringLiteralLike(value)) return `__t(${JSON.stringify(value.text)})`;
@@ -350,6 +352,7 @@ function compileServerModule(
       }
       const lowering = new Lowering(sf, component.fields, {
         ...serverBinding,
+        parameter: propsName,
         asyncFunction: component.isAsync,
         promiseFields: component.promiseFields,
         localBindings: locals,
@@ -365,7 +368,7 @@ function compileServerModule(
         fail(output, 'OEC9007', 'a server function component must return one element');
       }
       for (const token of lowering.classCandidates) classCandidates.add(token);
-      return new ConstructorEmitter(sf, lowering, serverBinding.parameter, fail).emit(root);
+      return new ConstructorEmitter(sf, lowering, propsName, fail).emit(root);
     };
     const parameterText = parameterTextOf(component);
     const typeParametersText = typeParametersTextOf(component);
@@ -381,7 +384,7 @@ function compileServerModule(
         ? `export const ${component.name} = ${asyncKeyword}${typeParametersText}(${parameterText}) => {`
         : `export ${exportDefault}${asyncKeyword}function ${component.name}${typeParametersText}(${parameterText}) {`;
       if (component.isArrow) piece.closing = '};';
-      piece.body = emitServerBody(sf, component.body, fail, emitOutput);
+      piece.body = emitServerBody(sf, component.body, component.parameter, fail, emitOutput);
     } else {
       piece.single = `export const ${component.name} = ${asyncKeyword}${typeParametersText}(${parameterText}) => ${emitOutput(component.body)};`;
     }

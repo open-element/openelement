@@ -158,13 +158,14 @@ describe('AUDIT-03: tag grammar has ONE owner', () => {
   });
 
   test('the consumers import the shared predicates instead of re-spelling them', () => {
-    for (const pass of ['lower-program-element.ts', 'lower-program-list.ts']) {
-      const source = readCompilerSource(`semantic-core/${pass}`);
-      expect(source, pass).toContain('isCustomElementTag');
-      expect(source, pass).toContain('isIntrinsicElementTag');
-      expect(source, pass).toContain("from './module-analysis.ts'");
-    }
     const element = readCompilerSource('semantic-core/lower-program-element.ts');
+    const list = readCompilerSource('semantic-core/lower-program-list.ts');
+    expect(element).toContain("from './module-analysis.ts'");
+    expect(element).toContain('isCustomElementTag(tag)');
+    expect(element).toContain('isIntrinsicElementTag(tag)');
+    expect(element).toContain('this.admitElement(');
+    expect(list).toContain('this.admitElement(');
+    expect(list).not.toMatch(/isCustomElementTag|isIntrinsicElementTag/);
     expect(element).toContain('isComponentTag');
     expect(element).toContain("from './attribute-classification.ts'");
     const frontend = readCompilerSource('semantic-core/function-frontend-node-tree.ts');
@@ -450,7 +451,7 @@ describe('AUDIT-03: intrinsic class one-value rule has ONE implementation', () =
 });
 
 describe('AUDIT-03: generated-helper vocabulary has ONE owner', () => {
-  test('the helper list and fixed props alias are declared once and reused', () => {
+  test('the helper list is declared once and reused', () => {
     expect(declaringFiles("['__h', '__t', '__ssr']")).toEqual([
       'internal/compiler/semantic-core/server-component-admission.ts',
     ]);
@@ -461,9 +462,15 @@ describe('AUDIT-03: generated-helper vocabulary has ONE owner', () => {
     ]) {
       expect(readCompilerSource(`semantic-core/${consumer}`), consumer).toContain('SERVER_HELPERS');
     }
-    expect(readCompilerSource('semantic-core/server-component-body.ts')).toContain(
-      'SERVER_PROPS_PARAMETER',
-    );
+  });
+
+  test.each([
+    'export function Panel(__h: { label: string }) { return <p>{__h.label}</p>; }',
+    'export function Panel(p: { show: boolean }) { if (p.show) { const p = 1; return <p>{p}</p>; } return <div/>; }',
+  ])('server constructor bindings cannot be shadowed: %s', (source) => {
+    expect(serverDiagnostics(source)).toMatchObject([
+      { code: 'OEC9032', message: expect.stringContaining('cannot shadow') },
+    ]);
   });
 
   test('a body local shadowing a generated helper is still refused', () => {

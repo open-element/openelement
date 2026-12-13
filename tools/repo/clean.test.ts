@@ -89,12 +89,6 @@ test('default clean removes generated output and preserves user content', async 
     'www/e2e/test-results/report.json',
     'www/e2e/playwright-report/index.html',
     'www/playwright-report/index.html',
-    'apps/saas/dist/index.html',
-    'apps/saas/.openElement/cache.json',
-    'apps/saas/.output-node/server.js',
-    'apps/saas/.output-workers/server.js',
-    'apps/saas/.nitro/cache.json',
-    'apps/saas/.wrangler/state.json',
     'dist/index.html',
     'custom-dist/index.html',
     'dist-test-ssg-render/index.html',
@@ -111,8 +105,6 @@ test('default clean removes generated output and preserves user content', async 
     'packages/element/src/index.ts',
     'packages/ui/src/generated-manifest.json',
     'www/public/assets/logo.svg',
-    'apps/saas/lib/stripe-checkout.ts',
-    'apps/saas/local.db',
     'docs/release/public-interface-snapshot.json',
     'tests/e2e/starter-smoke/setup.ts',
     '.env',
@@ -161,7 +153,6 @@ test('clean refuses non-allowlisted targets and symlinks are unlinked, not follo
 
     // A generated target behind a symlinked parent must not delete outside.
     await writeTree(outside, ['site-src/dist/keep.txt']);
-    await mkdir(join(root, 'apps'), { recursive: true });
     await symlink(join(outside, 'site-src'), join(root, 'www'));
     await assertRejectsIncludes(
       () => cleanTargets(root, ['www/dist'], quiet),

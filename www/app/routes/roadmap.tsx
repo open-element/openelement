@@ -5,6 +5,7 @@ import '#site-ui/open-artifact-panel.tsx';
 import '#site-ui/open-section-frame.tsx';
 import '#site-ui/open-reading-shell.tsx';
 import '../islands/open-page-rail.tsx';
+import { HISTORICAL_REGISTRY_DATE } from '../data/_generated-release-line.ts';
 import { OPENELEMENT_VERSION, PUBLISHED_LATEST, sourceLineNote } from '../data/version.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { siteHref } from '#site-ui/site-url.ts';
@@ -18,34 +19,8 @@ type TimelineEntry = {
   version: string;
   theme: string;
   copy: string;
-  state: 'stable' | 'baseline' | 'next' | 'planned';
-  stamp?: 'CURRENT' | 'BASELINE' | 'NEXT';
-  status?: string;
+  state: 'baseline' | 'planned';
 };
-
-interface RoadmapTimelineItem {
-  key: string;
-  rowClass: string;
-  version: string;
-  theme: string;
-  stampClass: string;
-  stampLabel: string;
-  copy: string;
-  status: string;
-}
-
-/**
- * One rendered row: the route's per-item class fields (`tl-row tl-<state>`,
- * `stamp stamp-<kind>`) split into the data attributes the row's
- * `group-data-[…]` utilities match. The compiler admits only static class
- * literals and `{item.<field>}` attribute slots, so a per-item variant must
- * travel as data — the split lives in the props projector because attribute
- * slots cannot carry expressions.
- */
-interface RoadmapRow extends RoadmapTimelineItem {
-  state: string;
-  stampKind: string;
-}
 
 interface RoadmapListItem {
   key: string;
@@ -59,18 +34,17 @@ const entries: Record<SiteLocale, TimelineEntry[]> = {
       theme: 'Function pages and compiled islands',
       copy: 'Author routes as server functions. The compiler generates the Custom Element lifecycle and binds interaction to server-rendered HTML. Static output and request-time rendering use the same route model.',
       state: 'baseline',
-      stamp: 'BASELINE',
     },
     {
-      version: 'Planned',
-      theme: 'Reusable component packages',
-      copy: 'Validate composition across independently built packages, including props, children, state and published Custom Element entry points.',
-      state: 'planned',
+      version: 'Current source',
+      theme: 'Precompiled component packages',
+      copy: 'Build a library with @openelement/compiler/package. Router checks its manifest and exact Element version before importing components. Projecting children across package boundaries is still limited.',
+      state: 'baseline',
     },
     {
       version: 'Planned',
       theme: 'Component-level streaming',
-      copy: 'Evaluate deferred component subtrees, including bounded work, cancellation, CSS and script loading, and HTML fallbacks.',
+      copy: 'Today the server finishes rendering before sending HTML. We plan to explore sending an initial page while slower components load, with fallbacks and cancellation.',
       state: 'planned',
     },
     {
@@ -86,18 +60,17 @@ const entries: Record<SiteLocale, TimelineEntry[]> = {
       theme: '函数页面与编译型 island',
       copy: '以服务端函数编写路由。编译器生成 Custom Element 生命周期，并将交互绑定到服务端输出的 HTML。静态输出和请求时渲染使用同一套路由模型。',
       state: 'baseline',
-      stamp: 'BASELINE',
     },
     {
-      version: '规划中',
-      theme: '可复用的组件包',
-      copy: '验证独立构建的包之间如何组合，覆盖 props、children、状态与已发布的 Custom Element 入口。',
-      state: 'planned',
+      version: '当前源码',
+      theme: '预编译组件包',
+      copy: '使用 @openelement/compiler/package 构建组件库。Router 导入组件前会校验清单和 Element 的精确版本。跨包传递子内容仍有限制。',
+      state: 'baseline',
     },
     {
       version: '规划中',
       theme: '组件级流式渲染',
-      copy: '评估组件子树的延迟交付，包括工作量限制、取消、CSS 与脚本投递，以及 HTML 回退。',
+      copy: '目前服务端完成整页渲染后才开始发送 HTML。后续计划探索先发送页面，让较慢的组件稍后补齐，同时支持占位内容和取消请求。',
       state: 'planned',
     },
     {
@@ -121,17 +94,12 @@ const content = {
     freezeBadge: OPENELEMENT_VERSION,
     nowTitle: 'Source and npm',
     nowCopy: sourceLineNote('en'),
-    registryLabel: 'Per-package npm latest:',
+    registryLabel: `npm latest snapshot (${HISTORICAL_REGISTRY_DATE})`,
     releaseLineIndex: '01 / release line',
     releaseLineTitle: 'Current work and future milestones',
     releaseLineCopy:
       'Milestones have no scheduled dates. Release candidates and stable releases each require application, installation and security validation.',
     timelineAria: 'Roadmap release line',
-    stamps: {
-      CURRENT: 'CURRENT',
-      BASELINE: 'BASELINE',
-      NEXT: 'NEXT',
-    } as Record<'CURRENT' | 'BASELINE' | 'NEXT', string>,
     designRuleTitle: 'Design rule',
     designRuleText:
       'openElement uses standard HTTP, HTML-first delivery, and native Custom Elements. Layouts compose server pages, and third-party elements follow the interoperability contract.',
@@ -145,10 +113,10 @@ const content = {
       'Declarative Shadow DOM rendering',
       'Routes, layouts, content, islands, and i18n',
       'Loaders and actions with progressive-enhancement forms',
-      'CSRF floor on the action surface',
+      'CSRF checks for form actions',
       'Nitro server output (Node + Workers) and SPA mode',
       'Locale-prefixed routing with Document and head ownership',
-      'Verified package and release boundaries',
+      'Precompiled component libraries',
     ],
     outScopeTitle: 'Out of current scope',
     outScopeItems: [
@@ -201,16 +169,11 @@ const content = {
     freezeBadge: OPENELEMENT_VERSION,
     nowTitle: '源码与 npm',
     nowCopy: sourceLineNote('zh'),
-    registryLabel: '各包 npm latest：',
+    registryLabel: `npm latest 历史快照（${HISTORICAL_REGISTRY_DATE}）`,
     releaseLineIndex: '01 / 发布线',
     releaseLineTitle: '当前工作与后续里程碑',
     releaseLineCopy: '里程碑尚未排期。候选版本和稳定版各自需要通过真实应用、安装与安全验证。',
     timelineAria: 'Roadmap 发布线',
-    stamps: {
-      CURRENT: '当前',
-      BASELINE: '基线',
-      NEXT: '下一个',
-    } as Record<'CURRENT' | 'BASELINE' | 'NEXT', string>,
     designRuleTitle: '设计规则',
     designRuleText:
       'openElement 基于标准 HTTP、HTML 优先交付和原生 Custom Elements。Layout 负责组合服务端页面，第三方元素遵循互操作契约。',
@@ -223,10 +186,10 @@ const content = {
       'Declarative Shadow DOM 渲染',
       '路由、布局、内容、island 与 i18n',
       'loader 与 action，配合渐进增强表单',
-      'action 面的 CSRF 地板',
+      '表单 action 的 CSRF 校验',
       'Nitro 服务端输出（Node + Workers）与 SPA 模式',
       '带 locale 前缀的路由，以及 Document 与 head 归属',
-      '经过验证的包与发布边界',
+      '预编译组件库',
     ],
     outScopeTitle: '当前范围之外',
     outScopeItems: [
@@ -285,12 +248,9 @@ export function RoadmapPage(props: {
   rows: Array<{
     key: string;
     state: string;
-    stampKind: string;
     version: string;
     theme: string;
-    stampLabel: string;
     copy: string;
-    status: string;
   }>;
   designRuleTitle: string;
   designRuleText: string;
@@ -347,16 +307,11 @@ export function RoadmapPage(props: {
             <span slot='title'>{props.releaseLineTitle}</span>
             <span slot='copy'>{props.releaseLineCopy}</span>
             <div class='mt-5 mb-6 px-5 py-4 border border-border rounded-lg'>
-              {/* Retired ui open-badge → plain HTML+CSS recipe (#1557): the
-                  warning-tone wash the component painted, inline. */}
               <span>{props.freezeBadge}</span>
               <p class='mt-3 mb-2 text-foreground font-bold leading-[1.3]'>{props.nowTitle}</p>
               <p class='m-0 text-muted-foreground text-(length:--text-sm) leading-(--leading-normal)'>
                 {props.nowCopy}
               </p>
-              {/* The per-package registry truth the band's claims derive from,
-                  printed beside them: the status text names no version of its
-                  own, so the reader can check every package against the note. */}
               <p class='m-0 mt-2 text-muted-foreground text-(length:--text-xs) leading-(--leading-normal)'>
                 {props.registryLabel} <code>{props.registryNote}</code>
               </p>
@@ -367,19 +322,15 @@ export function RoadmapPage(props: {
                   <div
                     class='group relative pt-4 pb-4 ps-6 min-[641px]:ps-8'
                     data-state={phase.state}
-                    data-stamp={phase.stampKind}
                     key={phase.key}
                   >
                     <span
-                      class='tl-node absolute start-0 top-8 size-2 group-data-[state=stable]:bg-primary group-data-[state=baseline]:bg-primary group-data-[state=next]:border-2 group-data-[state=next]:border-primary group-data-[state=next]:bg-background group-data-[state=planned]:border-2 group-data-[state=planned]:border-[color-mix(in_srgb,var(--color-ring)_55%,transparent)]'
+                      class='tl-node absolute start-0 top-8 size-2 group-data-[state=baseline]:bg-primary group-data-[state=planned]:border-2 group-data-[state=planned]:border-[color-mix(in_srgb,var(--color-ring)_55%,transparent)]'
                       aria-hidden='true'
                     ></span>
                     <div class='flex flex-wrap items-baseline gap-x-4 gap-y-3'>
-                      <span class='text-foreground text-[length:clamp(1.5rem,2.4vw,2.35rem)] font-[800] leading-none tracking-[-0.02em] group-data-[state=next]:text-primary group-data-[state=planned]:text-transparent group-data-[state=planned]:[-webkit-text-stroke:1.5px_color-mix(in_srgb,var(--color-ring)_55%,transparent)]'>
+                      <span class='text-foreground text-[length:clamp(1.5rem,2.4vw,2.35rem)] font-[800] leading-none tracking-[-0.02em] group-data-[state=planned]:text-transparent group-data-[state=planned]:[-webkit-text-stroke:1.5px_color-mix(in_srgb,var(--color-ring)_55%,transparent)]'>
                         {phase.version}
-                      </span>
-                      <span class='px-3 py-1 rounded-md text-(length:--text-xs) font-bold tracking-[0.08em] uppercase empty:hidden group-data-[stamp=current]:bg-primary group-data-[stamp=current]:text-primary-foreground group-data-[stamp=next]:border group-data-[stamp=next]:border-primary group-data-[stamp=next]:text-primary group-data-[stamp=baseline]:bg-primary group-data-[stamp=baseline]:text-primary-foreground'>
-                        {phase.stampLabel}
                       </span>
                       <span class='text-primary font-serif text-[length:clamp(1.05rem,1.35vw,1.3rem)] italic font-[400] group-data-[state=planned]:text-ring'>
                         {phase.theme}
@@ -388,9 +339,6 @@ export function RoadmapPage(props: {
                     <p class='text-muted-foreground text-(length:--text-sm) leading-(--leading-normal) max-w-[540px] mt-2 mb-0'>
                       {phase.copy}
                     </p>
-                    <span class='text-muted-foreground text-(length:--text-xs) tracking-[0.1em] uppercase empty:hidden'>
-                      {phase.status}
-                    </span>
                   </div>
                 ))}
               </div>
@@ -555,28 +503,7 @@ export default definePage(RoadmapPage, {
   props({ locale }) {
     const resolved = contentLocale(locale ?? 'en');
     const t = content[resolved];
-    const timeline = entries[resolved].map((phase) => {
-      return {
-        key: phase.theme,
-        rowClass: `tl-row tl-${phase.state}`,
-        version: phase.version,
-        theme: phase.theme,
-        stampClass: phase.stamp ? `stamp stamp-${phase.stamp.toLowerCase()}` : 'stamp',
-        stampLabel: phase.stamp ? t.stamps[phase.stamp] : '',
-        copy: phase.copy,
-        status: phase.status ?? '',
-      };
-    });
-    // The rows the markup renders: the per-item class strings decoded into
-    // the data attributes the timeline's group-data-[…] utilities match. The
-    // compiler admits only static class literals and {item.<field>} attribute
-    // slots, so the split is projected here — attribute slots cannot carry
-    // expressions.
-    const rows: RoadmapRow[] = timeline.map((row) => ({
-      ...row,
-      state: row.rowClass.slice('tl-row tl-'.length),
-      stampKind: row.stampClass.slice('stamp stamp-'.length),
-    }));
+    const rows = entries[resolved].map((phase) => ({ ...phase, key: phase.theme }));
     const listItems = (items: string[]): RoadmapListItem[] =>
       items.map((value) => ({
         key: value,
@@ -585,7 +512,7 @@ export default definePage(RoadmapPage, {
 
     return {
       metadata: {
-        breadcrumb: 'Project',
+        breadcrumb: resolved === 'zh' ? '项目' : 'Project',
         title: t.pageTitle,
         lede: t.heroLede,
       },

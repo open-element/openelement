@@ -66,12 +66,13 @@ function List(props) {
 `).module!;
     const claimAt = module.search(/function \w+__claim\(/);
     const mountPart = claimAt === -1 ? module : module.slice(0, claimAt);
-    expect(mountPart).toContain('if (el.getAttribute(name) === value) return;');
+    expect(mountPart).toContain('if (!fresh && el.getAttribute(name) === value) return;');
     expect(mountPart).toContain('else el.setAttribute(name, value);');
-    // The native button shares each writer across mount and update. Both
+    // The native button shares the attribute writer across mount and update. Both
     // custom elements keep an observable assignment on every refresh.
     expect(mountPart.match(/__oe_writeAttr\(__oe_el\d+, "data-id",/g)).toHaveLength(2);
-    expect(mountPart.match(/__oe_writeText\(__oe_text\d+,/g)).toHaveLength(2);
+    expect(mountPart).toContain('createTextNode(displayValue((');
+    expect(mountPart.match(/__oe_text\d+\.nodeValue !==/g)).toHaveLength(1);
     expect(mountPart.match(/\.setAttribute\("data-id", __oe_value\d+\);/g)).toHaveLength(2);
     expect(mountPart).toContain('.setAttribute("is", "oe-customized");');
   });

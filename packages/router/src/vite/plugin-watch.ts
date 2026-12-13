@@ -10,7 +10,10 @@
  * dispose function.
  */
 
-import type { Plugin, ViteDevServer } from 'vite';
+import ts from 'typescript';
+import type { RouteEntry } from './framework.ts';
+import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';
+import type { ErrorPayload, Plugin, ViteDevServer } from 'vite';
 import { createLogger } from '@openelement/element';
 import { isAbsolute, relative, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
@@ -42,14 +45,30 @@ import {
 } from './internal/dev-watch-registration.ts';
 import {
   environmentModuleGraphs,
-  invalidateEnvironmentModuleFiles,
-  invalidateModuleFile,
-  invalidateModuleGraphId,
+  invalidateEnvironmentModules,
 } from './internal/module-graph-invalidation.ts';
 import { isSourceModulePath } from './internal/source-extensions.ts';
 import { installDevSsrErrorRecovery } from './internal/dev-ssr-error-recovery.ts';
 
 const log = createLogger('router-vite');
+
+function modulePaths(file: string, physical: string): Set<string> {
+  return new Set([normalizeModuleId(file), normalizeModuleId(physical)]);
+}
+
+// Stylesheets (including Tailwind) can watch a page without consuming its exports.
+function hasSharedImporter(server: ViteDevServer, paths: ReadonlySet<string>): boolean {
+  for (const graph of environmentModuleGraphs(server)) {
+    for (const path of paths) {
+      for (const mod of graph.getModulesByFile(path) ?? []) {
+        for (const parent of mod.importers) {
+          if (parent.type !== 'css' && parent.id !== RESOLVED_ENTRY_ID) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 /** Create the `configureServer` / `closeBundle` hooks of `open:core` over the shared state. */
 export function createConfigureServerHook(
@@ -153,6 +172,10 @@ export function createConfigureServerHook(
       let routeDirty = false;
       let islandDirty = false;
       let recipeDirty = false;
+      let structural = false;
+      // A failed pass may publish cachedRoutes before the browser receives the new page.
+      let patchedPage: RouteEntry | 'reload' | undefined;
+      const pageErrors = new Map<string, ErrorPayload['err']>();
       let packageDirty = false;
       const changedFiles = new Set<string>();
       let rescanTimer: ReturnType<typeof setTimeout> | undefined;
@@ -169,13 +192,6 @@ export function createConfigureServerHook(
       const inside = (root: string, file: string): boolean => {
         const path = normalizeModuleId(relative(root, file));
         return path !== '' && path !== '..' && !path.startsWith('../') && !isAbsolute(path);
-      };
-
-      const invalidateVirtualEntries = (ids: string[]): void => {
-        // The browser and the SSR runner hold independent transform caches.
-        for (const graph of environmentModuleGraphs(server)) {
-          for (const id of ids) invalidateModuleGraphId(graph, id);
-        }
       };
 
       /**
@@ -201,6 +217,14 @@ export function createConfigureServerHook(
               const scanPackagesNow = packageDirty || scanRoutesNow || scanIslandsNow;
               const previousRecipeGraph = state.recipeModuleGraph;
               const files = [...changedFiles];
+              const previousRoutes = state.ctx.phase1.cachedRoutes;
+              // Only the immediately preceding successful patch can absorb a duplicate.
+              const lastPatch = patchedPage;
+              if (patchedPage !== 'reload') patchedPage = undefined;
+              // An overlay leaves the browser on an older revision. Recover by reloading.
+              const singleEdit =
+                !structural && !scanIslandsNow && files.length === 1 && pageErrors.size === 0;
+              structural = false;
               changedFiles.clear();
               routeDirty = false;
               islandDirty = false;
@@ -255,6 +279,7 @@ export function createConfigureServerHook(
                 } catch (err: unknown) {
                   // Keep the last good graph and let the next edit retry.
                   if (closed) return;
+                  if (scanRoutesNow) patchedPage = 'reload';
                   reportRecoveryFailure(log, 'Recipe graph re-derive failed', err);
                 }
                 if (closed) return;
@@ -273,37 +298,97 @@ export function createConfigureServerHook(
                 // ordinary module HMR owns the update.
                 return;
               }
+              let recipeConsumerFiles: Set<string> | undefined;
               if (recipeFactsChanged) {
-                // The parent-side transforms and the recipe-module transforms
-                // embed the OLD facts; replacing `state.recipeModuleGraph` alone
-                // leaves those cached module bytes in place (the recorded
-                // ADR-0185 limitation). Invalidate the fact-consuming modules in
-                // EVERY environment (client and SSR keep separate graphs) before
-                // the reload, then the virtual entries as before.
-                const recipeConsumerFiles = new Set([
+                // Include consumers of both the old and new recipe facts.
+                recipeConsumerFiles = new Set([
                   ...(previousRecipeGraph?.factConsumerFiles ?? []),
                   ...(state.recipeModuleGraph?.factConsumerFiles ?? []),
                   ...files,
                 ]);
-                invalidateEnvironmentModuleFiles(server, recipeConsumerFiles);
+              }
+              invalidateEnvironmentModules(server, {
+                files: recipeConsumerFiles,
+                ids: [
+                  RESOLVED_ENTRY_ID,
+                  // This module seeds the element runtime's nested-host set from
+                  // the same descriptor as the regenerated entry. Re-evaluate it
+                  // after route/island rescans so a removed tag is removed from
+                  // the runtime set and a newly reachable tag becomes expandable.
+                  DEV_STYLE_LINKS_MODULE_ID,
+                  // A fact change re-transforms the client document path; the
+                  // entry module must not keep bytes transformed against the old
+                  // facts (the island-rescan path already invalidates it).
+                  ...(scanIslandsNow || recipeFactsChanged ? [RESOLVED_CLIENT_ENTRY_ID] : []),
+                ],
+              });
+              if (recipeConsumerFiles) {
                 log.info(
                   `Cross-module recipe facts changed: ${recipeConsumerFiles.size} module(s) invalidated`,
                 );
               }
-              invalidateVirtualEntries([
-                RESOLVED_ENTRY_ID,
-                // This module seeds the element runtime's nested-host set from
-                // the same descriptor as the regenerated entry. Re-evaluate it
-                // after route/island rescans so a removed tag is removed from
-                // the runtime set and a newly reachable tag becomes expandable.
-                DEV_STYLE_LINKS_MODULE_ID,
-                // A fact change re-transforms the client document path; the
-                // entry module must not keep bytes transformed against the old
-                // facts (the island-rescan path already invalidates it).
-                ...(scanIslandsNow || recipeFactsChanged ? [RESOLVED_CLIENT_ENTRY_ID] : []),
-              ]);
+              // Every page imports the same SSR entry. A reload while any route
+              // is broken would replace a working document with the SSR error.
+              if (scanRoutesNow) {
+                const hmr = server.config.server?.hmr;
+                const overlay = typeof hmr !== 'object' || hmr.overlay !== false;
+                const canPatch =
+                  singleEdit &&
+                  patchedPage !== 'reload' &&
+                  !recipeFactsChanged &&
+                  !state.ctx.plugins.i18nOptions &&
+                  !state.resolvedOptions.middleware?.use?.length;
+                for (const file of files) {
+                  const checkSyntax = overlay && file.endsWith('.tsx');
+                  if (!checkSyntax && !canPatch) continue;
+                  const physical = realPathKey(file);
+                  const path = relative(absoluteRoutesDir, physical);
+                  const next = state.ctx.phase1.cachedRoutes.find((r) => r.filePath === path);
+                  if (next?.source === undefined) {
+                    pageErrors.delete(path);
+                    continue;
+                  }
+                  const previous = previousRoutes.find((r) => r.filePath === path);
+                  if (!pageErrors.has(path) && !next.functionPage && !previous?.functionPage)
+                    continue;
+                  const source = sources.sourceFile(file, next.source, ts.ScriptKind.TSX);
+                  if (checkSyntax) {
+                    const error = pageSyntaxError(source);
+                    if (error) {
+                      pageErrors.set(path, error);
+                      continue;
+                    }
+                    pageErrors.delete(path);
+                  }
+                  if (!canPatch || !previous) continue;
+                  const edit = pageTextEdit(previous, next, source);
+                  const duplicate =
+                    !scanRecipeNow && previous === lastPatch && previous.source === next.source;
+                  if (
+                    (!edit && !duplicate) ||
+                    hasSharedImporter(server, modulePaths(file, physical))
+                  )
+                    continue;
+                  if (edit) {
+                    const layout = state.resolvedOptions.layout;
+                    const data = {
+                      ...edit,
+                      layout: typeof layout === 'object' ? layout.tagName : undefined,
+                    };
+                    server.hot.send({ type: 'custom', event: 'open:page-text', data });
+                  }
+                  if (!scanRecipeNow) patchedPage = next;
+                  return;
+                }
+              }
+              const pending = pageErrors.values().next().value;
+              if (pending) {
+                server.hot.send({ type: 'error', err: pending });
+                return;
+              }
               log.info(`Sources changed: ${relative(projectRootPath, file)} - reloading`);
               server.hot.send({ type: 'full-reload' });
+              patchedPage = undefined;
             })
             .catch((err: unknown) => {
               // A broken source must not poison the queue: the next edit chains
@@ -313,6 +398,7 @@ export function createConfigureServerHook(
               // when the failure carries one, and the served entry keeps the
               // last good descriptor.
               if (closed) return;
+              patchedPage = 'reload';
               reportRecoveryFailure(log, 'Descriptor rescan failed', err);
             });
         }, 25);
@@ -325,18 +411,14 @@ export function createConfigureServerHook(
         const key = realPathKey(file);
         const mdx = file.endsWith('.mdx');
         if (event === 'change' || mdx) {
-          const ids: string[] = [];
-          const paths = new Set([normalizeModuleId(file), normalizeModuleId(key)]);
-          for (const path of paths) {
-            if (mdx) ids.push(mdxVirtualModuleId(path));
-            if (event === 'change') {
-              invalidateModuleFile(server.moduleGraph, path, [], {
-                indexedOnly: !server.config.resolve?.preserveSymlinks,
-              });
-            }
-          }
+          const paths = modulePaths(file, key);
+          const ids = mdx ? Array.from(paths, (path) => mdxVirtualModuleId(path)) : [];
           if (event === 'change') ids.push(RESOLVED_ENTRY_ID);
-          invalidateVirtualEntries(ids);
+          invalidateEnvironmentModules(server, {
+            files: event === 'change' ? paths : undefined,
+            indexedOnly: !server.config.resolve?.preserveSymlinks,
+            ids,
+          });
         }
 
         const source = isSourceModulePath(file);
@@ -351,6 +433,7 @@ export function createConfigureServerHook(
             : recipeClosureKeys().has(key);
         const admission = event !== 'add' && packageClosureKeys().has(key);
         if (!route && !island && !recipe && !admission) return;
+        structural ||= event !== 'change';
         routeDirty ||= route;
         islandDirty ||= island;
         recipeDirty ||= recipe;

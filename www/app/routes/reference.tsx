@@ -290,23 +290,15 @@ function renderReferenceGroupsHtml(
         return `${signature} (${marker})${sourceNote ? ` — ${sourceNote}` : ''}`;
       })
       .join('; ');
+  // Keep every import searchable, but share notes for identical declarations
+  // across all re-exports, including those from another package.
+  const documentedExports = new Map<string, { anchor: string; pkg: string; entry: string }>();
   const groups = apiReference.packages
     .map((pkg) => {
-      // Keep each import entry searchable. Identical declarations share the
-      // full documentation from the first rendered entry in this package.
-      const documentedExports = new Map<string, { anchor: string; subpath: string }>();
       const rows = pkg.subpaths
         .flatMap((subpath) =>
           subpath.exports.map((exported) => {
             const { anchor, ...declaration } = exported;
-            const documentationKey = JSON.stringify(declaration);
-            const documented = documentedExports.get(documentationKey);
-            if (!documented) {
-              documentedExports.set(documentationKey, {
-                anchor,
-                subpath: subpath.label,
-              });
-            }
             const preview = apiReferencePreview(exported, locale);
             const functionLink =
               exported.anchor === 'api-router-root-definePage'
@@ -320,12 +312,22 @@ function renderReferenceGroupsHtml(
             const hasNotes = !!exported.summary && preview !== exported.summary;
             let details = sourceLocation;
             if (hasNotes || exported.options.length > 0) {
+              const key = JSON.stringify(declaration);
+              const documented = documentedExports.get(key);
               if (documented) {
-                const entry = documented.subpath === 'root' ? rootLabel : documented.subpath;
+                const entry =
+                  documented.pkg === pkg.name
+                    ? documented.entry
+                    : `${documented.pkg} · ${documented.entry}`;
                 const label =
                   locale === 'zh' ? `完整说明（${entry}）` : `Full reference (${entry})`;
                 details = `<a class="ref-detail-toggle inline-flex items-center underline" href="#${escapeAttribute(documented.anchor)}" data-pagefind-ignore>${escapeText(label)}</a>`;
               } else {
+                documentedExports.set(key, {
+                  anchor,
+                  pkg: pkg.name,
+                  entry: subpath.label === 'root' ? rootLabel : subpath.label,
+                });
                 const options = optionLine(exported.options);
                 details =
                   `<details class="ref-detail"><summary class="ref-detail-toggle" data-pagefind-ignore>${hasNotes ? sourceLabel : optionsLabel}</summary>` +

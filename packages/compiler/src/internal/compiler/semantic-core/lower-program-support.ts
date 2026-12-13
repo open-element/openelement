@@ -78,15 +78,8 @@ export type ProgramPartInput =
     }
   | { k: 'each'; signal: string; key: string; field?: string; item: ProgramTreeNode[] };
 
-/**
- * The one boundary sentence every when-branch rejection names:
- * a branch element admits prop bindings in attributes, but event
- * handlers, refs and inline conditional classes stay outside blocks — a
- * branch has no anchor of its own, so only attribute-bound state is
- * representable inside it.
- */
 export const BRANCH_BOUNDARY =
-  'Block branches admit attribute bindings; events and refs stay outside blocks';
+  'Block branches admit text and attribute bindings; events and refs stay outside blocks';
 
 /**
  * The stable M14 full-await head sentence (D9 ruling, 2026-11-13): which

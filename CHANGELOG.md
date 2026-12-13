@@ -2,37 +2,20 @@
 
 ## 1.0.0-alpha.19
 
-Source version `1.0.0-alpha.19` (not yet published to npm; the registry serves
-`1.0.0-alpha.18`). Node.js 24.2 or newer.
+Source candidate `1.0.0-alpha.19` (unpublished). Node.js 24.2 or newer.
 [Release state](./docs/release/release-state.json)
 
-Alpha19 is the **ordinary TSX and routing-convergence** release. The Router now
-has one matcher and one URL-to-route identity, the compiler accepts ordinary
-TSX composition that previously stayed mount-only, and the incremental compiler
-path was reworked. One public removal is breaking: `RouteTable` and
-`RouteTableOptions` are gone, with no compatibility aliases.
+Alpha19 expands ordinary TSX support, unifies route matching and reduces
+the JavaScript delivered to interactive pages.
 
-### One routing core (#1854, #1856)
+### Routing (#1854, #1856)
 
-- `URLPatternRouter` is the only matcher and the only route-table constructor,
-  shared by the client router, the WinterCG dispatcher and static serving.
-  `RouteTable` and `RouteTableOptions` are removed; the public `./router` entry
-  exports `URLPatternRouter` and `RouteOptions`.
-- URL identity is decided once: a string beginning with `/` is parsed in
-  pathname state, so `//a` stays a path and never becomes an authority; the
-  pathname of `https://shop.example//a` is `//a` and has its own route
-  identity, while `/` stays `root`.
-- Matching delegates to `@openelement/url-pattern-list` 0.6.6
-  (`matchPathname`); `fast-route-index.ts` is deleted in favour of a 134-line
-  `route-match.ts` holding the method policy and parameter helpers. A literal
-  exact map remains as the only duplicated lookup, guarded by registration
-  order; explicit Route Mode patterns and injected non-native constructors keep
-  the full `match(url)` path. Net source change: −291 lines.
-- HTTP method policy is unchanged: implicit `HEAD` for `GET`, RFC 9110
-  dispatch, and a sorted `Allow` list on 405.
-- The Alpha18 route-precedence advisory is corrected: when `api/new.ts` and
-  `api/[id].ts` overlap, the static route wins for `GET` and the dynamic route
-  answers 405 with `Allow` instead of 200.
+- The client router, WinterCG dispatcher and static server share one matcher.
+  Router uses `@openelement/url-pattern-list` 0.6.7. A leading `//` in a
+  pathname stays part of the path, so `//a` and `/a` have distinct identities.
+- With a GET-only method object in `api/new.ts` and a function in
+  `api/[id].ts`, `GET /api/new` selects the static route. `POST /api/new`
+  returns 405 with `Allow: GET, HEAD` instead of invoking the dynamic handler.
 
 ### Ordinary TSX authoring (#1854)
 
@@ -57,25 +40,23 @@ path was reworked. One public removal is breaking: `RouteTable` and
   to already active slots; matching consumes duplicate key tokens in occurrence
   order.
 
-### Compiler correctness and incremental performance (#1855)
+### Development and delivery (#1855)
 
-- Module facts are frozen at the cache boundary. The old cache copied only
-  `dynamicImportSpecifiers`; the other six arrays were shared, so one scanner
-  could rewrite another scanner's analysis.
-- Parsed `SourceFile`s are cached by path and text, so a Program rebuild only
-  re-parses changed bytes. On a 20-island harness, “edit one file, invalidate,
-  rebuild the batch” drops from **120.9 ms to 26.4 ms**; a source-text edit
-  drops from **123 ms to 20.2 ms**.
-- Type invalidation is scoped: declaration files keep the conservative reset,
-  while a component edit drops only its own slot and the consumers whose
-  recorded type effects name the file.
-- The dev server now invalidates transformed owners when a declaration
-  contributes, falls back to every owner for an unrecorded `.d.ts`, and resets
-  the project after a compiler error so a reverted declaration recovers on the
-  next request.
-- The hand-written element-access expression fast path was removed; it had no
-  hits in the reviewed corpus and element-access expressions take the general
-  TypeScript path.
+- Eligible edits to a single literal text node on an unconditional page return
+  can update the page in place without rerunning loaders. Structural edits
+  can still reload the document. Incomplete saves show a syntax error while
+  keeping the working page visible.
+- The project type resolver reuses parsed TypeScript source files when path
+  and text match. Scanner module facts are frozen to prevent cross-scanner
+  mutations. Declaration changes invalidate dependent owners, with a full
+  reset for untracked declarations.
+- Static output can omit client scripts and the activation manifest. Interactive
+  pages load island code using the document catalogue. The compiler skips
+  redundant callable checks for inline arrow handlers and retains runtime
+  validation for dynamic handlers.
+- Large HTML responses encode in chunks on demand. Page loaders and rendering
+  still finish before the document response starts. A cancelled response can
+  skip the remaining encoding work.
 
 ### Build, packaging and evidence (#1854)
 
@@ -86,67 +67,41 @@ path was reworked. One public removal is breaking: `RouteTable` and
 - Phase 1 declared bundle closures, including the site chrome stylesheet, are
   sealed into `dist-public` and `publish-manifest.json`; unreferenced plugin
   `emitFile` notes stay private.
-- Component ABI v1 is unchanged. The `Alpha18 × Alpha19` matrix pins published
-  `1.0.0-alpha.18` on the other side of four exact-version cells.
 - New examples: `examples/order-editor` (paired JSX and TSX consumers),
   `examples/quote` and `examples/standalone-vite`. Property-based, differential
   and bounded-exhaustive suites cover the router, the element runtime and the
   compiler, alongside the three-engine browser qualification.
 
-### Compiler and Router cleanup
+### Runtime and tooling
 
-- Removed the M02 Semantic IR prototype and its fixture-only compiler path.
-  The generated leaf and element emitters continue to consume the production
-  frontend.
-- The browser-entry graph keeps its v1 artifact contract and Hono check.
-  The retired executor denylist and its unreachable liveness check were removed.
-- Router owns authored stylesheet declarations and resolved style edges for
-  each build or dev server. Dev stylesheet updates and production delivery use
-  the records owned by their own context.
-- Static builds with a nested Vite root may emit only HTML and stylesheets.
-  Their public output omits the client script and its activation manifest.
 - Injected Router patterns receive the string input defined by the public
   `RoutePattern.exec` contract. Element telemetry disposers follow individual
   registrations, including successive registrations of the same callback.
 - The build CLI revokes its previous publish record before loading Vite
   config, including when the prior build used a custom output directory.
-  New publish records use v3 with invocation ownership. The reader also
-  accepts existing v2 records. Use the matching Router tools to verify a
-  newly built record.
-- Removed the Compiler's shared style-registry exports, including
-  `registerStyleEdges`, `registerStyleRequest` and `clearStyleRequests`.
-  Router applications declare styles through `IslandConfig.styles`. Custom
-  build hosts that used the registry own their stylesheet state and resolution.
+  Router writes and accepts only v3 publish manifests. The manifest records
+  which build produced the output. Verify it with `npx oe publish --check`.
+- A failed island import now emits one `vite:preloadError` event. Applications
+  that cancel its default handling can continue to manage recovery.
 
-### Measured performance
+### Package and configuration changes
 
-- Keyed workload in the JFB `03_update10th1k_x16` shape, Apple M2 and Chromium
-  147: `1.0.0-alpha.18` **3.3 ms** versus this release **3.2 ms** — −3.03 %,
-  below the harness noise floor. This release makes **no keyed-runtime
-  improvement claim**.
-- The incremental compiler number above is the measured local harness, not a
-  whole-site build figure.
+- Package islands require a `./manifest` export. Router reads declarations
+  from that module without executing the package root.
+- Use `head.stylesheets` and `head.scripts` for external resources. Configure
+  preloads and inline critical CSS with the Vite plugin’s `criticalAssets`.
+- Removed the UI instance-state export and Element’s internal styles entry.
 
 ### Known limits
 
-- The canonical e18e 12-key re-test is **UNRUN**: it requires the e18e
-  app/server measurement cell, which is not in this repository. No runtime
-  before/after claim is made.
-- Three JFB script targets remain Owner-withdrawn from Alpha18; they are not
-  re-claimed here.
-- Importers that constructed a `RouteTable` directly must construct
-  `URLPatternRouter` and pass `RouteOptions`.
+- Local compiler, keyed-table and SSR measurements cover individual workloads.
+  The full e18e 12-key comparison remains outstanding. The three JFB script
+  targets withdrawn in Alpha18 remain withdrawn.
 - Restart the Node process after adding or removing a nested `package.json`
   that changes a module's package scope during development. Node can retain
   the old scope across an in-process Vite restart.
-- Alpha19 is a source candidate. npm continues to serve `1.0.0-alpha.18` until
-  the release train publishes.
 
 ## 1.0.0-alpha.18
-
-Source version `1.0.0-alpha.18` (not yet published to npm; the registry still
-serves `1.0.0-alpha.17`). Node.js 24.2 or newer.
-[Release state](./docs/release/release-state.json)
 
 Alpha18 is the **Performance & Productization** release: cross-platform
 correctness, the component-package product surface, a real application
@@ -251,8 +206,6 @@ removed; the only interface changes are additive and optional.
 - Router raises the minimum versions of PostCSS and the optional Hono peer.
   The starter generates overrides for the patched dependencies of
   `@hono/vite-dev-server` in the formats npm, Bun, pnpm and Yarn read.
-  If you already have an app or install the optional dev server by hand, follow
-  the [dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies).
 - The workspace updates its development tooling and transitive resolutions.
   The request-time validation fixture and its recipe use Zod 4.
 
@@ -288,9 +241,7 @@ removed; the only interface changes are additive and optional.
 
 ## 1.0.0-alpha.17
 
-Source version `1.0.0-alpha.17` (not yet published to npm; the registry still
-serves `1.0.0-alpha.16`). Node.js 24.2 or newer.
-[Release state](./docs/release/release-state.json)
+Node.js 24.2 or newer.
 
 ### Delivery and runtime
 
@@ -341,19 +292,6 @@ serves `1.0.0-alpha.16`). Node.js 24.2 or newer.
   schema no longer exist. A consumer that imported them must move to the
   generated component API.
 
-### Migration notes
-
-- Replace `@openelement/element/client-only`, `./no-blocks` or `./base` imports
-  with the default entry (or the generated entry the compiler emits). No
-  compatibility alias is provided, by recorded decision (ADR-0155/0166/0184).
-- Replace Part Program APIs with generated component functions; server JSX
-  lowering keeps its node and binding types.
-- A page that embeds a cross-origin frame it cannot sandbox now ships the client
-  bootstrap. Pass the sandbox tokens when the frame is isolated, or accept the
-  bootstrap cost.
-- A precompiled component package must be rebuilt against this element version:
-  ABI v1 pins the exact runtime version.
-
 ### Site and tooling
 
 - The Site links one external View Transitions stylesheet and serves its theme
@@ -362,10 +300,6 @@ serves `1.0.0-alpha.16`). Node.js 24.2 or newer.
   consumer harness runs inside full qualification.
 
 ## 1.0.0-alpha.16
-
-Install the published Alpha16 starter with
-`npm create @openelement@1.0.0-alpha.16 my-app` on Node.js 24.2 or newer.
-[Release state](./docs/release/release-state.json)
 
 - Function components power compiled native custom elements and server-rendered
   pages. Generated elements manage local `signal` and `computed` state, keyed
@@ -385,9 +319,6 @@ Install the published Alpha16 starter with
   and islands. JavaScript authors can declare prop shapes with JSDoc.
 - Local fixtures exercise the generated Nitro Node and Workers hosts, including
   public asset delivery, request isolation, and private artifact denial.
-- The SaaS reference app supports workspace creation and single-use invitation
-  codes. Private attachments pass through server-side reservation and scan
-  checks. Disposable PostgreSQL and Chromium fixtures cover the local flows.
 
 See the [compiler and element runtime](./docs/architecture/compiler-and-element-runtime.md)
 for the current contract.

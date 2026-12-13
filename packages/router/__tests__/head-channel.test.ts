@@ -35,7 +35,7 @@ test('head channel: stylesheets pass through the structured channel unchanged', 
   ]);
 });
 
-test('head channel: scripts map onto the framework inject.scripts shape', () => {
+test('head channel: scripts map onto the validated script shape', () => {
   expect(headScriptsToInject(undefined)).toEqual(undefined);
   expect(headScriptsToInject([])).toEqual(undefined);
   expect(headScriptsToInject([{ src: '/theme-init.js' }])).toEqual([{ src: '/theme-init.js' }]);

@@ -34,7 +34,6 @@ const MANIFEST_GLOB_ROOTS = [
   'package.json',
   'packages/*/package.json',
   'www/package.json',
-  'apps/saas/package.json',
   'tests/fixtures/*/package.json',
   'tests/e2e/starter-smoke/package.json',
   // The starter template ships to every new user. It PINS vite directly (the

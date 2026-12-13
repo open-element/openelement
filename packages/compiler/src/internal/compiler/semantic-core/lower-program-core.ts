@@ -26,6 +26,8 @@ import { listMethods } from './lower-program-list.ts';
 import type { ListMethods } from './lower-program-list.ts';
 import { deferMethodTables } from './method-tables.ts';
 
+type ServerSlot = string | { test: string; on: ProgramTreeNode; off: ProgramTreeNode };
+
 export class Lowering {
   // ── pass method tables (implementations installed on the prototype below) ──
   //
@@ -35,6 +37,8 @@ export class Lowering {
   declare serverAwaitExpression: AwaitMethods['serverAwaitExpression'];
   declare serverAwaitOperand: AwaitMethods['serverAwaitOperand'];
   declare serverAwaitArgument: AwaitMethods['serverAwaitArgument'];
+  declare lowerStaticAttribute: ElementMethods['lowerStaticAttribute'];
+  declare admitElement: ElementMethods['admitElement'];
   declare lowerElement: ElementMethods['lowerElement'];
   declare lowerChildren: ElementMethods['lowerChildren'];
   declare lowerDynamicAttribute: ElementMethods['lowerDynamicAttribute'];
@@ -79,12 +83,15 @@ export class Lowering {
     }
   > = new Map();
   readonly ssrCalls: Set<string> = new Set<string>();
-  /**
-   * Server-lane escaped local and await text slots (element id → the expression the constructor
-   * emitter splices in place of a tag). Every emitted value is wrapped in `__t` and crosses the same text boundary.
-   */
-  readonly serverExpressionSlots: Map<string, string> = new Map<string, string>();
+  // Scalar slots escape at emission. List branches retain their validated child trees.
+  readonly serverExpressionSlots: Map<string, ServerSlot> = new Map();
   readonly serverAttributeReads: Map<number, string> = new Map<number, string>();
+  // Optional operators belong to individual reads, not to a field shared by several slots.
+  optionalListCalls?: Map<
+    number,
+    { props: boolean; grouped: boolean; array: boolean; method: boolean }
+  >;
+  optionalItemAttributes?: Set<readonly [string, string]>;
   readonly server: ServerComponentBindings;
   readonly plainFieldNames: Set<string>;
   readonly sf: ts.SourceFile;
@@ -199,19 +206,16 @@ export class Lowering {
 
   lowerRoot(expr: ts.Expression): ProgramTreeNode {
     const root = unwrapServerExpression(expr);
-    if (ts.isJsxElement(root)) {
-      return this.lowerElement(
-        root.openingElement.tagName,
-        root.openingElement.attributes,
-        [...root.children],
-        [0],
-        root,
-      );
-    }
-    if (ts.isJsxSelfClosingElement(root)) {
-      return this.lowerElement(root.tagName, root.attributes, [], [0], root);
+    if (ts.isJsxElement(root) || ts.isJsxSelfClosingElement(root)) {
+      return this.lowerElement(root, [0]);
     }
     return this.fail(root, 'OEC9007', 'render() must return a single JSX element');
+  }
+
+  serverSlot(expression: ServerSlot): ProgramTreeNode {
+    const id = this.nextElementId();
+    this.serverExpressionSlots.set(id, expression);
+    return this.addElement(id, 'slot', [], []);
   }
 
   normalizeAttributeName(name: string): string {

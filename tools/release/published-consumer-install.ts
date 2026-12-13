@@ -75,11 +75,9 @@ export async function assertPublishedStarterInstall(
   const server = release.devServer;
   if (mode === 'development') {
     await assertInstalledVersion('vite', from, release.pin);
-    if (server) {
-      const pluginManifest = findPackageJSON(DEV_SERVER_PACKAGE, from);
-      if (!pluginManifest) throw new Error(`Cannot resolve ${DEV_SERVER_PACKAGE} from ${appDir}`);
-      await assertDevServerPins(pluginManifest, server.pins);
-    }
+    const pluginManifest = findPackageJSON(DEV_SERVER_PACKAGE, from);
+    if (!pluginManifest) throw new Error(`Cannot resolve ${DEV_SERVER_PACKAGE} from ${appDir}`);
+    await assertDevServerPins(pluginManifest, server.pins);
     return;
   }
 
@@ -88,7 +86,7 @@ export async function assertPublishedStarterInstall(
   const lock = JSON.parse(await readFile(join(appDir, 'package-lock.json'), 'utf8')) as {
     packages: Record<string, unknown>;
   };
-  const devServerNames = [DEV_SERVER_PACKAGE, 'hono', ...Object.keys(server?.pins ?? {})];
+  const devServerNames = [DEV_SERVER_PACKAGE, 'hono', ...Object.keys(server.pins)];
   for (const path of Object.keys(lock.packages)) {
     const name = path.split('node_modules/').at(-1);
     const installed = join(appDir, path, 'package.json');
@@ -100,6 +98,6 @@ export async function assertPublishedStarterInstall(
     }
     // npm can retain a declared devDependency when Router also names it as
     // an optional peer. Its installed tree must still honor the release pins.
-    if (server && name === DEV_SERVER_PACKAGE) await assertDevServerPins(installed, server.pins);
+    if (name === DEV_SERVER_PACKAGE) await assertDevServerPins(installed, server.pins);
   }
 }

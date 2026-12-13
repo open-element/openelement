@@ -32,8 +32,7 @@
  *
  * ## Channels that are NOT part of this surface
  *
- * `inject` (framework options' raw HTML channel) is deliberately absent: raw
- * markup has no home in the config file. Head content is expressed through the
+ * Raw markup has no home in the config file. Head content is expressed through the
  * structured `head` channel below and through the `app/head.tsx` convention,
  * and the framework option that names an SSR externalization list
  * (`ssr.noExternal`) is derived by the loader from `packageIslands` instead of

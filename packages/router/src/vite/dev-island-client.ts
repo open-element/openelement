@@ -17,6 +17,7 @@
  * __clientScriptDescriptors).
  */
 
+import { DEV_PAGE_CLIENT, pageClientCode } from './dev-page-hmr.ts';
 import { realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import process from 'node:process';
@@ -95,10 +96,9 @@ function resolvesToInstalledCopy(root: string, name: string): boolean {
 }
 
 /**
- * Only installed packages enter the first client optimization. The compiler's
- * two generated entry points must join Element's public entry in that batch:
- * Vite cannot discover imports introduced by the transform in its initial
- * scan, and serving them from source can split the signal engine.
+ * Only installed copies enter the first optimization. Vite's initial scan
+ * misses imports introduced by transforms. Bundle lifecycle with the leaf
+ * and shell runtimes to avoid a cold-start reload and split signal identity.
  */
 export function devRuntimePrebundleInclude(root: string): string[] {
   if (!DEV_RUNTIME_PREBUNDLE_PACKAGES.every((name) => resolvesToInstalledCopy(root, name))) {
@@ -106,6 +106,7 @@ export function devRuntimePrebundleInclude(root: string): string[] {
   }
   return [
     ...DEV_RUNTIME_PREBUNDLE_PACKAGES,
+    '@openelement/element/lifecycle',
     '@openelement/element/internal/compiled/leaf-runtime',
     '@openelement/element/internal/compiled/generated-element/shell',
   ];
@@ -178,6 +179,9 @@ export function devIslandClientPlugin(
       // the module the browser re-requests it with `?t=` (and Vite may add
       // `?import`), which must still hit this mapping.
       const cleanId = id.split('?', 1)[0].split('#', 1)[0];
+      if (cleanId === '/' + DEV_PAGE_CLIENT || cleanId === base + DEV_PAGE_CLIENT) {
+        return '\0' + DEV_PAGE_CLIENT;
+      }
       if (
         cleanId === `/${CLIENT_ENTRY_PUBLIC_PATH}` ||
         cleanId === `${base}${CLIENT_ENTRY_PUBLIC_PATH}`
@@ -196,6 +200,7 @@ export function devIslandClientPlugin(
     },
 
     load(id) {
+      if (id === '\0' + DEV_PAGE_CLIENT) return pageClientCode;
       if (id !== RESOLVED_CLIENT_ENTRY_ID) return;
       const islandsDir = options.islandsDir || DEFAULT_ISLANDS_DIR;
       // #569: an island-free app with data-open-enhance forms still needs the

@@ -16,9 +16,8 @@ export class LifetimeScope {
   #cleanups: Array<() => void> | null = null;
   #rangeCleanups: Array<() => void> | null = null;
   #controller?: AbortController;
-  #active = false;
-  #disposed = false;
-  #detachOwnedNodes = false;
+  // Undefined while live, then the first disposal’s detach mode.
+  #detachOwnedNodes?: boolean;
 
   static {
     readParentScope = (scope) => scope.#parent;
@@ -27,7 +26,7 @@ export class LifetimeScope {
   constructor(parent?: LifetimeScope) {
     this.#parent = parent;
     if (parent) {
-      if (parent.#disposed) {
+      if (parent.#detachOwnedNodes !== undefined) {
         throw frameworkError(
           KernelErrorCode.DISPOSED,
           'cannot attach to a disposed LifetimeScope',
@@ -43,56 +42,30 @@ export class LifetimeScope {
   }
 
   get disposed(): boolean {
-    return this.#disposed;
-  }
-
-  get active(): boolean {
-    return this.#active;
+    return this.#detachOwnedNodes !== undefined;
   }
 
   get signal(): AbortSignal {
     this.#controller ??= new AbortController();
-    if (this.#disposed && !this.#controller.signal.aborted) this.#controller.abort();
+    if (this.#detachOwnedNodes !== undefined && !this.#controller.signal.aborted)
+      this.#controller.abort();
     return this.#controller.signal;
   }
 
-  connect(): void {
-    if (this.#disposed) {
-      throw frameworkError(KernelErrorCode.DISPOSED, 'cannot activate a disposed LifetimeScope', {
-        phase: 'csr',
-      });
-    }
-    this.#active = true;
-  }
-
   add(cleanup: () => void): void {
-    if (this.#disposed) {
+    if (this.#detachOwnedNodes !== undefined) {
       cleanup();
       return;
     }
-    if (this.#cleanups === null) this.#cleanups = [cleanup];
-    else this.#cleanups.push(cleanup);
+    (this.#cleanups ??= []).push(cleanup);
   }
 
   addRangeCleanup(cleanup: () => void): void {
-    if (this.#disposed) {
+    if (this.#detachOwnedNodes !== undefined) {
       if (this.#detachOwnedNodes) cleanup();
       return;
     }
-    if (this.#rangeCleanups === null) this.#rangeCleanups = [cleanup];
-    else this.#rangeCleanups.push(cleanup);
-  }
-
-  setTimeout(handler: TimerHandler, timeout?: number): number {
-    const id = globalThis.setTimeout(handler, timeout);
-    this.add(() => globalThis.clearTimeout(id));
-    return id;
-  }
-
-  requestAnimationFrame(callback: FrameRequestCallback): number {
-    const id = globalThis.requestAnimationFrame(callback);
-    this.add(() => globalThis.cancelAnimationFrame(id));
-    return id;
+    (this.#rangeCleanups ??= []).push(cleanup);
   }
 
   /**
@@ -103,10 +76,8 @@ export class LifetimeScope {
    * disposed itself has left that set and is not re-entered.
    */
   dispose(detachOwnedNodes = false): void {
-    if (this.#disposed) return;
-    this.#disposed = true;
+    if (this.#detachOwnedNodes !== undefined) return;
     this.#detachOwnedNodes = detachOwnedNodes;
-    this.#active = false;
     // Every phase runs before the first failure resurfaces (the shared rule in
     // `first-error.ts`); the abort/children/cleanup phases all belong to ONE
     // teardown, so they share one sink instead of four hand-rolled flags.
@@ -120,20 +91,13 @@ export class LifetimeScope {
     if (children !== null) {
       for (const child of children) failures.run(() => child.dispose(detachOwnedNodes));
     }
-    const cleanups = this.#cleanups;
+    // Once disposed, add() runs immediately. Neither stack can grow while draining.
+    while (this.#cleanups?.length) failures.run(this.#cleanups.pop()!);
     this.#cleanups = null;
-    if (cleanups !== null) {
-      for (let index = cleanups.length - 1; index >= 0; index -= 1) {
-        failures.run(() => cleanups[index]!());
-      }
+    if (detachOwnedNodes) {
+      while (this.#rangeCleanups?.length) failures.run(this.#rangeCleanups.pop()!);
     }
-    const rangeCleanups = this.#rangeCleanups;
     this.#rangeCleanups = null;
-    if (detachOwnedNodes && rangeCleanups !== null) {
-      for (let index = rangeCleanups.length - 1; index >= 0; index -= 1) {
-        failures.run(() => rangeCleanups[index]!());
-      }
-    }
     if (this.#parent) this.#parent.#children?.delete(this);
     failures.throwIfFailed();
   }

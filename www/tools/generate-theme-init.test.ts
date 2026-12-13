@@ -138,6 +138,10 @@ test('renders byte-identical output on every run', async () => {
   const second = await renderThemeInit(repoRoot);
   expect(second).toBe(first);
   expect(first).toContain('GENERATED FILE');
+  expect(first).toContain(
+    '// @license magnet:?xt=urn:btih:d3d9a9a6595521f9666a5e94cc830dab83b65699&dn=expat.txt Expat\n',
+  );
+  expect(first.trimEnd().endsWith('// @license-end')).toBe(true);
   // One write site for the seam attribute survives in the derived script.
   expect((first.match(/setAttribute\('data-theme'/g) ?? []).length).toBe(1);
   // No machine-dependent paths: the artifact is reproducible on any checkout.

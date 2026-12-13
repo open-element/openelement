@@ -1,6 +1,4 @@
-/**
- * The docs-index model: the covered docs paths and marker names, the front-matter/status/history contract types, the violation/report/deps shapes, and the pure front-matter, title and generated-block helpers.
- */
+import { dirname, join, normalize } from 'node:path';
 import { readFileSync, readdirSync } from 'node:fs';
 
 /**
@@ -31,12 +29,6 @@ export const ARCH_DIR = 'docs/architecture';
 export const ARCH_INDEX_PATH = 'docs/architecture/README.md';
 export const ARCH_INDEX_BLOCK = 'docs-architecture-index';
 export const GOVERNING_ENTRY_PATH = 'docs/agent-contract.md';
-export const LEGACY_DIR = 'docs/legacy';
-export const LEGACY_ADR_DIR = 'docs/legacy/adr';
-export const LEGACY_README_PATH = 'docs/legacy/README.md';
-export const LEGACY_BLOCK = 'docs-legacy-register';
-export const HISTORY_PATH = 'docs/history.json';
-
 /** The closed front-matter vocabulary. Unknown keys fail closed (typos). */
 export const FRONT_MATTER_KEYS = ['status', 'topic', 'summary', 'translation_of'] as const;
 export const DOC_STATUSES = ['active', 'historical'] as const;
@@ -45,7 +37,6 @@ export type DocStatus = (typeof DOC_STATUSES)[number];
 /** Entry points outside `docs/architecture/` that belong to the current view. */
 export const EXTERNAL_ENTRIES = [
   { path: 'docs/adr/README.md', label: 'Active decision records' },
-  { path: 'docs/legacy/README.md', label: 'Archive and removal register' },
   { path: 'docs/release/release-state.json', label: 'Release state' },
 ] as const;
 
@@ -58,29 +49,6 @@ export interface DocMeta {
   translationOf?: string;
 }
 
-export interface HistoryRecovery {
-  commit: string;
-  path: string;
-}
-
-export interface HistoryEntry {
-  kind: 'removed' | 'archived';
-  path: string;
-  date: string;
-  title: string;
-  carried: string;
-  nowLivesIn: string[];
-  noSuccessor?: boolean;
-  status?: string;
-  recovery: HistoryRecovery;
-}
-
-export interface HistoryFile {
-  schemaVersion: 1;
-  baselineCommit: string;
-  entries: HistoryEntry[];
-}
-
 export interface DocsIndexViolation {
   kind: string;
   file: string;
@@ -89,20 +57,10 @@ export interface DocsIndexViolation {
 
 export interface DocsIndexReport {
   docs: DocMeta[];
-  history: HistoryFile | undefined;
   violations: DocsIndexViolation[];
   architectureIndex: string;
-  legacyRegister: string;
 }
 
-/** Injectable git port so the tests never shell out. */
-export interface DocsIndexDeps {
-  listDeletedSince?: (root: string, baselineCommit: string) => string[] | undefined;
-  existedAtBaseline?: (root: string, baselineCommit: string, path: string) => boolean;
-}
-
-export const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
-export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MARKER = (name: string, edge: 'begin' | 'end'): string => `<!-- gen:${edge} ${name} -->`;
 
 export function report(
@@ -171,4 +129,150 @@ export function upsertBlock(
   if (beginAt === -1 || endAt === -1 || endAt < beginAt) return undefined;
   const next = `${text.slice(0, beginAt)}${renderBlock(name, body)}${text.slice(endAt + end.length)}`;
   return { text: next, changed: next !== text };
+}
+
+/** Read every document that carries front matter. */
+function loadDoc(
+  root: string,
+  path: string,
+  violations: DocsIndexViolation[],
+): DocMeta | undefined {
+  const absolute = join(root, path);
+  const text = readTextIfExists(absolute);
+  if (text === undefined) {
+    report(violations, 'missing-document', path, 'document does not exist in the tree');
+    return undefined;
+  }
+  const frontMatter = parseFrontMatter(text);
+  if (frontMatter === undefined) {
+    report(
+      violations,
+      'missing-front-matter',
+      path,
+      'document has no parseable `---` front matter block (status/topic/summary)',
+    );
+    return undefined;
+  }
+  const title = extractTitle(frontMatter.body);
+  if (title === undefined) {
+    report(violations, 'missing-title', path, 'document has no `# ` heading');
+    return undefined;
+  }
+  for (const key of Object.keys(frontMatter.data)) {
+    if (!(FRONT_MATTER_KEYS as readonly string[]).includes(key)) {
+      report(
+        violations,
+        'unknown-front-matter-key',
+        path,
+        `unknown front-matter key ${JSON.stringify(key)}; allowed: ${FRONT_MATTER_KEYS.join(', ')}`,
+      );
+    }
+  }
+  const status = frontMatter.data['status'];
+  if (status === undefined || !(DOC_STATUSES as readonly string[]).includes(status)) {
+    report(
+      violations,
+      'invalid-status',
+      path,
+      `front matter status must be one of ${DOC_STATUSES.join(' | ')} (got ${JSON.stringify(status)})`,
+    );
+    return undefined;
+  }
+  const translationOf = frontMatter.data['translation_of'];
+  if (translationOf !== undefined) {
+    // Accept both a sibling-relative filename and a repo-relative path.
+    const target = normalize(
+      translationOf.startsWith('docs/') ? translationOf : join(dirname(path), translationOf),
+    )
+      .split('\\')
+      .join('/');
+    return {
+      path,
+      status: status as DocStatus,
+      topic: '',
+      summary: '',
+      title,
+      translationOf: target,
+    };
+  }
+  const topic = frontMatter.data['topic'];
+  const summary = frontMatter.data['summary'];
+  if (topic === undefined || topic.trim() === '') {
+    report(violations, 'missing-topic', path, 'front matter `topic` is required');
+    return undefined;
+  }
+  if (summary === undefined || summary.trim() === '') {
+    report(violations, 'missing-summary', path, 'front matter `summary` is required');
+    return undefined;
+  }
+  if (topic.length > 100) {
+    report(violations, 'topic-too-long', path, 'topic must be at most 100 characters');
+    return undefined;
+  }
+  if (summary.length > 300) {
+    report(violations, 'summary-too-long', path, 'summary must be at most 300 characters');
+    return undefined;
+  }
+  return { path, status: status as DocStatus, topic, summary, title };
+}
+
+export function loadDocs(root: string, violations: DocsIndexViolation[]): DocMeta[] {
+  const dir = join(root, ARCH_DIR);
+  const listing = listDirIfExists(dir);
+  if (listing === undefined) {
+    report(violations, 'missing-directory', ARCH_DIR, 'the architecture directory does not exist');
+    return [];
+  }
+  const files = listing
+    .filter((name) => name.endsWith('.md') && name !== 'README.md')
+    .sort()
+    .map((name) => `${ARCH_DIR}/${name}`);
+  const paths = [...files, GOVERNING_ENTRY_PATH];
+  const docs = paths
+    .map((path) => loadDoc(root, path, violations))
+    .filter((doc): doc is DocMeta => doc !== undefined);
+
+  // Translations inherit topic/summary from their target and are rendered with it.
+  for (const doc of docs) {
+    if (doc.translationOf === undefined) continue;
+    const target = docs.find((candidate) => candidate.path === doc.translationOf);
+    if (target === undefined) {
+      report(
+        violations,
+        'translation-target-missing',
+        doc.path,
+        `translation_of points at ${JSON.stringify(doc.translationOf)}, which is not a listed document`,
+      );
+      continue;
+    }
+    if (target.translationOf !== undefined || target.status !== doc.status) {
+      report(
+        violations,
+        'translation-target-invalid',
+        doc.path,
+        'a translation must point at a non-translation document with the same status',
+      );
+      continue;
+    }
+    doc.topic = target.topic;
+    doc.summary = target.summary;
+  }
+
+  // One active document per topic (P6/ governance rule): translations excluded.
+  const seen = new Map<string, string>();
+  for (const doc of docs) {
+    if (doc.status !== 'active' || doc.translationOf !== undefined) continue;
+    const previous = seen.get(doc.topic);
+    if (previous !== undefined) {
+      report(
+        violations,
+        'duplicate-active-topic',
+        doc.path,
+        `topic ${JSON.stringify(doc.topic)} is already active at ${previous}`,
+      );
+    } else {
+      seen.set(doc.topic, doc.path);
+    }
+  }
+  return docs;
 }

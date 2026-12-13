@@ -83,6 +83,9 @@ try {
   // page is the zero-JS static route).
   await page.goto(baseUrl + '/about', { waitUntil: 'load' });
   await page.getByText('Static first, interactive where it counts').waitFor({ timeout: 30000 });
+  if (await page.locator('script[src*="open-page-hmr"]').count()) {
+    throw new Error('dev page script leaked into packed production HTML');
+  }
   console.log('STARTER-BROWSER-OK ' + browserName + ' ' + browser.version());
 } finally {
   await browser.close();

@@ -57,7 +57,7 @@ test('#1544/B2: the runtime modulepreload lands on the island-bearing page only,
     const homeHtml = readFileSync(join(dist, 'index.html'), 'utf8');
     expect(homeHtml.match(/rel="modulepreload"/g)?.length).toEqual(1);
     expect(homeHtml).toContain(
-      '<link rel="modulepreload" href="/client/islands/element-runtime-Bh4sh.js" data-open-element-runtime-preload>',
+      '<link rel="modulepreload" href="/client/islands/element-runtime-Bh4sh.js" media="(scripting: enabled)" data-open-element-runtime-preload>',
     );
     expect(
       readFileSync(join(dist, 'guide', 'page.html'), 'utf8').includes('modulepreload'),

@@ -1,15 +1,12 @@
 ---
 status: active
 topic: M14 full-await definition
-summary: The two admitted await positions in async server components, the located OEC9032 boundaries, and the bounded-defer proposal.
+summary: The two admitted await positions in async server components and the located OEC9032 diagnostics.
 ---
 
 # M14 full await
 
-The owner approved this definition on 2026-11-15 in the D-16b amendment.
-[Approval and original execution plan](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md)
-
-## 2. The definition (normative)
+## Admitted positions
 
 An async server function component settles every reached await before returning
 HTML. An authored await occupies one of two positions in returned JSX.
@@ -31,7 +28,7 @@ Marking the parent async allows the child to settle before parent HTML is
 returned. The render path emits one complete HTML result and uses the existing
 escaped text channel and attribute, URL and raw-HTML admission rules.
 
-## 3. Located refusals
+## Located refusals
 
 The compiler reports `OEC9032` at the authored position. The position clause
 identifies the refused shape and points to the closest admitted spelling.
@@ -47,17 +44,9 @@ identifies the refused shape and points to the closest admitted spelling.
 | An unawaited `Promise<…>` prop at a text or attribute sink | Use `{await props.field}` in D1 or D2. The escaped text helper also refuses an untyped thenable with `OE_SERVER_TEXT_THENABLE`. |
 | A guard or initializer before a return | Keep the statement synchronous and use D1 or D2 in the selected JSX return. |
 
-## 4. The extension carrier: #1801 and Alpha18 §7 (bounded defer)
+For request handling, see [Request-time rendering](../adr/ADR-0169-request-time-rendering-surface.md).
 
-Additional await positions or partial output require decisions about suspension
-inside a partially built tree. The bounded-defer proposal covers ownership,
-queue depth, buffered bytes, deadlines, cancellation, escaping, and SSR/client
-coordination for streamed regions. The reservation of generated callees and the
-refusal to render a pending thenable remain in force. [Issue #1801](https://github.com/open-element/openelement/issues/1801)
-· [Bounded-defer design in the original execution plan](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md)
-· [Request-time rendering decision](../adr/ADR-0169-request-time-rendering-surface.md)
-
-## 5. Executable evidence
+## Executable evidence
 
 - The compiler covers both admitted forms, escaped output, exact diagnostic
   locations, the Promise-prop boundary and the Alpha19 production-transform
@@ -69,18 +58,3 @@ refusal to render a pending thenable remain in force. [Issue #1801](https://gith
   · [Browser-entry boundary](../../packages/router/__tests__/browser-entry-boundary.test.ts)
   · [Entry graph boundary](../../packages/router/__tests__/entry-graph-boundary.test.ts)
 - The escaped text helper rejects a thenable at runtime. [Server text helper](../../packages/element/src/server.ts)
-
-## 6. Qualification record
-
-The original consolidation requirements and the subsequent TSX-17 result
-belong to their recorded revisions. Current changes are evaluated under the
-semantic verification contract. [Original §6](https://github.com/open-element/openelement/blob/2cce0ab1ba90ddffd52e115f68d7d443440bf103/docs/architecture/m14-full-await-definition.md#6-what-the-consolidation-pr-still-must-record)
-· [Recorded TSX-17 results](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/alpha16-18-matrix-tsx-annexes.md#tsx-17-recorded-results--server-async-boundary-m14-full-await)
-· [Current semantic verification](./alpha16-18-semantic-test-matrix.md)
-
-## 9. Verification record (2026-11-17, lane C2 — LOCAL, not the exit)
-
-The corrected clean verification at `7bdb1a2064706abd70fe31398ce6929f7b5fcfb9`
-recorded 29 Compiler, 54 Router and 19 Element passing tests under Node v24.
-The five-field record preserves the commands and the correction to the first
-reported SHA. [Original §9](https://github.com/open-element/openelement/blob/2cce0ab1ba90ddffd52e115f68d7d443440bf103/docs/architecture/m14-full-await-definition.md#9-verification-record-2026-11-17-lane-c2--local-not-the-exit)

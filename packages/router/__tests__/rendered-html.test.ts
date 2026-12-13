@@ -67,6 +67,16 @@ function makeApp() {
   });
 }
 
+test('plain markup still admits later client work and unprovable regions', () => {
+  const app = makeApp();
+  const body = '<main><h1>Title</h1><p>Hello</p></main>';
+  expect(app.clientScriptDescriptors(body)).toEqual([]);
+  for (const suffix of ['<script></script>', '<my-counter>', '<SVG>', '<template>', '<title>']) {
+    expect(app.clientScriptDescriptors(body + suffix), suffix).toHaveLength(1);
+  }
+  expect(app.clientScriptDescriptors(body, '<script></script>')).toHaveLength(1);
+});
+
 test('tag names start at the opening delimiter and preserve attribute and opening boundaries', () => {
   const html = '<1skip><:skip><A:0._-><b title=">" TITLE=ignored><i>';
   const seen: Array<[string, number, string | undefined]> = [];

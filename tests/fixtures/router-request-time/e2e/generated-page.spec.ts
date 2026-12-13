@@ -169,13 +169,12 @@ test.describe('generated element page consumers (M11-2)', () => {
     // The dynamic route is served with a real per-request CSP nonce, so the
     // generated island client entry executes and the host upgrades.
     await page.goto('/generated-live', { waitUntil: 'networkidle' });
-    await page.waitForFunction(
-      () =>
-        customElements.get('generated-page-live') !== undefined &&
-        document.querySelector('generated-page-live')?.shadowRoot !== null,
-      undefined,
-      { timeout: 20_000 },
-    );
+    // The title exists in the declarative shadow tree before upgrade.
+    // Require both the upgraded host and its shadow content.
+    await page.locator('generated-page-live:defined #generated-page-live-title').waitFor({
+      state: 'attached',
+      timeout: 20_000,
+    });
     await page.waitForTimeout(150);
 
     const result = await page.evaluate(() => {

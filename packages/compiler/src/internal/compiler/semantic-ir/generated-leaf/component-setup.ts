@@ -1,11 +1,6 @@
 /**
  * The ROOT retained instance setup factory (`__oe_rootInstance`), its disposer
  * scheduler and the shared planning decisions.
- *
- * Split out of `component-emission.ts` (Alpha18 wave 5) as a verbatim move. The
- * factory body, previously an inline `if (rootSetup)` block that early-returned
- * the whole `EmittedComponent`, now returns its emitted fragments (or the state
- * diagnostics on refusal); the caller maps a refusal to the same empty result.
  */
 
 import type {
@@ -96,7 +91,7 @@ export interface ComponentSetupOutput {
   readonly placements: readonly ExpressionPlacement[];
 }
 
-export function emitDisposeHook(state: EmitState, hook: AdmittedLifecycleHook): void {
+function emitDisposeHook(state: EmitState, hook: AdmittedLifecycleHook): void {
   if (hook.receivesEnv) {
     pushParts(
       state,
@@ -112,10 +107,7 @@ export function emitDisposeHook(state: EmitState, hook: AdmittedLifecycleHook): 
   pushParts(state, [`${INTERNAL_PREFIX}owner.add((`, { record: hook.record }, '));'], hook.span);
 }
 
-export function prepareDisposeHooks(
-  state: EmitState,
-  hooks: readonly AdmittedLifecycleHook[],
-): void {
+function prepareDisposeHooks(state: EmitState, hooks: readonly AdmittedLifecycleHook[]): void {
   if (hooks.some((hook) => hook.receivesEnv)) {
     push(state, `const ${TEARDOWN_SIGNAL_VAR} = ${INTERNAL_PREFIX}owner.signal;`);
   }
@@ -222,17 +214,9 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     propsName,
     localLines,
     conditions,
-    connectHooks,
     disposeHooks,
-    changeHooks,
-    errorHooks,
     rootBindingResources,
   } = inputs;
-  // Fail-closed belt: the factory and alias names are compiler-owned fixed
-  // names. The `__oe_` prefix refusal above makes an authored collision
-  // impossible and `nextName` always emits a counter suffix; refusing here
-  // keeps a model that bypassed both from emitting a duplicate declaration.
-  // S4-02: the collision rule itself is the one `generated-names.ts` primitive.
   const fixedNames: readonly string[] = [
     GENERATED_ROOT_INSTANCE_NAME,
     GENERATED_ROOT_CONNECT_RECORD,
@@ -295,14 +279,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   // shell keeps as `bindings`, so mount/claim resolve them through their
   // existing `host.bindings[name]` prologue.
   //
-  // A binding resource and a setup local share ONE authored declaration
-  // order: a derived node may read a local snapshot declared above it
-  // (`const chrome = strings(props.locale); const label = computed(() => chrome.x)`),
-  // which is the shape every site module with shared copy has. Emitting all
-  // resources first would put `const label = computed(...)` above the
-  // `const chrome = ...` it captures — a TDZ at runtime that no diagnostic
-  // would catch. The merge is by authored `span.start`, which is the same
-  // order the frontend lowered them in.
+  // Merge locals and resources by source position so initializers see earlier bindings.
   type FactoryDecl = {
     readonly name?: string;
     /** Authored position key: the lane's spans are 1-based line + column. */
@@ -345,88 +322,53 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   }
   factoryDecls.sort((left, right) => left.order - right.order);
   const lateDisposeHooks = emitSetupSteps(setupState, factoryDecls, disposeHooks);
-  // `16b-LC` option 1a: the connect callbacks are RECORDED, not replayed
-  // here. The root mount/claim prologue replays them on the per-connection
-  // scope, so "setup runs once" and "the callback runs on every connection"
-  // stay separate phases with no second lifecycle engine.
-  if (connectHooks.length > 0) {
-    const legacyConnectHooks = connectHooks.filter((hook) => !hook.receivesEnv);
-    const envConnectHooks = connectHooks.filter((hook) => hook.receivesEnv);
-    if (legacyConnectHooks.length > 0) {
-      push(setupState, `const ${GENERATED_ROOT_CONNECT_RECORD} = [];`);
-    }
-    for (const hook of legacyConnectHooks) {
-      pushParts(
-        setupState,
-        [`${GENERATED_ROOT_CONNECT_RECORD}.push((`, { record: hook.record }, '));'],
-        hook.span,
-      );
-    }
-    // Env-form callbacks get their OWN retained record: the replay passes the
-    // env argument only for this form, so an all-zero-argument module keeps
-    // its exact pre-env bytes (see the record constant's comment).
-    if (envConnectHooks.length > 0) {
-      push(setupState, `const ${GENERATED_ROOT_CONNECT_ENV_RECORD} = [];`);
-    }
-    for (const hook of envConnectHooks) {
-      pushParts(
-        setupState,
-        [`${GENERATED_ROOT_CONNECT_ENV_RECORD}.push((`, { record: hook.record }, '));'],
-        hook.span,
-      );
+  const fields = factoryDecls.flatMap(({ name }) => (name === undefined ? [] : [name]));
+  return finishSetup(inputs, setupState, setupPrologue, fields, lateDisposeHooks);
+}
+
+/** Both factories retain connect callbacks for replay and register disposal on the owner. */
+export function finishSetup(
+  { component, connectHooks, changeHooks, errorHooks }: ComponentSetupInputs,
+  setupState: EmitState,
+  setupPrologue: readonly string[],
+  recordFields: string[],
+  lateDisposeHooks: readonly AdmittedLifecycleHook[],
+): ComponentSetupOutput {
+  if (componentUsesContextIntrinsic(component)) recordFields.push(GENERATED_CONTEXT_SCOPE_RECORD);
+  // Keep zero-argument and environment callbacks separate, in authored order per channel.
+  for (const [env, field] of [
+    [false, GENERATED_ROOT_CONNECT_RECORD],
+    [true, GENERATED_ROOT_CONNECT_ENV_RECORD],
+  ] as const) {
+    let declared = false;
+    for (const hook of connectHooks) {
+      if (hook.receivesEnv !== env) continue;
+      if (!declared) {
+        push(setupState, `const ${field} = [];`);
+        recordFields.push(field);
+        declared = true;
+      }
+      pushParts(setupState, [`${field}.push((`, { record: hook.record }, '));'], hook.span);
     }
   }
-  // `onDispose` registers on the element/island instance owner the shell
-  // hands the factory: the existing LifetimeScope teardown cascade owns it
-  // (once, after the connection/projection cleanups, LIFO, first-error rule).
-  // An env-form callback is wrapped so the owner's own `signal` is read at
-  // teardown: `LifetimeScope.dispose` aborts it BEFORE any cleanup runs, so
-  // the callback observes an aborted signal. The signal is created here (once
-  // per instance) so the abort is teardown-start, not first-callback.
   prepareDisposeHooks(setupState, lateDisposeHooks);
   for (const hook of lateDisposeHooks) emitDisposeHook(setupState, hook);
-  for (const hook of changeHooks) {
-    // Registration only: the shell owns the listener list, the env it builds
-    // and the teardown clearing. The channel check keeps a hand-built
-    // descriptor without the runtime property a no-op instead of a crash.
-    pushParts(
-      setupState,
-      [
-        `if (${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY}((`,
-        { record: hook.record },
-        '));',
-      ],
-      hook.span,
-    );
-  }
-  for (const hook of errorHooks) {
-    // `16b-EB` registration only. The SHELL owns both capture points (the
-    // connect/claim catch it already had, and the update-phase sink below),
-    // the env it builds, and the teardown clearing; generated code never calls
-    // the callback itself, so there is no second error channel. The callback
-    // is handed to the channel verbatim: the shell always calls it with the
-    // `{ host, signal, states, error }` env, and a zero-parameter authored
-    // callback simply ignores it (same contract as the change channel's
-    // event).
-    pushParts(
-      setupState,
-      [
-        `if (${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY}((`,
-        { record: hook.record },
-        '));',
-      ],
-      hook.span,
-    );
-  }
-  const recordFields = factoryDecls.flatMap(({ name }) => (name === undefined ? [] : [name]));
-  if (componentUsesContextIntrinsic(component)) {
-    recordFields.push(GENERATED_CONTEXT_SCOPE_RECORD);
-  }
-  if (connectHooks.some((hook) => !hook.receivesEnv)) {
-    recordFields.push(GENERATED_ROOT_CONNECT_RECORD);
-  }
-  if (connectHooks.some((hook) => hook.receivesEnv)) {
-    recordFields.push(GENERATED_ROOT_CONNECT_ENV_RECORD);
+  // The shell provides these optional channels and owns listener teardown.
+  for (const [hooks, field] of [
+    [changeHooks, PROPERTY_CHANGE_PROPERTY],
+    [errorHooks, ERROR_HANDLER_PROPERTY],
+  ] as const) {
+    for (const hook of hooks) {
+      pushParts(
+        setupState,
+        [
+          `if (${MOUNT_HOST}.${field} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${field}((`,
+          { record: hook.record },
+          '));',
+        ],
+        hook.span,
+      );
+    }
   }
   const setupReturn =
     recordFields.length === 0 ? '  return {};' : `  return { ${recordFields.join(', ')} };`;
@@ -441,7 +383,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     generatedLine: placement.generatedLine + setupShift,
   }));
   return {
-    diagnostics: state.diagnostics,
+    diagnostics: setupState.diagnostics,
     lines: setupLines,
     segments: setupSegments,
     placements: setupPlacements,

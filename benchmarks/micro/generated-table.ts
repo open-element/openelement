@@ -159,7 +159,6 @@ export function runGeneratedTableBenchmark(): GeneratedTableFacts {
     hostRecord.bindings = record;
     const recipe = bench.createRecipe(owner, hostRecord);
     const mountScope = owner.child();
-    mountScope.connect();
     const mounted = recipe.mount(mountScope) as readonly FElement[];
     for (const node of mounted) root.appendChild(node);
     const rows = record.rows as { value: GeneratedBenchRow[] };
