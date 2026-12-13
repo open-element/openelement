@@ -169,48 +169,48 @@ What we measure, and the commands that reproduce each row.
 
 ### Output size
 
-Measured on 2026-12-11 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
+Measured on 2026-12-13 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
 
 | Metric                 | Value                                               |
 | ---------------------- | --------------------------------------------------- |
 | Pre-rendered documents | 66 HTML files                                       |
 | URLs in `sitemap.xml`  | 64                                                  |
-| Total static output    | 10.7 MiB (11,257,647 B)                              |
+| Total static output    | 10.2 MiB (10,650,227 B)                              |
 | Island manifests       | 66 — one per page                                   |
-| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.5 MiB |
+| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.3 MiB |
 
 ```bash
 # Regenerate everything below first.
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 11,257,647 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 10,650,227 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # page_count 32 per locale
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,607,222 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,374,125 B
 ```
 
 ### Island bundles
 
-Measured on 2026-12-11 from the same site build, except for the separately dated counter row below. The table shows the raw and gzip sizes of its island chunks, search combobox runtime, and shared entry. The Element-bearing row sums the complete bytes of each emitted file containing a rendered module from `@openelement/element`, including files that also carry document services and other code. `check:doc-figures` selects these files by module identity in the emitted browser graph.
+Measured on 2026-12-13 from the same site build. The table shows the raw and gzip sizes of its island chunks, search combobox runtime, and shared entry. The Element-bearing row sums the complete bytes of each emitted file containing a rendered module from `@openelement/element`, including files that also carry document services and other code. `check:doc-figures` selects these files by module identity in the emitted browser graph.
 
 | Chunk                         | Raw bytes | gzip -9 |
 | ----------------------------- | --------- | ------- |
-| Element-bearing JavaScript (5 files) | 65,729 | 23,186 |
-| `island-open-button` | 11,690 | 3,352 |
-| `island-open-code-block` | 6,619 | 2,595 |
-| `island-open-copy-button` | 8,638 | 2,589 |
+| Element-bearing JavaScript (5 files) | 60,458 | 21,709 |
+| `island-open-button` | 11,179 | 3,221 |
+| `island-open-code-block` | 6,256 | 2,481 |
+| `island-open-copy-button` | 7,841 | 2,447 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
-| `island-open-layer-strip` | 3,654 | 1,574 |
-| `island-open-page-rail` | 27,445 | 6,755 |
-| `island-open-registry-lookup` | 19,902 | 6,682 |
-| `island-open-search` | 57,263 | 13,662 |
-| `island-open-site-menu` | 5,683 | 2,151 |
-| `island-open-source-toggle` | 6,185 | 2,168 |
-| `island-open-theme-toggle` | 18,197 | 3,837 |
-| `open-search-combobox` | 109,075 | 35,721 |
-| `client.js` | 4,702 | 2,130 |
+| `island-open-layer-strip` | 3,654 | 1,576 |
+| `island-open-page-rail` | 26,658 | 6,715 |
+| `island-open-registry-lookup` | 19,824 | 6,656 |
+| `island-open-search` | 49,677 | 12,491 |
+| `island-open-site-menu` | 5,750 | 2,173 |
+| `island-open-source-toggle` | 5,768 | 2,036 |
+| `island-open-theme-toggle` | 10,416 | 3,188 |
+| `open-search-combobox` | 108,628 | 35,662 |
+| `client.js` | 4,055 | 1,984 |
 
 The counter row and both homepages use the same measurement, taken on {{HOME_COUNTER_DATE}} with `gzip -9 -c "$file"`. Passing the filename includes it in the gzip header. Home displays the same byte counts rounded to one decimal kB.
 
@@ -222,13 +222,13 @@ done
 
 Search loads its combobox runtime when first opened. The build emits component stylesheets under `client/assets/` (ADR-0164). The figure gate allows ±1% for raw bytes and ±3% for gzip bytes.
 
-Each route's payload includes all chunks named in its island manifest, the shared client entry and their transitive static imports. The hydration strategy determines when each island loads.
+Each route's payload includes all chunks named in its island manifest, the shared client entry and their transitive static imports. These raw sizes count each file once per route. They exclude dynamic imports such as the search combobox. The hydration strategy determines when each island loads.
 
 | Route                    | Client payload (raw) | Distinct chunks |
 | ------------------------ | -------------------- | --------------- |
-| `/guide/mdx` | 187,120 B | 15 |
-| `/guide/getting-started` | 187,120 B | 15 |
-| `/` | 178,376 B | 17 |
+| `/guide/mdx` | 164,975 B | 15 |
+| `/guide/getting-started` | 164,975 B | 15 |
+| `/` | 155,153 B | 17 |
 
 Across 66 page manifests the site declares 11 island tags in 318 entries. Every page declares `open-search`, `open-site-menu` and `open-theme-toggle`. The site declares `open-page-rail` on 52 pages, `open-code-block` on 46 pages and `open-button` on 8 pages. In both languages, the homepage and contributing guide declare `open-copy-button`, and the error and API references declare `open-registry-lookup`. Both versions of the homepage declare `open-counter`, `open-layer-strip` and `open-source-toggle`.
 
