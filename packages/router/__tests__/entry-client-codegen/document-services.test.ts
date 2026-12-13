@@ -83,6 +83,18 @@ test.each([false, true])(
   },
 );
 
+test.each([false, true])(
+  'catalogue entry includes form wiring only when enabled: %s',
+  (enhancedForms) => {
+    const entry = generateClientEntry([generatedLaneEntry()], {
+      responseCatalogue: true,
+      enhancedForms,
+    });
+    expect(entry.includes('observeFormEnhancement({')).toBe(enhancedForms);
+    expect(entry.includes('actionHeader:')).toBe(enhancedForms);
+  },
+);
+
 test.each([
   { catalogue: null, tags: [] },
   { catalogue: '[]', tags: [] },
@@ -108,7 +120,7 @@ test.each([
               selector === 'script[type="application/open-islands+json"]',
             textContent: catalogue,
           };
-    const observeFormEnhancement = vi.fn(() => () => {});
+    const enhance = vi.fn(() => () => {});
     const preload = vi.fn(() => new Promise<never>(() => {}));
     vi.stubGlobal('document', {
       addEventListener,
@@ -135,13 +147,12 @@ test.each([
             return () => {};
           },
         },
-        actionHeader: 'X-Action',
-        observeFormEnhancement,
+        enhance,
       });
       expect(addEventListener.mock.calls.filter(([type]) => type === 'pointerdown')).toHaveLength(
         tags.length > 0 ? 1 : 0,
       );
-      expect(observeFormEnhancement).toHaveBeenCalledWith(expect.objectContaining({ tags }));
+      expect(enhance).toHaveBeenCalledWith(expect.any(Object), tags, expect.any(Function));
     } finally {
       vi.unstubAllGlobals();
     }
