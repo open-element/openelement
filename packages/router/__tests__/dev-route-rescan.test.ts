@@ -212,6 +212,19 @@ export default definePage(Page);`;
       event: 'open:page-text',
       data: { from: 'First', to: 'Second' },
     });
+    // The second change arrives after the debounce pass already delivered the patch.
+    sent.length = 0;
+    invalidated.length = 0;
+    watcher.emit('change', routeFile);
+    await waitFor(
+      () => invalidated.includes('ssr:' + DEV_STYLE_LINKS_MODULE_ID),
+      'duplicate page change rescan',
+    );
+    expect(sent).toEqual([]);
+    expect(await save(page.replace('First', 'Third'))).toMatchObject({
+      event: 'open:page-text',
+      data: { from: 'Second', to: 'Third' },
+    });
     // Chokidar reports the link, but only SSR knows the real path has a shared importer.
     const linkedDir = join(dir, 'linked-routes');
     await symlink(routesDir, linkedDir, 'junction');
@@ -224,6 +237,7 @@ export default definePage(Page);`;
       type: 'full-reload',
     });
     expect(invalidated).toContain('ssr:' + physical);
+    expect(await save(page.replace('First', 'Fourth'))).toMatchObject({ type: 'full-reload' });
     expect(await save(page + '\nconst broken = ;')).toMatchObject({ type: 'full-reload' });
   } finally {
     await rm(dir, { recursive: true }).catch(() => {});

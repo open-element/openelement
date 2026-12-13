@@ -11,6 +11,7 @@
  */
 
 import ts from 'typescript';
+import type { RouteEntry } from './framework.ts';
 import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';
 import type { ErrorPayload, Plugin, ViteDevServer } from 'vite';
 import { createLogger } from '@openelement/element';
@@ -172,6 +173,7 @@ export function createConfigureServerHook(
       let islandDirty = false;
       let recipeDirty = false;
       let structural = false;
+      let patchedPage: RouteEntry | undefined;
       const pageErrors = new Map<string, ErrorPayload['err']>();
       let packageDirty = false;
       const changedFiles = new Set<string>();
@@ -215,6 +217,10 @@ export function createConfigureServerHook(
               const previousRecipeGraph = state.recipeModuleGraph;
               const files = [...changedFiles];
               const previousRoutes = state.ctx.phase1.cachedRoutes;
+              // Only the immediately preceding successful patch can absorb a duplicate.
+              // Clear before scanning: a failed pass may already have replaced cachedRoutes.
+              const lastPatch = patchedPage;
+              patchedPage = undefined;
               // An overlay leaves the browser on an older revision. Recover by reloading.
               const singleEdit =
                 !structural && !scanIslandsNow && files.length === 1 && pageErrors.size === 0;
@@ -354,13 +360,22 @@ export function createConfigureServerHook(
                   }
                   if (!canPatch || !previous) continue;
                   const edit = pageTextEdit(previous, next, source);
-                  if (!edit || hasSharedImporter(server, modulePaths(file, physical))) continue;
-                  const layout = state.resolvedOptions.layout;
-                  const data = {
-                    ...edit,
-                    layout: typeof layout === 'object' ? layout.tagName : undefined,
-                  };
-                  server.hot.send({ type: 'custom', event: 'open:page-text', data });
+                  const duplicate =
+                    !scanRecipeNow && previous === lastPatch && previous.source === next.source;
+                  if (
+                    (!edit && !duplicate) ||
+                    hasSharedImporter(server, modulePaths(file, physical))
+                  )
+                    continue;
+                  if (edit) {
+                    const layout = state.resolvedOptions.layout;
+                    const data = {
+                      ...edit,
+                      layout: typeof layout === 'object' ? layout.tagName : undefined,
+                    };
+                    server.hot.send({ type: 'custom', event: 'open:page-text', data });
+                  }
+                  if (!scanRecipeNow) patchedPage = next;
                   return;
                 }
               }
