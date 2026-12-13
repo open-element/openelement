@@ -14,17 +14,7 @@ import {
 } from '../site-ui/open-search-controller.ts';
 import type { SearchHost } from '../site-ui/open-search-shared.ts';
 
-/**
- * One rendered hit row, admitted to the props record.
- *
- * Declared HERE rather than imported: the generated lane proves a non-primitive
- * row's shape from a same-module type/interface alias (or an inline literal) and
- * refuses an imported element type (`OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED`),
- * because a shape it cannot read would be silently dropped from the property
- * channel. The members mirror `SearchHit` in `../site-ui/open-search-shared.ts`,
- * which stays the single authority for what the controller WRITES; this alias is
- * the read-side spelling the compiler can prove.
- */
+// Keep the view row local so the compiler can infer the array property.
 interface SearchHitRow {
   key: string;
   href: string;
@@ -37,20 +27,11 @@ interface SearchHitRow {
 }
 
 export const openElement = defineIslandConfig({
-  // LIGHT, not the DSD default: `@element('open-search')` carried no root option,
-  // so the class lane compiled a light-root program and the built page carries
-  // `data-oe-light` with the content inline. `www/assets/site-chrome.css` selects
-  // `open-search .overlay` in the document tree, which a shadow root would put
-  // out of reach — declaring `shadow` would be a behaviour change dressed as a
-  // migration (compiled slot updates).
+  // The header and its CSS share the document tree.
   root: 'light',
   hydrate: 'load',
   ssr: true,
-  // Chrome copy is finalized at SSR in the page locale: the shell passes the
-  // strings as attributes (see layout.tsx); the English field defaults are the
-  // standalone fallback and are pinned verbatim by e2e/search.spec.
-  // Dynamic search-time messages (no-results, index-missing) still come from
-  // open-search-controller.ts.
+  // The layout seeds localized labels at SSR; the controller writes result state.
   properties: {
     locale: { reflect: true, attribute: 'locale', default: 'en' },
     triggerLabel: { attribute: 'trigger', default: 'Search' },
@@ -61,40 +42,19 @@ export const openElement = defineIslandConfig({
     emptyMessage: { attribute: 'empty', default: 'Type at least 2 characters to search' },
     message: { attribute: 'message', default: '' },
     closeLabel: { attribute: 'close', default: 'Close dialog' },
-    // Written by the controller after a round lands: the visible result count
-    // and the polite live-region text share this one formatted string.
     resultCount: { attribute: false, default: '' },
-    // The empty state's recovery path: three suggested queries and the docs
-    // index. Strings are server-rendered per locale (layout.tsx pulls them
-    // from searchChromeStrings); `termN` is both the chip label and the query
-    // it runs, so the view needs no separate table.
     suggestionLabel: { attribute: 'suggestion-label', default: 'Try:' },
     term1: { attribute: 'term1', default: '' },
     term2: { attribute: 'term2', default: '' },
     term3: { attribute: 'term3', default: '' },
     docsHref: { attribute: 'docs-href', default: '/docs/' },
     docsLabel: { attribute: 'docs-label', default: 'Browse the docs index' },
-    // The controller writes these three. `hits` is the rendered list and takes
-    // the JSON seed channel (ADR-0182 D-18c), so the server-rendered rows survive
-    // the claim instead of the instance reverting to an empty array.
     hasHits: { attribute: false, default: false },
     searching: { attribute: false, default: false },
     hits: { attribute: false, default: [] },
   },
 });
 
-/**
- * The search dialog.
- *
- * The class lane's two `computed` rows are inlined at their `hidden` sinks: the
- * generated lane has no authoring `computed` (2026-11-18 ruling), and an
- * attribute position admits the expression directly, so each sink keeps its own
- * dependency edge instead of becoming a setup-time one-shot.
- *
- * The rules the class kept in `static styles` are Tailwind utilities on this
- * markup; `www/assets/site-chrome.css` keeps the host box and the scrim ink, selected
- * through the light-root tag exactly as before.
- */
 function OpenSearch(props: {
   locale: string;
   triggerLabel: string;
@@ -162,15 +122,6 @@ function OpenSearch(props: {
           <circle cx='7' cy='7' r='4.5' />
           <path d='M10.5 10.5L14 14' />
         </svg>
-        <span class='hidden' part='label'>
-          {props.triggerLabel}
-        </span>
-        {/* The visible shortcut hint follows the platform. The
-            pre-paint script records `html[data-platform]`; CSS shows exactly
-            one glyph set, so the SSR bytes already carry both variants and the
-            label never swaps after hydration. The title on the trigger names
-            both chords, and the controller accepts metaKey and ctrlKey alike.
-            aria-hidden keeps the button's accessible name the trigger label. */}
         <kbd
           class='oe-search-kbd rounded-md border border-border px-1 py-0.5 font-mono text-(length:--font-size-micro) leading-none'
           part='shortcut'
@@ -181,28 +132,8 @@ function OpenSearch(props: {
         </kbd>
       </button>
 
-      {/* The overlay's `hidden` must be an EXPRESSION with a CONSTANT value —
-          `hidden={true}`, never the bare JSX shorthand — and both halves of that
-          matter:
-
-          - Bare `hidden` compiles to a STATIC attribute seed, so a reconnect
-            re-claim re-validates it against the SSR bytes. The controller owns
-            this attribute at run time (`openSearch` clears it, `closeSearch`
-            restores it), so the re-claim failed closed with
-            `OEIR_LEAF_CLAIM_MISMATCH` in the reconnect race of
-            e2e/search.spec.ts. As an expression the compiler classifies it
-            dynamic, records it in the claim's skip list, and still emits
-            `hidden=""` for SSR.
-          - The value must not READ A ROW. The generated props record has one
-            coarse change signal, so `hidden={!props.searching}` rebinds to every
-            props commit — and once results land the controller sets
-            `searching: false` while the dialog must stay OPEN, so the refresh
-            slammed it shut and 16 of 20 specs failed. A constant expression has
-            zero dependencies, so no refresh is bound and the controller remains
-            the single run-time writer.
-
-          `jsx-boolean-value` is disabled on the attribute line itself: its
-          canonical spelling is exactly the static form that breaks the re-claim. */}
+      {/* A constant expression skips static claim validation on reconnect
+          without resetting the controller's visibility on each props change. */}
       <div
         class='overlay fixed inset-0 z-[99999] box-border flex h-screen w-screen max-h-none max-w-none items-start justify-center m-0 border-0 pt-[15vh] text-inherit backdrop-blur-[18px]'
         // oxlint-disable-next-line react/jsx-boolean-value
@@ -216,13 +147,7 @@ function OpenSearch(props: {
           aria-modal='true'
           aria-label={props.dialogLabel}
         >
-          {/* The combobox state machine (Zag, open-search-controller.ts) owns the
-              ARIA graph: role=combobox on the input, role=listbox on the
-              results, aria-activedescendant across them. The static markup
-              carries only the chrome (ids, labels, classes); everything the
-              machine drives is applied at hydration. The visually hidden
-              label names the listbox through the machine's aria-labelledby
-              wiring. */}
+          {/* Zag supplies the interactive roles and relationships on open. */}
           <label id='open-search-results-label' class='sr-only' for='open-search-input'>
             {props.resultsLabel}
           </label>
@@ -235,9 +160,6 @@ function OpenSearch(props: {
               placeholder={props.placeholder}
               onInput={(event: Event) => searchFromInput(hostOf(event))}
             />
-            {/* The visible close button complements Escape and backdrop clicks. The target is
-                44px under a coarse pointer (site-chrome.css), and the label
-                comes from the page locale so both trees read naturally. */}
             <button
               type='button'
               id='open-search-close'
@@ -267,24 +189,12 @@ function OpenSearch(props: {
                 class='search-results overflow-y-auto py-3'
                 onClick={(event: Event) => closeSearchFromResults(hostOf(event), event)}
               >
-                {/* Skeleton shows only over an empty result area (first search /
-                  index load); the idle message hides while it is up. The class
-                  lane's `hideEmpty` / `hideSkeleton` `computed` rows inline at
-                  these two `hidden` sinks, each keeping its own refresh edge
-                  (compiled slot updates). */}
                 <div
                   class='px-3 py-6 text-center text-(length:--text-sm) text-muted-foreground empty:hidden'
                   hidden={props.hasHits || props.searching}
                   data-empty
                 >
                   {props.message}
-                  {/* The idle and no-results states share the
-                    same sink, so both get working suggestions and a way into
-                    the docs index instead of a dead end. One delegated
-                    handler on the terms row keeps the compiled island small;
-                    the controller writes the chip's data-term into the input
-                    and re-runs the existing input path, so no second search
-                    engine exists. */}
                   <div class='search-empty-help'>
                     <span class='search-empty-label'>{props.suggestionLabel}</span>
                     <span
@@ -312,17 +222,9 @@ function OpenSearch(props: {
                   aria-hidden='true'
                   data-skeleton
                 >
-                  {/* A mapped list, not three static siblings: three fully
-                    static sibling elements compile to a static-sibling
-                    DIRECTORY, and a committed directory stays permanently
-                    consumed (M07-4 records this: "a directory claim that
-                    commits every declared range stays permanent"), so the
-                    reconnect below re-claims a directory it can never reopen.
-                    A list keeps the same three `<span>` bytes and re-arms on
-                    every connection. */}
-                  {[0, 1, 2].map((row) => (
-                    <span key={row} class='block h-8 rounded-md bg-muted'></span>
-                  ))}
+                  <span class='block h-8 rounded-md bg-muted' />
+                  <span class='block h-8 rounded-md bg-muted' />
+                  <span class='block h-8 rounded-md bg-muted' />
                 </div>
                 {props.hits.map((hit) => (
                   <a
