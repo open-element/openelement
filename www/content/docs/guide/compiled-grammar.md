@@ -669,6 +669,8 @@ export function AboutPage(props: { title: string }) {
 export default definePage(AboutPage, { head: { title: 'About' } });
 ```
 
+You can name the props parameter `p`, `props`, or another supported identifier. The helper names `__h`, `__t`, and `__ssr` are reserved. For example, with `p` as the parameter, `{p.claim ? <form title={p.title}>{p.label}</form> : null}` renders the form only when selected. The server escapes the title and label in their respective contexts. The `null` branch emits no markup.
+
 ```ts
 // The descriptor is data, not markup: head, renderIntent, props and error are
 // the whole surface — there is no render() field.

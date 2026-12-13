@@ -44,6 +44,53 @@ describe('A1 — the compiled children channel', () => {
     return withRegistry(registry, () => component(props));
   }
 
+  test('conditional JSX preserves escaped text, projected children and lazy empty branches', async () => {
+    const source = `
+      export function Panel(props: { claim: boolean; label: string; children: string }) {
+        return <main>{props.claim ? <form><b>{props.label}</b>{props.children}</form> : null}{props.claim ? null : <p>Closed</p>}</main>;
+      }
+    `;
+    const props = { claim: true, label: '<&>', children: '<em>child</em>' };
+    expect(await renderOf(source, props, new Map(), {})).toBe(
+      '<main><form><b>&lt;&amp;&gt;</b><em>child</em></form></main>',
+    );
+    const hidden = {
+      ...props,
+      claim: false,
+      get label(): string {
+        throw new Error('inactive branch');
+      },
+    };
+    expect(await renderOf(source, hidden, new Map(), {})).toBe('<main><p>Closed</p></main>');
+  });
+
+  test('Unicode props identifiers work in static and dynamic server output', async () => {
+    const source = `
+      export function Panel(数据: { title: string }) { return <p>Hi</p>; }
+      export const Card = (数据: { title: string }) => <p title={数据.title}>{数据.title}</p>;
+    `;
+    const props = { title: '<&>' };
+    expect(await renderOf(source, props, new Map(), {})).toBe('<p>Hi</p>');
+    expect(await renderOf(source, props, new Map(), {}, 'Card')).toBe(
+      '<p title="&lt;&amp;&gt;">&lt;&amp;&gt;</p>',
+    );
+  });
+
+  test('each server component reads its own authored props identifier', async () => {
+    const source = `
+      export const Badge = (row: { text: string }) => <b title={row.text}>{row.text}</b>;
+      export function Panel(p: { show: boolean; title: string }) {
+        return <form title={p.title}>{p.show ? <span>{p.title}</span> : null}</form>;
+      }
+    `;
+    expect(await renderOf(source, { text: '<&>' }, new Map(), {}, 'Badge')).toBe(
+      '<b title="&lt;&amp;&gt;">&lt;&amp;&gt;</b>',
+    );
+    expect(await renderOf(source, { show: true, title: '<&>' }, new Map(), {})).toBe(
+      '<form title="&lt;&amp;&gt;"><span>&lt;&amp;&gt;</span></form>',
+    );
+  });
+
   /** The coded render-boundary rejection a compiled function raised. */
   async function renderErrorOf(
     source: string,

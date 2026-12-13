@@ -450,7 +450,7 @@ describe('AUDIT-03: intrinsic class one-value rule has ONE implementation', () =
 });
 
 describe('AUDIT-03: generated-helper vocabulary has ONE owner', () => {
-  test('the helper list and fixed props alias are declared once and reused', () => {
+  test('the helper list is declared once and reused', () => {
     expect(declaringFiles("['__h', '__t', '__ssr']")).toEqual([
       'internal/compiler/semantic-core/server-component-admission.ts',
     ]);
@@ -461,9 +461,15 @@ describe('AUDIT-03: generated-helper vocabulary has ONE owner', () => {
     ]) {
       expect(readCompilerSource(`semantic-core/${consumer}`), consumer).toContain('SERVER_HELPERS');
     }
-    expect(readCompilerSource('semantic-core/server-component-body.ts')).toContain(
-      'SERVER_PROPS_PARAMETER',
-    );
+  });
+
+  test.each([
+    'export function Panel(__h: { label: string }) { return <p>{__h.label}</p>; }',
+    'export function Panel(p: { show: boolean }) { if (p.show) { const p = 1; return <p>{p}</p>; } return <div/>; }',
+  ])('server constructor bindings cannot be shadowed: %s', (source) => {
+    expect(serverDiagnostics(source)).toMatchObject([
+      { code: 'OEC9032', message: expect.stringContaining('cannot shadow') },
+    ]);
   });
 
   test('a body local shadowing a generated helper is still refused', () => {

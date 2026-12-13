@@ -26,7 +26,7 @@ import {
 } from '@openelement/protocol/part-program';
 
 /** The one identifier shape the generated module may carry (see `identifier`). */
-const CODEGEN_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const CODEGEN_IDENTIFIER = /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u;
 
 export class ConstructorEmitter {
   // Plain field declarations, not parameter properties: the compiler's
@@ -270,7 +270,7 @@ export class ConstructorEmitter {
       const groupEntries = childNodes.map(
         (child) => `[${this.slotNameExpressionOf(child)}, ${this.node(child)}]`,
       );
-      return `__ssr(${quote(node.tag)}, ${attrsText}, undefined, { groups: [${groupEntries.join(', ')}] })`;
+      return `__ssr(${quote(node.tag)}, ${attrsText}, void 0, { groups: [${groupEntries.join(', ')}] })`;
     }
     const children = node.children.map((child) => this.node(child, inListItem));
     // List templates contain only text/field reads (escaped by __t) and nested

@@ -204,9 +204,9 @@ describe('artifact: the generative constructor shape', () => {
     // DSD template), never dropping the children.
     const result = compile(
       `
-      export function Page(props: { name: string }) {
+      export function Page(undefined: { name: string }) {
         return (
-          <oe-panel name={props.name}>
+          <oe-panel name={undefined.name}>
             <h2 slot="title">Title</h2>
             <p>body</p>
           </oe-panel>
@@ -215,7 +215,7 @@ describe('artifact: the generative constructor shape', () => {
     `,
       { compiledTags: ['oe-panel'] },
     );
-    expect(result!.code).toContain('__ssr("oe-panel", { "name": props.name }, undefined, {');
+    expect(result!.code).toContain('__ssr("oe-panel", { "name": undefined.name }, void 0, {');
     expect(result!.code).toContain('["title", __h("h2", { "slot": "title" }');
     expect(result!.code).toContain('[\'\', __h("p"');
   });

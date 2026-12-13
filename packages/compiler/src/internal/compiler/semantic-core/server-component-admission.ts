@@ -37,14 +37,6 @@ export const SERVER_HELPER_SPECIFIER = '@openelement/element/server';
  */
 export const SERVER_HELPERS = ['__h', '__t', '__ssr'] as const;
 
-/**
- * The fixed props parameter/alias of the generated constructor module. The
- * server function component's authored parameter is emitted verbatim, and the
- * generated code addresses the record as this name, so a body local may not
- * shadow it.
- */
-export const SERVER_PROPS_PARAMETER = 'props';
-
 interface AdmittedComponent {
   readonly statement: ts.Statement;
   readonly declaration: ts.FunctionDeclaration | ts.ArrowFunction;
@@ -244,11 +236,7 @@ export function assertNoThisReads(fn: ts.FunctionLikeDeclaration, fail: Compiler
 
 /** The authored props parameter text, verbatim (annotation included). */
 export function parameterTextOf(component: AdmittedComponent): string {
-  if (component.parameter === null) return '';
-  const found = component.declaration.parameters.find(
-    (candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === component.parameter,
-  );
-  return found ? found.getText() : (component.parameter ?? '');
+  return component.declaration.parameters[0]?.getText() ?? '';
 }
 
 /** Keep the compiler-erased signature that TypeScript callers authored. */

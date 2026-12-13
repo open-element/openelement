@@ -1,14 +1,4 @@
-/**
- * The lowering expression pass: the dynamic read sinks (text/attribute), when-condition parsing and static branches.
- *
- * Split out of `lower-program.ts` (Alpha18 bigpass-l2); every body below is the
- * original lowering class's method text moved verbatim. The methods live in a
- * receiver-typed table that `lower-program-core.ts` installs on the ONE
- * `Lowering` prototype: the server-component lowering walks the JSX tree
- * recursively (element → children → expression child → branch/list → element),
- * so a table keeps the bodies byte-identical while every module stays a DAG
- * leaf that imports only the type of the shared receiver.
- */
+/** Lower server component children, text sinks and conditional branches. */
 
 import ts from 'typescript';
 import { literalValue, primitiveText, unwrapServerExpression } from './analyze-module.ts';
@@ -18,7 +8,6 @@ import {
   type ProgramTreeNode,
 } from '@openelement/protocol/part-program';
 import {
-  BRANCH_BOUNDARY,
   CONDITION_TOKEN_OPS,
   serverAwaitRefusal,
   serverLocalRoot,
@@ -97,17 +86,6 @@ export const expressionMethods = {
     }
     const field = this.fieldAccess(expr);
     if (field) {
-      // Branches admit prop bindings in attributes. Text
-      // interpolation is the one binding a branch still cannot carry, so the
-      // message names the now-legal attribute spelling (#1614).
-      if (staticOnly) {
-        this.fail(
-          child,
-          'OEC9012',
-          `${BRANCH_BOUNDARY} — a branch cannot interpolate text; bind the value as an ` +
-            `attribute (e.g. data-label={${this.server.parameter}.${field}})`,
-        );
-      }
       const index = this.addPart({ k: 'text', signal: field }, path);
       return { k: 'part', id: `p${index}`, index };
     }
@@ -183,6 +161,9 @@ export const expressionMethods = {
 
   lowerStaticBranch(this: Lowering, expr: ts.Expression, near: ts.Node): ProgramTreeNode {
     const branch = unwrapServerExpression(expr);
+    // Server branches emit a lazy JS conditional. An empty text node keeps
+    // its single-node shape without a placeholder element in the response.
+    if (branch.kind === ts.SyntaxKind.NullKeyword) return { k: 'text', value: '' };
     if (ts.isJsxElement(branch)) {
       return this.lowerElement(
         branch.openingElement.tagName,
@@ -220,12 +201,7 @@ export const expressionMethods = {
           'and interpolate it (e.g. {props.label})',
       );
     }
-    this.fail(
-      near,
-      'OEC9012',
-      'conditional Block branches must be single static JSX elements — each branch is exactly ' +
-        'one element (bind its values as attributes, e.g. data-label={props.label})',
-    );
+    this.fail(near, 'OEC9012', 'conditional Block branches must each be one JSX element or null');
   },
 };
 
