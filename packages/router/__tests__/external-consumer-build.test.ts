@@ -623,7 +623,11 @@ test('external consumer: linked pages activate only their own islands and retain
       const response = await page.goto(`http://127.0.0.1:${address.port}${path}`);
       const html = await response!.text();
       expect(
-        [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((match) => match[1]),
+        [
+          ...html.matchAll(
+            /<link rel="modulepreload" href="([^"]+)" media="\(scripting: enabled\)">/g,
+          ),
+        ].map((match) => match[1]),
       ).toEqual(entryPreloads);
       await page.locator(`a[href="${destination}"]`).waitFor();
       await page.waitForFunction((tag) => customElements.get(tag) !== undefined, own.tag);
@@ -701,7 +705,7 @@ test('external consumer (#1544/B2): the runtime preload is a per-page projection
   const homeHtml = await readFile(join(distDir, 'index.html'), 'utf8');
   const preloads = [
     ...homeHtml.matchAll(
-      /<link rel="modulepreload" href="\/client\/([^"]+)" data-open-element-runtime-preload>/g,
+      /<link rel="modulepreload" href="\/client\/([^"]+)" media="\(scripting: enabled\)" data-open-element-runtime-preload>/g,
     ),
   ].map((match) => match[1]);
   expect(preloads.length).toBeGreaterThan(0);

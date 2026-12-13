@@ -185,7 +185,7 @@ test('postProcessClientIslandBuild writes per-page manifests with manifest-keyed
     // client-activatable island.
     const homeHtml = readFileSync(join(dist, 'index.html'), 'utf8');
     expect(homeHtml).toContain(
-      '<link rel="modulepreload" href="/client/islands/element-runtime-Bh4sh.js" data-open-element-runtime-preload>',
+      '<link rel="modulepreload" href="/client/islands/element-runtime-Bh4sh.js" media="(scripting: enabled)" data-open-element-runtime-preload>',
     );
     // The rendered markup itself is untouched: the link is the only write.
     expect(homeHtml).toContain('<body><open-counter></open-counter></body>');

@@ -33,10 +33,10 @@ function isRowField(expr: ts.Expression, param: string): expr is ts.PropertyAcce
 
 // Rebuild only row reads and scalar operators so renaming the mapper's
 // parameter to item cannot capture another binding or change a string literal.
-function rowText(node: ts.Expression, param: string, fields: string[]): string | undefined {
+function rowText(node: ts.Expression, param: string, fields: Set<string>): string | undefined {
   const expr = unwrapServerExpression(node);
   if (isRowField(expr, param)) {
-    fields.push(expr.name.text);
+    fields.add(expr.name.text);
     return (expr.questionDotToken ? 'item?.' : 'item.') + expr.name.text;
   }
   const literal = literalValue(expr);
@@ -100,7 +100,7 @@ export const listMethods = {
       this.fail(near, 'OEC9013', 'list Block mapper must return one JSX element');
     }
     const param = arrow.parameters[0].name.text;
-    const attributes = ts.isJsxElement(body) ? body.openingElement.attributes : body.attributes;
+    const { attributes } = ts.isJsxElement(body) ? body.openingElement : body;
     let key: string | null = null;
     for (const prop of attributes.properties) {
       if (!ts.isJsxAttribute(prop)) {
@@ -121,18 +121,16 @@ export const listMethods = {
         this.fail(prop, 'OEC9014', 'key must be key={<item>.<field>}');
       }
       const keyExpr = unwrapServerExpression(prop.initializer.expression);
-      if (isRowField(keyExpr, param)) {
-        key = keyExpr.name.text;
-      } else {
+      if (!isRowField(keyExpr, param)) {
         this.fail(prop, 'OEC9014', `key must reference ${param}.<field>`);
       }
+      key = keyExpr.name.text;
     }
     if (!key) this.fail(body, 'OEC9014', 'list Block items require key={<item>.<field>}');
 
-    const itemFields: string[] = [];
+    const itemFields = new Set<string>();
     const item = this.lowerItemElement(body, param, itemFields, true);
-    const uniqueFields = [...new Set(itemFields)];
-    if (uniqueFields.length === 0) {
+    if (itemFields.size === 0) {
       this.fail(
         body,
         'OEC9013',
@@ -146,7 +144,7 @@ export const listMethods = {
         key: key!,
         // Single-field templates keep the Block-level field restatement;
         // multi-field templates omit it — every ival/iattrs slot owns its own.
-        ...(uniqueFields.length === 1 ? { field: uniqueFields[0] } : {}),
+        ...(itemFields.size === 1 ? { field: itemFields.values().next().value } : {}),
         item: [item],
       },
       path,
@@ -168,7 +166,7 @@ export const listMethods = {
     this: Lowering,
     element: ts.JsxElement | ts.JsxSelfClosingElement,
     param: string,
-    itemFields: string[],
+    itemFields: Set<string>,
     allowKey = false,
   ): ProgramTreeNode {
     const { tagName, attributes } = ts.isJsxElement(element) ? element.openingElement : element;
@@ -236,7 +234,7 @@ export const listMethods = {
       if (isItemEvent) this.fail(prop, 'OEC9031', serverEventHandlerRefusal(name));
       const expr = value ? unwrapServerExpression(value) : undefined;
       if (expr && isRowField(expr, param)) {
-        itemFields.push(expr.name.text);
+        itemFields.add(expr.name.text);
         const binding: [string, string] = [name, expr.name.text];
         if (expr.questionDotToken) (this.optionalItemAttributes ??= new Set()).add(binding);
         iattrs.push(binding);
@@ -264,12 +262,12 @@ export const listMethods = {
       if (name === 'class' && literal !== true && text !== null) this.collectClassCandidates(text);
     }
     const children: ProgramTreeNode[] = [];
-    const rawChildren = ts.isJsxElement(element) ? [...element.children] : [];
+    const rawChildren = ts.isJsxElement(element) ? element.children : [];
     if (VOID_TAGS.has(tag)) {
-      const child = rawChildren.find((candidate) => hasMeaningfulJsxChild(candidate));
+      const child = rawChildren.find(hasMeaningfulJsxChild);
       if (child) this.fail(child, 'OEC9013', `void element <${tag}> may not have children`);
     }
-    if (isCustomHost && rawChildren.some((child) => hasMeaningfulJsxChild(child))) {
+    if (isCustomHost && rawChildren.some(hasMeaningfulJsxChild)) {
       this.fail(
         element,
         'OEC9017',
@@ -288,7 +286,7 @@ export const listMethods = {
           this.fail(child, 'OEC9032', serverAwaitRefusal('listItem'));
         }
         if (isRowField(expr, param) && !expr.questionDotToken) {
-          itemFields.push(expr.name.text);
+          itemFields.add(expr.name.text);
           children.push({ k: 'ival', field: expr.name.text });
           continue;
         }

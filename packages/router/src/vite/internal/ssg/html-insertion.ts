@@ -54,7 +54,7 @@ export function hasRuntimePreload(html: string): boolean {
 function buildElementRuntimePreloadLink(runtimeUrl: string): string {
   return `<link rel="modulepreload" href="${escapeAttr(
     runtimeUrl,
-  )}" ${ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE}>`;
+  )}" media="(scripting: enabled)" ${ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE}>`;
 }
 
 /**

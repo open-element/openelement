@@ -165,7 +165,10 @@ export interface CompileGeneratedElementCrossModuleOptions {
   readonly authoredSource?: string;
   /** The host's resolver for imported component modules. */
   readonly componentModules: GeneratedComponentModuleResolver | null;
-  /** Omit `<Name>__ssr`, `ssrProducer`, and `<Name>__ssrHost` in client-only bundles. */
+  /**
+   * Omit server exports and unused style adoption in production browser bundles.
+   * Dev servers installing live styles for HMR must leave this unset.
+   */
   readonly clientBundle?: boolean;
 }
 

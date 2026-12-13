@@ -10,7 +10,7 @@
  * `createGeneratedElementClass` call reaches.
  */
 import { OpenElementBase } from '../../../open-element-base.ts';
-import { themeManager } from '../../../open-element-styles.ts';
+import { themeHosts } from '../../../open-element-styles.ts';
 import { bindSignalWrites } from '../runtime/bindings.ts';
 import { runAllKeepingFirstError } from '../first-error.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
@@ -133,7 +133,7 @@ function buildGeneratedElementClass<P extends object>(
       // component sheet carries `:root, :host` light defaults, and its dark
       // overrides key off `[data-theme]` on the host. Without the mirror a
       // generated shadow root would pin the light tokens in either theme.
-      themeManager.connect(this);
+      themeHosts.connect(this);
       // The one-shot ElementInternals record must exist before closed-root
       // discovery; attach it before any property reconciliation so a form value
       // write during reconciliation can publish immediately. A coded failure
@@ -354,7 +354,7 @@ function buildGeneratedElementClass<P extends object>(
 
     disconnectedCallback(): void {
       const state = stateOf(this);
-      themeManager.disconnect(this);
+      themeHosts.disconnect(this);
       const projection = state.projection;
       const connection = state.connection;
       const detach = forgetMountOnlyRegion(state, projection);

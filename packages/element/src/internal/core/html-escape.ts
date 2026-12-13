@@ -276,7 +276,10 @@ export function documentStreamParts(options: DocumentWrapOptions = {}): {
   const styleLinkBlock = buildStyleLinkTags(styleLinks);
   const preloadNonce = validNonce ? ` nonce="${escapeAttr(validNonce)}"` : '';
   const entryPreloadBlock = entryPreloads
-    .map((href) => `\n  <link rel="modulepreload" href="${escapeAttr(href)}"${preloadNonce}>`)
+    .map(
+      (href) =>
+        `\n  <link rel="modulepreload" href="${escapeAttr(href)}" media="(scripting: enabled)"${preloadNonce}>`,
+    )
     .join('');
 
   const prefix = `<!DOCTYPE html>

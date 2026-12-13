@@ -49,6 +49,27 @@ test('HTML responses remain cloneable UTF-8 byte streams, including empty docume
   }
 });
 
+test('HEAD only encodes HTML if middleware reads it before disposal', async () => {
+  const app = getApp();
+  const html = '<main>中文 🚀</main>';
+  let observed = '';
+  app.use('/inspect', async (_request, next) => {
+    const response = await next();
+    observed = await response.clone().text();
+    return response;
+  });
+  app.notFound((_request, scope) => scope.html(html, 404));
+  const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+  try {
+    expect((await app.request('/skip', { method: 'HEAD' })).body).toBeNull();
+    expect(encode).not.toHaveBeenCalledWith(html);
+    expect((await app.request('/inspect', { method: 'HEAD' })).body).toBeNull();
+    expect(observed).toBe(html);
+  } finally {
+    encode.mockRestore();
+  }
+});
+
 test('the scope folds channel headers into every constructed response', async () => {
   const request = new Request('https://app.test/');
   const scope = createRequestScope(request);

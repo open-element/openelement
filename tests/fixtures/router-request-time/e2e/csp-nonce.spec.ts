@@ -71,9 +71,11 @@ test.describe('CSP nonce (request-time)', () => {
       expect(nonce).toBeTruthy();
       const html = await response!.text();
       expect(
-        [...html.matchAll(/<link rel="modulepreload" href="([^"]+)" nonce="([^"]+)">/g)].map(
-          ([, href, preloadNonce]) => [href, preloadNonce],
-        ),
+        [
+          ...html.matchAll(
+            /<link rel="modulepreload" href="([^"]+)" media="\(scripting: enabled\)" nonce="([^"]+)">/g,
+          ),
+        ].map(([, href, preloadNonce]) => [href, preloadNonce]),
       ).toEqual(helpers.map((href) => [href, nonce]));
       expect(html).not.toContain(`rel="modulepreload" href="${activation}"`);
       await expect(page.locator('html[data-csp-fixture-ready]')).toBeAttached();

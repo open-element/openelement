@@ -110,15 +110,17 @@ const htmlEncoder = new TextEncoder();
 
 // Response copies a BufferSource. Transfer the fresh UTF-8 buffer to a byte
 // stream instead, retaining BYOB support. Empty chunks cannot be enqueued.
-function htmlBody(html: string): BodyInit {
+function htmlBody(html: string, method: string): BodyInit {
   if (typeof html !== 'string' || !html) return html;
-  return new ReadableStream<Uint8Array>({
-    type: 'bytes',
-    start(controller) {
-      controller.enqueue(htmlEncoder.encode(html));
-      controller.close();
-    },
-  });
+  // Middleware may still read or clone a HEAD answer before final disposal.
+  // With a zero-watermark byte stream, an unread HEAD never encodes its HTML.
+  const send = (controller: ReadableByteStreamController) => {
+    controller.enqueue(htmlEncoder.encode(html));
+    controller.close();
+  };
+  return new ReadableStream(
+    method === 'HEAD' ? { type: 'bytes', pull: send } : { type: 'bytes', start: send },
+  );
 }
 
 /**
@@ -170,7 +172,7 @@ export function createRequestScope(
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_PLAIN }, headers),
       }),
     html: (html, status = 200, headers) =>
-      new Response(htmlBody(html), {
+      new Response(htmlBody(html, request.method), {
         status,
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_HTML }, headers),
       }),

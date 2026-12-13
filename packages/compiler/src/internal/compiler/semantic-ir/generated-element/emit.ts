@@ -276,7 +276,7 @@ export function generateElementModule(
   const delegatesFocus = options.delegatesFocus === true;
   const formAssociated = options.formAssociated === true;
   const supports = leaf.hostFeatures;
-  const direct = directElementFactory(module, leaf, options);
+  const direct = directElementFactory(module, leaf, options, clientStyles.length !== 0);
   const hasDeclaredProperties = (options.properties?.length ?? 0) !== 0;
   const rowless = supports !== null && !hasDeclaredProperties;
   const hostPropsSeedImport = rowless

@@ -9,21 +9,10 @@ import {
 } from './internal/compiled/style-identity.ts';
 import { findMarkedStyleLinks } from './internal/compiled/style-link-tags.ts';
 
-/**
- * The adoption targets a component's sheets can be installed into: a shadow
- * root for a shadow-root component, the document for a light-root component
- * (alpha15 S lane, S-C1.2 — a light root's DOM lives in the document, so the
- * document is the only root that can reach it).
- */
+/** A component's shadow root or the tree containing a light host. */
 export type StyleAdoptionTarget = ShadowRoot | Document;
 
-/**
- * The document base a marked link's href and a sheet's expected URL are
- * compared against: `document.baseURI` for a document, the owning document's
- * for a shadow root. A target without one (a DOM double, a detached root)
- * resolves nothing, so comparison falls back to raw text equality — the
- * identity contract's own malformed-input rule.
- */
+/** A detached target without a base falls back to raw URL comparison. */
 function resourceBase(target: StyleAdoptionTarget): StyleResourceBase {
   const direct = (target as { baseURI?: unknown }).baseURI;
   if (typeof direct === 'string') return { baseURI: direct };
@@ -32,24 +21,8 @@ function resourceBase(target: StyleAdoptionTarget): StyleResourceBase {
 }
 
 /**
- * True when the target's own serialized markup already delivers this sheet: a
- * marked `<link rel="stylesheet">` whose href names the sheet's
- * {@linkcode STYLE_SHEET_URL} (alpha15 S lane). Such a root keeps the
- * declarative reference as the single delivery and must NOT adopt a second
- * constructable copy — duplicate application would parse and apply the same
- * rules twice. Sheets without a URL (the SSR shim, an author-provided
- * in-memory sheet) are never link-delivered.
- *
- * A sheet flagged {@linkcode STYLE_SHEET_LIVE} is never treated as delivered
- * (S-C1.3): its bytes belong to a mutable dev resource that re-fills the sheet
- * object through `replace()`, so the ADOPTED object is what an edit reaches —
- * the declarative link is the first-paint / no-JavaScript delivery, not the
- * last word.
- *
- * The href is compared through the S-C1.1 canonical identity (origin +
- * pathname + search, resolved against the document base), not as raw text:
- * the server writes the deployment's own path while the client holds the
- * bundler-resolved URL, and the two name one resource.
+ * Skip duplicate adoptions when a marked link delivers the same resource.
+ * Dev live sheets always need adoption so replace() updates the rendered tree.
  */
 function sheetDeliveredByLink(target: StyleAdoptionTarget, sheet: StyleSheetLike): boolean {
   const live = (sheet as { [STYLE_SHEET_LIVE]?: unknown })[STYLE_SHEET_LIVE];
@@ -57,9 +30,6 @@ function sheetDeliveredByLink(target: StyleAdoptionTarget, sheet: StyleSheetLike
   const url = (sheet as { [STYLE_SHEET_URL]?: unknown })[STYLE_SHEET_URL];
   if (typeof url !== 'string' || url === '') return false;
   const base = resourceBase(target);
-  // The node SET is the canonical marked-link owner's shape rule
-  // (`style-link-tags.ts`), never a selector spelled here; the identity
-  // comparison below is this module's one S-C1.1 question (S1-05).
   for (const link of findMarkedStyleLinks(target)) {
     if (isExpectedStyleResource(link.getAttribute('href') ?? '', [url], base)) return true;
   }
@@ -68,15 +38,15 @@ function sheetDeliveredByLink(target: StyleAdoptionTarget, sheet: StyleSheetLike
 
 /** A snapshot in cascade order. Registered sheets are already unique. */
 export function requestedStyles(
-  manager: OpenElementThemeManager,
-  component?: StyleSheetLike | StyleSheetLike[],
+  registered: readonly StyleSheetLike[],
+  component?: StyleSheetLike | readonly StyleSheetLike[],
 ): StyleSheetLike[] {
-  const styles = manager.getStyles();
   if (Array.isArray(component) && component.length > 1) {
-    const unique = new Set(styles);
+    const unique = new Set(registered);
     for (const sheet of component) unique.add(sheet);
     return [...unique];
   }
+  const styles = [...registered];
   const sheet = Array.isArray(component) ? component[0] : component;
   if (sheet && !styles.includes(sheet)) styles.push(sheet);
   return styles;
@@ -135,11 +105,13 @@ export const THEME_ATTRIBUTE = 'data-theme';
 
 /** Owns global styles and document-theme propagation for OpenElement hosts. */
 export class OpenElementThemeManager {
-  #styles: StyleSheetLike[] = [];
-  /** Each document root shares one observer among its subscribing hosts. */
-  #roots = new Map<HTMLElement, { hosts: Set<HTMLElement>; release: () => void }>();
-  /** Last broadcast per host, retained weakly across disconnect and reset. */
-  #broadcastApplied = new WeakMap<HTMLElement, string>();
+  readonly #styles: StyleSheetLike[];
+  readonly #hosts: ThemeHosts;
+
+  constructor(hosts: ThemeHosts = new ThemeHosts(), styles: StyleSheetLike[] = []) {
+    this.#styles = styles;
+    this.#hosts = hosts;
+  }
 
   registerStyles(sheets: unknown | unknown[]): void {
     for (const sheet of Array.isArray(sheets) ? sheets : [sheets]) {
@@ -153,13 +125,7 @@ export class OpenElementThemeManager {
     return [...this.#styles];
   }
 
-  /**
-   * The styles-only reset. Connected hosts and their observers stay
-   * tracked: they are still live, and the base class keeps calling
-   * `connect`/`disconnect` for them, so forgetting them here would silently
-   * stop one connect's theme propagation. Use {@linkcode reset} for the
-   * process-lifetime isolation of a test/HMR harness.
-   */
+  /** Clear registered sheets without detaching live subscribers. */
   resetStyles(): void {
     this.#styles.length = 0;
   }
@@ -171,11 +137,31 @@ export class OpenElementThemeManager {
    */
   reset(): void {
     this.#styles.length = 0;
-    for (const { release } of this.#roots.values()) release();
+    this.#hosts.reset();
   }
 
   applyStyles(target: StyleAdoptionTarget, component?: StyleSheetLike | StyleSheetLike[]): void {
-    adoptStyles(target, requestedStyles(this, component));
+    adoptStyles(target, requestedStyles(this.#styles, component));
+  }
+
+  connect(host: HTMLElement): void {
+    this.#hosts.connect(host);
+  }
+
+  disconnect(host: HTMLElement): void {
+    this.#hosts.disconnect(host);
+  }
+}
+
+// Theme subscriptions are independent of stylesheet registration and adoption.
+export class ThemeHosts {
+  /** Each document root shares one observer among its subscribing hosts. */
+  #roots = new Map<HTMLElement, { hosts: Set<HTMLElement>; release: () => void }>();
+  /** Last broadcast per host, retained weakly across disconnect and reset. */
+  #broadcastApplied = new WeakMap<HTMLElement, string>();
+
+  reset(): void {
+    for (const { release } of this.#roots.values()) release();
   }
 
   connect(host: HTMLElement): void {

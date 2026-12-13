@@ -6,10 +6,12 @@ Elements for components admitted by the host. Generated elements include the
 code to mount fresh DOM, claim server-rendered DOM, and update reactive bindings.
 
 When using `clientBundle: true`, install the same version of
-`@openelement/element` as `@openelement/compiler`. Light DOM components in
-browser bundles import a dedicated internal factory from that runtime.
-Server builds keep the general factory. Precompiled component packages retain
-their existing recipe ABI.
+`@openelement/element` as `@openelement/compiler`. Browser bundles can import
+specialized internal factories for light DOM components and simple open
+shadow roots. Server builds and precompiled component packages keep their
+existing entry points. Third-party dev servers that install live styles for
+hot updates must omit `clientBundle` so components keep their stylesheet
+adoption path, even when they initially have no client styles.
 
 ## Subpaths
 

@@ -1,7 +1,7 @@
 /** Activation driver for compiler-proven leaves with no host channels. */
 import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { OpenElementBase } from '../../../open-element-base.ts';
-import { CompiledStyleScope, themeManager } from '../../../open-element-styles.ts';
+import { CompiledStyleScope, themeHosts } from '../../../open-element-styles.ts';
 import { runAllKeepingFirstError } from '../first-error.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { isExpandedLightRootHost } from '../runtime/claim-invariants.ts';
@@ -88,13 +88,13 @@ export function createDirectLightElementClass(
   options: DirectRecipeOptions,
 ): GeneratedElementConstructor {
   assertGeneratedLightFocus(options.delegatesFocus);
-  return buildDirectClass(options, lightRoot, recipeProjection(options));
+  return buildDirectClass(options, lightRoot, recipeProjection(options), directStyles);
 }
 
 export function createDirectShadowElementClass(
   options: DirectRecipeOptions,
 ): GeneratedElementConstructor {
-  return buildOpenClass(options, recipeProjection(options));
+  return buildOpenClass(options, recipeProjection(options), directStyles);
 }
 
 function recipeProjection(options: DirectRecipeOptions): Project<HTMLElement | ShadowRoot> {
@@ -107,6 +107,7 @@ function recipeProjection(options: DirectRecipeOptions): Project<HTMLElement | S
 function buildOpenClass(
   options: DirectDriverOptions,
   project: Project<ShadowRoot>,
+  styles?: typeof directStyles,
 ): GeneratedElementConstructor {
   const delegatesFocus = options.delegatesFocus === true;
   const ctor = buildDirectClass<ShadowRoot>(
@@ -117,6 +118,7 @@ function buildOpenClass(
       return resolved;
     },
     project,
+    styles,
   );
   if (delegatesFocus)
     Object.defineProperty(ctor, 'delegatesFocus', { configurable: true, value: true });
@@ -127,37 +129,60 @@ function buildOpenClass(
 export function createDirectShadowElementClassWithProjection(
   options: DirectShadowProjectionOptions,
 ): GeneratedElementConstructor {
+  return buildProjectionClass(options, directStyles);
+}
+
+export function createDirectShadowClient(
+  options: Omit<DirectShadowProjectionOptions, 'styles'>,
+): GeneratedElementConstructor {
+  return buildProjectionClass(options);
+}
+
+function buildProjectionClass(
+  options: DirectShadowProjectionOptions,
+  styles?: typeof directStyles,
+): GeneratedElementConstructor {
   const { source, mount, claim } = options;
-  return buildOpenClass(options, (state, owner, root) => {
-    const host: DirectLeafHost = { bindings: state.bindings!, propDeps: [] };
-    if (state.regionState === 'present') {
-      return projectOwnGeneratedLeaf(
+  return buildOpenClass(
+    options,
+    (state, owner, root) => {
+      const host: DirectLeafHost = { bindings: state.bindings!, propDeps: [] };
+      const insert = state.regionState !== 'present';
+      const projection = projectOwnGeneratedLeaf(
         owner,
         source,
-        (scope) => claim(scope, emptyProps, host, root),
+        (scope) => (insert ? mount(scope, emptyProps, host) : claim(scope, emptyProps, host, root)),
         root,
-        false,
+        insert,
       );
-    }
-    const projection = projectOwnGeneratedLeaf(
-      owner,
-      source,
-      (scope) => mount(scope, emptyProps, host),
-      root,
-      true,
-    );
-    state.regionState = 'present';
-    return projection;
-  });
+      if (insert) state.regionState = 'present';
+      return projection;
+    },
+    styles,
+  );
+}
+
+function directStyles(options: DirectDriverOptions) {
+  const styles = normalizeGeneratedStyles(options.styles);
+  return (
+    state: { styleScope: CompiledStyleScope | null },
+    ctor: unknown,
+    root: HTMLElement | ShadowRoot,
+    canAdopt: boolean,
+  ) => {
+    const selected = generatedClientStyles(ctor, styles, canAdopt);
+    if (selected) (state.styleScope ??= new CompiledStyleScope()).connect(root, selected);
+  };
 }
 
 function buildDirectClass<R extends HTMLElement | ShadowRoot>(
   options: DirectDriverOptions,
   resolveRoot: ResolveRoot<R>,
   project: Project<R>,
+  features?: typeof directStyles,
 ): GeneratedElementConstructor {
   assertGeneratedElementTag(options.tag);
-  const styles = normalizeGeneratedStyles(options.styles);
+  const connectStyles = features?.(options);
 
   class DirectElement extends OpenElementBase implements GeneratedElement {
     readonly #state = {
@@ -176,20 +201,13 @@ function buildDirectClass<R extends HTMLElement | ShadowRoot>(
       const state = this.#state;
       if (state.projection !== null || state.connecting) return;
       if (typeof this.hasAttribute === 'function') isExpandedLightRootHost(this);
-      themeManager.connect(this);
+      themeHosts.connect(this);
       state.connecting = true;
       const hadInstance = state.instance !== null;
       let connection: LifetimeScope | null = null;
       try {
         const { root, kind, created } = resolveRoot(this, state);
-        const selectedStyles = generatedClientStyles(
-          this.constructor,
-          styles,
-          kind === 'light' || created,
-        );
-        if (selectedStyles !== undefined) {
-          (state.styleScope ??= new CompiledStyleScope()).connect(root, [...selectedStyles]);
-        }
+        connectStyles?.(state, this.constructor, root, kind === 'light' || created);
         observeGeneratedRegion(state, root, !created);
         const instance = retainGeneratedInstance(
           state,
@@ -226,7 +244,7 @@ function buildDirectClass<R extends HTMLElement | ShadowRoot>(
     }
 
     disconnectedCallback(): void {
-      themeManager.disconnect(this);
+      themeHosts.disconnect(this);
       const state = this.#state;
       const { projection, connection } = state;
       const detach = forgetMountOnlyRegion(state, projection);

@@ -145,7 +145,7 @@ test('shadow disconnect preserves pre-existing sheets even when also requested',
   const global = sheetWithUrl('/global.css');
   themeManager.registerStyles([external, global]);
   const scope = new CompiledStyleScope();
-  scope.connect(root, [global, external, global]);
+  scope.connect(root, Object.freeze([global, external, global]));
   expect(root.adoptedStyleSheets).toEqual([external, global]);
   // A later adoption of the same object belongs to its external caller.
   root.adoptedStyleSheets.push(global as unknown as CSSStyleSheet);

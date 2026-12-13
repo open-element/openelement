@@ -41,6 +41,8 @@ export default definePage({
 `;
 
 type Hooked = {
+  config?: (config: unknown, env: unknown) => Promise<unknown>;
+  configResolved?: (config: unknown) => void;
   buildStart?: () => Promise<void>;
   configureServer?: (server: unknown) => void;
   load?: (id: string) => unknown;
@@ -141,6 +143,8 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     const virtualEntry = plugins.find(
       (p) => (p as { name?: string }).name === 'open:virtual-entry',
     )!;
+    await core.config!({ root: dir }, { command: 'serve', mode: 'development' });
+    core.configResolved!({ root: dir });
     await core.buildStart!();
     const devStyles = plugins.find(
       (plugin) => (plugin as { name?: string }).name === 'open:style-components-dev',
@@ -164,7 +168,7 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
       });
     }
     await core.configureServer!({
-      config: { root: dir },
+      config: { root: dir, server: { hmr: { overlay: false } } },
       watcher,
       hot: { send: (value: unknown) => sent.push(value) },
       ...graphs,
@@ -193,6 +197,25 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
         expect(invalidated).toContain(env + ':' + mdxVirtualModuleId(normalizeModuleId(path)));
       }
     }
+
+    // Disabling the overlay keeps text patches but delegates syntax errors to a reload.
+    const page = `import { definePage } from '@openelement/router';
+export const Page = () => <h1>First</h1>;
+export default definePage(Page);`;
+    const save = async (source: string) => {
+      sent.length = 0;
+      await writeFile(routeFile, source);
+      watcher.emit('change', routeFile);
+      await waitFor(() => sent.length > 0, 'page update without overlay');
+      return sent[0];
+    };
+    expect(await save(page)).toMatchObject({ type: 'full-reload' });
+    expect(await save(page.replace('First', 'Second'))).toMatchObject({
+      type: 'custom',
+      event: 'open:page-text',
+      data: { from: 'First', to: 'Second' },
+    });
+    expect(await save(page + '\nconst broken = ;')).toMatchObject({ type: 'full-reload' });
   } finally {
     await rm(dir, { recursive: true }).catch(() => {});
   }

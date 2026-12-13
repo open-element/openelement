@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { build } from 'vite';
-import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
+import {
+  compileGeneratedElementIfAdmitted,
+  compileGeneratedElementCrossModuleIfAdmitted,
+} from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
@@ -21,14 +24,16 @@ function compile(tag: string, source: string): string {
   return result.code;
 }
 
-function starter(tag: string): string {
-  return compile(
-    tag,
-    readFileSync(
-      join(REPO_ROOT, 'packages/create/templates/app/islands', `${tag}.tsx.tmpl`),
-      'utf8',
-    ),
+function starter(tag: string, clientBundle = false): string {
+  const source = readFileSync(
+    join(REPO_ROOT, 'packages/create/templates/app/islands', `${tag}.tsx.tmpl`),
+    'utf8',
   );
+  return compileGeneratedElementCrossModuleIfAdmitted(source, `app/islands/${tag}.tsx`, {
+    site: { tag },
+    componentModules: null,
+    clientBundle,
+  })!.code;
 }
 
 const genericSource = `
@@ -430,6 +435,65 @@ test.each(['before', 'after'] as const)(
     }
   },
 );
+
+test('production direct shadow claims linked CSS without bundling stylesheet adoption', async () => {
+  const counter = starter('my-counter', true);
+  expect(counter).toContain('createDirectShadowClient as __oe_createElementClass');
+  expect(starter('live-timer', true)).toContain(DIRECT);
+  writeFileSync(join(dir, 'client.js'), counter);
+  const client = await bundle('client-only-counter', [
+    "export { default as Counter } from './client.js';",
+  ]);
+  expect(client.code).not.toContain('adoptedStyleSheets');
+  const page = await browser.newPage();
+  try {
+    await page.route('https://oe-direct.test/counter.css', (route) =>
+      route.fulfill({ contentType: 'text/css', body: '#count {color: rgb(17, 24, 38)}' }),
+    );
+    await page.addScriptTag({ path: direct.file });
+    await page.evaluate(() => {
+      document.body.setHTMLUnsafe(
+        window.__oeDirect.counterSsr(
+          undefined,
+          undefined,
+          [],
+          ['https://oe-direct.test/counter.css'],
+        ),
+      );
+    });
+    await page.waitForFunction(
+      () => !!document.querySelector('my-counter')?.shadowRoot?.querySelector('link')?.sheet,
+    );
+    await page.addScriptTag({ path: client.file });
+    expect(
+      await page.evaluate(async () => {
+        const host = document.querySelector('my-counter')!;
+        const root = host.shadowRoot!;
+        const link = root.querySelector('link');
+        const button = root.querySelector<HTMLButtonElement>('#increment')!;
+        customElements.define('my-counter', window.__oeDirect.Counter);
+        button.click();
+        host.remove();
+        document.body.append(host);
+        document.documentElement.dataset.theme = 'dark';
+        await Promise.resolve();
+        return [
+          !!link && link === root.querySelector('link'),
+          button === root.querySelector('#increment'),
+          root.querySelector('#count')!.textContent,
+          host.getAttribute('data-theme'),
+        ];
+      }),
+    ).toEqual([true, true, '1', 'dark']);
+    await page.waitForFunction(
+      () =>
+        getComputedStyle(document.querySelector('my-counter')!.shadowRoot!.querySelector('#count')!)
+          .color === 'rgb(17, 24, 38)',
+    );
+  } finally {
+    await page.close();
+  }
+});
 
 test('styleless direct hosts allocate no style scope and still follow theme changes', async () => {
   const page = await browser.newPage();
