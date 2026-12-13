@@ -7,7 +7,6 @@ import {
   showMessage,
   type SearchHost,
 } from './open-search-shared.ts';
-import { suggestNotFoundRoute } from './not-found-recovery.ts';
 import type { SearchRuntime } from './open-search-combobox.ts';
 
 interface SearchState {
@@ -225,7 +224,7 @@ export function installSearch(host: SearchHost): void {
   const recoveryTrigger = host.ownerDocument.querySelector<HTMLButtonElement>(
     'button[data-search-recovery]',
   );
-  const removeSuggestion = recoveryTrigger ? suggestNotFoundRoute(host.ownerDocument) : undefined;
+  let removeSuggestion: (() => void) | undefined;
   const openFromRecovery = (): void => {
     if (recoveryTrigger) openSearch(host, recoveryTrigger);
   };
@@ -268,6 +267,15 @@ export function installSearch(host: SearchHost): void {
   if (recoveryTrigger) {
     recoveryTrigger.addEventListener('click', openFromRecovery);
     recoveryTrigger.hidden = false;
+    // A delayed suggestion must not outlive its 404 page or block search.
+    void import('./not-found-recovery.ts').then(
+      ({ suggestNotFoundRoute }) => {
+        if (states.get(host) === state && recoveryTrigger.isConnected) {
+          removeSuggestion = suggestNotFoundRoute(host.ownerDocument);
+        }
+      },
+      () => undefined,
+    );
   }
   globalThis.addEventListener('keydown', keydown, { capture: true });
 

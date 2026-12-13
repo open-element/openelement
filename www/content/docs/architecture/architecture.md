@@ -175,7 +175,7 @@ Measured on 2026-12-14 from the docs site's own build (`vp run site:build`). Tot
 | ---------------------- | --------------------------------------------------- |
 | Pre-rendered documents | 66 HTML files                                       |
 | URLs in `sitemap.xml`  | 64                                                  |
-| Total static output    | 8.6 MiB (9,068,380 B)                              |
+| Total static output    | 8.6 MiB (9,018,960 B)                              |
 | Island manifests       | 66 — one per page                                   |
 | Search index           | 32 pages per locale (en, zh), 64 fragments, 1.3 MiB |
 
@@ -184,11 +184,11 @@ Measured on 2026-12-14 from the docs site's own build (`vp run site:build`). Tot
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,068,380 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,018,960 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # page_count 32 per locale
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,374,165 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,359,101 B
 ```
 
 ### Island bundles
@@ -205,7 +205,7 @@ Measured on 2026-12-14 from the same site build. The table shows the raw and gzi
 | `island-open-layer-strip` | 3,654 | 1,576 |
 | `island-open-page-rail` | 26,658 | 6,716 |
 | `island-open-registry-lookup` | 19,824 | 6,656 |
-| `island-open-search` | 49,677 | 12,491 |
+| `island-open-search` | 48,802 | 12,175 |
 | `island-open-site-menu` | 5,750 | 2,173 |
 | `island-open-source-toggle` | 5,768 | 2,036 |
 | `island-open-theme-toggle` | 10,416 | 3,188 |
@@ -220,15 +220,15 @@ for file in www/dist/client/islands/*.js; do
 done
 ```
 
-Search loads its combobox runtime when first opened. The build emits component stylesheets under `client/assets/` (ADR-0164). The figure gate allows ±1% for raw bytes and ±3% for gzip bytes.
+Search loads its combobox runtime when first opened. Only the 404 page loads the route suggestion module. The build emits component stylesheets under `client/assets/` (ADR-0164). The figure gate allows ±1% for raw bytes and ±3% for gzip bytes.
 
 Each route's payload includes all chunks named in its island manifest, the shared client entry and their transitive static imports. These raw sizes count each file once per route. They exclude dynamic imports such as the search combobox. The hydration strategy determines when each island loads.
 
 | Route                    | Client payload (raw) | Distinct chunks |
 | ------------------------ | -------------------- | --------------- |
-| `/guide/mdx` | 164,809 B | 15 |
-| `/guide/getting-started` | 164,809 B | 15 |
-| `/` | 154,987 B | 17 |
+| `/guide/mdx` | 163,934 B | 15 |
+| `/guide/getting-started` | 163,934 B | 15 |
+| `/` | 154,112 B | 17 |
 
 Across 66 page manifests the site declares 11 island tags in 318 entries. Every page declares `open-search`, `open-site-menu` and `open-theme-toggle`. The site declares `open-page-rail` on 52 pages, `open-code-block` on 46 pages and `open-button` on 8 pages. In both languages, the homepage and contributing guide declare `open-copy-button`, and the error and API references declare `open-registry-lookup`. Both versions of the homepage declare `open-counter`, `open-layer-strip` and `open-source-toggle`.
 

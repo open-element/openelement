@@ -1,13 +1,13 @@
 ---
 title: 'Getting Started'
-lede: 'Create a starter app, run it locally, and build it for production.'
+lede: 'Change the starter homepage, add a route, and see which parts of the page need JavaScript.'
 order: 1
 ---
 
 ## Install
 
-Use Node.js 24.2 or newer (`node --version`) and a package manager such as npm, pnpm, Yarn, or Bun.
-Three commands start the published starter:
+Check that `node --version` reports Node.js 24.2 or newer.
+Three commands create `my-app`, install its dependencies and start the dev server.
 
 ```bash
 {{INSTALL_COMMAND}}
@@ -15,245 +15,100 @@ cd my-app
 npm run dev
 ```
 
-What each step does:
-
-- `{{INSTALL_COMMAND}}` — fetch the published create CLI (without a tag, npm uses `latest`), scaffold the showcase starter into `my-app/`, and install its dependencies.
-- `cd my-app` — enter the generated project.
-- `npm run dev` — start the project's Vite dev server.
-
 > {{SOURCE_LINE_NOTE}}
 
-The examples use the source version shown above. If your installed version differs, [preview the source checkout](https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout), then continue below with that starter. Run the equivalent pnpm commands in the source-preview project. [Release status](/changelog)
+The command uses the published starter. If your files differ from the examples, [preview the source checkout](https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout) and use pnpm for the remaining steps. [Release status](/changelog)
 
 ## Verify
 
-**Check the starter**
+- **Files created.** Open `app/routes/index.tsx` in the generated project.
+- **Server ready.** Visit the local URL Vite prints, usually `http://localhost:5173/`.
+- **Page responds.** Click `+` in the counter. The count changes from 0 to 1.
 
-- **Files created.** The scaffold prints a `created <path>` line for each file, then shows the next commands for your package manager.
-- **Server ready.** `npm run dev` prints the local URL, usually `http://localhost:5173/`.
-- **Page responds.** Open the local URL. Try the counter, check that the timer starts, then edit the heading in `app/routes/index.tsx` and save to see the page update.
+In `HomePage`, change the text of the first `<h1>` to `My first site` and save. The heading on `/` updates. To change the browser tab title too, edit `head.title` in `definePage` at the bottom of the file.
 
 **Troubleshoot startup**
 
-- **Older Node version.** If you see `This CLI requires Node.js 24.2.0 or newer`, check `node --version` and retry on Node 24.2+. The project's `.node-version` pins the 24.18 line.
-- **Port in use.** Vite tries the next free port when 5173 is busy. Open the printed `Local:` URL. To require port 5180, use `npm run dev -- --port 5180 --strictPort` with npm or `pnpm run dev --port 5180 --strictPort` with pnpm. Yarn accepts the same port flags as pnpm. Switching package managers can reinstall dependencies.
-- **Dependency install failed.** The project files are already written. Check the network and registry settings. For `No package manager found`, check your package manager is on `PATH`. Retry with `cd my-app && npm install` or your manager's equivalent.
-- **Need to scaffold before installing dependencies.** Use `npm create @openelement my-app -- --no-install`, then follow the install command in the CLI output. npm still needs access to the create package.
-
-The scaffold uses the invoking package manager, or the first of pnpm/npm/yarn/bun it finds on `PATH`. Keep using the same manager. `pnpm run dev`, `yarn dev` and `bun run dev` start the same server.
+If port 5173 is busy, use the URL printed by Vite. If dependency installation failed, check your connection and registry, then run `npm install` and `npm run dev` inside `my-app`. Keep using the same package manager throughout.
 
 [Back to contents](#page-outline)
 
 ## Understand the project
 
-The scaffold writes one small directory. Every path has one job:
+A route decides **when to produce HTML**. An island decides **when a component becomes interactive**. The starter shares `app/layout.tsx` across pages and demonstrates both decisions.
 
-```text
-my-app/
-  app/
-    routes/          one file per URL — index.tsx (/), about.tsx (/about),
-                     404.tsx, api/ping.ts (/api/ping)
-    (components/     page-scope components, when you add one)
-    islands/         modules that opt into client delivery (my-counter, live-timer)
-    layout.tsx       the auto-registered site chrome wrapped around every page
-    head.tsx         structural <head> entries — here the color-scheme meta
-    styles/theme.css the @theme token sheet every utility reads
-  public/            authored assets copied to the public output
-  openelement.config.ts  framework options, including the Tailwind entry
-  vite.config.ts     Vite configuration; the plugin call stays bare
-  tsconfig.json      the app's type-check surface
-  package.json       dependencies + the dev/build/start/test/fmt/lint/typecheck scripts
-  .node-version      the Node line the project pins
-```
+| Open | Look in | What happens in production |
+| --- | --- | --- |
+| `/about` | `app/routes/about.tsx` | The build writes HTML. The page loads no JavaScript. |
+| `/` | `app/islands/my-counter.tsx` | The initial count is in the HTML. The browser attaches the button handlers when idle. |
+| `/` | `app/islands/live-timer.tsx` | The timer mounts only in the browser. |
+| An unknown URL | `app/routes/404.tsx` | The server renders the 404 page on request. |
+| `/api/ping` | `app/routes/api/ping.ts` | The server returns JSON with `"pong": true` on each request. |
 
-The scaffold also writes `README.md`, an `AGENTS.md` agent pointer and `.gitignore`, and initializes a git repository unless the target already lives inside one.
-
-One URL is one file: `app/routes/hello.tsx` answers `/hello`. For a page that is mostly static text, the route module declares the component itself and wraps it in `definePage`; a page whose markup belongs in its own component module under `app/components/` imports that component instead. The shared chrome lives once in `app/layout.tsx`, and only `app/islands/` opts code into client delivery. [Core Concepts](/guide/core-concepts) explains the model behind those files; [Routing and Data](/guide/routing-and-data) covers the route contract.
-
-The source-preview starter can mix these file types in the same app.
-
-| Extension | What to write in it |
-| --- | --- |
-| `.js` | JavaScript helpers and server modules such as loaders or API handlers. Use ordinary ESM imports and re-exports. |
-| `.ts` | TypeScript helpers and server modules. Use `import type` and `export type` for type-only bindings. |
-| `.jsx` | JavaScript function pages and islands. Describe their props with an inline JSDoc `@param` object type, as in the island below. |
-| `.tsx` | TypeScript function pages and islands. Declare props with TypeScript annotations, as in the page and badge below. |
+Disable JavaScript and reload `/`. You can still read the heading and the initial count, but the buttons cannot change it and the timer cannot start. Enable JavaScript again before continuing.
 
 ## Build a page
 
-A new URL is one file. A page that renders static text with no client behavior is a **server function page**: the route module exports the component itself and wraps it with `definePage`.
-
-`app/routes/hello.tsx`:
+Create `app/routes/hello.tsx`. The filename gives the page its URL, `/hello`.
 
 ```tsx
 import { definePage } from '@openelement/router';
 
-export const loader = async () => ({ title: 'Hello from a page' });
-
-export function HelloPage(props: { title: string }) {
+export function HelloPage() {
   return (
-    <section>
-      <h1>{props.title}</h1>
-      <p>This markup is server-rendered HTML, with no client JavaScript.</p>
-    </section>
+    <div class="page-content">
+      <h1>Hello from my site</h1>
+    </div>
   );
 }
 
-export default definePage(HelloPage, {
-  head: {
-    title: 'Hello — my-app',
-    description: 'The first page of the tutorial app.',
-  },
-});
+export default definePage(HelloPage, { head: { title: 'Hello' } });
 ```
 
-Pass the exported page function to `definePage`. The file name sets the URL. The server runs the function and picks up the new file without a restart.
+Open `/hello` on the dev server. You should see **Hello from my site** inside the shared layout. View the page source to find the heading in the HTML. With the starter defaults, the production build prerenders this page without a client script.
 
-Expected result: opening `http://localhost:5173/hello` shows the heading. Open the page source (or `curl -s http://localhost:5173/hello | grep -o 'Hello from a page'`) and the heading is in the HTML the server sent — it is not injected by script. The route itself adds no island, so this page ships no client module of its own.
+For HTML that depends on the incoming request, see the `renderIntent: { mode: 'dynamic' }` option in `app/routes/404.tsx`. Request-time rendering (SSR) alone adds no browser interactivity.
 
 ## Add a Custom Element
 
-A second module is an ordinary Custom Element: a function component beside a `defineIslandConfig` sidecar that pins its tag, its root and its properties.
+Reuse the starter’s counter. In `app/routes/hello.tsx`, add this line immediately after `</h1>`, inside the same `<div>`.
 
-`app/components/my-badge.tsx`:
-
-```tsx
-import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
-  tag: 'my-badge',
-  // A light root renders into the document, so the page's own styles reach the
-  // badge's children with no shadow boundary in the way.
-  root: 'light',
-  // Page-scope: the server renders this component and the browser never
-  // upgrades it, so no chunk for it exists.
-  hydrate: 'none',
-  ssr: true,
-  properties: { label: { default: 'new' } },
-});
-
-export default function MyBadge(props: { label: string }) {
-  return <span class='badge'>{props.label}</span>;
-}
+```html
+<my-counter></my-counter>
 ```
 
-Host it in the page you already have — `app/routes/hello.tsx` becomes:
+The router discovers `app/islands/my-counter.tsx` by filename. Its `defineIslandConfig` sets `ssr: true` to render the initial count and `hydrate: 'idle'` to enable interaction when the browser is idle. The page can still be prerendered.
 
-```tsx
-import { definePage } from '@openelement/router';
-// The side-effect import registers the tag on the route import chain, which is
-// how the build learns the page reaches this component.
-import '../components/my-badge.tsx';
-
-export const loader = async () => ({ title: 'Hello from a page' });
-
-export function HelloPage(props: { title: string }) {
-  return (
-    <section>
-      <h1>{props.title}</h1>
-      <p>This markup is server-rendered HTML, with no client JavaScript.</p>
-      <my-badge label='hello'></my-badge>
-    </section>
-  );
-}
-
-export default definePage(HelloPage, { head: { title: 'Hello — my-app' } });
-```
-
-Two rules make that work: the page module imports the badge module (`import '../components/my-badge.tsx'`), so the route import chain reaches it and the build registers its tag; and the literal `label='hello'` on the host seeds the declared property during the server render.
-
-Expected result: `/hello` now contains the badge's server-rendered markup — `<my-badge>` with a `<span class="badge">hello</span>` inside. Because the badge declares `hydrate: 'none'`, no client module for it ships: the browser never upgrades it, and the markup is the artifact. Anything that must react in the browser takes an island delivery strategy instead — see [Islands and SSR](/guide/islands-and-ssr).
-
-**Try an interactive JSX island.** Save the following as `app/islands/hello-counter.jsx`.
-
-```tsx
-import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
-  root: 'shadow',
-  hydrate: 'load',
-  ssr: true,
-  properties: { label: { default: 'Clicks' } },
-});
-
-/** @param {{ label: string }} props */
-export default function HelloCounter(props) {
-  const count = signal(0);
-  return (
-    <button type='button' onClick={() => count.value++}>
-      {props.label}: {count.value}
-    </button>
-  );
-}
-```
-
-Add `<hello-counter label='Clicks'></hello-counter>` inside the `/hello` page's `<section>`. The island filename supplies the tag. Verify that the first response contains the shadow markup and that clicking the upgraded button increments the count. Each element keeps its own state while it is mounted. The same JSX grammar supports conditional markup, keyed lists and children projected through a same-file function component. Static imports of admitted hostless component recipes also compose; dynamic component selection remains outside this grammar. [Compiled Module Grammar](/guide/compiled-grammar)
+Reload `/hello` and click `+`. To try independent state, add a second `<my-counter></my-counter>` beside the first. Clicking one changes only its own count.
 
 ## Build and deploy
 
+Stop the dev server, then run these commands from the project root.
+
 ```bash
-npm run build  # write dist-public/ and the server build
-npm start      # serve the real build, including request-time routes
+npm run typecheck
+npm test
+npm run build
+npm start
 ```
 
-`dist-public/` contains the prerendered HTML, files from `public/`, browser assets and island manifests. `dist/` holds the build workspace and the publish manifest. The starter also emits `dist/server/` for `/api/ping` and the request-time 404.
+`npm test` calls the ping handler directly. To check the built app, open the URL printed by `npm start` and visit `/api/ping` and `/hello`. In the browser’s Network panel, filter by JS and reload `/about`, then `/hello`. Only the page with the counter should request scripts. The dev server loads extra scripts for live updates.
 
-`npm start` is the one to check a change against, because it serves the same output production does and dispatches dynamic routes and form posts to the generated server entry. Port comes from `OPEN_ELEMENT_PORT` (falling back to `PORT`, default 4173) and host from `OPEN_ELEMENT_HOST`. For a project whose build has no request-time route, the router command also carries a static-only mode — `npm start -- --mode=preview` — which refuses a build that has a server side rather than silently hiding it.
-
-For a local starter smoke test, run `npm test` to exercise `/api/ping`. Open `/hello` in the build served by `npm start` and click the counter to check the prerender and upgrade together. These checks cover the local starter and its build output. Verify request-time routes and assets again on your chosen host after deploying.
-
-Run `npx oe publish --check` before uploading `dist-public/`. If the build emitted `dist/server/`, also deploy a Node or Workers runtime for `dist/server/index.js`. The full output contract — which files the build writes and what each one answers — is documented under [Deployment](/guide/deployment). Run `npm run typecheck` to check application types. Add new Node tests under `tests/` as `*.test.ts` files.
+Run `npx oe publish --check` before uploading `dist-public/`. The starter also needs a server for `/api/ping` and the dynamic 404 page. Deploy `dist/server/index.js` with a supported runtime as described in [Deployment](/guide/deployment).
 
 ## Go deeper
 
-- [Tutorial: Your First App](/guide/tutorial) — the same flow at full length: page, island, form action, build and serve.
-- [Configuration](/guide/configuration) — the options file, routes and middleware that shape the build.
-- [The compiled module grammar](/guide/compiled-grammar) — what the compiler admits, and what fails the build instead of falling back at runtime.
-- [Routing and Data](/guide/routing-and-data) — loaders, actions and the props projector.
-- [Islands and SSR](/guide/islands-and-ssr) — how delivery is declared, and what actually ships to the browser.
-- [Deployment](/guide/deployment) — the output contract and the Nitro presets.
-- [Testing](/guide/testing) — the checks worth running against a build.
-
-The two sections below are reference material for later: the styling the starter ships, and the path for a project that wants only the element runtime. The product map beyond this guide is [Docs](/docs), the [API reference](/reference) and the [roadmap](/roadmap).
+- **Build your own island and submit a form** in [Your First App](/guide/tutorial).
+- **Load data for a route** with [Routing and Data](/guide/routing-and-data).
+- **Choose when to load JavaScript** with [Islands and SSR](/guide/islands-and-ssr).
+- **Understand how components fit together** in [Core Concepts](/guide/core-concepts).
 
 ## Styling and the Tailwind preset
 
-The starter enables Tailwind and pins `tailwindcss` and `@tailwindcss/vite` as development dependencies. Edit `app/styles/theme.css` to change colors. To compile a different theme and keep utility classes, change `tailwind.theme` in `openelement.config.ts`.
-
-To disable automatic compilation, set `tailwind: false` and replace the utility classes used by the pages and counter. You can supply CSS variables through `app/styles/tokens.css`. Removing the `tailwind` key restores automatic selection, so component packages can still enable compilation. Explicitly disabling compilation fails the build if a package requires it.
-
-[Styling](/guide/styling) covers where page styles live and what crosses a shadow boundary; [Configuration](/guide/configuration) documents the `tailwind` key itself.
+Edit `app/styles/theme.css` to change the shared colors. The counter uses a shadow root, so add a `button` rule to `app/islands/my-counter.css` to style its buttons. See [Styling](/guide/styling) for shadow boundaries and [Configuration](/guide/configuration) for the Tailwind preset.
 
 ## Using element as a library
 
-The scaffold and Router are optional. Start with the complete [standalone Vite example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite). With Node.js 24 and Git, copy it into a fresh project:
+To add a Custom Element to an existing site without the Router, copy the [standalone Vite example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite). In that directory, run `npm install`, `npm run build` and `npm run preview`. Open the printed URL and click **Count: 0** to see **Count: 1**.
 
-```bash
-git clone --depth 1 --filter=blob:none --sparse https://github.com/open-element/openelement.git oe-source
-git -C oe-source sparse-checkout set examples/standalone-vite
-cp -R oe-source/examples/standalone-vite my-counter
-cd my-counter
-npm install
-npm run build
-npm run preview
-```
-
-Open the printed URL and click **Count: 0**; it becomes **Count: 1**. This project has no Router dependency. Its `vite.config.js` passes `generatedElementSite` to `element`: the callback matches `counter.tsx` relative to the Vite root and returns `{ tag: 'proof-counter', root: 'shadow' }`. Those values match the `openElement` sidecar. If the mapping is missing or the path does not match, the build can fail to resolve `react/jsx-runtime`; check the callback and its root-relative path.
-
-The compiler exports the generated constructor. `register.js` explicitly calls `customElements.define('proof-counter', Counter)` and `index.html` loads that entry. On connection the element mounts in its shadow root. Disconnecting releases connection resources; reconnecting the same element restores its projection and retained instance state. A new element starts at zero.
-
-For a **local candidate**, first produce the candidate tarballs in a clean source checkout with `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack`. From the copied `my-counter` directory, set `OE_REPO` to that checkout's absolute path and install all three matching tarballs:
-
-```bash
-OE_REPO=/absolute/path/to/openelement
-OE_VERSION=$(node -p 'require(process.argv[1]).sourceVersion' "$OE_REPO/docs/release/release-state.json")
-npm install \
-  "$OE_REPO/packages/protocol/openelement-protocol-$OE_VERSION.tgz" \
-  "$OE_REPO/packages/element/openelement-element-$OE_VERSION.tgz" \
-  "$OE_REPO/packages/compiler/openelement-compiler-$OE_VERSION.tgz"
-```
-
-In that candidate, the example's sidecar can instead be `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };` while retaining the explicit `generatedElementSite` mapping and registration. Run `npm run build` and `npm run preview` again.
-
-The runtime package is `@openelement/element`; `@openelement/compiler` and Vite are build dependencies. Other bundlers can drive the compiler programmatically through `@openelement/compiler` and integrate the output into their own pipeline.
+`vite.config.js` maps `counter.tsx` to the `proof-counter` tag and its shadow root. `register.js` registers the compiled class with `customElements.define`.

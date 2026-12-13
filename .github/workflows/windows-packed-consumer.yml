@@ -1,6 +1,9 @@
 name: Windows packed consumer
 
 on:
+  push:
+    branches: ['**']
+    paths: ['.github/workflows/windows-packed-consumer.yml']
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -17,6 +20,7 @@ concurrency:
 
 jobs:
   windows-packed-consumer:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
     name: Windows packed consumer
     runs-on: windows-latest
     timeout-minutes: 75
@@ -25,14 +29,18 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Bind the dispatch to the exact candidate SHA
+      - name: Bind the run to the exact candidate SHA
         shell: bash
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
+          PUSH_AFTER: ${{ github.event.after }}
         run: |
           set -euo pipefail
-          if [ "${#EXPECTED_SHA}" -ne 40 ]; then
-            echo "::error::expected_sha must be a full 40-character SHA; received '${EXPECTED_SHA:0:12}…'"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            EXPECTED_SHA="$PUSH_AFTER"
+          fi
+          if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Expected a full 40-character commit SHA"
             exit 1
           fi
           actual="$(git rev-parse HEAD)"

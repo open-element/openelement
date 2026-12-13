@@ -174,7 +174,7 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 | ------------------- | -------------------------------------- |
 | 预渲染文档               | 66 个 HTML 文件                           |
 | `sitemap.xml` URL 数 | 64                                     |
-| 静态产物总量              | 8.6 MiB（9,068,380 B）                 |
+| 静态产物总量              | 8.6 MiB（9,018,960 B）                 |
 | island manifest     | 66 份——每页一份                             |
 | 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.3 MiB |
 
@@ -183,11 +183,11 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,068,380 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,018,960 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # 每种语言 page_count 32
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,374,165 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,359,101 B
 ```
 
 ### Island bundle
@@ -204,7 +204,7 @@ find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $
 | `island-open-layer-strip` | 3,654 | 1,576 |
 | `island-open-page-rail` | 26,658 | 6,716 |
 | `island-open-registry-lookup` | 19,824 | 6,656 |
-| `island-open-search` | 49,677 | 12,491 |
+| `island-open-search` | 48,802 | 12,175 |
 | `island-open-site-menu` | 5,750 | 2,173 |
 | `island-open-source-toggle` | 5,768 | 2,036 |
 | `island-open-theme-toggle` | 10,416 | 3,188 |
@@ -219,15 +219,15 @@ for file in www/dist/client/islands/*.js; do
 done
 ```
 
-搜索首次打开时才加载 combobox 运行时。构建将组件样式表输出到 `client/assets/`（ADR-0164）。数字校验允许原始体积有 ±1% 的偏差，gzip 体积有 ±3% 的偏差。
+搜索首次打开时才加载 combobox 运行时。只有 404 页面会加载路径建议模块。构建将组件样式表输出到 `client/assets/`（ADR-0164）。数字校验允许原始体积有 ±1% 的偏差，gzip 体积有 ±3% 的偏差。
 
 每条路由的载荷包括其 island manifest 列出的所有 chunk、共享客户端入口，以及这些文件的传递静态导入。这里按原始字节数统计，同一路由的每个文件只计一次，不含搜索 combobox 等动态导入。每个 island 何时加载由其水合策略决定。
 
 | 路由                       | 客户端载荷（原始） | 不同 chunk 数 |
 | ------------------------ | --------- | ---------- |
-| `/guide/mdx` | 164,809 B | 15 |
-| `/guide/getting-started` | 164,809 B | 15 |
-| `/` | 154,987 B | 17 |
+| `/guide/mdx` | 163,934 B | 15 |
+| `/guide/getting-started` | 163,934 B | 15 |
+| `/` | 154,112 B | 17 |
 
 66 份页面 manifest 合计声明了 11 个 island 标签、318 条记录。`open-search`、`open-site-menu` 和 `open-theme-toggle` 出现在每一页，`open-page-rail` 出现在 52 页，`open-code-block` 出现在 46 页，`open-button` 出现在 8 页。`open-copy-button` 出现在两种语言的首页和贡献指南，`open-registry-lookup` 出现在两种语言的错误参考和 API 参考。`open-counter`、`open-layer-strip` 和 `open-source-toggle` 出现在两种语言的首页。
 
