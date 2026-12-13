@@ -6,6 +6,7 @@
 
 import type { RouteEntry } from './framework.ts';
 import { buildEntryDescriptor } from './internal/ssg/entry-descriptor.ts';
+import { DEV_PAGE_CLIENT } from './dev-page-hmr.ts';
 import { renderEntry } from './internal/ssg/entry-orchestrator.ts';
 import { phase1GeneratedHostFacts } from './internal/ssg/generated-host-facts.ts';
 import { routeDocumentStyleLinks } from './internal/ssg/route-style-links.ts';
@@ -53,7 +54,7 @@ export function generateEntry(
     // through the SAME carrier and builder the build uses (F16).
     routeDocumentStyleLinks: routeDocumentStyleLinks(state.ctx),
   });
-  const code = renderEntry(descriptor);
+  const code = renderEntry(descriptor, state.produceMode === 'serve' ? DEV_PAGE_CLIENT : undefined);
   state.entryDescriptor = descriptor;
   return code;
 }

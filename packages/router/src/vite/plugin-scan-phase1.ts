@@ -50,6 +50,7 @@ export async function scanRoutesAndStaticComponents(
   const routes = await scanRoutes(state.resolvedOptions.routesDir!, '', {
     root: projectRoot(state),
     diagnostics: state.routeScanDiagnostics,
+    includeSource: state.produceMode === 'serve',
     sources,
   });
   // The route scan's Tier-2 degradation notes surface through the envelope

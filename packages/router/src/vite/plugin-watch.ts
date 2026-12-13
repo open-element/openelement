@@ -10,6 +10,8 @@
  * dispose function.
  */
 
+import ts from 'typescript';
+import { pageTextEdit } from './dev-page-hmr.ts';
 import type { Plugin, ViteDevServer } from 'vite';
 import { createLogger } from '@openelement/element';
 import { isAbsolute, relative, resolve } from 'pathe';
@@ -153,6 +155,7 @@ export function createConfigureServerHook(
       let routeDirty = false;
       let islandDirty = false;
       let recipeDirty = false;
+      let structural = false;
       let packageDirty = false;
       const changedFiles = new Set<string>();
       let rescanTimer: ReturnType<typeof setTimeout> | undefined;
@@ -201,6 +204,13 @@ export function createConfigureServerHook(
               const scanPackagesNow = packageDirty || scanRoutesNow || scanIslandsNow;
               const previousRecipeGraph = state.recipeModuleGraph;
               const files = [...changedFiles];
+              const pageFile =
+                !structural && scanRoutesNow && !scanIslandsNow && files.length === 1
+                  ? relative(absoluteRoutesDir, realPathKey(files[0]!))
+                  : undefined;
+              const previous =
+                pageFile && state.ctx.phase1.cachedRoutes.find((r) => r.filePath === pageFile);
+              structural = false;
               changedFiles.clear();
               routeDirty = false;
               islandDirty = false;
@@ -302,6 +312,41 @@ export function createConfigureServerHook(
                 // facts (the island-rescan path already invalidates it).
                 ...(scanIslandsNow || recipeFactsChanged ? [RESOLVED_CLIENT_ENTRY_ID] : []),
               ]);
+              if (
+                previous &&
+                !recipeFactsChanged &&
+                !state.ctx.plugins.i18nOptions &&
+                !state.resolvedOptions.middleware?.use?.length
+              ) {
+                const next = state.ctx.phase1.cachedRoutes.find((r) => r.filePath === pageFile);
+                const file = files[0]!;
+                const modules = server.moduleGraph.getModulesByFile?.(file);
+                // Tailwind watches page sources through stylesheet dependencies.
+                const shared =
+                  modules &&
+                  [...modules].some((m) =>
+                    [...m.importers].some(
+                      (parent) => parent.type !== 'css' && parent.id !== RESOLVED_ENTRY_ID,
+                    ),
+                  );
+                const edit =
+                  !shared &&
+                  next?.source &&
+                  pageTextEdit(
+                    previous,
+                    next,
+                    sources.sourceFile(file, next.source, ts.ScriptKind.TSX),
+                  );
+                if (edit) {
+                  const layout = state.resolvedOptions.layout;
+                  const data = {
+                    ...edit,
+                    layout: typeof layout === 'object' ? layout.tagName : undefined,
+                  };
+                  server.hot.send({ type: 'custom', event: 'open:page-text', data });
+                  return;
+                }
+              }
               log.info(`Sources changed: ${relative(projectRootPath, file)} - reloading`);
               server.hot.send({ type: 'full-reload' });
             })
@@ -351,6 +396,7 @@ export function createConfigureServerHook(
             : recipeClosureKeys().has(key);
         const admission = event !== 'add' && packageClosureKeys().has(key);
         if (!route && !island && !recipe && !admission) return;
+        structural ||= event !== 'change';
         routeDirty ||= route;
         islandDirty ||= island;
         recipeDirty ||= recipe;

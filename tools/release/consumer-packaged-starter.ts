@@ -47,7 +47,11 @@ async function main(): Promise<void> {
           args: ['run', 'dev', '--port', String(port), '--host', '127.0.0.1', '--strictPort'],
         }),
         cwd: starter,
-        probes: [['/', 'Rendered before JavaScript arrives']],
+        probes: [
+          ['/', 'Rendered before JavaScript arrives'],
+          ['/about', 'client/open-page-hmr.js'],
+          ['/client/open-page-hmr.js', 'open:page-text'],
+        ],
       });
 
       // Lifecycle leg 2 — typecheck: `tsc --noEmit` through the starter's own

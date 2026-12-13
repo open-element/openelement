@@ -1,22 +1,7 @@
 /**
- * S-C1.3 — dev authored CSS as an external resource.
- *
- * Production serves an authored component sheet from an emitted, content-
- * addressed asset. Development must serve the SAME facts from a real
- * `text/css` resource: the generated dev adapter carries a URL (never the
- * authored rules), the SSR markup declares that URL as a parser-visible
- * `<link data-oe-static-styles>`, the client fills a shared `CSSStyleSheet`
- * through `fetch()` + `replace()`, and a CSS-only edit updates that sheet in
- * place so connected roots re-render without a reload and without a node.
- *
- * The consumer below is the real pipeline (compiler transform → edge registry
- * → dev style plugin → generated dev entry → browser): a shadow component and
- * a light component with authored CSS, two instances of the shadow one, an
- * unrelated element reusing a scoped class, an `@import`ed dependency, a
- * `url()` asset, a custom property, a media query and nested CSS.
- *
- * Assertions are about HOW the CSS was delivered (resource URL, content type,
- * network requests, sheet identity), not merely that something is styled.
+ * S-C1.3 — CSS delivery from an SSR link to a live constructable sheet.
+ * Exercise shadow and light instances, styles, assets, imports, media queries
+ * and page text edits against the same real browser session.
  */
 
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -108,14 +93,7 @@ const LIGHT_CARD_CSS = `:host {
 }
 `;
 
-// GENERATED lane (F16: class → function). The class's `static override styles =
-// [cardStyles]` over a CSS-module import becomes the sidecar's `styles` list;
-// no test in this file reads the imported binding, so the import is gone with
-// the member. `root: 'shadow-open'` maps to `'shadow'`; `@property({ reflect:
-// false }) label = ''` becomes a `properties` row (non-reflecting, but NOT
-// attribute-less: the class form kept the attribute channel, and the fixture
-// sets `label` as a host attribute) plus the typed props parameter that applies
-// the default.
+// The generated island owns a shadow sheet and consumes the label attribute.
 const CARD_TSX = `import { defineIslandConfig } from '@openelement/router';
 
 export const openElement = defineIslandConfig({
@@ -205,6 +183,13 @@ function writeFixture(): void {
   writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-light-card.tsx'), LIGHT_CARD_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_ROUTE, 'utf8');
   writeFileSync(
+    join(FIXTURE_DIR, 'app/layout.tsx'),
+    `import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({tag:'fixture-layout'});
+export default function Layout(){ return <div><slot></slot></div>; }
+`,
+  );
+  writeFileSync(
     join(FIXTURE_DIR, 'package.json'),
     JSON.stringify({ name: 'dev-authored-css-fixture', private: true, type: 'module' }),
     'utf8',
@@ -265,7 +250,8 @@ async function bootDev(base: '/' | typeof SUBPATH): Promise<DevHandle> {
       plugins: openElement({
         routesDir: 'app/routes',
         islandsDir: 'app/islands',
-        layout: false,
+        layout:
+          base === SUBPATH ? { tagName: 'fixture-layout', import: './app/layout.tsx' } : false,
         ...(base === SUBPATH ? { tailwind: {} } : {}),
       }),
     });
@@ -921,6 +907,46 @@ test('light and shadow CSS edits update the same base deployment in every engine
       writeFileSync(CARD_CSS_PATH, cardCss, 'utf8');
       writeFileSync(LIGHT_CARD_CSS_PATH, lightCss, 'utf8');
     }
+  }
+});
+
+test('page text edits preserve islands, focus and input under a non-root base', async () => {
+  const handle = await subpathDev();
+  const { context, page } = await openPages(await browserFor('chromium', chromium), handle.base);
+  const route = join(FIXTURE_DIR, 'app/routes/index.tsx');
+  try {
+    expect(await page.locator('fixture-layout #unrelated').count()).toBe(1);
+    const input = await page.evaluateHandle(() => {
+      const field = document.body.appendChild(document.createElement('input'));
+      field.value = 'draft';
+      field.focus();
+      return { field, host: document.querySelector('dev-css-card') };
+    });
+    for (const value of ['Edited once', 'Edited twice']) {
+      writeFileSync(
+        route,
+        INDEX_ROUTE.replace('unrelated document text', '\n    ' + value + '\n  '),
+      );
+      await page.getByText(value, { exact: true }).waitFor({ timeout: 5000 });
+      expect(
+        await input.evaluate(
+          ({ field, host }) =>
+            field === document.activeElement &&
+            field.value === 'draft' &&
+            host === document.querySelector('dev-css-card'),
+        ),
+      ).toBe(true);
+      expect(await (await fetch(handle.base + '/')).text()).toContain(value);
+    }
+    writeFileSync(
+      route,
+      INDEX_ROUTE.replace('unrelated document text', '<strong>Structural</strong>'),
+    );
+    await page.locator('#unrelated strong').waitFor({ timeout: 5000 });
+    expect(await page.locator('body > input').count()).toBe(0);
+  } finally {
+    await context.close();
+    writeFileSync(route, INDEX_ROUTE);
   }
 });
 

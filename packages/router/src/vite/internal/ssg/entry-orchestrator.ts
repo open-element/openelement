@@ -96,7 +96,7 @@ function assertEmittableModuleImportPath(
  *
  * Pure function - deterministic, testable, side-effect-free.
  */
-export function renderEntry(desc: EntryDescriptor): string {
+export function renderEntry(desc: EntryDescriptor, pageClient?: string): string {
   const lines: string[] = [];
   const ssrAdmissionPlan = desc.ssrAdmissionPlan;
   assertNativeRenderer(desc.renderer);
@@ -355,11 +355,22 @@ export function renderEntry(desc: EntryDescriptor): string {
     lines.push('  registerSsrIsland: __registerSsrIsland,');
   }
   if (hasPages) {
-    lines.push('  clientDocumentResources: __clientDocumentResources,');
+    lines.push(
+      pageClient
+        ? '  clientDocumentResources: __resources,'
+        : '  clientDocumentResources: __clientDocumentResources,',
+    );
     lines.push('  locales: __locales,');
     lines.push('  getDefaultLocale: __getDefaultLocale,');
   }
   lines.push('} = __app;');
+  if (hasPages && pageClient) {
+    lines.push(`const __clientDocumentResources = (...args) => {
+      const resources = __resources(...args);
+      resources.scripts.push({ type: 'module', src: import.meta.env.BASE_URL + ${quoteGeneratedJavaScriptValue(pageClient)} });
+      return resources;
+    };`);
+  }
   lines.push('');
   // The internal request scope (never user-visible): the generated handlers
   // bind the per-request scope by request identity — one scope per dispatch,

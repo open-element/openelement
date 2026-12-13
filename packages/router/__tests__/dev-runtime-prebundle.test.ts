@@ -54,6 +54,7 @@ test('installed copies of both packages are declared for pre-bundling', () => {
   for (const name of DEV_RUNTIME_PREBUNDLE_PACKAGES) installCopy(root, name);
   const includes = [
     ...DEV_RUNTIME_PREBUNDLE_PACKAGES,
+    '@openelement/element/lifecycle',
     '@openelement/element/internal/compiled/leaf-runtime',
     '@openelement/element/internal/compiled/generated-element/shell',
   ];
