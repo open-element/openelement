@@ -202,7 +202,7 @@ echo 'artifact answers: static 200, private 404, action 422'
 
 ## 产物兼容性
 
-每次部署都使用同一次 `npm run build` 的完整输出，同时更新静态 HTML、浏览器资源和请求时服务端入口。静态托管器只应接收公开输出，服务端模块和清单留在应用部署环境。
+部署时，HTML、浏览器资源和服务端入口应来自同一次 `npm run build`。Alpha19 的 Router 只读取版本为 3 的 `dist/publish-manifest.json`。部署前在项目根目录运行 `npx oe publish --check`。静态托管平台只上传 `dist-public/`，服务端模块和清单留在应用部署环境。
 
 ## 另见
 

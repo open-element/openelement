@@ -87,12 +87,10 @@ export function sourceLineAppliesLabel(locale: ReleaseLocale): string {
 
 /** Getting-started lead-in note ({{SOURCE_LINE_NOTE}} placeholder). */
 export function sourceLineNote(locale: ReleaseLocale): string {
-  if (SOURCE_LINE_PUBLISHED) {
-    return locale === 'en'
-      ? `${SOURCE_VERSION} is the current baseline for Element and Router, published to npm under the @alpha dist-tag.`
-      : `${SOURCE_VERSION} 是 Element 与 Router 的当前基线，已通过 @alpha dist-tag 发布到 npm。`;
-  }
+  const source = locale === 'en'
+    ? `These guides cover source version ${SOURCE_VERSION}.`
+    : `指南对应的源码版本为 ${SOURCE_VERSION}。`;
   return locale === 'en'
-    ? `${SOURCE_VERSION} is the repository baseline for Element and Router. The @alpha dist-tag serves the current 1.0 prerelease — verify the exact version with npm view @openelement/create dist-tags.`
-    : `${SOURCE_VERSION} 是 Element 与 Router 的仓库基线。@alpha dist-tag 服务于当前 1.0 预发布——具体版本用 npm view @openelement/create dist-tags 核实。`;
+    ? `${source} Check the starter’s current npm tags with npm view @openelement/create dist-tags.`
+    : `${source}运行 npm view @openelement/create dist-tags 查看脚手架在 npm 上的实时标签。`;
 }

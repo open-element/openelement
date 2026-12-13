@@ -44,7 +44,6 @@ import {
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
   readsEntryLocal,
-  emitLocalRefresh,
 } from './emission.ts';
 import {
   emissionNodes,
@@ -218,11 +217,15 @@ export function emitNode(
         }
         if (mode === 'compare' && simpleEntryRead(record) && !needsAttributeGuard(attribute.name)) {
           state.helpers.needsEntryAttribute = true;
-          emitLocalRefresh(state, attribute.span, [
+          // The native node was just created. Only refresh needs a live read
+          // to suppress redundant writes while still repairing outside edits.
+          const call = [
             `__oe_writeAttr(${varName}, ${JSON.stringify(attribute.name)}, ${state.helpers.use('attributeValueOf')}((`,
             { record },
-            `${attribute.accessor ?? ''})));`,
-          ]);
+            `${attribute.accessor ?? ''}))`,
+          ];
+          pushParts(state, [...call, ', true);'], attribute.span);
+          state.refreshStack.at(-1)?.push(' ', ...call, ');');
           continue;
         }
       }

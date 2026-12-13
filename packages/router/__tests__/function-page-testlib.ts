@@ -310,16 +310,16 @@ import * as $${route.varName} from './${routeModuleFile}';
 let __notFound;
 const app = { notFound(fn) { __notFound = fn; } };
 ${REQUEST_SCOPE}
+export async function run(__documentResponse) {
 ${lines.join('\n')}
-export async function run() {
   const response = await __notFound(new Request('http://localhost/missing'));
   return { status: response.status, html: await response.text() };
 }
 `;
     const mod = (await loadEntry(harness)) as {
-      run: () => Promise<{ status: number; html: string }>;
+      run: (respond: typeof documentResponse) => Promise<{ status: number; html: string }>;
     };
-    return mod.run;
+    return mod.run.bind(null, documentResponse);
   }
 
   return {

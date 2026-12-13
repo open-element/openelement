@@ -88,7 +88,7 @@ export default defineConfig({
 - `renderer`——原生渲染后端，接受 `'native'`（默认值）。
 - `dirs`——`{ routes, islands, components }`。
 - `layout`——`false` 表示退出约定，或 `{ import, props }`。标签名由 import 的文件名推导，因此不可配置。
-- `packageIslands`——组件包如何被接纳。省略或 `'auto'`（默认）：构建在 scan 期推导被接纳的集合——应用的路由、页面、布局、岛与组件真正导入的每一个包属主元素模块（经打包器解析）都按其属主包归因，拥有有效 openElement manifest 的包无需任何配置即被接纳。数组在推导之外追加显式条目（如 `['@openelement/ui']`）；两个包声明同名标签时，显式条目优先于推导条目。`'manual'` 关闭推导：只接纳列出的包，导入未列出组件包的行为会以显式声明的修法被报告。应用导入了某包的元素模块、而该包没有有效 manifest 时，它永远不会被接纳（无可接纳之物）并被报告——这是 auto 下保留的唯一真实失误类报告。推导还会把每个被接纳的包并入 SSR 外部化列表（被接纳的包被打包而非运行时导入），因此没有 `ssr.noExternal` 键。
+- `packageIslands` 控制 Router 如何发现组件包。默认值为 `'auto'`，构建时会跟踪路由、布局、岛和组件里的导入。组件包必须导出 `./manifest` 模块，并在其中提供描述自定义元素的有效 `manifest`。Router 直接读取该模块，并将符合要求的包打入 SSR 产物。传入 `['@openelement/ui']` 这样的数组可以额外指定组件包。遇到同名标签时，显式指定的包优先。设为 `'manual'` 可关闭自动发现。
 - `head`——结构化文档头通道：`title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets: string[]` 与 `scripts: { src, defer?, crossOrigin?, integrity? }[]`。`lang` 设置 `<html lang>`，默认 `en`；配置了 `i18n` 时，按请求路径推导出的 locale 会覆盖它（ADR-0172）。
 - `styles`——`{ tokens }`，把 token 约定指向另一个文件。
 - `tailwind` 可设为布尔值或 `{ theme: ['app/styles/theme.css'] }`。设为 `true` 时使用默认主题和组件包声明的样式源。

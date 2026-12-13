@@ -25,7 +25,9 @@ const content = {
     npmNote:
       'Packages can receive a tag at different times, and tags can point back to an earlier version. Run the command below to check live starter tags.',
     sourceTitle: 'Source checkout',
-    sourceNote: 'Build the starter from the checkout to run the examples in the current guides.',
+    sourceNote:
+      'The guides follow this checkout. If your installed version differs, build the starter from source to try the examples.',
+    changesLabel: 'Read the changes in this checkout',
     previewLabel: 'Preview the source checkout',
     previewHref:
       'https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout',
@@ -44,7 +46,9 @@ const content = {
     npmNote:
       '各个包的标签更新时间可能不同，同一标签也可能回退到旧版。运行下面的命令，查看脚手架实时 npm 标签。',
     sourceTitle: '当前源码',
-    sourceNote: '从当前源码构建脚手架，即可运行当前指南里的示例。',
+    sourceNote:
+      '指南示例对应这里的源码版本。如果本地安装的版本不同，请从源码构建起步项目来运行示例。',
+    changesLabel: '查看当前源码的变更记录',
     previewLabel: '预览当前源码',
     previewHref: 'https://github.com/open-element/openelement/blob/main/README.zh.md#预览当前源码',
     stateLabel: 'npm 注册表快照',
@@ -73,6 +77,8 @@ export function PageChangelog(props: {
   sourceVersion: string;
   sourceNote: string;
   previewHref: string;
+  changesLabel: string;
+  changesHref: string;
   previewLabel: string;
   stateLabel: string;
   historyLabel: string;
@@ -157,6 +163,9 @@ export function PageChangelog(props: {
           <a class='text-primary underline' href={props.previewHref}>
             {props.previewLabel}
           </a>
+          <a class='block w-fit py-2 text-primary underline' href={props.changesHref}>
+            {props.changesLabel}
+          </a>
         </section>
         <div slot='footer' class='flex flex-wrap justify-between gap-3 border-t border-border pt-4'>
           <open-button class='no-underline' variant='ghost' size='sm' href={props.guideHref}>
@@ -193,6 +202,7 @@ export default definePage(PageChangelog, {
       sourceVersion: OPENELEMENT_VERSION,
       stateHref: registryStateUrl,
       historyHref: releaseNotesUrl,
+      changesHref: 'https://github.com/open-element/openelement/blob/main/CHANGELOG.md',
       guideHref: siteHref('/guide/getting-started', resolved),
       roadmapHref: siteHref('/roadmap', resolved),
       locale: resolved,

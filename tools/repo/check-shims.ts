@@ -67,24 +67,29 @@ export function checkShimsMarkdown(
     }
     const path = match[1]!;
     const file = join(root, path);
-    const stat = statSync(file, { throwIfNoEntry: false });
-    if (!stat) {
-      violations.push(line + ': location-missing: ' + path);
+    let kind: 'dir' | 'file' = 'file';
+    try {
+      if (match[2] === undefined) {
+        if (statSync(file).isDirectory()) kind = 'dir';
+      } else {
+        citationCount++;
+        const first = Number(match[2]);
+        const last = Number(match[3] ?? match[2]);
+        const total = countLines(readFileSync(file, 'utf8'));
+        if (first < 1 || last < first || last > total) {
+          violations.push(line + ': citation-out-of-range: ' + token);
+        }
+      }
+    } catch (error) {
+      const reason =
+        (error as NodeJS.ErrnoException).code === 'EISDIR'
+          ? 'citation-out-of-range'
+          : 'location-missing';
+      violations.push(line + ': ' + reason + ': ' + token);
       return;
     }
-    if (tracked && !isTrackedPath(tracked, path, stat.isDirectory() ? 'dir' : 'file'))
+    if (tracked && !isTrackedPath(tracked, path, kind)) {
       violations.push(line + ': location-not-tracked: ' + path);
-    if (match[2] === undefined) return;
-    citationCount++;
-    const first = Number(match[2]);
-    const last = Number(match[3] ?? match[2]);
-    if (
-      !stat.isFile() ||
-      first < 1 ||
-      last < first ||
-      last > countLines(readFileSync(file, 'utf8'))
-    ) {
-      violations.push(line + ': citation-out-of-range: ' + token);
     }
   }
 
@@ -128,9 +133,13 @@ export function checkShimsMarkdown(
 
 export function checkShims(root: string) {
   const path = join(root, SHIM_INVENTORY_PATH);
-  if (!existsSync(path))
+  let markdown: string;
+  try {
+    markdown = readFileSync(path, 'utf8');
+  } catch {
     return { rowCount: 0, citationCount: 0, violations: ['inventory-missing: ' + path] };
-  return checkShimsMarkdown(readFileSync(path, 'utf8'), root);
+  }
+  return checkShimsMarkdown(markdown, root);
 }
 
 function main(): void {

@@ -221,13 +221,7 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
 
   renderRouteContentLines(lines, ctx, `__pageProps(${ctx.route.varName}, __pageContext)`, '    ');
   lines.push('');
-  // Only successful GET handlers encode document parts separately. Actions
-  // keep their status and the SSG renderRoute still returns a complete string.
-  lines.push(
-    isAction
-      ? '    return c.html(wrapInDocument(content, {'
-      : '    return __documentResponse(c, content, documentStreamParts({',
-  );
+  lines.push('    return __documentResponse(c, content, documentStreamParts({');
   for (const optionLine of documentWrapOptionsLines({
     contentExpr: 'content',
     titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,
@@ -254,7 +248,7 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
   lines.push(`    }`);
   lines.push(`    if (__isOpenElementNotFound(err)) {`);
   lines.push(
-    `      return c.html(wrapInDocument(__statusHtml("404 Not Found", err.message || "Not Found"), {`,
+    `      return __documentResponse(c, __statusHtml("404 Not Found", err.message || "Not Found"), documentStreamParts({`,
   );
   lines.push(`        title: "404 Not Found",`);
   lines.push(`        lang: ${quoteGeneratedJavaScriptValue(docConfig.lang)},`);
@@ -314,7 +308,7 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     lines.push(
       `        const errorContent = __renderLayout(__errorHtml, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
     );
-    lines.push(`        return c.html(wrapInDocument(errorContent, {`);
+    lines.push(`        return __documentResponse(c, errorContent, documentStreamParts({`);
     for (const optionLine of documentWrapOptionsLines({
       contentExpr: 'errorContent',
       titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,

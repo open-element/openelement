@@ -283,13 +283,13 @@ test('renderEntry: client script selection follows the wrapped 404 and error con
   const code = renderEntry(buildEntryDescriptor(routes, {}));
 
   expect(code).toContain(
-    'return c.html(wrapInDocument(__statusHtml("404 Not Found", err.message || "Not Found"), {',
+    'return __documentResponse(c, __statusHtml("404 Not Found", err.message || "Not Found"), documentStreamParts({',
   );
-  expect(code).toContain('return c.html(wrapInDocument(errorContent, {');
+  expect(code).toContain('return __documentResponse(c, errorContent, documentStreamParts({');
   const notFoundBody = code.slice(code.indexOf('app.notFound('));
-  expect(notFoundBody).toContain('return c.html(wrapInDocument(content, {');
+  expect(notFoundBody).toContain('return __documentResponse(c, content, documentStreamParts({');
   expect(notFoundBody).toContain(
-    'return c.html(wrapInDocument(__statusHtml("404 Not Found", "Not Found"), {',
+    'return __documentResponse(c, __statusHtml("404 Not Found", "Not Found"), documentStreamParts({',
   );
   expect(code.includes('__withDevClientScript')).toEqual(false);
   expect(code).toContain('...__clientDocumentResources(content),');
@@ -434,7 +434,7 @@ test('renderEntry: /404 page route emits the styled notFound fallback (#923)', (
   expect(code).toContain('__renderLayout(__content, c.req.path || "/404",');
   // Fallback renders with a forced 404 status and degrades to the plain
   // status page on failure — never a 500 from the fallback itself.
-  expect(code).toContain('wrapInDocument(content, {');
+  expect(code).toContain('__documentResponse(c, content, documentStreamParts({');
   expect(code).toContain('}), 404)');
   expect(code).toContain('__statusHtml("404 Not Found", "Not Found")');
 });

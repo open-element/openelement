@@ -1,4 +1,7 @@
 // GENERATED FILE — do not edit.
+// @license magnet:?xt=urn:btih:d3d9a9a6595521f9666a5e94cc830dab83b65699&dn=expat.txt Expat
+// Copyright (c) 2026 openelement author and Zhi
+// https://github.com/open-element/openelement/blob/main/LICENSE
 // Source: packages/ui/src/theme-contract.ts
 // Search intent key: www/app/site-ui/open-search-shared.ts
 // Generator: www/tools/generate-theme-init.ts (--check enforces byte equality).
@@ -144,3 +147,4 @@ function applyDocumentTheme(root, theme) {
     // Ignore errors: the marker is diagnostic only.
   }
 })();
+// @license-end

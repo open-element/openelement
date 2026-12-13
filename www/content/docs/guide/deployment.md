@@ -202,7 +202,7 @@ echo 'artifact answers: static 200, private 404, action 422'
 
 ## Artifact compatibility
 
-Deploy the complete output of one `npm run build`. Update prerendered HTML, browser assets and the request-time server entry together. Give a static host only the public output, and keep server modules and their manifest in the application environment.
+Deploy HTML, browser assets and the server entry from the same `npm run build`. The Alpha19 Router reads only version 3 of `dist/publish-manifest.json`. Run `npx oe publish --check` from the project root before deployment. Upload only `dist-public/` to a static host. Keep server modules and the manifest in the application environment.
 
 ## See also
 

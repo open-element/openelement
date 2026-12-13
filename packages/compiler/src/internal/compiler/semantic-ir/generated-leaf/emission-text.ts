@@ -180,13 +180,6 @@ export function isEntryRead(
   );
 }
 
-/** An entry-only read has no subscriber. Repeat the mapped call in update,
- * keeping the read and coercion at the original slot in both passes. */
-export function emitLocalRefresh(state: EmitState, anchor: SpanLike, call: LinePart[]): void {
-  pushParts(state, call, anchor);
-  state.refreshStack.at(-1)?.push(' ', ...call);
-}
-
 export function nextName(state: EmitState, prefix: string): string {
   return `${INTERNAL_PREFIX}${prefix}${state.counter.value++}`;
 }

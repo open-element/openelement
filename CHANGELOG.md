@@ -79,11 +79,18 @@ the JavaScript delivered to interactive pages.
   registrations, including successive registrations of the same callback.
 - The build CLI revokes its previous publish record before loading Vite
   config, including when the prior build used a custom output directory.
-  New publish records use v3 with invocation ownership. The reader also
-  accepts existing v2 records. Use the matching Router tools to verify a
-  newly built record.
+  Router writes and accepts only v3 publish manifests. The manifest records
+  which build produced the output. Verify it with `npx oe publish --check`.
 - A failed island import now emits one `vite:preloadError` event. Applications
   that cancel its default handling can continue to manage recovery.
+
+### Package and configuration changes
+
+- Package islands require a `./manifest` export. Router reads declarations
+  from that module without executing the package root.
+- Use `head.stylesheets` and `head.scripts` for external resources. Configure
+  preloads and inline critical CSS with the Vite plugin’s `criticalAssets`.
+- Removed the UI instance-state export and Element’s internal styles entry.
 
 ### Known limits
 
@@ -95,8 +102,6 @@ the JavaScript delivered to interactive pages.
   the old scope across an in-process Vite restart.
 
 ## 1.0.0-alpha.18
-
-[Release state](./docs/release/release-state.json)
 
 Alpha18 is the **Performance & Productization** release: cross-platform
 correctness, the component-package product surface, a real application
@@ -236,9 +241,7 @@ removed; the only interface changes are additive and optional.
 
 ## 1.0.0-alpha.17
 
-Source version `1.0.0-alpha.17` (not yet published to npm; the registry still
-serves `1.0.0-alpha.16`). Node.js 24.2 or newer.
-[Release state](./docs/release/release-state.json)
+Node.js 24.2 or newer.
 
 ### Delivery and runtime
 
@@ -297,8 +300,6 @@ serves `1.0.0-alpha.16`). Node.js 24.2 or newer.
   consumer harness runs inside full qualification.
 
 ## 1.0.0-alpha.16
-
-[Release state](./docs/release/release-state.json)
 
 - Function components power compiled native custom elements and server-rendered
   pages. Generated elements manage local `signal` and `computed` state, keyed

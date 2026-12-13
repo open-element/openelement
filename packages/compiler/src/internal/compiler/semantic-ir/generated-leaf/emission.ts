@@ -62,7 +62,6 @@ export {
 export {
   type SpanLike,
   diag,
-  emitLocalRefresh,
   fragmentLineCount,
   nextName,
   originArgs,

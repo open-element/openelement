@@ -110,56 +110,44 @@ const htmlEncoder = new TextEncoder();
 
 type DocumentParts = { prefix: string; suffix: string };
 
-// Generated GETs have finished rendering, including document validation. Keep
-// head and body separate so a Unicode title cannot widen an entire ASCII page.
+// Finish rendering and document validation before committing headers. Explicit
+// statuses belong to actions and error pages, which keep the channel's no-store.
 export function documentResponse(
   scope: OpenElementRequestScope,
   html: string,
   parts: DocumentParts,
+  status?: number,
 ): Response {
-  const body = htmlBody(html, scope.req.raw.method, parts);
+  const body = htmlBody(html, parts);
+  if (status !== undefined) return scope.body(body, status, { 'Content-Type': TEXT_HTML });
   const response = scope.body(body, 200, {
     'Content-Type': TEXT_HTML,
     'Cache-Control': 'private, no-cache',
   });
-  // The outer channel also wins at dispatch. Relax no-store only after success.
   scope.header('Cache-Control', 'private, no-cache');
   return response;
 }
 
-// Response copies a BufferSource. Transfer the fresh UTF-8 buffer to a byte
-// stream instead, retaining BYOB support. Empty chunks cannot be enqueued.
-function htmlBody(html: string, method: string, parts?: DocumentParts): BodyInit {
+// Byte streams have zero high water mark. Pull one bounded chunk per read so
+// HEAD disposal and cancellation never encode the remaining document.
+function htmlBody(html: string, parts?: DocumentParts): BodyInit {
   if (typeof html !== 'string') return parts ? parts.prefix + html + parts.suffix : html;
-  if (!html && !parts?.prefix && !parts?.suffix) return html;
-  // Keep small GETs eager. Large responses and inspectable HEAD answers
-  // encode only on demand, so cancellation skips all remaining chunks.
-  const limit = 128 * 1024; // UTF-16 units, at most 384 KiB of UTF-8
-  const length = html.length + (parts ? parts.prefix.length + parts.suffix.length : 0);
-  if (method === 'HEAD' || length > limit) {
-    // documentStreamParts guarantees ASCII whitespace at both body boundaries.
-    const segments = [parts?.prefix, html, parts?.suffix].filter((s): s is string => !!s);
-    return new ReadableStream({
-      type: 'bytes',
-      pull(controller) {
-        const segment = segments[0]!;
-        let end = limit;
-        // Leave a high surrogate for the next chunk if its pair could follow.
-        if (end < segment.length && (segment.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
-        controller.enqueue(htmlEncoder.encode(segment.slice(0, end)));
-        if (end < segment.length) segments[0] = segment.slice(end);
-        else segments.shift();
-        if (!segments.length) controller.close();
-      },
-    });
-  }
+  const segments: string[] = [];
+  if (parts?.prefix) segments.push(parts.prefix);
+  if (html) segments.push(html);
+  if (parts?.suffix) segments.push(parts.suffix);
+  if (!segments.length) return '';
   return new ReadableStream({
     type: 'bytes',
-    start(controller) {
-      if (parts?.prefix) controller.enqueue(htmlEncoder.encode(parts.prefix));
-      if (html) controller.enqueue(htmlEncoder.encode(html));
-      if (parts?.suffix) controller.enqueue(htmlEncoder.encode(parts.suffix));
-      controller.close();
+    pull(controller) {
+      const segment = segments[0]!;
+      let end = 128 * 1024; // UTF-16 units, at most 384 KiB of UTF-8
+      // Document boundaries are ASCII whitespace. Avoid splitting pairs inside a segment.
+      if (end < segment.length && (segment.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
+      controller.enqueue(htmlEncoder.encode(segment.slice(0, end)));
+      if (end < segment.length) segments[0] = segment.slice(end);
+      else segments.shift();
+      if (!segments.length) controller.close();
     },
   });
 }
@@ -213,7 +201,7 @@ export function createRequestScope(
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_PLAIN }, headers),
       }),
     html: (html, status = 200, headers) =>
-      new Response(htmlBody(html, request.method), {
+      new Response(htmlBody(html), {
         status,
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_HTML }, headers),
       }),

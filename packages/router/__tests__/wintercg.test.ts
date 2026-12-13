@@ -80,6 +80,34 @@ test('GET encodes the rendered body separately from Unicode document markup', as
   expect(scope.headers.get('Cache-Control')).toBe('no-store');
 });
 
+test('short documents send the head before encoding the body, even on errors', async () => {
+  const parts = documentStreamParts({
+    title: '测试',
+    cspNonce: 'abc',
+    scripts: [{ src: '/main.js' }],
+  });
+  const html = '<p>Body</p>';
+  for (const status of [undefined, 404, 422, 500]) {
+    const scope = createRequestScope(new Request('https://app.test/'));
+    scope.header('Cache-Control', 'no-store');
+    scope.header('Content-Security-Policy', "script-src 'nonce-abc'");
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+    try {
+      const response = documentResponse(scope, html, parts, status);
+      expect(response.status).toBe(status ?? 200);
+      expect(response.headers.get('Cache-Control')).toBe(status ? 'no-store' : 'private, no-cache');
+      expect(response.headers.get('Content-Security-Policy')).toBe("script-src 'nonce-abc'");
+      const reader = response.body!.getReader();
+      expect(encode).not.toHaveBeenCalled();
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe(parts.prefix);
+      await reader.cancel();
+      expect(encode.mock.calls).toEqual([[parts.prefix]]);
+    } finally {
+      encode.mockRestore();
+    }
+  }
+});
+
 test('large HTML encodes one bounded chunk per pull and stops on cancellation', async () => {
   const scope = createRequestScope(new Request('https://app.test/'));
   const limit = 128 * 1024;
@@ -105,8 +133,8 @@ test('large HTML encodes one bounded chunk per pull and stops on cancellation', 
     expect(value.length).toBeLessThanOrEqual(3 * limit);
     decoded += decoder.decode(value);
   }
-  expect(decoded).toBe((parts.prefix + html + parts.suffix).replaceAll('\ud800', '\ufffd'));
-  expect(await scope.html(html).text()).toBe(html.replace('\ud800', '\ufffd'));
+  expect(decoded).toBe((parts.prefix + html + parts.suffix).toWellFormed());
+  expect(await scope.html(html).text()).toBe(html.toWellFormed());
 });
 
 test('HEAD only encodes HTML if middleware reads it before disposal', async () => {
