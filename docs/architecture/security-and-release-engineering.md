@@ -8,9 +8,24 @@ summary: Delegated generic checks, the OpenElement-specific test layers and the 
 
 Generic checks are delegated directly to mature tools: gitleaks, CodeQL, dependency review, actionlint, zizmor, oxfmt formatting, oxlint linting, `tsc` typechecking, and Markdown lint. OpenElement-specific tests remain only for Element/Router semantics, package artifacts, browser/server graphs, and release state.
 
-Executable specifications live in explicit fixtures, not in `tools/`. Source fixtures diagnose development regressions; release admission accepts only packed or published consumers installed outside the workspace. Test layers stay separate: vitest owns pure semantics and the Router’s Node HTTP contracts, vitest browser mode with the Playwright provider owns compiled Custom Element browser conformance — Chromium-only on the PR layer, the full Chromium/Firefox/WebKit matrix on the release train — and Playwright owns document/application E2E. (Before the Node conversion, pure semantics ran on Deno's test runner and browser conformance on Web Test Runner; both runners are retired.)
+Executable specifications live in explicit fixtures, not in `tools/`. Source fixtures diagnose development regressions; release admission accepts only packed or published consumers installed outside the workspace. Test layers stay separate: vitest owns pure semantics and the Router’s Node HTTP contracts, vitest browser mode with the Playwright provider owns compiled Custom Element browser conformance — Chromium-only on the PR layer, the full Chromium/Firefox/WebKit matrix on the release train — and Playwright owns document/application E2E.
 
 A release is bound to one exact candidate SHA. Required CI, human review, a fresh independent verifier, Trusted Publishing/OIDC, package provenance, and explicit maintainer approval establish release trust. Git tags preserve pre-1.0 source history; GitHub Releases begin with `1.0.0-alpha.1` and release tooling must work with no older Release objects.
+
+## Evidence provenance
+
+Record the full 40-character commit SHA, clean status, exact command including
+project filters and exclusions, and pass/fail counts or the exact error.
+Identify CI results by workflow run and job. For local results, name the
+worktree and verify that `git status --porcelain` is empty, including
+non-ignored untracked files. Any clean checkout at the cited SHA can reproduce
+the result. Keep local and CI results separate.
+
+Label incomplete records and results from dirty trees as advisory. A claim
+about landed behavior also requires the cited commit to be on `origin/main`.
+A scanner establishes facts about the artifact it inspected. Use an executable
+consumer to establish behavior and the [release workflow](../../.github/workflows/autoflow-release.yml)
+to qualify the candidate.
 
 ## Release evidence diagnostics
 
@@ -38,12 +53,6 @@ ledger and Site version claims with live npm.
 ```sh
 vp run --no-cache --fail-if-no-match --filter @openelement/tools-release registry-drift:check
 ```
-
-For historical v1 report replay, open the full tree at
-`2cce0ab1ba90ddffd52e115f68d7d443440bf103` and use its
-`node tools/release/evidence-bind.ts --check <report.json> --sha <candidate-sha>`.
-The Alpha15 evidence index is available with
-`git show e655a0bab6f1396f4ed1a10208794e51e592b0ce:docs/release/evidence/alpha15/README.md`.
 
 ## CSRF same-origin floor and its residual window
 

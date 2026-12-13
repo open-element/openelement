@@ -1,9 +1,5 @@
-/**
- * Generated-view rendering: relative-link helpers, the architecture index block renderer, the legacy register renderer, and the deterministic git ports for deletion-drift detection.
- */
-import { execFileSync } from 'node:child_process';
 import { dirname, relative } from 'node:path';
-import type { DocMeta, DocStatus, DocsIndexDeps, HistoryFile } from './docs-index-model.ts';
+import type { DocMeta, DocStatus } from './docs-index-model.ts';
 import { ARCH_INDEX_PATH, EXTERNAL_ENTRIES } from './docs-index-model.ts';
 
 /** The repo-relative link target from `file` to `target`. */
@@ -52,15 +48,18 @@ export function renderArchitectureIndex(docs: DocMeta[]): string {
     '| --- | --- | --- |',
     ...active,
     '',
-    '## Historical / evidence records (read-only)',
-    '',
-    'Design, spike and evidence records that do not govern current work. They stay in the tree so',
-    'the ledger and the matrix can cite them; they are never cited as an active requirement.',
-    '',
-    '| Topic | Document | Summary |',
-    '| --- | --- | --- |',
-    ...historical,
-    '',
+    ...(historical.length
+      ? [
+          '## Historical / evidence records (read-only)',
+          '',
+          'These records explain earlier decisions and measurements. Current requirements appear above.',
+          '',
+          '| Topic | Document | Summary |',
+          '| --- | --- | --- |',
+          ...historical,
+          '',
+        ]
+      : []),
     '## Governing entry points outside this directory',
     '',
     ...external,
@@ -69,73 +68,4 @@ export function renderArchitectureIndex(docs: DocMeta[]): string {
     'active updates the document front matter and runs `docs-index:write` in the same commit.',
   ];
   return lines.join('\n');
-}
-
-/** Render the recovery index without duplicating the machine register. */
-export function renderLegacyRegister(history: HistoryFile): string {
-  const count = history.entries.length;
-  return [
-    `[The recovery register](../history.json) contains ${count} document records.`,
-    'To recover a document, use its recorded `recovery.commit` and `recovery.path`',
-    'with `git show <commit>:<path>`.',
-  ].join('\n');
-}
-
-function defaultListDeletedSince(root: string, baselineCommit: string): string[] | undefined {
-  try {
-    const output = execFileSync(
-      'git',
-      [
-        '-C',
-        root,
-        'log',
-        '--diff-filter=D',
-        '--name-only',
-        '--format=',
-        `${baselineCommit}..HEAD`,
-        '--',
-        'docs',
-      ],
-      { encoding: 'utf8' },
-    );
-    return output
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== '' && line.startsWith('docs/'))
-      .sort();
-  } catch {
-    return undefined;
-  }
-}
-
-export function listDeletedSince(
-  root: string,
-  baselineCommit: string,
-  deps: DocsIndexDeps,
-): string[] | undefined {
-  return deps.listDeletedSince
-    ? deps.listDeletedSince(root, baselineCommit)
-    : defaultListDeletedSince(root, baselineCommit);
-}
-
-function defaultExistedAtBaseline(root: string, baselineCommit: string, path: string): boolean {
-  try {
-    execFileSync('git', ['-C', root, 'cat-file', '-e', `${baselineCommit}:${path}`], {
-      stdio: 'ignore',
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function existedAtBaseline(
-  root: string,
-  baselineCommit: string,
-  path: string,
-  deps: DocsIndexDeps,
-): boolean {
-  return deps.existedAtBaseline
-    ? deps.existedAtBaseline(root, baselineCommit, path)
-    : defaultExistedAtBaseline(root, baselineCommit, path);
 }

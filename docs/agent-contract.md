@@ -41,12 +41,9 @@ There are three committed, public entry points for an agent:
   points a user's agents at the index, the lifecycle commands, the layout and
   the server/client boundary rules.
 
-The repository's current view is the generated
-[docs/architecture/README.md](architecture/README.md) index: each governing
-document carries its own `status:` / `topic:` / `summary:` front matter, and the
-[archive and removal register](legacy/README.md) records documents that left the
-tree. When two readings of the same topic appear to conflict, the generated
-index says which document is in force.
+The generated [architecture index](architecture/README.md) identifies the
+document in force for each topic. It reads each governing document's
+`status`, `topic` and `summary` from its front matter.
 
 Contributor commands and gates run from a clean clone. The starter's
 `AGENTS.md` ships with generated applications. Maintainers keep session

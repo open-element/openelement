@@ -474,7 +474,7 @@ but it may not be deferred to Alpha17 with a callback or API name.
 - [JSX value / Children model](./jsx-value-and-children-model.md)
 - [TSX author contract](./tsx-author-candidate-contract.md)
 - [Artifact seams](./seams.md)
-- [Execution plan](./alpha16-18-execution-plan.md)
+- [Runtime qualification](./compiler-and-element-runtime.md#qualification)
 - ADR-0173, ADR-0174
 
 ## Amendment (2026-11-09): Alpha16a additive candidate codes and the M14 seam

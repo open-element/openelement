@@ -42,6 +42,27 @@ Router resolves declared styles through one style plan. The server emits marked 
 
 ## Deliver and verify an island
 
-Router derives an island's admission from compiler or package metadata. Generated entries register their constructors and import the document services they use for pre-upgrade interaction and deep fragment navigation. Hydration policy determines when each island activates. The replay hook delivers captured interactions after a successful claim or mount, then releases the capture state.
+Router derives an island's admission from compiler or package metadata. Generated entries register their constructors and import the document services they use for pre-upgrade interaction and deep fragment navigation. Hydration policy determines when each island activates. Capture requires an explicit list of island tags. The nearest declared host owns the interaction. The replay hook delivers captured interactions after a successful claim or mount, then releases the capture state.
 
 For each applicable production build, check the emitted browser graph for reachable Hono modules. Browser tests exercise connection lifetime, foreign-tag registration, server rendering and ownership of the parsed nodes. The packed consumer verifies the emitted constructors and standard Custom Elements Manifest in an external installation. [Graph coverage and commands](./p1-applicability-record.md) · [Interop acceptance](../integrations/web-components-interop.md)
+
+## Qualification
+
+For each affected capability, record the owner, scenario, observable behavior,
+limitations and result at the [reviewed commit](./security-and-release-engineering.md#evidence-provenance).
+Changes to supported capabilities require a recorded disposition and owner
+approval. Use the [gate descriptors](../../tools/repo/gate-descriptors.ts) to
+select the applicable checks.
+
+| Gate | What to verify |
+| --- | --- |
+| G1 | Typecheck authored code and check refusal codes and source locations. Mount, update and dispose generated components in a browser. Exercise both supported [server await positions](./m14-full-await-definition.md) and exclude server-only code from browser entries. |
+| G2 | Run a stateful hostless list through SSR, claim, update and disposal. Check independent owners, keyed identity, current handlers, subscriptions, focus and selection. Verification must leave DOM untouched. Failed activation releases resources but may leave an earlier dynamic write. [List seed states](./m08-list-wire.md#41-permitted-seed-state-the-single-m08-definition) |
+| G3 | Before freezing an API or recommending a starter default, install [candidate tarballs](../../tests/fixtures/abi-package/README.md) outside the workspace without aliases. Verify public imports, types, runtime ownership, exports, declarations and packed custom-element metadata. Check [ABI mismatch rejection](./compiler-ir-and-abi-boundary.md). |
+
+For release, exercise applicable scenarios in Chromium, Firefox and WebKit.
+Include request-time rendering, property seeds, form reset and restore,
+validity and custom states. Verify the [private artifact boundary](../adr/ADR-0171-private-artifact-static-boundary.md)
+and publication allowlist on their deployment hosts. Measure generated code and
+shared helpers across each reachable [starter entry](../agent-contract.md#packed-starter-javascript-budget).
+Budget changes require measurements and owner approval.

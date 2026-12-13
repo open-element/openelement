@@ -1,26 +1,10 @@
-name: Alpha18 Windows gate
-
-# Alpha18 A18-01 (#1841): the repository's 13-instance qualification contract
-# runs packed consumers on ubuntu-24.04 and macos-latest only, while the
-# alpha.17 published-starter failure (#1836) was Windows-only. This standalone
-# gate adds the missing Windows evidence WITHOUT changing the existing
-# qualification instance contract: it is a separate, SHA-bound dispatch that
-# packs the candidate's tarballs and exercises the packed consumers on
-# windows-latest.
-#
-# Rules:
-#   - the dispatch must carry the full 40-char candidate SHA; the same SHA the
-#     jobs build; a short or mismatched value fails closed before any consumer
-#     runs;
-#   - evidence is the job's own conclusion on that SHA, not a rerun of an older
-#     SHA and not a green run with skipped steps;
-#   - no publishing, no registry access beyond the packed tarballs, contents read.
+name: Windows packed consumer
 
 on:
   workflow_dispatch:
     inputs:
       expected_sha:
-        description: 'Full 40-char candidate SHA this gate must bind to (required; short/mismatched values fail closed)'
+        description: 'Full 40-character candidate SHA'
         required: true
         type: string
 
@@ -28,15 +12,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: alpha18-windows-gate
+  group: windows-packed-consumer
   cancel-in-progress: false
 
 jobs:
   windows-packed-consumer:
-    name: Windows packed consumer (A18-01)
+    name: Windows packed consumer
     runs-on: windows-latest
-    # 75 minutes: the packed consumers install, build and browser-probe a
-    # starter and an app from tarballs; the cap is a runner-variance guard.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -62,29 +44,14 @@ jobs:
       - uses: ./.github/actions/setup-node-workspace
       - name: Check Windows subprocess launch
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo node-command:check
-      # Windows portability of the DUP-09 package-identity walker guards is
-      # EXECUTED here, not asserted (AUDIT-07): on win32 `relative()`/`join()`
-      # answer with `\` while the Router walker answers with pathe's `/`, so a
-      # POSIX-only green run cannot prove the separator normalization holds.
-      # The suites normalize both sides and exclude their owner by absolute
-      # path; this windows-latest leg is the executable half of that claim.
       - name: DUP-09 walker guard suites (Windows path spellings)
         timeout-minutes: 10
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo dup09-walkers:check
-      # Windows-safe browser install. The shared `install-browsers` composite
-      # action spawns `./node_modules/.bin/playwright`, which is a POSIX shim;
-      # on windows-latest the pnpm bin is a .cmd wrapper and the spawn fails
-      # ENOENT before any consumer runs (run 46422864336). Invoke the
-      # Playwright CLI through node instead — same browsers, cross-platform.
+      # Run the CLI through Node so Windows never spawns a POSIX bin shim.
       - name: Install Playwright browsers (Windows)
         shell: bash
         timeout-minutes: 15
         run: node node_modules/playwright/cli.js install chromium firefox webkit
-      # The consumer harness caches npm downloads under the runner temp dir; on
-      # Windows that cache is the difference between a ~15-minute and a
-      # ~3-minute packed install. Persisting it across runs keeps the gate
-      # bounded without weakening the hermetic seal (the tarballs are still the
-      # only framework source).
       - name: Cache the packed-consumer npm downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -95,28 +62,19 @@ jobs:
       - name: Pack the candidate release tarballs
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
       - name: Packed starter consumer (published-shape build path)
-        # The alpha.17 Windows failure was the generated starter's client
-        # island build; this installs the packed tarballs into a fresh starter
-        # and builds it on windows-latest.
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
       - name: Packed app consumer (native)
-        # Full router/app packed proof: route mode, framework mode and the
-        # browser client build from tarballs only.
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
       - name: Packed Element consumer (standalone Vite)
-        # Builds and exercises the installed Compiler and Element without Router.
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-element
       - name: Component ABI consumer (tarball harness)
-        # Stock Router installs the precompiled package and checks declarations,
-        # Chromium lifecycle, stylesheet delivery, ABI refusals and a repair
-        # using diagnostics checked against the candidate error reference.
         timeout-minutes: 15
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
       - name: Archive Windows gate diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: alpha18-windows-gate
+          name: windows-packed-consumer
           path: |
             .tmp/**
             *.log

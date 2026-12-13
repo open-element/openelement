@@ -134,8 +134,7 @@ carried by GH #1800.
 >    the latter measured this session by porting and reverting the
 >    [original light-probe fixture](https://github.com/open-element/openelement/tree/cd7e9e065d74b30862f5d73edd4fd32d8044dd49/tests/fixtures/site-light-probe).
 >
-> See the [capability inventory](../architecture/alpha16-capability-inventory.md)
-> for the measured evidence and disposition.
+> See the [current shadow style rules](../architecture/compiler-and-element-runtime.md#styles-and-html-trust).
 
 ## Enumerated interface deltas (diff this against the snapshot)
 
@@ -197,13 +196,13 @@ mixed in one build.
 RETIRE the generated-host registration pair WHEN P1 reports MET on the tracked
   browser-entry graph artifact for every applicable production app at one clean SHA ;
   VERIFY gate:source AND gate:packed GREEN AT THAT SHA ;
-  RECORD 16b-MN + browser-entry-graph evidence ; OWNER single owner
+  RECORD browser-entry-graph evidence ; OWNER single owner
 RETIRE the private instance ledger WHEN the emitted retention plan is replaced by the
   Alpha17 precompiled distribution AND no emitted module imports the ledger ;
-  VERIFY gate:source GREEN AT one SHA ; RECORD 16b-MN row ; OWNER single owner
+  VERIFY gate:source GREEN AT one SHA ; RECORD the capability disposition ; OWNER single owner
 RETIRE OE_ISLAND_STYLE_SHADOW_UNWIRED WHEN GH #1800 lands a shadow style-link carrier AND
   a shadow-root generated island with styles builds and renders on three engines ;
-  VERIFY gate:release GREEN AT one SHA ; RECORD 16b-MN row ; OWNER single owner
+  VERIFY gate:release GREEN AT one SHA ; RECORD the capability disposition ; OWNER single owner
 ```
 
 Each condition is an event on a standard artifact, never a date or a review

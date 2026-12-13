@@ -220,7 +220,7 @@ export function checkAdrReferences(files: Map<string, string>, corpus: Corpus): 
         text,
         match.index!,
         `ADR-${match[1]}`,
-        `references ADR-${match[1]}, which has no ADR file in docs/adr or docs/legacy/adr`,
+        `references ADR-${match[1]}, which has no ADR file in docs/adr`,
       );
     }
   }

@@ -47,22 +47,10 @@
  *     test overall: a scan that read nothing fails closed instead of
  *     reporting a vacuous pass.
  *
- * R1 ratchet, two layers. The row-level layer needs no history: an unmarked
- * row must be in `tools/repo/seams-owner-baseline.json`, and a baseline entry
- * must still name an UNMARKED row (the set may only shrink). The history layer
- * reads the registry at the merge base and compares OWNER STATE, not names: a
- * baseline entry is legal only for a row that existed there unmarked (a
- * missing row is new-row smuggling; an already-marked row is a demotion
- * laundered into the frozen set), and a row marked there may never lose the
- * marker. A shallow checkout cannot read the merge base, so the summary says
- * the history layer was NOT verified. The marker is a SYNTAX claim: it does
- * not prove the named owner is the only runtime writer — the row's guard test
- * is the runtime evidence.
- *
- * The CLI reports `N rows / M explicit` so a shrinking explicit set is visible
- * in the gate log instead of hiding behind "0 violations". It also names
- * whether the merge-base Owner state was verified, so a name-only run cannot
- * be read as the monotonicity proof.
+ * Every row names one owner. The marker checks syntax, while the consumer
+ * guard tests runtime behavior. Every active merge-base row must remain
+ * present or have an explicit retirement. Shallow checkouts report that
+ * history could not be verified and still enforce all row checks.
  *
  * CLI:
  *   node tools/repo/check-seams.ts [--root=<dir>]
@@ -81,33 +69,14 @@ import type { SeamCheckOptions } from './check-seams-rows.ts';
 import type { SeamReport, SeamViolation } from './check-seams-evidence.ts';
 import {
   EXPECTED_HEADER,
-  OWNER_BASELINE_PATH,
   OWNER_MARKER,
   SEAMS_PATH,
   splitTableCells,
 } from './check-seams-evidence.ts';
 import { checkSeamsMarkdown } from './check-seams-rows.ts';
 
-/** The frozen legacy set, or undefined when the file is missing/unreadable. */
-export function readOwnerBaseline(root: string): Set<string> | undefined {
-  try {
-    const parsed = JSON.parse(readFileSync(join(root, OWNER_BASELINE_PATH), 'utf8')) as {
-      unmarked?: unknown;
-    };
-    if (!Array.isArray(parsed.unmarked)) return undefined;
-    return new Set(parsed.unmarked.filter((name): name is string => typeof name === 'string'));
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Read the registry's Owner state at the merge base with `origin/main`:
- * seam name → whether its Owner cell carried `OWNER_MARKER` there. Null when
- * that revision cannot be read (shallow checkout, no remote history); null is
- * reported as `historyLayer: 'unverified'`, never treated as a clean base.
- */
-export function readBaseOwnerState(root: string): ReadonlyMap<string, boolean> | null {
+// Protect every active seam, including older rows written without the marker.
+export function readBaseSeams(root: string): ReadonlySet<string> | null {
   try {
     const mergeBase = execFileSync('git', ['-C', root, 'merge-base', 'HEAD', 'origin/main'], {
       encoding: 'utf8',
@@ -120,15 +89,15 @@ export function readBaseOwnerState(root: string): ReadonlyMap<string, boolean> |
     });
     // The same table reader as the live document: header and separator first,
     // then five-cell rows split with the GFM escape-aware `splitTableCells`.
-    const base = new Map<string, boolean>();
+    const base = new Set<string>();
     const tableRows = baseMarkdown.split(/\r?\n/).filter((line) => line.startsWith('|'));
     for (const line of tableRows.slice(2)) {
       const cells = splitTableCells(line);
       if (cells.length === EXPECTED_HEADER.length && cells[0] !== '') {
-        base.set(cells[0]!, cells[1]!.includes(OWNER_MARKER));
+        base.add(cells[0]!);
       }
     }
-    return base;
+    return base.size ? base : null;
   } catch {
     return null;
   }
@@ -147,33 +116,10 @@ export function checkSeams(root: string, options: SeamCheckOptions = {}): SeamRe
       violations: [{ kind: 'registry-missing', line: 0, detail: `${SEAMS_PATH} does not exist` }],
     };
   }
-  let ownerRatchet = options.ownerRatchet;
-  if (!ownerRatchet) {
-    const unmarked = readOwnerBaseline(root);
-    if (unmarked === undefined) {
-      return {
-        rowCount: 0,
-        guardedRows: 0,
-        explicitRows: 0,
-        markedRows: 0,
-        historyLayer: 'unverified',
-        violations: [
-          {
-            kind: 'owner-baseline-unverifiable',
-            line: 0,
-            detail:
-              `${OWNER_BASELINE_PATH} is missing or unreadable, so the frozen legacy set cannot ` +
-              `be verified; rows without '${OWNER_MARKER}' would silently pass`,
-          },
-        ],
-      };
-    }
-    // Read the merge-base Owner state unconditionally: the monotonicity layer
-    // covers marked rows, not just baseline entries, and unreadable history
-    // must be reported as unverified instead of assumed clean.
-    ownerRatchet = { unmarked, baseOwnerState: readBaseOwnerState(root) };
-  }
-  return checkSeamsMarkdown(readFileSync(file, 'utf8'), root, { ...options, ownerRatchet });
+  return checkSeamsMarkdown(readFileSync(file, 'utf8'), root, {
+    ...options,
+    baseSeams: options.baseSeams === undefined ? readBaseSeams(root) : options.baseSeams,
+  });
 }
 
 function formatViolation(violation: SeamViolation): string {
@@ -188,17 +134,14 @@ function formatViolation(violation: SeamViolation): string {
 export function formatSeamsSummary(report: SeamReport): string {
   const history =
     report.historyLayer === 'verified'
-      ? 'the merge-base Owner state is monotone (no marked row was demoted or silently removed, no baseline entry ' +
-        'was an already-marked row at the base): R1 ratchet enforced'
-      : 'history layer NOT verified — the merge-base Owner state is unreadable in this clone ' +
-        '(shallow checkout?); the row-level ratchet ran, monotonicity did not';
+      ? 'all merge-base seams are active or explicitly retired'
+      : 'history layer NOT verified — merge-base seams unavailable in this clone';
   return (
     `seams:check: ${report.rowCount} rows / ${report.explicitRows} explicit / ` +
     `${report.markedRows} with '${OWNER_MARKER}' — ` +
     `${report.guardedRows} row(s) carry an existing consumer-form guard test, every guard path ` +
     'is Git-tracked, no guard spelling is .gitignore-only, every row states its ' +
-    `Missing/unreadable behavior, and the unmarked rows are the frozen ${OWNER_BASELINE_PATH} ` +
-    `set; ${history}.`
+    `Missing/unreadable behavior. ${history}.`
   );
 }
 

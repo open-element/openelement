@@ -361,10 +361,9 @@ export function readAuthorities(root: string = repoRoot): Authorities {
   }
 
   const adrIds = new Set<string>();
-  for (const dir of ['docs/adr', 'docs/legacy/adr']) {
-    const path = join(root, dir);
-    if (!existsSync(path)) continue;
-    for (const entry of readdirSync(path)) {
+  const adrDir = join(root, 'docs/adr');
+  if (existsSync(adrDir)) {
+    for (const entry of readdirSync(adrDir)) {
       const match = /^ADR-(\d{4})/.exec(entry);
       if (match) adrIds.add(match[1]!);
     }

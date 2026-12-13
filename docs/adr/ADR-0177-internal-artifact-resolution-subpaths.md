@@ -68,8 +68,7 @@ The deviation is traded against:
   measurement is **not** delivered by this record; it remains an open obligation
   (`ADR-0174`:12-13 says size attribution is NOT RUN).
 - **P5 / P6 / P8** — the deviation carries one written retirement condition,
-  owned by this single record; `package.json`:5, `16b-MN` and any checker are
-  derived pointers, not additional owners.
+  owned by this record. The package manifest and checks reflect that decision.
 
 ### Written retirement condition
 
@@ -93,7 +92,7 @@ the naming-boundary assertion does not exist there today.
 | --- | --- |
 | `@openelement/tools-repo#interface:snapshot` (`tools/repo/check-public-interface-snapshot.ts`) | only that `exports` and snapshot agree; at retirement, that `publicSymbols` behind both subpaths is zero. It cannot alone decide ADR-0137 §1 compliance. |
 | `@openelement/tools-release#graph:check` (`tools/release/check-package-graph.ts`) + `@openelement/tools-repo#esm:boundary-check` + `export-files:check` | zero importers / zero external resolution in the packed tarball and module graph — the only decidable source of that predicate. |
-| `@openelement/tools-release#package-artifacts:check:prepacked` + `gate:packed` + `@openelement/tools-repo#gate:release` | both green at the same SHA, per the [qualification contract](../architecture/alpha16-18-execution-plan.md#retained-platform-concerns). Browser coverage still requires its own result. |
+| `@openelement/tools-release#package-artifacts:check:prepacked` + `gate:packed` + `@openelement/tools-repo#gate:release` | both green at the same SHA, per the [Runtime qualification](../architecture/compiler-and-element-runtime.md#qualification). Browser coverage still requires its own result. |
 
 Adding a naming-boundary assertion to `check-public-interface-snapshot.ts` would
 be a **gate-policy change**, and this record does not make it. The risk register
@@ -123,14 +122,6 @@ queue that does not exist.
   emitted-code import targets rather than author-facing entry variants.
 
 ## Amendment (2026-11-20): the third `/internal/*` subpath, `./internal/compiled/leaf-runtime`
-
-Append-only amendment. Owner-approved 2026-11-20 under the delegated in-session
-remediation authorization recorded in
-[historical execution plan §18](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md#18-dated-amendment-2026-11-20-owner-approved-remediation-of-pr-1804) (§18.5 for the
-authorization, §18.7 for the record form). The Context and Decision sections
-above stay as written; this amendment records that their premise — "two export
-subpaths", "the public surface is neither widened nor renamed" — no longer
-describes the tree, and states the later reading.
 
 ### The third subpath and why it is internal
 

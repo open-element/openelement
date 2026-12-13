@@ -6,7 +6,7 @@ summary: What counts as a production browser entry, how to check the emitted gra
 
 # Production browser entry applicability
 
-The browser graph check fails when a module from the `hono` package is rendered into a chunk reachable from a production browser entry or island activation root. The Router client build writes the entry graph under `<outDir>/client/.vite/oe-browser-entry-graph.json`. The checker evaluates the artifacts it receives. The release evidence separately names every applicable build and explains any omission. [Release qualification](./alpha16-18-execution-plan.md#release-qualification)
+The browser graph check fails when a module from the `hono` package is rendered into a chunk reachable from a production browser entry or island activation root. The Router client build writes the entry graph under `<outDir>/client/.vite/oe-browser-entry-graph.json`. The checker evaluates the artifacts it receives. The release evidence separately names every applicable build and explains any omission. [Runtime qualification](./compiler-and-element-runtime.md#qualification)
 
 ## Applicable builds
 

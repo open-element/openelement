@@ -48,7 +48,7 @@ decisions, compatibility contracts and required release evidence belong here.
 
 ## Architecture review
 
-Review every change against [docs/architecture/design-principles.md](./docs/architecture/design-principles.md): the four-question gate (P7) applies to ordinary pull requests — the fields are in the pull request template — and deviations follow the comply-or-explain rule. Current architecture belongs in `docs/architecture`; closed decision records remain available through fixed Git references in `docs/adr/README.md`. The current view of in-force documents is the generated [architecture index](./docs/architecture/README.md); documents that leave the tree are registered in [docs/history.json](./docs/history.json) and the [archive and removal register](./docs/legacy/README.md).
+Use the [design principles](./docs/architecture/design-principles.md) to review each change. The pull request template covers the four questions in P7. Explain any deviations. The [architecture index](./docs/architecture/README.md) lists current contracts and the [ADR index](./docs/adr/README.md) lists decisions. Git history preserves removed documents.
 
 ## When an ADR is required
 

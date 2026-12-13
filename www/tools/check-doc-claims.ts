@@ -22,7 +22,7 @@
  *   4. package subpaths      -> the packages' own `exports` maps
  *   5. gate step counts      -> tools/repo|release package.json gate definitions
  *   6. CI job names/counts   -> .github/workflows/*.yml
- *   7. ADR references        -> docs/adr/ADR-*.md + docs/legacy/adr/ADR-*.md
+ *   7. ADR references        -> docs/adr/ADR-*.md
  *   8. repo path references  -> the tree itself
  *   9. bilingual parity      -> the content tree's own file pairs
  *  10. description budget    -> POLICY (a declared bound, not a fact): the
