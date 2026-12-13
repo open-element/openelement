@@ -16,7 +16,7 @@ Vite owns supported build integration. Hono owns HTTP context and middleware mec
 deployment target, not an application model. These dependencies must not become competing owners
 of route identity, page selection, or document meaning.
 
-No example, hosted site, desktop shell, or SaaS application may add an app-specific concept to the
+No example, hosted site, desktop shell, or hosted application may add an app-specific concept to the
 public Router contract without an independently reviewed boundary decision.
 
 ## Verification

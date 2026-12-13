@@ -384,7 +384,7 @@ export function generateClientEntry(
       preload,
       idleFallbackTimeoutMs: ${IDLE_FALLBACK_TIMEOUT_MS},
       strategies: { ${strategies.join(', ')} },
-      ${options.enhancedForms ? `actionHeader: ${quoteGeneratedJavaScriptValue(ACTION_FETCH_HEADER)}, observeFormEnhancement,` : ''}
+      ${options.enhancedForms ? `enhance: (log, tags, observeVisible) => observeFormEnhancement({ log, tags, observeVisible, win: window, doc: document, actionHeader: ${quoteGeneratedJavaScriptValue(ACTION_FETCH_HEADER)} }),` : ''}
     });`;
   }
 

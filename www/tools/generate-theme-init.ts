@@ -37,8 +37,13 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 export const CONTRACT_SOURCE = 'packages/ui/src/theme-contract.ts';
 export const THEME_INIT_ARTIFACT = 'www/public/theme-init.js';
 
+// This import-free script combines the site's shell and the UI theme contract.
+// Both use the Expat (MIT) license. Bundled dependencies need separate review.
 const GENERATED_HEADER = [
   '// GENERATED FILE — do not edit.',
+  '// @license magnet:?xt=urn:btih:d3d9a9a6595521f9666a5e94cc830dab83b65699&dn=expat.txt Expat',
+  '// Copyright (c) 2026 openelement author and Zhi',
+  '// https://github.com/open-element/openelement/blob/main/LICENSE',
   `// Source: ${CONTRACT_SOURCE}`,
   '// Search intent key: www/app/site-ui/open-search-shared.ts',
   '// Generator: www/tools/generate-theme-init.ts (--check enforces byte equality).',
@@ -239,6 +244,7 @@ ${compiledContract}
     // Ignore errors: the marker is diagnostic only.
   }
 })();
+// @license-end
 `;
 }
 

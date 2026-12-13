@@ -134,8 +134,13 @@ test.describe('Link Navigation', () => {
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('the homepage links to a complete, readable guide document', async ({ page }) => {
-    const home = await page.goto('/', { waitUntil: 'domcontentloaded' });
+  test('native links work across documents without JavaScript responses', async ({ page }) => {
+    const scripts: string[] = [];
+    page.on('response', (response) => {
+      const path = new URL(response.url()).pathname;
+      if (/\.[cm]?js$/.test(path)) scripts.push(path);
+    });
+    const home = await page.goto('/');
     expect(home?.status()).toBe(200);
     const guideResponse = page.waitForResponse(
       (response) =>
@@ -145,8 +150,14 @@ test.describe('without JavaScript', () => {
     await page.getByRole('link', { name: 'Start building', exact: true }).first().click();
     const guide = await guideResponse;
     expect(guide.status()).toBe(200);
+    await page.waitForLoadState('load');
     await expect(page.getByRole('heading', { level: 1, name: 'Getting Started' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: /^Install/ })).toBeVisible();
+    await page.locator('a[href="/reference/"]:visible').first().click();
+    await expect(page).toHaveURL(/\/reference\/?$/);
+    await expect(page.getByRole('main').first()).toBeVisible();
+    await page.waitForLoadState('load');
+    expect(scripts).toEqual([]);
   });
 });
 

@@ -96,7 +96,7 @@ export function renderNotFoundRoute(
       route.path,
     )}, { locale: __pageContext.locale, routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
   );
-  lines.push(`    return c.html(wrapInDocument(content, {`);
+  lines.push(`    return __documentResponse(c, content, documentStreamParts({`);
   for (const optionLine of documentWrapOptionsLines({
     contentExpr: 'content',
     titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,
@@ -112,7 +112,7 @@ export function renderNotFoundRoute(
   lines.push(`    if (__isOpenElementRedirect(err)) return c.redirect(err.location, err.status);`);
   lines.push(`    console.error('[openElement] 404 page render failed:', err);`);
   lines.push(
-    `    return c.html(wrapInDocument(__statusHtml("404 Not Found", "Not Found"), { title: "404 Not Found", lang: ${quoteGeneratedJavaScriptValue(
+    `    return __documentResponse(c, __statusHtml("404 Not Found", "Not Found"), documentStreamParts({ title: "404 Not Found", lang: ${quoteGeneratedJavaScriptValue(
       docConfig.lang,
     )}, headExtras: ${headExtrasExpr}, allowHeadExtrasScripts: ${JSON.stringify(
       docConfig.allowHeadExtrasScripts,

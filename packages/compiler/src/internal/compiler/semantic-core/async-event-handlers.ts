@@ -1,23 +1,29 @@
-/** Binding proof for deferred native event callbacks that contain await. */
+/** Binding proof for deferred native event callbacks. */
 import ts from 'typescript';
 import { classifyIntrinsicAttribute, isComponentTag } from './attribute-classification.ts';
 import { isValueIdentifier } from './expression-refusals.ts';
 import { hasIslandPolicyStatement } from './island-policy-statement.ts';
 import { unwrapExpression, type ResolvedModule } from './scope-resolution-contract.ts';
 
-export function asyncEventFunction(
+export function eventFunction(
   node: ts.Node,
 ): ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | undefined {
   const value = unwrapExpression(node);
   if (
-    (ts.isArrowFunction(value) ||
-      ((ts.isFunctionExpression(value) || ts.isFunctionDeclaration(value)) &&
-        value.asteriskToken === undefined &&
-        value.body !== undefined)) &&
-    ts.getModifiers(value)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)
-  ) {
+    ts.isArrowFunction(value) ||
+    ((ts.isFunctionExpression(value) || ts.isFunctionDeclaration(value)) &&
+      value.asteriskToken === undefined &&
+      value.body !== undefined)
+  )
     return value;
-  }
+}
+
+export function asyncEventFunction(node: ts.Node): ReturnType<typeof eventFunction> {
+  const value = eventFunction(node);
+  return value &&
+    ts.getModifiers(value)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)
+    ? value
+    : undefined;
 }
 
 function isNativeEventReference(node: ts.Identifier): boolean {
@@ -34,23 +40,26 @@ function isNativeEventReference(node: ts.Identifier): boolean {
 }
 
 /**
- * Setup runs before JSX attributes are lowered. Prove a local const callback
+ * Setup runs before JSX attributes are lowered. Prove a local callback
  * is used only as a native event listener before admitting its deferred body.
  */
-export function localAsyncEventBindings(
+export function localEventBindings(
   body: ts.ConciseBody | undefined,
   resolved: ResolvedModule,
-): ReadonlySet<number> {
-  const candidates = new Map<number, string>();
-  const eventBindings = new Set<number>();
+): Map<number, 'sync' | 'async'> {
+  const candidates = new Map<number, 'sync' | 'async'>();
+  const eventBindings = new Map<number, 'sync' | 'async'>();
+  const names = new Set<string>();
+  function candidate(name: ts.Identifier, node: ts.Node) {
+    const fn = eventFunction(node);
+    if (!fn) return;
+    names.add(name.text);
+    candidates.set(name.getStart(), asyncEventFunction(fn) ? 'async' : 'sync');
+  }
   if (body === undefined || !ts.isBlock(body)) return eventBindings;
   for (const statement of body.statements) {
-    if (
-      ts.isFunctionDeclaration(statement) &&
-      statement.name !== undefined &&
-      asyncEventFunction(statement) !== undefined
-    ) {
-      candidates.set(statement.name.getStart(), statement.name.text);
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      candidate(statement.name, statement);
       continue;
     }
     if (
@@ -59,24 +68,20 @@ export function localAsyncEventBindings(
     )
       continue;
     for (const declaration of statement.declarationList.declarations) {
-      if (
-        ts.isIdentifier(declaration.name) &&
-        declaration.initializer !== undefined &&
-        asyncEventFunction(declaration.initializer) !== undefined
-      ) {
-        candidates.set(declaration.name.getStart(), declaration.name.text);
-      }
+      if (ts.isIdentifier(declaration.name) && declaration.initializer)
+        candidate(declaration.name, declaration.initializer);
     }
   }
   if (candidates.size === 0) return eventBindings;
 
-  const names = new Set(candidates.values());
   const visit = (node: ts.Node): void => {
     if (ts.isPartOfTypeNode(node)) return;
     if (ts.isIdentifier(node) && names.has(node.text) && isValueIdentifier(node)) {
       const start = resolved.resolveIdentifier(node)?.declarationSpan.start;
-      if (start !== undefined && candidates.has(start) && node.getStart() !== start) {
-        if (isNativeEventReference(node)) eventBindings.add(start);
+      if (start === undefined) return;
+      const kind = candidates.get(start);
+      if (kind && node.getStart() !== start) {
+        if (isNativeEventReference(node)) eventBindings.set(start, kind);
         else {
           candidates.delete(start);
           eventBindings.delete(start);
@@ -92,12 +97,12 @@ export function localAsyncEventBindings(
 export function isAsyncEventValue(
   node: ts.Node,
   resolved: ResolvedModule,
-  bindings: ReadonlySet<number>,
+  bindings: ReadonlyMap<number, 'sync' | 'async'>,
 ): boolean {
   const value = unwrapExpression(node);
   if (ts.isIdentifier(value)) {
     const start = resolved.resolveIdentifier(value)?.declarationSpan.start;
-    return start !== undefined && bindings.has(start);
+    return start !== undefined && bindings.get(start) === 'async';
   }
   return asyncEventFunction(value) !== undefined;
 }

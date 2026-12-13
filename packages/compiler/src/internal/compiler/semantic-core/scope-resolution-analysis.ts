@@ -1,6 +1,6 @@
 /** Resolve reads, captures, dependencies and provable TDZ diagnostics. */
 import ts from 'typescript';
-import { isBindingWrite, isValueIdentifier } from './expression-refusals.ts';
+import { inEventBody, isBindingWrite, isValueIdentifier } from './expression-refusals.ts';
 import {
   bindingKey,
   CONTEXT_REFUSAL_FACTS,
@@ -19,6 +19,7 @@ import {
   type ComponentFunction,
   type ScopeDiagnostic,
   type ScopeNode,
+  type SourceSpan,
   type UnresolvedRead,
 } from './scope-resolution-contract.ts';
 import type { ScopeResolver } from './scope-resolution-core.ts';
@@ -275,9 +276,11 @@ export const analysisMethods = {
     this: ScopeResolver,
     node: ts.Node,
     mode: EvaluationMode,
+    eventRoot?: ts.FunctionLikeDeclaration,
   ): ExpressionResolution {
     const reads: ResolvedRead[] = [];
     const seen = new Set<string>();
+    let writes: Map<string, SourceSpan> | undefined;
     const diagnostics: ScopeDiagnostic[] = [];
     const unresolvedReads: UnresolvedRead[] = [];
     const dependencies: BindingId[] = [];
@@ -290,7 +293,11 @@ export const analysisMethods = {
         const start = current.getStart(this.sf);
         const readScope = this.scopeAt(start);
         const binding =
-          this.lookupAuthored(current, readScope) ?? this.builtinBinding(current.text);
+          this.lookupAuthored(current, readScope) ??
+          this.builtinBinding(
+            current.text,
+            current.text === 'fetch' && inEventBody(current, eventRoot),
+          );
         if (binding === undefined) {
           const span = this.spanOfNode(current);
           unresolvedReads.push({ name: current.text, span });
@@ -325,6 +332,9 @@ export const analysisMethods = {
           binding.declarationSpan.start < node.getEnd();
         if (declaredInsideExpression) return;
         const key = bindingKey(binding.id);
+        if ((mode === 'handler' || mode === 'setup') && isBindingWrite(current)) {
+          (writes ??= new Map()).set(key, this.spanOfNode(current));
+        }
         if (binding.origin.form === 'prop-param' && propMembers.get(key) !== null) {
           const field = directPropMember(current);
           if (field === null) {
@@ -384,7 +394,10 @@ export const analysisMethods = {
     return {
       mode,
       reads: reads.map((read) => {
-        const fields = propMembers.get(bindingKey(read.binding));
+        const key = bindingKey(read.binding);
+        const write = writes?.get(key);
+        if (write) read = { ...read, write };
+        const fields = propMembers.get(key);
         return fields === undefined
           ? read
           : { ...read, propMembers: fields === null ? null : [...fields] };
@@ -411,7 +424,7 @@ export const analysisMethods = {
       diagnostics: Object.freeze([...this.diagnostics]),
       scopes: Object.freeze([...this.scopes]),
       bindings: Object.freeze(bindings),
-      resolveExpression: (node, mode) => this.resolveExpression(node, mode),
+      resolveExpression: (node, mode, eventRoot) => this.resolveExpression(node, mode, eventRoot),
       resolveIdentifier: (node) => this.resolveIdentifier(node),
     };
   },

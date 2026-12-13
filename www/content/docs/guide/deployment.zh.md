@@ -120,9 +120,9 @@ Nitro 将 Worker 模块写入 `.output/server/index.mjs`，将校验过的静态
 
 `npm run dev` 启动 Vite dev server；router 的 dev 管线通过 `@hono/vite-dev-server` 伺服生成的 Hono 入口，因此 routes、loader 与 action 在 dev 下运行在与构建相同的生成入口上。
 
-### 启用或升级开发服务器依赖
+### 开发服务器依赖
 
-若已有项目是通过较早版本的脚手架生成的，或你手动启用 Router 的可选开发服务器，请将项目的开发依赖设为 `@hono/vite-dev-server@^0.25.3` 和 `hono@^4.13.16`。源码预览的脚手架已生成下列配置。按照项目使用的包管理器合并以下设置。
+可选的 Router 开发服务器使用开发依赖 `@hono/vite-dev-server@^0.25.3` 和 `hono@^4.13.16`。脚手架包含以下配置。
 
 npm 与 Bun 1.4+ 读取根目录 `package.json` 中的嵌套 `overrides`。合并以下配置，再运行 `npm install` 或 `bun install`。
 
@@ -202,7 +202,7 @@ echo 'artifact answers: static 200, private 404, action 422'
 
 ## 产物兼容性
 
-每次部署都使用同一次 `npm run build` 的完整输出，同时更新静态 HTML、浏览器资源和请求时服务端入口。静态托管器只应接收公开输出，服务端模块和清单留在应用部署环境。
+部署时，HTML、浏览器资源和服务端入口应来自同一次 `npm run build`。Alpha19 的 Router 只读取版本为 3 的 `dist/publish-manifest.json`。部署前在项目根目录运行 `npx oe publish --check`。静态托管平台只上传 `dist-public/`，服务端模块和清单留在应用部署环境。
 
 ## 另见
 

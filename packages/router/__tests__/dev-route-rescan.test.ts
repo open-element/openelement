@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import * as packages from '../src/vite/plugin-scan-packages.ts';
 import { join } from 'node:path';
 import { DEV_STYLE_LINKS_MODULE_ID } from '../src/vite/dev-style-components.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
@@ -41,6 +42,8 @@ export default definePage({
 `;
 
 type Hooked = {
+  config?: (config: unknown, env: unknown) => Promise<unknown>;
+  configResolved?: (config: unknown) => void;
   buildStart?: () => Promise<void>;
   configureServer?: (server: unknown) => void;
   load?: (id: string) => unknown;
@@ -141,6 +144,8 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     const virtualEntry = plugins.find(
       (p) => (p as { name?: string }).name === 'open:virtual-entry',
     )!;
+    await core.config!({ root: dir }, { command: 'serve', mode: 'development' });
+    core.configResolved!({ root: dir });
     await core.buildStart!();
     const devStyles = plugins.find(
       (plugin) => (plugin as { name?: string }).name === 'open:style-components-dev',
@@ -153,10 +158,7 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     const sent: unknown[] = [];
     const invalidated: string[] = [];
     const graphs = testDevModuleGraphs((id, env) => invalidated.push(env + ':' + id));
-    for (const graph of [
-      graphs.moduleGraph,
-      ...Object.values(graphs.environments).map((e) => e.moduleGraph),
-    ]) {
+    for (const { moduleGraph: graph } of Object.values(graphs.environments)) {
       Object.defineProperty(graph, 'idToModuleMap', {
         get() {
           throw new Error('unexpected module graph traversal');
@@ -164,7 +166,7 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
       });
     }
     await core.configureServer!({
-      config: { root: dir },
+      config: { root: dir, server: { hmr: { overlay: false } } },
       watcher,
       hot: { send: (value: unknown) => sent.push(value) },
       ...graphs,
@@ -193,6 +195,73 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
         expect(invalidated).toContain(env + ':' + mdxVirtualModuleId(normalizeModuleId(path)));
       }
     }
+
+    // Disabling the overlay keeps text patches but delegates syntax errors to a reload.
+    const page = `import { definePage } from '@openelement/router';
+export const Page = () => <h1>First</h1>;
+export default definePage(Page);`;
+    const save = async (source: string, watched = routeFile) => {
+      sent.length = 0;
+      await writeFile(routeFile, source);
+      watcher.emit('change', watched);
+      await waitFor(() => sent.length > 0, 'page update without overlay');
+      return sent[0];
+    };
+    expect(await save(page)).toMatchObject({ type: 'full-reload' });
+    expect(await save(page.replace('First', 'Second'))).toMatchObject({
+      type: 'custom',
+      event: 'open:page-text',
+      data: { from: 'First', to: 'Second' },
+    });
+    // The second change arrives after the debounce pass already delivered the patch.
+    sent.length = 0;
+    invalidated.length = 0;
+    watcher.emit('change', routeFile);
+    await waitFor(
+      () => invalidated.includes('ssr:' + DEV_STYLE_LINKS_MODULE_ID),
+      'duplicate page change rescan',
+    );
+    expect(sent).toEqual([]);
+    expect(await save(page.replace('First', 'Third'))).toMatchObject({
+      event: 'open:page-text',
+      data: { from: 'Second', to: 'Third' },
+    });
+    // The rescan publishes B before admission fails. The browser still has A.
+    const missed = page.replace('First', 'Third').replace('<h1>', '<h1 class="new">');
+    const admission = vi
+      .spyOn(packages, 'collectPackageAdmission')
+      .mockRejectedValueOnce(new Error('admission failed'));
+    try {
+      sent.length = 0;
+      await writeFile(routeFile, missed);
+      watcher.emit('change', routeFile);
+      await waitFor(() => admission.mock.calls.length > 0, 'failed admission after route scan');
+      expect(sent).toEqual([]);
+    } finally {
+      admission.mockRestore();
+    }
+    // C differs from B only by text. A patch would strand the old class.
+    expect(await save(missed.replace('Third', 'Fourth'))).toMatchObject({ type: 'full-reload' });
+    expect(await save(missed.replace('Third', 'Fifth'))).toMatchObject({
+      event: 'open:page-text',
+      data: { from: 'Fourth', to: 'Fifth' },
+    });
+    // Chokidar reports the link, but only SSR knows the real path has a shared importer.
+    const linkedDir = join(dir, 'linked-routes');
+    await symlink(routesDir, linkedDir, 'junction');
+    const physical = normalizeModuleId(realpathSync.native(routeFile));
+    graphs.environments.ssr.moduleGraph.getModulesByFile = (file) =>
+      file === physical
+        ? new Set([{ id: physical, importers: new Set([{ id: '/shared.ts', type: 'js' }]) }])
+        : new Set();
+    expect(
+      await save(missed.replace('Third', 'Fifth'), join(linkedDir, 'index.tsx')),
+    ).toMatchObject({
+      type: 'full-reload',
+    });
+    expect(invalidated).toContain('ssr:' + physical);
+    expect(await save(missed.replace('Third', 'Sixth'))).toMatchObject({ type: 'full-reload' });
+    expect(await save(page + '\nconst broken = ;')).toMatchObject({ type: 'full-reload' });
   } finally {
     await rm(dir, { recursive: true }).catch(() => {});
   }

@@ -368,8 +368,8 @@ export class ScopeResolver {
     return undefined;
   }
 
-  builtinBinding(name: string): MutableBinding | undefined {
-    if (!this.declaredGlobals.has(name)) return undefined;
+  builtinBinding(name: string, eventGlobal = false): MutableBinding | undefined {
+    if (!eventGlobal && !this.declaredGlobals.has(name)) return undefined;
     const existing = this.builtins.get(name);
     if (existing !== undefined) return existing;
     const span = emptySpan(this.file);

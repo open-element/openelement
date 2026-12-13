@@ -35,6 +35,7 @@ export { createGeneratedElementContext, GeneratedElementForm };
 export {
   createDirectLightElementClass,
   createDirectShadowElementClass,
+  createDirectShadowClient,
   createDirectShadowElementClassWithProjection,
 } from './direct-shadow.ts';
 export { generatedElementLedger };

@@ -137,6 +137,8 @@ export interface ResolvedRead {
   readonly span: SourceSpan;
   /** True when the read crosses a function boundary (§5), builtins excepted. */
   readonly capture: boolean;
+  /** A handler may write the same binding after reading it. */
+  readonly write?: SourceSpan;
   /** Outer prop fields for named and destructured reads. Null means the
    * whole record escaped, absent means this is not a prop read. */
   readonly propMembers?: readonly string[] | null;
@@ -282,7 +284,11 @@ export interface ResolvedModule {
    * this module's `sourceFile`; the call is pure (returns fresh diagnostics)
    * and reads the final binding classifications built by `resolveModule`.
    */
-  resolveExpression(node: ts.Node, mode: EvaluationMode): ExpressionResolution;
+  resolveExpression(
+    node: ts.Node,
+    mode: EvaluationMode,
+    eventRoot?: ts.FunctionLikeDeclaration,
+  ): ExpressionResolution;
   /**
    * Lexical resolution of one value-position identifier occurrence (no
    * diagnostics). A declaration/property-name occurrence has no meaning here;

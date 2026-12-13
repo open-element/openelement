@@ -96,11 +96,8 @@ plain disconnect or leak per-connection resources — both contradict ADR-0173.
   **source** baseline; the published packages remain `v1.0.0-alpha.15` and do
   not contain this surface, so nothing unversioned mutates a shipped artifact.
   The next release line carries it (no version bump in this change).
-- The slice ships a greenfield surface, so no consumer migration is pending.
-- `16b-LC` gains a delivered root half; its nested/hostless obligation and
-  connection-scope helpers remain open rows in
-  [the historical migration record](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/16b-migration-note.md), **inside the
-  existing slice** — this record introduces no new slice label.
+- This change delivered root lifecycle hooks. Nested and hostless components
+  and connection-scoped helpers remained outside its scope.
 
 ## Retirement conditions (P5)
 
@@ -244,7 +241,7 @@ a second styling channel.
   set. A component that never reads it never attaches internals.
 - The generated connect/dispose env object and the shell-built change event both
   carry it; the change event builds it lazily for the same reason.
-- Generated hosts also join the class lane's `themeManager` broadcast
+- Generated hosts also join the shared `themeHosts` broadcast
   (`data-theme` mirror on connect and on document changes): the shared component
   sheet carries `:root, :host` light defaults whose dark overrides key off
   `[data-theme]` on the host, so without the mirror a generated shadow root

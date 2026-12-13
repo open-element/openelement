@@ -214,7 +214,7 @@ test('renderEntry: ADR-0121 hardening wiring is present in the action codegen', 
   expect(code).toContain("c.header('Vary', __actionFetchHeader);");
   // #943: successful GET pages relax to private,no-cache (bfcache/scroll
   // restoration); the no-store baseline above still guards every other kind.
-  expect(code).toContain("c.header('Cache-Control', 'private, no-cache');");
+  expect(code).toContain('documentResponse: __documentResponse,');
   // #572: non-GET/POST methods on page routes are a defined 405.
   expect(code).toContain('const __routeRecords = [');
   expect(code).toContain('app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });');
@@ -267,15 +267,12 @@ test('renderEntry: private,no-cache is emitted only after a successful render (#
   const desc = buildEntryDescriptor(basicRoutes, {});
   const code = renderEntry(desc);
 
-  // The Cache-Control relaxation must sit between the shell render and the
-  // response return: emitted BEFORE __renderLayout it leaks onto the
-  // redirect/notFound/error responses produced by the catch block below.
   const renderIndex = code.indexOf('__renderLayout(__content,');
-  const relaxIndex = code.indexOf("c.header('Cache-Control', 'private, no-cache');");
-  const returnIndex = code.indexOf('return c.html(wrapInDocument(content, {', relaxIndex);
-  expect(renderIndex > 0, 'shell render must be emitted').toEqual(true);
-  expect(relaxIndex > renderIndex, 'private,no-cache must follow the shell render').toEqual(true);
-  expect(returnIndex > relaxIndex, 'private,no-cache must precede the 200 return').toEqual(true);
+  const success = 'return __documentResponse(c, content, documentStreamParts({';
+  expect(renderIndex).toBeGreaterThan(0);
+  expect(code.indexOf(success)).toBeGreaterThan(renderIndex);
+  expect(code.indexOf(success)).toBeLessThan(code.indexOf('} catch (err)', renderIndex));
+  expect(code).not.toContain("c.header('Cache-Control', 'private, no-cache');");
 });
 
 test('renderEntry: client script selection follows the wrapped 404 and error content (#1067)', () => {
@@ -286,13 +283,13 @@ test('renderEntry: client script selection follows the wrapped 404 and error con
   const code = renderEntry(buildEntryDescriptor(routes, {}));
 
   expect(code).toContain(
-    'return c.html(wrapInDocument(__statusHtml("404 Not Found", err.message || "Not Found"), {',
+    'return __documentResponse(c, __statusHtml("404 Not Found", err.message || "Not Found"), documentStreamParts({',
   );
-  expect(code).toContain('return c.html(wrapInDocument(errorContent, {');
+  expect(code).toContain('return __documentResponse(c, errorContent, documentStreamParts({');
   const notFoundBody = code.slice(code.indexOf('app.notFound('));
-  expect(notFoundBody).toContain('return c.html(wrapInDocument(content, {');
+  expect(notFoundBody).toContain('return __documentResponse(c, content, documentStreamParts({');
   expect(notFoundBody).toContain(
-    'return c.html(wrapInDocument(__statusHtml("404 Not Found", "Not Found"), {',
+    'return __documentResponse(c, __statusHtml("404 Not Found", "Not Found"), documentStreamParts({',
   );
   expect(code.includes('__withDevClientScript')).toEqual(false);
   expect(code).toContain('...__clientDocumentResources(content),');
@@ -437,7 +434,7 @@ test('renderEntry: /404 page route emits the styled notFound fallback (#923)', (
   expect(code).toContain('__renderLayout(__content, c.req.path || "/404",');
   // Fallback renders with a forced 404 status and degrades to the plain
   // status page on failure — never a 500 from the fallback itself.
-  expect(code).toContain('wrapInDocument(content, {');
+  expect(code).toContain('__documentResponse(c, content, documentStreamParts({');
   expect(code).toContain('}), 404)');
   expect(code).toContain('__statusHtml("404 Not Found", "Not Found")');
 });

@@ -46,8 +46,6 @@ export interface CriticalStyleAsset {
   crossorigin?: 'anonymous' | 'use-credentials';
   /** Emit a preload hint before the stylesheet link. Defaults to true. */
   preload?: boolean;
-  /** Mark an external stylesheet as intentionally non-blocking. */
-  renderBlocking?: boolean;
 }
 
 export interface CriticalInlineScriptAsset {
@@ -58,13 +56,9 @@ export interface CriticalInlineScriptAsset {
 export interface CriticalAssetsOptions {
   fonts?: CriticalFontAsset[];
   styles?: Array<CriticalStyleAsset | string>;
-  /** Alias for styles accepted by config producers. */
-  stylesheets?: Array<CriticalStyleAsset | string>;
   inlineScripts?: Array<string | CriticalInlineScriptAsset>;
   /** Allow intentional external render-blocking styles/scripts. */
   allowExternalRenderBlocking?: boolean;
-  /** Alias retained only within this build-side config shape. */
-  allowRenderBlockingExternal?: boolean;
   /** Minify inline CSS. Defaults to true. */
   minifyInlineStyles?: boolean;
   /** Origin used to distinguish same-origin and cross-origin absolute URLs. */
@@ -265,13 +259,11 @@ function renderStyle(style: unknown, index: number, config: CriticalAssetsView):
   }
 
   const safeHref = safeUrl(href, `criticalAssets.styles[${index}].href`);
-  const renderBlocking = value.renderBlocking !== false;
-  const allowExternal =
-    config.allowExternalRenderBlocking === true || config.allowRenderBlockingExternal === true;
-  if (renderBlocking && isCrossOrigin(href!, config.origin) && !allowExternal) {
+  const allowExternal = config.allowExternalRenderBlocking === true;
+  if (isCrossOrigin(href!, config.origin) && !allowExternal) {
     throw new OpenElementError(
       `criticalAssets.styles[${index}] is a cross-origin render-blocking stylesheet; ` +
-        'set renderBlocking:false or explicitly allowExternalRenderBlocking:true',
+        'set allowExternalRenderBlocking:true to permit it',
       { code: 'CRITICAL_EXTERNAL_BLOCKING_ASSET', statusCode: 400, recoverable: false },
     );
   }
@@ -320,80 +312,50 @@ function renderInlineScript(script: unknown, index: number): string {
 interface CriticalAssetsView {
   fonts?: unknown;
   styles?: unknown;
-  stylesheets?: unknown;
   inlineScripts?: unknown;
   allowExternalRenderBlocking?: unknown;
-  allowRenderBlockingExternal?: unknown;
   minifyInlineStyles?: unknown;
   origin?: string;
 }
 
 function normalizeConfig(input: unknown): CriticalAssetsView | undefined {
   const options = asRecord(input, 'createOpenPlugin options');
-  const candidate =
-    options.criticalAssets ??
-    options.critical ??
-    (typeof options.performance === 'object' && options.performance !== null
-      ? (options.performance as RecordLike).criticalAssets
-      : undefined);
+  const candidate = options.criticalAssets;
   if (candidate === undefined) return undefined;
   const record = asRecord(candidate, 'criticalAssets');
   return {
     fonts: record.fonts,
     styles: record.styles,
-    stylesheets: record.stylesheets,
     inlineScripts: record.inlineScripts,
     allowExternalRenderBlocking: record.allowExternalRenderBlocking,
-    allowRenderBlockingExternal: record.allowRenderBlockingExternal,
     minifyInlineStyles: record.minifyInlineStyles,
     origin: typeof record.origin === 'string' ? record.origin : undefined,
   };
 }
 
-/**
- * Serialize critical assets from the complete adapter options object. The
- * result is joined with the validated legacy head extras by plugin.ts.
- */
-export function buildCriticalHeadExtras(input: unknown): CriticalAssetsResult {
+export function buildCriticalHeadExtras(
+  input: unknown,
+  scripts: readonly { src: string; defer?: boolean }[] = [],
+): CriticalAssetsResult {
   const config = normalizeConfig(input);
   if (!config) return { headExtras: undefined, allowHeadExtrasScripts: false };
   const fragments: string[] = [];
   const fonts = arrayValue(config.fonts, 'criticalAssets.fonts');
   for (const [index, font] of fonts.entries()) fragments.push(renderFont(font, index));
-  const styles = arrayValue(config.styles ?? config.stylesheets, 'criticalAssets.styles');
+  const styles = arrayValue(config.styles, 'criticalAssets.styles');
   for (const [index, style] of styles.entries()) fragments.push(renderStyle(style, index, config));
   const inlineScripts = arrayValue(config.inlineScripts, 'criticalAssets.inlineScripts');
   for (const [index, script] of inlineScripts.entries()) {
     fragments.push(renderInlineScript(script, index));
   }
 
-  // The opt-in critical policy also diagnoses sync external scripts in the
-  // legacy structured inject channel. Existing apps retain their old behavior
-  // unless they opt into criticalAssets, keeping this convention incremental.
-  const inputRecord = asRecord(input, 'createOpenPlugin options');
-  const inject = inputRecord.inject;
-  if (inject && typeof inject === 'object') {
-    const scripts = (inject as RecordLike).scripts;
-    if (
-      Array.isArray(scripts) &&
-      config.allowExternalRenderBlocking !== true &&
-      config.allowRenderBlockingExternal !== true
-    ) {
-      for (const [index, script] of scripts.entries()) {
-        const record =
-          typeof script === 'string'
-            ? { src: script }
-            : asRecord(script, `inject.scripts[${index}]`);
-        const src = stringValue(record.src, `inject.scripts[${index}].src`);
-        const asyncValue = record.async === true;
-        const deferValue = record.defer === true;
-        if (!asyncValue && !deferValue && isCrossOrigin(src, config.origin)) {
-          throw new OpenElementError(
-            `inject.scripts[${index}] is a cross-origin synchronous script; ` +
-              'set defer/async or explicitly allowExternalRenderBlocking:true',
-            { code: 'CRITICAL_EXTERNAL_BLOCKING_ASSET', statusCode: 400, recoverable: false },
-          );
-        }
+  if (config.allowExternalRenderBlocking !== true) {
+    for (const [index, { src, defer }] of scripts.entries()) {
+      if (!defer && isCrossOrigin(stringValue(src, `head.scripts[${index}].src`), config.origin)) {
+        throw new OpenElementError(
+          `head.scripts[${index}] is a cross-origin synchronous script; set defer or explicitly allowExternalRenderBlocking:true`,
+          { code: 'CRITICAL_EXTERNAL_BLOCKING_ASSET', statusCode: 400, recoverable: false },
+        );
       }
     }
   }

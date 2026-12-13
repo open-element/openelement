@@ -70,6 +70,19 @@ test.describe('open-theme-toggle (generated element)', () => {
     });
   });
 
+  test('a click before the first frame flips the live document theme', async ({ page }) => {
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+      const toggle = document.createElement('open-theme-toggle');
+      document.body.append(toggle);
+      // Keep the click in the same task, ahead of the scheduled initialization.
+      toggle.shadowRoot!.querySelector('button')!.click();
+    });
+    expect(await storedTheme(page)).toBe('dark');
+    await expect(page.locator('body > open-theme-toggle')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  });
+
   test('the live document theme wins over a stale stored preference', async ({ page }) => {
     await page.evaluate(() => {
       localStorage.setItem('open-theme', 'dark');

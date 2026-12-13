@@ -14,11 +14,11 @@
 
 English | [简体中文](./README.zh.md)
 
-OpenElement is a framework for server-rendered HTML and interactive Custom Elements. **Compiler** turns JSX and TSX function components into Custom Elements and server renderers. **Element** provides the runtime. **Router** handles routes, navigation, loaders and actions.
+OpenElement is a TSX framework for sites that serve HTML first and add interaction where people need it. Use it for a documentation site with search, a product page with a price calculator, or a form that sends data to a server.
 
 ## Start with npm
 
-Use Node.js 24.2 or newer. The default command uses the npm `latest` tag, which currently serves an alpha release.
+Use Node.js 24.2 or newer. The project generator installs dependencies for you.
 
 ```sh
 npm create @openelement my-app
@@ -26,11 +26,34 @@ cd my-app
 npm run dev
 ```
 
-Open the URL printed by the dev server. Edit `app/routes/index.tsx` to change the home page. Stop the dev server, then run `npm run build` and `npm start`. Open the URL printed by the production server.
+Create `app/routes/hello.tsx` in the generated app. This page uses the starter’s counter.
 
-To follow the alpha channel, use `npm create @openelement@alpha my-app`. Check both tags with `npm view @openelement/create dist-tags`. [Changelog](./CHANGELOG.md)
+```tsx
+import { definePage } from '@openelement/router';
 
-Follow the [first app tutorial](https://openelement.org/guide/tutorial/) to add a page, an interactive island, and a form action. See the [deployment guide](https://openelement.org/guide/deployment/) for static hosting, Node, and Cloudflare Workers.
+export function HelloPage() {
+  return (
+    <section>
+      <h1>Hello, openElement</h1>
+      <my-counter></my-counter>
+    </section>
+  );
+}
+
+export default definePage(HelloPage, { head: { title: 'Hello' } });
+```
+
+Open `/hello` at the address printed by the dev server. Click **+** to change the count from 0 to 1. Reload with JavaScript disabled to see the heading and initial count in the HTML.
+
+## From page to deployment
+
+1. **Page.** Router maps the filename to `/hello`. It can render HTML at build time or on request. Remove `<my-counter></my-counter>` and this route needs no client code of its own.
+2. **Interaction.** The compiler turns `app/islands/my-counter.tsx` into a Custom Element. The Element runtime connects its buttons to the rendered counter when the browser is idle. Try changing the initial value in `signal(0)`.
+3. **Deployment.** Stop the dev server, run `npm run build`, then `npm start`. Only `dist-public/` is for static hosting. Keep `dist/server/` private and run the server for request-time routes such as `/api/ping`. See [deployment options](https://openelement.org/guide/deployment/).
+
+[Build a form](https://openelement.org/guide/tutorial/) · [Choose an example](./examples/README.md) · [Changelog](./CHANGELOG.md)
+
+The npm command uses `latest`. Run `npm view @openelement/create dist-tags` to compare versions or `npm create @openelement@alpha my-app` to select the alpha channel.
 
 ## Preview the source checkout
 
@@ -55,6 +78,5 @@ Edit `app/routes/index.tsx` to try the starter's file routing. Stop the dev serv
 | [tools](./tools) | Repository checks, release packaging and packed consumer tests |
 | [docs](./docs/architecture/README.md) | Current architecture and [decisions](./docs/adr/README.md) |
 | [www](./www) | Official documentation site and its browser tests |
-| [apps/saas](./apps/saas) | Separately governed first-party consumer app |
 
 Read the [website](https://openelement.org) or [contributor guide](./CONTRIBUTING.md). For security reports, follow the [security policy](./SECURITY.md). [MIT license](./LICENSE)

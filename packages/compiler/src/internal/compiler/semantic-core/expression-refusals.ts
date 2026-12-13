@@ -138,9 +138,9 @@ export function isBindingWrite(target: ts.Identifier | ts.BinaryExpression): boo
   return false;
 }
 
-/** An await is deferred only inside the proven listener's async body. */
-function inAsyncEventBody(
-  node: ts.AwaitExpression,
+/** Restrict deferred capabilities to the listener body, excluding nested functions. */
+export function inEventBody(
+  node: ts.Node,
   eventRoot: ts.FunctionLikeDeclaration | undefined,
 ): boolean {
   if (eventRoot === undefined) return false;
@@ -195,7 +195,7 @@ export function collectContextRefusals(
       );
       return;
     }
-    if (ts.isAwaitExpression(node) && !inAsyncEventBody(node, asyncEventRoot)) {
+    if (ts.isAwaitExpression(node) && !inEventBody(node, asyncEventRoot)) {
       diagnostics.push(
         refusal(
           sourceFile,

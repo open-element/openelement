@@ -6,9 +6,7 @@
  *
  * - the build tooling — `www/content-collections.ts` `basePath` (consumed by
  *   the nav, sitemap and article-route generators), plus the Node-only tool
- *   readers `www/tools/lib/site-lastmod.ts` (sitemap `<lastmod>`) and
- *   `www/tools/lib/site-retired.ts` (redirect fragment verification and
- *   baseline retired-title collection), which resolve a route back to the
+ *   reader `www/tools/lib/site-lastmod.ts`, which resolves a route to the
  *   article behind it through `articleBehindRoute`;
  * - the runtime article projection — `www/app/site-ui/article-page-model.ts`
  *   `articleRoutePath`, consumed by page heads, canonicals and the pager.

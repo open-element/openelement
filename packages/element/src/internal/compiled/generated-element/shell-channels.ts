@@ -10,7 +10,7 @@
  */
 import { propDependencyChannel } from '../runtime/props.ts';
 import { FirstErrorSink } from '../first-error.ts';
-import { frameworkError } from '@openelement/protocol/errors';
+import { frameworkError, RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { retainGeneratedInstance } from './driver-ownership.ts';
 import {
@@ -56,7 +56,7 @@ function attachHostChannels<T extends object>(
       get: () => {
         const createContext = state.features.context;
         if (createContext === undefined) {
-          descriptorError('the generated context channel requires context support');
+          descriptorError(verbose && 'the generated context channel requires context support');
         }
         return (state.context ??= createContext(element)).channel;
       },
@@ -211,7 +211,7 @@ export function ensureElementInternals(
 /** A light host is its own root. Check for a conflicting shadow root only on first resolution. */
 export function lightRootFor(element: HTMLElement, state: ElementState): HTMLElement {
   if (state.descriptor.rootMode !== 'light')
-    descriptorError('the light shell requires a light root');
+    descriptorError(verbose && 'the light shell requires a light root');
   if (state.root === null) {
     assertGeneratedLightRoot(element);
     state.root = element;

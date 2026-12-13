@@ -29,8 +29,7 @@
  *
  * There is no per-caller mode for an ANCHORED read: every anchored manifest
  * read in the router build goes through this policy, so a channel can no
- * longer forget to cache-bust while another remembers. The legacy package-root
- * fallback versions the imported value and bypasses this reader.
+ * longer forget to cache-bust while another remembers.
  * A re-read costs one byte read per manifest per scan (the
  * content hash); an unchanged file then answers from the cache, and a dev
  * rescan re-reads exactly the manifests an edit moved.
@@ -71,22 +70,6 @@ interface CachedManifestModule {
 }
 
 const manifestModules = new Map<string, CachedManifestModule>();
-
-/**
- * The content version of one already-imported manifest value — the fallback
- * for a load through the legacy package root. This version changes when the
- * exported value changes. The manifest subpath uses the file's byte version.
- */
-export function manifestValueVersion(value: unknown): string {
-  try {
-    return createHash('sha256')
-      .update(JSON.stringify(value) ?? 'undefined')
-      .digest('hex')
-      .slice(0, VERSION_SLICE);
-  } catch {
-    return 'unversioned';
-  }
-}
 
 /**
  * Import ONE anchored package manifest module through the shared cache-busting

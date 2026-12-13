@@ -1,20 +1,3 @@
-/**
- * docs-index.test.ts — positive and negative proof for the docs-index generator
- * and drift guard.
- *
- * The tool replaces a hand-maintained current-view document with a generated
- * one: the authority is each document's front matter plus `docs/history.json`,
- * and the view is the marker-fenced block in the two READMEs. A check that only
- * reports "0 violations on today's tree" proves nothing about whether it would
- * catch a bad tree, so every rule below is pinned in the failure direction
- * against a throwaway fixture root — never the live docs tree, which is being
- * migrated concurrently with this suite. The deterministic git port
- * (`listDeletedSince` / `existedAtBaseline`) keeps deletion-drift proof off the
- * real repository and its history.
- *
- * Coverage mirrors check-adr-index.test.ts: one assertion direction per rule,
- * with the clean round trip as the only positive case.
- */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -24,21 +7,10 @@ import {
   ARCH_DIR,
   ARCH_INDEX_PATH,
   GOVERNING_ENTRY_PATH,
-  HISTORY_PATH,
-  LEGACY_ADR_DIR,
-  LEGACY_README_PATH,
   parseFrontMatter,
-  type DocsIndexDeps,
   type DocsIndexReport,
   type DocsIndexViolation,
-  type HistoryEntry,
-  type HistoryFile,
 } from './docs-index-model.ts';
-import { renderLegacyRegister } from './docs-index-render.ts';
-
-const COMMIT = 'a'.repeat(40);
-const BASELINE_DATE = '2026-11-10';
-
 /** Hand text plus the marker pair the writer fills, never touching the prose. */
 const ARCH_README = [
   '# Architecture',
@@ -52,19 +24,9 @@ const ARCH_README = [
   '',
 ].join('\n');
 
-const LEGACY_README = [
-  '# Archive and removal register',
-  '',
-  '<!-- gen:begin docs-legacy-register -->',
-  '<!-- gen:end docs-legacy-register -->',
-  '',
-].join('\n');
-
 const ACTIVE_ALPHA_PATH = `${ARCH_DIR}/z-active.md`;
 const ACTIVE_ZETA_PATH = `${ARCH_DIR}/a-active.md`;
 const HISTORICAL_PATH = `${ARCH_DIR}/historical.md`;
-const ARCHIVED_ADR_PATH = `${LEGACY_ADR_DIR}/ADR-0001-example.md`;
-const REMOVED_PATH = `${ARCH_DIR}/old-process.md`;
 const ADR_INDEX_PATH = 'docs/adr/README.md';
 const RELEASE_STATE_PATH = 'docs/release/release-state.json';
 
@@ -78,41 +40,6 @@ function document(status: string, topic: string, summary: string, title: string)
 
 function translationDoc(target: string, title: string): string {
   return metadataDoc(['status: active', `translation_of: ${target}`], title);
-}
-
-function archivedEntry(): HistoryEntry {
-  return {
-    kind: 'archived',
-    path: ARCHIVED_ADR_PATH,
-    date: BASELINE_DATE,
-    title: 'ADR-0001: Example decision',
-    carried: 'the example decision',
-    status: 'SUPERSEDED by ADR-0009',
-    nowLivesIn: [],
-    recovery: { commit: COMMIT, path: 'docs/adr/ADR-0001-example.md' },
-  };
-}
-
-function removedEntry(): HistoryEntry {
-  return {
-    kind: 'removed',
-    path: REMOVED_PATH,
-    date: BASELINE_DATE,
-    title: 'Old process',
-    carried: 'the old process',
-    nowLivesIn: [],
-    noSuccessor: true,
-    recovery: { commit: COMMIT, path: REMOVED_PATH },
-  };
-}
-
-function baseEntries(): HistoryEntry[] {
-  return [archivedEntry(), removedEntry()];
-}
-
-function historyJson(entries: HistoryEntry[]): string {
-  const history: HistoryFile = { schemaVersion: 1, baselineCommit: COMMIT, entries };
-  return `${JSON.stringify(history, null, 2)}\n`;
 }
 
 const roots: string[] = [];
@@ -133,10 +60,7 @@ function writeRoot(files: Record<string, string>): string {
 }
 
 /** A complete, clean tree; `overrides` adds/replaces a file (null removes it). */
-function fixture(
-  overrides: Record<string, string | null> = {},
-  entries: HistoryEntry[] = baseEntries(),
-): string {
+function fixture(overrides: Record<string, string | null> = {}): string {
   const files: Record<string, string> = {
     [ARCH_INDEX_PATH]: ARCH_README,
     [ACTIVE_ALPHA_PATH]: document('active', 'Alpha topic', 'First summary.', 'Alpha doc'),
@@ -153,11 +77,8 @@ function fixture(
       'The governing entry point.',
       'Agent contract',
     ),
-    [LEGACY_README_PATH]: LEGACY_README,
-    [ARCHIVED_ADR_PATH]: '# ADR-0001: Example decision\n\nArchived record.\n',
     [ADR_INDEX_PATH]: '# Decision records\n',
     [RELEASE_STATE_PATH]: '{}\n',
-    [HISTORY_PATH]: historyJson(entries),
   };
   for (const [path, content] of Object.entries(overrides)) {
     if (content === null) delete files[path];
@@ -166,18 +87,9 @@ function fixture(
   return writeRoot(files);
 }
 
-/** Deterministic git port: the suite never shells out to a real repository. */
-function gitPorts(deleted: readonly string[] = [], atBaseline = true): DocsIndexDeps {
-  return {
-    listDeletedSince: () => [...deleted],
-    existedAtBaseline: () => atBaseline,
-  };
-}
-
-/** Settle the generated blocks around a mutation, then check the settled tree. */
-function settled(root: string, deps: DocsIndexDeps = gitPorts()): DocsIndexReport {
-  writeDocsIndex(root, deps);
-  return checkDocsIndex(root, deps);
+function settled(root: string): DocsIndexReport {
+  writeDocsIndex(root);
+  return checkDocsIndex(root);
 }
 
 function kinds(violations: DocsIndexViolation[]): string[] {
@@ -247,13 +159,10 @@ test('parseFrontMatter rejects malformed, nested and duplicate keys instead of g
 
 test('a valid tree round-trips: writeDocsIndex then checkDocsIndex is clean', () => {
   const root = fixture();
-  const deps = gitPorts();
-  const written = writeDocsIndex(root, deps);
+  const written = writeDocsIndex(root);
   expect(written.violations).toEqual([]);
-  const report = checkDocsIndex(root, deps);
+  const report = checkDocsIndex(root);
   expect(report.violations).toEqual([]);
-  expect(report.history?.baselineCommit).toBe(COMMIT);
-  expect(report.history?.entries).toHaveLength(2);
   expect(report.docs.map((doc) => `${doc.status}:${doc.topic}`).sort()).toEqual([
     'active:Agent contract',
     'active:Alpha topic',
@@ -264,22 +173,11 @@ test('a valid tree round-trips: writeDocsIndex then checkDocsIndex is clean', ()
   expect(readme).toContain('A hand-written preamble the generator must leave alone.');
   expect(readme).toContain('A hand-written coda the generator must leave alone.');
   expect(readme).toContain(report.architectureIndex);
-  expect(read(root, LEGACY_README_PATH)).toContain(report.legacyRegister);
 });
 
-test('the recovery page points to the machine register without duplicating its records', () => {
-  const entries = [archivedEntry(), removedEntry()];
-  const page = renderLegacyRegister({ schemaVersion: 1, baselineCommit: COMMIT, entries });
-  expect(page).toContain('[The recovery register](../history.json) contains 2 document records');
-  expect(page).toContain('git show <commit>:<path>');
-  for (const entry of entries) {
-    expect(page).not.toContain(entry.path);
-  }
-});
-
-test('the generated blocks sort active rows by topic and link the external entry points', () => {
+test('the generated index sorts active rows by topic and links the external entry points', () => {
   const root = fixture();
-  const written = writeDocsIndex(root, gitPorts());
+  const written = writeDocsIndex(root);
   const index = written.architectureIndex;
   const position = (marker: string): number => {
     const at = index.indexOf(marker);
@@ -300,12 +198,9 @@ test('the generated blocks sort active rows by topic and link the external entry
     '| Historical record | [Historical doc](./historical.md) | The old record. |',
   );
   expect(index).toContain('- [Active decision records](../adr/README.md)');
-  expect(index).toContain('- [Archive and removal register](../legacy/README.md)');
   expect(index).toContain('- [Release state](../release/release-state.json)');
-  expect(written.legacyRegister).toContain('../history.json');
-  expect(written.history?.entries.map(({ path, recovery }) => ({ path, recovery }))).toEqual(
-    [archivedEntry(), removedEntry()].map(({ path, recovery }) => ({ path, recovery })),
-  );
+  const current = writeDocsIndex(fixture({ [HISTORICAL_PATH]: null }));
+  expect(current.architectureIndex).not.toContain('## Historical');
 });
 
 test('regenerating the index cannot hide a missing governing link', () => {
@@ -315,8 +210,7 @@ test('regenerating the index cannot hide a missing governing link', () => {
 
 test('a hand edit inside a generated block is index-drift and never becomes the authority', () => {
   const root = fixture();
-  const deps = gitPorts();
-  const settledReport = writeDocsIndex(root, deps);
+  const settledReport = writeDocsIndex(root);
   expect(settledReport.violations).toEqual([]);
   const before = settledReport.docs.map((doc) => [doc.path, doc.topic, doc.summary]);
   const readmePath = join(root, ARCH_INDEX_PATH);
@@ -324,7 +218,7 @@ test('a hand edit inside a generated block is index-drift and never becomes the 
   const handEdited = original.replace('| Alpha topic |', '| Tampered topic |');
   expect(handEdited).not.toBe(original);
   writeFileSync(readmePath, handEdited);
-  const report = checkDocsIndex(root, deps);
+  const report = checkDocsIndex(root);
   expect(kinds(report.violations)).toEqual(['index-drift']);
   expect(report.violations[0]!.file).toBe(ARCH_INDEX_PATH);
   expect(report.architectureIndex).not.toContain('Tampered topic');
@@ -421,126 +315,33 @@ test('a translation_of target that is missing or not a listed document is report
   expect(violation.detail).toContain('not a listed document');
 });
 
-test('a removed record whose path still exists in the tree is reported', () => {
-  const entries = [
-    archivedEntry(),
-    {
-      ...removedEntry(),
-      path: ACTIVE_ALPHA_PATH,
-      recovery: { commit: COMMIT, path: ACTIVE_ALPHA_PATH },
-    },
-  ];
-  const report = settled(fixture({}, entries));
-  expect(kinds(report.violations)).toEqual(['history-removed-path-exists']);
-  const violation = expectViolation(report, 'history-removed-path-exists', HISTORY_PATH);
-  expect(violation.detail).toContain(ACTIVE_ALPHA_PATH);
-});
-
-test('an archived record whose file is missing from the archive is reported', () => {
-  const entries = [
-    archivedEntry(),
-    removedEntry(),
-    {
-      ...archivedEntry(),
-      path: `${LEGACY_ADR_DIR}/ADR-0002-missing.md`,
-      title: 'ADR-0002: Missing record',
-      recovery: { commit: COMMIT, path: 'docs/adr/ADR-0002-missing.md' },
-    },
-  ];
-  const report = settled(fixture({}, entries));
-  expect(kinds(report.violations)).toEqual(['history-archived-path-missing']);
-  expectViolation(report, 'history-archived-path-missing', HISTORY_PATH);
-});
-
-test('an archive file with no history entry is unregistered-archive', () => {
-  const report = settled(
-    fixture({ [`${LEGACY_ADR_DIR}/ADR-0002-unregistered.md`]: '# ADR-0002: Unregistered\n' }),
-  );
-  expect(kinds(report.violations)).toEqual(['unregistered-archive']);
-  const violation = expectViolation(report, 'unregistered-archive', HISTORY_PATH);
-  expect(violation.detail).toContain('ADR-0002-unregistered.md');
-});
-
-test('a nowLivesIn successor that does not exist in the tree is reported', () => {
-  const entries = [archivedEntry(), { ...removedEntry(), nowLivesIn: [`${ARCH_DIR}/gone.md`] }];
-  const report = settled(fixture({}, entries));
-  expect(kinds(report.violations)).toEqual(['history-successor-missing']);
-  const violation = expectViolation(report, 'history-successor-missing', HISTORY_PATH);
-  expect(violation.detail).toContain(`${ARCH_DIR}/gone.md`);
-});
-
-test('a removed record whose recovery.path differs from its path is reported', () => {
-  const entries = [
-    archivedEntry(),
-    { ...removedEntry(), recovery: { commit: COMMIT, path: `${ARCH_DIR}/elsewhere.md` } },
-  ];
-  const report = settled(fixture({}, entries));
-  expect(kinds(report.violations)).toEqual(['history-recovery-mismatch']);
-  expectViolation(report, 'history-recovery-mismatch', HISTORY_PATH);
-});
-
-test('a deletion since the baseline with no history entry is unregistered-removal', () => {
-  const root = fixture();
-  expect(writeDocsIndex(root, gitPorts()).violations).toEqual([]);
-  const deleted = `${ARCH_DIR}/deleted.md`;
-  const report = checkDocsIndex(root, gitPorts([deleted], true));
-  expect(kinds(report.violations)).toEqual(['unregistered-removal']);
-  const violation = expectViolation(report, 'unregistered-removal', HISTORY_PATH);
-  expect(violation.detail).toContain(deleted);
-});
-
-test('a path added and removed inside one unmerged change is not a removal', () => {
-  const root = fixture();
-  expect(writeDocsIndex(root, gitPorts()).violations).toEqual([]);
-  const neverAtBaseline = `${ARCH_DIR}/added-then-removed.md`;
-  expect(checkDocsIndex(root, gitPorts([neverAtBaseline], false)).violations).toEqual([]);
-});
-
-test('a deletion covered by an archived record recovery.path needs no removed entry', () => {
-  const root = fixture();
-  expect(writeDocsIndex(root, gitPorts()).violations).toEqual([]);
-  const preMovePath = 'docs/adr/ADR-0001-example.md';
-  expect(checkDocsIndex(root, gitPorts([preMovePath], true)).violations).toEqual([]);
-});
-
 test('a broken relative link in an active document is broken-doc-link', () => {
   const root = fixture();
-  expect(writeDocsIndex(root, gitPorts()).violations).toEqual([]);
+  expect(writeDocsIndex(root).violations).toEqual([]);
   const activeDoc = join(root, ACTIVE_ALPHA_PATH);
   writeFileSync(
     activeDoc,
     `${readFileSync(activeDoc, 'utf8')}\n[Missing note](./missing-note.md)\n`,
   );
-  const report = checkDocsIndex(root, gitPorts());
+  const report = checkDocsIndex(root);
   expect(kinds(report.violations)).toEqual(['broken-doc-link']);
   const violation = expectViolation(report, 'broken-doc-link', ACTIVE_ALPHA_PATH);
   expect(violation.detail).toContain('missing-note.md');
 });
 
-test('the same broken link inside docs/legacy/ is ignored (read-only archive)', () => {
-  const root = fixture();
-  expect(writeDocsIndex(root, gitPorts()).violations).toEqual([]);
-  const legacyReadme = join(root, LEGACY_README_PATH);
-  writeFileSync(
-    legacyReadme,
-    `${readFileSync(legacyReadme, 'utf8')}\n[Missing note](./missing-note.md)\n`,
-  );
-  expect(checkDocsIndex(root, gitPorts()).violations).toEqual([]);
-});
-
 test('two consecutive writes produce identical bytes', () => {
   const root = fixture();
-  writeDocsIndex(root, gitPorts());
-  const first = [read(root, ARCH_INDEX_PATH), read(root, LEGACY_README_PATH)];
-  writeDocsIndex(root, gitPorts());
-  expect([read(root, ARCH_INDEX_PATH), read(root, LEGACY_README_PATH)]).toEqual(first);
+  writeDocsIndex(root);
+  const first = read(root, ARCH_INDEX_PATH);
+  writeDocsIndex(root);
+  expect(read(root, ARCH_INDEX_PATH)).toEqual(first);
 });
 
 test('a missing marker pair is missing-generated-block, not silent acceptance', () => {
   const root = fixture();
-  expect(writeDocsIndex(root, gitPorts()).violations).toEqual([]);
+  expect(writeDocsIndex(root).violations).toEqual([]);
   write(root, ARCH_INDEX_PATH, '# Architecture\n\nHand text with the generated block removed.\n');
-  const report = checkDocsIndex(root, gitPorts());
+  const report = checkDocsIndex(root);
   expect(kinds(report.violations)).toEqual(['missing-generated-block']);
   expect(report.violations[0]!.file).toBe(ARCH_INDEX_PATH);
   expect(report.violations[0]!.detail).toContain('docs-architecture-index');

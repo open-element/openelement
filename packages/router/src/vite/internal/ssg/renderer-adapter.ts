@@ -13,6 +13,7 @@ export function nativeServerImport(): ImportDecl {
       'trustedHtml',
       'escapeHtml',
       'wrapInDocument',
+      'documentStreamParts',
     ],
   };
 }

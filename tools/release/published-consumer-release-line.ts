@@ -23,7 +23,7 @@ const repoRoot = resolve(import.meta.dirname!, '../..');
 export interface ReleaseLineStarterContract {
   readonly pin: string;
   readonly source: string;
-  readonly devServer?: {
+  readonly devServer: {
     readonly honoRange: string;
     readonly range: string;
     readonly pins: Readonly<Record<string, string>>;
@@ -53,7 +53,10 @@ function qualifiedOverrides(pins: Readonly<Record<string, string>>, separator: s
 }
 
 /** Read the tagged literal without running an older release's source code. */
-function readTaggedDevServerPins(source: string, record: string): Record<string, string> {
+function readTaggedDevServer(
+  source: string,
+  record: string,
+): ReleaseLineStarterContract['devServer'] {
   const module = ts.createSourceFile(
     record,
     source,
@@ -61,28 +64,40 @@ function readTaggedDevServerPins(source: string, record: string): Record<string,
     false,
     ts.ScriptKind.TS,
   );
-  const declaration = module.statements
+  const declarations = module.statements
     .filter(ts.isVariableStatement)
-    .flatMap((statement) => statement.declarationList.declarations)
-    .find((variable) => variable.name.getText(module) === 'DEV_SERVER_DEPENDENCY_OVERRIDES');
-  const initializer = declaration?.initializer;
+    .flatMap((statement) => statement.declarationList.declarations);
+  const valueOf = (name: string) =>
+    declarations.find((item) => item.name.getText(module) === name)?.initializer;
+  const range = (name: string) => {
+    const value = valueOf(name);
+    if (!value || !ts.isStringLiteral(value) || !/^\^\d+\.\d+\.\d+$/.test(value.text)) {
+      throw new Error(`${record} does not declare a literal starter range for ${name}`);
+    }
+    return value.text;
+  };
+  const initializer = valueOf('DEV_SERVER_DEPENDENCY_OVERRIDES');
   const pins = initializer && ts.isAsExpression(initializer) ? initializer.expression : initializer;
   if (!pins || !ts.isObjectLiteralExpression(pins) || pins.properties.length === 0) {
     throw new Error(`${record} does not declare literal dev-server overrides`);
   }
-  return Object.fromEntries(
-    pins.properties.map((property) => {
-      if (
-        !ts.isPropertyAssignment(property) ||
-        !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ||
-        !ts.isStringLiteral(property.initializer) ||
-        !/^\d+\.\d+\.\d+$/.test(property.initializer.text)
-      ) {
-        throw new Error(`${record} contains an invalid dev-server override`);
-      }
-      return [property.name.text, property.initializer.text];
-    }),
-  );
+  return {
+    range: range('DEV_SERVER_STARTER_PIN'),
+    honoRange: range('HONO_STARTER_PIN'),
+    pins: Object.fromEntries(
+      pins.properties.map((property) => {
+        if (
+          !ts.isPropertyAssignment(property) ||
+          !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ||
+          !ts.isStringLiteral(property.initializer) ||
+          !/^\d+\.\d+\.\d+$/.test(property.initializer.text)
+        ) {
+          throw new Error(`${record} contains an invalid dev-server override`);
+        }
+        return [property.name.text, property.initializer.text];
+      }),
+    ),
+  };
 }
 
 /** The per-package release tag; older umbrella tags lack a starter Vite pin. */
@@ -125,8 +140,7 @@ export async function releaseLineStarterContract(
   if (typeof pin !== 'string' || !/^\d+\.\d+\.\d+$/.test(pin)) {
     throw new Error(
       `${record} does not pin an exact vite version (devDependencies.vite=${pin ?? '<missing>'}); ` +
-        `the release line for ${version} cannot be read. Releases before alpha.15 shipped the ` +
-        'retired Vite+ catalog form, whose starter carried no vite devDependency of its own.',
+        `the release line for ${version} cannot be read.`,
     );
   }
   const workspace = await runWithOutput(
@@ -139,20 +153,19 @@ export async function releaseLineStarterContract(
   if (!workspace.success)
     throw new Error(`unable to inspect ${tag} workspace template: ${workspace.stderr}`);
   if (workspace.stdout.trim() === '') {
-    if (manifest.overrides?.[DEV_SERVER_PACKAGE] !== undefined) {
-      throw new Error(`${tag} declares dev-server overrides but has no pnpm workspace template`);
-    }
-    return { pin, source: record };
+    throw new Error(`${tag} has no pnpm workspace template`);
   }
   const versionRecord = `${tag}:${VERSION_SOURCE}`;
   const versionSource = await runWithOutput('git', ['show', versionRecord], { cwd });
   if (!versionSource.success)
     throw new Error(`unable to read ${versionRecord}: ${versionSource.stderr}`);
-  const range = manifest.devDependencies?.[DEV_SERVER_PACKAGE];
-  const honoRange = manifest.devDependencies?.hono;
-  if (!range || !honoRange) throw new Error(`${record} has no dev-server and Hono ranges`);
-  const pins = readTaggedDevServerPins(versionSource.stdout, versionRecord);
-  return { pin, source: record, devServer: { honoRange, range, pins } };
+  // The tagged source owns these ranges. The template can contain unresolved
+  // tokens, so compare the rendered starter against the tag's literal values.
+  return {
+    pin,
+    source: record,
+    devServer: readTaggedDevServer(versionSource.stdout, versionRecord),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -207,26 +220,22 @@ export function assertPackageManagerNeutralManifest(
     );
   }
   const devServer = releaseVite.devServer;
-  if (devServer) {
-    if (
-      devDependencies[DEV_SERVER_PACKAGE] !== devServer.range ||
-      devDependencies.hono !== devServer.honoRange
-    ) {
-      throw new Error(
-        `${context} has dev-server or Hono ranges different from ${releaseVite.source}`,
-      );
-    }
-    if (!isDeepStrictEqual(manifest.overrides?.[DEV_SERVER_PACKAGE], devServer.pins)) {
-      throw new Error(
-        `${context} has npm dev-server overrides different from ${releaseVite.source}`,
-      );
-    }
-    const resolutions = qualifiedOverrides(devServer.pins, '/');
-    if (!isDeepStrictEqual(manifest.resolutions, resolutions)) {
-      throw new Error(
-        `${context} has Yarn dev-server resolutions different from ${releaseVite.source}`,
-      );
-    }
+  if (
+    devDependencies[DEV_SERVER_PACKAGE] !== devServer.range ||
+    devDependencies.hono !== devServer.honoRange
+  ) {
+    throw new Error(
+      `${context} has dev-server or Hono ranges different from ${releaseVite.source}`,
+    );
+  }
+  if (!isDeepStrictEqual(manifest.overrides?.[DEV_SERVER_PACKAGE], devServer.pins)) {
+    throw new Error(`${context} has npm dev-server overrides different from ${releaseVite.source}`);
+  }
+  const resolutions = qualifiedOverrides(devServer.pins, '/');
+  if (!isDeepStrictEqual(manifest.resolutions, resolutions)) {
+    throw new Error(
+      `${context} has Yarn dev-server resolutions different from ${releaseVite.source}`,
+    );
   }
   if (manifestText.includes('catalog:')) {
     throw new Error(
@@ -256,15 +265,6 @@ export async function assertStarterIsPackageManagerNeutral(
   }
   assertPackageManagerNeutralManifest(manifestText, context, releaseVite);
   const devServer = releaseVite.devServer;
-  if (!devServer) {
-    try {
-      await readFile(join(starterDir, 'pnpm-workspace.yaml'));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return;
-      throw error;
-    }
-    throw new Error(`${context} ships a pnpm-workspace.yaml absent from ${releaseVite.source}`);
-  }
   const expected = qualifiedOverrides(devServer.pins, '>');
   const actual = await readStarterPnpmOverrides(starterDir, context, expected);
   if (!isDeepStrictEqual(actual, expected)) {

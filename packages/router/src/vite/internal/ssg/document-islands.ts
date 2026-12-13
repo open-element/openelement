@@ -4,7 +4,6 @@ import {
 } from './element-document-services.ts';
 import { createIslandSchedulerWithStrategies } from './island-scheduler.ts';
 import type { IslandSchedulerDeps } from './island-scheduler.ts';
-import type { observeFormEnhancement } from './form-enhancement-loader.ts';
 import {
   ISLAND_CATALOGUE_SCRIPT_TYPE,
   type IslandCatalogueEntry,
@@ -19,8 +18,11 @@ interface DocumentIslandOptions {
   ) => Promise<T>;
   idleFallbackTimeoutMs: number;
   strategies: Parameters<typeof createIslandSchedulerWithStrategies>[1];
-  actionHeader?: string;
-  observeFormEnhancement?: typeof observeFormEnhancement;
+  enhance?: (
+    log: IslandSchedulerDeps['log'],
+    tags: string[],
+    observeVisible: () => void,
+  ) => () => void;
 }
 
 export function startDocumentIslands(options: DocumentIslandOptions): void {
@@ -32,60 +34,48 @@ export function startDocumentIslands(options: DocumentIslandOptions): void {
   const catalogue = script?.matches(`script[type="${ISLAND_CATALOGUE_SCRIPT_TYPE}"]`)
     ? (JSON.parse(script.textContent || '[]') as IslandCatalogueEntry[])
     : [];
-  const tags: string[] = [];
   const map: IslandSchedulerDeps['map'] = Object.create(null);
   const strategies = { load: [], idle: [], visible: [], media: [], only: [] } as Record<
     IslandCatalogueEntry[1],
     string[]
   >;
   const mediaQueries: NonNullable<IslandSchedulerDeps['mediaQueries']> = Object.create(null);
-  const shared = new Map<string, NonNullable<IslandSchedulerDeps['map'][string]>>();
+  const shared: IslandSchedulerDeps['map'] = Object.create(null);
 
   ensureDeepFragmentNavigation();
   for (const [tag, strategy, activationUrl, query, css] of catalogue) {
-    tags.push(tag);
     strategies[strategy].push(tag);
     if (strategy === 'media' && query != null && typeof window.matchMedia === 'function') {
       mediaQueries[tag] = window.matchMedia(query);
     }
 
-    let factory = shared.get(activationUrl);
-    if (!factory) {
-      let pending: Promise<unknown> | undefined;
-      factory = () =>
-        (pending ??= options
-          .preload(() => import(/* @vite-ignore */ activationUrl), css, options.bootstrapUrl)
-          .then((module) => module?.default(tag)));
-      shared.set(activationUrl, factory);
-    }
-    map[tag] = factory;
+    // Keep the first tag and CSS for all hosts sharing an activation.
+    let pending: Promise<unknown> | undefined;
+    // Vite already wraps dynamic imports. Nesting that wrapper in preload
+    // would dispatch vite:preloadError twice for one failed activation.
+    const activate = async () => {
+      if (css) await options.preload(() => Promise.resolve(), css, options.bootstrapUrl);
+      const module = await import(/* @vite-ignore */ activationUrl);
+      return module?.default(tag);
+    };
+    map[tag] = shared[activationUrl] ??= () => (pending ??= activate());
   }
 
   // Install before the scheduler can start imports or upgrade existing hosts.
+  const tags = Object.keys(map);
   if (tags.length > 0) ensurePreHydrationClickCapture(document, tags);
-  const log = { warn: (...args: unknown[]) => console.warn('[openElement]', ...args) };
-  let scanEnhancement: (() => void) | undefined;
-  const scheduler = createIslandSchedulerWithStrategies(
-    {
-      log,
-      win: window,
-      doc: document,
-      map,
-      strategies,
-      mediaQueries,
-      idleFallbackTimeoutMs: options.idleFallbackTimeoutMs,
-      onIslandLoaded: options.observeFormEnhancement ? () => scanEnhancement?.() : null,
-    },
-    options.strategies,
-  );
-  if (options.observeFormEnhancement && options.actionHeader) {
-    scanEnhancement = options.observeFormEnhancement({
-      log,
-      tags,
-      actionHeader: options.actionHeader,
-      win: window,
-      doc: document,
-      observeVisible: scheduler.observeVisible,
-    });
-  }
+  const deps: IslandSchedulerDeps = {
+    log: { warn: (...args: unknown[]) => console.warn('[openElement]', ...args) },
+    win: window,
+    doc: document,
+    map,
+    strategies,
+    mediaQueries,
+    idleFallbackTimeoutMs: options.idleFallbackTimeoutMs,
+    onIslandLoaded: null,
+  };
+  const scheduler = createIslandSchedulerWithStrategies(deps, options.strategies);
+  // Factories resolve asynchronously, after the scheduler exposes its rescan hook.
+  if (options.enhance)
+    deps.onIslandLoaded = options.enhance(deps.log, tags, scheduler.observeVisible);
 }

@@ -15,6 +15,23 @@ import {
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
+// Server constructors evaluate only the selected arm, including nested blocks.
+function lowerWhen(
+  lowering: Lowering,
+  expr: ts.ConditionalExpression,
+  near: ts.Node,
+  path: number[],
+): ProgramTreeNode {
+  const test = lowering.parseCondition(expr.condition, near);
+  const on = lowering.lowerStaticBranch(expr.whenTrue, near);
+  const off = lowering.lowerStaticBranch(expr.whenFalse, near);
+  const index = lowering.addPart(
+    { k: 'when', signal: test.signal, test, on: [on], off: [off] },
+    path,
+  );
+  return { k: 'part', id: `p${index}`, index };
+}
+
 export const expressionMethods = {
   /**
    * Which refused position a child expression's await actually sits in — the
@@ -66,23 +83,17 @@ export const expressionMethods = {
     }
     if (ts.isAwaitExpression(expr)) {
       if (staticOnly) this.fail(child, 'OEC9032', serverAwaitRefusal('staticBranch'));
-      const id = this.nextElementId();
-      this.serverExpressionSlots.set(id, `__t(${this.serverAwaitExpression(expr)})`);
-      return this.addElement(id, 'slot', [], []);
+      return this.serverSlot(this.serverAwaitExpression(expr));
     }
     if (this.expressionContainsAwait(expr)) {
       this.fail(child, 'OEC9032', serverAwaitRefusal(this.refusedAwaitChildPosition(expr)));
     }
     if (serverLocalRoot(expr, this.server.localBindings) !== null) {
-      const id = this.nextElementId();
-      this.serverExpressionSlots.set(id, `__t(${expr.getText(this.sf)})`);
-      return this.addElement(id, 'slot', [], []);
+      return this.serverSlot(expr.getText(this.sf));
     }
     this.refusePromiseField(expr, child, 'child');
     if (!staticOnly && this.server.projectText?.(expr) === true) {
-      const id = this.nextElementId();
-      this.serverExpressionSlots.set(id, '__t(' + expr.getText(this.sf) + ')');
-      return this.addElement(id, 'slot', [], []);
+      return this.serverSlot(expr.getText(this.sf));
     }
     const field = this.fieldAccess(expr);
     if (field) {
@@ -98,22 +109,14 @@ export const expressionMethods = {
       if (text === '') return null;
       return { k: 'text', value: text ?? '' };
     }
-    if (ts.isConditionalExpression(expr)) {
-      if (staticOnly) {
-        this.fail(child, 'OEC9012', 'nested Blocks are outside the compiler grammar');
-      }
-      const test = this.parseCondition(expr.condition, child);
-      const on = this.lowerStaticBranch(expr.whenTrue, child);
-      const off = this.lowerStaticBranch(expr.whenFalse, child);
-      const index = this.addPart(
-        { k: 'when', signal: test.signal, test, on: [on], off: [off] },
-        path,
-      );
-      return { k: 'part', id: `p${index}`, index };
-    }
+    if (ts.isConditionalExpression(expr)) return lowerWhen(this, expr, child, path);
     if (ts.isCallExpression(expr)) {
       if (staticOnly) {
-        this.fail(child, 'OEC9012', 'nested Blocks are outside the compiler grammar');
+        this.fail(
+          child,
+          'OEC9012',
+          'nested list mappings and other calls are unsupported in conditional branch children',
+        );
       }
       return this.lowerEach(expr, child, path);
     }
@@ -164,35 +167,10 @@ export const expressionMethods = {
     // Server branches emit a lazy JS conditional. An empty text node keeps
     // its single-node shape without a placeholder element in the response.
     if (branch.kind === ts.SyntaxKind.NullKeyword) return { k: 'text', value: '' };
-    if (ts.isJsxElement(branch)) {
-      return this.lowerElement(
-        branch.openingElement.tagName,
-        branch.openingElement.attributes,
-        [...branch.children],
-        // The branch root's address within the branch node list — the same
-        // node-list indexing the main template root uses ([0]). Branch sinks
-        // derive their runtime/serializer addresses from it, and the branch
-        // element locations record the same convention.
-        [0],
-        branch,
-        true,
-      );
+    if (ts.isJsxElement(branch) || ts.isJsxSelfClosingElement(branch)) {
+      return this.lowerElement(branch, [0], true);
     }
-    if (ts.isJsxSelfClosingElement(branch)) {
-      return this.lowerElement(branch.tagName, branch.attributes, [], [0], branch, true);
-    }
-    // The two near-misses an author (or agent) actually writes get their own
-    // nearest-legal-spelling hint (#1614): a nested ternary fails because one
-    // Block carries one condition, and a text-only ternary fails because a
-    // Block swaps elements, not text. A caller can supply a derived prop.
-    if (ts.isConditionalExpression(branch)) {
-      this.fail(
-        near,
-        'OEC9012',
-        'nested ternaries are outside the compiler grammar — one condition per Block; derive ' +
-          'the decision in the caller and pass it as a boolean prop',
-      );
-    }
+    if (ts.isConditionalExpression(branch)) return lowerWhen(this, branch, near, [0]);
     if (literalValue(branch) !== undefined) {
       this.fail(
         near,

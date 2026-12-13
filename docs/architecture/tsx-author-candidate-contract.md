@@ -1,7 +1,7 @@
 ---
 status: active
 topic: Author contract
-summary: Current author-visible TSX rules, admission boundaries and the historical candidate review.
+summary: TSX authoring rules, compiler admission boundaries and runtime verification.
 ---
 
 # TSX author contract
@@ -11,7 +11,7 @@ authored admission rules. Accepted code keeps JavaScript evaluation and
 lexical binding semantics. Rejected forms receive a compiler diagnostic
 instead of entering a runtime JSX renderer. The [public guides](../../www/content/docs/guide/getting-started.md)
 describe supported authoring, and [the case catalogue](./tsx-author-candidate-contract-cases.md)
-maps the historical TSX case identities to the applicable observations.
+lists the behavior to verify for each supported case.
 
 ## Authoring rules
 
@@ -55,16 +55,10 @@ component selection each require their own evaluation and ownership contract.
 HMR runtime state policy remains distinct from authored source mapping and
 released-subscription tests. [Full await](./m14-full-await-definition.md)
 
-## Qualification and history
+## Qualification
 
 Verify authored cases through the affected phases and record separate evidence
 for admission, runtime identity and release artifacts. Fresh mount and claim
 must agree for equivalent client work. SSR-only evaluations have their own
 counts. Record authored error spans, resource counts and DOM identity in
-consumer form. [Semantic verification](./alpha16-18-semantic-test-matrix.md) ·
-[Release qualification](./alpha16-18-execution-plan.md)
-
-The [original November candidate](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/tsx-author-candidate-contract.md)
-preserves the owner-reviewed TSX-03/04/05/09/10 examples, the phase applicability
-grid and the original review sequence. Its provisional spellings and release
-predictions describe that review's baseline.
+consumer form. [Runtime qualification](./compiler-and-element-runtime.md#qualification)

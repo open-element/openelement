@@ -182,9 +182,7 @@ async function collectContentNav(): Promise<Map<string, ContentNavMeta>> {
       // collection name (generate-site-article-routes.ts, `routeFile:
       // slug === collection ? 'index.tsx' : …`), so `/architecture` is served
       // by `architecture/architecture.md`. Projecting the raw slug would key
-      // it as `/architecture/architecture` — a URL that only exists as a
-      // redirect — so the entry could never join the sidebar tree and the
-      // page lost its own current-page state (P2 audit D10).
+      // it under a nonexistent route and break the sidebar's current-page state.
       const path =
         entry.slug === name ? collection.basePath : `${collection.basePath}/${entry.slug}`;
       const label = navLabel(entry.frontmatter);

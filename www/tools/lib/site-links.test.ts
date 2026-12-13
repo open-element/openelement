@@ -104,7 +104,7 @@ test('findSeoFailures: title/description/og:title/canonical/hreflang invariants 
     '<head><title>Home — openElement</title>' +
     '<meta name="description" content="A sufficiently long description."/>' +
     '<meta property="og:title" content="t"/></head>';
-  expect(findSeoFailures(noLinks, 'apilist/index.html').length).toEqual(3);
+  expect(findSeoFailures(noLinks, 'reference/index.html').length).toEqual(3);
 });
 
 test('findCrossPageSeoFailures: per-locale title uniqueness', () => {
@@ -112,7 +112,7 @@ test('findCrossPageSeoFailures: per-locale title uniqueness', () => {
     { file: 'index.html', title: 'Home — openElement', description: 'x'.repeat(24), locale: 'en' },
     { file: 'zh/index.html', title: '首页 — openElement', description: '中文描述。', locale: 'zh' },
     {
-      file: 'apilist/index.html',
+      file: 'reference/index.html',
       title: 'API — openElement',
       description: 'x'.repeat(24),
       locale: 'en',
@@ -146,13 +146,13 @@ test('pageSeo extracts title/description and resolves locale from path', () => {
   const html =
     '<head><title>T — openElement</title>' +
     '<meta name="description" content="D for the page, long enough."/></head>';
-  expect(inspectPage(html, 'zh/apilist/index.html', ['en', 'zh'], 'en').seo).toEqual({
-    file: 'zh/apilist/index.html',
+  expect(inspectPage(html, 'zh/reference/index.html', ['en', 'zh'], 'en').seo).toEqual({
+    file: 'zh/reference/index.html',
     title: 'T — openElement',
     description: 'D for the page, long enough.',
     locale: 'zh',
   });
-  expect(inspectPage(html, 'apilist/index.html', ['en', 'zh'], 'en').seo.locale).toEqual('en');
+  expect(inspectPage(html, 'reference/index.html', ['en', 'zh'], 'en').seo.locale).toEqual('en');
 });
 
 test('pageSeo: locale detection follows the explicit default, not array order', () => {

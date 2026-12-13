@@ -95,7 +95,7 @@ export default defineConfig({
 
 ## HTML trust boundary
 
-`trustedHtml` is the framework's explicit trust boundary for HTML: only values created by `trustedHtml()` reach `html` Parts and `innerHTML` sinks — ordinary strings are rejected at render time. The framework ships no HTML sanitizer, so sanitize untrusted fragments (user input, CMS output, third-party HTML) at your own system boundary, before the data enters the framework. Raw head fragments (`headExtras`, `inject.headFragments`) are likewise developer-trusted input; the framework enforces only no-`<script>` and no-executable-`<style>`.
+`trustedHtml` is the framework's explicit trust boundary for HTML: only values created by `trustedHtml()` reach `html` Parts and `innerHTML` sinks — ordinary strings are rejected at render time. The framework ships no HTML sanitizer, so sanitize untrusted fragments (user input, CMS output, third-party HTML) at your own system boundary, before the data enters the framework. Route-level `head.dangerouslyHeadFragments` accepts only `<meta>`, `<link>` and `<style>` elements and rejects event handlers and executable CSS.
 
 ## See also
 

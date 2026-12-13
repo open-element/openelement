@@ -2,14 +2,8 @@
 
 - Status: ACCEPTED (consolidated reading of previously accepted decisions)
 - Date: 2026-12-11
-- Decision authority: the owner gave D1/D2/D3 direction on 2026-11-16 and
-  approved ADR-0182 verbally in the 2026-11-19 review. Execution-plan §18 is
-  the approved carrier for the 2026-11-20 remediation, including the delegated
-  authority in §18.7. The proposed §17 is the historical draft.
-  [Approved carrier](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md#18-dated-amendment-2026-11-20-owner-approved-remediation-of-pr-1804)
-- Supersedes ADR-0182 as the maintained record of those decisions. The draft,
-  migration records and all amendments remain at their immutable revision.
-  [Full historical record at 2cce0ab](https://github.com/open-element/openelement/blob/2cce0ab1ba90ddffd52e115f68d7d443440bf103/docs/adr/ADR-0182-function-component-capability-api.md)
+- Supersedes ADR-0182. The owner approved the component capability decisions
+  on 2026-11-19 and their implementation scope on 2026-11-20.
 
 ## Context and decision
 
@@ -24,7 +18,7 @@ compiler, generated runtime and host artifact as application components.
 
 | Decision | Accepted scope |
 | --- | --- |
-| D-18a / D1 = A | Extend existing generated-island admission to workspace package modules. Migrate the three docs-site UI components inside Alpha16, subject to its release gates. The migration train also converted dialog, dropdown and input. |
+| D-18a / D1 = A | Admit workspace package modules through the generated-island pipeline. All six UI elements use this pipeline. |
 | D-18b / D2 | Deliver the experience-edition capability API through compiler-erased, binding-provenance-checked intrinsics and the existing retained setup. Stable author API promotion requires consumer evidence under ADR-0174 G3 and a separate owner decision. Component-instance refs remain future scope. |
 | D-18c / D3 = B | Carry admitted, declared property-only values through one JSON seed on the generated host artifact. The owner permanently excluded the HTML trust brand and non-JSON values from the crossing. |
 
@@ -52,25 +46,24 @@ Missing registration and invalid producer output fail closed.
 [Package declaration reader](../../packages/router/src/vite/internal/ssg/package-island-decls.ts) ·
 [Light-root renderer](../../packages/element/src/internal/compiled/server/light-root-serialization.ts)
 
-The migration retained the tags and their browser contracts while replacing
-the six exported classes with authored functions. The generated entry owns
+The generated entry owns
 registration and the generated manifest/CEM declares each emitted element.
 Consumers obtain the registered element constructor through the custom-element
-registry. The public `registerOpenUi` helper has been retired. ADR-0186 and
+registry. ADR-0186 and
 ADR-0187 govern the later precompiled-package contract, its validation and the
 supported producer entry.
 [UI exports](../../packages/ui/src/index.ts) ·
 [Package ABI decision](./ADR-0186-component-abi-metadata-and-version-range.md) ·
 [Package producer decision](./ADR-0187-component-package-producer-entry.md)
 
-| Migrated tag | Consumer contract and public disposition |
+| Tag | Consumer contract |
 | --- | --- |
 | `open-theme-toggle` | Retains theme priority, document convergence, click-only persistence, `open:theme-change` and the named parts. SVG icon creation and claim use namespace-aware DOM operations. |
 | `open-code-block` | Retains clipboard behavior, the copy part, and copied/failed feedback. The declared `copyLabel` change drives feedback and teardown cancels the pending reset. |
-| `open-dialog` | Programmatic open and close use the declared `open` property. The old `show()`, `close()` and `toggle()` methods retired. Maintains focus containment, close-event behavior and the generated DSD host. |
-| `open-dropdown` | The property-only `anchorName` survives. The old `anchorStyle` signal retired. Native popover, CSS anchor positioning and focus return remain the product contract. |
-| `open-button` | Retains `open-click`, the form submit/reset and disabled behavior, the control part and the SSR link/button branch. The old `buttonMode`, `linkHref`, `linkTarget`, `linkRel` and `linkAriaDisabled` signals retired. |
-| `open-input` | Retains FormData participation, required validity, reset/restore, effective disabled state, parts, labels and input/change/focus/blur events. The old `inputId` and `noLabel`, `noError`, `idAttr`, `errorIdAttr`, `ariaInvalidAttr`, `requiredMark`, `describedByAttr` members retired. Shadow-local IDs are static. |
+| `open-dialog` | Programmatic open and close use the declared `open` property. The dialog contains focus, dispatches its close event and keeps the generated DSD host. |
+| `open-dropdown` | The `anchorName` property has no corresponding attribute. Native popover, CSS anchor positioning and focus return remain the product contract. |
+| `open-button` | Retains `open-click`, the form submit/reset and disabled behavior, the control part and the SSR link/button branch. |
+| `open-input` | Retains FormData participation, required validity, reset/restore, effective disabled state, parts, labels and input/change/focus/blur events. Shadow-local IDs are static. |
 
 The shell owns form state and validity. The button emits one control branch,
 so slot content follows the visible anchor or button. The same stylesheet
@@ -133,10 +126,8 @@ and a diagnostic would need to guess intent.
 
 ## Amendment (2026-11-25): `16b-EB` fallback and recovery
 
-The owner chose the existing host identity and ordinary retries for Alpha16.
 Failed connections can retry on reconnect. Caught updates and events keep
-their sources active for subsequent operations. The owner approved partial
-migration of the old boundary capability within this scope.
+their sources active for subsequent operations.
 
 | Client phase | Capture and recovery |
 | --- | --- |
@@ -268,13 +259,13 @@ disposition with the listed evidence.
 
 | Surface | Retirement condition and evidence |
 | --- | --- |
-| `onError`, `onPropertyChange`, `env.states` channel | The replacement authoring model is delivered and the tracked interface no longer lists these names or channels. Verify `gate:source` and `gate:release`. Record `16b-MN` and the snapshot. |
+| `onError`, `onPropertyChange`, `env.states` channel | The replacement authoring model is delivered and the tracked interface no longer lists these names or channels. Verify `gate:source` and `gate:release`. Record the snapshot. |
 | `useHost` | A canonical author-visible element accessor supplies the same owning-element identity. Replace the spelling with that accessor. |
-| `./lifecycle` | All shipped intrinsics are reachable from the root surface alone and the subpath is absent from the snapshot. Verify `gate:source`. Record `16b-MN` and the snapshot. |
-| `./document-services` | The shell owns both document installs for an all-generated page, the Router service wrapper is deleted with the facade and the snapshot omits the entry. Verify `gate:source`. Record `16b-MN`, the snapshot and the existing seam row. |
-| Workspace-package island admission | Every applicable production app reports P1 `MET` at one clean SHA and package and local scans carry the same lane fact. Verify `gate:source` and `gate:packed`. Record `16b-MN` and the browser-entry-graph evidence. |
-| `data-oe-prop-seed` | A canonical replacement seed contract supersedes the carrier, or the capability is removed. Verify `gate:source`. Record `16b-MN` and the M09-2d amendment. |
-| Internal leaf runtime entry | The original condition requires precompiled distribution to replace the closed entry and zero emitted imports, with `gate:source` green at one SHA and the `16b-MN` row recorded. ADR-0177 owns the operative internal-subpath condition, including graph, resolver and snapshot evidence and the release and packed gates. |
+| `./lifecycle` | All shipped intrinsics are reachable from the root surface alone and the subpath is absent from the snapshot. Verify `gate:source`. Record the snapshot. |
+| `./document-services` | The shell owns both document installs for an all-generated page, the Router service wrapper is deleted with the facade and the snapshot omits the entry. Verify `gate:source`. Record the snapshot and the existing seam row. |
+| Workspace-package island admission | Every applicable production app reports P1 `MET` at one clean SHA and package and local scans carry the same lane fact. Verify `gate:source` and `gate:packed`. Record browser-entry-graph evidence. |
+| `data-oe-prop-seed` | A canonical replacement seed contract supersedes the carrier, or the capability is removed. Verify `gate:source`. Record the M09-2d amendment. |
+| Internal leaf runtime entry | The original condition requires precompiled distribution to replace the closed entry and zero emitted imports, with `gate:source` green at one SHA. ADR-0177 owns the operative internal-subpath condition, including graph, resolver and snapshot evidence and the release and packed gates. |
 
 Alpha17's executor retirement changed the graph evidence. Audit RK-01 retired
 the old executor-entry predicate. The v2 graph now verifies structural integrity
@@ -286,36 +277,11 @@ for P1 and leaves the package-admission retirement condition in force.
 ## Approved site SLO
 
 The official-site raw client-JS limits are `totalJsKB: 408` and `islandKB: 84`
-in KiB. The owner ratified total increases 344 → 376 for the first generated
-islands and 376 → 408 for the `open-search` migration. The latter measurement
-was 390.0 KiB. The decision asks for a new measurement at the P1 end state,
-when the executor is out of the shared chunk. Tightening the SLO requires
+in KiB. Tightening the SLO requires
 lowering the enforced value. Whole-page HTML, first-view CSS and other
 report-only dimensions are separate.
 [Enforced budget and measurements](../../www/site-budget.ts)
 
-## Decision evidence and sign-off boundaries
-
-- The 2026-11-20 local re-record at
-  `f514c1290539993f9bdbeca9b02b6f99ca0a4dff` reports the then-current P1–P5
-  observations, a packed consumer run with 9 passes and no failures, and a
-  site run with 1,092 passes and two retry-cleared flakes. Earlier local
-  migration counts remain advisory. The re-record's clean-revision and
-  artifact details, the limits of its P2 attribution and P5 census, and
-  the unmeasured follow-up commit are preserved with their original scope.
-  [Full local evidence and commands](https://github.com/open-element/openelement/blob/2cce0ab1ba90ddffd52e115f68d7d443440bf103/docs/adr/ADR-0182-function-component-capability-api.md#evidence-re-recorded-2026-11-20)
-- The 2026-11-25 §13.5 signature on #1813 applied to
-  `de91f965b9207416413b99a8d5efab5dffa033a1`. After an independent rerun, the
-  owner separately signed the five P5 rows on landed #1814 at
-  `e655a0bab6f1396f4ed1a10208794e51e592b0ce`, accepting `16b-EB` as partial
-  within the documented scope. The five rows concern lifecycle, the scoped
-  error boundary, context, retained node references and the migration
-  record. The dated signatures apply to their respective revisions.
-  [Earlier review](https://github.com/open-element/openelement/pull/1813) ·
-  [Landed matrix](https://github.com/open-element/openelement/pull/1814#issuecomment-7161223186) ·
-  [Owner signature](https://github.com/open-element/openelement/pull/1814#issuecomment-7161266060)
-- The decision, its implementation evidence and the owner's P5 acceptance
-  have separate scopes. Exact-SHA M12/M13 qualification, milestone exit and
-  publication each follow their release authorities.
-  [Current capability inventory](../architecture/alpha16-capability-inventory.md) ·
-  [Release verification contract](../architecture/alpha16-18-execution-plan.md)
+[Runtime qualification](../architecture/compiler-and-element-runtime.md#qualification)
+applies to each candidate revision. The [owner acceptance](https://github.com/open-element/openelement/pull/1814#issuecomment-7161266060)
+covered the scoped error boundary at that revision.

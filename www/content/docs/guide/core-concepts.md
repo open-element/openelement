@@ -43,7 +43,7 @@ export default function MyCounter(props: { count: number; label: string }) {
 
 Only `string`, `number` and `boolean` properties can use HTML attributes. Set `attribute: false` for arrays and objects and pass them as properties. Use `computed` for a derived value and read its `.value` in JSX. The Element package exports `signal`, `computed` and `effect`.
 
-A state change refreshes only the slots and attributes that read the changed value. Event handlers written in the template (`onClick`, `onInput`) are bound when the element upgrades; nothing is looked up by string at runtime. Server-side, the same compiled component is serialized to markup by `renderToString`, so there is one program behind both outputs rather than two renderers that can drift.
+A state change refreshes the slots and attributes that read that value. The browser binds native listeners such as `onClick` and `onInput` when it mounts a node or adopts its server-rendered DOM. On the server, `renderToString` produces markup without event handlers.
 
 ### Shadow root behavior: delegatesFocus
 
@@ -99,7 +99,7 @@ A keyed list (an `each` block) reuses the DOM it already built: `props.rows.map(
 
 Keep two things in mind when updating a list.
 
-- **Handle events on the parent.** Use the row key to look up the current item. An event handler inside a row template produces `OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`.
+- **Bind events on native elements in the row.** In an island, try `props.rows.map((row, index) => <button key={row.id} onClick={() => select(row.id, index)}>{row.label}</button>)`. After a reorder or replacement with the same key, the button keeps its listener and the handler uses the updated row and index. Row templates still reject `ref`.
 - **The key identifies the node to reuse.** When the list receives an update, it reads each item again. Mutating `rows[3].label` alone sends no notification. Replace the changed item with `{ ...row, label }` and assign the new array to the signal.
 
 ## Measuring updates

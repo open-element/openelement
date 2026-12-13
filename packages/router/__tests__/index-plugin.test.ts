@@ -3,16 +3,21 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
-import { openPipeline } from '../src/vite/index.ts';
+import { openPipeline, openElement } from '../src/vite/index.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
 import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 
-function project(plugins: ReturnType<typeof openPipeline>) {
+async function project(plugins: ReturnType<typeof openPipeline>) {
   const root = mkdtempSync(join(tmpdir(), 'open-pipeline-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const core = plugins.find((plugin) => plugin.name === 'open:core')!;
   const entry = plugins.find((plugin) => plugin.name === 'open:virtual-entry')!;
   const configure = core.configResolved as (config: { root: string; command: 'serve' }) => void;
+  const config = core.config as (
+    config: { root: string },
+    env: { command: string; mode: string },
+  ) => Promise<unknown>;
+  await config({ root }, { command: 'serve', mode: 'development' });
   configure({ root, command: 'serve' });
   return {
     root,
@@ -24,7 +29,7 @@ function project(plugins: ReturnType<typeof openPipeline>) {
 test('openPipeline includes the dev server and generates an SSR entry before and after an empty scan', async () => {
   const plugins = openPipeline();
   expect(plugins.map((plugin) => plugin.name)).toContain('@hono/vite-dev-server');
-  const { scan, load } = project(plugins);
+  const { scan, load } = await project(plugins);
   const placeholder = load();
   expect(placeholder).toContain('createGeneratedApp');
   expect(placeholder).not.toContain("from 'hono'");
@@ -33,12 +38,11 @@ test('openPipeline includes the dev server and generates an SSR entry before and
   expect(load()).toContain('createGeneratedApp');
 });
 
-test('openPipeline forwards custom route and island directories and head markup to the SSR entry', async () => {
-  const { root, scan, load } = project(
+test('openPipeline forwards custom route and island directories to the SSR entry', async () => {
+  const { root, scan, load } = await project(
     openPipeline({
       routes: { dir: 'pages' },
       island: { dir: 'widgets', upgradeStrategy: 'load' },
-      headExtras: '<meta name="pipeline-probe">',
     }),
   );
   mkdirSync(join(root, 'pages'));
@@ -49,19 +53,12 @@ test('openPipeline forwards custom route and island directories and head markup 
   const code = load();
   expect(code).toContain('/pages/index.ts');
   expect(code).toContain('/widgets/open-counter.ts');
-  expect(code).toContain('pipeline-probe');
-});
-
-test('openPipeline rejects raw script tags in headExtras', () => {
-  expect(() => openPipeline({ headExtras: '<script src="/x.js"></script>' })).toThrow(
-    'headExtras must not contain <script> tags',
-  );
 });
 
 test('the SSR entry escapes stylesheet and script URLs from structured injection', async () => {
-  const { root, scan, load } = project(
-    createOpenPlugin({
-      inject: {
+  const { root, scan, load } = await project(
+    openElement({
+      head: {
         stylesheets: ['/app.css?v=1&x<"test">'],
         scripts: [{ src: '/app.js?v=1&x<"test">', defer: true }],
       },
@@ -76,7 +73,7 @@ test('the SSR entry escapes stylesheet and script URLs from structured injection
 });
 
 test('buildStart preserves the missing package cause under the route scan error', async () => {
-  const { scan } = project(createOpenPlugin({ packageIslands: ['@nonexistent/package'] }));
+  const { scan } = await project(createOpenPlugin({ packageIslands: ['@nonexistent/package'] }));
   const failure = scan();
   await expect(failure).rejects.toHaveProperty('code', 'ROUTE_SCAN_ERROR');
   await expect(failure).rejects.toHaveProperty('cause.code', 'OE_PACKAGE_ISLAND_PACKAGE_MISSING');

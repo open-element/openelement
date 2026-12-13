@@ -1,13 +1,4 @@
-/**
- * Shared, Zag-free surface of the open-search island: types, element ids, and
- * the small DOM/text helpers both the controller (open-search-controller.ts)
- * and the lazily loaded runtime module (open-search-combobox.ts) need.
- *
- * This module must never import @zag-js/* (the controller is part of the
- * always-shipped island payload) and keeps to the lightest helpers — the
- * search pipeline's locale/section mapping lives in the lazy module with its
- * only consumer.
- */
+/** Shared by the initial controller and lazy runtime. Keep Zag out of this module. */
 import type { SiteLocale } from '../../site-config.ts';
 import { searchChromeStrings } from './chrome-strings.ts';
 import { contentLocale } from './locale.ts';
@@ -91,7 +82,7 @@ export function announce(host: SearchHost, message: string): void {
   if (region && region.textContent !== message) region.textContent = message;
 }
 
-export function showMessage(host: SearchHost, message: string): void {
+export function showMessage(host: SearchHost, message?: string): void {
   // No-op guards: every write to the compiled props record schedules a view
   // refresh. Re-writing the same idle state on open/close used to replace
   // the recovery subtree a beat later, dropping focus to <body> while a

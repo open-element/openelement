@@ -1,17 +1,28 @@
-/**
- * island strategy installers (extracted from island-scheduler.ts).
- *
- * The `visible` and `media` strategies: `visible` loads when an instance
- * enters the viewport (deep, shadow-root-aware query, #562), `media` when its
- * declarative media query matches. Both installers are pure wiring over the
- * injected deps and the scheduler's strategy hooks; the generated client
- * entry imports only the installers its declared buckets require.
- *
- * These installers are the strategy half of the single-owner island
- * scheduling mechanism (#606); `island-scheduler.ts` remains its ONE owner.
- */
-
 import type { IslandSchedulerDeps, MediaQueryListLike } from './island-scheduler-contract.ts';
+
+// Stop the whole traversal on the first match, or when the visitor is done.
+// The probe and visible observers share a single selector list per root.
+export function visitHosts(
+  root: ParentNode,
+  tags: string,
+  visit?: (host: Element) => boolean,
+): boolean {
+  // Dots are literal in custom element names, including before a digit.
+  const selector = tags.replaceAll('.', '\\.');
+  function walk(scope: ParentNode): boolean {
+    const hits = scope.querySelectorAll(selector);
+    for (let i = 0; i < hits.length; i++) {
+      if (!visit || visit(hits[i])) return true;
+    }
+    const all = scope.querySelectorAll('*');
+    for (let i = 0; i < all.length; i++) {
+      const shadow = all[i].shadowRoot;
+      if (shadow && walk(shadow)) return true;
+    }
+    return false;
+  }
+  return walk(root);
+}
 
 interface StrategyHooks {
   load(tag: string): boolean;
@@ -24,28 +35,12 @@ export function installVisibleStrategy(
   { doc, win, map, strategies }: IslandSchedulerDeps,
   { load, startBucket, dispatchReady }: Omit<StrategyHooks, 'armProbe'>,
 ): () => void {
-  // client:visible islands - load when their element enters viewport
   const visibleTags = strategies.visible;
-  // Activation consumes a whole tag, so one observer owns all of its hosts.
   const groups = new Map<string, { observer: IntersectionObserver; hosts: Set<Element> }>();
-
-  function collectHosts(root: ParentNode, pending: Map<string, Set<Element>>): void {
-    // Keep native tag matching and share the shadow-root search across tags (#562).
-    for (const [tag, hosts] of pending) {
-      const found = root.querySelectorAll(tag);
-      for (let i = 0; i < found.length; i++) hosts.add(found[i]);
-    }
-    const all = root.querySelectorAll('*');
-    for (let i = 0; i < all.length; i++) {
-      const shadow = all[i].shadowRoot;
-      if (shadow) collectHosts(shadow, pending);
-    }
-  }
 
   function createObserver(tag: string): IntersectionObserver {
     const observer = new win.IntersectionObserver(
       (entries) => {
-        // A queued batch can outlive a rescan or even a disconnect (#1039).
         if (groups.get(tag)?.observer !== observer) return;
         const visible = entries.some(
           ({ target, isIntersecting }) => isIntersecting && target.isConnected !== false,
@@ -71,11 +66,13 @@ export function installVisibleStrategy(
       if (map[tag]) pending.set(tag, new Set());
     }
     if (!pending.size) return;
-    collectHosts(doc, pending);
+    visitHosts(doc, [...pending.keys()].join(','), (host) => {
+      pending.get(host.localName)?.add(host);
+      return false;
+    });
     for (const [tag, hosts] of pending) {
       let previous = groups.get(tag);
-      // Renew on removal: unobserve alone cannot cancel queued entries if
-      // the same element returns before delivery while siblings stay mounted.
+      // Replacing an observer invalidates queued entries from removed hosts.
       if (previous) {
         for (const el of previous.hosts) {
           if (hosts.has(el)) continue;
@@ -103,18 +100,10 @@ export function installMediaStrategy(
   appendPending(add: (tag: string) => void): void;
 } {
   const { strategies, log, map } = deps;
-  // client:media islands - import when their declarative media query matches.
-  // The generated entry creates these MediaQueryList values before
-  // constructing the scheduler. Delivery is one-shot per tag; subsequent
-  // route morphs see the native custom-element constructor already registered.
   const mediaTags = strategies.media ?? [];
-  const mediaReady = new Set<string>();
 
   const dispatchMedia = (tag: string): void => {
-    if (mediaReady.has(tag)) return;
-    if (!load(tag)) return;
-    mediaReady.add(tag);
-    dispatchReady('media', [tag]);
+    if (load(tag)) dispatchReady('media', [tag]);
   };
 
   for (const tag of mediaTags) {
@@ -127,40 +116,17 @@ export function installMediaStrategy(
     const listener = (event: MediaQueryListLike): void => {
       if (!event.matches) return;
       dispatchMedia(tag);
-      // FR-02: this listener is the ONLY event a query that starts
-      // non-matching ever produces, and dispatchMedia() is a no-op while the
-      // page has no host. Without an arm here a host created after the
-      // transition would never be discovered (the construction-time arm
-      // could not see this tag). Arming is idempotent and adds no activation
-      // authority: load() still owns the host gate.
       if (map[tag]) armProbe();
     };
     if (query.addEventListener) query.addEventListener('change', listener);
     else if (query.addListener) query.addListener(listener);
   }
 
-  /**
-   * Re-read the current match result for every media tag whose factory is
-   * still in the map. A query that matched at construction made its one
-   * activation attempt then; with no host on the page it was a no-op and the
-   * factory stayed unconsumed. After a morph the host exists, and an
-   * always-matching query never fires a later `change` event, so this rescan
-   * is the only recovery path. The map entry remains the one-shot guard; the
-   * `change` listener above keeps covering a query that starts matching later.
-   */
-  function rescan(): void {
+  function matching(add: (tag: string) => void): void {
     for (const tag of mediaTags) {
-      if (!map[tag]) continue;
-      if (deps.mediaQueries?.[tag]?.matches) dispatchMedia(tag);
+      if (map[tag] && deps.mediaQueries?.[tag]?.matches) add(tag);
     }
   }
-
-  return {
-    rescan,
-    appendPending(add: (tag: string) => void): void {
-      for (const tag of mediaTags) {
-        if (deps.mediaQueries?.[tag]?.matches === true) add(tag);
-      }
-    },
-  };
+  // A matching query may have had no host at startup and never fire a change.
+  return { rescan: () => matching(dispatchMedia), appendPending: matching };
 }

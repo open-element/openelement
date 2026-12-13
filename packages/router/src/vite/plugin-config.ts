@@ -36,8 +36,12 @@ import { hasInlineFrameworkOptions } from '../config.ts';
 import { normalizeViteAliases } from './alias-utils.ts';
 import { detectAppConfigFile, resolveAppConfig } from './app-config.ts';
 import { resolveHeadConvention } from './head-convention.ts';
-import { serializeHeadExtras } from './head-injection.ts';
-import { buildCriticalHeadExtras, minifyCriticalCss } from './internal/ssg/critical-assets.ts';
+import { serializeHeadExtras, type HeadAssets } from './head-injection.ts';
+import {
+  buildCriticalHeadExtras,
+  minifyCriticalCss,
+  type CriticalAssetsResult,
+} from './internal/ssg/critical-assets.ts';
 import { DEFAULT_ISLANDS_DIR, DEFAULT_ROUTES_DIR } from './internal/paths.ts';
 import { OpenElementBuildContext } from './build-context.ts';
 import type { EntryDescriptor } from '@openelement/protocol/ssg';
@@ -74,44 +78,15 @@ function mergeAliasOptions(
   return merged;
 }
 
-/**
- * Build the validated head fragments, then prepend the opt-in
- * critical-assets channel. Both become one immutable document artifact; no
- * runtime renderer or client fallback is introduced by the convention.
- */
-function computeHeadExtras(options: FrameworkOptions): {
-  headExtras: string | undefined;
-  allowHeadExtrasScripts: boolean;
-} {
-  const legacyHead = serializeHeadExtras(options, minifyCriticalCss);
-  const criticalHead = buildCriticalHeadExtras(options);
-  const headExtrasParts = [criticalHead.headExtras, legacyHead.headExtras].filter(
-    (part): part is string => Boolean(part),
-  );
+function computeHeadExtras(options: FrameworkOptions, assets: HeadAssets): CriticalAssetsResult {
+  const head = serializeHeadExtras(assets, minifyCriticalCss);
+  const critical = buildCriticalHeadExtras(options, assets.scripts);
   return {
-    headExtras: headExtrasParts.length > 0 ? headExtrasParts.join('\n  ') : undefined,
-    allowHeadExtrasScripts:
-      legacyHead.allowHeadExtrasScripts || criticalHead.allowHeadExtrasScripts,
+    headExtras: [critical.headExtras, head].filter(Boolean).join('\n  ') || undefined,
+    allowHeadExtrasScripts: critical.allowHeadExtrasScripts || !!assets.scripts?.length,
   };
 }
 
-/**
- * The head-input view of a resolved options object: everything the user
- * configured, with the plugin's own serialized output replaced by the user's
- * raw `headExtras` (see the note in createOpenPlugin).
- */
-function paramsFromRawHead(
-  options: FrameworkOptions,
-  rawHeadExtras: string | undefined,
-): FrameworkOptions {
-  return { ...options, headExtras: rawHeadExtras };
-}
-
-/**
- * The mutable per-plugin-instance state the open build plugin's hooks share.
- * Each plugin-*.ts module owns its hooks and reads/mutates exactly this data;
- * nothing else is shared between the modules.
- */
 export interface OpenPluginState {
   /** The shared build context every phase reads and mutates. */
   readonly ctx: OpenElementBuildContext;
@@ -119,31 +94,10 @@ export interface OpenPluginState {
   /**
    * The validated options with the directory/head defaults applied. Captured
    * by reference by every downstream plugin, so the config-file resolution
-   * can merge in place (see applyResolvedOptions).
+   * can merge in place.
    */
-  readonly resolvedOptions: FrameworkOptions & {
-    allowHeadExtrasScripts?: boolean;
-    ssg?: SsgBehaviorOptions;
-  };
-  /**
-   * `resolvedOptions.headExtras` is the plugin's SERIALIZED head channel
-   * (head fragments + structured stylesheets/scripts). It is output, not
-   * input: a re-validation pass must never see it, or the `<script>` tags
-   * this plugin generates from `inject.scripts` would be rejected as raw user
-   * markup (this repository's own site vite config is exactly that shape).
-   * Keep the user's raw `headExtras` string separately as the only
-   * re-validation input.
-   */
-  rawHeadExtras: string | undefined;
-  headExtrasValue: string | undefined;
-  allowHeadExtrasValue: boolean;
-  /**
-   * The document stylesheet hrefs THIS plugin instance contributed (the dev
-   * Tailwind entry's compiled sheet). Kept apart from the user's own
-   * `inject.stylesheets` so a re-resolution re-points the framework's link
-   * instead of accumulating one per content hash.
-   */
-  frameworkStylesheets: string[];
+  readonly resolvedOptions: FrameworkOptions & CriticalAssetsResult & { ssg?: SsgBehaviorOptions };
+  headAssets: HeadAssets;
   /**
    * Whether the caller supplied framework options inline. `openElement()`
    * forwards the user object verbatim, so it can be derived; `openPipeline()`
@@ -218,44 +172,16 @@ export interface OpenPluginState {
   resolvedConfig?: ResolvedConfig;
 }
 
-function applyResolvedOptions(state: OpenPluginState, merged: FrameworkOptions): void {
-  if (merged.headExtras !== undefined) state.rawHeadExtras = merged.headExtras;
-  Object.assign(state.resolvedOptions, merged);
-  Object.assign(state.ctx.options, merged);
-  // Options that PROJECT into plugin state (the locale declaration) must be
-  // re-derived here: the context was constructed before the config file
-  // resolved, so its constructor-time derivation would keep the pre-file
-  // value and the build would emit a single-locale site.
-  state.ctx.refreshDerivedState();
-  const head = computeHeadExtras(paramsFromRawHead(state.resolvedOptions, state.rawHeadExtras));
-  state.headExtrasValue = head.headExtras;
-  state.allowHeadExtrasValue = head.allowHeadExtrasScripts;
-  state.resolvedOptions.headExtras = state.headExtrasValue;
-  state.resolvedOptions.allowHeadExtrasScripts = state.allowHeadExtrasValue;
+function updateHead(state: OpenPluginState, stylesheets = state.headAssets.stylesheets) {
+  Object.assign(
+    state.resolvedOptions,
+    computeHeadExtras(state.resolvedOptions, { ...state.headAssets, stylesheets }),
+  );
 }
 
-/**
- * Point the framework's own document stylesheet links at `hrefs` — the
- * single late-contribution path (the dev Tailwind entry's compiled sheet; the
- * build's emitted asset joins Phase 3's head artifact directly).
- *
- * The setter re-points rather than accumulates: a re-resolution (dev server
- * restart, or a rebuild in one process) replaces the hrefs this function
- * contributed, so a content hash change never leaves a stale link behind. The
- * link is built by `buildHeadExtras`'s own serializer — one `<link>` emitter,
- * whose href passes the protocol blocklist.
- */
+/** Derive each dev stylesheet update from the author’s links, without stale hashes. */
 export function setFrameworkStylesheets(state: OpenPluginState, hrefs: readonly string[]): void {
-  if (hrefs.length === 0 && state.frameworkStylesheets.length === 0) return;
-  const previous = new Set(state.frameworkStylesheets);
-  const existing = state.resolvedOptions.inject?.stylesheets ?? [];
-  const kept = existing.filter(
-    (entry) => !previous.has(typeof entry === 'string' ? entry : entry.href),
-  );
-  state.frameworkStylesheets = [...hrefs];
-  applyResolvedOptions(state, {
-    inject: { ...state.resolvedOptions.inject, stylesheets: [...kept, ...hrefs] },
-  });
+  updateHead(state, [...(state.headAssets.stylesheets ?? []), ...hrefs]);
 }
 
 /**
@@ -304,24 +230,18 @@ async function resolveAndApplyAppConfig(
     inlineOptions: options as Record<string, unknown>,
     inlineOptionsPresent: state.inlineOptionsPresent,
   });
-  applyResolvedOptions(state, resolved.options);
-  // The `app/head.tsx` convention is structural head content: it is compiled
-  // through the app's own module graph (a `?inline` CSS import cannot load
-  // through the config-file loader) and appended to the head channel AFTER
-  // the resolved options are in place, so its fragments land in the same
-  // serialized artifact as every other head entry.
+  Object.assign(state.resolvedOptions, resolved.options);
+  Object.assign(state.ctx.options, resolved.options);
+  state.ctx.refreshDerivedState();
+  state.headAssets = resolved.headAssets;
   if (resolved.headConventionFile !== null) {
     const fragments = await resolveHeadConvention({
       root,
       relativePath: resolved.headConventionFile,
     });
-    applyResolvedOptions(state, {
-      inject: {
-        ...state.resolvedOptions.inject,
-        headFragments: [...(state.resolvedOptions.inject?.headFragments ?? []), ...fragments],
-      },
-    });
+    state.headAssets.headFragments.push(...fragments);
   }
+  updateHead(state);
   if (resolved.conventions.length > 0) {
     log.info(
       `openelement.config.ts conventions: ${resolved.conventions
@@ -342,20 +262,12 @@ export function createOpenPluginState(
   externalCtx?: OpenElementBuildContext,
   internal: { inlineOptionsPresent?: boolean } = {},
 ): OpenPluginState {
-  const rawHeadExtras: string | undefined = options.headExtras;
-  const initialHead = computeHeadExtras(paramsFromRawHead(options, rawHeadExtras));
-  const headExtrasValue = initialHead.headExtras;
-  const allowHeadExtrasValue = initialHead.allowHeadExtrasScripts;
-
-  const resolvedOptions: FrameworkOptions & {
-    allowHeadExtrasScripts?: boolean;
-    ssg?: SsgBehaviorOptions;
-  } = {
+  const headAssets: HeadAssets = { headFragments: [] };
+  const resolvedOptions = {
     ...options,
     routesDir: options.routesDir || DEFAULT_ROUTES_DIR,
     islandsDir: options.islandsDir || DEFAULT_ISLANDS_DIR,
-    headExtras: headExtrasValue,
-    allowHeadExtrasScripts: allowHeadExtrasValue,
+    ...computeHeadExtras(options, headAssets),
   };
 
   const inlineOptionsPresent =
@@ -400,10 +312,7 @@ export function createOpenPluginState(
     ctx,
     routeScanDiagnostics: new RouteScanDiagnostics(),
     resolvedOptions,
-    rawHeadExtras,
-    headExtrasValue,
-    allowHeadExtrasValue,
-    frameworkStylesheets: [],
+    headAssets,
     inlineOptionsPresent,
     produceMode: 'build',
     resolvedConfigFile: null,
@@ -424,7 +333,6 @@ export function createConfigHooks(
     async config(userConfig, env) {
       // Inline Vite plugin instances can survive a server restart. The new
       // config supplies its own framework stylesheet links and admission set.
-      setFrameworkStylesheets(state, []);
       if (state.derivedNoExternal !== undefined) {
         const previous = new Set(state.derivedNoExternal);
         const ssr = state.resolvedOptions.ssr;

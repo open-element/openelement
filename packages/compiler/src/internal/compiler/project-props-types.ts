@@ -333,7 +333,11 @@ function checkerMembers(checker: ts.TypeChecker, annotation: ts.TypeNode): Props
             node: anchor,
             nameNode: anchor,
             kind:
-              member === undefined && (symbol.flags & ts.SymbolFlags.Property) !== 0
+              (symbol.flags & ts.SymbolFlags.Property) !== 0 &&
+              (member === undefined ||
+                ts.isShorthandPropertyAssignment(member) ||
+                (ts.isPropertyAssignment(member) &&
+                  (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name))))
                 ? ('property' as const)
                 : ('unsupported' as const),
           };

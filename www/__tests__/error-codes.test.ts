@@ -15,6 +15,8 @@ test('/errors discovers every exported runtime error-code family', async () => {
     'OE_CLIENT_ASSET_MANIFEST_READ',
     'OE_PACKAGE_ADMISSION_MODULE_UNREADABLE',
     'OE_PROGRAM_INVALID',
+    'OE_RUNTIME_SUBSCRIPTION_INVALID',
+    'OE_INVALID_TAG_NAME',
     'ROUTE_SCAN_ERROR',
     'OE_ROUTE_SCAN_AMBIGUOUS_PAGE_MODULE',
     'OE_ROUTE_STYLE_UNRESOLVED_IMPORT',
@@ -47,7 +49,10 @@ test('runtime error-code collection follows map declarations and rejects dynamic
   TAG_SHADOW: 'OE_ROUTE_SCAN_TAG_SHADOW'
 } as const;
 const unrelated = { LABEL: 'not an error code' };
-export const BadErrorCode = { VALUE: makeCode() } as const;
+let mutable = 'OE_MUTABLE';
+const dynamic = makeCode();
+export const BadErrorCode = { VALUE: makeCode(), MUTABLE: mutable, DYNAMIC: dynamic, LATE: late } as const;
+const late = 'OE_LATE';
 export const MisclassifiedErrorCode = { VALUE: 'BAD_AUDIT_FAMILY' } as const;`,
     'fixture/error-codes.ts',
     failures,
@@ -63,7 +68,9 @@ export const MisclassifiedErrorCode = { VALUE: 'BAD_AUDIT_FAMILY' } as const;`,
       line: 3,
     },
   ]);
-  expect(failures).toContain('fixture/error-codes.ts: BadErrorCode.VALUE has no static value');
+  for (const name of ['VALUE', 'MUTABLE', 'DYNAMIC', 'LATE']) {
+    expect(failures).toContain(`fixture/error-codes.ts: BadErrorCode.${name} has no static value`);
+  }
   expect(failures).toContain(
     'fixture/error-codes.ts: MisclassifiedErrorCode.VALUE has an unclassified code BAD_AUDIT_FAMILY',
   );

@@ -8,7 +8,7 @@ section: 'Core'
 
 本页介绍用于生成原生自定义元素的模块。默认导出定义宿主组件。它可以组合本地或导入的函数组件，子组件无需单独注册标签。不支持的写法会在构建时收到诊断。
 
-示例针对本地 Alpha19 候选，已发布的 Alpha18 包可能仍有较早的限制。Router 示例使用 `defineIslandConfig`。在显式配置 `generatedElementSite` 映射的[独立 Vite 项目](/zh/guide/getting-started)中，候选版也接受普通对象形式的 `openElement`。
+示例针对本地 Alpha19 候选。Router 示例使用 `defineIslandConfig`。在显式配置 `generatedElementSite` 映射的[独立 Vite 项目](/zh/guide/getting-started)中，候选版也接受普通对象形式的 `openElement`。
 
 ## 法则一览
 
@@ -477,7 +477,7 @@ export default function MyStatus(props: { ready: boolean }) { return <div>{props
 
 ## 处理器是函数
 
-处理器属性取一个函数值：内联箭头函数，或从 setup 作用域读到的函数。运行时在元素 upgrade 时把它绑定，并以 DOM 事件调用它。这个值是在组件正文运行期间求值的，所以 `onClick={props.on()}` 并没有指名一个处理器——它在 setup 期间*调用*了 `props.on`，而它返回的值变成了处理器。那仍然能编译；错的是语义，所以请传引用。
+事件属性接收函数，例如 `onClick={props.on}` 或 `onClick={() => props.on()}`。写成 `onClick={props.on()}` 会在绑定时调用函数。原生事件的内联回调可以直接调用全局 `fetch`。在组件体内用 `function` 或 `const` 箭头函数声明的同步和异步处理器也可以调用它，前提是编译器能确认该函数仅用作原生事件监听器。此规则不适用于模块级处理器、setup 执行阶段或 SSR。
 
 ```tsx
 import { signal } from '@openelement/element';
@@ -498,7 +498,7 @@ export default function MyToggle(props: { enabled: boolean }) {
 }
 ```
 
-名为 `on*` 的属性在这里不像在类范式里那样被保留：props 表按字面读取，所以 `on` 是个普通成员。仍然成立的是：处理器位置取一个函数——一次调用的返回值不是处理器。
+键控列表中的原生元素可以使用 `onClick={row.handler}` 或内联回调。复用节点时，监听器保留，处理器随行数据更新。可以修改 `row.label` 等属性。为让多个处理器读到一致的值，编译器禁止给回调捕获的行参数、索引或行内局部变量重新赋值。行模板不支持 `ref`。自定义元素宿主和组件引用不支持事件与 `ref` 绑定。服务端函数页面不能绑定事件。
 
 ## 属性是字面量或受承认的通道
 
@@ -650,6 +650,12 @@ export default definePage(AboutPage, { head: { title: 'About' } });
 ```
 
 参数可命名为 `p`、`props` 等受支持的标识符。请避开辅助函数保留名 `__h`、`__t` 和 `__ssr`。以 `p` 为参数时，`{p.claim ? <form title={p.title}>{p.label}</form> : null}` 只在条件成立时渲染表单。服务端分别按属性和文本的规则转义标题与标签。`null` 分支不输出标记。
+
+服务端页面的 JSX 子节点可以用嵌套三元表达式选择元素或 `null`。例如在 `{p.hidden ? null : p.closed ? <b>Closed</b> : <i>Open</i>}` 中，若 `p.hidden` 为真，服务端不会读取 `p.closed`。
+
+带 key 的列表可以组合当前行的字段和字面量，结果按文本转义。例如 `{p.rows.map(row => <li key={row.id}>{row.channel + ' · ' + (row.status ?? 'Unknown')}</li>)}`。行内文本支持 `+`、`??`、`===`、`!==` 和三元表达式。若文案依赖外部变量或函数调用，请在渲染前算好并放入行数据。
+
+映射函数仍需返回带 key 的根元素。根元素内可以用三元表达式选择元素、转义文本或 `null`，例如 `{row.href ? <a href={row.href}>{row.title}</a> : row.hidden ? null : <span>{row.title}</span>}`。只执行选中的分支。条件与行内文本遵循相同的表达式规则，动态属性需直接绑定当前行的字段。
 
 ```ts
 // 描述符是数据，不是标记：head、renderIntent、props 与 error 就是

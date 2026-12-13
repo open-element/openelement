@@ -403,8 +403,8 @@ test('a pure utility import derives nothing', async () => {
   // because nothing component-shaped was imported — there is also nothing to
   // report. The declared Tailwind requirement must NOT flow from a utility.
   const { appDir, logs, code } = await buildProbeApp('none', 'symlink', {
-    imports: ["import { installInstanceState } from '@openelement/ui/instance-state';"],
-    body: '    return <main>utility probe</main>;',
+    imports: ["import { manifest } from '@openelement/ui/manifest';"],
+    body: '    return <main>{manifest.packageName}</main>;',
   });
   expect(code, `the utility probe build failed:\n${logs}`).toEqual(0);
   expect(logs, 'no component package was derived').not.toContain('Package islands:');

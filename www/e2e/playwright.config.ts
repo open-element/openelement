@@ -11,7 +11,10 @@
  * Run: pnpm --dir www run e2e:browsers
  */
 import { defineConfig } from '@playwright/test';
+import { globSync } from 'node:fs';
+import { join } from 'node:path';
 import process from 'node:process';
+import { escapeRegExp } from '../../tools/lib/text.ts';
 
 // This value must be derived once for both the web server and every worker.
 // Deriving it from process.pid makes the workers navigate to different ports.
@@ -45,8 +48,23 @@ const CHROMIUM_ONLY_SPECS = ['**/performance-budget.spec.ts'];
  */
 const FIREFOX_SKIPPED_SPECS = ['**/accessibility-mega-pages.spec.ts'];
 
+// Long-lived WebKit workers can stall even on plain HTML. Bound browser reuse
+// by scheduling small, disjoint file batches (about 50 contexts per worker
+// with two workers). The site report aggregates batches by project name.
+const testDir = import.meta.dirname;
+const specs = globSync('**/*.spec.ts', { cwd: testDir })
+  .sort()
+  .map((file) => new RegExp(`^${escapeRegExp(join(testDir, file))}$`));
+const batchSize = 3;
+const webkit = Array.from({ length: Math.ceil(specs.length / batchSize) }, (_, i) => ({
+  name: 'webkit',
+  testMatch: specs.slice(i * batchSize, (i + 1) * batchSize),
+  testIgnore: CHROMIUM_ONLY_SPECS,
+  use: { browserName: 'webkit' as const },
+}));
+
 export default defineConfig({
-  testDir: '.',
+  testDir,
   tsconfig: './tsconfig.json',
   testMatch: '*.spec.ts',
   // fullyParallel and workers must agree (#1232): fullyParallel with a single
@@ -112,10 +130,6 @@ export default defineConfig({
       testIgnore: [...CHROMIUM_ONLY_SPECS, ...FIREFOX_SKIPPED_SPECS],
       use: { browserName: 'firefox' },
     },
-    {
-      name: 'webkit',
-      testIgnore: CHROMIUM_ONLY_SPECS,
-      use: { browserName: 'webkit' },
-    },
+    ...webkit,
   ],
 });

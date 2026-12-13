@@ -106,8 +106,51 @@ export interface OpenElementRequestScope {
 
 const TEXT_PLAIN = 'text/plain; charset=UTF-8';
 const TEXT_HTML = 'text/html; charset=UTF-8';
-// Encode once to standard UTF-8, including replacement of lone surrogates.
 const htmlEncoder = new TextEncoder();
+
+type DocumentParts = { prefix: string; suffix: string };
+
+// Finish rendering and document validation before committing headers. Explicit
+// statuses belong to actions and error pages, which keep the channel's no-store.
+export function documentResponse(
+  scope: OpenElementRequestScope,
+  html: string,
+  parts: DocumentParts,
+  status?: number,
+): Response {
+  const body = htmlBody(html, parts);
+  if (status !== undefined) return scope.body(body, status, { 'Content-Type': TEXT_HTML });
+  const response = scope.body(body, 200, {
+    'Content-Type': TEXT_HTML,
+    'Cache-Control': 'private, no-cache',
+  });
+  scope.header('Cache-Control', 'private, no-cache');
+  return response;
+}
+
+// Byte streams have zero high water mark. Pull one bounded chunk per read so
+// HEAD disposal and cancellation never encode the remaining document.
+function htmlBody(html: string, parts?: DocumentParts): BodyInit {
+  if (typeof html !== 'string') return parts ? parts.prefix + html + parts.suffix : html;
+  const segments: string[] = [];
+  if (parts?.prefix) segments.push(parts.prefix);
+  if (html) segments.push(html);
+  if (parts?.suffix) segments.push(parts.suffix);
+  if (!segments.length) return '';
+  return new ReadableStream({
+    type: 'bytes',
+    pull(controller) {
+      const segment = segments[0]!;
+      let end = 128 * 1024; // UTF-16 units, at most 384 KiB of UTF-8
+      // Document boundaries are ASCII whitespace. Avoid splitting pairs inside a segment.
+      if (end < segment.length && (segment.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
+      controller.enqueue(htmlEncoder.encode(segment.slice(0, end)));
+      if (end < segment.length) segments[0] = segment.slice(end);
+      else segments.shift();
+      if (!segments.length) controller.close();
+    },
+  });
+}
 
 /**
  * Creates one per-request scope. Exported for the generated wiring's test
@@ -158,7 +201,7 @@ export function createRequestScope(
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_PLAIN }, headers),
       }),
     html: (html, status = 200, headers) =>
-      new Response(typeof html === 'string' ? htmlEncoder.encode(html) : html, {
+      new Response(htmlBody(html), {
         status,
         headers: withChannelHeaders(channel, { 'Content-Type': TEXT_HTML }, headers),
       }),

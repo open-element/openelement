@@ -14,11 +14,11 @@
 
 [English](./README.md) | 简体中文
 
-OpenElement 是用于服务端渲染 HTML 和构建交互式 Custom Elements 的框架。**Compiler** 将 JSX 和 TSX 函数组件编译为 Custom Elements 和服务端渲染器。**Element** 提供运行时。**Router** 负责路由、导航、loader 和 action。
+OpenElement 是一个 TSX 框架，先提供 HTML，再为需要交互的部分加载 JavaScript。它适合带搜索的文档站、内置价格计算器的商品页，以及向服务端提交数据的表单。
 
 ## 通过 npm 开始
 
-需要 Node.js 24.2 或更新版本。默认命令使用 npm 的 `latest` 标签，目前该标签指向 alpha 版本。
+需要 Node.js 24.2 或更新版本。脚手架会自动安装依赖。
 
 ```sh
 npm create @openelement my-app
@@ -26,11 +26,34 @@ cd my-app
 npm run dev
 ```
 
-打开开发服务器输出的地址。编辑 `app/routes/index.tsx` 即可修改首页。停止开发服务器后，运行 `npm run build` 和 `npm start`，再打开生产服务器输出的地址。
+在生成的项目中新建 `app/routes/hello.tsx`，用脚手架自带的计数器做一个页面。
 
-如需跟随 alpha 渠道，将第一条命令替换为 `npm create @openelement@alpha my-app`。可用 `npm view @openelement/create dist-tags` 查看两个标签指向的版本。[更新日志](./CHANGELOG.md)
+```tsx
+import { definePage } from '@openelement/router';
 
-按[第一个应用教程](https://openelement.org/zh/guide/tutorial/)添加页面、交互岛和表单 action。参阅[部署指南](https://openelement.org/zh/guide/deployment/)了解如何部署到静态托管平台、Node 和 Cloudflare Workers。
+export function HelloPage() {
+  return (
+    <section>
+      <h1>Hello, openElement</h1>
+      <my-counter></my-counter>
+    </section>
+  );
+}
+
+export default definePage(HelloPage, { head: { title: 'Hello' } });
+```
+
+在开发服务器输出的地址后加上 `/hello`，打开页面。点击 **+**，计数会从 0 变成 1。禁用 JavaScript 后刷新，仍能看到 HTML 中的标题和初始计数。
+
+## 从页面到部署
+
+1. **页面。** Router 根据文件名匹配 `/hello`，可以在构建时或收到请求时生成 HTML。删掉 `<my-counter></my-counter>` 后，这条路由本身就不需要客户端代码了。
+2. **局部交互。** 编译器将 `app/islands/my-counter.tsx` 编译成自定义元素。浏览器空闲时，Element 运行时为已渲染的计数器绑定按钮事件。试试修改 `signal(0)` 中的初始值。
+3. **部署。** 停止开发服务器，运行 `npm run build`，再运行 `npm start`。静态托管只上传 `dist-public/`。`dist/server/` 应保持私有，`/api/ping` 等需要在请求时执行的路由还需部署服务端。详见[部署指南](https://openelement.org/zh/guide/deployment/)。
+
+[添加表单](https://openelement.org/zh/guide/tutorial/) · [选择示例](./examples/README.md) · [更新日志](./CHANGELOG.md)
+
+默认命令使用 npm 的 `latest` 标签。运行 `npm view @openelement/create dist-tags` 比较版本，或用 `npm create @openelement@alpha my-app` 选择 alpha 渠道。
 
 ## 预览当前源码
 
@@ -55,6 +78,5 @@ pnpm run dev
 | [tools](./tools) | 仓库检查、发布打包和打包消费者测试 |
 | [docs](./docs/architecture/README.md) | 当前架构和[决策记录](./docs/adr/README.md) |
 | [www](./www) | 官方文档站点及其浏览器测试 |
-| [apps/saas](./apps/saas) | 独立治理的第一方应用 |
 
 访问[官网](https://openelement.org)或阅读[贡献指南](./CONTRIBUTING.md)。如需报告安全问题，请参阅[安全策略](./SECURITY.md)。[MIT 许可证](./LICENSE)

@@ -43,7 +43,7 @@ import type { PropsMemberDefault } from './props-parameter.ts';
 import type { EmissionSegment } from './source-map.ts';
 import { collectRuntimeSignalReads, type RuntimeSignalReads } from './runtime-signal-reads.ts';
 import { bindingKey } from './scope-resolution.ts';
-import { emptySpan, sourceSpan } from './scope-resolution-contract.ts';
+import { emptySpan, sourceSpan, unwrapExpression } from './scope-resolution-contract.ts';
 import type {
   BindingId,
   EvaluationMode,
@@ -81,6 +81,7 @@ export interface LoweredExpressionRecord {
   /** Subset of `reads`; the reactive reads a tracked slot subscribes to. */
   readonly dependencies: readonly BindingId[];
   readonly runtimeSignalReads?: RuntimeSignalReads;
+  readonly inlineArrow?: true;
   readonly asyncEvent?: true;
   readonly declarationForm?: 'function';
   /** A1 unresolved reads outside replaced JSX (always empty when a record exists). */
@@ -135,6 +136,7 @@ export interface LowerExpressionOptions {
    * live.
    */
   readonly propsMemberDefaults?: ReadonlyMap<string, PropsMemberDefault>;
+  readonly eventRoot?: ts.FunctionLikeDeclaration;
   readonly setupCondition?: true;
   readonly componentRegistry?: readonly (readonly [key: string, arm: number])[];
   readonly asyncEvent?: true;
@@ -361,7 +363,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     }
     // A1 is the authority for reads/captures/dependencies; never re-derive it.
     const resolved = filterResolution(
-      module.resolveExpression(node, mode),
+      module.resolveExpression(node, mode, lowerOptions.eventRoot),
       lowered.replacedJsxSpans,
     );
     if (resolved.diagnostics.length > 0) {
@@ -396,6 +398,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       captures: resolved.captures,
       dependencies: resolved.dependencies,
       ...(runtimeSignalReads === undefined ? {} : { runtimeSignalReads }),
+      ...(ts.isArrowFunction(unwrapExpression(node)) ? { inlineArrow: true } : {}),
       ...(lowerOptions.asyncEvent === true ? { asyncEvent: true } : {}),
       ...(nativeDeclaration ? { declarationForm: 'function' } : {}),
       unresolvedReads: resolved.unresolvedReads,

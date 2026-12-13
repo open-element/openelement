@@ -1,5 +1,25 @@
 import ts from 'typescript';
+import type { ErrorPayload } from 'vite';
 import type { RouteEntry } from './framework.ts';
+
+// Keep the working document during incomplete saves. Vite displays the
+// parser error directly instead of requesting a page known to fail SSR.
+export function pageSyntaxError(file: ts.SourceFile): ErrorPayload['err'] | undefined {
+  const { parseDiagnostics } = file as ts.SourceFile & {
+    readonly parseDiagnostics?: readonly ts.Diagnostic[];
+  };
+  const error = parseDiagnostics?.[0];
+  if (!error && file.statements.length) return;
+  const { line, character } = file.getLineAndCharacterOfPosition(error?.start ?? 0);
+  return {
+    message: error
+      ? ts.flattenDiagnosticMessageText(error.messageText, '\n')
+      : 'Page module is empty',
+    stack: '',
+    id: file.fileName,
+    loc: { file: file.fileName, line: line + 1, column: character },
+  };
+}
 
 // Only patch one literal leaf of an unconditional page return. The rest of
 // the module must match byte-for-byte, including metadata and imports.
@@ -31,14 +51,29 @@ export function pageTextEdit(
   )
     return;
 
-  const fn = file.statements.find(
-    (s): s is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(s) && s.name?.text === before.functionPage,
-  );
-  const statements = fn?.body?.statements;
-  const statement = statements?.[0];
-  if (!statement || statements?.length !== 1 || !ts.isReturnStatement(statement)) return;
-  let root = statement.expression;
+  let root: ts.ConciseBody | undefined;
+  for (const s of file.statements) {
+    if (ts.isFunctionDeclaration(s) && s.name?.text === before.functionPage) root = s.body;
+    if (!ts.isVariableStatement(s) || !(s.declarationList.flags & ts.NodeFlags.Const)) continue;
+    const [decl] = s.declarationList.declarations;
+    if (
+      decl &&
+      ts.isIdentifier(decl.name) &&
+      decl.name.text === before.functionPage &&
+      decl.initializer &&
+      ts.isArrowFunction(decl.initializer)
+    )
+      root = decl.initializer.body;
+  }
+  if (root && ts.isBlock(root)) {
+    const last = root.statements.at(-1);
+    if (!last || !ts.isReturnStatement(last)) return;
+    for (const s of root.statements) {
+      if (s === last) break;
+      if (!ts.isVariableStatement(s) || !(s.declarationList.flags & ts.NodeFlags.Const)) return;
+    }
+    root = last.expression;
+  }
   while (root && ts.isParenthesizedExpression(root)) root = root.expression;
   let start = 0;
   while (start < old.length && old[start] === next[start]) start++;
@@ -50,10 +85,8 @@ export function pageTextEdit(
     tags.push(tag);
     const text = node.children[0];
     if (node.children.length !== 1 || !text || !ts.isJsxText(text)) {
-      for (const child of node.children) {
-        if (child.pos <= start && child.end > start) return visit(child);
-      }
-      return;
+      const child = node.children.find((c) => c.pos <= start && c.end > start);
+      return child && visit(child);
     }
     if (!/^(h[1-6]|p|span|strong|em|li|a|small|label|button|div)$/.test(tag)) return;
     const end = text.end + old.length - next.length;

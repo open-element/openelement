@@ -24,20 +24,8 @@ import { openCanonicalRegularFile, readCanonicalRegularFile } from './build-outp
 
 const MANIFEST_FILE = 'publish-manifest.json';
 
-/**
- * The public-snapshot record version this build writes AND verifies
- * ({@linkcode checkPublishOutput}). A record carrying any other version is
- * refused with the version named, before the byte comparison below can only
- * report the generic "differs" message: the stamp must never be inert
- * metadata that leaves a foreign format to fail for an unrelated-looking
- * reason.
- *
- * Version 3 adds the optional invocation owner stamp. The reader also verifies
- * version 2, which carries the completeness stamp without invocation ownership.
- * Version-1 and unknown records still require a rebuild.
- */
+/** Only the current, owner-stamped public snapshot can admit a deployment. */
 export const PUBLISH_MANIFEST_VERSION = 3;
-const LEGACY_PUBLISH_MANIFEST_VERSION = 2;
 
 /**
  * Internal pipeline signal: the current production build is NOT its pipeline's
@@ -71,7 +59,7 @@ interface PublishFile {
 interface PublishManifestRecord {
   version: number;
   complete: boolean;
-  owner?: string;
+  owner: string;
   files: PublishFile[];
 }
 
@@ -154,16 +142,11 @@ function inventory(root: string): PublishFile[] {
   return paths.map((path) => readPublishFile(canonicalRoot, path).entry);
 }
 
-function serialize(
-  complete: boolean,
-  files: readonly PublishFile[],
-  owner?: string,
-  version: number = PUBLISH_MANIFEST_VERSION,
-): string {
+function serialize(complete: boolean, files: readonly PublishFile[], owner: string): string {
   const record: PublishManifestRecord = {
-    version,
+    version: PUBLISH_MANIFEST_VERSION,
     complete,
-    ...(owner === undefined ? {} : { owner }),
+    owner,
     files: [...files],
   };
   return `${JSON.stringify(record, null, 2)}\n`;
@@ -192,9 +175,9 @@ function parsePublishManifest(text: string, manifestPath: string): PublishManife
     typeof record === 'object' && record !== null
       ? (record as { version?: unknown }).version
       : undefined;
-  if (version !== PUBLISH_MANIFEST_VERSION && version !== LEGACY_PUBLISH_MANIFEST_VERSION) {
+  if (version !== PUBLISH_MANIFEST_VERSION) {
     throw new Error(
-      `Expected a version ${PUBLISH_MANIFEST_VERSION} or ${LEGACY_PUBLISH_MANIFEST_VERSION} publish manifest, ` +
+      `Expected a version ${PUBLISH_MANIFEST_VERSION} publish manifest, ` +
         `got version ${JSON.stringify(version)} at ${manifestPath}; run \`oe build\` again`,
     );
   }
@@ -210,12 +193,7 @@ function parsePublishManifest(text: string, manifestPath: string): PublishManife
   }
   const manifest = record as PublishManifestRecord;
   if (!Array.isArray(manifest.files)) throw new Error('Expected a publish manifest file list');
-  if (
-    manifest.owner !== undefined &&
-    (version !== PUBLISH_MANIFEST_VERSION ||
-      typeof manifest.owner !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(manifest.owner))
-  ) {
+  if (typeof manifest.owner !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.owner)) {
     throw new Error('Invalid publish manifest owner stamp');
   }
   return manifest;
@@ -269,11 +247,10 @@ export function writePublishOutput(
     options.invokingProject === undefined
       ? undefined
       : normalize(realpathSync(options.invokingProject));
+  // A standalone writer owns only its output. Pipeline finalizers retain the producer's stamp.
   const owner =
     project === undefined
-      ? complete
-        ? stagedPublishOwner(manifest)
-        : undefined
+      ? ((complete ? stagedPublishOwner(manifest) : undefined) ?? publishOwner(source, source))
       : publishOwner(source, project);
   // The manifest is the last write. During replacement there is no admission
   // record for a partially copied public directory.
@@ -310,7 +287,7 @@ export function writePublishOutput(
   }
 }
 
-function revokeOwnedRecord(outDir: string, project: string, legacyDefault: boolean): void {
+function revokeOwnedRecord(outDir: string, project: string): void {
   const manifest = join(outDir, MANIFEST_FILE);
   try {
     if (normalize(realpathSync(manifest)) !== manifest) return;
@@ -324,10 +301,7 @@ function revokeOwnedRecord(outDir: string, project: string, legacyDefault: boole
         // An unreadable, pending or invalid record cannot admit a deployment.
         return;
       }
-      if (!record.complete) return;
-      if (
-        record.owner === undefined ? legacyDefault : record.owner === publishOwner(outDir, project)
-      ) {
+      if (record.complete && record.owner === publishOwner(outDir, project)) {
         // Revoke the opened record even if another build has replaced its path.
         // A newer generation at that path is untouched.
         ftruncateSync(fd, 0);
@@ -359,9 +333,8 @@ export function revokePreviousPublishOutput(invokingProject: string): void {
   const project = normalize(realpathSync(invokingProject));
   const previous = previousPublishOutput(project);
   const defaultDir = join(project, DEFAULT_OUT_DIR);
-  if (previous !== undefined && previous !== defaultDir)
-    revokeOwnedRecord(previous, project, false);
-  revokeOwnedRecord(defaultDir, project, true);
+  if (previous !== undefined && previous !== defaultDir) revokeOwnedRecord(previous, project);
+  revokeOwnedRecord(defaultDir, project);
 }
 
 /**
@@ -427,7 +400,7 @@ export function checkPublishOutput(
       );
     }
     const files = inventory(root);
-    if (serialize(record.complete, files, record.owner, record.version) !== text) {
+    if (serialize(record.complete, files, record.owner) !== text) {
       throw new Error('Manifest differs from public output');
     }
     return { root, files: new Map(files.map((file) => [file.path, file])) };

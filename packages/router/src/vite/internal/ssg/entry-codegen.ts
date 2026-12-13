@@ -207,9 +207,6 @@ function renderRouteContentLines(
 function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitContext): void {
   const { isAction, matchingRenderers, docConfig, pathLiteral, headExtrasExpr } = ctx;
 
-  // The streamed-page channel retired with the class lane (owner decision
-  // 2026-11-22): no emitted route carries a stream manifest. Alpha18 owns
-  // the replacement carrier.
   // #1326: one request-scoped context object feeds both the props projector
   // and the resolved-Document seam.
   requestTimePageContextLines(lines, {
@@ -224,18 +221,7 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
 
   renderRouteContentLines(lines, ctx, `__pageProps(${ctx.route.varName}, __pageContext)`, '    ');
   lines.push('');
-  if (!isAction) {
-    // #943: successful GET pages relax no-store to private,no-cache so the UA
-    // can bfcache/scroll-restore them. The
-    // override is emitted only AFTER the shell render succeeded: a
-    // redirect/notFound()/throw out of render lands in the catch below, and
-    // every error/redirect response (and every POST response) keeps the
-    // no-store baseline.
-    lines.push(`    c.header('Cache-Control', 'private, no-cache');`);
-  }
-  // #951/#1471: the selected descriptor reaches the document serializer,
-  // which adds the CSP nonce in request-time renders.
-  lines.push(`    return c.html(wrapInDocument(content, {`);
+  lines.push('    return __documentResponse(c, content, documentStreamParts({');
   for (const optionLine of documentWrapOptionsLines({
     contentExpr: 'content',
     titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,
@@ -262,7 +248,7 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
   lines.push(`    }`);
   lines.push(`    if (__isOpenElementNotFound(err)) {`);
   lines.push(
-    `      return c.html(wrapInDocument(__statusHtml("404 Not Found", err.message || "Not Found"), {`,
+    `      return __documentResponse(c, __statusHtml("404 Not Found", err.message || "Not Found"), documentStreamParts({`,
   );
   lines.push(`        title: "404 Not Found",`);
   lines.push(`        lang: ${quoteGeneratedJavaScriptValue(docConfig.lang)},`);
@@ -322,7 +308,7 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     lines.push(
       `        const errorContent = __renderLayout(__errorHtml, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
     );
-    lines.push(`        return c.html(wrapInDocument(errorContent, {`);
+    lines.push(`        return __documentResponse(c, errorContent, documentStreamParts({`);
     for (const optionLine of documentWrapOptionsLines({
       contentExpr: 'errorContent',
       titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,

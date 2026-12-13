@@ -83,6 +83,18 @@ test.each([false, true])(
   },
 );
 
+test.each([false, true])(
+  'catalogue entry includes form wiring only when enabled: %s',
+  (enhancedForms) => {
+    const entry = generateClientEntry([generatedLaneEntry()], {
+      responseCatalogue: true,
+      enhancedForms,
+    });
+    expect(entry.includes('observeFormEnhancement({')).toBe(enhancedForms);
+    expect(entry.includes('actionHeader:')).toBe(enhancedForms);
+  },
+);
+
 test.each([
   { catalogue: null, tags: [] },
   { catalogue: '[]', tags: [] },
@@ -90,9 +102,14 @@ test.each([
     catalogue: '[["gen-page","visible","/gen.js"],["x-card","visible","/card.js"]]',
     tags: ['gen-page', 'x-card'],
   },
+  {
+    catalogue:
+      '[["x-one","visible","/group.js",null,["/group.css"]],["x-two","visible","/group.js"]]',
+    tags: ['x-one', 'x-two'],
+  },
 ])(
   'document bootstrap installs capture only for declared activations: $catalogue',
-  ({ catalogue, tags }) => {
+  async ({ catalogue, tags }) => {
     const addEventListener = vi.fn();
     const src = 'https://example.test/client.js';
     const previousElementSibling =
@@ -103,27 +120,54 @@ test.each([
               selector === 'script[type="application/open-islands+json"]',
             textContent: catalogue,
           };
-    const observeFormEnhancement = vi.fn(() => () => {});
+    const scan = vi.fn();
+    const enhance = vi.fn(() => scan);
+    const defer = vi.fn<(callback: () => void, delay: number) => void>();
+    const preload = vi.fn(() => new Promise<never>(() => {}));
     vi.stubGlobal('document', {
       addEventListener,
       readyState: 'loading',
       querySelectorAll: () => [{ src, previousElementSibling }],
     });
-    vi.stubGlobal('window', {});
+    vi.stubGlobal('window', { setTimeout: defer });
     vi.stubGlobal('addEventListener', vi.fn());
     try {
       startDocumentIslands({
         bootstrapUrl: src,
-        preload: (load) => load(),
+        preload,
         idleFallbackTimeoutMs: 1,
-        strategies: {},
-        actionHeader: 'X-Action',
-        observeFormEnhancement,
+        strategies: {
+          visible: ({ map }, { load }) => {
+            if (tags[0] === 'gen-page') {
+              // Start before enhance binds its callback, resolve after binding.
+              map['gen-page'] = () => Promise.resolve();
+              expect(load('gen-page')).toBe(true);
+            }
+            if (tags[0] === 'x-one') {
+              expect(map['x-two']!()).toBe(map['x-one']!());
+              expect(preload).toHaveBeenCalledExactlyOnceWith(
+                expect.any(Function),
+                ['/group.css'],
+                src,
+              );
+            }
+            return () => {};
+          },
+        },
+        enhance,
       });
       expect(addEventListener.mock.calls.filter(([type]) => type === 'pointerdown')).toHaveLength(
         tags.length > 0 ? 1 : 0,
       );
-      expect(observeFormEnhancement).toHaveBeenCalledWith(expect.objectContaining({ tags }));
+      expect(enhance).toHaveBeenCalledWith(expect.any(Object), tags, expect.any(Function));
+      if (tags[0] === 'gen-page') {
+        expect(defer).not.toHaveBeenCalled();
+        await Promise.resolve();
+        expect(scan).not.toHaveBeenCalled();
+        expect(defer).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 0);
+        defer.mock.calls[0]![0]();
+        expect(scan).toHaveBeenCalledTimes(1);
+      }
     } finally {
       vi.unstubAllGlobals();
     }

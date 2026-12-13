@@ -7,10 +7,7 @@
  *
  *   1. a declared package that is NOT installed is a coded failure naming the
  *      declaration — never a silently missing compile;
- *   2. the installed package's own directory is found by WALKING UP from the
- *      entry the scan imports to the package.json that names the package, so a
- *      workspace link, a pnpm link and a packed tarball all resolve inside the
- *      installed package rather than at whatever the symlink points to.
+ *   2. declared sources resolve inside the same installed package as its manifest.
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';

@@ -37,12 +37,14 @@ export function suggestNotFoundRoute(doc: Document): (() => void) | undefined {
   }
   const href = match?.getAttribute('href');
   if (!href || !match?.textContent) return;
-  output.setAttribute('href', href);
-  output.textContent = match.textContent;
-  suggestion.hidden = false;
   const duplicate = doc.querySelector<HTMLAnchorElement>(
     `.page-404 .popular a[href="${href}"]:not([hidden])`,
   );
+  // The reader may have already focused this link while the module loaded.
+  if (duplicate && doc.activeElement === duplicate) return;
+  output.setAttribute('href', href);
+  output.textContent = match.textContent;
+  suggestion.hidden = false;
   if (duplicate) duplicate.hidden = true;
   return () => {
     suggestion.hidden = true;

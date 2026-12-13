@@ -41,14 +41,6 @@ export const DEFAULT_TARGETS: readonly string[] = [
   'www/e2e/test-results',
   'www/e2e/playwright-report',
   'www/playwright-report',
-  'apps/saas/dist',
-  'apps/saas/dist-public',
-  'apps/saas/dist-public-stage-*',
-  'apps/saas/.openElement',
-  'apps/saas/.output',
-  'apps/saas/.output-*',
-  'apps/saas/.nitro',
-  'apps/saas/.wrangler',
   'dist',
   'dist-public',
   'dist-public-stage-*',
@@ -79,7 +71,6 @@ export const DEFAULT_TARGETS: readonly string[] = [
 /** Opt-in extras: reinstallable dependency trees, never touched by default. */
 export const DEEP_TARGETS: readonly string[] = [
   'node_modules',
-  'apps/saas/node_modules',
   'packages/element/__wtr__/node_modules',
   'tests/fixtures/*/node_modules',
 ];

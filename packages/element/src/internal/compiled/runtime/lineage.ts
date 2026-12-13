@@ -46,13 +46,8 @@ export type ProjectionSource = string;
  * (#1546) keeps the source label and the code and folds the prose away, the
  * same discipline every other compiled-runtime failure follows.
  */
-function failProjection(code: string, source: ProjectionSource, prose: string): never {
-  const where = `[compiled-runtime] ${source}`;
-  raiseFrameworkError(
-    'csr',
-    code,
-    RUNTIME_MESSAGES_ENABLED ? `${where}: ${prose}` : `${where}: ${code}`,
-  );
+function failProjection(code: string, source: ProjectionSource, detail: string): never {
+  raiseFrameworkError('csr', code, `[compiled-runtime] ${source}: ${detail}`);
 }
 
 function assertDefinitionOwnerLive(definitionOwner: LifetimeScope, source: ProjectionSource): void {
@@ -61,9 +56,11 @@ function assertDefinitionOwnerLive(definitionOwner: LifetimeScope, source: Proje
     failProjection(
       KernelErrorCode.DISPOSED,
       source,
-      'cannot project a recipe whose definition owner was disposed; a projection may not ' +
-        'outlive the state its getters read (deferred insertion after definition disposal is ' +
-        'not supported)',
+      RUNTIME_MESSAGES_ENABLED
+        ? 'cannot project a recipe whose definition owner was disposed; a projection may not ' +
+            'outlive the state its getters read (deferred insertion after definition disposal is ' +
+            'not supported)'
+        : KernelErrorCode.DISPOSED,
     );
   }
 }
@@ -87,7 +84,11 @@ export function assertProjectionAllowed(
   assertDefinitionOwnerLive(definitionOwner, source);
   if (projectionOwner.disposed) {
     recordLineage(false);
-    failProjection(KernelErrorCode.DISPOSED, source, 'cannot project into a disposed owner');
+    failProjection(
+      KernelErrorCode.DISPOSED,
+      source,
+      RUNTIME_MESSAGES_ENABLED ? 'cannot project into a disposed owner' : KernelErrorCode.DISPOSED,
+    );
   }
   // The definition owner itself is a legal projection site: a component's own
   // region scopes are children of the owner its JSX value was created in.
@@ -102,7 +103,9 @@ export function assertProjectionAllowed(
   failProjection(
     KernelErrorCode.ROOT_NOT_OWNED,
     source,
-    'the projection owner is not inside the recipe definition owner subtree; cross-owner ' +
-      'projection is not supported',
+    RUNTIME_MESSAGES_ENABLED
+      ? 'the projection owner is not inside the recipe definition owner subtree; cross-owner ' +
+          'projection is not supported'
+      : KernelErrorCode.ROOT_NOT_OWNED,
   );
 }

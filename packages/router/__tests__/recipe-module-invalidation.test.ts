@@ -176,7 +176,6 @@ beforeAll(async () => {
     config: { root: fixtureRoot },
     watcher,
     hot: { send: (payload: unknown) => sent.push(payload) },
-    moduleGraph: createEnvironmentGraph(clientInvalidated),
     environments: {
       client: { moduleGraph: createEnvironmentGraph(clientInvalidated) },
       ssr: { moduleGraph: createEnvironmentGraph(ssrInvalidated) },

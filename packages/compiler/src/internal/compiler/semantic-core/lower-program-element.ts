@@ -34,47 +34,48 @@ import {
 import type { Lowering } from './lower-program-core.ts';
 
 export const elementMethods = {
+  // Row templates and ordinary elements share admission and compiled-host dispatch.
+  admitElement(
+    this: Lowering,
+    node: ts.JsxTagNameExpression,
+    tag: string,
+    inList = false,
+  ): { elementId: string; isCustomHost: boolean } {
+    const isCustomHost = isCustomElementTag(tag);
+    if (!isIntrinsicElementTag(tag) && !isCustomHost) {
+      this.fail(
+        node,
+        'OEC9010',
+        inList
+          ? 'list Block item must be an intrinsic lowercase element or a custom-element host — compose by tag name, not class values'
+          : `component tag <${tag}> is outside the compiler grammar (intrinsic lowercase elements and custom-element hosts only) — custom elements compose by tag name — use the tag string, not the class value`,
+      );
+    }
+    const reason = forbiddenSinkReason('tag', tag);
+    if (reason !== null) this.fail(node, 'OEC9010', reason);
+    const elementId = this.nextElementId();
+    if (isCustomHost && this.server.compiledTags.has(tag)) this.ssrCalls.add(elementId);
+    return { elementId, isCustomHost };
+  },
+
   lowerElement(
     this: Lowering,
-    tagNameNode: ts.JsxTagNameExpression,
-    attributes: ts.JsxAttributes,
-    children: ts.JsxChild[],
+    sourceNode: ts.JsxElement | ts.JsxSelfClosingElement,
     path: number[],
-    sourceNode: ts.Node,
     staticOnly = false,
   ): ProgramTreeNode {
+    const { tagName: tagNameNode, attributes } = ts.isJsxElement(sourceNode)
+      ? sourceNode.openingElement
+      : sourceNode;
+    const children = ts.isJsxElement(sourceNode) ? sourceNode.children : [];
     const tag = tagNameNode.getText(this.sf);
     // Server function components (alpha15 server lane): an uppercase JSX tag
     // calls an imported server function component directly.
     if (ts.isIdentifier(tagNameNode) && isComponentTag(tag)) {
       return this.lowerComponentElement(tagNameNode, attributes, children, path);
     }
-    // alpha.8: custom-element hosts (<x-y>) are admitted as nested hosts — the
-    // page/layout composition renders them as host tags that the server entry
-    // expands per the SSR admission plan. They carry static literal attributes
-    // or props.<property> bindings (lowered as prop Parts so the server
-    // serializer emits them as host attributes and the client claim assigns
-    // them as JS properties). Children are the host's light content (slot
-    // projection is platform behavior) and lower with the ordinary grammar;
-    // event handlers and refs on hosts still fail closed.
-    const isCustomHost = isCustomElementTag(tag);
-    if (!isIntrinsicElementTag(tag) && !isCustomHost) {
-      this.fail(
-        tagNameNode,
-        'OEC9010',
-        `component tag <${tag}> is outside the compiler grammar (intrinsic lowercase elements and custom-element hosts only) — custom elements compose by tag name — use the tag string, not the class value`,
-      );
-    }
-    const tagReason = forbiddenSinkReason('tag', tag);
-    if (tagReason !== null) this.fail(tagNameNode, 'OEC9010', tagReason);
+    const { elementId, isCustomHost } = this.admitElement(tagNameNode, tag);
     const attrs: Array<[string, string]> = [];
-    const elementId = this.nextElementId();
-    // Server function components: a build-admitted compiled host renders
-    // through `__ssr` — the component path's literal runtime function. The
-    // recording rides the ordinary host walk (attributes cross as raw props).
-    if (isCustomHost && this.server.compiledTags.has(tag)) {
-      this.ssrCalls.add(elementId);
-    }
     const attributeNames = new Set<string>();
     let trustedHtmlCapability = false;
     for (const prop of attributes.properties) {
@@ -126,26 +127,8 @@ export const elementMethods = {
             'carry the literal trustedHtml marker',
         );
       }
-      const attributeKey = name.toLowerCase();
-      if (attributeNames.has(attributeKey)) {
-        this.fail(
-          prop,
-          'OEC9011',
-          `duplicate attribute "${name}" is unsupported — remove one; an element admits each ` +
-            'attribute once',
-        );
-      }
-      attributeNames.add(attributeKey);
-      if (!init) {
-        attrs.push([name, '']);
-        continue;
-      }
-      if (ts.isStringLiteral(init)) {
-        attrs.push([name, init.text]);
-        if (name === 'class') this.collectClassCandidates(init.text);
-        continue;
-      }
-      if (!ts.isJsxExpression(init) || !init.expression) {
+      if (this.lowerStaticAttribute(prop, name, attributeNames, attrs)) continue;
+      if (!init || !ts.isJsxExpression(init) || !init.expression) {
         this.fail(
           prop,
           'OEC9011',
@@ -278,9 +261,40 @@ export const elementMethods = {
     return this.addElement(elementId, tag, attrs, lowered);
   },
 
+  // Call only after the element or item grammar has admitted the name.
+  lowerStaticAttribute(
+    this: Lowering,
+    prop: ts.JsxAttribute,
+    name: string,
+    attributeNames: Set<string>,
+    attrs: Array<[string, string]>,
+  ): boolean {
+    const init = prop.initializer;
+    const attributeKey = name.toLowerCase();
+    if (attributeNames.has(attributeKey)) {
+      this.fail(
+        prop,
+        'OEC9011',
+        `duplicate attribute "${name}" is unsupported — remove one; an element admits each ` +
+          'attribute once',
+      );
+    }
+    attributeNames.add(attributeKey);
+    if (!init) {
+      attrs.push([name, '']);
+      return true;
+    }
+    if (ts.isStringLiteral(init)) {
+      attrs.push([name, init.text]);
+      if (name === 'class') this.collectClassCandidates(init.text);
+      return true;
+    }
+    return false;
+  },
+
   lowerChildren(
     this: Lowering,
-    children: ts.JsxChild[],
+    children: readonly ts.JsxChild[],
     staticOnly: boolean,
     elementPath: number[],
   ): ProgramTreeNode[] {
@@ -298,23 +312,8 @@ export const elementMethods = {
         if (loweredChild) lowered.push(loweredChild);
         continue;
       }
-      if (ts.isJsxElement(child)) {
-        lowered.push(
-          this.lowerElement(
-            child.openingElement.tagName,
-            child.openingElement.attributes,
-            [...child.children],
-            childPath,
-            child,
-            staticOnly,
-          ),
-        );
-        continue;
-      }
-      if (ts.isJsxSelfClosingElement(child)) {
-        lowered.push(
-          this.lowerElement(child.tagName, child.attributes, [], childPath, child, staticOnly),
-        );
+      if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
+        lowered.push(this.lowerElement(child, childPath, staticOnly));
         continue;
       }
       this.fail(

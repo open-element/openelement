@@ -2,7 +2,7 @@
 
 - Status: ACCEPTED (2026-09-13, 1.0.0-alpha.1 convergence)
 - Amends: none as frozen law; retires the `sanitizeHtml` direction recorded in
-  site docs and the `headExtras` allow-list rewriting behavior.
+  site docs and head fragment rewriting.
 
 ## Context
 
@@ -38,11 +38,7 @@ new-baseline statement.
 4. **No framework HTML sanitizer; `trustedHtml` is the boundary.** The
    unaudited general-purpose `sanitizeHtml` allow-list sanitizer
    (`@openelement/element/sanitize`) is deleted: no public export, no
-   internal use, no site use. Raw head fragments (`headExtras`,
-   `inject.headFragments`) are developer-trusted input passed through
-   verbatim; the framework enforces only the fail-closed invariants
-   (no `<script>`, no executable `<style>`), and the document serializer
-   keeps its sink-side script/event-handler stripping as last-resort defense.
+   internal use, no site use.
    Site collections render first-party repository Markdown as trusted content
    (`trustCollectionHtml`); untrusted data must be sanitized at the
    consumer's system boundary before entering the framework.
@@ -86,29 +82,13 @@ through the Nitro mount. GET/POST/loader/action/static/cache/404/error
 coverage moves to the start-CLI and Nitro proof legs; no MIME table,
 request dispatch, or server file is generated anymore.
 
-## Amendment (2026-09-16): raw-head channels enumerated; route-resolved fragments now guarded
+## Amendment (2026-09-16): route-resolved fragments
 
-The §4 statement above named two raw head channels (`headExtras`,
-`inject.headFragments`) and claimed the document serializer keeps sink-side
-stripping as last-resort defense. Two corrections, landed post-merge of #1353:
+`PageHead.dangerouslyHeadFragments` resolves through `resolvePageDocument`.
+Both static and resolver heads pass through `assertNoScriptTags` and
+`assertAllowlistedHeadFragment`. Only meta, link and style elements are admitted.
 
-1. A third raw channel exists and is the only one reachable from request data:
-   `PageHead.dangerouslyHeadFragments` resolves through
-   `resolvePageDocument` with `{ data, actionData, params, request, route }`.
-   It now receives the same two fail-closed predicates as the config-time
-   channels — `assertNoScriptTags` and `assertTrustedHeadHtml`
-   (`packages/router/src/document.ts`) — rejecting `<script>` and blacklisted
-   `<style>` at resolution time for both static and resolver heads.
-2. The "last-resort defense" clause is precise only when
-   `allowHeadExtrasScripts` is false; when `inject` is configured, the
-   document serializer's script/event-handler stripping is disabled by design
-   (`html-escape.ts`), and enforcement lives entirely in the two predicates
-   above plus URL validation on `inject.scripts`.
-
-## Amendment (2026-09-17): structured data (JSON-LD) is a data channel, not a fourth raw channel
-
-The channel taxonomy above is complete for _raw_ markup; structured data now
-has a channel of its own, deliberately outside that enumeration:
+## Amendment (2026-09-17): structured data (JSON-LD)
 
 1. `PageHead.structuredData` (`packages/router/src/authoring.ts`) resolves
    through the same Document seam (ADR-0153 §1) into
@@ -124,7 +104,7 @@ has a channel of its own, deliberately outside that enumeration:
    `JSON.stringify` output with every `<` escaped as `\u003C`, so a payload can
    neither close the element early nor open an HTML comment; a valid CSP nonce
    reaches the tag like every other framework-generated script.
-3. The `<script>` ban on the raw channels is UNCHANGED: `assertNoScriptTags`
+3. For route-level fragments, `assertNoScriptTags`
    still rejects a well-formed `application/ld+json` string passed through
    `dangerouslyHeadFragments` — the string form is a fail-closed error on the
    data channel too, so the two cannot be confused

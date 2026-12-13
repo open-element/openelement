@@ -9,13 +9,11 @@ test('scope: abort precedes child and subscription cleanup', () => {
   root.signal.addEventListener('abort', () => events.push('abort'));
   child.add(() => events.push('child'));
   root.add(() => events.push('parent'));
-  root.connect();
 
   root.dispose();
   root.dispose();
   expect(events).toEqual(['abort', 'child', 'parent']);
   expect(root.signal.aborted).toBeTruthy();
-  expect(!root.active).toBeTruthy();
   expect(child.disposed).toBeTruthy();
   assertThrowsIncludes(() => root.child(), Error, 'disposed');
 });
@@ -35,6 +33,24 @@ test('scope: cleanup errors do not strand sibling owners', () => {
   expect(cleaned).toBeTruthy();
   expect(root.disposed).toBeTruthy();
   root.dispose();
+});
+
+test('scope: reentrant cleanup runs immediately and the first failure survives both stacks', () => {
+  const scope = new LifetimeScope();
+  const log: string[] = [];
+  scope.add(() => log.push('first'));
+  scope.add(() => {
+    scope.add(() => log.push('nested'));
+    scope.dispose();
+    throw Error('cleanup');
+  });
+  scope.addRangeCleanup(() => log.push('range'));
+  scope.addRangeCleanup(() => {
+    scope.addRangeCleanup(() => log.push('nested range'));
+    throw Error('detach');
+  });
+  expect(() => scope.dispose(true)).toThrow('cleanup');
+  expect(log).toEqual(['nested', 'first', 'nested range', 'range']);
 });
 
 test('scope: disconnect preserves owned range and replacement removes it', () => {
@@ -72,23 +88,4 @@ test('scope: a reconnect gets a distinct live signal', () => {
   expect(former.signal.aborted, 'the disposed scope never hands back a live signal').toBeTruthy();
   next.dispose();
   expect(live.aborted).toBeTruthy();
-});
-
-test('scope: animation frame is cancelled on dispose', () => {
-  const originalRequest = globalThis.requestAnimationFrame;
-  const originalCancel = globalThis.cancelAnimationFrame;
-  const cancelled: number[] = [];
-  globalThis.requestAnimationFrame = () => 17;
-  globalThis.cancelAnimationFrame = (id) => {
-    cancelled.push(id);
-  };
-  try {
-    const scope = new LifetimeScope();
-    expect(scope.requestAnimationFrame(() => {})).toEqual(17);
-    scope.dispose();
-    expect(cancelled).toEqual([17]);
-  } finally {
-    globalThis.requestAnimationFrame = originalRequest;
-    globalThis.cancelAnimationFrame = originalCancel;
-  }
 });

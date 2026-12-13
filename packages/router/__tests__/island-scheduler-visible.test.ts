@@ -55,7 +55,7 @@ test('visible tags share one shadow search per open root and activate independen
   const inner = new FakeElement('shadow');
   const page = new FakeElement('x-page');
   const panel = new FakeElement('x-panel');
-  const card = new FakeElement('x-card');
+  const card = new FakeElement('x-card.2');
   body.children.push(page);
   page.shadowRoot = outer;
   outer.children.push(panel);
@@ -65,7 +65,7 @@ test('visible tags share one shadow search per open root and activate independen
   const roots = [body, outer, inner].map((root) => vi.spyOn(root, 'querySelectorAll'));
   const shadowSearches = () =>
     roots.map((query) => query.mock.calls.filter(([selector]) => selector === '*').length);
-  const visible = ['x-card', 'x-panel'];
+  const visible = ['x-card.2', 'x-panel'];
   const ready: ReadyEvent[] = [];
   const { FakeIO, observed } = makeObservers();
   const scheduler = createIslandScheduler({
@@ -78,11 +78,13 @@ test('visible tags share one shadow search per open root and activate independen
     onIslandLoaded: null,
   });
   expect(shadowSearches()).toEqual([1, 1, 1]);
+  expect(roots.map((query) => query.mock.calls.length)).toEqual([2, 2, 2]);
+  expect(roots[0]).toHaveBeenCalledWith('x-card\\.2,x-panel');
   expect(observed).toEqual([card, panel]);
   FakeIO.instances[1].intersect();
   expect(ready).toEqual([{ strategy: 'visible', islands: ['x-panel'] }]);
 
-  const late = new FakeElement('x-card');
+  const late = new FakeElement('x-card.2');
   inner.children.push(late);
   scheduler.observeVisible();
   expect(observed).toEqual([card, panel, late]);
@@ -90,7 +92,7 @@ test('visible tags share one shadow search per open root and activate independen
   FakeIO.instances[0].fire([{ target: late, isIntersecting: true }]);
   expect(ready).toEqual([
     { strategy: 'visible', islands: ['x-panel'] },
-    { strategy: 'visible', islands: ['x-card'] },
+    { strategy: 'visible', islands: ['x-card.2'] },
   ]);
   const consumed = shadowSearches();
   scheduler.observeVisible();

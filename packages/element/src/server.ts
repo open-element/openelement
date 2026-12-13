@@ -21,14 +21,7 @@ import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
 import { VOID_TAGS } from '@openelement/protocol/void-tags';
 
-/**
- * Source metadata the nested render attributes to the host route (the
- * `{ route }` seam). A type-only companion of `__ssr`: the compiler emits the
- * call structurally (a plain object literal), never this name, so it stays
- * unexported — the same treatment as {@linkcode SsrComposition}. Non-exported
- * declarations still ride the module's declaration emit, so the signature
- * remains readable and checkable for callers.
- */
+/** Generated calls pass route and source metadata structurally to nested hosts. */
 interface SsrSourceInfo {
   route?: string;
   source?: string;
@@ -43,23 +36,11 @@ interface SsrComposition {
   groups: ReadonlyArray<readonly [unknown, string]>;
 }
 
-/**
- * Internal identity of the `__t` thenable backstop (M14-2 — "a Promise is not
- * a normal child"). Deliberately NOT a member of the exported
- * `ServerErrorCode`/`RuntimeErrorCode` catalogues: the natural home would be a
- * public addition, and this backstop exists only for the reads the compiler
- * cannot type (an untyped `any` prop), so the public surface must not move for
- * it — the same internal-identity treatment as `OEIR_LEAF_CLAIM_MISMATCH`.
- */
+// Keep runtime guards for untyped inputs out of the public error catalogues.
 const SERVER_TEXT_THENABLE = 'OE_SERVER_TEXT_THENABLE';
 const SERVER_CHILDREN_LENGTH_OVERFLOW = 'OE_SERVER_CHILDREN_LENGTH_OVERFLOW';
 
-/**
- * The four-line twin of the router's `isThenable` (`page-render.ts`): that
- * module is not importable from here (dependency direction), and a Promise
- * reaching a text sink must fail loudly instead of rendering
- * `[object Promise]`.
- */
+// Match the page-render guard without a dependency on Router.
 function isThenable(value: unknown): value is PromiseLike<unknown> {
   return (
     value !== null &&
@@ -69,17 +50,11 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 }
 
 /**
- * Escape one dynamic text value (the ONLY channel untrusted text may take
- * into a server function component's output). Coercion matches the
- * serializer's text-Part pipeline exactly: displayValue, then the ONE
- * `escapeText`.
- *
- * A thenable is refused before coercion: a `Promise<...>`-annotated prop read
- * at a text sink is already a located compile error (M14-2), and this guard is
- * the untyped backstop for every read the compiler cannot see (an `any` prop).
- * `{await props.p}` settles the value first and never reaches this branch.
+ * Escape dynamic text with the serializer's display and escaping rules.
+ * Reject thenables before coercion when the compiler cannot type the read.
  */
 export function __t(value: unknown): string {
+  if (typeof value === 'string') return escapeText(value);
   if (isThenable(value)) {
     throw frameworkError(
       SERVER_TEXT_THENABLE,
@@ -103,9 +78,7 @@ const TAG_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
  * reserved `innerHTML` key is the trusted-HTML sink: its value must carry the
  * trustedHtml brand and becomes the element's content (children must be
  * empty — the compiler's shared walk already enforces that shape).
- * `children` are FINAL HTML strings (static text is escaped at compile time,
- * dynamic text arrives through `__t`, nested components through `__ssr` or a
- * direct compiled call).
+ * Children already contain HTML from escaped text and compiled component calls.
  */
 export function __h(
   tag: string,

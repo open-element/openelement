@@ -369,7 +369,7 @@ test('each export list can scroll with the document and return to the same compa
   await expect(signature).toContainText('ServerPageComponent');
   const option = (name: string) => page.locator(`[id="config-option-${name}"]`);
   await expect(option('dirs.routes')).toContainText('defineConfig()');
-  await expect(option('inject.stylesheets')).toContainText('openElement()');
+  await expect(option('criticalAssets.styles')).toContainText('openElement()');
   await expect(option('renderer').locator('code')).toHaveText([
     '"native"',
     'defineConfig() / openElement()',
@@ -486,6 +486,16 @@ test('reference exposes original source disclosure from a fragment without JavaS
     const canonicalSource = canonical.locator('.ref-detail p[lang="en"]');
     await expect(canonicalSource).toBeVisible();
     await expect(canonicalSource).toContainText('runs the callback on every connection');
+
+    const reexport = page.locator('#api-element-root-ActionContext');
+    await expect(reexport.locator('details')).toHaveCount(0);
+    await reexport
+      .getByRole('link', { name: '完整说明（@openelement/protocol · 顶层导出）' })
+      .click();
+    const original = page.locator('#api-protocol-root-ActionContext');
+    await expect(original).toBeFocused();
+    await original.locator('summary').press('Enter');
+    await expect(original.locator('.ref-options')).toContainText('formData: FormData');
   } finally {
     await context.close();
   }

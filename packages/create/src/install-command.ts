@@ -25,13 +25,6 @@ export const CREATE_PACKAGE_SPECIFIER = '@openelement/create';
  */
 export const CREATE_NPM_CREATE_SCOPE = '@openelement';
 
-/**
- * The dist-tag a versionless documented install resolves: npm's scope alias
- * defaults to `latest`, which the 1.0 line rides since the alpha.11 ruling.
- * The exact version is registry truth; the canonical spelling names no tag.
- */
-export const CREATE_INSTALL_TAG = 'latest';
-
 /** Placeholder the usage text and the docs use in place of a project name. */
 export const CREATE_PROJECT_PLACEHOLDER = '<project-name>';
 

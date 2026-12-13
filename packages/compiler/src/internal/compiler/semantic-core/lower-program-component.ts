@@ -39,7 +39,7 @@ export const componentMethods = {
     this: Lowering,
     tagNameNode: ts.JsxTagNameExpression,
     attributes: ts.JsxAttributes,
-    children: ts.JsxChild[],
+    children: readonly ts.JsxChild[],
     path: number[],
   ): ProgramTreeNode {
     const name = tagNameNode.getText(this.sf);

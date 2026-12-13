@@ -115,31 +115,29 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
   };
 
   /**
-   * Resolve the theme once per instance: explicit `theme` attribute > the
+   * Resolve the live theme even before the first frame: explicit `theme` attribute > the
    * document's live `data-theme` (the owner's value, so multiple instances
    * converge) > the contract's preference rule over the stored preference and
    * the system light preference. The storage read and its normalization are
    * the contract's, not this component's.
    */
+  const currentTheme = (host: HTMLElement): SiteTheme => {
+    const themeAttr = host.getAttribute('theme');
+    if (isSiteTheme(themeAttr)) return themeAttr;
+    const docTheme = host.ownerDocument.documentElement?.dataset?.theme;
+    if (isSiteTheme(docTheme)) return docTheme;
+    return resolveThemePreference(readThemePreference(globalThis), prefersLight());
+  };
+
   const initTheme = (host: HTMLElement): void => {
     if (themeState.read(host, 'initDone', () => false)) return;
     themeState.write(host, 'initDone', true);
-    const themeAttr = host.getAttribute('theme');
-    if (isSiteTheme(themeAttr)) {
-      applyTheme(host, themeAttr);
-      return;
-    }
-    const docTheme = host.ownerDocument.documentElement?.dataset?.theme;
-    if (isSiteTheme(docTheme)) {
-      applyTheme(host, docTheme);
-      return;
-    }
-    applyTheme(host, resolveThemePreference(readThemePreference(globalThis), prefersLight()));
+    applyTheme(host, currentTheme(host));
   };
 
   /** Only an explicit user toggle persists the choice (#804). */
   const toggle = (host: HTMLElement): void => {
-    const theme: SiteTheme = host.getAttribute('theme') === 'light' ? 'dark' : 'light';
+    const theme: SiteTheme = currentTheme(host) === 'light' ? 'dark' : 'light';
     host.setAttribute('theme', theme);
     // The persistence representation and its blocked-storage policy are the
     // contract's; only the debug trace stays local.
