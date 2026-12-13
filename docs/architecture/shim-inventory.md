@@ -53,7 +53,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 | 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
 | 29 | 客户端路由导航驱动回退（History API → Navigation API，A18-03 P1） | ~~packages/router/src/navigation/pushstate-fallback.ts~~（回退 driver；seam 现由 `packages/router/src/navigation/navigation-api.ts` 单一 driver 拥有） | **已删（A18-03 P1，2026-11-30，ADR-0188）** |
 | 30 | 升级前事件捕获的无声明标签分支 | `packages/element/src/internal/compiled/runtime/pre-upgrade-event-path.ts` | **已删（2026-12-13）** |
-| 31 | 配置片段与 `criticalAssets` 的两种输入 | `packages/router/src/vite/plugin-config.ts`（`computeHeadExtras` 汇合点）；`packages/router/src/vite/head-injection.ts`（`buildHeadExtras`）；`packages/router/src/vite/internal/ssg/critical-assets.ts`（`buildCriticalHeadExtras`）；`packages/router/src/internal/head-safety.ts`（共用 CSS 安全规则，按输入来源校验 HTML） | 条件到即删（`criticalAssets` 成为唯一 head 通道或 `buildHeadExtras` 改写为其预设，且 `apps/` 与 `examples/` 全部迁离 `headExtras`/`inject`） |
+| 31 | 构建配置中的原始头部片段与资源别名 | `packages/router/src/vite/internal/ssg/critical-assets.ts` | **已删（2026-12-13）** |
 
 没有"现在删"项：扫描发现的文本级残余（脚本头部陈旧的 `deno run` 用法
 散文）已在 alpha8/alpha10 清理；其余命中要么已含书面退役条件，要么是
@@ -455,9 +455,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 - 所有者：Element 编译运行时的 `acceptPendingIslandEvent`。
 - 退役条件（已满足）：`ensurePreHydrationClickCapture` 要求显式传入标签列表。空列表不安装监听器。事件归最近的已声明宿主所有，路径无法解析时不入队。验证见 `packages/element/__tests__/compiled-runtime/pre-upgrade-capture-page-key.test.ts` 和 `pre-upgrade-events.browser.test.ts`。
 
-### 31. 配置片段与 `criticalAssets` 的两种输入——条件到即删
+### 31. 构建配置中的原始头部片段与资源别名——**已退役**（2026-12-13）
 
-- 所有者：Router Vite 配置期的 `computeHeadExtras`（`packages/router/src/vite/plugin-config.ts:86`）。
-- 方向与存在原因：构建配置 → 文档 `<head>`。`buildHeadExtras`（`packages/router/src/vite/head-injection.ts:151`）保留原始片段优先级与外链脚本属性，`buildCriticalHeadExtras`（`packages/router/src/vite/internal/ssg/critical-assets.ts:378`）负责预加载、内联脚本与跨域阻塞策略。两者共用 `assertSafeStyleCss`（`packages/router/src/internal/head-safety.ts:132`）。配置片段在校验时按原始标签边界压缩样式正文，保留属性原文。请求数据可达的路由片段另经 `assertAllowlistedHeadFragment`（`packages/router/src/internal/head-safety.ts:352`）限制为 meta/link/style。
-- 退役条件：`criticalAssets` 成为唯一 head 通道（或 `buildHeadExtras` 改写为 `criticalAssets` 的一个预设），且 `apps/` 与 `examples/` 下全部应用迁离 `headExtras` / `inject`。
-- 处置：条件到即删。
+- 所有者：Router Vite 插件的文档头序列化与 `buildCriticalHeadExtras`。
+- 退役条件（已满足）：构建配置仅通过 `head` 声明文档元数据和外部资源，通过 `criticalAssets` 声明关键资源。路由级片段独立执行 `assertAllowlistedHeadFragment` 校验。

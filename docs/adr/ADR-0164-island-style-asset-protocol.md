@@ -285,8 +285,7 @@ ever installing the sheet object it was handed.
 3. **SSR: the document declares the resource.** A light-root component reports
    its external sheet URLs into the render's `DocumentStyleResources`, and
    `wrapInDocument` serializes them as marked `<link rel="stylesheet">` nodes in
-   the original document head, after `headExtras` (the site's document
-   stylesheet). The component's subtree carries neither link nor text.
+   the original document head, after the site's document stylesheet. The component's subtree carries neither link nor text.
 4. **CSR: the document adopts the sheet.** `CompiledStyleScope` installs the
    sheet object on the document that holds the component's DOM
    (`adoptedStyleSheets`), the same way it installs shadow sheets on a shadow

@@ -54,6 +54,7 @@ export interface ConventionUse {
 export interface ResolvedAppConfig {
   /** Framework options after the config file and the file conventions. */
   options: FrameworkOptions;
+  headAssets: import('./head-injection.ts').HeadAssets;
   /** Absolute config-file path, or null when the app has no config file. */
   configFile: string | null;
   /** Conventions that contributed (empty when every option was explicit). */
@@ -211,7 +212,6 @@ export function resolveAppConfig(input: ResolveAppConfigInput): ResolvedAppConfi
   if (inlineHead !== undefined) assertValidUserConfig({ head: inlineHead });
   const headBlock: OpenElementUserConfig['head'] | undefined = overrides.head ?? inlineHead;
 
-  const inlineInject = (inline['inject'] ?? undefined) as FrameworkOptions['inject'];
   const inlineLayout = inline['layout'] as FrameworkOptions['layout'];
 
   // --- layout: override > inline > convention ---
@@ -341,8 +341,7 @@ export function resolveAppConfig(input: ResolveAppConfigInput): ResolvedAppConfi
       ...(corsOrigin === undefined ? {} : { corsOrigin }),
     };
   }
-  // --- head channel: `head.scripts` / `head.stylesheets` join the structured
-  // `inject` channel that owns the one script/link serializer. `packageIslands`
+  // `packageIslands`
   // additionally becomes the SSR externalization list: a package whose island
   // modules the build admits must be BUNDLED, not imported at run time, and the
   // config surface deliberately has no separate key for that derivation. The
@@ -358,24 +357,6 @@ export function resolveAppConfig(input: ResolveAppConfigInput): ResolvedAppConfi
   // characters into the list).
   const explicitPackageIslands = Array.isArray(packageIslands) ? packageIslands : [];
   const derivedNoExternal = explicitPackageIslands.length > 0 ? explicitPackageIslands : undefined;
-  const inlineFragments = inlineInject?.headFragments ?? [];
-  const inlineScripts = inlineInject?.scripts ?? [];
-  const inlineStylesheets = inlineInject?.stylesheets ?? [];
-  if (
-    headFragments.length > 0 ||
-    inlineInject !== undefined ||
-    headScripts !== undefined ||
-    headStylesheets !== undefined
-  ) {
-    options.inject = {
-      ...inlineInject,
-      headFragments: [...inlineFragments, ...headFragments],
-      ...(headScripts === undefined ? {} : { scripts: [...inlineScripts, ...headScripts] }),
-      ...(headStylesheets === undefined
-        ? {}
-        : { stylesheets: [...inlineStylesheets, ...headStylesheets] }),
-    };
-  }
   if (packageIslands !== undefined) {
     options.packageIslands = Array.isArray(packageIslands) ? [...packageIslands] : packageIslands;
   }
@@ -400,6 +381,7 @@ export function resolveAppConfig(input: ResolveAppConfigInput): ResolvedAppConfi
 
   return {
     options,
+    headAssets: { headFragments, scripts: headScripts, stylesheets: headStylesheets },
     configFile,
     // Resolution order is an implementation detail; the reported list is
     // sorted so logs/tests are deterministic.

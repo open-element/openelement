@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { OpenElementError } from '../src/internal/core/errors.ts';
 import {
   documentStreamParts,
@@ -34,9 +34,15 @@ test('escapeAttrValue coerces non-string via String() while escapeHtml returns e
 });
 
 test('wrapInDocument: strips unclosed script tags from headExtras', () => {
-  const out = wrapInDocument('x', { headExtras: '<script src="https://evil.example/x.js">' });
-  expect(out.includes('<script')).toEqual(false);
-  expect(out.includes('evil.example')).toEqual(false);
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const out = wrapInDocument('x', { headExtras: '<script src="https://evil.example/x.js">' });
+    expect(out.includes('<script')).toEqual(false);
+    expect(out.includes('evil.example')).toEqual(false);
+    expect(warning.mock.calls.flat().join(' ')).toContain('head.scripts');
+  } finally {
+    warning.mockRestore();
+  }
 });
 
 test('wrapInDocument: strips slash-delimited script tags from headExtras', () => {

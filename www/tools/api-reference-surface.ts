@@ -210,7 +210,7 @@ interface OptionTableContext {
 
 /**
  * Flatten an option-bag type into table rows. Nested option bags (the
- * `inject`/`html`/`build`/`i18n` groups) descend one level with dotted names so
+ * `criticalAssets`/`head`/`build`/`i18n` groups) descend one level with dotted names so
  * the table renders the real shape instead of an opaque type name; everything
  * else reports its type text.
  */

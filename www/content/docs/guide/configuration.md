@@ -6,7 +6,7 @@ order: 70
 
 ## openPipeline()
 
-The lean Vite plugin entry, configured in `vite.config.ts`: `openPipeline({ routes: { dir }, island: { dir, upgradeStrategy }, output: { outDir }, viewTransition, headExtras })`. Defaults: routes `app/routes`, islands `app/islands`, `viewTransition` on. `headExtras` is developer-trusted input passed through verbatim at the `trustedHtml` trust level — the framework does not sanitize it. `<script>` tags are rejected outright (use `inject.scripts` for scripts), and `<style>` blocks must not carry executable CSS; anything else, including `base` and `meta http-equiv`, is the fragment author's responsibility.
+The lean Vite plugin entry, configured in `vite.config.ts`: `openPipeline({ routes: { dir }, island: { dir, upgradeStrategy }, output: { outDir }, viewTransition })`. Defaults: routes `app/routes`, islands `app/islands`, `viewTransition` on.
 
 ### vite.config.ts
 
@@ -29,6 +29,25 @@ export default defineConfig({
 ## openElement() umbrella
 
 The starter calls `plugins: [...openElement()]` in `vite.config.ts` and puts framework options in `openelement.config.ts`. To configure the plugin directly, use `openElement(options)` and remove the framework options from the config file. Setting options in both places fails the build. The low-level `openPipeline()` entry has its own option names.
+
+Use `head` for document metadata, stylesheets and external scripts. To preload a font or inline critical CSS, pass `criticalAssets` directly to the Vite plugin. Each style object takes either `href` or `css`. This example preloads a font from `public/ui.woff2` and writes the CSS into the document head.
+
+```ts
+import { defineConfig } from 'vite';
+import { openElement } from '@openelement/router/vite';
+
+export default defineConfig({
+  plugins: [
+    ...openElement({
+      head: { title: 'Orders' },
+      criticalAssets: {
+        fonts: [{ href: '/ui.woff2' }],
+        styles: [{ css: 'body { margin: 0 }' }],
+      },
+    }),
+  ],
+});
+```
 
 ## openelement.config.ts
 
@@ -70,7 +89,7 @@ The config file accepts the following keys. Unknown keys produce an error.
 - `dirs` — `{ routes, islands, components }`.
 - `layout` — `false` to opt out, or `{ import, props }`. The tag name is derived from the import's basename, so it is not configurable.
 - `packageIslands` — how component packages are admitted. Omitted or `'auto'` (the default): the build derives the admitted set at scan time — every package-owned element module your routes, pages, layouts, islands and components really import (bundler-resolved) is attributed to its owner package, and a package with a valid openElement manifest is admitted with no configuration. An array adds explicit entries on top of the derivation (e.g. `['@openelement/ui']`); an explicit entry outranks a derived claim when two packages declare the same tag. `'manual'` turns the derivation off: only listed packages are admitted, and an imported-but-unlisted component package is reported with the explicit fix. A package whose element modules the app imports but which carries no valid manifest is never admitted (there is nothing to admit) and is reported — the one true mistake class. The derivation also folds every admitted package into the SSR externalization list (an admitted package is bundled, not imported at run time), which is why there is no `ssr.noExternal` key.
-- `head` — the structured document-head channel: `title`, `description`, `lang`, `favicon`, `ogImage`, `stylesheets: string[]` and `scripts: { src, defer?, crossOrigin?, integrity? }[]`. Scripts and stylesheets serialize through the framework's own link/script writer, so a config entry and an inline `inject` entry emit identical bytes. `inject` itself — the framework's raw-HTML channel — deliberately has no home here. `lang` sets `<html lang>` and defaults to `en`; when `i18n` is configured, the locale derived from the request path overrides it (ADR-0172).
+- `head` — the structured document-head channel: `title`, `description`, `lang`, `favicon`, `ogImage`, `stylesheets: string[]` and `scripts: { src, defer?, crossOrigin?, integrity? }[]`. `lang` sets `<html lang>` and defaults to `en`; when `i18n` is configured, the locale derived from the request path overrides it (ADR-0172).
 - `styles` — `{ tokens }` to point the token convention at another file.
 - `tailwind` accepts a boolean or `{ theme: ['app/styles/theme.css'] }`. Set it to `true` for the default theme and package-declared sources.
 - `unocss` accepts a boolean or `{ config: 'uno.config.ts', theme: ['app/styles/tokens.css'] }`. Both fields are optional. Use plain CSS for the theme files.

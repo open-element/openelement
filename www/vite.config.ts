@@ -1,6 +1,7 @@
 import { openElement } from '@openelement/router/vite';
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
+
 // Vite configuration only. Every framework option — including the Tailwind
 // preset, whose `tailwind` key serves both the dev and the build channel —
 // lives in openelement.config.ts (which the plugin reads itself), and the

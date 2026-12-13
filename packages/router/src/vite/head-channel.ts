@@ -4,7 +4,7 @@
  * Two structured inputs feed one serialized head artifact:
  *
  *   1. `openelement.config.ts` `head.stylesheets` / `head.scripts` — links and
- *      external scripts, translated into the framework's `inject` channel and
+ *      external scripts, validated and
  *      serialized by head-injection.ts (the one script/link serializer);
  *   2. the `app/head.tsx` convention — structural head content that a URL list
  *      cannot express (meta tags, font preloads, icons, feed links, inline
@@ -230,7 +230,7 @@ export function resolveHeadConventionExport(value: unknown, context: string): He
 /**
  * Translate `head.scripts` into the framework's structured script channel.
  * The channel's serializer (head-injection.ts) is the ONE place a `<script>`
- * tag is built, so a config-file script and an inline `inject.scripts` entry
+ * tag is built, so config-file and inline head scripts
  * produce the same bytes.
  */
 export function headScriptsToInject(
@@ -297,7 +297,7 @@ export function headScriptsToInject(
   });
 }
 
-/** The framework `inject.scripts` entry shape (single serializer downstream). */
+/** Validated script entry (single serializer downstream). */
 export interface FrameworkScriptEntry {
   src: string;
   defer?: boolean;

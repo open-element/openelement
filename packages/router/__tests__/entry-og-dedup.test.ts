@@ -19,7 +19,7 @@
  *
  * Both harnesses execute the GENERATED code verbatim in a data: module
  * (the entry-render-ssg.test.ts pattern) against the REAL emitter output:
- * the baked string is produced by headFragmentsForRoute + the buildHeadExtras
+ * the baked string is produced by headFragmentsForRoute + the serializeHeadExtras
  * join, and the canonical filterHeadExtrasForRoute is the oracle for the
  * expected site block (the rendererScopeMatches ↔ __matchingRenderers
  * keep-in-sync contract).
@@ -45,7 +45,7 @@ const HEAD = {
 
 /**
  * The baked site string exactly as the build produces it: the real emitter
- * table's fragments, joined with the buildHeadExtras separator.
+ * table's fragments, joined with the serializeHeadExtras separator.
  */
 const BAKED_SITE_HEAD_EXTRAS = headFragmentsForRoute(HEAD, 'Site title', undefined).join('\n  ');
 

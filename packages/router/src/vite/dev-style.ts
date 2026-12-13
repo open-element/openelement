@@ -350,7 +350,7 @@ export function devStylePlugin(state: OpenPluginState, session: DevStyleSession)
         version = versionDigest(`${sourceIdentity}#${Date.now()}`);
         setFrameworkStylesheets(state, [url()]);
         // The served link is baked twice: applyResolvedOptions (called above)
-        // refreshes state.headExtrasValue, but the entry DESCRIPTOR captured
+        // refreshes state.resolvedOptions.headExtras, but the entry DESCRIPTOR captured
         // the old value and the virtual entry module renders from the
         // descriptor — refresh both so the reload serves the new hrefs.
         syncEntryDescriptor(state);

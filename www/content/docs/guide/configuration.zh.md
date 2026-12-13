@@ -6,7 +6,7 @@ order: 70
 
 ## openPipeline()
 
-精简的 Vite 插件入口，在 `vite.config.ts` 中配置：`openPipeline({ routes: { dir }, island: { dir, upgradeStrategy }, output: { outDir }, viewTransition, headExtras })`。默认值：routes 为 `app/routes`，islands 为 `app/islands`，`viewTransition` 开启。`headExtras` 是开发者可信输入，以 `trustedHtml` 信任级别原样透传——框架不做消毒。`<script>` 标签直接拒绝（脚本请走 `inject.scripts`），`<style>` 块不得携带可执行 CSS；其余内容（含 `base` 与 `meta http-equiv`）由片段作者负责。
+精简的 Vite 插件入口，在 `vite.config.ts` 中配置：`openPipeline({ routes: { dir }, island: { dir, upgradeStrategy }, output: { outDir }, viewTransition })`。默认值：routes 为 `app/routes`，islands 为 `app/islands`，`viewTransition` 开启。
 
 ### vite.config.ts
 
@@ -29,6 +29,25 @@ export default defineConfig({
 ## openElement() 伞入口
 
 起步项目在 `vite.config.ts` 中调用 `plugins: [...openElement()]`，把框架选项放在 `openelement.config.ts` 中。需要直接配置插件时，可以改用 `openElement(options)`，同时移除配置文件中的框架选项。两处同时配置会导致构建失败。低层入口 `openPipeline()` 有独立的参数格式。
+
+用 `head` 配置文档元数据、样式表和外部脚本。要预加载字体或内联首屏 CSS，可直接向 Vite 插件传入 `criticalAssets`。每个样式对象只能提供 `href` 或 `css` 其中之一。以下示例会预加载 `public/ui.woff2` 中的字体，并将 CSS 写入文档头。
+
+```ts
+import { defineConfig } from 'vite';
+import { openElement } from '@openelement/router/vite';
+
+export default defineConfig({
+  plugins: [
+    ...openElement({
+      head: { title: '订单' },
+      criticalAssets: {
+        fonts: [{ href: '/ui.woff2' }],
+        styles: [{ css: 'body { margin: 0 }' }],
+      },
+    }),
+  ],
+});
+```
 
 ## openelement.config.ts
 
@@ -70,7 +89,7 @@ export default defineConfig({
 - `dirs`——`{ routes, islands, components }`。
 - `layout`——`false` 表示退出约定，或 `{ import, props }`。标签名由 import 的文件名推导，因此不可配置。
 - `packageIslands`——组件包如何被接纳。省略或 `'auto'`（默认）：构建在 scan 期推导被接纳的集合——应用的路由、页面、布局、岛与组件真正导入的每一个包属主元素模块（经打包器解析）都按其属主包归因，拥有有效 openElement manifest 的包无需任何配置即被接纳。数组在推导之外追加显式条目（如 `['@openelement/ui']`）；两个包声明同名标签时，显式条目优先于推导条目。`'manual'` 关闭推导：只接纳列出的包，导入未列出组件包的行为会以显式声明的修法被报告。应用导入了某包的元素模块、而该包没有有效 manifest 时，它永远不会被接纳（无可接纳之物）并被报告——这是 auto 下保留的唯一真实失误类报告。推导还会把每个被接纳的包并入 SSR 外部化列表（被接纳的包被打包而非运行时导入），因此没有 `ssr.noExternal` 键。
-- `head`——结构化文档头通道：`title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets: string[]` 与 `scripts: { src, defer?, crossOrigin?, integrity? }[]`。脚本与样式表都经框架自己的 link/script 序列化器写出，因此配置条目与内联 `inject` 条目产出的字节完全一致。`inject` 本身——框架的原始 HTML 通道——刻意在这里没有家。`lang` 设置 `<html lang>`，默认 `en`；配置了 `i18n` 时，按请求路径推导出的 locale 会覆盖它（ADR-0172）。
+- `head`——结构化文档头通道：`title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets: string[]` 与 `scripts: { src, defer?, crossOrigin?, integrity? }[]`。`lang` 设置 `<html lang>`，默认 `en`；配置了 `i18n` 时，按请求路径推导出的 locale 会覆盖它（ADR-0172）。
 - `styles`——`{ tokens }`，把 token 约定指向另一个文件。
 - `tailwind` 可设为布尔值或 `{ theme: ['app/styles/theme.css'] }`。设为 `true` 时使用默认主题和组件包声明的样式源。
 - `unocss` 可设为布尔值或 `{ config: 'uno.config.ts', theme: ['app/styles/tokens.css'] }`。两个字段均可省略。建议为 `theme` 提供普通 CSS 文件。

@@ -95,7 +95,7 @@ export default defineConfig({
 
 ## 默认安全 HTML
 
-`trustedHtml` 是框架显式的 HTML 信任边界：只有经 `trustedHtml()` 创建的值才能进入 `html` Part 与 `innerHTML` 接收点——普通字符串会在渲染时被拒绝。框架不提供 HTML 消毒器：不可信片段（用户输入、CMS 输出、第三方 HTML）请在进入框架之前，在你自己的系统边界完成消毒。原始 head 片段（`headExtras`、`inject.headFragments`）同样是开发者可信输入；框架只强制「无 `<script>`、无可执行 `<style>`」两条失败关闭的不变式。
+`trustedHtml` 是框架显式的 HTML 信任边界：只有经 `trustedHtml()` 创建的值才能进入 `html` Part 与 `innerHTML` 接收点——普通字符串会在渲染时被拒绝。框架不提供 HTML 消毒器：不可信片段（用户输入、CMS 输出、第三方 HTML）请在进入框架之前，在你自己的系统边界完成消毒。路由的 `head.dangerouslyHeadFragments` 仅允许 `<meta>`、`<link>` 和 `<style>` 元素，拒绝事件处理属性和可执行 CSS。
 
 ## 另见
 

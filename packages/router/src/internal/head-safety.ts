@@ -365,8 +365,7 @@ function assertHeadFragmentAttributes(attributes: string, tagName: string, conte
  * non-whitespace text, an unterminated start tag, an ambiguous `<` inside a
  * start tag, and a style element without its matching `</style>`. `<style>`
  * keeps the one canonical CSS blacklist (assertStyleTag), so its policy is
- * not duplicated here. Config-time channels (`headExtras`,
- * `inject.headFragments`) keep their narrower script/style predicates — they
+ * not duplicated here. Configured head entries keep their narrower script/style predicates — they
  * are build configuration, not request data.
  */
 export function assertAllowlistedHeadFragment(fragment: string, context: string): void {
@@ -449,12 +448,12 @@ export function assertAllowlistedHeadFragment(fragment: string, context: string)
 
 /**
  * Assert that HTML content does NOT contain <script> tags.
- * Scripts must go through inject.scripts for URL validation.
+ * Scripts must go through head.scripts for URL validation.
  */
 export function assertNoScriptTags(html: string, context: string): void {
   if (/<script[\s>/]/i.test(html)) {
     throw new OpenElementError(
-      `${context} must not contain <script> tags. Use inject.scripts for scripts so ` +
+      `${context} must not contain <script> tags. Use head.scripts for scripts so ` +
         'openElement can validate script URLs and mark the generated head injection as trusted.',
       {
         code: 'UNSAFE_HEAD_INJECTION',

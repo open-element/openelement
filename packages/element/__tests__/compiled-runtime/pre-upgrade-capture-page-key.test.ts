@@ -12,7 +12,7 @@
  * handlers yet. These tests pin the unified key: every captured root of a page
  * contributes its declared tags to the document-keyed set the filter reads.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { acceptPendingIslandEvent } from '../../src/internal/compiled/runtime/pre-upgrade-event-path.ts';
 import { type FacadeDom, FacadeElement, installFacadeDom } from './facade-dom.ts';
 import { click } from './pre-upgrade-helpers.ts';
@@ -95,6 +95,10 @@ test.each([
 });
 
 test('capture rejects unreadable ancestry and undeclared custom elements', () => {
+  const target = new EventTarget();
+  const listen = vi.spyOn(target, 'addEventListener');
+  ensurePreHydrationClickCapture(target, []);
+  expect(listen).not.toHaveBeenCalled();
   const broken = {
     get parentNode() {
       throw new Error('unreadable');

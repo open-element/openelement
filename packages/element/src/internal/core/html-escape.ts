@@ -381,8 +381,7 @@ function buildStructuredDataTags(
 
 /**
  * Runtime enforcement for headExtras: if headExtras contains <script> tags
- * and allowHeadExtrasScripts is false, strip them to prevent XSS. Use
- * inject.scripts for safe script injection.
+ * and allowHeadExtrasScripts is false, strip them to prevent XSS.
  */
 function sanitizeHeadExtras(
   headExtras: string,
@@ -414,7 +413,7 @@ function sanitizeHeadExtras(
       'headExtrasScripts',
       log,
       'headExtras contained <script> tags which were stripped for security. ' +
-        'Use inject.scripts for safe script injection, or set allowHeadExtrasScripts: true.',
+        'Declare external scripts in head.scripts.',
       warnScope,
     );
   }
