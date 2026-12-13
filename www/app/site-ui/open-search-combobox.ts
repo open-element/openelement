@@ -421,12 +421,13 @@ export function connectSearchRuntime(
         // Pagefind reports word positions, not match type. Describe only the
         // visible snippets without filtering or requesting another search.
         const phrase = normalizeExcerptText(query, locale).toLowerCase();
+        // A partial title match can outscore a full phrase in segmented text.
+        // Keep Pagefind order within each group and fetch no extra fragments.
+        const titleMatch = (hit: SearchHit) => hit.title.toLowerCase().includes(phrase);
+        visible.sort((a, b) => Number(titleMatch(b)) - Number(titleMatch(a)));
         const related =
           !/["“”]/u.test(query) &&
-          !visible.some(
-            ({ title, text }) =>
-              title.toLowerCase().includes(phrase) || text.toLowerCase().includes(phrase),
-          );
+          !visible.some((hit) => titleMatch(hit) || hit.text.toLowerCase().includes(phrase));
         host.hits = visible;
         host.hasHits = true;
         host.resultCount = related ? `${count} · ${copy().related}` : count;
