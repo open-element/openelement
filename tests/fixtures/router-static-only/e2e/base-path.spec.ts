@@ -247,6 +247,9 @@ test('an opaque native module can append an island in its open root and receives
 });
 
 test('a failed activation remains inert and a fresh navigation can load it', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.addEventListener('vite:preloadError', () => performance.mark('activation-error'));
+  });
   let failures = 0;
   await page.route('**/island-subpage-card-*.js', async (route) => {
     failures++;
@@ -258,6 +261,9 @@ test('a failed activation remains inert and a fresh navigation can load it', asy
   });
   await page.goto(`${BASE}/`);
   await warning;
+  expect(await page.evaluate(() => performance.getEntriesByName('activation-error').length)).toBe(
+    1,
+  );
   expect(await page.evaluate(() => customElements.get('subpage-card'))).toBeUndefined();
   expect(await page.getByText('carded').isVisible()).toBe(true);
   expect(failures).toEqual(1);

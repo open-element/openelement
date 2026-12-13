@@ -49,10 +49,14 @@ export function startDocumentIslands(options: DocumentIslandOptions): void {
 
     // Keep the first tag and CSS for all hosts sharing an activation.
     let pending: Promise<unknown> | undefined;
-    shared[activationUrl] ??= () =>
-      (pending ??= options
-        .preload(() => import(/* @vite-ignore */ activationUrl), css, options.bootstrapUrl)
-        .then((module) => module?.default(tag)));
+    // Vite already wraps dynamic imports. Nesting that wrapper in preload
+    // would dispatch vite:preloadError twice for one failed activation.
+    const activate = async () => {
+      if (css) await options.preload(() => Promise.resolve(), css, options.bootstrapUrl);
+      const module = await import(/* @vite-ignore */ activationUrl);
+      return module?.default(tag);
+    };
+    shared[activationUrl] ??= () => (pending ??= activate());
     map[tag] = shared[activationUrl];
   }
 
