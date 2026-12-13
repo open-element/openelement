@@ -109,7 +109,7 @@ test.each([
   },
 ])(
   'document bootstrap installs capture only for declared activations: $catalogue',
-  ({ catalogue, tags }) => {
+  async ({ catalogue, tags }) => {
     const addEventListener = vi.fn();
     const src = 'https://example.test/client.js';
     const previousElementSibling =
@@ -120,14 +120,16 @@ test.each([
               selector === 'script[type="application/open-islands+json"]',
             textContent: catalogue,
           };
-    const enhance = vi.fn(() => () => {});
+    const scan = vi.fn();
+    const enhance = vi.fn(() => scan);
+    const defer = vi.fn<(callback: () => void, delay: number) => void>();
     const preload = vi.fn(() => new Promise<never>(() => {}));
     vi.stubGlobal('document', {
       addEventListener,
       readyState: 'loading',
       querySelectorAll: () => [{ src, previousElementSibling }],
     });
-    vi.stubGlobal('window', {});
+    vi.stubGlobal('window', { setTimeout: defer });
     vi.stubGlobal('addEventListener', vi.fn());
     try {
       startDocumentIslands({
@@ -135,7 +137,12 @@ test.each([
         preload,
         idleFallbackTimeoutMs: 1,
         strategies: {
-          visible: ({ map }) => {
+          visible: ({ map }, { load }) => {
+            if (tags[0] === 'gen-page') {
+              // Start before enhance binds its callback, resolve after binding.
+              map['gen-page'] = () => Promise.resolve();
+              expect(load('gen-page')).toBe(true);
+            }
             if (tags[0] === 'x-one') {
               expect(map['x-two']!()).toBe(map['x-one']!());
               expect(preload).toHaveBeenCalledExactlyOnceWith(
@@ -153,6 +160,14 @@ test.each([
         tags.length > 0 ? 1 : 0,
       );
       expect(enhance).toHaveBeenCalledWith(expect.any(Object), tags, expect.any(Function));
+      if (tags[0] === 'gen-page') {
+        expect(defer).not.toHaveBeenCalled();
+        await Promise.resolve();
+        expect(scan).not.toHaveBeenCalled();
+        expect(defer).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 0);
+        defer.mock.calls[0]![0]();
+        expect(scan).toHaveBeenCalledTimes(1);
+      }
     } finally {
       vi.unstubAllGlobals();
     }
