@@ -1,3 +1,5 @@
+const TEXT_ESCAPE_PATTERN = /[&<>]/;
+
 /**
  * escape-text.ts — the ONE text-node escape contract for the compiled
  * serializers (B1.1 audit remediation, #1272 / finding F3).
@@ -18,7 +20,7 @@
  *   escape quotes for the attribute context.
  */
 export function escapeText(value: string): string {
-  const first = value.search(/[&<>]/);
+  const first = value.search(TEXT_ESCAPE_PATTERN);
   if (first < 0) return value;
   const length = value.length;
   let last = 0;

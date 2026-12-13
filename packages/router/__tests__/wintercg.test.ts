@@ -5,10 +5,12 @@
  * the 404 terminal, and the never-rejecting dispatch.
  */
 import { expect, test, vi } from 'vitest';
+import { documentStreamParts, wrapInDocument } from '@openelement/element';
 import {
   boundRequestScope,
   createRequestScope,
   createWinterCgApp,
+  documentResponse,
   matchesMiddlewareScope,
 } from '../src/vite/internal/server-runtime/wintercg.ts';
 import type { WinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
@@ -49,6 +51,35 @@ test('HTML responses remain cloneable UTF-8 byte streams, including empty docume
   }
 });
 
+test('GET encodes the rendered body separately from Unicode document markup', async () => {
+  const options = { title: '标题 🚀', cspNonce: 'abc', entryPreloads: ['/app.js'] };
+  const parts = documentStreamParts(options);
+  const scope = createRequestScope(new Request('https://app.test/'));
+  scope.header('Cache-Control', 'no-store');
+  scope.header('X-Request-Id', 'abc');
+  for (const html of ['<main>ASCII</main>', '', '\udc00🚀\ud800']) {
+    const response = documentResponse(scope, html, parts);
+    expect(response.headers.get('Content-Length')).toBeNull();
+    expect(response.headers.get('Content-Type')).toBe('text/html; charset=UTF-8');
+    expect(response.headers.get('Cache-Control')).toBe('private, no-cache');
+    expect(response.headers.get('X-Request-Id')).toBe('abc');
+    const copy = response.clone();
+    const reader = response.body!.getReader();
+    const encoder = new TextEncoder();
+    for (const part of [parts.prefix, html, parts.suffix].filter(Boolean)) {
+      expect((await reader.read()).value).toEqual(encoder.encode(part));
+    }
+    expect((await reader.read()).done).toBe(true);
+    expect(await copy.arrayBuffer()).toEqual(encoder.encode(wrapInDocument(html, options)).buffer);
+  }
+  const bytes = new Uint8Array([65]) as unknown as string;
+  expect(await scope.html(bytes).text()).toBe('A');
+  expect(await documentResponse(scope, bytes, parts).text()).toBe(wrapInDocument(bytes, options));
+  scope.header('Cache-Control', 'no-store');
+  expect(() => documentResponse(scope, Symbol() as unknown as string, parts)).toThrow(TypeError);
+  expect(scope.headers.get('Cache-Control')).toBe('no-store');
+});
+
 test('HEAD only encodes HTML if middleware reads it before disposal', async () => {
   const app = getApp();
   const html = '<main>中文 🚀</main>';
@@ -58,13 +89,17 @@ test('HEAD only encodes HTML if middleware reads it before disposal', async () =
     observed = await response.clone().text();
     return response;
   });
-  app.notFound((_request, scope) => scope.html(html, 404));
+  const parts = documentStreamParts({ title: '读取' });
+  app.notFound((_request, scope) => documentResponse(scope, html, parts));
   const encode = vi.spyOn(TextEncoder.prototype, 'encode');
   try {
     expect((await app.request('/skip', { method: 'HEAD' })).body).toBeNull();
-    expect(encode).not.toHaveBeenCalledWith(html);
+    for (const part of [parts.prefix, html, parts.suffix])
+      expect(encode).not.toHaveBeenCalledWith(part);
     expect((await app.request('/inspect', { method: 'HEAD' })).body).toBeNull();
-    expect(observed).toBe(html);
+    expect(observed).toBe(parts.prefix + html + parts.suffix);
+    for (const part of [parts.prefix, html, parts.suffix])
+      expect(encode).toHaveBeenCalledWith(part);
   } finally {
     encode.mockRestore();
   }

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { documentResponse } from '../src/vite/internal/server-runtime/wintercg.ts';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderPageRoute } from '../src/vite/internal/ssg/entry-codegen.ts';
 import { renderSsgSection } from '../src/vite/internal/ssg/entry-render-ssg.ts';
@@ -180,17 +181,8 @@ function __resolvePageDocument(head, context) {
 `;
 
 const REQUEST_SCOPE = `
-function __requestScope(request) {
-  const headers = {};
-  return {
-    header: (name, value) => { headers[name] = value; },
-    get: () => undefined,
-    req: { raw: request, path: new URL(request.url).pathname },
-    env: {},
-    html: (body, status) => new Response(body, { status: status || 200, headers }),
-    redirect: (location, status) => new Response(null, { status: status || 302, headers: { Location: String(location) } }),
-  };
-}
+import { createRequestScope as __requestScope } from '@openelement/router/server-runtime';
+import { documentStreamParts } from '@openelement/element';
 function __mergeChannelHeaders(promise) { return promise; }
 `;
 
@@ -260,17 +252,20 @@ ${HARNESS_RUNTIME}
 import * as $${route.varName} from './${routeModuleFile}';
 const __pageHandlers = { ${JSON.stringify(route.path)}: {} };
 ${REQUEST_SCOPE}
+export async function run(__documentResponse, path) {
 ${emitted}
-export async function run(path) {
   const [handler] = __pageHandlers[path].GET;
   const response = await handler(new Request('http://localhost' + path), { params: {} });
   return { status: response.status, html: await response.text() };
 }
 `;
     const mod = (await loadEntry(harness)) as {
-      run: (path: string) => Promise<{ status: number; html: string }>;
+      run: (
+        respond: typeof documentResponse,
+        path: string,
+      ) => Promise<{ status: number; html: string }>;
     };
-    return mod.run;
+    return mod.run.bind(null, documentResponse);
   }
 
   /** Load the SSG renderRoute section over a compiled module. */

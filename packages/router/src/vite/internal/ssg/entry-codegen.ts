@@ -224,18 +224,13 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
 
   renderRouteContentLines(lines, ctx, `__pageProps(${ctx.route.varName}, __pageContext)`, '    ');
   lines.push('');
-  if (!isAction) {
-    // #943: successful GET pages relax no-store to private,no-cache so the UA
-    // can bfcache/scroll-restore them. The
-    // override is emitted only AFTER the shell render succeeded: a
-    // redirect/notFound()/throw out of render lands in the catch below, and
-    // every error/redirect response (and every POST response) keeps the
-    // no-store baseline.
-    lines.push(`    c.header('Cache-Control', 'private, no-cache');`);
-  }
-  // #951/#1471: the selected descriptor reaches the document serializer,
-  // which adds the CSP nonce in request-time renders.
-  lines.push(`    return c.html(wrapInDocument(content, {`);
+  // Only successful GET handlers encode document parts separately. Actions
+  // keep their status and the SSG renderRoute still returns a complete string.
+  lines.push(
+    isAction
+      ? '    return c.html(wrapInDocument(content, {'
+      : '    return __documentResponse(c, content, documentStreamParts({',
+  );
   for (const optionLine of documentWrapOptionsLines({
     contentExpr: 'content',
     titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,

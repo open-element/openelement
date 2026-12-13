@@ -50,7 +50,7 @@ import type {
 } from './renderer-runtime.ts';
 import { createMethodNotAllowedResponder, createPageHandlerTable } from './route-dispatch.ts';
 import { DANGEROUS_KEYS, installSsrRegistryGuard } from './security.ts';
-import { createWinterCgApp } from './wintercg.ts';
+import { createWinterCgApp, documentResponse } from './wintercg.ts';
 import type { OpenElementRequestScope, WinterCgApp } from './wintercg.ts';
 
 /** The WinterCG fetch middleware a `middleware.use` module default-exports. */
@@ -378,7 +378,9 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
       ? composeFetchMiddleware([...fetchMiddleware], dispatchApp)
       : dispatchApp;
 
-  const generated: GeneratedApp = {
+  // Private binding for the generated entry, outside the public app contract.
+  const generated: GeneratedApp & { documentResponse: typeof documentResponse } = {
+    documentResponse,
     app,
     requestScope: app.requestScope,
     handler,

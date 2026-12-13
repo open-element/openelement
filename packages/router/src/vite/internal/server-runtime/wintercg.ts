@@ -108,14 +108,38 @@ const TEXT_PLAIN = 'text/plain; charset=UTF-8';
 const TEXT_HTML = 'text/html; charset=UTF-8';
 const htmlEncoder = new TextEncoder();
 
+type DocumentParts = { prefix: string; suffix: string };
+
+// Generated GETs have finished rendering, including document validation. Keep
+// head and body separate so a Unicode title cannot widen an entire ASCII page.
+export function documentResponse(
+  scope: OpenElementRequestScope,
+  html: string,
+  parts: DocumentParts,
+): Response {
+  const body = htmlBody(html, scope.req.raw.method, parts);
+  const response = scope.body(body, 200, {
+    'Content-Type': TEXT_HTML,
+    'Cache-Control': 'private, no-cache',
+  });
+  // The outer channel also wins at dispatch. Relax no-store only after success.
+  scope.header('Cache-Control', 'private, no-cache');
+  return response;
+}
+
 // Response copies a BufferSource. Transfer the fresh UTF-8 buffer to a byte
 // stream instead, retaining BYOB support. Empty chunks cannot be enqueued.
-function htmlBody(html: string, method: string): BodyInit {
-  if (typeof html !== 'string' || !html) return html;
+function htmlBody(html: string, method: string, parts?: DocumentParts): BodyInit {
+  if (typeof html !== 'string') return parts ? parts.prefix + html + parts.suffix : html;
+  if (!parts && !html) return html;
   // Middleware may still read or clone a HEAD answer before final disposal.
   // With a zero-watermark byte stream, an unread HEAD never encodes its HTML.
   const send = (controller: ReadableByteStreamController) => {
-    controller.enqueue(htmlEncoder.encode(html));
+    // documentStreamParts ends the prefix and starts the suffix with ASCII
+    // whitespace, so neither boundary can split a UTF-16 surrogate pair.
+    if (parts?.prefix) controller.enqueue(htmlEncoder.encode(parts.prefix));
+    if (html) controller.enqueue(htmlEncoder.encode(html));
+    if (parts?.suffix) controller.enqueue(htmlEncoder.encode(parts.suffix));
     controller.close();
   };
   return new ReadableStream(

@@ -254,15 +254,15 @@ export function registerRequestTimeParityCases(
   // overridden by the channel.
   test('ADR-0129 response-header channel: render + redirect + 422 + protocol wins', async () => {
     for (const [name, base] of Object.entries(both)) {
-      const page = await fetch(`${base}/set-header`);
-      expect(page.headers.get('x-oe-channel'), `${name}: GET channel header`).toEqual(
-        'loader-render',
-      );
-      expect(
-        page.headers.get('cache-control'),
-        `${name}: protocol Cache-Control wins over the channel`,
-      ).toEqual('private, no-cache');
-      await page.body?.cancel();
+      for (const method of ['GET', 'HEAD']) {
+        const page = await fetch(`${base}/set-header`, { method });
+        expect(page.status, `${name}: ${method} status`).toBe(200);
+        expect(page.headers.get('content-type')).toContain('text/html');
+        expect(page.headers.get('x-oe-channel')).toBe('loader-render');
+        expect(page.headers.get('cache-control')).toBe('private, no-cache');
+        if (method === 'HEAD') expect(page.body).toBeNull();
+        else expect(await page.text()).toContain('id="identity"');
+      }
 
       const action = await fetch(`${base}/set-header`, {
         method: 'POST',
