@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import * as packages from '../src/vite/plugin-scan-packages.ts';
 import { join } from 'node:path';
 import { DEV_STYLE_LINKS_MODULE_ID } from '../src/vite/dev-style-components.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
@@ -225,6 +226,26 @@ export default definePage(Page);`;
       event: 'open:page-text',
       data: { from: 'Second', to: 'Third' },
     });
+    // The rescan publishes B before admission fails. The browser still has A.
+    const missed = page.replace('First', 'Third').replace('<h1>', '<h1 class="new">');
+    const admission = vi
+      .spyOn(packages, 'collectPackageAdmission')
+      .mockRejectedValueOnce(new Error('admission failed'));
+    try {
+      sent.length = 0;
+      await writeFile(routeFile, missed);
+      watcher.emit('change', routeFile);
+      await waitFor(() => admission.mock.calls.length > 0, 'failed admission after route scan');
+      expect(sent).toEqual([]);
+    } finally {
+      admission.mockRestore();
+    }
+    // C differs from B only by text. A patch would strand the old class.
+    expect(await save(missed.replace('Third', 'Fourth'))).toMatchObject({ type: 'full-reload' });
+    expect(await save(missed.replace('Third', 'Fifth'))).toMatchObject({
+      event: 'open:page-text',
+      data: { from: 'Fourth', to: 'Fifth' },
+    });
     // Chokidar reports the link, but only SSR knows the real path has a shared importer.
     const linkedDir = join(dir, 'linked-routes');
     await symlink(routesDir, linkedDir, 'junction');
@@ -233,11 +254,13 @@ export default definePage(Page);`;
       file === physical
         ? new Set([{ id: physical, importers: new Set([{ id: '/shared.ts', type: 'js' }]) }])
         : new Set();
-    expect(await save(page.replace('First', 'Third'), join(linkedDir, 'index.tsx'))).toMatchObject({
+    expect(
+      await save(missed.replace('Third', 'Fifth'), join(linkedDir, 'index.tsx')),
+    ).toMatchObject({
       type: 'full-reload',
     });
     expect(invalidated).toContain('ssr:' + physical);
-    expect(await save(page.replace('First', 'Fourth'))).toMatchObject({ type: 'full-reload' });
+    expect(await save(missed.replace('Third', 'Sixth'))).toMatchObject({ type: 'full-reload' });
     expect(await save(page + '\nconst broken = ;')).toMatchObject({ type: 'full-reload' });
   } finally {
     await rm(dir, { recursive: true }).catch(() => {});

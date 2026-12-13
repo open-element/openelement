@@ -173,7 +173,8 @@ export function createConfigureServerHook(
       let islandDirty = false;
       let recipeDirty = false;
       let structural = false;
-      let patchedPage: RouteEntry | undefined;
+      // A failed pass may publish cachedRoutes before the browser receives the new page.
+      let patchedPage: RouteEntry | 'reload' | undefined;
       const pageErrors = new Map<string, ErrorPayload['err']>();
       let packageDirty = false;
       const changedFiles = new Set<string>();
@@ -218,9 +219,8 @@ export function createConfigureServerHook(
               const files = [...changedFiles];
               const previousRoutes = state.ctx.phase1.cachedRoutes;
               // Only the immediately preceding successful patch can absorb a duplicate.
-              // Clear before scanning: a failed pass may already have replaced cachedRoutes.
               const lastPatch = patchedPage;
-              patchedPage = undefined;
+              if (patchedPage !== 'reload') patchedPage = undefined;
               // An overlay leaves the browser on an older revision. Recover by reloading.
               const singleEdit =
                 !structural && !scanIslandsNow && files.length === 1 && pageErrors.size === 0;
@@ -279,6 +279,7 @@ export function createConfigureServerHook(
                 } catch (err: unknown) {
                   // Keep the last good graph and let the next edit retry.
                   if (closed) return;
+                  if (scanRoutesNow) patchedPage = 'reload';
                   reportRecoveryFailure(log, 'Recipe graph re-derive failed', err);
                 }
                 if (closed) return;
@@ -333,6 +334,7 @@ export function createConfigureServerHook(
                 const overlay = typeof hmr !== 'object' || hmr.overlay !== false;
                 const canPatch =
                   singleEdit &&
+                  patchedPage !== 'reload' &&
                   !recipeFactsChanged &&
                   !state.ctx.plugins.i18nOptions &&
                   !state.resolvedOptions.middleware?.use?.length;
@@ -386,6 +388,7 @@ export function createConfigureServerHook(
               }
               log.info(`Sources changed: ${relative(projectRootPath, file)} - reloading`);
               server.hot.send({ type: 'full-reload' });
+              patchedPage = undefined;
             })
             .catch((err: unknown) => {
               // A broken source must not poison the queue: the next edit chains
@@ -395,6 +398,7 @@ export function createConfigureServerHook(
               // when the failure carries one, and the served entry keeps the
               // last good descriptor.
               if (closed) return;
+              patchedPage = 'reload';
               reportRecoveryFailure(log, 'Descriptor rescan failed', err);
             });
         }, 25);
