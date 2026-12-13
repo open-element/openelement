@@ -386,9 +386,8 @@ Same stateful list.
 Give every generated field a named producer, consumer and layer. Register the
 actual artifact reader and its consumer-form guard in the [seam registry](./seams.md).
 Browser claim, server rendering and build metadata consume distinct shapes.
-Keep support tests and release tooling in the evidence chain. For the retired
-Part Program, the [M01 audit](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/m01-consumer-migration-matrix.md)
-records the historical readers and their dispositions.
+Keep support tests and release tooling in the evidence chain. The M01 audit
+covered readers of the now-retired Part Program.
 
 ## 13. Infrastructure reuse
 

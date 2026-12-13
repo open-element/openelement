@@ -112,7 +112,6 @@ queue that does not exist.
   for `./client-only` (ADR-0155:175-205) and `./no-blocks` / `./base`
   (ADR-0166:134-148), whose written retirement conditions are the compliant
   precedent. That annotation previously covered only those three subpaths.
-- The [historical migration record](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/16b-migration-note.md) carried a derived row for this deviation.
 - `docs/adr/README.md` gains one entry; `adr-index:check` covers it in
   `gate:source`.
 - This record creates no version, tag, publication, public API freeze or release
@@ -206,16 +205,9 @@ This record remains the **single record owner** of the internal-subpath deviatio
 and of that condition. The ADR-0182 public-subpath conditions are separate events
 for separate surfaces and do not own this deviation.
 
-### Derived pointers, not additional owners
-
-`packages/element/package.json`:5's annotation still says "the two
-./internal/compiled/* artifact-resolution subpaths", and
-the [historical `16b-MN` row](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/16b-migration-note.md) says "the subpath set now numbers
-four" (the two ADR-0177 subpaths, `./internal/compiled/leaf-runtime`, and the
-public `./lifecycle`). Both are **derived pointers**, not second owners: the
-authority is this record. They are stale in their counts (two → three internal
-subpaths, plus the separate public ones) and are corrected when next touched; this
-record's reading does not depend on their wording.
+The package manifest lists the exported subpaths. This ADR defines which
+internal entries generated artifacts may resolve. The count changed as the
+leaf runtime was added and the shared runtime was later retired.
 
 ## Amendment (2026-11-28): `./internal/compiled/runtime` retires with its target module
 

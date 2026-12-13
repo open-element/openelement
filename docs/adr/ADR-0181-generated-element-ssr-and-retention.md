@@ -134,9 +134,8 @@ carried by GH #1800.
 >    the latter measured this session by porting and reverting the
 >    [original light-probe fixture](https://github.com/open-element/openelement/tree/cd7e9e065d74b30862f5d73edd4fd32d8044dd49/tests/fixtures/site-light-probe).
 >
-> See the [historical migration log](https://github.com/open-element/openelement/blob/03e1e07e2eb87d703a9e8efbc56e6108f91472e9/docs/architecture/alpha16-class-migration-matrix.md)
-> and the [capability inventory](../architecture/alpha16-capability-inventory.md)
-> for the measured evidence and current disposition.
+> See the [capability inventory](../architecture/alpha16-capability-inventory.md)
+> for the measured evidence and disposition.
 
 ## Enumerated interface deltas (diff this against the snapshot)
 
