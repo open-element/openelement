@@ -11,7 +11,7 @@ The file path under `app/routes/` determines the URL. Choose the page type based
 - For ordinary document HTML, export a **server function page** in the route file and default-export `definePage(Component, descriptor?)`. It can render loader data and include interactive islands.
 - If the page component itself needs state, handlers or lifecycle hooks, import it from outside the routes directory, such as `app/components/`. Pass it to `definePage` and use `root: 'shadow'` so the compiler can emit declarative Shadow DOM for the page root.
 
-The build registers page and island classes automatically. File routes need no manual registration. If you construct routes directly, the Alpha19 candidate replaces `RouteTable` and `RouteTableOptions` with `URLPatternRouter` and `RouteOptions` from `@openelement/router/router`.
+The build registers page and island classes automatically. File routes need no manual registration.
 
 ## Metadata
 

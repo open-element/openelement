@@ -1,19 +1,6 @@
-/**
- * scanPackageManifests — the import-failure discrimination:
- *   - a package that is not installed fails with its own classified error
- *     (OE_PACKAGE_ISLAND_PACKAGE_MISSING) BEFORE the root-entry fallback can
- *     run and bury the cause under a second import failure;
- *   - a package installed without a ./manifest subpath export still falls
- *     back to the root entry (the root-entry contract), failing with the
- *     manifest-shape error when the root entry exports no manifest.
- * Both paths stay fail-loud: nothing is silently skipped.
- */
-
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { expect, onTestFinished, test } from 'vitest';
 import { OpenElementError } from '@openelement/element/authoring';
 import { PackageIslandErrorCode } from '../src/internal/error-codes.ts';
@@ -34,15 +21,10 @@ test('scanPackageManifests: a package that is not installed fails as missing, no
   expect(error.code).toEqual(PackageIslandErrorCode.PACKAGE_MISSING);
   expect(error.message).toContain('"oe-scan-probe-definitely-not-installed"');
   expect(error.message).toContain('is not installed');
-  // The old shape surfaced the root-entry fallback failure instead; the two
-  // failure modes must stay distinguishable in the final message.
   expect(error.message).not.toContain('Failed to scan package manifest');
 });
 
-test('scanPackageManifests: a package without a ./manifest subpath falls back to the root entry', async () => {
-  // @openelement/element has an exports map without ./manifest; its root
-  // entry imports cleanly but exports no manifest, so the fallback lands on
-  // the manifest-shape error — the fallback ran, not a missing package.
+test('scanPackageManifests rejects packages without a ./manifest export', async () => {
   let thrown: unknown;
   try {
     await scanPackageManifests(['@openelement/element']);
@@ -69,7 +51,22 @@ test('an installed package without a manifest and a manifest with a missing depe
     'PACKAGE_MANIFEST_ERROR',
   );
 
-  // A prefix match on the package name would mistake this dependency for the package itself.
+  writeFileSync(join(dir, 'root.js'), "throw new Error('unexpected package import');");
+  const metadata = { name: pkg, type: 'module', exports: { '.': './root.js' } };
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(metadata));
+  writeFileSync(join(dir, 'manifest.js'), "throw new Error('unexpected private import');");
+  for (const anchor of [{ from: root }, { packageRoot: dir }]) {
+    await expect(loadPackageManifest(pkg, anchor)).resolves.toMatchObject({
+      status: 'no-manifest',
+    });
+  }
+  writeFileSync(
+    join(dir, 'package.json'),
+    JSON.stringify({
+      ...metadata,
+      exports: { './manifest': './manifest.js' },
+    }),
+  );
   writeFileSync(join(dir, 'manifest.js'), "import '@oe-probe/widgets-helper';");
   const failure = scanPackageManifests([pkg], root);
   await expect(failure).rejects.toHaveProperty('code', 'PACKAGE_SCAN_ERROR');
@@ -102,63 +99,6 @@ test('a missing declared manifest file preserves its cause even with a conventio
     status: 'transport',
     error: { code: 'ENOENT', message: expect.stringContaining('declared.js') },
   });
-});
-
-test('bare discovery skips a browser-only legacy root and fails on a manifest dependency miss', () => {
-  const root = mkdtempSync(join(tmpdir(), 'oe-bare-manifest-resolution-'));
-  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  for (const [pkg, exports, filename, source] of [
-    [
-      'legacy',
-      { '.': './root.js' },
-      'root.js',
-      'throw new ReferenceError("window is not defined");',
-    ],
-    [
-      'broken',
-      { './manifest': './manifest.js' },
-      'manifest.js',
-      "import '@oe-probe/missing-helper';",
-    ],
-  ] as const) {
-    const dir = join(root, 'node_modules', '@oe-probe', pkg);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module', exports }));
-    writeFileSync(join(dir, filename), source);
-  }
-  const scanner = new URL('../src/vite/internal/ssg/island-scanner.ts', import.meta.url).href;
-  const parentURL = pathToFileURL(join(root, 'app.js')).href;
-  const run = spawnSync(
-    process.execPath,
-    [
-      '--input-type=module',
-      '--eval',
-      `
-    import assert from 'node:assert/strict';
-    import { registerHooks } from 'node:module';
-    import { scanPackageManifests } from ${JSON.stringify(scanner)};
-
-    // Resolve the two fixture packages from the isolated install using Node's resolver.
-    const parentURL = process.argv[1];
-    registerHooks({
-      resolve(specifier, context, nextResolve) {
-        const fromFixture = /^@oe-probe\\/(legacy|broken)(\\/|$)/.test(specifier);
-        return nextResolve(specifier, fromFixture ? { ...context, parentURL } : context);
-      },
-    });
-    assert.deepEqual(await scanPackageManifests(['@oe-probe/legacy']), []);
-    await assert.rejects(scanPackageManifests(['@oe-probe/broken']), (error) => {
-      assert.equal(error.code, 'PACKAGE_SCAN_ERROR');
-      assert.equal(error.cause?.code, 'ERR_MODULE_NOT_FOUND');
-      assert.match(error.cause?.message, /missing-helper/);
-      return true;
-    });
-  `,
-      parentURL,
-    ],
-    { encoding: 'utf8' },
-  );
-  expect(run.status, run.stderr).toEqual(0);
 });
 
 test.each([

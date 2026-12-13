@@ -8,7 +8,7 @@ section: 'Core'
 
 本页介绍用于生成原生自定义元素的模块。默认导出定义宿主组件。它可以组合本地或导入的函数组件，子组件无需单独注册标签。不支持的写法会在构建时收到诊断。
 
-示例针对本地 Alpha19 候选，已发布的 Alpha18 包可能仍有较早的限制。Router 示例使用 `defineIslandConfig`。在显式配置 `generatedElementSite` 映射的[独立 Vite 项目](/zh/guide/getting-started)中，候选版也接受普通对象形式的 `openElement`。
+示例针对本地 Alpha19 候选。Router 示例使用 `defineIslandConfig`。在显式配置 `generatedElementSite` 映射的[独立 Vite 项目](/zh/guide/getting-started)中，候选版也接受普通对象形式的 `openElement`。
 
 ## 法则一览
 

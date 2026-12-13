@@ -1,24 +1,10 @@
 import { STYLE_SHEET_READY, type StyleSheetLike } from '@openelement/protocol/style-sheet';
-import {
-  adoptStyles,
-  requestedStyles,
-  OpenElementThemeManager,
-  ThemeHosts,
-  type StyleAdoptionTarget,
-} from './open-element-theme.ts';
+import { adoptStyles, ThemeHosts, type StyleAdoptionTarget } from './open-element-theme.ts';
 // Single error dialect (#1386 item 3): style-application failures carry codes.
 import { frameworkError, raiseFrameworkError, StyleErrorCode } from '@openelement/protocol/errors';
 import { reportError } from './internal/core/errors.ts';
 
-// Current bundles read the shared array directly. Only legacy entries that
-// import themeManager need the registration facade and its style helpers.
-const registered: StyleSheetLike[] = [];
 export const themeHosts: ThemeHosts = new ThemeHosts();
-export const themeManager: OpenElementThemeManager = /* @__PURE__ */ new OpenElementThemeManager(
-  themeHosts,
-  registered,
-);
-
 export type CompiledStyleRoot = HTMLElement | ShadowRoot;
 
 /** Sheets without a readiness promise are already usable. */
@@ -80,7 +66,13 @@ export class CompiledStyleScope {
   #generation = 0;
 
   connect(root: CompiledStyleRoot, component?: StyleSheetLike | readonly StyleSheetLike[]): void {
-    const styles = requestedStyles(registered, component);
+    const styles: StyleSheetLike[] = Array.isArray(component)
+      ? component.length > 1
+        ? [...new Set<StyleSheetLike>(component)]
+        : component
+      : component === undefined
+        ? []
+        : [component as StyleSheetLike];
     const generation = (this.#generation += 1);
     if (this.#root !== root || styles.length === 0) this.#removeAdoptedSheets();
     // A style-free host needs no adoption target.

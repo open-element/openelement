@@ -2,25 +2,14 @@
 
 ## 1.0.0-alpha.19
 
-Source version `1.0.0-alpha.19` (not yet published to npm; the registry serves
-`1.0.0-alpha.18`). Node.js 24.2 or newer.
+Source candidate `1.0.0-alpha.19` (unpublished). Node.js 24.2 or newer.
 [Release state](./docs/release/release-state.json)
 
 Alpha19 expands ordinary TSX support, unifies route matching and reduces
 the JavaScript delivered to interactive pages.
 
-### Upgrade from Alpha18 (#1854, #1856)
+### Routing (#1854, #1856)
 
-- Replace `RouteTable` and `RouteTableOptions` with `URLPatternRouter` and
-  `RouteOptions` from `@openelement/router/router`. To supply options with the
-  default pattern constructor, use `new URLPatternRouter(routes, undefined, options)`.
-- The Compiler no longer exports its shared style registry, including
-  `registerStyleEdges`, `registerStyleRequest`, `clearStyleRequests` and
-  `RegisteredStyleRequest`. Router apps declare styles through
-  `IslandConfig.styles`. Custom build hosts must own stylesheet state and resolution.
-- For integrations using internal compiled owner callbacks, `LifetimeScope`
-  dropped `active`, `connect`, `setTimeout` and `requestAnimationFrame`.
-  Use platform timers and register cancellation with `owner.add`.
 - The client router, WinterCG dispatcher and static server share one matcher.
   Router uses `@openelement/url-pattern-list` 0.6.7. A leading `//` in a
   pathname stays part of the path, so `//a` and `/a` have distinct identities.
@@ -78,8 +67,6 @@ the JavaScript delivered to interactive pages.
 - Phase 1 declared bundle closures, including the site chrome stylesheet, are
   sealed into `dist-public` and `publish-manifest.json`; unreferenced plugin
   `emitFile` notes stay private.
-- Component ABI v1 is unchanged. The `Alpha18 × Alpha19` matrix pins published
-  `1.0.0-alpha.18` on the other side of four exact-version cells.
 - New examples: `examples/order-editor` (paired JSX and TSX consumers),
   `examples/quote` and `examples/standalone-vite`. Property-based, differential
   and bounded-exhaustive suites cover the router, the element runtime and the
@@ -106,13 +93,9 @@ the JavaScript delivered to interactive pages.
 - Restart the Node process after adding or removing a nested `package.json`
   that changes a module's package scope during development. Node can retain
   the old scope across an in-process Vite restart.
-- Alpha19 is a source candidate. npm continues to serve `1.0.0-alpha.18` until
-  the release train publishes.
 
 ## 1.0.0-alpha.18
 
-Source version `1.0.0-alpha.18` (not yet published to npm; the registry still
-serves `1.0.0-alpha.17`). Node.js 24.2 or newer.
 [Release state](./docs/release/release-state.json)
 
 Alpha18 is the **Performance & Productization** release: cross-platform
@@ -218,8 +201,6 @@ removed; the only interface changes are additive and optional.
 - Router raises the minimum versions of PostCSS and the optional Hono peer.
   The starter generates overrides for the patched dependencies of
   `@hono/vite-dev-server` in the formats npm, Bun, pnpm and Yarn read.
-  If you already have an app or install the optional dev server by hand, follow
-  the [dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies).
 - The workspace updates its development tooling and transitive resolutions.
   The request-time validation fixture and its recipe use Zod 4.
 
@@ -308,19 +289,6 @@ serves `1.0.0-alpha.16`). Node.js 24.2 or newer.
   schema no longer exist. A consumer that imported them must move to the
   generated component API.
 
-### Migration notes
-
-- Replace `@openelement/element/client-only`, `./no-blocks` or `./base` imports
-  with the default entry (or the generated entry the compiler emits). No
-  compatibility alias is provided, by recorded decision (ADR-0155/0166/0184).
-- Replace Part Program APIs with generated component functions; server JSX
-  lowering keeps its node and binding types.
-- A page that embeds a cross-origin frame it cannot sandbox now ships the client
-  bootstrap. Pass the sandbox tokens when the frame is isolated, or accept the
-  bootstrap cost.
-- A precompiled component package must be rebuilt against this element version:
-  ABI v1 pins the exact runtime version.
-
 ### Site and tooling
 
 - The Site links one external View Transitions stylesheet and serves its theme
@@ -330,8 +298,6 @@ serves `1.0.0-alpha.16`). Node.js 24.2 or newer.
 
 ## 1.0.0-alpha.16
 
-Install the published Alpha16 starter with
-`npm create @openelement@1.0.0-alpha.16 my-app` on Node.js 24.2 or newer.
 [Release state](./docs/release/release-state.json)
 
 - Function components power compiled native custom elements and server-rendered

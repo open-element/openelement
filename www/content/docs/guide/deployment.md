@@ -120,9 +120,9 @@ The repository fixture verifies the generated Worker over HTTP with Wrangler's l
 
 `npm run dev` runs the Vite dev server; the router dev pipeline serves the generated Hono entry through `@hono/vite-dev-server`, so routes, loaders and actions execute in dev against the same generated entry the build prerenders and serves.
 
-### Enable or upgrade the dev server dependencies
+### Dev server dependencies
 
-If you scaffolded with an earlier release or add the optional Router dev server by hand, set the app’s dev dependencies to `@hono/vite-dev-server@^0.25.3` and `hono@^4.13.16`. The source-preview scaffold writes the settings below. In an existing project, merge the settings for your package manager.
+The optional Router dev server uses `@hono/vite-dev-server@^0.25.3` and `hono@^4.13.16` as dev dependencies. The starter includes the following settings.
 
 npm and Bun 1.4+ read nested `overrides` in the root `package.json`. Merge the following configuration, then run `npm install` or `bun install`.
 

@@ -244,7 +244,7 @@ a second styling channel.
   set. A component that never reads it never attaches internals.
 - The generated connect/dispose env object and the shell-built change event both
   carry it; the change event builds it lazily for the same reason.
-- Generated hosts also join the class lane's `themeManager` broadcast
+- Generated hosts also join the shared `themeHosts` broadcast
   (`data-theme` mirror on connect and on document changes): the shared component
   sheet carries `:root, :host` light defaults whose dark overrides key off
   `[data-theme]` on the host, so without the mirror a generated shadow root

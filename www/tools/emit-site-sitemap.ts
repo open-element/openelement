@@ -59,7 +59,7 @@ if (import.meta.main) {
   // no committed output, so no drift check exists or is pretended.
   const written = await generateSiteSitemap();
   console.log(`site sitemap written (${written.join(', ')}).`);
-  // The sitemap is the last producer in site:build, after Pagefind, redirects
+  // The sitemap is the last producer in site:build, after Pagefind
   // and the generated cache-header file. The Router step staged an INCOMPLETE
   // publish record (`--publish-partial`): reading that staged subset is legal
   // here only because this is the pipeline's final producer — every external
@@ -69,14 +69,7 @@ if (import.meta.main) {
   const dist = join(repoRoot, SITE_DIST);
   const { files } = checkPublishOutput(dist, { allowIncomplete: true });
   const search = publicTreePaths(join(dist, 'pagefind')).map((name) => `pagefind/${name}`);
-  writePublishOutput(dist, [
-    ...files.keys(),
-    ...search,
-    '_headers',
-    '_redirects',
-    'robots.txt',
-    'sitemap.xml',
-  ]);
+  writePublishOutput(dist, [...files.keys(), ...search, '_headers', 'robots.txt', 'sitemap.xml']);
   const { root } = checkPublishOutput(dist);
   if (process.env['CF_PAGES'] === '1') {
     // Pages' existing upload destination is www/dist. This site deploys

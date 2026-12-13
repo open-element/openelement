@@ -579,7 +579,6 @@
         "./html": "./src/html.ts",
         "./internal/compiled/generated-element/shell": "./src/internal/compiled/generated-element/shell.ts",
         "./internal/compiled/leaf-runtime": "./src/internal/compiled/leaf-runtime.ts",
-        "./internal/styles": "./src/internal/styles-entry.ts",
         "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
         "./jsx-runtime": "./src/jsx-runtime.ts",
         "./lifecycle": "./src/lifecycle.ts",
@@ -588,7 +587,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "1d264c8f7c2be9120d1958a5f2f0844e60f577124b4a2f58a587414a54a28fb6",
+          "publicShapeSha256": "4be40ce39d07b6a7c2d73ab62fa0997e7ed097e52aa58d17be29d2a3e87efc4c",
           "publicSymbols": [
             "ACTION_FETCH_HEADER=value:\"x-openelement-action\"",
             "Action=type:Action<T, Env, Platform, Route>",
@@ -654,7 +653,7 @@
             "documentStreamParts=value:{call:(options:{allowHeadExtrasScripts?:union(false|true|undefined);clientScript?:union(string|undefined);cspNonce?:union(string|undefined);dangerouslyHeadFragments?:union(array(string)|undefined);devScripts?:union(string|undefined);entryPreloads?:union(array(string)|undefined);headExtras?:union(string|undefined);lang?:union(string|undefined);links?:union(array({href:string;hreflang?:union(string|undefined);rel:string})|undefined);meta?:union(undefined|{description?:union(string|undefined);tags?:union(array(Record<string, string | number | boolean>)|undefined)});scripts?:union(array({code?:union(string|undefined);src?:union(string|undefined);type?:union(string|undefined)})|undefined);streamBootstrap?:union(string|undefined);structuredData?:union(array(Record<string, unknown>)|undefined);styleLinks?:union(array(string)|undefined);title?:union(string|undefined)})=>{prefix:string;suffix:string}}",
             "effect=value:{call:(fn:{call:()=>union(Unsubscribe|void)})=>Unsubscribe}",
             "ensureDeepFragmentNavigation=value:{call:(options:{enabled?:union(false|true|undefined)})=>void}",
-            "ensurePreHydrationClickCapture=value:{call:(root:union(EventTarget|undefined),pendingTags:union(array(string)|undefined))=>void}",
+            "ensurePreHydrationClickCapture=value:{call:(root:union(EventTarget|undefined),pendingTags:array(string))=>void}",
             "escapeAttr=value:{call:(value:string)=>string}",
             "escapeHtml=value:{call:(str:string)=>string}",
             "formatError=value:{call:(e:unknown)=>string}",
@@ -718,11 +717,11 @@
           ]
         },
         "./document-services": {
-          "publicShapeSha256": "e4ca3389d4ca44147547196e4d54d83046449d86eaaa6be818ed214878d9430a",
+          "publicShapeSha256": "243a508e19cdb9399cf0efa411fc385a54d396cea8cc1b395f15246a0d879087",
           "publicSymbols": [
             "deepGetElementById=value:{call:(id:string,root:union(Document|ShadowRoot))=>union(HTMLElement|null)}",
             "ensureDeepFragmentNavigation=value:{call:(options:{enabled?:union(false|true|undefined)})=>void}",
-            "ensurePreHydrationClickCapture=value:{call:(root:union(EventTarget|undefined),pendingTags:union(array(string)|undefined))=>void}"
+            "ensurePreHydrationClickCapture=value:{call:(root:union(EventTarget|undefined),pendingTags:array(string))=>void}"
           ]
         },
         "./html": {
@@ -827,12 +826,6 @@
             "slotAnchorMarker=value:{call:(ordinal:number,name:string,end:union(false|true))=>{readonly [MARKER_BRAND]:true;readonly text:string}}",
             "textSlotMarker=value:{call:(ordinal:number,end:union(false|true))=>{readonly [MARKER_BRAND]:true;readonly text:string}}",
             "tryEncodeListKey=value:{call:(value:unknown)=>union(null|string)}"
-          ]
-        },
-        "./internal/styles": {
-          "publicShapeSha256": "6c3b43cccc15dddf3fe7f9592b113df8066d4cb8733a20eedb8cfc5593fa8446",
-          "publicSymbols": [
-            "themeManager=value:{applyStyles:{call:(target:union(Document|ShadowRoot),component:union(StyleSheetLike|array(StyleSheetLike)|undefined))=>void};connect:{call:(host:HTMLElement)=>void};disconnect:{call:(host:HTMLElement)=>void};getStyles:{call:()=>array(StyleSheetLike)};registerStyles:{call:(sheets:unknown)=>void};reset:{call:()=>void};resetStyles:{call:()=>void}}"
           ]
         },
         "./jsx-dev-runtime": {

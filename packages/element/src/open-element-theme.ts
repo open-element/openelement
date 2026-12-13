@@ -36,22 +36,6 @@ function sheetDeliveredByLink(target: StyleAdoptionTarget, sheet: StyleSheetLike
   return false;
 }
 
-/** A snapshot in cascade order. Registered sheets are already unique. */
-export function requestedStyles(
-  registered: readonly StyleSheetLike[],
-  component?: StyleSheetLike | readonly StyleSheetLike[],
-): StyleSheetLike[] {
-  if (Array.isArray(component) && component.length > 1) {
-    const unique = new Set(registered);
-    for (const sheet of component) unique.add(sheet);
-    return [...unique];
-  }
-  const styles = [...registered];
-  const sheet = Array.isArray(component) ? component[0] : component;
-  if (sheet && !styles.includes(sheet)) styles.push(sheet);
-  return styles;
-}
-
 /**
  * Replace only this scope's previous adoptions. A sheet already present on
  * the target or delivered by a marked link is never ours to remove.
@@ -103,57 +87,6 @@ export function adoptStyles(
  */
 export const THEME_ATTRIBUTE = 'data-theme';
 
-/** Owns global styles and document-theme propagation for OpenElement hosts. */
-export class OpenElementThemeManager {
-  readonly #styles: StyleSheetLike[];
-  readonly #hosts: ThemeHosts;
-
-  constructor(hosts: ThemeHosts = new ThemeHosts(), styles: StyleSheetLike[] = []) {
-    this.#styles = styles;
-    this.#hosts = hosts;
-  }
-
-  registerStyles(sheets: unknown | unknown[]): void {
-    for (const sheet of Array.isArray(sheets) ? sheets : [sheets]) {
-      if (!this.#styles.includes(sheet as StyleSheetLike)) {
-        this.#styles.push(sheet as StyleSheetLike);
-      }
-    }
-  }
-
-  getStyles(): StyleSheetLike[] {
-    return [...this.#styles];
-  }
-
-  /** Clear registered sheets without detaching live subscribers. */
-  resetStyles(): void {
-    this.#styles.length = 0;
-  }
-
-  /**
-   * Release global styles, subscribers and document observers for test/HMR
-   * isolation. A live host keeps its attribute across reset, so retain the last
-   * broadcast value to distinguish it from a host override on reconnect (#773).
-   */
-  reset(): void {
-    this.#styles.length = 0;
-    this.#hosts.reset();
-  }
-
-  applyStyles(target: StyleAdoptionTarget, component?: StyleSheetLike | StyleSheetLike[]): void {
-    adoptStyles(target, requestedStyles(this.#styles, component));
-  }
-
-  connect(host: HTMLElement): void {
-    this.#hosts.connect(host);
-  }
-
-  disconnect(host: HTMLElement): void {
-    this.#hosts.disconnect(host);
-  }
-}
-
-// Theme subscriptions are independent of stylesheet registration and adoption.
 export class ThemeHosts {
   /** Each document root shares one observer among its subscribing hosts. */
   #roots = new Map<HTMLElement, { hosts: Set<HTMLElement>; release: () => void }>();

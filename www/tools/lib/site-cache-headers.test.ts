@@ -37,7 +37,6 @@ const SAMPLE_PATHS = [
   'assets/site-chrome.css',
   'brand/og-default.png',
   'pagefind/pagefind.js',
-  '_redirects',
   '_headers',
   'index.html',
   'llms.txt',
@@ -115,7 +114,6 @@ test('the site-owned rules keep their declared values', () => {
   expect(edgeCacheControlFor(rules, 'pagefind/pagefind.js')).toBe(
     'public, max-age=0, must-revalidate',
   );
-  expect(edgeCacheControlFor(rules, '_redirects')).toBe('no-store');
   expect(edgeCacheControlFor(rules, 'assets/site-chrome.css')).toBe(
     'public, max-age=0, must-revalidate',
   );

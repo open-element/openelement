@@ -57,7 +57,6 @@ interface Bundle {
 declare global {
   interface Window {
     __oeDirect: {
-      themeManager: typeof import('../../../element/src/open-element-styles.ts').themeManager;
       Counter: CustomElementConstructor;
       Timer: CustomElementConstructor;
       Generic: CustomElementConstructor;
@@ -159,7 +158,6 @@ beforeAll(async () => {
   );
   const element = join(REPO_ROOT, 'packages/element/src/document-services.ts');
   const shared = [
-    `export { themeManager } from ${JSON.stringify(join(REPO_ROOT, 'packages/element/src/open-element-styles.ts'))};`,
     "export { default as Counter, MyCounter__ssrHost as counterSsr } from './counter.js';",
     "export { default as Timer } from './timer.js';",
     `export { ensurePreHydrationClickCapture as installCapture } from ${JSON.stringify(element)};`,
@@ -500,7 +498,7 @@ test('styleless direct hosts allocate no style scope and still follow theme chan
   try {
     await page.addScriptTag({ path: direct.file });
     const result = await page.evaluate(async () => {
-      const { Counter, Timer, counterSsr, themeManager } = window.__oeDirect;
+      const { Counter, Timer, counterSsr } = window.__oeDirect;
       const counts = () =>
         (window as unknown as { __oeStyleScopeAllocations?: number }).__oeStyleScopeAllocations ??
         0;
@@ -522,15 +520,12 @@ test('styleless direct hosts allocate no style scope and still follow theme chan
       const reconnected = [counts(), host.shadowRoot!.adoptedStyleSheets.length];
       frame.remove();
       const disconnected = host.shadowRoot!.adoptedStyleSheets.length;
-      const globalSheet = new CSSStyleSheet();
-      themeManager.registerStyles(globalSheet);
       customElements.define('live-timer', Timer);
       const timer = document.createElement('live-timer');
       document.body.append(timer);
       const clientOnly = [counts(), timer.shadowRoot!.adoptedStyleSheets.length];
       timer.remove();
       const timerDisconnected = timer.shadowRoot!.adoptedStyleSheets.length;
-      themeManager.resetStyles();
       return { mounted, themed, reconnected, disconnected, clientOnly, timerDisconnected };
     });
     expect(result).toEqual({
@@ -538,7 +533,7 @@ test('styleless direct hosts allocate no style scope and still follow theme chan
       themed: 'dark',
       reconnected: [1, 1],
       disconnected: 0,
-      clientOnly: [2, 2],
+      clientOnly: [2, 1],
       timerDisconnected: 0,
     });
   } finally {

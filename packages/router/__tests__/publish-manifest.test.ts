@@ -111,16 +111,20 @@ test('a manifest from another version fails closed and names the version', () =>
   );
 });
 
-test('version 2 records retain inventory verification with the new reader', () => {
-  writeFileSync(join(dist, 'index.html'), 'public');
-  writePublishOutput(dist, ['index.html']);
-  const manifestPath = join(dist, 'publish-manifest.json');
-  const record = JSON.parse(readFileSync(manifestPath, 'utf8')) as object;
-  writeFileSync(manifestPath, JSON.stringify({ ...record, version: 2 }, null, 2) + '\n');
-  expect(checkPublishOutput(dist).files.has('index.html')).toBe(true);
-  writeFileSync(join(dist + '-public', 'index.html'), 'different');
-  expect(() => checkPublishOutput(dist)).toThrow('Cannot verify');
-});
+test.each([2, PUBLISH_MANIFEST_VERSION])(
+  'ownerless records (version %i) cannot authorize publication or revocation',
+  (version) => {
+    writeFileSync(join(dist, 'index.html'), 'public');
+    writePublishOutput(dist, ['index.html'], { invokingProject: scratch });
+    const path = join(dist, 'publish-manifest.json');
+    const { complete, files } = JSON.parse(readFileSync(path, 'utf8'));
+    const bytes = JSON.stringify({ version, complete, files }, null, 2) + '\n';
+    writeFileSync(path, bytes);
+    expect(() => checkPublishOutput(dist)).toThrow('Cannot verify');
+    revokePreviousPublishOutput(scratch);
+    expect(readFileSync(path, 'utf8')).toBe(bytes);
+  },
+);
 
 test('the previous output hint follows an equivalent checkout layout', () => {
   const project = join(scratch, 'app');
@@ -287,7 +291,7 @@ test('S5-01: invalidation drops the admission record so a replaced snapshot cann
   expect(() => checkPublishOutput(dist)).not.toThrow();
 });
 
-test('a version-2 record without the boolean completeness stamp fails closed', () => {
+test('a record without the boolean completeness stamp fails closed', () => {
   writeFileSync(join(dist, 'index.html'), 'public');
   writePublishOutput(dist, ['index.html']);
   const manifestPath = join(dist, 'publish-manifest.json');

@@ -8,7 +8,7 @@ section: 'Core'
 
 This guide covers modules that generate a native Custom Element. The default export defines the host component. Local and imported function components can compose inside it without registering their own tags. Unsupported constructs produce build diagnostics.
 
-The examples describe the local Alpha19 candidate. Published Alpha18 packages may have earlier restrictions. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, the candidate also accepts a plain `openElement` object.
+The examples describe the local Alpha19 candidate. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, the candidate also accepts a plain `openElement` object.
 
 ## The laws
 

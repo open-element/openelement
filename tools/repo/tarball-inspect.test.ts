@@ -105,10 +105,6 @@ test('S4-09: an escaping archive path is refused before extraction', () => {
  */
 const PLATFORM_TAR_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   [
-    'www/tools/lib/site-retired.ts',
-    'git-archive `.tar` baseline for retired-route comparison, not an npm `.tgz`',
-  ],
-  [
     'packages/create/__tests__/cli.test.ts',
     'test-only: unpack the locally packed Create/Router tarballs',
   ],

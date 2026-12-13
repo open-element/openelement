@@ -94,14 +94,15 @@ test.each([
   }
 });
 
-test('an unreadable ancestor falls back only when no tags are declared', () => {
+test('capture rejects unreadable ancestry and undeclared custom elements', () => {
   const broken = {
     get parentNode() {
       throw new Error('unreadable');
     },
   } as unknown as EventTarget;
   expect(acceptPendingIslandEvent(undefined, broken, new Set(['oe-fallback']))).toBe(false);
-  expect(acceptPendingIslandEvent(undefined, broken, new Set())).toBe(true);
+  const host = asNode(new FacadeElement('oe-undeclared', dom.document));
+  expect(acceptPendingIslandEvent([host], host, new Set())).toBe(false);
 });
 
 test('a capture installed on an element still feeds the nested-pending-island filter', () => {

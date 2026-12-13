@@ -108,7 +108,6 @@ const RELEASE = {
       name: 'retired-and-abi',
       steps: [
         '@openelement/tools-repo#retired-api:check',
-        '@openelement/www#check:retired-url',
         '@openelement/tools-repo#component-package:build:check',
         '@openelement/tools-repo#component-abi:check',
         // Test the published and candidate packages against both runtimes.

@@ -33,8 +33,8 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'pathe';
-import { owningPackageRoot } from './package-identity.ts';
+import { join, resolve } from 'pathe';
+import { installedPackageRoot } from './package-identity.ts';
 import type { TailwindOptions, UnocssOptions } from '../../config.ts';
 import { PresetErrorCode, buildError } from '../../internal/error-codes.ts';
 import { admittedTailwindDeclarations } from './ssg/island-style-admission.ts';
@@ -321,33 +321,14 @@ export function stylePlanForApp(
   });
 }
 
-/**
- * The installed directory of one scanned package: the manifest subpath first
- * (what the scan itself imports), then the package root entry — walked up to
- * the directory whose package.json names the package, so a workspace link, a
- * pnpm link and a packed tarball all resolve inside the installed package.
- */
+/** Resolve declared sources from the same installed package as the manifest scan. */
 function packageRootFor(root: string, packageName: string): string {
-  const requireFromRoot = createRequire(join(root, 'package.json'));
-  let entry: string | undefined;
-  for (const specifier of [`${packageName}/manifest`, packageName]) {
-    try {
-      entry = requireFromRoot.resolve(specifier);
-      break;
-    } catch {
-      continue;
-    }
-  }
-  if (entry === undefined) {
+  const directory = installedPackageRoot(root, packageName);
+  if (!directory) {
     throw buildError(
       PresetErrorCode.TAILWIND_SOURCE_UNRESOLVED,
-      `Cannot locate the installed package "${packageName}" to resolve its declared style ` +
-        'sources (neither its ./manifest subpath nor its root entry resolves from the app root).',
+      `Cannot locate the installed package "${packageName}" to resolve its declared style sources.`,
     );
   }
-  // The walk is the Router façade over the ONE shared package.json ancestry
-  // rule (DUP-09): the nearest manifest NAMING the package, bounded, never a
-  // path guess. The walk failing (an unusual layout) falls back to the entry's own
-  // directory, which is still inside the installed package.
-  return owningPackageRoot(entry, packageName) ?? dirname(entry);
+  return realpathSync(directory);
 }

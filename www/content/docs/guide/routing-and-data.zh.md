@@ -11,7 +11,7 @@ order: 40
 - 要直接生成普通 HTML，在路由文件中导出**服务端函数页**，并将 `definePage(Component, descriptor?)` 作为默认导出。页面可以展示 loader 返回的数据，也可以嵌入交互式岛组件。
 - 如果页面组件本身需要状态、事件处理或生命周期钩子，从 `app/components/` 等路由目录之外的位置导入组件，传给 `definePage`。这种组件页需要设置 `root: 'shadow'`，以便编译器为页面根元素生成声明式 Shadow DOM。
 
-构建时会自动注册页面和岛组件，无需在路由文件里手动注册。若直接构造路由表，升级到 Alpha19 候选版时，请将 `RouteTable` 和 `RouteTableOptions` 分别换成 `@openelement/router/router` 导出的 `URLPatternRouter` 和 `RouteOptions`。
+构建时会自动注册页面和岛组件，无需在路由文件里手动注册。
 
 ## 元数据
 

@@ -39,7 +39,6 @@ The examples use the source version shown above. If your installed version diffe
 - **Port in use.** Vite tries the next free port when 5173 is busy. Open the printed `Local:` URL. To require port 5180, use `npm run dev -- --port 5180 --strictPort` with npm or `pnpm run dev --port 5180 --strictPort` with pnpm. Yarn accepts the same port flags as pnpm. Switching package managers can reinstall dependencies.
 - **Dependency install failed.** The project files are already written. Check the network and registry settings. For `No package manager found`, check your package manager is on `PATH`. Retry with `cd my-app && npm install` or your manager's equivalent.
 - **Need to scaffold before installing dependencies.** Use `npm create @openelement my-app -- --no-install`, then follow the install command in the CLI output. npm still needs access to the create package.
-- **Upgrading an existing starter.** For a project scaffolded by an earlier release, follow the [dev server upgrade steps](/guide/deployment#enable-or-upgrade-the-dev-server-dependencies) for your package manager.
 
 The scaffold uses the invoking package manager, or the first of pnpm/npm/yarn/bun it finds on `PATH`. Keep using the same manager. `pnpm run dev`, `yarn dev` and `bun run dev` start the same server.
 
@@ -228,7 +227,7 @@ To disable automatic compilation, set `tailwind: false` and replace the utility 
 
 ## Using element as a library
 
-The scaffold and Router are optional. Start with the complete [standalone Vite example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite), which pins the published Alpha18 packages. With Node.js 24 and Git, copy it into a fresh project:
+The scaffold and Router are optional. Start with the complete [standalone Vite example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite). With Node.js 24 and Git, copy it into a fresh project:
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/open-element/openelement.git oe-source
@@ -244,7 +243,7 @@ Open the printed URL and click **Count: 0**; it becomes **Count: 1**. This proje
 
 The compiler exports the generated constructor. `register.js` explicitly calls `customElements.define('proof-counter', Counter)` and `index.html` loads that entry. On connection the element mounts in its shadow root. Disconnecting releases connection resources; reconnecting the same element restores its projection and retained instance state. A new element starts at zero.
 
-For a **local candidate** rather than the published Alpha18 packages, first produce the candidate tarballs in a clean source checkout with `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack`. From the copied `my-counter` directory, set `OE_REPO` to that checkout's absolute path and install all three matching tarballs:
+For a **local candidate**, first produce the candidate tarballs in a clean source checkout with `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack`. From the copied `my-counter` directory, set `OE_REPO` to that checkout's absolute path and install all three matching tarballs:
 
 ```bash
 OE_REPO=/absolute/path/to/openelement
@@ -255,6 +254,6 @@ npm install \
   "$OE_REPO/packages/compiler/openelement-compiler-$OE_VERSION.tgz"
 ```
 
-In that candidate, the example's sidecar can instead be `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };` while retaining the explicit `generatedElementSite` mapping and registration. Run `npm run build` and `npm run preview` again. Alpha18's published example keeps its identity helper; the plain-object form with that mapping is a candidate capability, not a claim about the published package.
+In that candidate, the example's sidecar can instead be `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };` while retaining the explicit `generatedElementSite` mapping and registration. Run `npm run build` and `npm run preview` again.
 
 The runtime package is `@openelement/element`; `@openelement/compiler` and Vite are build dependencies. Other bundlers can drive the compiler programmatically through `@openelement/compiler` and integrate the output into their own pipeline.

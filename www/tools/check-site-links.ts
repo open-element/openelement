@@ -26,8 +26,6 @@ import {
   resolveBuiltPath,
 } from './lib/site-links.ts';
 import { apiReference } from '../app/data/_generated-api-reference.ts';
-import { stripHtmlToText } from '../app/site-ui/article-body.ts';
-import { currentContentTitles, retiredContentTitles } from './lib/site-retired.ts';
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import process from 'node:process';
@@ -116,49 +114,7 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
   // so there is nothing left to reconcile page output against.
   failures.push(...findCrossPageSeoFailures(pages));
 
-  // Redirect targets (#1358 fixes): every same-origin target of the
-  // deployment-boundary redirect table must resolve to a built document,
-  // and any #fragment must anchor there — a redirect to a 404 is a second
-  // broken link wearing a 301.
-  if (exists('_redirects')) {
-    const redirects = await readFile(join(scanRoot, '_redirects'), 'utf8');
-    for (const [index, line] of redirects.split('\n').entries()) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const [, to] = trimmed.split(/\s+/);
-      if (!to || !to.startsWith('/')) continue;
-      const hash = to.indexOf('#');
-      const path = hash < 0 ? to : to.slice(0, hash);
-      const fragment = hash < 0 ? '' : to.slice(hash + 1);
-      const target = resolveBuiltPath(path, exists);
-      if (target === null) {
-        failures.push({
-          file: `_redirects:${index + 1}`,
-          message: `redirect target does not resolve: '${to}'`,
-        });
-        continue;
-      }
-      if (fragment !== '' && !(await readPage(target)).hasAnchor(fragment)) {
-        failures.push({
-          file: `_redirects:${index + 1}`,
-          message: `redirect fragment '#${fragment}' missing in '${to}'`,
-        });
-      }
-    }
-  }
-
-  // See-also hygiene: within one See-also section no href may repeat (a
-  // repeated href with a stale label is the merge-leftover shape), and no
-  // label may equal a retired page's title. The section ends at the next
-  // h2 or at the first chrome landmark after it (pager/footer/rail live
-  // past the article tail and must never count), so site chrome can never
-  // false-positive.
-  // A label equal to a surviving page's own title is correct pointing; only
-  // labels that exist solely on retired pages are forbidden.
-  const survivingTitles = await currentContentTitles();
-  const retiredTitles = new Set(
-    [...(await retiredContentTitles())].filter((title) => !survivingTitles.has(title)),
-  );
+  // Check for duplicate links within the article’s See also section, excluding chrome.
   const seeAlsoHeading = /<h2[^>]*id="(see-also|另见)"[^>]*>/;
   const sectionEnd = /<h2[\s>]|<footer[\s>]|<nav[\s>]|<aside[\s>]/;
   for (const htmlFile of htmlFiles) {
@@ -173,17 +129,10 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
     for (const anchor of findElements(section, 'a')) {
       const href = attributeValue(anchor, 'href');
       if (href === undefined || href === '') continue;
-      const label = stripHtmlToText(anchor.content).trim();
       if (seenHrefs.has(href)) {
         failures.push({ file: relative, message: `see-also links '${href}' twice` });
       }
       seenHrefs.add(href);
-      if (retiredTitles.has(label)) {
-        failures.push({
-          file: relative,
-          message: `see-also label '${label}' names a retired page`,
-        });
-      }
     }
   }
 

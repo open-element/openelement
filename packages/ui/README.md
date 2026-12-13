@@ -1,7 +1,7 @@
 # @openelement/ui
 
 > Experimental product: maintained in the OpenElement repository, outside the
-> 1.0 stable API promise. APIs may change without a migration path during Alpha.
+> 1.0 stable API promise. APIs may change during Alpha.
 
 Docs and guides: <https://openelement.org>.
 
@@ -9,8 +9,7 @@ First-party dogfood and reference UI package for OpenElement.
 
 Element and Router are the two core products; Router includes Framework Mode.
 UI demonstrates and tests those products rather than defining a third core product
-or a comprehensive design-system roadmap. The existing package remains available;
-this positioning does not remove components or force migration to another library.
+or a comprehensive design-system roadmap.
 
 The components are first-party `open-*` Web Components. They are designed to
 prove the OpenElement authoring model with shadow/DSD output, explicit light DOM

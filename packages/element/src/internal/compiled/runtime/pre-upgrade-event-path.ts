@@ -115,31 +115,24 @@ function ancestorPath(target: EventTarget): readonly unknown[] {
  * island can still capture through a settled ancestor. Undeclared custom
  * elements never claim a queue slot on their own.
  *
- * The facade normalizes tags once when it installs capture. An empty set
- * retains the dash heuristic for calls without declared tags.
+ * The facade normalizes tags once when it installs capture.
  */
 export function acceptPendingIslandEvent(
   composed: readonly EventTarget[] | undefined,
   target: EventTarget,
   declaredTags: ReadonlySet<string>,
 ): boolean {
-  const hasDeclared = declaredTags.size > 0;
   try {
     const path = composed ?? ancestorPath(target);
     for (const node of path) {
       const tag = tagNameOf(node);
-      if (hasDeclared) {
-        if (tag && declaredTags.has(tag)) return !isPreUpgradeIslandSettled(node as object);
-      } else if (tag.includes('-') && !isPreUpgradeIslandSettled(node as object)) {
-        return true;
-      }
+      if (tag && declaredTags.has(tag)) return !isPreUpgradeIslandSettled(node as object);
     }
     // No island host (background) or every host settled (live traffic).
     return false;
   } catch {
-    // Strict mode fails closed (never let an undecodable event occupy the
-    // bounded queue); legacy mode preserves the old uncertainty-captures rule.
-    return !hasDeclared;
+    // Unreadable paths cannot establish ownership of a bounded queue slot.
+    return false;
   }
 }
 

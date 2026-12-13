@@ -52,7 +52,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 | 27 | #1558 前已发布产物的样式边兼容读 | ~~packages/router/src/vite/internal/compiled-artifact-style-requests.ts~~ | **已删（Alpha17）** |
 | 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
 | 29 | 客户端路由导航驱动回退（History API → Navigation API，A18-03 P1） | ~~packages/router/src/navigation/pushstate-fallback.ts~~（回退 driver；seam 现由 `packages/router/src/navigation/navigation-api.ts` 单一 driver 拥有） | **已删（A18-03 P1，2026-11-30，ADR-0188）** |
-| 30 | 升级前事件捕获的无声明标签分支 | `packages/element/src/internal/compiled/runtime/pre-upgrade-event-path.ts` | 条件到即删（Router 已跳过空目录，公开 API 仍允许省略标签，待直接调用契约退役） |
+| 30 | 升级前事件捕获的无声明标签分支 | `packages/element/src/internal/compiled/runtime/pre-upgrade-event-path.ts` | **已删（2026-12-13）** |
 | 31 | 配置片段与 `criticalAssets` 的两种输入 | `packages/router/src/vite/plugin-config.ts`（`computeHeadExtras` 汇合点）；`packages/router/src/vite/head-injection.ts`（`buildHeadExtras`）；`packages/router/src/vite/internal/ssg/critical-assets.ts`（`buildCriticalHeadExtras`）；`packages/router/src/internal/head-safety.ts`（共用 CSS 安全规则，按输入来源校验 HTML） | 条件到即删（`criticalAssets` 成为唯一 head 通道或 `buildHeadExtras` 改写为其预设，且 `apps/` 与 `examples/` 全部迁离 `headExtras`/`inject`） |
 
 没有"现在删"项：扫描发现的文本级残余（脚本头部陈旧的 `deno run` 用法
@@ -450,12 +450,10 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
   [router-and-server-runtime.md](./router-and-server-runtime.md)。
 - 处置：**已删**（A18-03 P1；[ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md)）。
 
-### 30. 升级前事件捕获的无声明标签分支——条件到即删
+### 30. 升级前事件捕获的无声明标签分支——**已退役**（2026-12-13）
 
-- 所有者：Element 编译运行时的 `acceptPendingIslandEvent`（`packages/element/src/internal/compiled/runtime/pre-upgrade-event-path.ts`）。`ensurePreHydrationClickCapture` 在 `packages/element/src/internal/compiled/runtime/pre-upgrade-capture.ts` 中安装监听器。
-- 方向与存在原因：Router 在响应目录为空或缺失时跳过捕获，只有增强表单的入口也不生成捕获调用。两条路径都保留深链接与表单服务，见 `packages/router/__tests__/entry-client-codegen/document-services.test.ts`。Element 根入口及 `document-services` 子路径仍公开允许省略标签的调用。直接调用时，未声明标签的捕获通过自定义元素名称识别待升级宿主，事件路径读取失败时保留原有行为。传入非空标签集时只捕获已声明宿主，解析失败时拒绝捕获。
-- 退役条件：公开 API 已不再支持无标签捕获，直接调用方均已迁移到非空声明集，并经 `packages/element/__tests__/compiled-runtime/pre-upgrade-retention.test.ts` 及浏览器回放测试验证后，删除无标签启发式与对应的异常回退。
-- 处置：条件到即删。
+- 所有者：Element 编译运行时的 `acceptPendingIslandEvent`。
+- 退役条件（已满足）：`ensurePreHydrationClickCapture` 要求显式传入标签列表。空列表不安装监听器。事件归最近的已声明宿主所有，路径无法解析时不入队。验证见 `packages/element/__tests__/compiled-runtime/pre-upgrade-capture-page-key.test.ts` 和 `pre-upgrade-events.browser.test.ts`。
 
 ### 31. 配置片段与 `criticalAssets` 的两种输入——条件到即删
 

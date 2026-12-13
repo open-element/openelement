@@ -39,7 +39,6 @@ npm run dev
 - **端口被占用。** 5173 被占用时，Vite 会尝试下一个空闲端口。请打开输出中 `Local:` 后的 URL。若必须使用 5180，npm 可运行 `npm run dev -- --port 5180 --strictPort`，pnpm 可运行 `pnpm run dev --port 5180 --strictPort`（Yarn 用同样的参数）。换用包管理器可能会重新安装依赖。
 - **依赖安装失败。** 项目文件已生成。先检查网络和软件包注册表配置。若出现 `No package manager found`，确认包管理器在 `PATH` 中。然后运行 `cd my-app && npm install`，或使用当前包管理器对应的命令重试。
 - **需要先生成项目再安装依赖。** 运行 `npm create @openelement my-app -- --no-install`，再按 CLI 提示安装依赖。npm 仍需能够获取脚手架包。
-- **升级已有应用。** 如果项目由较早版本的脚手架生成，参阅[开发服务器依赖迁移](/zh/guide/deployment#启用或升级开发服务器依赖)，按所用包管理器更新配置。
 
 脚手架优先使用调用它的包管理器，否则按 pnpm/npm/yarn/bun 的顺序使用 `PATH` 中第一个可用的管理器。请继续使用原来的包管理器。`pnpm run dev`、`yarn dev` 和 `bun run dev` 都会启动同一个开发服务器。
 
@@ -228,7 +227,7 @@ npm start      # 起真实构建产物，包含请求时路由
 
 ## 只把 element 当库用
 
-脚手架和 Router 都是可选的。从完整的 [独立 Vite 示例](https://github.com/open-element/openelement/tree/main/examples/standalone-vite)开始；它固定使用已发布的 Alpha18 包。安装 Node.js 24 和 Git 后，将示例复制到新项目：
+脚手架和 Router 都是可选的。从完整的 [独立 Vite 示例](https://github.com/open-element/openelement/tree/main/examples/standalone-vite)开始。安装 Node.js 24 和 Git 后，将示例复制到新项目：
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/open-element/openelement.git oe-source
@@ -244,7 +243,7 @@ npm run preview
 
 编译器导出生成的构造器。`register.js` 显式调用 `customElements.define('proof-counter', Counter)`，`index.html` 加载该入口。元素连接时挂载到 shadow root；断开时释放连接资源，同一个元素重新连接时恢复投影并保留实例状态。新元素从零开始。
 
-如果要使用**本地候选**而不是已发布的 Alpha18 包，先在干净的源码检出中运行 `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack` 生成候选 tarball。在复制出的 `my-counter` 中将 `OE_REPO` 设为该检出的绝对路径，再安装三份匹配的产物：
+如果要使用**本地候选**，先在干净的源码检出中运行 `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack` 生成候选 tarball。在复制出的 `my-counter` 中将 `OE_REPO` 设为该检出的绝对路径，再安装三份匹配的产物：
 
 ```bash
 OE_REPO=/absolute/path/to/openelement
@@ -255,6 +254,6 @@ npm install \
   "$OE_REPO/packages/compiler/openelement-compiler-$OE_VERSION.tgz"
 ```
 
-本地候选中，可将示例 sidecar 改为 `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };`，仍需保留显式的 `generatedElementSite` 映射和注册。重新运行 `npm run build` 与 `npm run preview`。已发布 Alpha18 示例保留身份辅助函数；配合映射使用普通对象是候选能力，不代表已发布包支持它。
+本地候选中，可将示例 sidecar 改为 `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };`，仍需保留显式的 `generatedElementSite` 映射和注册。重新运行 `npm run build` 与 `npm run preview`。
 
 运行时包是 `@openelement/element`；`@openelement/compiler` 和 Vite 是构建依赖。其他打包器可以通过 `@openelement/compiler` 以编程方式驱动编译器，并将输出接入自己的流水线。
