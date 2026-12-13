@@ -1,24 +1,15 @@
-/**
- * A19-01 (P1d) — lifecycle pins for the authored parameter-default carrier, on
- * the real emitted module + real shell in LOCAL Chromium (one engine). A carrier
- * row is a STRING descriptor row whose default is a factory returning
- * `undefined`, so it reads `undefined` until supplied and the authored fallback
- * renders. Each test pins what the runtime does TODAY, reading the live DOM,
- * property, attribute or SSR string of a carrier row — never emitted text.
- */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
+/** Observe parameter defaults, reflection and SSR claim through the generated element shell. */
+import { useGeneratedElementBrowser } from './testlib/generated-element-browser.ts';
+import { beforeAll, describe, expect, test } from 'vitest';
+
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
   resolveGeneratedElementProps,
   type GeneratedElementDescriptor,
   type GeneratedElementProperty,
 } from '../../../element/src/internal/compiled/generated-element/shell.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
-import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
+
+import { bundleGeneratedIsland } from './testlib/generated-claim-bundle.ts';
 
 function sidecar(tag: string, properties: string): string {
   return `import { defineIslandConfig } from '@openelement/router';
@@ -54,7 +45,7 @@ const ISLANDS = {
   },
 };
 
-type IslandApi = { Element: CustomElementConstructor; C__ssrHost: (props: unknown) => string };
+type IslandApi = { Element: CustomElementConstructor; ssrHost: (props: unknown) => string };
 interface PageWindow {
   __oeTick: () => Promise<void>;
   __oecarrier: IslandApi;
@@ -66,48 +57,8 @@ type Read = string | null;
 /** One read of the live host, in the order the steps record it. */
 type Snapshot = readonly [text: Read, label: Read, attr: Read, absent: boolean];
 
-let browser: Browser;
-let tempDir = '';
+const withPage = useGeneratedElementBrowser();
 const bundles: Partial<Record<keyof typeof ISLANDS, string>> = {};
-
-async function buildBundle(input: {
-  readonly name: string;
-  readonly globalName: string;
-  readonly code: string;
-  readonly extraEntry: readonly string[];
-}): Promise<string> {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const island = join(tempDir, `${input.name}-island.js`);
-  const entry = join(tempDir, `${input.name}-entry.ts`);
-  writeFileSync(island, input.code);
-  writeFileSync(
-    entry,
-    [
-      ...input.extraEntry,
-      `export { createGeneratedElementClass } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(element, 'compiled/runtime/observability.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  const chunk = await buildGeneratedChunk(tempDir, entry, input.globalName);
-  return chunk.code;
-}
-
-const PAGE_SETUP = `
-  window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));
-  window.__oeErrors = [];
-  window.addEventListener('error', (event) => {
-    window.__oeErrors.push(event.error && event.error.message ? event.error.message : event.message);
-  });
-`;
-
-async function openPage(bundle: string): Promise<Page> {
-  const page = await browser.newPage();
-  await page.setContent('<!doctype html><html><body></body></html>');
-  await page.addScriptTag({ content: bundle });
-  await page.addScriptTag({ content: PAGE_SETUP });
-  return page;
-}
 
 /** Run a script in one page of a bundle; the script runs IN the page and closes over nothing. */
 async function drive<R>(
@@ -115,50 +66,39 @@ async function drive<R>(
   tag: string,
   script: (tagName: string) => Promise<R>,
 ): Promise<R> {
-  const page = await openPage(bundle);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  const seen = await page.evaluate(script, tag);
-  await page.close();
-  expect(errors).toEqual([]);
-  return seen;
+  const { result, pageErrors } = await withPage(bundle, async (page) => {
+    await page.addScriptTag({
+      content: 'window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));',
+    });
+    return page.evaluate(script, tag);
+  });
+  expect(pageErrors).toEqual([]);
+  return result;
 }
 
 /** Compile one island: an admission refusal fails here, it never skips a case. */
-function admittedCode(source: string, name: string, tag: string): string {
+function admitted(source: string, name: string, tag: string) {
   const compiled = compileGeneratedElementIfAdmitted(source, `/proj/app/islands/${name}.tsx`, {
     site: { tag, root: 'shadow' },
   });
   expect(compiled, `${name}: the island is admitted`).not.toBeNull();
-  return compiled!.code;
+  return compiled!;
 }
 
 beforeAll(async () => {
-  tempDir = mkdtempSync(join(tmpdir(), 'oe-p1d-lifecycle-'));
   for (const name of ['carrier', 'optional', 'reflect'] as const) {
     const island = ISLANDS[name];
-    bundles[name] = await buildBundle({
-      name,
-      globalName: `__oe${name}`,
-      code: admittedCode(island.source, name, island.tag),
-      extraEntry: [
-        `export { default as Element } from './${name}-island.js';`,
-        ...(name === 'optional' ? [`export { C__ssrHost } from './optional-island.js';`] : []),
-      ],
-    });
+    bundles[name] = await bundleGeneratedIsland(
+      admitted(island.source, name, island.tag),
+      `__oe${name}`,
+    );
   }
-  browser = await chromium.launch();
 }, 240_000);
-
-afterAll(async () => {
-  await browser?.close();
-  if (tempDir !== '') rmSync(tempDir, { recursive: true, force: true });
-});
 
 describe('T1 — an optional string member with no default anywhere (consumer form)', () => {
   test('resolves undefined until supplied; a required string reads the type zero', () => {
     const island = ISLANDS.optional;
-    const code = admittedCode(island.source, 'optional', island.tag);
+    const code = admitted(island.source, 'optional', island.tag).code;
     const table = /\n {2}properties: \[\n([\s\S]*?)\n {2}\],/.exec(code);
     expect(table, 'no descriptor properties table').not.toBeNull();
     // The rows are the compiler's OWN emitted literal, evaluated as the module does.
@@ -230,7 +170,7 @@ describe('T3 — an optional string member with no initializer reads undefined u
       // Each SSR string, read through the shadow root it declares.
       const server = [{}, { label: 'x' }, { label: '' }].map((props) => {
         const frame = document.createElement('div');
-        frame.setHTMLUnsafe(win.__oeoptional.C__ssrHost(props));
+        frame.setHTMLUnsafe(win.__oeoptional.ssrHost(props));
         return frame.firstElementChild?.shadowRoot?.querySelector('#read')?.textContent ?? null;
       });
       customElements.define(tagName, win.__oeoptional.Element);

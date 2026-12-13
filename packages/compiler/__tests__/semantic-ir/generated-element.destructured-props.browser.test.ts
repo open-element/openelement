@@ -3,14 +3,13 @@
  * custom element updates, SSR claim and reconnect.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Page } from 'playwright';
+import { useBrowserPages } from './testlib/generated-element-browser.ts';
+import { beforeAll, describe, expect, test } from 'vitest';
+
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
-import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
+
+import { bundleGeneratedIsland } from './testlib/generated-claim-bundle.ts';
 
 const MOUNT_TAG = 'oe-destructured-mount';
 const CLAIM_TAG = 'oe-destructured-claim';
@@ -56,7 +55,7 @@ interface MountApi {
 
 interface ClaimApi {
   Element: CustomElementConstructor;
-  DestructuredClaim__ssrHost: (props: unknown) => string;
+  ssrHost: (props: unknown) => string;
 }
 
 declare global {
@@ -67,33 +66,9 @@ declare global {
   }
 }
 
-let browser: Browser;
-let tempDir = '';
+const newPage = useBrowserPages();
 let mountBundle = '';
 let claimBundle = '';
-
-async function buildBundle(input: {
-  readonly name: string;
-  readonly globalName: string;
-  readonly code: string;
-  readonly extraEntry: readonly string[];
-}): Promise<string> {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const island = join(tempDir, `${input.name}-island.js`);
-  const entry = join(tempDir, `${input.name}-entry.ts`);
-  writeFileSync(island, input.code);
-  writeFileSync(
-    entry,
-    [
-      ...input.extraEntry,
-      `export { createGeneratedElementClass } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(element, 'compiled/runtime/observability.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  const chunk = await buildGeneratedChunk(tempDir, entry, input.globalName);
-  return chunk.code;
-}
 
 const PAGE_SETUP = `
   window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -104,7 +79,7 @@ const PAGE_SETUP = `
 `;
 
 async function openPage(bundle: string): Promise<Page> {
-  const page = await browser.newPage();
+  const page = await newPage(chromium);
   await page.setContent('<!doctype html><html><body></body></html>');
   await page.addScriptTag({ content: bundle });
   await page.addScriptTag({ content: PAGE_SETUP });
@@ -112,7 +87,6 @@ async function openPage(bundle: string): Promise<Page> {
 }
 
 beforeAll(async () => {
-  tempDir = mkdtempSync(join(tmpdir(), 'oe-destructured-props-'));
   const mount = compileGeneratedElementIfAdmitted(
     MOUNT_SOURCE,
     '/proj/app/islands/destructured-mount.tsx',
@@ -126,28 +100,9 @@ beforeAll(async () => {
   expect(mount).not.toBeNull();
   expect(claim).not.toBeNull();
   expect(claim!.ssrHostExport).toBe('DestructuredClaim__ssrHost');
-  mountBundle = await buildBundle({
-    name: 'mount',
-    globalName: '__oeDestructuredMount',
-    code: mount!.code,
-    extraEntry: [`export { default as Element } from './mount-island.js';`],
-  });
-  claimBundle = await buildBundle({
-    name: 'claim',
-    globalName: '__oeDestructuredClaim',
-    code: claim!.code,
-    extraEntry: [
-      `export { default as Element } from './claim-island.js';`,
-      `export { ${claim!.ssrHostExport} } from './claim-island.js';`,
-    ],
-  });
-  browser = await chromium.launch();
+  mountBundle = await bundleGeneratedIsland(mount!, '__oeDestructuredMount');
+  claimBundle = await bundleGeneratedIsland(claim!, '__oeDestructuredClaim');
 }, 240_000);
-
-afterAll(async () => {
-  await browser?.close();
-  if (tempDir !== '') rmSync(tempDir, { recursive: true, force: true });
-});
 
 describe('destructured props parameter (Chromium)', () => {
   test('MOUNT: an aliased destructured read is live, and a derived local stays a snapshot', async () => {
@@ -200,7 +155,7 @@ describe('destructured props parameter (Chromium)', () => {
         const win = window as unknown as Window & { __oeDestructuredClaim: ClaimApi };
         const mod = win.__oeDestructuredClaim;
         customElements.define(tagName, mod.Element);
-        const html = mod.DestructuredClaim__ssrHost({ label: 'a', count: 1 });
+        const html = mod.ssrHost({ label: 'a', count: 1 });
         const frame = document.createElement('div');
         frame.setHTMLUnsafe(html);
         const host = frame.firstElementChild as DestructuredHost;
@@ -260,14 +215,9 @@ test('a rest parameter observes native reads and stays a snapshot after mount an
     site: { tag, root: 'shadow' },
   });
   expect(compiled).not.toBeNull();
-  const bundle = await buildBundle({
-    name: 'rest',
-    globalName: '__oeRest',
-    code: compiled!.code,
-    extraEntry: [
-      "export { default as Element, Rest__ssr, Rest__ssrHost } from './rest-island.js';",
-    ],
-  });
+  const bundle = await bundleGeneratedIsland(compiled!, '__oeRest', 'iife', [
+    "export { Rest__ssr } from './island.js';",
+  ]);
   const page = await openPage(bundle);
   try {
     const result = await page.evaluate(async (tagName) => {
@@ -275,7 +225,7 @@ test('a rest parameter observes native reads and stays a snapshot after mount an
         __oeRest: {
           Element: CustomElementConstructor;
           Rest__ssr: (input: DestructuredHost) => string;
-          Rest__ssrHost: (input: { label: string; count: number }) => string;
+          ssrHost: (input: { label: string; count: number }) => string;
         };
       };
       const reads: string[] = [];
@@ -297,7 +247,7 @@ test('a rest parameter observes native reads and stays a snapshot after mount an
       const producerReads = reads.splice(0);
 
       const frame = document.createElement('div');
-      frame.setHTMLUnsafe(api.Rest__ssrHost({ label: 'a', count: 1 }));
+      frame.setHTMLUnsafe(api.ssrHost({ label: 'a', count: 1 }));
       const claimed = frame.firstElementChild as DestructuredHost;
       const serverNode = claimed.shadowRoot!.querySelector('#probe');
       customElements.define(tagName, api.Element);
@@ -374,12 +324,7 @@ test.each([
       site: { tag, root: 'shadow' },
     });
     expect(compiled?.ssrHostExport).toBe('Defaulted__ssrHost');
-    const bundle = await buildBundle({
-      name: key,
-      globalName: '__oeDefault',
-      code: compiled!.code,
-      extraEntry: [`export { default as Element, Defaulted__ssrHost } from './${key}-island.js';`],
-    });
+    const bundle = await bundleGeneratedIsland(compiled!, '__oeDefault');
     const page = await openPage(bundle);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -389,7 +334,7 @@ test.each([
           const { __oeDefault: api } = window as unknown as {
             __oeDefault: {
               Element: CustomElementConstructor;
-              Defaulted__ssrHost: (input: { label?: string | undefined }) => string;
+              ssrHost: (input: { label?: string | undefined }) => string;
             };
           };
           const plain = ({ label = 'ready' }: { label?: string | undefined }) => label;
@@ -398,7 +343,7 @@ test.each([
           );
           const inputs = [{}, { label: undefined }, { label: '' }, { label: 'given' }];
           const frame = document.createElement('div');
-          frame.setHTMLUnsafe(inputs.map((input) => api.Defaulted__ssrHost(input)).join(''));
+          frame.setHTMLUnsafe(inputs.map((input) => api.ssrHost(input)).join(''));
           const hosts = [...frame.children] as HTMLElement[];
           const original = hosts.map((host) => host.shadowRoot!.querySelector('button')!);
           const originalItems = hosts.map((host) => host.shadowRoot!.querySelector('li')!);

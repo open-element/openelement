@@ -1,31 +1,13 @@
 /**
  * The LEAF instance body's retained setup factory (`<Name>__setup`): the
  * disposer scheduler and connect records for a retained hostless child.
- *
- * Split out of `component-emission.ts` (Alpha18 wave 5) as a verbatim move. The
- * factory body, previously an inline `if (leafSetup)` block that early-returned
- * the whole `EmittedComponent`, now returns its emitted fragments (or the state
- * diagnostics on refusal); the caller maps a refusal to the same empty result.
  */
 
-import {
-  INTERNAL_PREFIX,
-  MOUNT_HOST,
-  MOUNT_PROPS,
-  diag,
-  type EmitState,
-  fragmentLineCount,
-  push,
-  pushParts,
-} from './emission.ts';
+import { INTERNAL_PREFIX, MOUNT_HOST, MOUNT_PROPS, diag, type EmitState } from './emission.ts';
 import { authoredNameCollision } from '../generated-names.ts';
 import {
-  ERROR_HANDLER_PROPERTY,
-  GENERATED_CONTEXT_SCOPE_RECORD,
-  GENERATED_ROOT_CONNECT_ENV_RECORD,
   GENERATED_ROOT_CONNECT_RECORD,
   LEAF_SETUP_SUFFIX,
-  PROPERTY_CHANGE_PROPERTY,
   ROOT_SETUP_RECORD,
   ROOT_SETUP_REQUIRE,
   componentUsesContextIntrinsic,
@@ -41,9 +23,8 @@ import {
 import {
   type ComponentSetupInputs,
   type ComponentSetupOutput,
-  emitDisposeHook,
   emitSetupSteps,
-  prepareDisposeHooks,
+  finishSetup,
   setupOrder,
   setupReadsProps,
 } from './component-setup.ts';
@@ -59,22 +40,7 @@ export function planLeafSetup(inputs: ComponentSetupInputs): { leafSetup: boolea
 
 /** Emit the LEAF `<Name>__setup(owner, props, host)` retained factory. */
 export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSetupOutput {
-  const {
-    component,
-    state,
-    records,
-    propsName,
-    localLines,
-    conditions,
-    connectHooks,
-    disposeHooks,
-    changeHooks,
-    errorHooks,
-  } = inputs;
-  // Belt mirroring the root factory: the alias names are compiler-owned and
-  // an authored identifier cannot carry the `__oe_` prefix; refusing here
-  // keeps a model that bypassed both from emitting a duplicate declaration.
-  // S4-02: the collision rule itself is the one `generated-names.ts` primitive.
+  const { component, state, records, propsName, localLines, conditions, disposeHooks } = inputs;
   const fixedNames: readonly string[] = [
     ROOT_SETUP_RECORD,
     ROOT_SETUP_REQUIRE,
@@ -134,89 +100,11 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     })),
     disposeHooks,
   );
-  // `16b-LC` nested/hostless depth-1: the connect callbacks are RECORDED in
-  // the same retained setup record the locals use; the child mount/claim
-  // prologue replays them on its per-projection scope. `onDispose` registers
-  // on the retained instance owner, so the ledger's structural release /
-  // owner teardown cascades it exactly once (LIFO, first-error rule). The env
-  // form mirrors the root factory: its own retained record, and a wrapper
-  // that reads the retained owner's signal at teardown.
-  if (connectHooks.some((hook) => !hook.receivesEnv)) {
-    push(setupState, `const ${GENERATED_ROOT_CONNECT_RECORD} = [];`);
-  }
-  for (const hook of connectHooks) {
-    if (hook.receivesEnv) continue;
-    pushParts(
-      setupState,
-      [`${GENERATED_ROOT_CONNECT_RECORD}.push((`, { record: hook.record }, '));'],
-      hook.span,
-    );
-  }
-  if (connectHooks.some((hook) => hook.receivesEnv)) {
-    push(setupState, `const ${GENERATED_ROOT_CONNECT_ENV_RECORD} = [];`);
-  }
-  for (const hook of connectHooks) {
-    if (!hook.receivesEnv) continue;
-    pushParts(
-      setupState,
-      [`${GENERATED_ROOT_CONNECT_ENV_RECORD}.push((`, { record: hook.record }, '));'],
-      hook.span,
-    );
-  }
-  prepareDisposeHooks(setupState, lateDisposeHooks);
-  for (const hook of lateDisposeHooks) emitDisposeHook(setupState, hook);
-  for (const hook of changeHooks) {
-    pushParts(
-      setupState,
-      [
-        `if (${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY}((`,
-        { record: hook.record },
-        '));',
-      ],
-      hook.span,
-    );
-  }
-  for (const hook of errorHooks) {
-    // `16b-EB`: same registration shape as the root factory. The child's setup
-    // host carries the channel because the retaining reference site forwarded
-    // it (see `childErrorBoundaryField`), so both the handler list and the
-    // update-phase sink belong to the ONE enclosing generated element.
-    pushParts(
-      setupState,
-      [
-        `if (${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY}((`,
-        { record: hook.record },
-        '));',
-      ],
-      hook.span,
-    );
-  }
-  const setupFields = localLines.map((line) => line.name);
-  if (componentUsesContextIntrinsic(component)) {
-    setupFields.push(GENERATED_CONTEXT_SCOPE_RECORD);
-  }
-  if (connectHooks.some((hook) => !hook.receivesEnv)) {
-    setupFields.push(GENERATED_ROOT_CONNECT_RECORD);
-  }
-  if (connectHooks.some((hook) => hook.receivesEnv)) {
-    setupFields.push(GENERATED_ROOT_CONNECT_ENV_RECORD);
-  }
-  const setupReturn =
-    setupFields.length === 0 ? '  return {};' : `  return { ${setupFields.join(', ')} };`;
-  const setupLines = [...setupPrologue, ...setupState.lines, setupReturn, '}', ''];
-  const setupShift = fragmentLineCount(setupPrologue);
-  const setupSegments = setupState.segments.map((segment) => ({
-    ...segment,
-    generatedLine: segment.generatedLine + setupShift,
-  }));
-  const setupPlacements = setupState.placements.map((placement) => ({
-    ...placement,
-    generatedLine: placement.generatedLine + setupShift,
-  }));
-  return {
-    diagnostics: state.diagnostics,
-    lines: setupLines,
-    segments: setupSegments,
-    placements: setupPlacements,
-  };
+  return finishSetup(
+    inputs,
+    setupState,
+    setupPrologue,
+    localLines.map((line) => line.name),
+    lateDisposeHooks,
+  );
 }
