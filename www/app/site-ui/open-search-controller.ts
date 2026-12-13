@@ -371,25 +371,12 @@ export function openSearch(host: SearchHost, opener = searchTrigger(host)): void
   const sequence = state.openSequence;
   target.hidden = false;
   lockModal(host, state);
-  // The runtime module loads on the first open; the machine's OPEN, the
-  // index load, and the input focus land once it is wired (same tick for
-  // every later open). Both continuations re-check the captured session:
-  // a close/reopen (sequence moved), a teardown (state replaced) or a
-  // closed overlay drops the stale work instead of acting on it.
+  // A close or reinstall can invalidate this session while the runtime loads.
   void ensureRuntime(host)
     .then((runtime) => {
       if (!isCurrentSession(host, state, sequence)) return;
-      // The popup IS the results surface: opening the dialog opens the
-      // combobox, so the guidance message shows before the first keystroke
-      // (the machine's OPEN writes it).
       runtime.open();
-      // The index is NOT loaded here (T10 R3): pagefind.js and its wasm
-      // (~86 KB compressed) used to ride every open, including opens that were
-      // closed again without a character typed. The first real input change
-      // triggers loadIndex instead.
-      // The dialog is fixed above the page: focusing the field must not
-      // scroll the document to the header's flow position (the reader would
-      // see the locked page jump to the top behind the scrim).
+      // The dialog is fixed above the page. Keep the locked document in place.
       const field = input(host);
       field?.focus({ preventScroll: true });
       // Zag's `open` state entry schedules its own initial focus one frame
@@ -527,11 +514,8 @@ export function searchSuggestedTerm(host: SearchHost, event: Event): void {
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-/**
- * The compiled view's input binding. Typing is only possible while the
- * dialog is open, by which point the runtime module is loaded; the promise
- * keeps this binding valid even in that first-open window.
- */
+// The compiled input binding alone drives queries, including input that
+// arrives before Zag connects. Zag's listener updates machine state.
 export function searchFromInput(host: SearchHost): void {
   const state = states.get(host);
   if (!state) return;
@@ -543,11 +527,6 @@ export function searchFromInput(host: SearchHost): void {
       // keystroke in the live session re-fires it.
       if (states.get(host) !== state || state.openSequence !== sequence) return;
       runtime.runSearch(host);
-      // The machine attaches its own input listener when the runtime connects;
-      // a keystroke that wins the first-open race can reach this compiled
-      // binding before that listener exists. Loading the index here too makes
-      // the first REAL input pay for Pagefind regardless of which listener
-      // saw it first (loadIndex is idempotent).
       runtime.loadIndex(host);
     })
     .catch(() => {

@@ -184,18 +184,6 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
         scheduleSync();
       },
     },
-    onInputValueChange(details) {
-      // Only real typing drives Pagefind; machine-driven value writes
-      // (selection clear, close reset) come back with reason 'script'.
-      if (details.reason === 'input-change' || details.reason === undefined) {
-        // Search first, then ensure the index is on its way. Already-loaded
-        // runtimes answer from the cached module (loadIndex no-ops); a cold
-        // runtime gets its skeleton from runSearch's pre-load branch and the
-        // load's completion re-drives the same query (see loadIndex).
-        runtime.runSearch(host);
-        runtime.loadIndex(host);
-      }
-    },
     // Moving focus from the input to the close button, a suggestion chip, or
     // the docs link keeps the dialog open.
     // Zag's content-scoped focus-outside would otherwise close the popup — and
@@ -215,13 +203,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       const target = overlay(host);
       if (details.open) {
         if (target) target.hidden = false;
-        // The idle hint ("type at least 2 characters") is already in the
-        // server-rendered tree, and every close restores it. Re-running the
-        // empty query here only rewrote the same host props and scheduled a
-        // render that could land on top of the reader tabbing through the
-        // recovery controls (focus fell to <body>, so the trap restarted at
-        // the input). Only a non-empty field has a query worth re-driving.
-        // Wait for the first query before fetching the index.
+        // Keep the existing idle hint to avoid disturbing keyboard focus.
         if ((input(host)?.value.trim().length ?? 0) >= 2) runtime.runSearch(host);
       } else if (target && !target.hidden) {
         callbacks.onClose(host);
