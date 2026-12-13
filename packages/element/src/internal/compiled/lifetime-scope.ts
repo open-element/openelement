@@ -120,20 +120,13 @@ export class LifetimeScope {
     if (children !== null) {
       for (const child of children) failures.run(() => child.dispose(detachOwnedNodes));
     }
-    const cleanups = this.#cleanups;
+    // Once disposed, add() runs immediately. Neither stack can grow while draining.
+    while (this.#cleanups?.length) failures.run(this.#cleanups.pop()!);
     this.#cleanups = null;
-    if (cleanups !== null) {
-      for (let index = cleanups.length - 1; index >= 0; index -= 1) {
-        failures.run(() => cleanups[index]!());
-      }
+    if (detachOwnedNodes) {
+      while (this.#rangeCleanups?.length) failures.run(this.#rangeCleanups.pop()!);
     }
-    const rangeCleanups = this.#rangeCleanups;
     this.#rangeCleanups = null;
-    if (detachOwnedNodes && rangeCleanups !== null) {
-      for (let index = rangeCleanups.length - 1; index >= 0; index -= 1) {
-        failures.run(() => rangeCleanups[index]!());
-      }
-    }
     if (this.#parent) this.#parent.#children?.delete(this);
     failures.throwIfFailed();
   }

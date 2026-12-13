@@ -1,14 +1,4 @@
-/**
- * The lowering list pass: keyed/unkeyed each blocks and their item templates.
- *
- * Split out of `lower-program.ts` (Alpha18 bigpass-l2); every body below is the
- * original lowering class's method text moved verbatim. The methods live in a
- * receiver-typed table that `lower-program-core.ts` installs on the ONE
- * `Lowering` prototype: the server-component lowering walks the JSX tree
- * recursively (element → children → expression child → branch/list → element),
- * so a table keeps the bodies byte-identical while every module stays a DAG
- * leaf that imports only the type of the shared receiver.
- */
+/** Lower server list mappings and their keyed item templates. */
 
 import ts from 'typescript';
 import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
@@ -32,16 +22,20 @@ import {
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
-// Rebuild only row reads and scalar operators so renaming the mapper's
-// parameter to item cannot capture another binding or change a string literal.
-function rowText(node: ts.Expression, param: string, fields: string[]): string | undefined {
-  const expr = unwrapServerExpression(node);
-  if (
+function isRowField(expr: ts.Expression, param: string): expr is ts.PropertyAccessExpression {
+  return (
     ts.isPropertyAccessExpression(expr) &&
     ts.isIdentifier(expr.expression) &&
     expr.expression.text === param &&
     isIdentifier(expr.name.text)
-  ) {
+  );
+}
+
+// Rebuild only row reads and scalar operators so renaming the mapper's
+// parameter to item cannot capture another binding or change a string literal.
+function rowText(node: ts.Expression, param: string, fields: string[]): string | undefined {
+  const expr = unwrapServerExpression(node);
+  if (isRowField(expr, param)) {
     fields.push(expr.name.text);
     return (expr.questionDotToken ? 'item?.' : 'item.') + expr.name.text;
   }
@@ -101,10 +95,7 @@ export const listMethods = {
         'list mapper must be a synchronous arrow with one named parameter and no default or rest binding',
       );
     }
-    if (ts.isBlock(arrow.body)) {
-      this.fail(near, 'OEC9013', 'list Block mapper must return one JSX element');
-    }
-    const body = unwrapServerExpression(arrow.body);
+    const body = ts.isBlock(arrow.body) ? arrow.body : unwrapServerExpression(arrow.body);
     if (!ts.isJsxElement(body) && !ts.isJsxSelfClosingElement(body)) {
       this.fail(near, 'OEC9013', 'list Block mapper must return one JSX element');
     }
@@ -130,12 +121,7 @@ export const listMethods = {
         this.fail(prop, 'OEC9014', 'key must be key={<item>.<field>}');
       }
       const keyExpr = unwrapServerExpression(prop.initializer.expression);
-      if (
-        ts.isPropertyAccessExpression(keyExpr) &&
-        ts.isIdentifier(keyExpr.expression) &&
-        keyExpr.expression.text === param &&
-        isIdentifier(keyExpr.name.text)
-      ) {
+      if (isRowField(keyExpr, param)) {
         key = keyExpr.name.text;
       } else {
         this.fail(prop, 'OEC9014', `key must reference ${param}.<field>`);
@@ -185,15 +171,9 @@ export const listMethods = {
     itemFields: string[],
     allowKey = false,
   ): ProgramTreeNode {
-    const tagName = ts.isJsxElement(element) ? element.openingElement.tagName : element.tagName;
-    const attributes = ts.isJsxElement(element)
-      ? element.openingElement.attributes
-      : element.attributes;
+    const { tagName, attributes } = ts.isJsxElement(element) ? element.openingElement : element;
     const tag = tagName.getText(this.sf);
-    // alpha.8: item templates may nest custom-element hosts (e.g. an island
-    // per row) as empty static shells — static literal attributes only, no
-    // children (slots are outside grammar v1). The server serializer emits
-    // them verbatim and the client instantiates them per item.
+    // Custom hosts can receive attributes but no slot children.
     const isCustomHost = isCustomElementTag(tag);
     if (!isIntrinsicElementTag(tag) && !isCustomHost) {
       this.fail(
@@ -225,15 +205,12 @@ export const listMethods = {
         }
         continue;
       }
-      // Event-handler attributes (`on<event>={...}`) are not wire attributes —
-      // they lower to ItemEventBinding entries below, so they take the same
-      // exemption from the attribute-name safety check the fixed-element
-      // path grants dynamic events.
-      const isItemEvent =
-        /^on[A-Z]/.test(name) &&
-        prop.initializer !== undefined &&
-        ts.isJsxExpression(prop.initializer) &&
-        prop.initializer.expression !== undefined;
+      // Dynamic handlers get their own server-only diagnostic below.
+      const value =
+        prop.initializer && ts.isJsxExpression(prop.initializer)
+          ? prop.initializer.expression
+          : undefined;
+      const isItemEvent = value !== undefined && /^on[A-Z]/.test(name);
       if (!isSafeAttributeName(name) && !isItemEvent) {
         this.fail(prop, 'OEC9011', unsafeAttributeNameRefusal(name));
       }
@@ -256,33 +233,16 @@ export const listMethods = {
         if (name === 'class') this.collectClassCandidates(prop.initializer.text);
         continue;
       }
-      if (!ts.isJsxExpression(prop.initializer) || !prop.initializer.expression) {
-        this.fail(
-          prop,
-          'OEC9011',
-          `item template attribute "${name}" must be a static literal or {${param}.<field>}`,
-        );
-      }
-      if (/^on[A-Z]/.test(name)) {
-        this.fail(prop, 'OEC9031', serverEventHandlerRefusal(name));
-      }
-      // alpha.8: per-item attribute slots — `name={item.<field>}` resolves from
-      // the current item at mount/claim (true emits a bare attribute, falsy
-      // omits it, anything else serializes with String()).
-      const attrExpr = unwrapServerExpression(prop.initializer.expression);
-      if (
-        ts.isPropertyAccessExpression(attrExpr) &&
-        ts.isIdentifier(attrExpr.expression) &&
-        attrExpr.expression.text === param &&
-        isIdentifier(attrExpr.name.text)
-      ) {
-        itemFields.push(attrExpr.name.text);
-        const binding: [string, string] = [name, attrExpr.name.text];
-        if (attrExpr.questionDotToken) (this.optionalItemAttributes ??= new Set()).add(binding);
+      if (isItemEvent) this.fail(prop, 'OEC9031', serverEventHandlerRefusal(name));
+      const expr = value ? unwrapServerExpression(value) : undefined;
+      if (expr && isRowField(expr, param)) {
+        itemFields.push(expr.name.text);
+        const binding: [string, string] = [name, expr.name.text];
+        if (expr.questionDotToken) (this.optionalItemAttributes ??= new Set()).add(binding);
         iattrs.push(binding);
         continue;
       }
-      const literal = literalValue(prop.initializer.expression);
+      const literal = expr && literalValue(expr);
       if (literal === undefined) {
         this.fail(
           prop,
@@ -327,13 +287,7 @@ export const listMethods = {
         if (this.expressionContainsAwait(expr)) {
           this.fail(child, 'OEC9032', serverAwaitRefusal('listItem'));
         }
-        if (
-          ts.isPropertyAccessExpression(expr) &&
-          !expr.questionDotToken &&
-          ts.isIdentifier(expr.expression) &&
-          expr.expression.text === param &&
-          isIdentifier(expr.name.text)
-        ) {
+        if (isRowField(expr, param) && !expr.questionDotToken) {
           itemFields.push(expr.name.text);
           children.push({ k: 'ival', field: expr.name.text });
           continue;

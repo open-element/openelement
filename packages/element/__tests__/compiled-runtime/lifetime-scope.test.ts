@@ -37,6 +37,24 @@ test('scope: cleanup errors do not strand sibling owners', () => {
   root.dispose();
 });
 
+test('scope: reentrant cleanup runs immediately and the first failure survives both stacks', () => {
+  const scope = new LifetimeScope();
+  const log: string[] = [];
+  scope.add(() => log.push('first'));
+  scope.add(() => {
+    scope.add(() => log.push('nested'));
+    scope.dispose();
+    throw Error('cleanup');
+  });
+  scope.addRangeCleanup(() => log.push('range'));
+  scope.addRangeCleanup(() => {
+    scope.addRangeCleanup(() => log.push('nested range'));
+    throw Error('detach');
+  });
+  expect(() => scope.dispose(true)).toThrow('cleanup');
+  expect(log).toEqual(['nested', 'first', 'nested range', 'range']);
+});
+
 test('scope: disconnect preserves owned range and replacement removes it', () => {
   let preserved = 0;
   const root = new LifetimeScope();

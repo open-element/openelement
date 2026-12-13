@@ -27,7 +27,9 @@ export class FakeElement {
   querySelectorAll(selector: string): FakeElement[] {
     // A tag selector LIST is one native query in the DOM; the double answers
     // it the same way so the probe's fused walk is exercised for real.
-    const wanted = selector.split(',').map((part) => part.trim().toLowerCase());
+    const wanted = selector
+      .split(',')
+      .map((part) => part.trim().toLowerCase().replaceAll('\\.', '.'));
     const out: FakeElement[] = [];
     const walk = (el: FakeElement): void => {
       for (const child of el.children) {

@@ -23,7 +23,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { compiledElementPlugin } from '../src/compiler.ts';
 import {
   ConstructorEmitter,
@@ -159,8 +159,7 @@ describe('artifact: the generative constructor shape', () => {
   });
 
   test('an unresolvable nested component import is a coded rejection', () => {
-    let thrown: unknown;
-    try {
+    expect(() =>
       compile(
         `
         import { Missing } from './missing.tsx';
@@ -169,11 +168,8 @@ describe('artifact: the generative constructor shape', () => {
         }
       `,
         { resolveModule: () => undefined },
-      );
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeDefined();
+      ),
+    ).toThrow(CompiledElementError);
   });
 
   test('a nested @element compiled host rides __ssr when the build admits the tag', () => {
@@ -382,73 +378,66 @@ describe('admission: the shared walk is the one semantic authority', () => {
         return <p>{total}/{note}</p>;
       }
     `);
-    const dir = mkdtempSync(join(import.meta.dirname, '.tmp-guarded-server-'));
-    try {
-      const file = join(dir, 'page.ts');
-      writeFileSync(file, result.code);
-      const { Quote } = (await import(pathToFileURL(file).href)) as {
-        Quote: (props: {
-          blocked: boolean;
-          explain: boolean;
-          price: number;
-          note: string;
-        }) => string;
-      };
-      const reads: string[] = [];
-      const props = {
-        blocked: true,
-        get explain() {
-          reads.push('explain');
-          return true;
-        },
-        get price() {
-          reads.push('price');
-          return 6;
-        },
-        get note() {
-          reads.push('note');
-          return '<quote>';
-        },
-      };
-      expect(Quote(props)).toBe('Order &lt;blocked&gt;');
-      expect(reads.splice(0)).toEqual(['explain']);
-      props.blocked = false;
-      expect(Quote(props)).toBe('<p>12/&lt;quote&gt;</p>');
-      expect(reads).toEqual(['price', 'note']);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = serverDirectory();
+    const { Quote } = (await loadArtifact(dir, result.code)) as {
+      Quote: (props: { blocked: boolean; explain: boolean; price: number; note: string }) => string;
+    };
+    const reads: string[] = [];
+    const props = {
+      blocked: true,
+      get explain() {
+        reads.push('explain');
+        return true;
+      },
+      get price() {
+        reads.push('price');
+        return 6;
+      },
+      get note() {
+        reads.push('note');
+        return '<quote>';
+      },
+    };
+    expect(Quote(props)).toBe('Order &lt;blocked&gt;');
+    expect(reads.splice(0)).toEqual(['explain']);
+    props.blocked = false;
+    expect(Quote(props)).toBe('<p>12/&lt;quote&gt;</p>');
+    expect(reads).toEqual(['price', 'note']);
   });
 
   test('raw-text tags are rejected by the same shared sink rule', () => {
-    let thrown: unknown;
-    try {
+    expect(() =>
       compile(`
         export function Card(props: { name: string }) {
           return <div><script>{props.name}</script></div>;
         }
-      `);
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeDefined();
+      `),
+    ).toThrow(CompiledElementError);
   });
 
   test('the reserved helper names cannot be shadowed by module bindings', () => {
-    let thrown: unknown;
-    try {
+    expect(() =>
       compile(`
         const __h = (x: string) => x;
         export function Card(props: { name: string }) {
           return <article>{props.name}</article>;
         }
-      `);
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeDefined();
+      `),
+    ).toThrow(CompiledElementError);
   });
 });
+
+function serverDirectory() {
+  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-server-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function loadArtifact(dir: string, code: string) {
+  const file = join(dir, 'render.ts');
+  writeFileSync(file, code);
+  return import(pathToFileURL(file).href);
+}
 
 function projectServerFixture(dir: string, source: string) {
   const file = join(dir, 'page.tsx');
@@ -472,41 +461,34 @@ function projectServerFixture(dir: string, source: string) {
 test.each(['<User>', ''])(
   'a static generic call preserves its server constructor and props %s',
   async (typeArguments) => {
-    const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
-    try {
-      const source = [
-        'type User = { name: string };',
-        'export const calls: string[] = [];',
-        "function select() { calls.push('select'); return { get row() { calls.push('row'); return { name: '<Ada>' }; } }; }",
-        'export function Page() { const selected = select(); return <Table' +
-          typeArguments +
-          ' {...selected} />; }',
-        'export function Table<T extends User>(props: { row?: T }) { return <p>{props.row?.name}</p>; }',
-      ].join('\n');
-      const result = projectServerFixture(dir, source);
-      expect(result.code).toContain('function Table<T extends User>(props: { row?: T })');
-      const file = join(dir, 'render.ts');
-      writeFileSync(file, result.code);
-      const { Page, Table, calls } = (await import(pathToFileURL(file).href)) as {
-        Page: () => string;
-        Table: (props: { row?: { name: string } }) => string;
-        calls: string[];
-      };
-      expect(Page()).toBe('<p>&lt;Ada&gt;</p>');
-      expect(Table({})).toBe('<p></p>');
-      expect(calls).toEqual(['select', 'row']);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = serverDirectory();
+    const source = [
+      'type User = { name: string };',
+      'export const calls: string[] = [];',
+      "function select() { calls.push('select'); return { get row() { calls.push('row'); return { name: '<Ada>' }; } }; }",
+      'export function Page() { const selected = select(); return <Table' +
+        typeArguments +
+        ' {...selected} />; }',
+      'export function Table<T extends User>(props: { row?: T }) { return <p>{props.row?.name}</p>; }',
+    ].join('\n');
+    const result = projectServerFixture(dir, source);
+    expect(result.code).toContain('function Table<T extends User>(props: { row?: T })');
+    const { Page, Table, calls } = (await loadArtifact(dir, result.code)) as {
+      Page: () => string;
+      Table: (props: { row?: { name: string } }) => string;
+      calls: string[];
+    };
+    expect(Page()).toBe('<p>&lt;Ada&gt;</p>');
+    expect(Table({})).toBe('<p></p>');
+    expect(calls).toEqual(['select', 'row']);
   },
 );
 
 test('inferred loader results retain lazy nested branches and escaped list expressions', async () => {
-  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-loader-'));
-  try {
-    const result = projectServerFixture(
-      dir,
-      `
+  const dir = serverDirectory();
+  const result = projectServerFixture(
+    dir,
+    `
       async function load() {
         const hidden = false;
         return { hidden, converted: false, rows: [{ id: '1', channel: '', status: '' }] };
@@ -517,31 +499,25 @@ test('inferred loader results retain lazy nested branches and escaped list expre
           <slot></slot><ul>{props.rows.map(l => <li key={l.id}>{l.channel + ' · ' + (l.status === '' ? 'Unknown' : l.status)}</li>)}</ul>
         </main>;
       }`,
-    );
-    const file = join(dir, 'render.ts');
-    writeFileSync(file, result.code);
-    const { Page } = await import(pathToFileURL(file).href);
-    expect(
-      Page({
-        hidden: true,
-        get converted() {
-          throw Error('unused');
-        },
-        rows: [],
-      }),
-    ).toBe('<main><slot></slot><ul></ul></main>');
-    expect(
-      Page({ hidden: false, converted: false, rows: [{ id: '1', channel: '<a>', status: '' }] }),
-    ).toBe('<main><i>Open</i><slot></slot><ul><li>&lt;a&gt; · Unknown</li></ul></main>');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  );
+  const { Page } = await loadArtifact(dir, result.code);
+  expect(
+    Page({
+      hidden: true,
+      get converted() {
+        throw Error('unused');
+      },
+      rows: [],
+    }),
+  ).toBe('<main><slot></slot><ul></ul></main>');
+  expect(
+    Page({ hidden: false, converted: false, rows: [{ id: '1', channel: '<a>', status: '' }] }),
+  ).toBe('<main><i>Open</i><slot></slot><ul><li>&lt;a&gt; · Unknown</li></ul></main>');
 });
 
 test('optional server lists and row reads keep their short-circuit boundaries', async () => {
-  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-optional-list-'));
-  try {
-    const result = compile(`
+  const dir = serverDirectory();
+  const result = compile(`
       export function Page(p: { rows?: Array<{id: string; label: string} | null> }) {
         return <ul>{p.rows?.map(row => <li key={row?.id} title={row?.label}>{row?.label}</li>)}</ul>;
       }
@@ -552,41 +528,30 @@ test('optional server lists and row reads keep their short-circuit boundaries', 
         return <ul>{(p?.rows).map(row => <li key={row.id}>{row.id}</li>)}</ul>;
       }
     `)!;
-    const file = join(dir, 'render.ts');
-    writeFileSync(file, result.code);
-    const { Page, Nested, Grouped } = await import(pathToFileURL(file).href);
-    expect(Page({})).toBe('<ul></ul>');
-    expect(Nested(null)).toBe('<ul></ul>');
-    expect(Nested({ rows: {} })).toBe('<ul></ul>');
-    expect(Nested({ rows: [null] })).toBe('<ul><li>empty</li></ul>');
-    expect(() => Nested({})).toThrow(TypeError);
-    expect(() => Grouped(null)).toThrow(TypeError);
-    expect(Page({ rows: [null, { id: '1', label: '<x>' }] })).toBe(
-      '<ul><li></li><li title="&lt;x&gt;">&lt;x&gt;</li></ul>',
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const { Page, Nested, Grouped } = await loadArtifact(dir, result.code);
+  expect(Page({})).toBe('<ul></ul>');
+  expect(Nested(null)).toBe('<ul></ul>');
+  expect(Nested({ rows: {} })).toBe('<ul></ul>');
+  expect(Nested({ rows: [null] })).toBe('<ul><li>empty</li></ul>');
+  expect(() => Nested({})).toThrow(TypeError);
+  expect(() => Grouped(null)).toThrow(TypeError);
+  expect(Page({ rows: [null, { id: '1', label: '<x>' }] })).toBe(
+    '<ul><li></li><li title="&lt;x&gt;">&lt;x&gt;</li></ul>',
+  );
 });
 
 test('a generic type parameter unused by the server props needs no runtime carrier', async () => {
-  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
-  try {
-    const result = projectServerFixture(
-      dir,
-      'export function Card<T>(props: { label: string }) { return <p>{props.label}</p>; }',
-    );
-    expect(result.code).toContain('function Card<T>(props: { label: string })');
-    expect(result.code).toContain('__t(props.label)');
-    const file = join(dir, 'render.ts');
-    writeFileSync(file, result.code);
-    const { Card } = (await import(pathToFileURL(file).href)) as {
-      Card: <_T>(props: { label: string }) => string;
-    };
-    expect(Card<number>({ label: '<Ada>' })).toBe('<p>&lt;Ada&gt;</p>');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = serverDirectory();
+  const result = projectServerFixture(
+    dir,
+    'export function Card<T>(props: { label: string }) { return <p>{props.label}</p>; }',
+  );
+  expect(result.code).toContain('function Card<T>(props: { label: string })');
+  expect(result.code).toContain('__t(props.label)');
+  const { Card } = (await loadArtifact(dir, result.code)) as {
+    Card: <_T>(props: { label: string }) => string;
+  };
+  expect(Card<number>({ label: '<Ada>' })).toBe('<p>&lt;Ada&gt;</p>');
 });
 
 test.each([
@@ -629,12 +594,8 @@ test.each([
     /OEC9013: unsupported dynamic expression/u,
   ],
 ])('a project server component preserves unsupported runtime facts', (source, expected) => {
-  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
-  try {
-    expect(() => projectServerFixture(dir, source)).toThrow(expected);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = serverDirectory();
+  expect(() => projectServerFixture(dir, source)).toThrow(expected);
 });
 
 /** One emitter over a lowering-shaped source tree, with a real fail closure. */

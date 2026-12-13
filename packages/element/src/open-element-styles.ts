@@ -9,11 +9,6 @@ import {
 import { frameworkError, raiseFrameworkError, StyleErrorCode } from '@openelement/protocol/errors';
 import { reportError } from './internal/core/errors.ts';
 
-/** Raise one style-application failure with its catalogued code. */
-function fail(code: string, message: string): never {
-  raiseFrameworkError('csr', code, message);
-}
-
 /**
  * Owns the global style registry and host theme propagation.
  *
@@ -85,12 +80,7 @@ function lightAdoptionTarget(root: HTMLElement): StyleAdoptionTarget {
   if (tree && 'adoptedStyleSheets' in tree) return tree as StyleAdoptionTarget;
   // A detached element whose root cannot adopt still falls back to its owner
   // document: the failure that matters is reported below, once, for both.
-  const owned = root.ownerDocument;
-  if (owned && 'adoptedStyleSheets' in owned) return owned;
-  fail(
-    StyleErrorCode.ADOPTED_STYLES_UNSUPPORTED,
-    '[compiled-styles] a light root needs a containing tree that supports adoptedStyleSheets',
-  );
+  return root.ownerDocument;
 }
 
 /**
@@ -144,10 +134,13 @@ export class CompiledStyleScope {
 
     const shadow = isShadowRoot(root);
     const target = shadow ? root : lightAdoptionTarget(root);
-    if (!('adoptedStyleSheets' in target)) {
-      fail(
+    if (!target || !('adoptedStyleSheets' in target)) {
+      raiseFrameworkError(
+        'csr',
         StyleErrorCode.ADOPTED_STYLES_UNSUPPORTED,
-        '[compiled-styles] the style adoption target does not support adoptedStyleSheets',
+        shadow
+          ? '[compiled-styles] the style adoption target does not support adoptedStyleSheets'
+          : '[compiled-styles] a light root needs a containing tree that supports adoptedStyleSheets',
       );
     }
     const installed = adoptStyles(target, styles, this.#adoptedSheets);
@@ -158,27 +151,23 @@ export class CompiledStyleScope {
       this.#adoptedSheets = installed;
     }
     const ready = staticStyleReadiness(styles);
-    if (!ready) return;
-    void ready.then(
-      () => {},
-      (error: unknown) => {
-        // A stale connection reports nothing: its sheets are gone with it and
-        // the next connection reports its own outcome.
-        if (generation !== this.#generation) return;
-        reportError(
-          frameworkError(
-            StyleErrorCode.SHEET_LOAD_FAILED,
-            `[compiled-styles] a component style sheet could not be loaded: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-            {
-              phase: 'csr',
-              cause: error instanceof Error ? error : undefined,
-            },
-          ),
-        );
-      },
-    );
+    void ready?.catch((error: unknown) => {
+      // A stale connection reports nothing: its sheets are gone with it and
+      // the next connection reports its own outcome.
+      if (generation !== this.#generation) return;
+      reportError(
+        frameworkError(
+          StyleErrorCode.SHEET_LOAD_FAILED,
+          `[compiled-styles] a component style sheet could not be loaded: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          {
+            phase: 'csr',
+            cause: error instanceof Error ? error : undefined,
+          },
+        ),
+      );
+    });
   }
 
   disconnect(): void {

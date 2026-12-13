@@ -6,7 +6,6 @@ import {
   createIslandSchedulerWithStrategies,
 } from '../src/vite/internal/ssg/island-scheduler.ts';
 import {
-  CountingElement,
   FakeElement,
   STRATEGIES,
   lateHostFixture,
@@ -672,18 +671,17 @@ test('FR-02 idle-only: a page that never gets a host still ends in the one diagn
 });
 
 test('late-host probe T-20: the walk stops descending once every pending tag is found', () => {
-  // The early exit is what bounds a probe's cost on a page full of shadow
-  // hosts: a root reached after the last tag was found must cost nothing.
-  const body = new FakeElement('body');
-  const withTag = new FakeElement('x-first');
-  withTag.shadowRoot = new CountingElement('first-open');
+  const tags = ['x-card.v2', 'x-late'];
+  const { body, timers, loaded } = lateHostFixture({ tags });
+  const first = new FakeElement('x-first');
+  first.shadowRoot = treeWithTags(...tags);
   const after = new FakeElement('x-second');
-  after.shadowRoot = new CountingElement('second-open');
-  body.children.push(withTag, after);
-  withTag.shadowRoot.children.push(new FakeElement('x-late'));
-  const { timers, loaded } = lateHostFixture({ tags: ['x-late'], body });
+  Object.defineProperty(after, 'shadowRoot', {
+    get() {
+      throw Error('unnecessary shadow read');
+    },
+  });
+  body.children.push(first, after);
   timers.runNext();
-  // The second root is never queried: nothing was left to look for.
-  expect((after.shadowRoot as CountingElement).queries).toEqual(0);
-  expect(loaded).toEqual(['x-late']);
+  expect(loaded).toEqual(tags);
 });
