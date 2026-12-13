@@ -39,18 +39,15 @@ export type FrameworkOptions = ElementFrameworkOptions & {
   critical?: CriticalAssetsOptions;
   i18n?: OpenElementI18nOptions;
   /**
-   * Opt-in Tailwind entry (alpha9 C2, #1505; externalized alpha15 S lane).
-   * `true` or an options object declares the style sources that compile
-   * through the official `@tailwindcss/vite` pipeline into the linked
-   * document stylesheet; absent keeps the build byte-identical to a
-   * Tailwind-less pipeline.
+   * Set `true` or `{ theme }` to enable Tailwind. Leave `unocss` unset or `false`.
+   * If both keys are omitted, Tailwind runs only when a component package
+   * supplies style sources or requires compilation.
    */
   tailwind?: boolean | TailwindOptions;
   /**
-   * Opt-in UnoCSS entry (alpha15 stage 2B): the sibling of `tailwind`, same
-   * shape and same meaning. Declaring it selects UnoCSS as this
-   * application's style engine; declaring both keys is a conflict and fails
-   * closed — see `UnocssOptions` (`@openelement/router/vite`).
+   * Set `true` or `{ config, theme }` to enable UnoCSS. Leave `tailwind` unset
+   * or `false`. With neither engine enabled, `false` on either key disables
+   * automatic compilation. The build then fails if a package requires it.
    */
   unocss?: boolean | UnocssOptions;
 };

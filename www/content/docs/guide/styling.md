@@ -1,39 +1,37 @@
 ---
 title: 'Styling'
-lede: 'A shadow root renders as declarative shadow DOM, out of a global stylesheet’s reach. A light root has no boundary, so the build scopes its sheet.'
+lede: 'Server function pages use document styles. Learn where to put CSS for light DOM, shadow DOM and client-only components.'
 order: 5
 ---
 
 ## The shadow boundary
 
-A page whose markup is its own component module renders inside a per-page custom element (for example `<article-page>`), and that **page root is always a shadow root**: the compiler emits the DSD host template, the sidecar declares `root: 'shadow'`, and the server sends the page's content inside `<template shadowrootmode="open">`. The page's own `.css` sheet is declared inside that same template as a `<link>`, so its rules live in the shadow root and nowhere else.
+A server function page renders the function passed to `definePage` as HTML in the document. Document styles and utility classes apply directly.
 
-A document-level rule like `.card { ... }` or `h1 { ... }` is scoped to the light DOM and never reaches shadow page content — silently: no console warning, no build error. That is the boundary working, not a bug to work around.
+When a component on the page declares `root: 'shadow'`, the server places its content in a Declarative Shadow DOM (DSD) template. The browser creates the shadow root as it parses `<template shadowrootmode="open">` and loads stylesheets linked inside the template.
 
-A page that genuinely needs document styles does not fight the boundary — it drops it, by taking the server-function form: the route module declares its own component and wraps it in `definePage`, and that markup *is* document content with no shadow root to cross. The build delivers that page module's declared sheet unscoped, because a page owns no host element and a `@scope` around a tag that never appears would match nothing.
-
-For a nested component under `app/components/` or `app/islands/`, the root is a real choice: the sidecar declares `root: 'shadow'`, `'closed'`, or `'light'`, and omitting it means light.
+Nested components can declare `root: 'shadow'`, `'closed'` or `'light'`. The default is light DOM.
 
 ## What crosses the boundary
 
-CSS custom properties inherit through shadow boundaries: `--text-primary`, `--brand` and friends defined on `:root` are readable inside every page. `:host` styles the page element itself from inside; `::slotted()` styles light-DOM children projected into slots. Inherited text properties (`color`, `font-family`, `line-height`) also pass through.
+A component can inherit CSS custom properties such as the starter’s `--color-brand` and `--color-ink` from the document. A value declared on the host overrides the inherited value. Text properties such as `color`, `font-family` and `line-height` also inherit. Use `:host` to style the component itself and `::slotted()` to style elements assigned to a slot.
 
-A **light** root has no boundary, so the build gives it the closest honest equivalent: the emitted asset is wrapped in native `@scope (<tag>)` and the shadow-only selectors are projected onto the light tree — `:host` becomes `:scope`, `:host(<sel>)` becomes `:scope:is(<sel>)`, and `::slotted(<sel>)` becomes `slot > :is(<sel>)`. The same authored selector vocabulary therefore still means something, bounded by the component's own tag.
+For a light DOM component the build wraps its stylesheet in native `@scope (<tag>)`. It maps `:host` to `:scope`, `:host(<sel>)` to `:scope:is(<sel>)` and `::slotted(<sel>)` to `slot > :is(<sel>)`.
 
 ## What does not
 
-Class, id, and tag selectors from a document stylesheet never match inside the shadow root. Global resets (`margin: 0` on `*`), typography rules, and utility-class systems therefore apply only to the document shell. This is encapsulation by design — it is also the most common first-day trap, because the instinct is a global stylesheet.
+Class, ID and tag selectors in a document stylesheet cannot match elements inside a shadow root. Even if a Tailwind utility works on the page, the shadow root needs its own stylesheet.
 
 ## The supported styling paths
 
-One: authored `.css` files, declared once in the component's sidecar as `styles: ['./name.css']` — relative specifiers resolved against the module, one declaration and one delivery per root shape. The sheet is emitted as a content-addressed asset, never as CSS text inside the JavaScript chunk. How it reaches the component depends on the shape, and each shape has exactly one delivery:
+Declare `styles: ['./name.css']` once in the component configuration. Paths are relative to the module. The rendering mode determines how the sheet loads.
 
-- A **server-rendered shadow** component declares the asset with a parser-visible `<link rel="stylesheet" data-oe-static-styles>` inside its DSD template. That link *is* the delivery: the shell deliberately does not also adopt a constructable copy, because two deliveries of one resource would apply the same rules twice.
+- A **server-rendered shadow component** loads its sheet through `<link rel="stylesheet" data-oe-static-styles>` in the DSD template. Upgrading the component does not add a second copy.
 - A **light-root** component's sheet is delivered to the document, wrapped in its tag's `@scope` (see above).
-- A **light page module** — the route module's own declaration, the server-function form — is delivered to the document **unscoped**, because a page owns no host element.
-- A **client-only island** (`ssr: false` or `hydrate: 'only'`) has no template and no server render at all, so the compiler emits a real module-graph import of the same specifier and the generated shell adopts the resulting sheet object into the root it creates, releasing it on disconnect. Still one declaration, not a second channel.
+- A **server function page** uses an unscoped document stylesheet.
+- A **client-only shadow component** has no server template. For example, the starter’s `live-timer` declares `./live-timer.css` in `styles` and applies it through `adoptedStyleSheets` on mount.
 
-Only a package sheet outside the project root that no client graph could emit falls back to an inlined memory `StyleSheet` for that render, and the build reports that fallback as a warning naming the fix (give the owning package a client entry). Two: utility classes from the configured CSS provider (the Tailwind preset by default; UnoCSS through the style-provider port) — the compiler admits static class tokens and the build emits them into the document stylesheet for light roots and into the shared component stylesheet for shadow components, so presentation lives in the markup and no CSS text ships inside JavaScript. Three: CSS custom properties defined on `:root`, which inherit through the shadow boundary. Document-level `<link rel="stylesheet">` and `<style>` in the head do not apply to shadow content, and raw-text `<style>` tags are rejected from compiled templates.
+With Tailwind or UnoCSS enabled, pages load utilities in the document and server-rendered shadow roots link a shared component sheet in their DSD templates. Client-only shadow roots do not automatically load this shared sheet. Put their layout and typography in the component’s own CSS file. Compiled templates reject raw `<style>` tags.
 
 ### A document-level stylesheet (does not apply)
 
@@ -45,28 +43,25 @@ Only a package sheet outside the project root that no client graph could emit fa
 ### A component `.css` file (applies)
 
 ```css
-/* app/components/example-page.css — the sheet is a file, not a JS string */
+/* app/components/example-page.css */
 :host { display: block; }
 .card {
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line, silver);
   border-radius: 8px;
   padding: 1rem;
-  color: var(--text-primary);
+  color: var(--color-ink, inherit);
 }
 ```
 
 ```tsx
-// app/components/example-page.tsx — compiled by the open:compiled-element transform
+// app/components/example-page.tsx
 import { defineIslandConfig } from '@openelement/router';
 
 export const openElement = defineIslandConfig({
   tag: 'example-page',
-  // The boundary is the whole point of this sheet: a document-level `.card`
-  // rule cannot reach in, and this file's `.card` rule cannot leak out.
   root: 'shadow',
-  // A specifier resolved against THIS module: the build emits it as a
-  // content-addressed asset and declares it inside the DSD template, so no CSS
-  // text is ever embedded in the component's JavaScript chunk.
+  ssr: true,
+  hydrate: 'none',
   styles: ['./example-page.css'],
 });
 
@@ -75,11 +70,13 @@ export default function ExamplePage() {
 }
 ```
 
-`styles` accepts relative `.css` specifiers only: a bare package specifier, a URL or absolute path, or a non-`.css` entry fails with `OE_ISLAND_DESCRIPTOR_SHAPE`, a server-rendered shadow component with no compiled DSD host producer to declare the sheet in fails with `OE_ISLAND_STYLE_SHADOW_UNWIRED`, and a module the generated lane does not compile fails with `OE_ISLAND_STYLE_LANE_UNSUPPORTED` rather than being silently left unstyled.
+Add `import '../components/example-page.tsx'` to a route module and place `<example-page></example-page>` inside the page function’s markup. View the page source to find the stylesheet link inside the template.
+
+`styles` requires relative `.css` paths. Invalid paths produce `OE_ISLAND_DESCRIPTOR_SHAPE`. A missing server-side DSD host for a shadow stylesheet produces `OE_ISLAND_STYLE_SHADOW_UNWIRED`. Modules that cannot compile to elements with declared styles produce `OE_ISLAND_STYLE_LANE_UNSUPPORTED`.
 
 ## Custom properties in practice
 
-The starter defines a design-token layer on `:root` (colors, fonts, spacing) precisely so pages can be themed entirely through custom properties. Theme with tokens first; use the component's `.css` sheet for the page-internal layout and typography.
+Edit `--color-brand` in the starter’s `app/styles/theme.css`. Check the page, counter buttons and timer in both light and dark modes. See [Theme with tokens](/guide/recipe-theming).
 
 ## See also
 

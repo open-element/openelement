@@ -912,3 +912,35 @@ test('English search distinguishes visible results from all matches', async ({ p
   await expect(page.locator('#open-search-count')).toHaveText(`10 results shown of ${total}`);
   await expect(page.locator('#open-search-status')).toHaveText(`10 results shown of ${total}`);
 });
+
+for (const [path, hint, phrase] of [
+  ['/', 'Related matches. Try double quotes', 'routing'],
+  ['/zh/', '相关结果。可试用英文双引号', '样式'],
+] as const) {
+  test(`search explains related matches and respects double quotes on ${path}`, async ({
+    page,
+  }) => {
+    await page.goto(path);
+    await page.waitForFunction(() => customElements.get('open-search'));
+    await page.keyboard.press('Control+K');
+    const field = page.getByRole('combobox');
+    const status = page.locator('#open-search-status');
+    const count = page.locator('#open-search-count');
+    // These terms occur separately in the visible excerpts.
+    await field.fill('hydration openElement');
+    await expect(count).toContainText(hint, { timeout: 30_000 });
+    await expect(status).toHaveText(await count.innerText());
+    const first = page.getByRole('option').first();
+    await expect(first).toBeInViewport();
+    await page.getByRole('listbox').evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+    });
+    await expect(first).not.toBeInViewport();
+
+    await field.fill(`"${phrase}"`);
+    await expect(count).not.toContainText(hint);
+    await expect(count).toBeVisible();
+    await expect(first).toBeInViewport();
+    await expect(status).toHaveText(await count.innerText());
+  });
+}

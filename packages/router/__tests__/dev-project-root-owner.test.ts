@@ -1,31 +1,6 @@
-/**
- * RK-02/R2 — consumer form: a real dev server whose project ROOT is not the
- * process cwd, with NO `process.chdir` masking.
- *
- * The confirmed runtime defect was the "project root dual owner": the scanner,
- * watcher and CEM channel each read `process.cwd()` while Vite's resolved
- * config root (`state.viteRoot`) is the actual project. A host that boots a
- * child dev server (or any tool that keeps its own cwd) got 0 routes at startup
- * and no reload after a route edit.
- *
- * This test is deliberately a different tree from `process.cwd()` for its whole
- * lifetime. The rows are the committed guards for that contract:
- *
- * 1. the app's startup page renders (the startup scan found the routes under
- *    the Vite root);
- * 2. a route file ADDED while the server runs is served after the watcher's
- *    rescan, and the rescan signals a full reload of the dev channel;
- * 3. a route file CHANGED while the server runs does the same;
- * 4. a NESTED `.mdx` route renders 200 — its tag derives from the route-relative
- *    path, so anchoring `app/routes` at the cwd instead of the Vite root (the
- *    residual RK-02-MDX defect) lowered it under its basename tag while the
- *    entry registered the path-derived one, a request-time 500.
- *
- * Every row keeps the Vite root and the process cwd different on purpose: no
- * `process.chdir` masks a cwd-anchored read.
- */
+/** The Vite server root differs from cwd throughout the fixture (RK-02). */
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, type ViteDevServer } from 'vite';
+import { createServer } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { join } from 'node:path';
 import { openElement } from '../src/vite/app-vite.ts';
@@ -47,7 +22,7 @@ export default definePage(AddedPage);
 `;
 
 /** A route at a nested path: only the route-RELATIVE tag derivation can name it. */
-const NESTED_MDX_PATH = 'app/routes/docs/getting-started.mdx';
+const docs = ['getting-started', 'overview'] as const;
 const NESTED_MDX = `# Nested MDX page
 
 The nested .mdx route rendered from the project root.
@@ -65,7 +40,8 @@ function writeFixture(): void {
     'utf8',
   );
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_PAGE, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, NESTED_MDX_PATH), NESTED_MDX, 'utf8');
+  for (const slug of docs)
+    writeFileSync(join(FIXTURE_DIR, 'app/routes/docs', slug + '.mdx'), NESTED_MDX, 'utf8');
   // The framework packages resolve through the workspace package manager's
   // node_modules layout above the fixture; the router entry gets its own link
   // so an app import of the public authoring API resolves from the fixture.
@@ -75,9 +51,6 @@ function writeFixture(): void {
 
 interface DevHandle {
   origin: string;
-  server: ViteDevServer;
-  /** Every payload the dev server pushed to clients (a rescan signals full-reload). */
-  hotPayloads: Array<{ type?: string }>;
   fullReloads: () => number;
   close: () => Promise<void>;
 }
@@ -113,8 +86,6 @@ async function bootDev(): Promise<DevHandle> {
   }) as typeof hot.send;
   return {
     origin: `http://127.0.0.1:${address.port}`,
-    server,
-    hotPayloads,
     fullReloads: () => hotPayloads.filter((payload) => payload.type === 'full-reload').length,
     close: () => server.close(),
   };
@@ -125,25 +96,20 @@ async function page(handle: DevHandle, path: string): Promise<{ status: number; 
   return { status: response.status, body: await response.text() };
 }
 
-const handles: DevHandle[] = [];
+let handle: DevHandle;
 
-beforeAll(() => {
+beforeAll(async () => {
+  expect(process.cwd()).not.toEqual(FIXTURE_DIR);
   writeFixture();
+  handle = await bootDev();
 });
 
 afterAll(async () => {
-  for (const handle of handles) await handle.close();
+  await handle?.close();
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
 });
 
 test('a dev server rooted outside cwd scans routes from the Vite root', async () => {
-  // The premise: no chdir anywhere. The project tree is the Vite root and the
-  // process cwd is a DIFFERENT directory for the whole test.
-  expect(process.cwd()).not.toEqual(FIXTURE_DIR);
-
-  const handle = await bootDev();
-  handles.push(handle);
-
   const index = await page(handle, '/');
   expect(index.status, 'GET /').toEqual(200);
   expect(index.body, 'the startup scan found the route under the Vite root').toContain(
@@ -152,10 +118,7 @@ test('a dev server rooted outside cwd scans routes from the Vite root', async ()
 });
 
 test('a route added while dev runs is served after the root-anchored rescan', async () => {
-  expect(process.cwd()).not.toEqual(FIXTURE_DIR);
-
-  const handle = await bootDev();
-  handles.push(handle);
+  const baseline = handle.fullReloads();
 
   writeFileSync(join(FIXTURE_DIR, 'app/routes/added.tsx'), ADDED_PAGE, 'utf8');
   await expect
@@ -175,14 +138,11 @@ test('a route added while dev runs is served after the root-anchored rescan', as
   // patch in place.
   await expect
     .poll(() => handle.fullReloads(), { timeout: 20_000, interval: 150 })
-    .toBeGreaterThanOrEqual(1);
+    .toBeGreaterThan(baseline);
 });
 
 test('a route CHANGED while dev runs full-reloads after the root-anchored rescan', async () => {
-  expect(process.cwd()).not.toEqual(FIXTURE_DIR);
-
-  const handle = await bootDev();
-  handles.push(handle);
+  const baseline = handle.fullReloads();
 
   // The startup render proves the watcher's project root is the Vite root.
   const before = await page(handle, '/');
@@ -210,31 +170,30 @@ test('a route CHANGED while dev runs full-reloads after the root-anchored rescan
     .toEqual({ status: 200, rendered: true });
   await expect
     .poll(() => handle.fullReloads(), { timeout: 20_000, interval: 150 })
-    .toBeGreaterThanOrEqual(1);
-
-  // Restore the startup page for any later row in this file.
-  writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_PAGE, 'utf8');
+    .toBeGreaterThan(baseline);
 });
 
-test('a NESTED .mdx route renders 200 with a dev server rooted outside cwd', async () => {
-  // Same premise as the rows above: no chdir, the Vite root is the project and
-  // the process cwd is elsewhere. A nested `.mdx` route is the case that needs
-  // the ROUTE-RELATIVE tag derivation: resolving `app/routes` against the cwd
-  // instead of the Vite root derives `getting-started` while the entry's
-  // path-derived registration tag is `docs-getting-started`, which used to
-  // surface as a request-time 500.
-  expect(process.cwd()).not.toEqual(FIXTURE_DIR);
-
-  const handle = await bootDev();
-  handles.push(handle);
-
-  const nested = await page(handle, '/docs/getting-started');
-  expect(nested.status, 'GET /docs/getting-started').toEqual(200);
-  expect(nested.body, 'the nested .mdx page rendered under its route-relative tag').toContain(
-    'The nested .mdx route rendered from the project root.',
-  );
-  // The compiled page's tag and the entry's path-derived registration tag agree:
-  // the whole defect was a basename tag (`getting-started`) being compiled while
-  // the entry registered the nested one.
-  expect(nested.body).toContain('docs-getting-started');
+test('rapid edits refresh each nested MDX route outside cwd', async () => {
+  const get = (slug: string) => page(handle, '/docs/' + slug);
+  for (const slug of docs) {
+    const nested = await get(slug);
+    expect(nested.status).toEqual(200);
+    expect(nested.body).toContain('The nested .mdx route rendered from the project root.');
+    expect(nested.body).toContain('docs-' + slug);
+  }
+  const baseline = handle.fullReloads();
+  for (const slug of docs) {
+    writeFileSync(
+      join(FIXTURE_DIR, 'app/routes/docs', slug + '.mdx'),
+      NESTED_MDX + '\nEdited ' + slug + ' page.\n',
+    );
+  }
+  await expect
+    .poll(() => handle.fullReloads(), { timeout: 20_000, interval: 150 })
+    .toBeGreaterThan(baseline);
+  for (const slug of docs) {
+    const edited = await get(slug);
+    expect(edited.status).toEqual(200);
+    expect(edited.body).toContain('Edited ' + slug + ' page.');
+  }
 });

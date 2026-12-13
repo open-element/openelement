@@ -1,14 +1,4 @@
-/**
- * The lexical-scope resolver's public record vocabulary and the shared leaves
- * every pass reads: binding/scope identity, the diagnostic and resolution
- * records, the option/result contracts, and the syntax predicates (bindings,
- * var hoisting, lexical kinds, tracked modes, expression unwrapping, builtin
- * targets).
- *
- * Split out of `scope-resolution.ts` (Alpha18 bigpass-l2); every declaration
- * below is the original file's text, moved verbatim (only `bindingKey` gained
- * the export keyword it already had). Nothing here touches a `ts.Program`.
- */
+/** Shared records and syntax predicates for the lexical resolver. */
 import ts from 'typescript';
 
 /** A half-open authored source range (UTF-16 code units, TS position unit). */
@@ -147,13 +137,8 @@ export interface ResolvedRead {
   readonly span: SourceSpan;
   /** True when the read crosses a function boundary (§5), builtins excepted. */
   readonly capture: boolean;
-  /**
-   * Set when this read is a destructured props member (`function C({a})`): the
-   * record member the read lowers to. Consumers classify it as a props read
-   * (`fromProps`) instead of a host binding.
-   */
-  readonly propMember?: string;
-  /** Direct members read from a named props record, or null when the record escapes. */
+  /** Outer prop fields for named and destructured reads. Null means the
+   * whole record escaped, absent means this is not a prop read. */
   readonly propMembers?: readonly string[] | null;
 }
 

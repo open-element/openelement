@@ -35,14 +35,22 @@ test('the app binds one scope per dispatch, by request identity', async () => {
   expect(app.requestScope(first) === scope).toEqual(true);
 });
 
-test('the scope folds channel headers into every constructed response', () => {
+test('the scope folds channel headers into every constructed response', async () => {
   const request = new Request('https://app.test/');
   const scope = createRequestScope(request);
   scope.header('Cache-Control', 'no-store');
-  const page = scope.html('<p>x</p>', 404);
+  const html = '<p>汉字 🚀 \ud800</p>';
+  const page = scope.html(html, 404);
+  expect(await page.arrayBuffer()).toEqual(
+    new TextEncoder().encode('<p>汉字 🚀 \ufffd</p>').buffer,
+  );
   expect(page.status).toEqual(404);
   expect(page.headers.get('Content-Type')).toEqual('text/html; charset=UTF-8');
   expect(page.headers.get('Cache-Control')).toEqual('no-store');
+  expect(
+    scope.html('', 200, { 'Content-Type': 'application/xhtml+xml' }).headers.get('Content-Type'),
+  ).toBe('application/xhtml+xml');
+  expect(() => scope.html('', 204)).toThrow(TypeError);
   const redirect = scope.redirect('/next', 303);
   expect(redirect.headers.get('Location')).toEqual('/next');
   expect(redirect.headers.get('Cache-Control')).toEqual('no-store');
@@ -195,6 +203,10 @@ test('an unmatched request falls to the notFound terminal; missing terminal answ
   expect(styled.status).toEqual(404);
   expect(styled.headers.get('Cache-Control')).toEqual('no-store');
   expect(await styled.text()).toContain('styled 404');
+  const head = await app.request('/none', { method: 'HEAD' });
+  expect(head.status).toBe(404);
+  expect(head.headers.get('Content-Type')).toBe(styled.headers.get('Content-Type'));
+  expect(head.body).toBeNull();
 });
 
 test('a chain rejection answers plain-text 500 — the host never sees a rejected fetch', async () => {

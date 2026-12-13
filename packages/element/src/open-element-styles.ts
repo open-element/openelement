@@ -1,5 +1,10 @@
 import { STYLE_SHEET_READY, type StyleSheetLike } from '@openelement/protocol/style-sheet';
-import { OpenElementThemeManager, type StyleAdoptionTarget } from './open-element-theme.ts';
+import {
+  adoptStyles,
+  requestedStyles,
+  OpenElementThemeManager,
+  type StyleAdoptionTarget,
+} from './open-element-theme.ts';
 // Single error dialect (#1386 item 3): style-application failures carry codes.
 import { frameworkError, raiseFrameworkError, StyleErrorCode } from '@openelement/protocol/errors';
 import { reportError } from './internal/core/errors.ts';
@@ -19,15 +24,6 @@ function fail(code: string, message: string): never {
 export const themeManager: OpenElementThemeManager = new OpenElementThemeManager();
 
 export type CompiledStyleRoot = HTMLElement | ShadowRoot;
-
-function asStyleList(component?: StyleSheetLike | StyleSheetLike[]): StyleSheetLike[] {
-  return [
-    ...new Set([
-      ...themeManager.getStyles(),
-      ...(component ? (Array.isArray(component) ? component : [component]) : []),
-    ]),
-  ];
-}
 
 /**
  * The readiness promises of sheets that are still filling. The generated client
@@ -51,9 +47,8 @@ export function pendingSheetReadiness(
 
 /**
  * The aggregate readiness of a component's styles, or `undefined` when every
- * sheet is already usable. One pending sheet is not enough to decide: the SSR
- * fallback may only retire once *all* replacing sheets are installed, so the
- * hydration gate consumes this aggregate rather than the first settlement.
+ * sheet is already usable. Observe every requested sheet, including a
+ * pre-existing adoption or a sheet whose URL is delivered by a link.
  */
 export function staticStyleReadiness(
   styles?: StyleSheetLike | StyleSheetLike[],
@@ -63,15 +58,17 @@ export function staticStyleReadiness(
 }
 
 function isShadowRoot(root: CompiledStyleRoot): root is ShadowRoot {
-  return typeof ShadowRoot !== 'undefined'
-    ? root instanceof ShadowRoot
-    : 'host' in root && 'adoptedStyleSheets' in root;
+  // Only the shadow root is a document fragment. Its constructor can belong
+  // to another window. DOM-free hosts can supply a root without nodeType.
+  return (
+    'host' in root &&
+    (root.nodeType === 11 || (typeof ShadowRoot === 'undefined' && 'adoptedStyleSheets' in root))
+  );
 }
 
 /**
- * The adoption target one compiled root's sheets belong to: the root itself
- * for a shadow-root component; for a light-root component, the tree the
- * element is actually IN — its `getRootNode()`, which is the document for a
+ * A light-root component shares the tree the element is actually IN —
+ * its `getRootNode()`, which is the document for a
  * document-level component and the ENCLOSING SHADOW ROOT when a parent
  * component's DSD template owns the subtree.
  *
@@ -83,8 +80,7 @@ function isShadowRoot(root: CompiledStyleRoot): root is ShadowRoot {
  * into another shadow root — between two connections, and the sheets must land
  * in the tree the element is in NOW.
  */
-function adoptionTargetOf(root: CompiledStyleRoot): StyleAdoptionTarget {
-  if (isShadowRoot(root)) return root;
+function lightAdoptionTarget(root: HTMLElement): StyleAdoptionTarget {
   const tree = root.getRootNode();
   if (tree && 'adoptedStyleSheets' in tree) return tree as StyleAdoptionTarget;
   // A detached element whose root cannot adopt still falls back to its owner
@@ -128,9 +124,9 @@ function adoptionTargetOf(root: CompiledStyleRoot): StyleAdoptionTarget {
  *     a reconnect is a no-op because the sheet object is already listed.
  */
 export class CompiledStyleScope {
-  #root?: CompiledStyleRoot;
+  #root?: ShadowRoot;
   /** Sheets this scope installed into a shadow root (never a document). */
-  #adoptedSheets: StyleSheetLike[] = [];
+  #adoptedSheets?: StyleSheetLike[];
   /**
    * One generation per connection. A sheet that settles after this scope moved
    * on — disconnect or a reconnect to another root — must not report against
@@ -140,38 +136,30 @@ export class CompiledStyleScope {
   #generation = 0;
 
   connect(root: CompiledStyleRoot, component?: StyleSheetLike | StyleSheetLike[]): void {
-    const styles = asStyleList(component);
-    if (this.#root !== root) this.#removeAdoptedSheets();
-    this.#root = root;
+    const styles = requestedStyles(themeManager, component);
     const generation = (this.#generation += 1);
+    if (this.#root !== root || styles.length === 0) this.#removeAdoptedSheets();
+    // A style-free host needs no adoption target.
+    if (styles.length === 0) return;
 
-    // Nothing to install: the root is resolved and recorded, and no adoption
-    // target is even consulted. A component with no styles (and no registered
-    // global sheets) must connect on any root — including one whose document
-    // has no stylesheet list at all, which is exactly the shape a stylesheet-
-    // free host presents.
-    if (styles.length === 0) {
-      this.#adoptedSheets = [];
-      return;
-    }
-
-    const target = adoptionTargetOf(root);
+    const shadow = isShadowRoot(root);
+    const target = shadow ? root : lightAdoptionTarget(root);
     if (!('adoptedStyleSheets' in target)) {
       fail(
         StyleErrorCode.ADOPTED_STYLES_UNSUPPORTED,
         '[compiled-styles] the style adoption target does not support adoptedStyleSheets',
       );
     }
-    themeManager.applyStyles(target, component);
-    // Only a shadow root's adoption is this scope's to undo; a document's is
-    // document-lifetime (see the class doc). The sheets are recorded AFTER the
-    // adoption, so a failing apply never records sheets it did not install.
-    this.#adoptedSheets = isShadowRoot(root) ? styles : [];
-    // A sheet fills itself wherever it was adopted. Only a failed replacement
-    // needs handling, and only while this connection still owns it.
-    const pending = pendingSheetReadiness(styles);
-    if (pending.length === 0) return;
-    void Promise.all(pending).then(
+    const installed = adoptStyles(target, styles, this.#adoptedSheets);
+    // A light component shares its containing tree, even inside a shadow root.
+    // Record ownership only after the adoption succeeds.
+    if (shadow) {
+      this.#root = root;
+      this.#adoptedSheets = installed;
+    }
+    const ready = staticStyleReadiness(styles);
+    if (!ready) return;
+    void ready.then(
       () => {},
       (error: unknown) => {
         // A stale connection reports nothing: its sheets are gone with it and
@@ -198,14 +186,13 @@ export class CompiledStyleScope {
     // connection that no longer owns a root to report against.
     this.#generation += 1;
     this.#removeAdoptedSheets();
-    this.#root = undefined;
   }
 
   #removeAdoptedSheets(): void {
-    const root = this.#root;
-    const applied: Set<unknown> = new Set(this.#adoptedSheets);
-    this.#adoptedSheets = [];
-    if (!root || applied.size === 0 || !isShadowRoot(root)) return;
-    root.adoptedStyleSheets = root.adoptedStyleSheets.filter((sheet) => !applied.has(sheet));
+    if (this.#root && this.#adoptedSheets?.length) {
+      adoptStyles(this.#root, [], this.#adoptedSheets);
+    }
+    this.#adoptedSheets = undefined;
+    this.#root = undefined;
   }
 }

@@ -31,7 +31,6 @@
  * map is a WeakMap, so entries live exactly as long as their key (no
  * page-lifetime retention, no page-lifetime entry table).
  */
-export { acceptPendingIslandEvent } from './pre-upgrade-event-path.ts';
 export type { PreUpgradeEvent, PreUpgradeEventCapture } from './pre-upgrade-event-path.ts';
 export {
   ensurePreHydrationClickCapture,

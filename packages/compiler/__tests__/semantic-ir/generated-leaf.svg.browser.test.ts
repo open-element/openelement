@@ -160,10 +160,10 @@ function Chart() {
   }
 });
 
-test('SVG desc and title keep HTML descendants and can re-enter SVG during mount and claim', async () => {
+test('SVG integration points keep HTML descendants and can re-enter SVG during mount and claim', async () => {
   const fixture = compileFixture(
     `function Label() {
-  return <svg><desc><span><i /></span><b /></desc><title><b /><svg><circle /></svg></title><path /></svg>;
+  return <svg><desc><span><i /></span><b /></desc><title><b /><svg><circle /></svg></title><foreignobject><i /><svg><lineargradient /><clippath /><fegaussianblur /></svg></foreignobject><path /></svg>;
 }`,
     '/proj/label.tsx',
   );
@@ -199,6 +199,8 @@ test('SVG desc and title keep HTML descendants and can re-enter SVG during mount
           error = (failure as Error).message;
         }
         return {
+          names: elements(mounted).map((el) => el.localName),
+          parsedNames: before.map((el) => el.localName),
           mounted: elements(mounted).map((el) => el.namespaceURI),
           parsed: before.map((el) => el.namespaceURI),
           retained: before.length === after.length && before.every((el, i) => el === after[i]),
@@ -210,11 +212,106 @@ test('SVG desc and title keep HTML descendants and can re-enter SVG during mount
     }, wire);
     const svg = 'http://www.w3.org/2000/svg';
     const html = 'http://www.w3.org/1999/xhtml';
-    const namespaces = [svg, svg, html, html, html, svg, html, svg, svg, svg];
+    const namespaces = [
+      svg,
+      ...[svg, html, html, html], // desc
+      ...[svg, html, svg, svg], // title
+      ...[svg, html, svg, svg, svg, svg], // foreignObject
+      svg,
+    ];
+    expect(result.names).toEqual(result.parsedNames);
+    expect(result.names.slice(-7)).toEqual([
+      'foreignObject',
+      'i',
+      'svg',
+      'linearGradient',
+      'clipPath',
+      'feGaussianBlur',
+      'path',
+    ]);
     expect(result.parsed).toEqual(namespaces);
     expect(result.mounted).toEqual(namespaces);
     expect(result.retained).toBe(true);
     expect(result.error).toContain('wrong namespace at /0/0/0');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a hostless component inherits the namespace at each call, through nested references', async () => {
+  const fixture = compileFixture(
+    `function Dot(props) { return <circle r={props.radius} />; }
+function Panel(props) { return <foreignobject><Dot radius={props.radius} /></foreignobject>; }
+function Group(props) {
+  return <g><Dot radius={props.radius} /><g><path /><line /></g></g>;
+}
+function Icon(props) {
+  const dot = <Dot radius={props.radius} />;
+  return <div><svg>
+    <Group radius={props.radius} />{dot}
+    <desc><Dot radius={props.radius} /></desc>
+    <title><Dot radius={props.radius} /></title>
+    <Panel radius={props.radius} />
+  </svg><Dot radius={props.radius} />{dot}<Panel radius={props.radius} /></div>;
+}`,
+    '/proj/icon.tsx',
+  );
+  const html = ssr(fixture.loaded, 'Icon')({ radius: 1 });
+  const page = await suite.newPage(fixture);
+  try {
+    const result = await page.evaluate((wire) => {
+      const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+        __oeRuntime: RuntimePage;
+        __oeModule: PageModule;
+      };
+      return ['mount', 'claim', 'corrupt', 'wrong-case'].map((mode) => {
+        const host = document.createElement('main');
+        if (mode !== 'mount') host.innerHTML = wire;
+        const all = () => [...host.querySelectorAll('*')];
+        const before = all();
+        if (mode === 'corrupt')
+          host.querySelector('circle')!.replaceWith(document.createElement('circle'));
+        if (mode === 'wrong-case') {
+          const panel = host.querySelector('svg')!.lastElementChild!;
+          const wrong = document.createElementNS(panel.namespaceURI, 'foreignobject');
+          wrong.append(...panel.childNodes);
+          panel.replaceWith(wrong);
+        }
+        const scope = new runtime.LifetimeScope();
+        const props = { radius: 1 };
+        const propsChanged = runtime.signal(0);
+        try {
+          const recipe = recipes.createIconRecipe!(scope, { props, propsChanged });
+          if (mode === 'mount') runtime.insertRecipe(scope, recipe, host);
+          else runtime.claimRecipe(scope, recipe, host);
+          props.radius = 4;
+          propsChanged.value++;
+          const nodes = all();
+          return {
+            retained: before.every((node, index) => node === nodes[index]),
+            svg: nodes.filter((node) => node instanceof SVGElement).map((node) => node.localName),
+            panel: host.firstElementChild!.lastElementChild!.localName,
+            radii: [...host.querySelectorAll('circle')].map((dot) => dot.getAttribute('r')),
+          };
+        } catch (error) {
+          return (error as Error).message;
+        } finally {
+          scope.dispose();
+        }
+      });
+    }, html);
+    const expected = {
+      retained: true,
+      svg: ['svg', 'g', 'circle', 'g', 'path', 'line', 'circle', 'desc', 'title', 'foreignObject'],
+      panel: 'foreignobject',
+      radii: Array(8).fill('4'),
+    };
+    expect(result).toEqual([
+      expected,
+      expected,
+      expect.stringContaining('wrong namespace'),
+      expect.stringContaining('expected element'),
+    ]);
   } finally {
     await page.close();
   }

@@ -26,6 +26,33 @@ describe('M08 list — Chromium claim, update and dispose', () => {
       mapper: `<li key={item.id}><b>{item.label}</b><i>{index + 1}</i><span>{item.label + ':' + (index + 1)}</span></li>`,
     },
     {
+      name: 'mapper parameters named next and nextIndex',
+      params: 'next, nextIndex',
+      mapper: `<li key={next.id}><b>{next.label}</b><i>{nextIndex + 1}</i><span>{next.label + ':' + (nextIndex + 1)}</span></li>`,
+    },
+    {
+      name: 'browser global and runtime helper as mapper parameters',
+      params: 'document, displayValue',
+      mapper: `<li key={document.id}><b>{document.label}</b><i>{displayValue + 1}</i><span>{document.label + ':' + (displayValue + 1)}</span></li>`,
+    },
+    {
+      name: 'entry helpers, shorthand keys and nested shadowing',
+      params: 'displayValue, Math',
+      mapper: `{
+        const removeNodes = displayValue.label;
+        const document = Math + 1;
+        const record = { removeNodes, document };
+        return <li key={displayValue.id}><b>{record.removeNodes}</b><i>{record.document}</i><span>{((displayValue) => displayValue)(removeNodes) + ':' + document}</span></li>;
+      }`,
+    },
+    {
+      name: 'block local named activate',
+      mapper: `{
+        const activate = item.label;
+        return <li key={item.id}><b>{activate}</b><i>{index + 1}</i><span>{activate + ':' + (index + 1)}</span></li>;
+      }`,
+    },
+    {
       name: 'index-only block locals',
       mapper: `{
         const position = index + 1;
@@ -43,12 +70,12 @@ describe('M08 list — Chromium claim, update and dispose', () => {
     },
   ])(
     '$name claim without writes and refresh item/index independently on retained nodes',
-    async ({ mapper }) => {
+    async ({ mapper, params = 'item, index' }) => {
       const generated = await prepare(
         fixture(`import { signal } from '@openelement/element';
 function Indexed(props) {
   const items = signal([]);
-  return <ul>{items.value.map((item, index) => ${mapper})}</ul>;
+  return <ul>{items.value.map((${params}) => ${mapper})}</ul>;
 }
 `),
       );
@@ -321,8 +348,19 @@ function Indexed(props) {
     });
     await page.close();
   });
-  test('keyed text refresh preserves equal live text and repairs outside edits in mount and claim', async () => {
-    const generated = await prepare();
+  test('keyed attributes and text preserve read order and repair outside edits in mount and claim', async () => {
+    // Both the mapper and its index may shadow names used by the generated updater and cleanup.
+    const generated = await prepare(
+      fixture(`import { signal } from '@openelement/element';
+function Keyed() {
+  const items = signal([]);
+  return <ul>{items.value.map((next, removeNodes) => {
+    const document = next;
+    return <li key={document.id} data-label={document.label}>{document.label}</li>;
+  })}</ul>;
+}
+`),
+    );
     const html = ssr(generated.loaded, 'Keyed')(
       {},
       { bindings: { items: { value: [{ id: 'a', label: 'Alpha' }] } } },
@@ -356,7 +394,12 @@ function Indexed(props) {
         const selected = document.getSelection()!;
         selected.setBaseAndExtent(second, 1, second, 3);
         const observer = new MutationObserver(() => {});
-        observer.observe(host, { subtree: true, childList: true, characterData: true });
+        observer.observe(host, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
         const trace: string[] = [];
         const row = (id: string, text: string) => ({
           id,
@@ -379,15 +422,24 @@ function Indexed(props) {
           selected.focusNode === second &&
           selected.focusOffset === 3;
         first.nodeValue = 'foreign';
+        entries[0]!.setAttribute('data-label', 'outside');
         observer.takeRecords();
         items.value = [row('a', 'Alpha'), row('b', 'Beta!')];
         const changedMutations = observer.takeRecords().map(({ type, target }) => ({
           type,
-          index: target === first ? 0 : target === second ? 1 : -1,
+          index:
+            target === first || target === entries[0]
+              ? 0
+              : target === second || target === entries[1]
+                ? 1
+                : -1,
         }));
         observer.disconnect();
         const updated = [...host.querySelectorAll('li')];
-        const contents = updated.map((entry) => entry.textContent);
+        const contents = updated.map((entry) => [
+          entry.getAttribute('data-label'),
+          entry.textContent,
+        ]);
         const sameNodes =
           (mode === 'mount' || borrowed === entries[0]) &&
           updated.length === entries.length &&
@@ -419,20 +471,21 @@ function Indexed(props) {
         equalMutations: [],
         keepsSelection: true,
         changedMutations: [
+          { type: 'attributes', index: 0 },
           { type: 'characterData', index: 0 },
+          { type: 'attributes', index: 1 },
           { type: 'characterData', index: 1 },
         ],
-        contents: ['Alpha', 'Beta!'],
-        trace: [
-          'read:a',
-          'coerce:a',
-          'read:b',
-          'coerce:b',
-          'read:a',
-          'coerce:a',
-          'read:b',
-          'coerce:b',
+        contents: [
+          ['Alpha', 'Alpha'],
+          ['Beta!', 'Beta!'],
         ],
+        trace: ['a', 'b', 'a', 'b'].flatMap((id) => [
+          `read:${id}`,
+          `coerce:${id}`,
+          `read:${id}`,
+          `coerce:${id}`,
+        ]),
         sameNodes: true,
         subscriptions: 1,
         unsubscribed: 1,
@@ -507,75 +560,99 @@ function Indexed(props) {
     }
   });
 
-  test('duplicate keys claim in occurrence order across a reorder; unsupported mount markers refuse claim', async () => {
-    const generated = await prepare();
-    const original = [
-      { id: 'a', label: 'A1' },
-      { id: 'b', label: 'B' },
-      { id: 'a', label: 'A2' },
-    ];
-    const html = ssr(generated.loaded, 'Keyed')({}, { bindings: { items: { value: original } } });
-    try {
-      const result = await page.evaluate(
-        ({ html, original }) => {
-          const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
-            __oeRuntime: RuntimePage;
-            __oeModule: PageModule;
-          };
-          const host = document.createElement('main');
-          host.innerHTML = html;
-          document.body.append(host);
-          const rows = () => [...host.querySelectorAll('li')];
-          const borrowed = rows();
-          const owner = new runtime.LifetimeScope();
-          const items = runtime.signal<Array<{ id: unknown; label: string }>>([
-            original[0]!,
-            original[2]!,
-            original[1]!,
-          ]);
-          const createRecipe = () =>
-            recipes.createKeyedRecipe!(owner, { props: {}, bindings: { items } });
-          const projection = runtime.claimRecipe(owner, createRecipe(), host);
-          const reordered = rows().map((row) => borrowed.indexOf(row));
-          projection.dispose(true);
-          items.value = [{ id: {}, label: 'unsupported' }];
-          const mounted = runtime.insertRecipe(owner, createRecipe(), host);
-          const unsupported = rows()[0];
-          const marker = unsupported!.previousSibling as Comment;
-          mounted.dispose(false);
-          const before = host.innerHTML;
-          const observer = new MutationObserver(() => {});
-          observer.observe(host, { subtree: true, childList: true, characterData: true });
-          runtime.runtimeProbe.reset();
-          let code: string | undefined;
-          try {
-            runtime.claimRecipe(owner, createRecipe(), host);
-          } catch (error) {
-            code = (error as { code?: string }).code;
-          }
-          return {
-            reordered,
-            code,
-            marker: marker.data,
-            writes: observer.takeRecords().length,
-            same: rows()[0] === unsupported && host.innerHTML === before,
-            subscriptions: runtime.runtimeProbe.snapshot().subscriptions,
-          };
-        },
-        { html, original },
+  test.each(['flat', 'nested'])(
+    'duplicate keys claim in occurrence order across a reorder; unsupported mount markers refuse claim (%s)',
+    async (shape) => {
+      const generated = await prepare(
+        shape === 'flat'
+          ? fixture()
+          : fixture(`import { signal } from '@openelement/element';
+function Keyed() {
+  const items = signal([]);
+  return <ul>{items.value.map((item, index) => {
+    const text = item.label + index;
+    return <li key={item.id}>{item.label ? <b>{text}</b> : null}</li>;
+  })}</ul>;
+}`),
       );
-      expect(result).toEqual({
-        reordered: [0, 2, 1],
-        code: 'OEIR_LEAF_CLAIM_MISMATCH',
-        marker: 'oe:k:u',
-        writes: 0,
-        same: true,
-        subscriptions: 0,
-      });
-    } finally {
-      await page.close();
-    }
-  });
+      const original = [
+        { id: 'a', label: 'A1' },
+        { id: 'b', label: 'B' },
+        { id: 'a', label: 'A2' },
+      ];
+      const html = ssr(generated.loaded, 'Keyed')({}, { bindings: { items: { value: original } } });
+      try {
+        const result = await page.evaluate(
+          ({ html, original }) => {
+            const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+              __oeRuntime: RuntimePage;
+              __oeModule: PageModule;
+            };
+            const host = document.createElement('main');
+            host.innerHTML = html;
+            document.body.append(host);
+            const rows = () => [...host.querySelectorAll('li')];
+            const borrowed = rows();
+            const owner = new runtime.LifetimeScope();
+            const reads: string[] = [];
+            const items = runtime.signal<Array<{ id: unknown; label: string }>>(
+              [original[0]!, original[2]!, original[1]!].map(({ id, label }) => ({
+                get id() {
+                  reads.push(label);
+                  return id;
+                },
+                label,
+              })),
+            );
+            const createRecipe = () =>
+              recipes.createKeyedRecipe!(owner, { props: {}, bindings: { items } });
+            const projection = runtime.claimRecipe(owner, createRecipe(), host);
+            const reordered = rows().map((row) => borrowed.indexOf(row));
+            const labels = rows().map((row) => row.textContent);
+            projection.dispose(true);
+            items.value = [{ id: {}, label: 'unsupported' }];
+            const mounted = runtime.insertRecipe(owner, createRecipe(), host);
+            const unsupported = rows()[0];
+            const marker = unsupported!.previousSibling as Comment;
+            mounted.dispose(false);
+            const before = host.innerHTML;
+            const observer = new MutationObserver(() => {});
+            observer.observe(host, { subtree: true, childList: true, characterData: true });
+            runtime.runtimeProbe.reset();
+            let code: string | undefined;
+            try {
+              runtime.claimRecipe(owner, createRecipe(), host);
+            } catch (error) {
+              code = (error as { code?: string }).code;
+            }
+            return {
+              reordered,
+              labels,
+              reads,
+              code,
+              marker: marker.data,
+              writes: observer.takeRecords().length,
+              same: rows()[0] === unsupported && host.innerHTML === before,
+              subscriptions: runtime.runtimeProbe.snapshot().subscriptions,
+            };
+          },
+          { html, original },
+        );
+        expect(result).toEqual({
+          reordered: [0, 2, 1],
+          reads: ['A1', 'A2', 'B'],
+          labels: shape === 'flat' ? ['A1', 'A2', 'B'] : ['A10', 'A21', 'B2'],
+          code: 'OEIR_LEAF_CLAIM_MISMATCH',
+          marker: 'oe:k:u',
+          writes: 0,
+          same: true,
+          subscriptions: 0,
+        });
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   test('a list waits for the enclosing shared cursor before opening subscriptions or inserting', async () => {
     const generated = await prepare();
@@ -624,15 +701,101 @@ function Indexed(props) {
     }
   });
 
-  test('failed claim list additions release every new subscription and leave rows available for retry', async () => {
-    const generated = await prepare(
-      fixture(`import { signal } from '@openelement/element';
+  const subscribedRows = () =>
+    fixture(`import { signal } from '@openelement/element';
 function Rows() {
   const items = signal([]);
   const count = signal(1);
   return <ul>{items.value.map((item) => <li key={item.id}><b>{count.value}</b>{item.label}</li>)}</ul>;
-}`),
-    );
+}`);
+
+  test.each(['mount', 'claim'])(
+    '%s releases only new owners on failure and deletes in previous order',
+    async (mode) => {
+      const generated = await prepare(subscribedRows());
+      const original = ['a', 'b', 'c', 'c', 'd'].map((id, index) => ({ id, label: String(index) }));
+      const html = ssr(generated.loaded, 'Rows')(
+        {},
+        { bindings: { items: { value: original }, count: { value: 1 } } },
+      );
+      try {
+        const result = await page.evaluate(
+          ({ mode, html, original }) => {
+            const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+              __oeRuntime: RuntimePage;
+              __oeModule: PageModule;
+            };
+            const host = document.createElement('main');
+            if (mode === 'claim') host.innerHTML = html;
+            let subscriptions = 0;
+            const released: number[] = [];
+            const count = {
+              value: 1,
+              subscribe() {
+                const id = subscriptions++;
+                return () => released.push(id);
+              },
+            };
+            const items = runtime.signal(original);
+            const owner = new runtime.LifetimeScope();
+            const recipe = recipes.createRowsRecipe!(owner, {
+              props: {},
+              bindings: { items, count },
+            });
+            const projection =
+              mode === 'mount'
+                ? runtime.insertRecipe(owner, recipe, host)
+                : runtime.claimRecipe(owner, recipe, host);
+            const rows = () => [...host.querySelectorAll('li')];
+            const before = rows();
+            const identity = () => rows().map((row) => before.indexOf(row));
+            const fresh = { id: 'e', label: 'new' };
+            const failure = new Error('interrupted after subscription');
+            const bad = {
+              id: 'bad',
+              get label(): string {
+                throw failure;
+              },
+            };
+            let originalError = false;
+            try {
+              items.value = [
+                original[0]!,
+                original[2]!,
+                fresh,
+                original[1]!,
+                { ...fresh, id: 'f' },
+                original[3]!,
+                bad,
+              ];
+            } catch (error) {
+              originalError = error === failure;
+            }
+            const rollback = { originalError, released: released.splice(0), identity: identity() };
+            items.value = [original[0]!, original[4]!, fresh, original[2]!];
+            const mixed = { released: released.splice(0), identity: identity() };
+            items.value = [];
+            const cleared = { released: released.splice(0), identity: identity() };
+            projection.dispose(true);
+            owner.dispose();
+            return { rollback, mixed, cleared, released };
+          },
+          { mode, html, original },
+        );
+        expect(result).toEqual({
+          rollback: { originalError: true, released: [7, 6, 5], identity: [0, 1, 2, 3, 4] },
+          mixed: { released: [1, 3], identity: [0, 4, -1, 2] },
+          cleared: { released: [0, 4, 8, 2], identity: [] },
+          released: [],
+        });
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  test('failed claim list additions release every new subscription and leave rows available for retry', async () => {
+    const generated = await prepare(subscribedRows());
     const first = { id: 'a', label: 'A' };
     const html = ssr(generated.loaded, 'Rows')(
       {},

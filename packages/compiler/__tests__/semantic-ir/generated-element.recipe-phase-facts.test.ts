@@ -24,7 +24,7 @@ function generateChild(options: { omitSsr?: boolean } = {}) {
   });
   expect(front.diagnostics).toEqual([]);
   const leaf = generateLeafModule(front.module!, {
-    forceSharedClaimCursor: true,
+    recipeModule: true,
     ...(options.omitSsr === true ? { omitSsr: true } : {}),
   });
   expect(leaf.diagnostics).toEqual([]);
@@ -66,7 +66,7 @@ describe('S4-03: the recipe lane reads structured phase facts', () => {
         importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
       });
       expect(front.module, name).not.toBeNull();
-      const leaf = generateLeafModule(front.module!, { forceSharedClaimCursor: true });
+      const leaf = generateLeafModule(front.module!, { recipeModule: true });
       expect(leaf.diagnostics, name).toEqual([]);
       const phases = leaf.phases.get('A');
       expect(phases, name).toEqual({

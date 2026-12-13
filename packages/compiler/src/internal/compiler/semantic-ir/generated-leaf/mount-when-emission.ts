@@ -12,6 +12,7 @@ import {
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
   type EmitState,
+  type LinePart,
   push,
   INTERNAL_PREFIX,
   type SpanLike,
@@ -105,9 +106,8 @@ export function emitNodesBuilder(
   // will consume. The save/restore is per builder, matching the recipe path.
   state.textOrdinals = textSlotOrdinals(prepared);
   push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
-  // A branch owns its scoped refresh functions. Let the enclosing condition
-  // run them through the active branch's closure on a keyed reuse.
-  const refreshes: string[] = [];
+  // Refresh the retained arm's own bindings on keyed reuse.
+  const refreshes: LinePart[] = [];
   state.refreshStack.push(refreshes);
   try {
     withGuardLocals(state, locals, records, () => {
@@ -123,10 +123,11 @@ export function emitNodesBuilder(
   if (retention === undefined) {
     push(state, `return ${INTERNAL_PREFIX}nodes;`);
   } else {
-    const refresh = retention.refreshable
-      ? `() => { ${refreshes.map((name) => `${name}(true);`).join(' ')} }`
-      : 'null';
-    push(state, `return { nodes: ${INTERNAL_PREFIX}nodes, refresh: ${refresh} };`);
+    pushParts(state, [
+      `return { nodes: ${INTERNAL_PREFIX}nodes, refresh: `,
+      ...(retention.refreshable ? ['() => {', ...refreshes, ' }'] : ['null']),
+      ' };',
+    ]);
   }
   state.scopeVar = outerScope;
   state.textOrdinals = outerOrdinals;
@@ -380,7 +381,7 @@ export function emitCondition(
   if (retainsArm) push(state, `const ${INTERNAL_PREFIX}branchNodes = ${builtVar}.nodes;`);
   push(
     state,
-    `${INTERNAL_PREFIX}branchOwner.addRangeCleanup(() => removeNodes(${INTERNAL_PREFIX}branchNodes));`,
+    `${INTERNAL_PREFIX}branchOwner.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${INTERNAL_PREFIX}branchNodes));`,
   );
   push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
   push(
@@ -418,7 +419,10 @@ export function emitCondition(
     push(state, `const ${initialNodesVar} = ${initialBuiltVar}.nodes;`);
     push(state, `${branchVar} = ${initialBuiltVar};`);
   }
-  push(state, `${initialOwnerVar}.addRangeCleanup(() => removeNodes(${initialNodesVar}));`);
+  push(
+    state,
+    `${initialOwnerVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${initialNodesVar}));`,
+  );
   push(
     state,
     `${activeVar} = ${selectsReturn ? initialTestVar : `${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}`}; ${ownerVar} = ${initialOwnerVar};`,

@@ -32,7 +32,7 @@
  *     to the SSR markup before claim and stay applied after;
  *  7. client-only SHADOW root: mount -> update -> dispose -> remount with the
  *     package sheet and the island's own sheet adopted into the shadow root
- *     (two adopted sheets, package styles computed) and released on teardown;
+ *     (three adopted sheets, package styles computed) and released on teardown;
  *  8. GH #1846: a light generated island hosted by a server page with the
  *     authored multi-word kebab-case boolean (`flag-on={true}`) renders TRUE in
  *     the SSR bytes and keeps it through the claim (no silent default).
@@ -435,8 +435,22 @@ async function runShadowRows(
   await shadowPage.goto(`${clean.url}${SHADOW_ROUTE}`, { waitUntil: 'load' });
   await shadowPage.waitForFunction(() => customElements.get('stock-shadow') !== undefined);
   await shadowPage.waitForFunction(() => {
-    const sheets = document.querySelector('stock-shadow')?.shadowRoot?.adoptedStyleSheets;
-    return sheets?.length === 3 && sheets.every((sheet) => sheet.cssRules.length > 0);
+    const hosts = document.querySelectorAll('stock-shadow');
+    if (hosts.length !== 2) return false;
+    for (const host of hosts) {
+      const sheets = host.shadowRoot?.adoptedStyleSheets;
+      if (sheets?.length !== 3) return false;
+      for (const sheet of sheets) {
+        try {
+          if (sheet.cssRules.length === 0) return false;
+        } catch (error) {
+          // Firefox rejects cssRules while the adopted sheet's replace() is pending.
+          if (error instanceof DOMException && error.name === 'InvalidAccessError') return false;
+          throw error;
+        }
+      }
+    }
+    return true;
   });
   const shadowMount = await shadowPage.evaluate(() => {
     return [...document.querySelectorAll('stock-shadow')].map((host) => {

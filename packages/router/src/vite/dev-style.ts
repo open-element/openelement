@@ -1,6 +1,5 @@
 /**
- * @openelement/router/vite - the style entry's dev channel (alpha15 S lane;
- * the provider port's dev half, stage 2B).
+ * Development delivery of the selected style engine.
  *
  * Dev must deliver the COMPILED stylesheet: an authored `@theme` block is an
  * unknown at-rule to the browser, and the role aliases seated on it stay empty
@@ -21,9 +20,7 @@
  *   links. Nothing enters Vite's module graph, so no dev style-injector ever
  *   writes a `<style>` node.
  *
- * OFF stays OFF in both cases: with no declaration and no admitted requirement
- * the plugin resolves nothing, loads no peer, serves no module and contributes
- * no head fragment.
+ * Without a style plan the plugin loads no peer and contributes no links.
  *
  * HMR: on the Tailwind path the peer registers every scanned/loaded file as a
  * watch file, so a `theme.css` edit reaches the browser as a Vite `css-update`

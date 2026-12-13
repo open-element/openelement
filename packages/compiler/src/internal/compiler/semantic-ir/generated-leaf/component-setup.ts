@@ -190,6 +190,29 @@ export function planRootSetup(inputs: ComponentSetupInputs): RootSetupPlan {
   return { rootSetup, aliasesSetupRecord, hooksOnRoot, providersOnRoot };
 }
 
+/** Provider thunks and consumer tokens also run inside the retained factory.
+ * Only roots contribute binding resources (ADR-0183 D-4). */
+export function setupReadsProps(inputs: ComponentSetupInputs): boolean {
+  const { component, records, rootBindingResources, localLines, conditions, admittedHooks } =
+    inputs;
+  const readsProps = (record: LoweredExpressionRecord | undefined | null) =>
+    record?.reads.some(isPropsRead);
+  const resourceReadsProps = (resource: FunctionModelResource) =>
+    readsProps(records.get(resource.expression?.id ?? ''));
+  return (
+    rootBindingResources.some(resourceReadsProps) ||
+    localLines.some((line) => readsProps(line.record)) ||
+    conditions.some((line) => readsProps(line.record)) ||
+    admittedHooks.some((hook) => readsProps(hook.record)) ||
+    component.contextProviders.some(
+      ({ token, value }) => readsProps(records.get(token.id)) || readsProps(records.get(value.id)),
+    ) ||
+    component.resources.some(
+      (resource) => resource.kind === 'context' && resourceReadsProps(resource),
+    )
+  );
+}
+
 /** Emit the ROOT `__oe_rootInstance(owner, host)` retained factory. */
 export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSetupOutput {
   const {
@@ -199,7 +222,6 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     propsName,
     localLines,
     conditions,
-    admittedHooks,
     connectHooks,
     disposeHooks,
     changeHooks,
@@ -239,41 +261,10 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   }
   if (state.diagnostics.length > 0)
     return { diagnostics: state.diagnostics, lines: [], segments: [], placements: [] };
-  const setupReadsProps =
-    // ADR-0183 D-4: a binding resource's initializer/derivation evaluates
-    // INSIDE this factory, so a props read there needs the same alias a setup
-    // local's read does.
-    rootBindingResources.some((resource) =>
-      (records.get(resource.expression?.id ?? '')?.reads ?? []).some((read) =>
-        isPropsRead(read, propsName),
-      ),
-    ) ||
-    [...localLines, ...conditions].some((line) =>
-      (line.record?.reads ?? []).some((read) => isPropsRead(read, propsName)),
-    ) ||
-    admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read, propsName))) ||
-    // `16b-CTX`: the PROVIDER thunks also live in the retained factory, so a
-    // thunk reading props needs the same alias. Without this the emitted
-    // factory references an undeclared `props`.
-    component.contextProviders.some((provider) =>
-      [records.get(provider.token.id), records.get(provider.value.id)].some((record) =>
-        (record?.reads ?? []).some((read) => isPropsRead(read, propsName)),
-      ),
-    ) ||
-    // `16b-CTX`: a consumer's TOKEN is usually an import, but it may read
-    // props too, and the consumer declaration itself lives in the factory.
-    component.resources.some(
-      (resource) =>
-        resource.kind === 'context' &&
-        (records
-          .get(resource.expression?.id ?? '')
-          ?.reads.some((read) => isPropsRead(read, propsName)) ??
-          false),
-    );
   const setupPrologue: string[] = [
     `function ${GENERATED_ROOT_INSTANCE_NAME}(${INTERNAL_PREFIX}owner, ${MOUNT_HOST}) {`,
   ];
-  if (setupReadsProps && propsName !== null) {
+  if (propsName !== null && setupReadsProps(inputs)) {
     // The shell passes the live frozen props record into `createInstance`;
     // the factory snapshots its getters' VALUES once at first connect. That
     // is the accepted ADR-0173 setup-once limitation: a prop seeded after the
@@ -401,7 +392,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     pushParts(
       setupState,
       [
-        `if (${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY} !== undefined) ${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY}((`,
+        `if (${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY}((`,
         { record: hook.record },
         '));',
       ],
@@ -420,7 +411,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     pushParts(
       setupState,
       [
-        `if (${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY} !== undefined) ${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY}((`,
+        `if (${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY} !== ${setupState.helpers.global('undefined')}) ${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY}((`,
         { record: hook.record },
         '));',
       ],

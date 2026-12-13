@@ -36,7 +36,7 @@ import {
   ISLAND_CATALOGUE_SCRIPT_TYPE,
   resolveDocumentIslandCatalogue,
 } from '../ssg/document-island-catalogue.ts';
-import { visitRenderedTags, type RenderedTag } from '../ssg/rendered-html.ts';
+import { scanRenderedTags } from '../ssg/rendered-html.ts';
 import { createActionBodyLimit } from './action-runtime.ts';
 import { createLayoutRuntime, createStatusHtml } from './document-runtime.ts';
 import type { LayoutRuntime, StatusHtmlRenderer } from './document-runtime.ts';
@@ -170,31 +170,10 @@ const DATA_SCRIPT_TYPES = new Set([
   'speculationrules',
 ]);
 
-function canRunAuthoredScript({ name, attributes }: RenderedTag): boolean {
-  if (
-    name === 'script' &&
-    !DATA_SCRIPT_TYPES.has(attributes.get('type')?.trim().toLowerCase() ?? '')
-  ) {
-    return true;
-  }
-  for (const attribute of attributes.keys()) {
-    if (attribute.startsWith('on')) return true;
-  }
-  return false;
-}
+type TagAttributes = ReadonlyMap<string, string>;
 
-/**
- * Embedded documents: the attribute that loads each element's content. A
- * `frame` inside a `frameset` is an ordinary embedded browsing context with
- * same-origin access to this document, and `sandbox` is iframe-only, so it can
- * never be provably isolated.
- */
-const FRAME_URL_ATTRIBUTES = new Map([
-  ['iframe', 'src'],
-  ['object', 'data'],
-  ['embed', 'src'],
-  ['frame', 'src'],
-]);
+const FRAME_TAGS = new Set(['iframe', 'object', 'embed', 'frame']);
+
 /**
  * Read the protocol the browser sees: attribute character references are
  * decoded before a URL is parsed. V1-04: the decoder is the protocol's ONE
@@ -205,7 +184,10 @@ const FRAME_URL_ATTRIBUTES = new Map([
  */
 function readUrlProtocol(value: string | undefined): string | null {
   if (!value) return null;
-  return URL.parse(decodeUrlSchemeCharacterReferences(value))?.protocol ?? null;
+  const decoded = value.includes('&') ? decodeUrlSchemeCharacterReferences(value) : value;
+  // Without a base URL a protocol requires a colon, possibly supplied by a reference.
+  if (!decoded.includes(':')) return null;
+  return URL.parse(decoded)?.protocol ?? null;
 }
 
 function isJavaScriptUrl(value: string | undefined): boolean {
@@ -214,7 +196,7 @@ function isJavaScriptUrl(value: string | undefined): boolean {
   return readUrlProtocol(value) === 'javascript:';
 }
 
-function hasJavaScriptNavigation({ name, attributes }: RenderedTag): boolean {
+function hasJavaScriptNavigation(name: string, attributes: TagAttributes): boolean {
   switch (name) {
     case 'a':
     case 'area':
@@ -224,8 +206,6 @@ function hasJavaScriptNavigation({ name, attributes }: RenderedTag): boolean {
     case 'button':
     case 'input':
       return isJavaScriptUrl(attributes.get('formaction'));
-    case 'iframe':
-      return !attributes.has('sandbox') && isJavaScriptUrl(attributes.get('src'));
     default:
       return false;
   }
@@ -262,17 +242,24 @@ function sandboxNotProvablyIsolated(value: string): boolean {
  * iframe `sandbox` without both tokens (`sandbox` is inert on object and
  * embed), so every other frame retains the bootstrap.
  */
-function canFrameRunAuthoredScript({ name, attributes }: RenderedTag): boolean {
-  if (!FRAME_URL_ATTRIBUTES.has(name)) return false;
-  if (name !== 'iframe' || !attributes.has('sandbox')) return true;
+function canFrameRunAuthoredScript(name: string, attributes: TagAttributes | undefined): boolean {
+  if (name !== 'iframe' || !attributes?.has('sandbox')) return true;
   return sandboxNotProvablyIsolated(attributes.get('sandbox') ?? '');
 }
 
-/** Whether this tag can execute authored script with access to this document. */
-function canIntroduceAuthoredCode(tag: RenderedTag): boolean {
-  return (
-    canRunAuthoredScript(tag) || hasJavaScriptNavigation(tag) || canFrameRunAuthoredScript(tag)
-  );
+/** Executable markup on the element itself, independent of any embedded document. */
+function canRunElementScript(name: string, attributes: TagAttributes | undefined): boolean {
+  if (
+    name === 'script' &&
+    !DATA_SCRIPT_TYPES.has(attributes?.get('type')?.trim().toLowerCase() ?? '')
+  ) {
+    return true;
+  }
+  if (!attributes?.size) return false;
+  for (const attribute of attributes.keys()) {
+    if (attribute.startsWith('on')) return true;
+  }
+  return hasJavaScriptNavigation(name, attributes);
 }
 
 function documentClientFacts(
@@ -285,23 +272,27 @@ function documentClientFacts(
   let fragments = false;
   let authoredCode = html === undefined;
   let opaque = false;
+  // Authored code already requires the full activation catalogue. Neither
+  // later hosts nor an unreadable suffix can change that decision.
+  const inspectScript = (name: string, attributes: TagAttributes | undefined) => {
+    const frame = FRAME_TAGS.has(name);
+    opaque ||= frame || attributes?.has('is') === true;
+    authoredCode =
+      (frame && canFrameRunAuthoredScript(name, attributes)) ||
+      canRunElementScript(name, attributes);
+    return !authoredCode;
+  };
   if (html !== undefined) {
-    const complete = visitRenderedTags(html, (tag) => {
-      const { name, attributes, inOpenShadow } = tag;
+    const complete = scanRenderedTags(html, (name, attributes, inOpenShadow) => {
       if (islands.has(name)) observed.add(name);
-      if (name === 'form' && attributes.has('data-open-enhance')) enhanced = true;
-      if (inOpenShadow && attributes.get('id')) fragments = true;
-      if (canIntroduceAuthoredCode(tag)) authoredCode = true;
-      if (FRAME_URL_ATTRIBUTES.has(tag.name) || tag.attributes.has('is')) opaque = true;
+      if (name === 'form' && attributes?.has('data-open-enhance')) enhanced = true;
+      if (inOpenShadow && attributes?.get('id')) fragments = true;
+      return inspectScript(name, attributes);
     });
     authoredCode ||= !complete;
   }
   if (executableHead && !authoredCode) {
-    const complete = visitRenderedTags(executableHead, (tag) => {
-      if (canIntroduceAuthoredCode(tag)) authoredCode = true;
-      if (FRAME_URL_ATTRIBUTES.has(tag.name) || tag.attributes.has('is')) opaque = true;
-      return !authoredCode;
-    });
+    const complete = scanRenderedTags(executableHead, inspectScript);
     authoredCode ||= !complete;
   }
   return { observed, enhanced, fragments, authoredCode, opaque };
@@ -340,17 +331,21 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
     const src = config.devClientScriptSrc || requestTimeClientScriptSrc;
     if (!src) return [];
     const islands = config.devClientScriptSrc ? devIslandTags : requestTimeIslandTags;
-    const facts = documentClientFacts(html, islands, executableHead);
-    // An enhanced response can morph islands in from any eligible route.
-    // Fetch middleware can replace the body after route rendering.
-    const authored = facts.authoredCode || fetchMiddleware.length > 0;
-    if (!authored && facts.observed.size === 0 && !facts.enhanced && !facts.fragments) return [];
+    // Fetch middleware can replace the rendered body. Its full catalogue is
+    // already required, so treat that body as unknown and skip both scans.
+    const facts = documentClientFacts(
+      fetchMiddleware.length ? undefined : html,
+      islands,
+      executableHead,
+    );
+    if (!facts.authoredCode && facts.observed.size === 0 && !facts.enhanced && !facts.fragments)
+      return [];
     const module = { type: 'module', src };
     if (config.devClientScriptSrc || !requestTimeIslands) return [module];
     const catalogue = resolveDocumentIslandCatalogue(
       requestTimeIslands,
       facts.observed,
-      authored || facts.opaque || facts.enhanced,
+      facts.authoredCode || facts.opaque || facts.enhanced,
     );
     if (
       catalogue.length === 0 &&

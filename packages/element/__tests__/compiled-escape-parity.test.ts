@@ -10,3 +10,11 @@ test('escape parity: text contract escapes & < > and passes quotes and non-ASCII
   expect(escapeText(`a&b"c<d>e'f`)).toEqual('a&amp;b"c&lt;d&gt;e\'f');
   expect(escapeText(`unicode é ‹› „ “`)).toEqual(`unicode é ‹› „ “`);
 });
+
+test('text escaping preserves long prefixes and handles consecutive matches at either edge', () => {
+  const prefix = '🙂"'.repeat(256);
+  expect(escapeText('')).toBe('');
+  expect(escapeText(prefix)).toBe(prefix);
+  expect(escapeText(prefix + '<>&')).toBe(prefix + '&lt;&gt;&amp;');
+  expect(escapeText('&<>' + prefix)).toBe('&amp;&lt;&gt;' + prefix);
+});

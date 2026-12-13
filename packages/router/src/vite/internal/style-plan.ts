@@ -10,13 +10,10 @@
  * utility grammar of any engine (see the candidate registry note in
  * `@openelement/compiler`).
  *
- * PROVIDER SELECTION (alpha15 stage 2B). Two declarations name an engine
- * explicitly — `tailwind` (the default, unchanged since the S lane) and
- * `unocss` (its sibling, same shape). Declaring both is a conflict and fails
- * closed: the entry has one compiling engine, and "which one wins" must never
- * depend on key order. With neither declared, an admitted package requirement
- * enables the DEFAULT engine, exactly as it always has; an application that
- * wants a different engine declares it.
+ * Only `true` or an options object selects an engine. Enabling both is an
+ * error. Without an explicit selection, `false` on either key disables
+ * automatic compilation. Otherwise package sources or requirements enable
+ * Tailwind.
  *
  * DIALECT COMPATIBILITY. A component package's utilities are written in one
  * class dialect (`dialect`, defaulting to `tailwind4` — the language of every
@@ -170,15 +167,9 @@ function declaredProvider(input: {
 /**
  * Resolve the style pipeline for one build or dev server.
  *
- * The application's declaration decides ENGINE and ENABLEMENT; the admitted
- * package declarations decide SOURCES, REQUIREMENT and DIALECT:
- *
- *   undefined + an admitted declaration  → enabled, default engine, declared sources only
- *   undefined + no declaration           → undefined (no peer, no compile, no resource)
- *   true (either key)                    → enabled, declared sources only
- *   { theme } for the selected engine    → enabled, declared sources then the application's
- *   false + no requirement               → undefined
- *   false + a required declaration       → fails closed, naming the package and tag
+ * An explicit selection includes package sources before the application's
+ * own theme files. Disabling automatic compilation fails if any admitted
+ * package requires it.
  *
  * Declared sources resolve package-relative against their OWN package and are
  * deduplicated by resolved identity, so an application never repeats an owner's

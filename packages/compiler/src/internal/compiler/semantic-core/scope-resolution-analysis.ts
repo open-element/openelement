@@ -1,18 +1,6 @@
-/**
- * The resolver analysis and resolution API: context-sensitive scans, reads/captures/TDZ, the §5 expression resolution and the module facade.
- *
- * Split out of `scope-resolution.ts` (Alpha18 bigpass-l2); every body below is
- * the original resolver's method text moved verbatim. The methods live in a
- * receiver-typed table that `scope-resolution-core.ts` installs on the ONE
- * resolver prototype: scope construction, statement walking, expression
- * classification and the §5 resolution API all share one mutable resolver
- * state and call each other in both directions, so a table keeps the bodies
- * byte-identical while every module stays a DAG leaf that imports only the
- * type of the shared receiver.
- */
-
+/** Resolve reads, captures, dependencies and provable TDZ diagnostics. */
 import ts from 'typescript';
-import { isValueIdentifier } from './expression-refusals.ts';
+import { isBindingWrite, isValueIdentifier } from './expression-refusals.ts';
 import {
   bindingKey,
   CONTEXT_REFUSAL_FACTS,
@@ -89,7 +77,7 @@ export const analysisMethods = {
         ts.isIdentifier(node) &&
         node.text === 'eval' &&
         this.isValueReference(node) &&
-        this.lookupAuthored(this.scopeAt(node.getStart(this.sf)), 'eval') === undefined
+        this.lookupAuthored(node) === undefined
       ) {
         this.report(
           CONTEXT_REFUSAL_FACTS.dynamicScope.code,
@@ -180,7 +168,11 @@ export const analysisMethods = {
   // ── TDZ: the provable bound (§4.1) ───────────────────────────────────────
 
   /** Control flow / nested execution that makes the straight-line bound unprovable. */
-  isTdzBarrier(this: ScopeResolver, node: ts.Node): boolean {
+  isTdzBarrier(this: ScopeResolver, node: ts.Node, child: ts.Node): boolean {
+    // Only undefined triggers the default. Computed keys and assignment
+    // targets in the same pattern still run unconditionally.
+    if (ts.isBindingElement(node)) return node.initializer === child;
+    if (ts.isShorthandPropertyAssignment(node)) return node.objectAssignmentInitializer === child;
     if (
       ts.isIfStatement(node) ||
       ts.isForStatement(node) ||
@@ -195,7 +187,7 @@ export const analysisMethods = {
       ts.isCatchClause(node) ||
       ts.isLabeledStatement(node) ||
       ts.isWithStatement(node) ||
-      isScopeFunctionNode(node)
+      (isScopeFunctionNode(node) && node.name !== child)
     ) {
       return true;
     }
@@ -203,6 +195,9 @@ export const analysisMethods = {
     if (ts.isBinaryExpression(node)) {
       const kind = node.operatorToken.kind;
       return (
+        // An alias or array default is parsed as an assignment. Only
+        // assignment patterns can skip its RHS, ordinary literals cannot.
+        (kind === ts.SyntaxKind.EqualsToken && node.right === child && isBindingWrite(node)) ||
         kind === ts.SyntaxKind.AmpersandAmpersandToken ||
         kind === ts.SyntaxKind.BarBarToken ||
         kind === ts.SyntaxKind.QuestionQuestionToken
@@ -239,7 +234,7 @@ export const analysisMethods = {
       const parent = current.parent as ts.Node | undefined;
       if (parent === undefined) return null;
       if (parent === owner) break;
-      if (this.isTdzBarrier(parent)) return null;
+      if (this.isTdzBarrier(parent, current)) return null;
       if (ts.isVariableDeclaration(parent)) declarator = parent;
       current = parent;
     }
@@ -294,7 +289,8 @@ export const analysisMethods = {
       if (ts.isIdentifier(current) && this.isValueReference(current)) {
         const start = current.getStart(this.sf);
         const readScope = this.scopeAt(start);
-        const binding = this.lookup(readScope, current.text);
+        const binding =
+          this.lookupAuthored(current, readScope) ?? this.builtinBinding(current.text);
         if (binding === undefined) {
           const span = this.spanOfNode(current);
           unresolvedReads.push({ name: current.text, span });
@@ -349,7 +345,7 @@ export const analysisMethods = {
             span: this.spanOfNode(current),
             capture: this.isCapture(readScope, binding),
             ...(binding.origin.form === 'prop-param-member'
-              ? { propMember: binding.origin.propName }
+              ? { propMembers: [binding.origin.propName] }
               : {}),
           });
         }
@@ -401,9 +397,7 @@ export const analysisMethods = {
   },
 
   resolveIdentifier(this: ScopeResolver, node: ts.Identifier): ResolvedBinding | undefined {
-    const scope = this.scopeAt(node.getStart(this.sf));
-    const binding =
-      this.lookupAuthored(scope, node.text) ?? this.builtinBinding(node.text) ?? undefined;
+    const binding = this.lookupAuthored(node) ?? this.builtinBinding(node.text);
     return binding === undefined ? undefined : this.viewOf(binding);
   },
 

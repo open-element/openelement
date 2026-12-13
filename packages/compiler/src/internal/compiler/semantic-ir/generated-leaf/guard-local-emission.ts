@@ -26,9 +26,6 @@ export function withGuardLocals<T>(
 ): T {
   if (locals === undefined) return emit();
   const enclosing = state.guardLocals;
-  const shadowsMath = state.claimShadowsMath;
-  state.claimShadowsMath =
-    shadowsMath === true || locals.some(({ binding }) => binding.name === 'Math');
   state.guardLocals = new Set([
     ...(enclosing ?? []),
     ...locals.map((local) => bindingKey(local.binding)),
@@ -36,6 +33,7 @@ export function withGuardLocals<T>(
   try {
     for (const local of locals) {
       const name = local.binding.name;
+      state.helpers.registerBinding(name);
       if (!IDENTIFIER_PATTERN.test(name) || name.startsWith(INTERNAL_PREFIX)) {
         diag(
           state,
@@ -69,6 +67,5 @@ export function withGuardLocals<T>(
     return emit();
   } finally {
     state.guardLocals = enclosing;
-    state.claimShadowsMath = shadowsMath;
   }
 }

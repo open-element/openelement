@@ -23,6 +23,7 @@ import ts from 'typescript';
 import type { ScopeDiagnostic, SourceSpan } from './scope-resolution.ts';
 import {
   collectContextRefusals,
+  isBindingWrite,
   isJsxNode,
   isValueIdentifier,
   refusal,
@@ -49,7 +50,7 @@ export {
 } from './expression-lowering-markers.ts';
 
 /** Bump when the marker/print/erasure pipeline changes; recorded in the registry. */
-export const EXPRESSION_LOWERING_TRANSFORM_VERSION = 'alpha16a-m03-i3.1';
+export const EXPRESSION_LOWERING_TRANSFORM_VERSION = 'alpha16a-m03-i3.3';
 
 /** A recipe reference supplied by the caller: `callee("id")` replaces the JSX. */
 export interface RecipeReference {
@@ -182,6 +183,28 @@ function replaceJsxReferences(
         replaced.add(positioned);
         return positioned;
       }
+      // A shorthand is both a key and a read. Only expand the read, leaving
+      // shadowed locals and the authored key intact.
+      if (options.rewriteIdentifier && ts.isShorthandPropertyAssignment(node)) {
+        const value = ts.visitNode(node.name, visit, ts.isExpression);
+        if (value === node.name) {
+          return ts.factory.updateShorthandPropertyAssignment(
+            node,
+            node.name,
+            ts.visitNode(node.objectAssignmentInitializer, visit, ts.isExpression),
+          );
+        }
+        // Keep leading trivia on the key only.
+        ts.setTextRange(value, { pos: node.name.getStart(sourceFile), end: node.name.end });
+        // A literal __proto__: value sets the prototype instead of defining a property.
+        const key =
+          node.name.text === '__proto__'
+            ? ts.factory.createComputedPropertyName(
+                ts.setTextRange(ts.factory.createStringLiteral(node.name.text), node.name),
+              )
+            : node.name;
+        return ts.setTextRange(ts.factory.createPropertyAssignment(key, value), node);
+      }
       // A18-06 / #1820: a resolved destructured-props read becomes the named
       // record read. The replacement keeps the authored range, so provenance,
       // anchors and source maps still point at the authored identifier.
@@ -191,7 +214,20 @@ function replaceJsxReferences(
         isValueIdentifier(node)
       ) {
         const rewritten = options.rewriteIdentifier(node);
-        if (rewritten !== undefined) return ts.setTextRange(rewritten, node);
+        if (rewritten !== undefined) {
+          if (isBindingWrite(node)) {
+            diagnostics.push(
+              refusal(
+                sourceFile,
+                node,
+                'OEIR_EXPRESSION_INVALID',
+                `cannot write to the live destructured prop '${node.text}'. Copy its value to a local variable before reassigning it.`,
+              ),
+            );
+            return node;
+          }
+          return ts.setTextRange(rewritten, node);
+        }
       }
       // Erasure runs in the same traversal/print as the JSX substitution, so
       // one transform + one printer pass covers both (M03-B Route 3).
@@ -425,43 +461,6 @@ export function anchorsToSegments(
     });
   }
   return segments;
-}
-
-/** Where a lowered text is placed in the generated module. */
-export interface SegmentPlacement {
-  /** 1-based line where the lowered text starts. */
-  readonly generatedLine: number;
-  /** 0-based column where the lowered text starts on that line. */
-  readonly generatedColumn: number;
-}
-
-/**
- * Codegen placement rebase (M03-B §5): segments are never recomputed
- * downstream; the placement offset is added once. Only the first generated line
- * is column-shifted; every later line keeps its column and shifts by line only.
- */
-export function rebaseSegments(
-  segments: readonly EmissionSegment[],
-  placement: SegmentPlacement,
-): EmissionSegment[] {
-  if (
-    !Number.isInteger(placement.generatedLine) ||
-    placement.generatedLine < 1 ||
-    !Number.isInteger(placement.generatedColumn) ||
-    placement.generatedColumn < 0
-  ) {
-    throw new RangeError(
-      `invalid segment placement ${JSON.stringify(placement)}: expected 1-based line, 0-based column`,
-    );
-  }
-  return segments.map((segment) => ({
-    ...segment,
-    generatedLine: placement.generatedLine + (segment.generatedLine - 1),
-    generatedColumn:
-      segment.generatedLine === 1
-        ? placement.generatedColumn + segment.generatedColumn
-        : segment.generatedColumn,
-  }));
 }
 
 // ─── Public entry ───────────────────────────────────────────────────────────

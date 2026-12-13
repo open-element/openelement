@@ -96,10 +96,9 @@ function collectModuleRefSites(module: FunctionModelModule, recipes: 'emitted' |
 function setupReadAllowed(
   read: LoweredExpressionRecord['reads'][number],
   setupLocals: ReadonlySet<string>,
-  propsName: string | null,
   imports?: ModuleImportContext,
 ): boolean {
-  if (isPropsRead(read, propsName)) return true;
+  if (isPropsRead(read)) return true;
   if (setupLocals.has(read.name) || setupLocals.has(read.binding.name)) return true;
   if (
     read.value === 'plain' &&
@@ -143,9 +142,7 @@ function setupGatewayPasses(
     return (
       record !== undefined &&
       !record.lowered.includes(RECIPE_REFERENCE_CALLEE) &&
-      record.reads.every((read) =>
-        setupReadAllowed(read, setupLocals, component.propsParam, imports),
-      )
+      record.reads.every((read) => setupReadAllowed(read, setupLocals, imports))
     );
   });
 }
@@ -305,7 +302,7 @@ export interface ChildrenProjectionEdge {
 /**
  * Collect every `<Child>…</Child>` reference site in one component's roots: the
  * child mount will project that children recipe whenever `<Child>` itself
- * projects `props.children` (M06b2a). Used by `findMountCycle` to add the
+ * projects `props.children` (M06b2a). Used by `analyzeMountGraph` to add the
  * conservative projection edge `c:<Child> -> r:<defining>:<childrenRecipeId>`,
  * so a component that projects the children of a reference back to itself is
  * refused instead of emitting an unbounded mount.

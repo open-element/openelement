@@ -92,6 +92,12 @@ async function transformedPropertyType(environment: DevEnvironment) {
   )?.[1];
 }
 
+function expectTransformedType(environment: DevEnvironment, type: string, timeout = 2_000) {
+  return vi.waitFor(async () => expect(await transformedPropertyType(environment)).toBe(type), {
+    timeout,
+  });
+}
+
 test.each([
   ['/counter.tsx', '/tsconfig.json'],
   ['C:\\counter.tsx', 'C:/tsconfig.json'],
@@ -136,111 +142,130 @@ test('standalone Vite resolves an imported props alias without loading its runti
   }
 });
 
-describe('Vite uses project types for JSX props', () => {
-  const forms = [
-    [
-      'inline.jsx',
-      '{ label: string }',
-      'export default function Counter(props) { return <button>{props.label}</button>; }',
-    ],
-    [
-      'typedef.jsx',
-      "import('./input.js').Input",
-      'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
-    ],
-  ] as const;
-  let root: string;
-  let declaration: string;
-  let config: ReturnType<typeof writeFixture>['config'];
-  let builtEntries: Map<string, string[]>;
+describe.each([true, false])(
+  'Vite uses project types for JSX props (configured JS: %s)',
+  (configured) => {
+    const forms = [
+      [
+        'inline.jsx',
+        '{ label: string }',
+        'export default function Counter(props) { return <button>{props.label}</button>; }',
+      ],
+      [
+        'typedef.jsx',
+        "import('./input.js').Input",
+        'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
+      ],
+    ] as const;
+    let root: string;
+    let declaration: string;
+    let config: ReturnType<typeof writeFixture>['config'];
+    let builtEntries: Map<string, string[]>;
 
-  beforeAll(async () => {
-    ({ root, config } = writeFixture('inline.jsx'));
-    declaration = join(root, 'input.js');
-    writeFileSync(
-      declaration,
-      '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
-    );
-    writeFileSync(
-      join(root, 'tsconfig.json'),
-      JSON.stringify({
-        compilerOptions: {
-          allowJs: true,
-          checkJs: true,
-          strict: true,
-          module: 'ESNext',
-          moduleResolution: 'Bundler',
-          jsx: 'preserve',
-        },
-        files: [...forms.map(([file]) => file), 'input.js'],
-      }),
-    );
-    config.plugins = [
-      element({
-        generatedElementSite: (id) =>
-          forms.some(([file]) => file === id)
-            ? { tag: 'proof-' + id.slice(0, -4), root: 'shadow' }
-            : null,
-      }),
-    ];
-    for (const [file, type, component] of forms) {
+    beforeAll(async () => {
+      ({ root, config } = writeFixture('inline.jsx'));
+      writeFileSync(join(root, 'config.ts'), 'export {};');
+      declaration = join(root, 'input.js');
       writeFileSync(
-        join(root, file),
-        `
+        declaration,
+        '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
+      );
+      writeFileSync(
+        join(root, 'tsconfig.json'),
+        JSON.stringify({
+          compilerOptions: {
+            ...(configured && { allowJs: true, checkJs: true }),
+            strict: true,
+            module: 'ESNext',
+            moduleResolution: 'Bundler',
+            jsx: 'preserve',
+          },
+          include: ['**/*'],
+        }),
+      );
+      config.plugins = [
+        element({
+          generatedElementSite: (id) =>
+            forms.some(([file]) => file === id)
+              ? { tag: 'proof-' + id.slice(0, -4), root: 'shadow' }
+              : null,
+        }),
+      ];
+      for (const [file, type, component] of forms) {
+        writeFileSync(
+          join(root, file),
+          `
 export const openElement = { tag: 'proof-${file.slice(0, -4)}', root: 'shadow', properties: { label: {} } };
 /** @param {${type}} props */
 ${component}
 `,
-      );
-    }
-    builtEntries = new Map(forms.map(([file]) => [join(root, file), []]));
-    for (const ssr of [false, true]) {
-      const chunks = await buildChunks({
-        ...config,
-        build: {
-          ssr,
-          write: false,
-          minify: false,
-          rolldownOptions: { input: [...builtEntries.keys()] },
-        },
-      });
-      expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(declaration);
-      for (const chunk of chunks) {
-        if (chunk.facadeModuleId) builtEntries.get(chunk.facadeModuleId)?.push(chunk.code);
+        );
       }
-    }
-  });
+      builtEntries = new Map(forms.map(([file]) => [join(root, file), []]));
+      for (const ssr of [false, true]) {
+        const chunks = await buildChunks({
+          ...config,
+          build: {
+            ssr,
+            write: false,
+            minify: false,
+            rolldownOptions: { input: [...builtEntries.keys()] },
+          },
+        });
+        expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(declaration);
+        for (const chunk of chunks) {
+          if (chunk.facadeModuleId) builtEntries.get(chunk.facadeModuleId)?.push(chunk.code);
+        }
+      }
+    });
 
-  afterAll(() => {
-    if (root) rmSync(root, { recursive: true, force: true });
-  });
+    afterAll(() => {
+      if (root) rmSync(root, { recursive: true, force: true });
+    });
 
-  test.each([
-    ['inline JSDoc', 'inline.jsx'],
-    ['a JavaScript typedef', 'typedef.jsx'],
-  ])('builds the client and SSR outputs from %s', (_, file) => {
-    const outputs = builtEntries.get(join(root, file)) ?? [];
-    expect(outputs).toHaveLength(2);
-    for (const code of outputs) {
-      expect(code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
-    }
-  });
+    test.each([
+      ['inline JSDoc', 'inline.jsx'],
+      ['a JavaScript typedef', 'typedef.jsx'],
+    ])('builds the client and SSR outputs from %s', (_, file) => {
+      const outputs = builtEntries.get(join(root, file)) ?? [];
+      expect(outputs).toHaveLength(2);
+      for (const code of outputs) {
+        expect(code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
+      }
+    });
 
-  test('reports a refused JSX prop carrier at the JavaScript declaration', async () => {
-    // A19-01 admits optional strings via the runtime's missing-preserving carrier.
-    writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
-    await expect(
-      build({
-        ...config,
-        build: {
-          write: false,
-          minify: false,
-          rolldownOptions: { input: join(root, 'typedef.jsx') },
-        },
-      }),
-    ).rejects.toThrow(/input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u);
-  });
-});
+    test('rebuilds when an imported JavaScript typedef changes', async () => {
+      const server = await watchProps(config);
+      const read = async () =>
+        (await server.environments.client.transformRequest('/typedef.jsx'))?.code;
+      try {
+        expect(await read()).toMatch(/name: "label",[\s\S]*?type: "string"/u);
+        writeFileSync(declaration, '/** @typedef {{ label: number }} Input */\nexport {};');
+        await waitForWatch(async () => {
+          expect(await read()).toMatch(/name: "label",[\s\S]*?type: "number"/u);
+        });
+      } finally {
+        await server.close();
+        writeFileSync(declaration, '/** @typedef {{ label: string }} Input */\nexport {};');
+      }
+    });
+
+    test('reports a refused JSX prop carrier at the JavaScript declaration', async () => {
+      // A19-01 admits optional strings via the runtime's missing-preserving carrier.
+      writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
+      await expect(
+        build({
+          ...config,
+          build: {
+            write: false,
+            minify: false,
+            rolldownOptions: { input: join(root, 'typedef.jsx') },
+          },
+        }),
+      ).rejects.toThrow(/input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u);
+    });
+  },
+);
 
 test('self-contained primitive props do not require a project revision', () => {
   const projectMembers = vi.fn(() => ({ fields: [] }));
@@ -356,6 +381,23 @@ test('two component files share the project checker until the project changes', 
   }
 });
 
+function checkJsx(root: string, tag: string, entries: string[], options: ts.CompilerOptions = {}) {
+  const jsx = join(root, 'jsx.d.ts');
+  writeFileSync(
+    jsx,
+    `declare namespace JSX { interface IntrinsicElements { ${tag}: { children?: string } } }`,
+  );
+  return ts.getPreEmitDiagnostics(
+    ts.createProgram([...entries, jsx], {
+      strict: true,
+      noEmit: true,
+      types: [],
+      jsx: ts.JsxEmit.Preserve,
+      ...options,
+    }),
+  );
+}
+
 test('concrete TypeScript field proofs drive the same generated descriptors and JSX spread', async () => {
   const { root, config } = writeFixture();
   const forms = [
@@ -390,25 +432,11 @@ test('concrete TypeScript field proofs drive the same generated descriptors and 
     );
     return path;
   });
-  const jsx = join(root, 'jsx.d.ts');
-  writeFileSync(
-    jsx,
-    'declare namespace JSX { interface IntrinsicElements { span: { children?: string } } }',
-  );
   const plugin = compiledElementPlugin({
     generatedElementSite: () => ({ tag: 'proof-counter', root: 'shadow' }),
   });
   try {
-    expect(
-      ts.getPreEmitDiagnostics(
-        ts.createProgram([...entries, jsx], {
-          strict: true,
-          noEmit: true,
-          types: [],
-          jsx: ts.JsxEmit.Preserve,
-        }),
-      ),
-    ).toEqual([]);
+    expect(checkJsx(root, 'span', entries)).toEqual([]);
     const chunks = await buildChunks({
       ...config,
       plugins: [plugin],
@@ -609,20 +637,13 @@ test('relative type-package metadata can add, reselect, and restore an entry in 
     const environment = server.environments.client;
     expect(await transformedPropertyType(environment)).toBe('string');
     await vi.waitFor(() => expect(server.watcher.getWatched()[directory]).toContain('index.ts'));
-    const expectType = (type: string) =>
-      vi.waitFor(
-        async () => {
-          expect(await transformedPropertyType(environment)).toBe(type);
-        },
-        { timeout: 2_000 },
-      );
 
     writeFileSync(manifest, JSON.stringify({ types: './selected.ts' }));
-    await expectType('number');
+    await expectTransformedType(environment, 'number');
     writeFileSync(manifest, JSON.stringify({ types: './alternative.ts' }));
-    await expectType('boolean');
+    await expectTransformedType(environment, 'boolean');
     rmSync(manifest);
-    await expectType('string');
+    await expectTransformedType(environment, 'string');
   } finally {
     await server.close();
     rmSync(root, { recursive: true, force: true });
@@ -644,25 +665,18 @@ test('Vite follows declaration and manifest changes for a bare linked workspace 
   const server = await watchProps(config, false);
   try {
     const environment = server.environments.client;
-    const expectType = (type: string) =>
-      vi.waitFor(
-        async () => {
-          expect(await transformedPropertyType(environment)).toBe(type);
-        },
-        { timeout: 2_000 },
-      );
     expect(await transformedPropertyType(environment)).toBe('string');
     await vi.waitFor(() => expect(server.watcher.getWatched()[packageRoot]).toContain('index.ts'));
     writeFileSync(fallback, 'export type Input = { label: boolean };');
-    await expectType('boolean');
+    await expectTransformedType(environment, 'boolean');
     writeFileSync(manifest, JSON.stringify({ types: './number.ts' }));
-    await expectType('number');
+    await expectTransformedType(environment, 'number');
     writeFileSync(manifest, JSON.stringify({ types: './string.ts' }));
-    await expectType('string');
+    await expectTransformedType(environment, 'string');
     rmSync(manifest);
-    await expectType('boolean');
+    await expectTransformedType(environment, 'boolean');
     writeFileSync(fallback, 'export type Input = { label: string };');
-    await expectType('string');
+    await expectTransformedType(environment, 'string');
   } finally {
     await server.close();
     rmSync(root, { recursive: true, force: true });
@@ -800,25 +814,14 @@ test('creating a missing declaration recovers a refused transform without editin
 test('a default interface needs a separate named export to satisfy a named type import', async () => {
   const { root, entry, config } = writeFixture();
   const typeModule = join(root, 'input.ts');
-  const jsx = join(root, 'jsx.d.ts');
   const defaultInterface = 'export default interface Input { label: string }';
-  writeFileSync(
-    jsx,
-    'declare namespace JSX { interface IntrinsicElements { button: { children?: string } } }',
-  );
   writeFileSync(typeModule, defaultInterface);
   const checkTypeScript = () =>
-    ts.getPreEmitDiagnostics(
-      ts.createProgram([entry, jsx], {
-        strict: true,
-        noEmit: true,
-        types: [],
-        target: ts.ScriptTarget.ES2022,
-        module: ts.ModuleKind.ESNext,
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
-        jsx: ts.JsxEmit.Preserve,
-      }),
-    );
+    checkJsx(root, 'button', [entry], {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+    });
   const buildConfig = { ...config, build: { write: false, rolldownOptions: { input: entry } } };
   try {
     expect(checkTypeScript().map((diagnostic) => diagnostic.code)).toContain(2614);
@@ -860,13 +863,9 @@ test('a solution project uses a uniquely owning configuration and reloads its op
       );
     });
     writeChild(['']);
-    await waitForWatch(async () => {
-      expect(await transformedPropertyType(server.environments.client)).toBe('string');
-    });
+    await expectTransformedType(server.environments.client, 'string', 5_000);
     writeChild(['.app', '']);
-    await waitForWatch(async () => {
-      expect(await transformedPropertyType(server.environments.client)).toBe('number');
-    });
+    await expectTransformedType(server.environments.client, 'number', 5_000);
     writeFileSync(join(root, 'tsconfig.duplicate.json'), readFileSync(child, 'utf8'));
     writeFileSync(
       join(root, 'tsconfig.json'),

@@ -28,7 +28,7 @@ import {
   dependencyNames,
   emitDependencySubscriptions,
 } from './emission.ts';
-import { type InputValueClaim } from './claim-attribute-write.ts';
+import { type InputValueClaim } from './attribute-write.ts';
 import { emitRuntimeSignalSlot, type RuntimeSignalTracking } from './runtime-signal-slot.ts';
 
 /**

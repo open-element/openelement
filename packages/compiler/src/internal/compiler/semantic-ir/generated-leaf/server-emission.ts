@@ -101,7 +101,12 @@ export function emitSsrFunction(
   if (rootDirectory !== null) {
     expression = staticSsrDirectory(staticHelpers, rootDirectory, slots);
   } else {
-    expression = staticSsrExpression(staticHelpers, component.roots, true, slots);
+    expression = staticSsrExpression(
+      staticHelpers,
+      component.roots,
+      !emission.inheritedNamespace.has(`c:${component.name}`),
+      slots,
+    );
   }
   if (
     expression !== null &&
@@ -121,7 +126,8 @@ export function emitSsrFunction(
       placements: [],
     };
   }
-  const dynamicHelpers = new EmissionHelpers();
+  const dynamicHelpers = new EmissionHelpers(helpers.captures);
+  dynamicHelpers.registerComponent(component);
   const emitted = emitDynamicSsrFunction(
     file,
     component,

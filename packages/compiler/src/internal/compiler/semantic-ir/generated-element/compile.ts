@@ -334,7 +334,7 @@ function compileGeneratedElement(
   const emissionOptions: GenerateElementModuleOptions = {
     rootComponent: root.name,
     // Unlike the lowered props name, this AST fact also detects destructuring.
-    allowDirectShadowDriver: admission.propsParameter === null,
+    allowDirectDriver: admission.propsParameter === null,
     // Omit absent policy settings so the shell applies its defaults.
     ...(admission.root === undefined ? {} : { root: admission.root }),
     ...(admission.delegatesFocus ? { delegatesFocus: true } : {}),

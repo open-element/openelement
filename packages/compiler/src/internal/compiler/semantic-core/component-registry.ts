@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { CODES, unwrap } from './component-body-grammar.ts';
-import { isRuntimeBindingRead } from './expression-refusals.ts';
+import { isValueIdentifier } from './expression-refusals.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
 export interface ComponentRegistryChoice {
@@ -181,7 +181,7 @@ function tableEscape(
       if (ts.isExportSpecifier(parent) && (parent.propertyName ?? parent.name) === node)
         return node;
       if (
-        isRuntimeBindingRead(node) &&
+        isValueIdentifier(node) &&
         host.resolved.resolveIdentifier(node)?.declarationSpan.start === tableStart
       )
         return node;

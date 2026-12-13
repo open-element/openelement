@@ -28,8 +28,11 @@ const content = {
     description:
       'Build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads where users interact.',
     release: 'Source checkout',
+    tagsUnavailable: 'No npm tags recorded for this build.',
     historyLabel: 'Historical npm snapshot',
-    registryLink: 'Check live npm tags',
+    registryNote: 'npm create uses the ',
+    registryLink: 'live npm tag',
+    registryEnd: '. The source version may differ.',
     alphaNote: 'Alpha APIs can still change. See the ',
     alphaEnd: '.',
     releaseNotes: 'release notes',
@@ -40,11 +43,9 @@ const content = {
     glossIsland:
       'one interactive component that hydrates on its own after the page is already readable.',
     glossDsdTerm: 'Declarative Shadow DOM',
-    glossDsd:
-      'ships a component’s shadow root as HTML, so it renders before any JavaScript arrives.',
+    glossDsd: 'lets the browser render a shadow root from HTML before JavaScript loads.',
     glossHydrationTerm: 'Hydration',
-    glossHydration:
-      'when an island’s chunk — the one JavaScript file that island ships — upgrades the server HTML in place.',
+    glossHydration: 'makes an island’s existing HTML interactive.',
     commandLabel: 'Install command',
     commandRequirement: 'Requires Node.js 24.2+.',
     setupGuide: 'Setup guide',
@@ -64,6 +65,8 @@ const content = {
     sourceScroll: 'scroll →',
     demoLabel: 'Interactive counter',
     demoNote: 'Rendered on the server',
+    demoLoading: 'Loading…',
+    demoRecovery: 'Reload if it stalls',
     demoLive: 'Use + to count',
     copyDismiss: 'Dismiss copy error',
     counterLabel: 'Count:',
@@ -136,8 +139,11 @@ const content = {
     description:
       '用浏览器原生 Web Components 构建应用。页面以完整 HTML 送达，用户可立即阅读，只有交互部分加载 JavaScript。',
     release: '源码版本',
+    tagsUnavailable: '本次构建未获取 npm 标签。',
     historyLabel: 'npm 历史快照',
-    registryLink: '查看实时 npm 标签',
+    registryNote: '创建时按 ',
+    registryLink: 'npm 当前标签',
+    registryEnd: ' 安装，版本可能与源码不同。',
     alphaNote: 'Alpha 阶段的 API 仍可能变化，详见',
     alphaEnd: '。',
     releaseNotes: '发布说明',
@@ -147,10 +153,9 @@ const content = {
     glossIslandTerm: '交互岛（island）',
     glossIsland: '一个自行水合的交互组件；页面其余部分已经可读，不必等它。',
     glossDsdTerm: '声明式 Shadow DOM（DSD）',
-    glossDsd: '随 HTML 一起发送组件的 shadow root，JavaScript 加载前即可显示。',
+    glossDsd: '浏览器能在脚本加载前直接从 HTML 渲染影子树。',
     glossHydrationTerm: '水合',
-    glossHydration:
-      '交互岛的 chunk（该岛单独加载的那一个 JavaScript 文件）就地接管服务端渲染的 HTML。',
+    glossHydration: '浏览器把交互逻辑绑定到服务端已经渲染好的 HTML 上。',
     commandLabel: '安装命令',
     commandRequirement: '需要 Node.js 24.2+。',
     setupGuide: '环境配置指南',
@@ -170,6 +175,8 @@ const content = {
     sourceScroll: '横向滚动 →',
     demoLabel: '交互计数器',
     demoNote: '由服务端渲染',
+    demoLoading: '正在加载…',
+    demoRecovery: '无响应请刷新',
     demoLive: '按 + 增加计数',
     copyDismiss: '关闭复制错误提示',
     counterLabel: '计数：',
@@ -237,12 +244,13 @@ export function PageHome(props: {
   description: string;
   release: string;
   version: string;
-  observedLabel: string;
-  observedSummary: string;
+  observedTags: string;
   historyDate: string;
   historyLabel: string;
   historyVersion: string;
+  registryNote: string;
   registryLink: string;
+  registryEnd: string;
   alphaNote: string;
   alphaEnd: string;
   releaseNotes: string;
@@ -280,6 +288,8 @@ export function PageHome(props: {
   sourceScroll: string;
   demoLabel: string;
   demoNote: string;
+  demoLoading: string;
+  demoRecovery: string;
   demoLive: string;
   copyDismiss: string;
   counterLabel: string;
@@ -348,22 +358,6 @@ export function PageHome(props: {
               <span>{props.title}</span> <span class='home-title-accent'>{props.titleAccent}</span>
             </h1>
             <p class='home-description'>{props.description}</p>
-            <div class='mt-3 text-xs leading-relaxed text-muted-foreground' data-release-status>
-              <p>
-                {props.observedLabel} {props.observedSummary}{' '}
-                <a
-                  class='text-primary underline'
-                  href='https://www.npmjs.com/package/@openelement/create?activeTab=versions'
-                >
-                  {props.registryLink}
-                </a>
-              </p>
-              <p>
-                {props.historyLabel} <time dateTime={props.historyDate}>{props.historyDate}</time>
-                {' · latest '}
-                {props.historyVersion}
-              </p>
-            </div>
 
             <div class='home-actions'>
               <a class='home-button home-button-primary' href={props.startHref}>
@@ -389,6 +383,7 @@ export function PageHome(props: {
               </span>
               <code id='home-install-command'>{props.command}</code>
               <open-copy-button
+                data-pagefind-ignore
                 target='home-install-command'
                 label={props.copy}
                 copied={props.copied}
@@ -405,11 +400,26 @@ export function PageHome(props: {
               </a>
             </p>
 
-            <p class='home-alpha'>
-              {props.alphaNote}
-              <a href={props.releaseNotesHref}>{props.releaseNotes}</a>
-              {props.alphaEnd}
-            </p>
+            <div class='home-alpha' data-release-status>
+              <p>
+                {props.registryNote}
+                <a href='https://www.npmjs.com/package/@openelement/create?activeTab=versions'>
+                  {props.registryLink}
+                </a>
+                {props.registryEnd}
+              </p>
+              <p>{props.observedTags}</p>
+              <p>
+                {props.historyLabel} <time dateTime={props.historyDate}>{props.historyDate}</time>
+                {' · latest '}
+                {props.historyVersion}
+              </p>
+              <p>
+                {props.alphaNote}
+                <a href={props.releaseNotesHref}>{props.releaseNotes}</a>
+                {props.alphaEnd}
+              </p>
+            </div>
           </div>
 
           <figure class='home-window max-sm:mt-5!'>
@@ -419,11 +429,6 @@ export function PageHome(props: {
             </figcaption>
             <div class='home-window-body'>
               <div class='home-demo home-region home-region-html' id='home-live-demo' tabindex='-1'>
-                {/* The header reflects the island's current phase. CSS keys
-                    the badge to `open-counter:defined`, i.e. the moment the
-                    island chunk registers its element — the same upgrade the
-                    counter below answers clicks with. With JS off, the note
-                    still describes the server-rendered output. */}
                 <div class='home-demo-head'>
                   <span class='home-demo-head-id'>
                     {/* The three layer markers stay in normal flow at
@@ -437,12 +442,18 @@ export function PageHome(props: {
                       <span class='home-region-name'> HTML</span>
                     </span>
                     <span class='home-demo-label'>{props.demoLabel}</span>
-                    <span class='home-demo-state'>
-                      <span class='home-demo-state-dot' aria-hidden='true'></span>
-                      <span class='home-demo-state-text'>{props.demoLive}</span>
+                    <span class='home-demo-state' role='status' data-pagefind-ignore>
+                      <span class='home-demo-loading'>{props.demoLoading}</span>
+                      <span class='home-demo-live'>
+                        <span class='home-demo-state-dot' aria-hidden='true'></span>
+                        {props.demoLive}
+                      </span>
                     </span>
                   </span>
-                  <span class='home-demo-note'>{props.demoNote}</span>
+                  <span class='home-demo-note' data-pagefind-ignore>
+                    <span class='home-demo-server'>{props.demoNote}</span>
+                    <span class='home-demo-loading'>{props.demoRecovery}</span>
+                  </span>
                 </div>
                 <div class='home-dsd home-region home-region-dsd'>
                   <div class='home-dsd-head'>
@@ -468,6 +479,7 @@ export function PageHome(props: {
                       {' 0'}
                     </span>
                     <open-counter
+                      data-pagefind-ignore
                       label={props.counterLabel}
                       reset={props.counterReset}
                       increment={props.counterAction}
@@ -483,7 +495,9 @@ export function PageHome(props: {
               <div class='home-layers' role='group' aria-label={props.layerTitle}>
                 <p class='home-layer-hint'>
                   <span class='home-layer-hint-fine'>{props.layerHint}</span>
-                  <span class='home-layer-hint-touch'>{props.layerHintTouch}</span>
+                  <span class='home-layer-hint-touch' data-pagefind-ignore>
+                    {props.layerHintTouch}
+                  </span>
                 </p>
                 <button
                   type='button'
@@ -557,9 +571,12 @@ export function PageHome(props: {
 
               <div class='home-editor'>
                 <div class='home-editor-bar'>
-                  <span class='home-editor-label'>{props.sourceLabel}</span>
+                  <span class='home-editor-label' id='home-source-label'>
+                    {props.sourceLabel}
+                  </span>
                   <span class='home-editor-actions'>
                     <open-copy-button
+                      data-pagefind-ignore
                       target='home-source-text'
                       label={props.sourceCopy}
                       copied={props.sourceCopied}
@@ -571,7 +588,7 @@ export function PageHome(props: {
                   </span>
                 </div>
                 <div class='home-source' id='home-source-code'>
-                  <div class='home-source-view'>
+                  <div class='home-source-view' role='region' aria-labelledby='home-source-label'>
                     <div id='home-source-text' innerHTML={props.code} trustedHtml />
                     <span class='home-source-fade' aria-hidden='true'></span>
                   </div>
@@ -584,12 +601,6 @@ export function PageHome(props: {
                       label={props.sourceCue}
                       hide-label={props.sourceHide}
                     ></open-source-toggle>
-                    {/* Pre-hydration cue: the toggle only becomes interactive
-                        after its island upgrades, so the footer still names the
-                        full file and its line count until then. */}
-                    <span class='home-source-meta' aria-hidden='true'>
-                      {props.sourceCue}
-                    </span>
                   </div>
                 </div>
               </div>
@@ -721,6 +732,7 @@ export default definePage(PageHome, {
     const {
       headTitle: _headTitle,
       headDescription: _headDescription,
+      tagsUnavailable,
       steps,
       ...copy
     } = content[resolved];
@@ -731,8 +743,7 @@ export default definePage(PageHome, {
       ...copy,
       steps: steps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
       version: OPENELEMENT_VERSION,
-      observedLabel,
-      observedSummary,
+      observedTags: observedSummary ? `${observedLabel} · ${observedSummary}` : tagsUnavailable,
       historyDate,
       historyVersion: HISTORICAL_PRERELEASE_VERSION,
       command: installCommand,

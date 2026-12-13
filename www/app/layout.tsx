@@ -400,7 +400,10 @@ function Layout(props: {
                   aria-labelledby='oe-menu-appearance'
                   hidden
                 >
-                  <p id='oe-menu-appearance'>{menuAppearanceLabel.value}</p>
+                  <p class='flex flex-wrap items-baseline justify-between gap-x-3'>
+                    <span id='oe-menu-appearance'>{menuAppearanceLabel.value}</span>
+                    <span class='font-normal' data-menu-theme-mode></span>
+                  </p>
                   <button class='oe-menu-row' type='button' data-menu-theme-toggle>
                     <svg
                       class='oe-menu-appearance-sun'
@@ -456,9 +459,9 @@ function Layout(props: {
           </div>
         </div>
       </header>
-      <div class='oe-content-frame mx-auto flex w-full max-w-none flex-1 bg-background bg-[linear-gradient(90deg,color-mix(in_srgb,var(--color-border)_18%,transparent)_1px,transparent_1px)] [background-size:220px_100%]'>
+      <div class='oe-content-frame mx-auto flex w-full max-w-none flex-1'>
         <nav
-          class='oe-docs-nav-desktop sticky top-(--nav-height) h-[calc(100vh-var(--nav-height))] w-[clamp(200px,20vw,260px)] shrink-0 overflow-y-auto border-r border-border py-8 [scrollbar-width:thin] bg-[linear-gradient(180deg,color-mix(in_srgb,var(--color-border)_26%,var(--color-background)),color-mix(in_srgb,var(--color-popover)_72%,transparent))] shadow-[inset_-1px_0_0_color-mix(in_srgb,var(--color-primary)_10%,transparent)] backdrop-blur-[20px] backdrop-saturate-[1.4] hidden min-[901px]:block print:hidden!'
+          class='oe-docs-nav-desktop sticky top-(--nav-height) h-[calc(100vh-var(--nav-height))] w-[clamp(200px,20vw,260px)] shrink-0 overflow-y-auto border-r border-border py-8 [scrollbar-width:thin] hidden min-[901px]:block print:hidden!'
           aria-label={sidebarLabel.value}
           hidden={sidebarHidden.value}
           data-pagefind-ignore

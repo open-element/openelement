@@ -1,28 +1,15 @@
-/**
- * Packed-starter visual + interaction smoke (#934, #1530 showcase form).
- *
- * Guards the starter regression classes the computed surface owns: unstyled
- * page (no token baseline), dead island, jammed nav, duplicate H1, missing
- * 404 fidelity — the layer curl-level checks cannot see. The chrome
- * (header.site-head among it) renders inside the auto-registered layout's open
- * shadow root; Playwright's CSS engine pierces open shadow roots, so the same
- * selectors keep guarding the real surface.
- */
 import { expect, test } from '@playwright/test';
+import process from 'node:process';
 
-// Tailwind-ON form: --color-paper seats on --color-background = --color-white.
-const PAPER = 'rgb(255, 255, 255)';
+const PAPER = 'rgb(247, 247, 247)';
 
-test('computed body background is the design-token paper, not the UA default', async ({ page }) => {
+test('document utilities style the body, navigation and example panel', async ({ page }) => {
   await page.goto('/');
-  const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(background).toBe(PAPER);
-});
-
-test('header nav links are spaced apart (not jammed)', async ({ page }) => {
-  await page.goto('/');
+  await expect(page.locator('body')).toHaveCSS('background-color', PAPER);
   const links = page.locator('header.site-head nav a');
   await expect(links).toHaveCount(3);
+  await expect(page.locator('nav [aria-current="page"]')).toHaveText('Home');
+  await expect(links.last()).toHaveCSS('height', '44px');
   const [home, about] = await links.evaluateAll((els) =>
     els.map((el) => {
       const r = el.getBoundingClientRect();
@@ -30,36 +17,93 @@ test('header nav links are spaced apart (not jammed)', async ({ page }) => {
     }),
   );
   expect(about.left - home.right).toBeGreaterThan(4);
-});
-
-test('a page card is styled by its own utility classes through the layout', async ({ page }) => {
-  // The layout is a LIGHT root (2026-11-20): page content projects through its
-  // `<slot>` and stays in the document, so the document sheet's utilities reach
-  // it. The measured values are the declarations themselves: `px-7` (1.75rem)
-  // and `rounded-(--radius-l)` (16px) — zero if the page content or the sheet is
-  // cut off from the document.
-  await page.goto('/');
-  const card = page.locator('main section:has(my-counter)').first();
-  const style = await card.evaluate((el) => {
+  const panel = page.locator('main section:has(my-counter)').first();
+  const style = await panel.evaluate((el) => {
     const cs = getComputedStyle(el);
     return { padding: cs.paddingLeft, radius: cs.borderTopLeftRadius };
   });
-  expect(parseFloat(style.padding), 'the page card carries its padding utility').toBeGreaterThan(0);
-  expect(parseFloat(style.radius), 'the page card carries its radius utility').toBeGreaterThan(0);
+  expect(parseFloat(style.padding), 'the panel carries its padding utility').toBeGreaterThan(0);
+  expect(parseFloat(style.radius), 'the panel carries its radius utility').toBeGreaterThan(0);
 });
 
-test('counter island hydrates and responds to clicks', async ({ page }) => {
+test('counter controls support clicks and keyboard activation', async ({ page }) => {
   await page.goto('/');
   const counter = page.locator('my-counter');
   await expect(counter).toBeVisible();
   await page.evaluate(() => customElements.whenDefined('my-counter'));
   const plus = counter.getByRole('button', { name: '+' });
+  const minus = counter.getByRole('button', { name: '-' });
+  const reset = counter.getByRole('button', { name: 'Reset count' });
+  await expect(reset).toHaveCSS('height', '44px');
+  await expect(reset).toBeDisabled();
+  await expect(plus).toHaveAccessibleName('Increase count (+)');
+  await expect(plus).toHaveCSS('width', '44px');
+  await expect(plus).toHaveCSS('height', '44px');
   await plus.click();
   await expect(counter.locator('#count')).toHaveText('1');
+  await expect(reset).toBeEnabled();
   await plus.click();
   await expect(counter.locator('#count')).toHaveText('2');
-  await counter.getByRole('button', { name: '-' }).click();
+  await minus.click();
   await expect(counter.locator('#count')).toHaveText('1');
+  await plus.press('Enter');
+  await expect(counter.locator('#count')).toHaveText('2');
+  await expect(plus).toHaveCSS('outline-width', '3px');
+  await reset.press('Enter');
+  await expect(counter.locator('#count')).toHaveText('0');
+  await expect(reset).toBeDisabled();
+  await expect(plus).toBeFocused();
+  await minus.click();
+  await expect(counter.locator('#count')).toHaveText('-1');
+  await reset.click();
+  await expect(counter.locator('#count')).toHaveText('0');
+});
+
+test.describe('mobile without JavaScript', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 320, height: 800 } });
+  test('the initial count and guide remain available without inactive controls', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('my-counter #count')).toHaveText('0');
+    await expect(page.locator('my-counter button').first()).toBeHidden();
+    await expect(page.locator('live-timer #elapsed')).toHaveCount(0);
+    const notice = page.locator('live-timer + noscript');
+    await expect(notice).toBeVisible();
+    await expect(page.locator('.timer-note')).toBeHidden();
+    expect(await notice.innerText()).toBe('Enable JavaScript to start the timer.');
+    await expect(page.getByRole('link', { name: /Build your first route/ })).toHaveAttribute(
+      'href',
+      'https://openelement.org/guide/getting-started/',
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+});
+
+test('blocked scripts leave a static count and one timer notice', async ({ page, browserName }) => {
+  await page.route('**/*', (route) =>
+    route.request().resourceType() === 'script' ? route.abort() : route.continue(),
+  );
+  await page.goto('/');
+  const counter = page.locator('my-counter');
+  await expect(counter.locator('#count')).toHaveText('0');
+  const buttons = counter.locator('button');
+  await expect(buttons).toHaveCount(3);
+  await expect(counter.getByRole('button')).toHaveCount(0);
+  await expect(page.locator('live-timer #elapsed')).toHaveCount(0);
+  await expect(page.locator('live-timer + noscript')).toBeHidden();
+  await expect(page.locator('.timer-note')).toBeVisible();
+  const guide = page.getByRole('link', { name: /Build your first route/ });
+  await guide.focus();
+  for (const button of await buttons.all()) {
+    await expect(button).toBeHidden();
+    await button.focus();
+    await expect(guide).toBeFocused();
+  }
+  // macOS WebKit uses Option-Tab to include links in the tab order.
+  const macWebKit = browserName === 'webkit' && process.platform === 'darwin';
+  await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab');
+  await expect(page.locator('footer a').first()).toBeFocused();
 });
 
 test('cold About loads no JavaScript and plain navigation reaches both Home islands', async ({
@@ -76,6 +120,7 @@ test('cold About loads no JavaScript and plain navigation reaches both Home isla
   const aboutHtml = await response!.text();
   expect(aboutHtml).not.toMatch(/<script\b|rel=["']modulepreload["']|data-open-island-prefetch/i);
   await expect(page.locator('h1')).toHaveCount(1);
+  await expect(page.locator('nav [aria-current="page"]')).toHaveText('About');
   await expect(page.locator('body')).toHaveCSS('background-color', PAPER);
   expect(requestedScripts).toEqual([]);
 
@@ -100,4 +145,5 @@ test('unknown route is a 404 status, not a 200 fallback (#922)', async ({ page }
   const response = await page.goto('/definitely-not-a-page');
   expect(response?.status()).toBe(404);
   await expect(page.locator('h1')).toContainText('404');
+  await expect(page.locator('nav [aria-current]')).toHaveCount(0);
 });

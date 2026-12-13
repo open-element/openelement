@@ -127,7 +127,7 @@ export function invalidateModuleFile<Node extends { readonly id: string | null }
   graph: InvalidationGraph<Node>,
   file: string,
   invalidated: string[] = [],
-  options: ModuleInvalidationOptions<Node> = {},
+  options: ModuleInvalidationOptions<Node> & { readonly indexedOnly?: boolean } = {},
 ): void {
   const direct = graph.getModulesByFile?.(file);
   if (direct !== undefined && direct.size > 0) {
@@ -137,6 +137,9 @@ export function invalidateModuleFile<Node extends { readonly id: string | null }
     }
     return;
   }
+  // Watch callbacks already have both the changed and physical file names.
+  // Looking for a module that was never loaded must not walk the whole graph.
+  if (options.indexedOnly && graph.getModulesByFile) return;
   const wanted = realPathKey(file);
   for (const [id, module] of graph.idToModuleMap) {
     const cleanId = id.split('?', 1)[0]!;
@@ -163,24 +166,4 @@ export function invalidateEnvironmentModuleFiles(
     for (const file of fileList) invalidateModuleFile(graph, file, invalidated, options);
   }
   return invalidated;
-}
-
-/**
- * Invalidate, in EVERY environment graph of one dev server, the nodes one id
- * predicate selects. Returns how many nodes were dropped (a caller's log line).
- */
-export function invalidateEnvironmentModules(
-  server: ViteDevServer,
-  applies: (id: string) => boolean,
-  options: ModuleInvalidationOptions<EnvironmentModuleNode> = {},
-): number {
-  let dropped = 0;
-  for (const graph of environmentModuleGraphs(server)) {
-    for (const [id, module] of graph.idToModuleMap) {
-      if (!applies(id)) continue;
-      invalidateModuleNode(graph, module, options);
-      dropped += 1;
-    }
-  }
-  return dropped;
 }

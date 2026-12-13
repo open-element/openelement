@@ -192,6 +192,17 @@ function discoverClosedRoot(
   return closedRootFrom(internals);
 }
 
+export function assertGeneratedLightRoot(host: HTMLElement): void {
+  // A light descriptor never probes a closed root (that would consume the
+  // form internals channel); it only refuses an open root it can see.
+  if (host.shadowRoot !== null) {
+    fail(
+      SHELL_ROOT_MODE_MISMATCH,
+      'light root descriptor found an existing shadow root on the host',
+    );
+  }
+}
+
 /**
  * Resolve the root for one connect. This runs BEFORE the generated recipe is
  * created, so a coded failure leaves no projection, no subscription and no
@@ -215,14 +226,7 @@ export function resolveGeneratedElementRoot(
 ): ResolvedGeneratedRoot {
   const kind = generatedRootKind(mode);
   if (kind === 'light') {
-    // A light descriptor never probes a closed root (that would consume the
-    // form internals channel); it only refuses an open root it can see.
-    if (host.shadowRoot !== null) {
-      fail(
-        SHELL_ROOT_MODE_MISMATCH,
-        'light root descriptor found an existing shadow root on the host',
-      );
-    }
+    assertGeneratedLightRoot(host);
     return { kind: 'light', root: host, created: false };
   }
 

@@ -48,7 +48,7 @@ export const HOST_ATTRIBUTES_VAR = '__oeHostAttrs';
 
 export interface GenerateElementModuleOptions {
   /** Real site admission proved that the authored root has no parameter. */
-  readonly allowDirectShadowDriver?: boolean;
+  readonly allowDirectDriver?: boolean;
 
   /**
    * The default-exported root component's local name. Required when a site is

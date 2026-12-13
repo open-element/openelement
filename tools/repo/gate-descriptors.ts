@@ -216,8 +216,9 @@ const VERIFY = {
   ],
 } as const satisfies GateDescriptor;
 
-const PACKED = {
-  name: 'packed',
+// Both dry runs stage the same tarballs. The publish dry run also validates them with npm.
+const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor => ({
+  name,
   summary:
     'The packed tarball proof set: staged release packages, the stock ABI and other packed consumers, and the ' +
     'third-party web-component fixture.',
@@ -227,7 +228,9 @@ const PACKED = {
       steps: [
         '@openelement/tools-repo#generate:all',
         '@openelement/tools-release#typecheck',
-        '@openelement/tools-release#pack:dry-run',
+        name === 'packed'
+          ? '@openelement/tools-release#pack:dry-run'
+          : '@openelement/tools-release#publish:npm:dry-run',
         '@openelement/tools-release#package-artifacts:check:prepacked',
         '@openelement/tools-release#pack-surface:check',
       ],
@@ -254,14 +257,15 @@ const PACKED = {
       ],
     },
   ],
-} as const satisfies GateDescriptor;
+});
 
 /** Every descriptor the coordinator can run, keyed by its CLI name. */
 export const GATE_DESCRIPTORS: Readonly<Record<string, GateDescriptor>> = {
   release: RELEASE,
   source: SOURCE,
   verify: VERIFY,
-  packed: PACKED,
+  packed: packedGate('packed'),
+  'packed-publish-dry-run': packedGate('packed-publish-dry-run'),
 };
 
 /**

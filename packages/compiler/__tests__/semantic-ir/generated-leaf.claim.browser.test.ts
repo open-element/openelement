@@ -18,7 +18,9 @@ describe('M07-2 claim emission (not browser qualification)', () => {
     const boundClaim = functionBody(module, 'Bound__claim');
     expect(boundClaim).toContain('hasAttribute(');
     expect(boundClaim).toContain('getAttribute(');
-    expect(boundClaim).toContain('assertSafeUrlAttribute(');
+    expect(module).not.toContain('assertSafeUrlAttribute');
+    const link = generatedModule('function Link(props) { return <a href={props.url}>go</a>; }');
+    expect(functionBody(link, 'Link__claim')).toContain('assertSafeUrlAttribute("href"');
     const deepClaim = functionBody(module, 'Deep__claim');
     expect([...deepClaim.matchAll(/\bclaimStaticSiblingRange\(/gu)]).toHaveLength(2);
     expect(module).not.toContain('observed-runtime');

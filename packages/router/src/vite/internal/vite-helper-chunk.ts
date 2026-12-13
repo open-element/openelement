@@ -65,19 +65,6 @@ export function viteHelperChunkName(moduleId: string): string | undefined {
 }
 
 /**
- * The emitted helper chunk's file among a client output file list — the
- * grouping name plus the hash `chunkFileNames` appends. Exactly one file
- * may carry the identity. A second one
- * is a split the callers below reject rather than take a first hit.
- */
-export function findViteHelperChunkFile(files: readonly string[]): string | undefined {
-  return files.find((file) => {
-    const base = file.slice(file.lastIndexOf('/') + 1);
-    return base.startsWith(`${VITE_HELPER_CHUNK_NAME}-`) && base.endsWith('.js');
-  });
-}
-
-/**
  * The fail-closed half of the grouping rule: when the emitted graph carries
  * Vite's injected helper modules at all, they must be grouped into exactly one
  * chunk and that chunk must be the `vite-helper` chunk. Zero matches is legal

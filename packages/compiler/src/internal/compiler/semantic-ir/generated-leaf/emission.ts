@@ -45,7 +45,12 @@ export {
   TAG_PATTERN,
   TRANSACTION_VAR,
 } from './emission-names.ts';
-export { type EmitState, type ExpressionPlacement, type RetentionPlan } from './emission-state.ts';
+export {
+  type EmitState,
+  type ExpressionPlacement,
+  type LinePart,
+  type RetentionPlan,
+} from './emission-state.ts';
 export {
   type ExternalComponentContext,
   type ExternalComponentTarget,
@@ -72,6 +77,7 @@ export {
   declareReads,
   dependencyNames,
   emitDependencySubscriptions,
+  emitHostBindings,
   isPropsRead,
   recordFor,
 } from './emission-dependencies.ts';

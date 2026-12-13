@@ -33,6 +33,7 @@ import type { GeneratedElementDescriptor } from './descriptor.ts';
 
 export { createGeneratedElementContext, GeneratedElementForm };
 export {
+  createDirectLightElementClass,
   createDirectShadowElementClass,
   createDirectShadowElementClassWithProjection,
 } from './direct-shadow.ts';
@@ -59,7 +60,10 @@ export {
 } from './shell-prop-seed.ts';
 export type { GeneratedElement, GeneratedElementConstructor } from './shell-state.ts';
 export { generatedElementProperties };
-export { createGeneratedElementClassWithFeatures } from './shell-class.ts';
+export {
+  createGeneratedElementClassWithFeatures,
+  createGeneratedLightElementClassWithFeatures,
+} from './shell-class.ts';
 
 /**
  * Build the element class for one descriptor without registering it. Exposed so

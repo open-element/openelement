@@ -1,52 +1,44 @@
 # openElement starter
 
-Start the dev server and open the URL it prints.
+Use Node.js 24.2 or newer. If you skipped installation, run the install command printed by the CLI first. Use the same package manager for installs and scripts. The examples below use npm.
 
 ```sh
 npm run dev
 ```
 
-Edit the heading in `app/routes/index.tsx` and save. The dev server updates the
-home page. Then try the counter in `app/islands/my-counter.tsx` or add a route
-under `app/routes/`.
+Open the URL printed by the dev server. Edit the heading in `app/routes/index.tsx` and save to see the home page update. Then try the counter or [add your first route](https://openelement.org/guide/getting-started/).
 
-Use Node.js 24.2 or newer. The scaffold pins the recommended development
-version in `.node-version`. If you skipped installation, run the install
-command printed by the CLI first. Use the same package manager for installs
-and scripts. npm and Bun 1.4+ read the dev server overrides in `package.json`.
-Yarn 4 reads the resolutions in that file, and pnpm 12 reads the overrides
-in `pnpm-workspace.yaml`. When upgrading an older project, follow the
-[dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies).
+## Explore the app
 
-## Find the examples
+- Open `/` with JavaScript disabled to see the initial count in the HTML. With JavaScript enabled, `app/islands/my-counter.tsx` hydrates on idle.
+- Reload with JavaScript enabled to start the timer. `app/islands/live-timer.tsx` mounts in the browser and loads `live-timer.css` into its shadow root.
+- Visit `/about` for a page that ships no JavaScript in production. See `app/routes/about.tsx` and the shared `app/layout.tsx`.
+- Open `/api/ping` for JSON from `app/routes/api/ping.ts`.
+- Follow an unknown path to see `app/routes/404.tsx`.
 
-| Path                         | What it does                                                   |
-| ---------------------------- | -------------------------------------------------------------- |
-| `app/routes/index.tsx`       | Prerenders `/` and hosts the counter and timer.                |
-| `app/islands/my-counter.tsx` | Renders the counter on the server and hydrates on idle.        |
-| `app/islands/live-timer.tsx` | Mounts the timer in the browser with `ssr: false`.             |
-| `app/routes/about.tsx`       | Prerenders `/about` without islands of its own.                |
-| `app/routes/api/ping.ts`     | Serves JSON from the request-time route `/api/ping`.           |
-| `app/routes/404.tsx`         | Renders the fallback page for unmatched paths.                 |
-| `app/layout.tsx`             | Wraps every page in the shared header, main region and footer. |
-| `app/styles/theme.css`       | Defines the palette and Tailwind theme tokens.                 |
-| `app/head.tsx`               | Adds shared metadata and links to the document head.           |
+## Make the home page yours
 
-A page with no islands of its own can still load the app-wide claim bootstrap
-when its shared layout mounts an island. Client navigation and enhanced forms
-can also load JavaScript.
+1. In `app/routes/index.tsx`, replace everything inside the outer `<div>` of `HomePage` with your own static markup. Update `head.title` and `head.description` in `definePage`.
+2. In `app/islands/`, delete the `.tsx` and `.css` files for both `my-counter` and `live-timer`. Keep the other routes and navigation. The shared layout and About page link to `/api/ping`.
 
-## Scripts
+Edit `app/styles/theme.css` for the palette and Tailwind utilities. Shared metadata lives in `app/head.tsx` and `openelement.config.ts`. Configure Vite in `vite.config.ts`.
 
-- `npm test` checks the ping route with the Node.js test runner.
-- `npm run typecheck` type-checks application code, tests and configuration.
-- `npm run fmt` formats the source. `npm run lint` checks it.
-- `npm run build` writes the public upload directory `dist-public/` and the request-time server in `dist/server/`. Run `npx oe publish --check` before uploading public files.
-- `npm start` serves the production build.
+## Check and preview
 
-Framework options live in `openelement.config.ts`. Vite configuration lives in
-`vite.config.ts`. The router writes its working files to `.openElement/` and
-recreates the directory as needed.
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm start
+```
+
+`npm test` runs `tests/ping.test.ts`, which imports the ping handler directly. Run `npm run fmt` to format the project.
+
+After removing the demos, select JS in your browser's Network panel and reload `/` and `/about` in the production preview. Neither page should request scripts. An island in the shared layout can load the app-wide claim bootstrap on every page. Client navigation and enhanced forms can also load JavaScript.
+
+The build writes public files to `dist-public/` and the request-time server to `dist/server/`. Run `npx oe publish --check` before uploading public files. See the [deployment guide](https://openelement.org/guide/deployment/).
+
+Keep the dev server overrides in `package.json` (npm and Bun 1.4+) and `pnpm-workspace.yaml` (pnpm 12). Yarn 4 reads the resolutions in `package.json`. See the [upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies) when updating dependencies.
 
 To create another project, use `npm create @openelement <project-name>`.
-[Documentation](https://openelement.org/guide/getting-started/) · [Deployment](https://openelement.org/guide/deployment/)

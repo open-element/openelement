@@ -1,17 +1,3 @@
-/**
- * my-counter — the interactive counter island (compiled).
- *
- * Hydrates on idle; the buttons drive compiled event Parts and the count renders
- * through a compiled text Part. Presentation is utility-first below, and the
- * shadow root keeps the island a DSD citizen.
- *
- * Generated-element lane (2026-11-20): the class this template used to declare is
- * a function component with a sidecar. `count` is the lane's `signal` intrinsic —
- * a reactive node the compiler creates in the retained instance scope, so the
- * buttons write it and the text Part reads it with no second state channel. The
- * sidecar's `styles` channel is the DSD style-link carrier (M09-2e / #1803): the
- * sheet is declared as a marked `<link>` INSIDE the shadow template.
- */
 import { defineIslandConfig } from "@openelement/router";
 import { signal } from "@openelement/element";
 
@@ -23,30 +9,49 @@ export const openElement = defineIslandConfig({
   styles: ["./my-counter.css"],
 });
 
-function MyCounter() {
+export default function MyCounter() {
   const count = signal(0);
 
   return (
-    <div class="inline-flex items-center gap-3">
+    <div class="inline-flex min-h-11 items-center gap-2">
       <button
-        class="size-8 cursor-pointer rounded-(--radius-s) border border-line bg-paper text-[1rem] leading-none text-ink transition-[border-color,color] duration-150 ease-out hover:border-brand hover:text-brand"
         type="button"
+        class="counter-step"
+        aria-label="Decrease count (-)"
         onClick={() => count.value--}
       >
         -
       </button>
-      <span id="count" class="min-w-[2ch] text-center font-semibold tabular-nums">
+      <span
+        id="count"
+        aria-live="polite"
+        class="min-w-[2ch] text-center text-xl font-semibold tabular-nums"
+      >
         {count.value}
       </span>
       <button
-        class="size-8 cursor-pointer rounded-(--radius-s) border border-line bg-paper text-[1rem] leading-none text-ink transition-[border-color,color] duration-150 ease-out hover:border-brand hover:text-brand"
         type="button"
+        class="counter-step"
+        id="increment"
+        aria-label="Increase count (+)"
         onClick={() => count.value++}
       >
         +
       </button>
+      <button
+        type="button"
+        class="min-h-11 min-w-11 cursor-pointer rounded-(--radius-l) border border-solid border-brand bg-transparent px-2 font-sans text-sm text-brand enabled:hover:bg-brand-soft disabled:cursor-not-allowed disabled:border-line disabled:text-ink-soft"
+        aria-label="Reset count"
+        disabled={count.value === 0}
+        onClick={({ currentTarget: reset }: Event) => {
+          count.value = 0;
+          (reset as HTMLElement).parentElement
+            ?.querySelector<HTMLButtonElement>("#increment")
+            ?.focus();
+        }}
+      >
+        Reset
+      </button>
     </div>
   );
 }
-
-export default MyCounter;

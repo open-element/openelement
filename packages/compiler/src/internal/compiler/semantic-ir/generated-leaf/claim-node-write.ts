@@ -30,6 +30,7 @@ import {
   declaredStaticLiteral,
   type ElementContext,
   elementContext,
+  namespaceCode,
   childContext,
   referencedRecipeIds,
   staticElementDirectory,
@@ -54,11 +55,18 @@ export function emitClaimTextSlotWrite(
   value?: string,
 ): void {
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = displayValue((`, value ?? { record }, '));']);
+  pushParts(state, [
+    `const ${valueVar} = ${state.helpers.use('displayValue')}((`,
+    value ?? { record },
+    '));',
+  ]);
   push(state, `if (${slotVar} === null) {`);
   push(state, `  if (${valueVar} !== "") {`);
   const lazyVar = nextName(state, 'text');
-  push(state, `    const ${lazyVar} = document.createTextNode(${valueVar});`);
+  push(
+    state,
+    `    const ${lazyVar} = ${state.helpers.global('document')}.createTextNode(${valueVar});`,
+  );
   push(state, `    ${endVar}.parentNode.insertBefore(${lazyVar}, ${endVar});`);
   push(state, `    ${state.scopeVar}.addRangeCleanup(() => ${lazyVar}.remove());`);
   push(state, `    ${slotVar} = ${lazyVar};`);
@@ -103,7 +111,7 @@ export function emitClaimedDirectory(
 }
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-type OwnNamespace = 'svg' | 'html-in-svg';
+type OwnNamespace = Exclude<ElementContext, 'html' | 'restricted-html'>;
 
 export function emitClaimOwnNamespace(
   state: EmitState,
@@ -112,9 +120,13 @@ export function emitClaimOwnNamespace(
   where: string,
   anchor?: SpanLike,
 ): void {
+  const uri =
+    namespace === 'inherited' || namespace === 'recipe'
+      ? `${namespaceCode(namespace, state.hostVar)} === 1 ? ${JSON.stringify(SVG_NAMESPACE)} : ${JSON.stringify(HTML_NAMESPACE)}`
+      : JSON.stringify(namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE);
   push(
     state,
-    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE)}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
+    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${uri}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
 }
 
@@ -123,10 +135,14 @@ export function emitClaimHtmlNamespace(
   nodeExpr: string,
   where: string,
   anchor?: SpanLike,
+  context: ElementContext = 'html',
 ): void {
+  // The caller has already validated a foreign parent at its authored site.
+  const code = namespaceCode(context, state.hostVar);
+  const guard = code ? `if (!${code}) ` : '';
   push(
     state,
-    `${state.helpers.use('assertElementInHtmlNamespace')}(${nodeExpr}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
+    `${guard}${state.helpers.use('assertElementInHtmlNamespace')}(${nodeExpr}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
 }
 
@@ -210,11 +226,20 @@ export function emitClaimStaticAttributeSeed(
   );
 }
 
+/** HTML compares folded names. SVG DOM local names are case-sensitive. */
+export function claimedLocalName(state: EmitState, element: string, namespace: string): string {
+  if (namespace === '1') return `${element}.localName`;
+  const html = `${state.helpers.global('String')}(${element}.localName || ${element}.tagName || "").toLowerCase()`;
+  return namespace && namespace !== '2'
+    ? `(${namespace} === 1 ? ${element}.localName : ${html})`
+    : html;
+}
+
 export function tryEmitCompactElementClaim(
   state: EmitState,
   cursor: string,
   elementVar: string,
-  tag: string,
+  tagExpr: string,
   attributes: readonly FunctionModelAttribute[],
   namespace: OwnNamespace | undefined,
   emptyChildren: boolean,
@@ -228,14 +253,16 @@ export function tryEmitCompactElementClaim(
   compact.usedFile = true;
   compact.usedClaimEl = true;
   if (namespace === 'svg') compact.usedSvg = true;
-  if (namespace === 'html-in-svg') compact.usedHtmlInSvg = true;
-  const namespaceArg = namespace === 'svg' ? ', 1' : namespace === 'html-in-svg' ? ', 2' : '';
+  if (namespace === 'html-in-svg' || namespace === 'inherited' || namespace === 'recipe')
+    compact.usedHtmlInSvg = true;
+  const namespaceArg =
+    namespace === undefined ? '' : `, ${namespaceCode(namespace, state.hostVar)}`;
   const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
   const line = anchor?.line ?? 0;
   const column = anchor?.column ?? 0;
   push(
     state,
-    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg});`,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg});`,
     anchor,
   );
   return true;
@@ -303,10 +330,10 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
     lines.push(
       `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${own ? ', ns' : ''}) {`,
       '    const el = cursor.node;',
-      '    const origin = line === 0 ? undefined : { file: __oe_file, line, column };',
+      `    const origin = line === 0 ? ${state.helpers.global('undefined')} : { file: __oe_file, line, column };`,
       `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,
       '    cursor.node = el.nextSibling;',
-      `    if (el.nodeType !== 1 || String(el.localName || el.tagName || "").toLowerCase() !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
+      `    if (el.nodeType !== 1 || ${claimedLocalName(state, 'el', own ? 'ns' : '')} !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
       `    ${namespaceCheck}`,
       `    ${assertSeed}(el, attrs, where, skip, origin);`,
       `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where, origin);`,

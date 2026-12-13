@@ -41,7 +41,6 @@ import {
   repoRoot,
   subpathLabel,
 } from './api-reference-surface.ts';
-import { readConfigOptions } from './api-reference-config-options.ts';
 import { renderApiReferenceModule } from './api-reference-render.ts';
 import { entryPrograms, isTypeScriptEntry } from '../../tools/lib/typescript-ast.ts';
 import {
@@ -135,7 +134,6 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
     records.push({
       id: shortName,
       name: info.name,
-      importPath: info.name,
       supportedSubpaths,
       internalSubpaths,
       subpaths,
@@ -166,9 +164,7 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
   }
   elements.sort((a, b) => a.tag.localeCompare(b.tag));
 
-  const configOptions = readConfigOptions(load);
-
-  return { packages: records, elements, configOptions, failures };
+  return { packages: records, elements, failures };
 }
 
 if (import.meta.main) {

@@ -51,11 +51,16 @@ for (const [prefix, idle, success, failure] of [
         },
       });
     });
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${prefix}/guide/getting-started/`);
     const block = page.locator('.article-content open-code-block').first();
     const visibleCopy = block.getByRole('button', { name: idle, exact: true });
     const expected = await block.evaluate((host) => host.textContent);
     expect(expected).toContain('npm run dev');
+    await expect(visibleCopy).toBeVisible();
+    const button = (await visibleCopy.boundingBox())!;
+    const code = (await block.locator('pre code').boundingBox())!;
+    expect(code.y).toBeGreaterThan(button.y + button.height);
 
     await visibleCopy.click();
     await expect(block.getByRole('button', { name: success, exact: true })).toBeVisible();

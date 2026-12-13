@@ -86,6 +86,9 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
     expect(client!.ssrHostExport).toBeNull();
     expect(client!.lightSsr).toBe(false);
     expect(client!.classCandidates).toEqual(['panel', 'shell']);
+    expect(client!.code).toContain(
+      'createGeneratedElementClassWithFeatures as __oe_createElementClass',
+    );
     expect(client!.code).toContain('function SearchPanel__mount(');
     expect(client!.code).toContain('function SearchPanel__claim(');
     expect(client!.code).toContain('name: "query"');
@@ -114,6 +117,12 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
         clientBundle: true,
       },
     );
+    expect(ssrEnabled!.code).toContain(
+      'createGeneratedElementClassWithFeatures as __oe_createElementClass',
+    );
+    expect(client!.code).toContain(
+      'createGeneratedLightElementClassWithFeatures as __oe_createElementClass',
+    );
     expect(ssrEnabled!.lightSsr).toBe(true);
     expect(ssrEnabled!.code).toContain('ssrProducer: LightBanner__ssr,');
     expect(client!.lightSsr).toBe(false);
@@ -122,6 +131,17 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
     expect(client!.code).not.toContain('LightBanner__ssr');
     expect(client!.code).toContain('function LightBanner__mount(');
     expect(client!.code).toContain('function LightBanner__claim(');
+  });
+
+  test('clientBundle uses the light factory for the default root', () => {
+    const client = compileGeneratedElementCrossModuleIfAdmitted(
+      lightSource.replace("  root: 'light',", ''),
+      'app/islands/light-banner.tsx',
+      { site: { tag: 'light-banner' }, componentModules: null, clientBundle: true },
+    );
+    expect(client!.code).toContain(
+      'createGeneratedLightElementClassWithFeatures as __oe_createElementClass',
+    );
   });
 
   test('clientBundle: true omits <Name>__ssr and ssr: entry field in recipe modules', () => {

@@ -11,7 +11,12 @@
 import ts from 'typescript';
 import { isComponentTag } from './attribute-classification.ts';
 import type { ScopeDiagnostic } from './scope-resolution.ts';
-import { CONTEXT_REFUSAL_FACTS, isNewTarget, sourceSpan } from './scope-resolution-contract.ts';
+import {
+  CONTEXT_REFUSAL_FACTS,
+  isNewTarget,
+  sourceSpan,
+  unwrapExpression,
+} from './scope-resolution-contract.ts';
 
 /** `true` for the JSX nodes M03 replaces with recipe references. */
 export function isJsxNode(node: ts.Node): boolean {
@@ -38,17 +43,13 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   if (ts.isPropertyAccessExpression(parent)) return parent.expression === node;
   if (ts.isQualifiedName(parent)) return false;
   if (ts.isPropertyAssignment(parent)) return parent.name !== node;
-  if (ts.isShorthandPropertyAssignment(parent)) return parent.name === node;
-  if (ts.isBindingElement(parent)) return false;
-  // A declaration's NAME is not a value read, but its INITIALIZER expression
-  // is: `const x = a`, `f(a = 1, …)` and a property initializer all evaluate
-  // the identifier. (Treating the whole declaration kind as non-value hid a
-  // resource's initializer from the props-member rewrite and from the
-  // `arguments`/`eval` refusals.)
-  if (ts.isVariableDeclaration(parent) || ts.isParameter(parent)) {
-    return parent.initializer === node;
-  }
-  if (ts.isPropertyDeclaration(parent)) {
+  // Only the initializer reads a value, including in `{ key: local = fallback }`.
+  if (
+    ts.isBindingElement(parent) ||
+    ts.isVariableDeclaration(parent) ||
+    ts.isParameter(parent) ||
+    ts.isPropertyDeclaration(parent)
+  ) {
     return parent.initializer === node;
   }
   if (
@@ -88,10 +89,53 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   return true;
 }
 
-/** Escape checks also need the value read by a destructuring default. */
-export function isRuntimeBindingRead(node: ts.Identifier): boolean {
-  const parent = node.parent;
-  return isValueIdentifier(node) || (ts.isBindingElement(parent) && parent.initializer === node);
+/** Follow a binding through transparent wrappers and nested assignment patterns.
+ * A member access ends the walk: writing obj.value never rebinds obj. */
+export function isBindingWrite(target: ts.Identifier | ts.BinaryExpression): boolean {
+  let throughAggregate = false;
+  for (let child: ts.Node = target; child.parent; child = child.parent) {
+    const parent = child.parent;
+    if (ts.isBinaryExpression(parent)) {
+      const operator = parent.operatorToken.kind;
+      return (
+        parent.left === child &&
+        operator >= ts.SyntaxKind.FirstAssignment &&
+        operator <= ts.SyntaxKind.LastAssignment
+      );
+    }
+    // Deleting a temporary object or array only reads its contents.
+    if (ts.isDeleteExpression(parent)) return !throughAggregate;
+    if (ts.isPostfixUnaryExpression(parent)) return true;
+    if (ts.isPrefixUnaryExpression(parent)) {
+      return (
+        parent.operator === ts.SyntaxKind.PlusPlusToken ||
+        parent.operator === ts.SyntaxKind.MinusMinusToken
+      );
+    }
+    if (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) {
+      return parent.initializer === child;
+    }
+    if (ts.isShorthandPropertyAssignment(parent)) {
+      if (parent.name !== child) return false;
+      if (parent.objectAssignmentInitializer !== undefined) return true;
+      continue;
+    }
+    if (ts.isObjectLiteralExpression(parent) || ts.isArrayLiteralExpression(parent)) {
+      throughAggregate = true;
+      continue;
+    }
+    if (
+      ts.isPropertyAssignment(parent) ||
+      ts.isSpreadElement(parent) ||
+      ts.isSpreadAssignment(parent) ||
+      ts.isExpressionWithTypeArguments(parent) ||
+      unwrapExpression(parent) !== parent
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return false;
 }
 
 /** An await is deferred only inside the proven listener's async body. */

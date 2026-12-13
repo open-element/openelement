@@ -36,6 +36,9 @@ export const openElement = defineIslandConfig({ root: 'light', ssr: true });
 const CHILD_SOURCE = `export function Child(props) {
   return <p class="child">{props.label}</p>;
 }
+export function Dot(props) {
+  return <circle data-label={props.label} />;
+}
 `;
 
 /**
@@ -69,11 +72,15 @@ export default function ShadowRoot() {
 }
 `;
 
-const LIST_PARENT_SOURCE = `${SIDECAR}import { Child } from './child.tsx';
+const LIST_PARENT_SOURCE = `${SIDECAR}import { Child, Dot } from './child.tsx';
 import { signal } from '@openelement/element';
 export default function ListRoot() {
   const rows = signal([{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]);
-  return <section>{rows.value.map((row) => <Child key={row.id} {...row} />)}</section>;
+  return <section>
+    <svg><Dot label={rows.value[0].label} /></svg>
+    <Dot label={rows.value[0].label} />
+    {rows.value.map((row) => <Child key={row.id} {...row} />)}
+  </section>;
 }
 `;
 
@@ -105,11 +112,13 @@ function occurrences(haystack: string, needle: string): number {
 
 async function buildFixture(): Promise<Fixture> {
   const child = compileGeneratedRecipeModuleIfAdmitted(CHILD_SOURCE, CHILD_FILE, {
-    recipeModule: { components: ['Child'] },
+    recipeModule: { components: ['Child', 'Dot'] },
   });
   if (child === null) throw new Error('the recipe lane refused the child fixture');
   const componentModules = (specifier: string) =>
-    specifier === './child.tsx' ? { moduleId: CHILD_MODULE_ID, components: ['Child'] } : null;
+    specifier === './child.tsx'
+      ? { moduleId: CHILD_MODULE_ID, components: ['Child', 'Dot'] }
+      : null;
   const compileParent = (source: string, file: string, tag: string) => {
     const compiled = compileGeneratedElementCrossModuleIfAdmitted(source, file, {
       site: { tag },
@@ -211,6 +220,10 @@ for (const engine of engines()) {
           { id: 'a', label: 'A' },
           { id: 'b', label: 'B' },
         ]);
+        const dots = (root: Element) => [...root.querySelectorAll('circle')];
+        const labels = (root: Element) =>
+          dots(root).map((dot) => [dot instanceof SVGElement, dot.getAttribute('data-label')]);
+        const originalDots = dots(host);
         const paragraphs = () => [...host.querySelectorAll('p.child')];
         const before = paragraphs();
         const observation = test.observe(host);
@@ -229,6 +242,12 @@ for (const engine of engines()) {
         const updated = paragraphs();
         const reorderedSame = updated[0] === before[1] && updated[1] === before[0];
         const updatedText = updated.map((node) => node.textContent);
+        const adoptedDots = originalDots.every((node, i) => node === dots(host)[i]);
+        const updatedDots = labels(host);
+        const fresh = document.createElement('div');
+        const mount = api.insertRecipe(scope, recipe, fresh);
+        const mountedDots = labels(fresh);
+        mount.dispose(true);
         projection.dispose(true);
         observation.disconnect();
         return {
@@ -236,6 +255,9 @@ for (const engine of engines()) {
           claimMutations,
           reorderedSame,
           updatedText,
+          adoptedDots,
+          updatedDots,
+          mountedDots,
           remaining: host.childNodes.length,
         };
       }, fixture.listWire);
@@ -244,21 +266,23 @@ for (const engine of engines()) {
         claimMutations: [],
         reorderedSame: true,
         updatedText: ['B2', 'A2'],
+        adoptedDots: true,
+        updatedDots: [
+          [true, 'B2'],
+          [false, 'B2'],
+        ],
+        mountedDots: [
+          [true, 'B2'],
+          [false, 'B2'],
+        ],
         remaining: 0,
       });
     });
 
     test('SSR bytes parse into the claimed region with zero claim-period mutations', async () => {
-      const result = (await page.evaluate(
+      const result = await page.evaluate(
         async ({ serverHtml }: { serverHtml: string }) => {
-          interface Runtime {
-            readonly claimRecipe: BrowserApi['claimRecipe'];
-            readonly insertRecipe: BrowserApi['insertRecipe'];
-            readonly LifetimeScope: BrowserApi['LifetimeScope'];
-            readonly createRootRecipe: BrowserApi['createRootRecipe'];
-            readonly signal: BrowserApi['signal'];
-          }
-          const api = (globalThis as unknown as { __oeCrossModule: Runtime }).__oeCrossModule;
+          const api = (globalThis as unknown as { __oeCrossModule: BrowserApi }).__oeCrossModule;
           const test = (globalThis as unknown as { __oeTest: PageTestHelpers }).__oeTest;
           document.body.innerHTML = '<div id="host"></div><div id="mount"></div>';
           const host = document.getElementById('host') as HTMLElement;
@@ -309,15 +333,7 @@ for (const engine of engines()) {
           };
         },
         { serverHtml: fixture.rootWire },
-      )) as {
-        mountHtml: string;
-        claimMutations: string[];
-        claimed: number;
-        paragraphs: number;
-        texts: (string | null)[];
-        beforeDispose: { identity: boolean; sameNodes: boolean; text: string | null; wire: string };
-        afterDisposeChildren: number;
-      };
+      );
       // The claim adopts the server DOM: no write, no insert, no remove.
       expect(result.claimMutations).toEqual([]);
       expect(result.claimed).toBe(1);
@@ -333,15 +349,9 @@ for (const engine of engines()) {
     });
 
     test('(a) claim-then-update refreshes the imported child slot in place', async () => {
-      const result = (await page.evaluate(
+      const result = await page.evaluate(
         async ({ serverHtml }: { serverHtml: string }) => {
-          interface Runtime {
-            readonly claimRecipe: BrowserApi['claimRecipe'];
-            readonly LifetimeScope: BrowserApi['LifetimeScope'];
-            readonly createRootRecipe: BrowserApi['createRootRecipe'];
-            readonly signal: BrowserApi['signal'];
-          }
-          const api = (globalThis as unknown as { __oeCrossModule: Runtime }).__oeCrossModule;
+          const api = (globalThis as unknown as { __oeCrossModule: BrowserApi }).__oeCrossModule;
           const test = (globalThis as unknown as { __oeTest: PageTestHelpers }).__oeTest;
           document.body.innerHTML = '<div id="host"></div>';
           const host = document.getElementById('host') as HTMLElement;
@@ -377,14 +387,7 @@ for (const engine of engines()) {
           };
         },
         { serverHtml: fixture.rootWire },
-      )) as {
-        claimMutations: string[];
-        updateMutations: string[];
-        firstText: string | null;
-        afterTexts: (string | null)[];
-        identity: boolean;
-        secondIdentity: boolean;
-      };
+      );
       expect(result.claimMutations).toEqual([]);
       // One text write, no rebuild: the node adopted at claim time survives.
       expect(result.updateMutations).toEqual(['characterData']);
@@ -396,14 +399,8 @@ for (const engine of engines()) {
     });
 
     test('(b) disconnect/reconnect retains the root and preserves the composed state', async () => {
-      const result = (await page.evaluate(async () => {
-        interface Runtime {
-          readonly insertRecipe: BrowserApi['insertRecipe'];
-          readonly LifetimeScope: BrowserApi['LifetimeScope'];
-          readonly createRootRecipe: BrowserApi['createRootRecipe'];
-          readonly signal: BrowserApi['signal'];
-        }
-        const api = (globalThis as unknown as { __oeCrossModule: Runtime }).__oeCrossModule;
+      const result = await page.evaluate(async () => {
+        const api = (globalThis as unknown as { __oeCrossModule: BrowserApi }).__oeCrossModule;
         const test = (globalThis as unknown as { __oeTest: PageTestHelpers }).__oeTest;
         document.body.innerHTML = '<div id="first"></div><div id="second"></div>';
         const firstHost = document.getElementById('first') as HTMLElement;
@@ -441,16 +438,7 @@ for (const engine of engines()) {
           renderedChild,
           afterDispose,
         };
-      })) as {
-        mounted: string | null;
-        beforeDisconnect: string | null;
-        detached: boolean;
-        detachedText: string | null;
-        reattached: boolean;
-        afterReconnect: string | null;
-        renderedChild: boolean;
-        afterDispose: number;
-      };
+      });
       expect(result.mounted).toBe('helloa');
       expect(result.beforeDisconnect).toBe('hellob');
       expect(result.detached).toBe(true);
@@ -463,15 +451,9 @@ for (const engine of engines()) {
     });
 
     test('(c) a mismatched child claim fails closed and writes nothing to the borrowed DOM', async () => {
-      const result = (await page.evaluate(
+      const result = await page.evaluate(
         async ({ serverHtml }: { serverHtml: string }) => {
-          interface Runtime {
-            readonly claimRecipe: BrowserApi['claimRecipe'];
-            readonly LifetimeScope: BrowserApi['LifetimeScope'];
-            readonly createRootRecipe: BrowserApi['createRootRecipe'];
-            readonly signal: BrowserApi['signal'];
-          }
-          const api = (globalThis as unknown as { __oeCrossModule: Runtime }).__oeCrossModule;
+          const api = (globalThis as unknown as { __oeCrossModule: BrowserApi }).__oeCrossModule;
           const test = (globalThis as unknown as { __oeTest: PageTestHelpers }).__oeTest;
           // Corrupt the composed child region: the parent is intact, the child
           // tag is not what the generated claim expects.
@@ -544,18 +526,7 @@ for (const engine of engines()) {
           };
         },
         { serverHtml: fixture.rootWire },
-      )) as {
-        failedCode: string | null;
-        failedMessage: string;
-        claimMutations: string[];
-        unchanged: boolean;
-        postFailureMutations: string[];
-        recoveryError: string;
-        recoveryMutations: string[];
-        recoveredTexts: (string | null)[];
-        recoveryUpdate: string[];
-        updatedTexts: (string | null)[];
-      };
+      );
       expect(result.failedCode).toBe('OEIR_LEAF_CLAIM_MISMATCH');
       expect(result.failedMessage).toMatch(/expected element 'p'/);
       // Borrowed DOM kept byte-identical; no writes during the failed claim.
@@ -572,14 +543,8 @@ for (const engine of engines()) {
     });
 
     test('(d) two instances of the same parent compose isolated child state', async () => {
-      const result = (await page.evaluate(async () => {
-        interface Runtime {
-          readonly insertRecipe: BrowserApi['insertRecipe'];
-          readonly LifetimeScope: BrowserApi['LifetimeScope'];
-          readonly createRootRecipe: BrowserApi['createRootRecipe'];
-          readonly signal: BrowserApi['signal'];
-        }
-        const api = (globalThis as unknown as { __oeCrossModule: Runtime }).__oeCrossModule;
+      const result = await page.evaluate(async () => {
+        const api = (globalThis as unknown as { __oeCrossModule: BrowserApi }).__oeCrossModule;
         const test = (globalThis as unknown as { __oeTest: PageTestHelpers }).__oeTest;
         document.body.innerHTML = '<div id="a"></div><div id="b"></div>';
         const hostA = document.getElementById('a') as HTMLElement;
@@ -614,14 +579,7 @@ for (const engine of engines()) {
           afterDisposeA,
           bAfterDispose: hostB.childNodes.length,
         };
-      })) as {
-        initial: { a: (string | null)[]; b: (string | null)[] };
-        afterA: { a: (string | null)[]; b: (string | null)[] };
-        afterB: { a: (string | null)[]; b: (string | null)[] };
-        distinctNodes: boolean;
-        afterDisposeA: { a: number; b: (string | null)[] };
-        bAfterDispose: number;
-      };
+      });
       expect(result.initial).toEqual({ a: ['hello', 'one'], b: ['hello', 'two'] });
       expect(result.afterA).toEqual({ a: ['hello', 'ONE'], b: ['hello', 'two'] });
       expect(result.afterB).toEqual({ a: ['hello', 'ONE'], b: ['hello', 'TWO'] });
@@ -639,17 +597,9 @@ for (const engine of engines()) {
       expect(fixture.lightCode).toContain('root: "light"');
       expect(fixture.shadowCode).toContain('root: "shadow-open"');
 
-      const result = (await page.evaluate(
+      const result = await page.evaluate(
         async ({ lightHtml, shadowHtml }: { lightHtml: string; shadowHtml: string }) => {
-          interface Runtime {
-            readonly claimRecipe: BrowserApi['claimRecipe'];
-            readonly insertRecipe: BrowserApi['insertRecipe'];
-            readonly LifetimeScope: BrowserApi['LifetimeScope'];
-            readonly createLightRootRecipe: BrowserApi['createLightRootRecipe'];
-            readonly createShadowRootRecipe: BrowserApi['createShadowRootRecipe'];
-            readonly signal: BrowserApi['signal'];
-          }
-          const api = (globalThis as unknown as { __oeCrossModule: Runtime }).__oeCrossModule;
+          const api = (globalThis as unknown as { __oeCrossModule: BrowserApi }).__oeCrossModule;
           const test = (globalThis as unknown as { __oeTest: PageTestHelpers }).__oeTest;
           document.body.innerHTML =
             '<div id="light-claim"></div><div id="shadow-claim"></div>' +
@@ -749,16 +699,7 @@ for (const engine of engines()) {
           };
         },
         { lightHtml: fixture.lightWire, shadowHtml: fixture.shadowWire },
-      )) as {
-        lightClaimMutations: string[];
-        shadowClaimMutations: string[];
-        claimedTexts: { light: (string | null)[]; shadow: (string | null)[] };
-        lightUpdate: string[];
-        shadowUpdate: string[];
-        updatedTexts: { light: (string | null)[]; shadow: (string | null)[] };
-        mountTexts: { light: (string | null)[]; shadow: (string | null)[] };
-        distinctMountNodes: boolean;
-      };
+      );
       expect(result.lightClaimMutations).toEqual([]);
       expect(result.shadowClaimMutations).toEqual([]);
       expect(result.claimedTexts).toEqual({ light: ['light-a'], shadow: ['shadow-a'] });
@@ -770,14 +711,8 @@ for (const engine of engines()) {
     });
 
     test('the imported child refreshes its prop slot through host.propDeps', async () => {
-      const result = (await page.evaluate(async () => {
-        interface Runtime {
-          readonly insertRecipe: BrowserApi['insertRecipe'];
-          readonly LifetimeScope: BrowserApi['LifetimeScope'];
-          readonly signal: BrowserApi['signal'];
-          readonly childEntry: BrowserApi['childEntry'];
-        }
-        const api = (globalThis as unknown as { __oeCrossModule: Runtime }).__oeCrossModule;
+      const result = await page.evaluate(async () => {
+        const api = (globalThis as unknown as { __oeCrossModule: BrowserApi }).__oeCrossModule;
         const test = (globalThis as unknown as { __oeTest: PageTestHelpers }).__oeTest;
         const label = api.signal('a');
         document.body.innerHTML = '<div id="container"></div>';
@@ -802,12 +737,7 @@ for (const engine of engines()) {
         scope.dispose(true);
         observer.disconnect();
         return { before, after, mutations, identity };
-      })) as {
-        before: string | null;
-        after: string | null;
-        mutations: string[];
-        identity: boolean;
-      };
+      });
       expect(result.before).toBe('a');
       expect(result.after).toBe('b');
       // One text write, no rebuild: the node identity survives (per-read getter).

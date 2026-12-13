@@ -82,6 +82,7 @@ function wireThemeControls(doc: Document): void {
   const systemButton = doc.querySelector<HTMLButtonElement>('.oe-theme-system');
   const menuToggle = doc.querySelector<HTMLButtonElement>('[data-menu-theme-toggle]');
   const menuSystem = doc.querySelector<HTMLButtonElement>('[data-menu-theme-system]');
+  const menuMode = doc.querySelector<HTMLElement>('[data-menu-theme-mode]');
   const themeGroup = doc.querySelector<HTMLElement>('[data-theme-group]');
   const packageToggle = doc.querySelector<HTMLElement>('open-theme-toggle');
   let painting = false;
@@ -92,9 +93,7 @@ function wireThemeControls(doc: Document): void {
     const followsSystem = mode === 'system' ? 'true' : 'false';
     systemButton?.setAttribute('aria-pressed', followsSystem);
     menuSystem?.setAttribute('aria-pressed', followsSystem);
-    // The group name announces the active mode to assistive technology.
-    // The server renders a localized label for each mode on the group,
-    // and the controller selects the matching label.
+    // The header and the mobile menu share the localized name for this mode.
     if (themeGroup) {
       const label =
         mode === 'light'
@@ -102,7 +101,10 @@ function wireThemeControls(doc: Document): void {
           : mode === 'dark'
             ? themeGroup.dataset.themeLabelDark
             : themeGroup.dataset.themeLabelSystem;
-      if (label) themeGroup.setAttribute('aria-label', label);
+      if (label) {
+        themeGroup.setAttribute('aria-label', label);
+        if (menuMode) menuMode.textContent = label;
+      }
     }
   };
 

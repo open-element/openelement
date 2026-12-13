@@ -431,7 +431,7 @@ export function emitComponent(
     push(state, `const ${state.childrenRecipeVar} = ${MOUNT_PROPS}.children;`);
     push(
       state,
-      `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new Error("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
+      `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
     );
   }
   // Reusable JSX values (M06b1a-2): recipes are declared before the roots so
@@ -441,7 +441,9 @@ export function emitComponent(
   if (state.diagnostics.length > 0) {
     return refusedComponent(state.diagnostics);
   }
-  const rootDirectory = state.emitDirectoryMarkers ? staticElementDirectory(component.roots) : null;
+  const inherited = emission.inheritedNamespace.has(`c:${component.name}`);
+  const rootDirectory =
+    !inherited && state.emitDirectoryMarkers ? staticElementDirectory(component.roots) : null;
   if (rootDirectory !== null) {
     emitMountedDirectory(state, rootDirectory, records, {
       kind: 'array',
@@ -450,7 +452,7 @@ export function emitComponent(
   } else {
     for (const root of emissionNodes(state, component.roots)) {
       const sink: SinkEntry[] = [];
-      emitNode(state, root, sink, records);
+      emitNode(state, root, sink, records, inherited ? 'inherited' : 'html');
       appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
     }
   }

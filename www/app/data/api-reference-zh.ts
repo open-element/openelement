@@ -344,6 +344,7 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/router/src/config.ts#OpenElementHeadScript', '`head.scripts` 接受的一条结构化 `<script src>` 描述记录。'],
   ['packages/router/src/config.ts#OpenElementI18nConfig', '配置构建的语言及其路由前缀。'],
   ['packages/router/src/config.ts#OpenElementUserConfig', '`openelement.config.ts` 接受的覆盖选项。遇到未知键时拒绝该配置。'],
+  ['packages/router/src/config.ts#TailwindOptions', '设置 `tailwind: true` 可使用默认主题和组件包提供的样式源。显式启用 Tailwind 时，文档样式表还会包含 Preflight 重置样式。'],
   ['packages/router/src/config.ts#resolveDirs', '为 `dirs` 补齐默认值，解析 `routes`、`islands`、`components` 三个源码目录及约定使用的共同基目录 `base`。'],
   ['packages/router/src/document.ts#PageHeadAlternate', '一条 `<link rel="alternate">` 记录，通常带有 `hreflang`。'],
   ['packages/router/src/document.ts#ResolvedDocumentLink', '规范化后的 `<link>` 记录，由序列化器输出到 `<head>`。'],

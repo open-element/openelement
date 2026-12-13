@@ -97,14 +97,14 @@ Why the bound is where it is: a branch has to lower to a serializable test that 
 
 A keyed list (an `each` block) reuses the DOM it already built: `props.rows.map((row) => <li key={row.id}>{row.label}</li>)`. The runtime derives each item's identity from the declared key field and diffs a new array against the entries it already has — unchanged keys keep their nodes, new keys build, missing keys dispose.
 
-Two boundaries follow, both deliberate:
+Keep two things in mind when updating a list.
 
-- **Event channels stay outside the list template.** A handler *inside* a per-item template needs a per-entry update hook, which this release does not ship; the compiler refuses it with `OEIR_LEAF_UNSUPPORTED_ATTRIBUTE` rather than binding a handler that would read a stale item. Put the handler on the surrounding element and let it read the item through state the list itself declares.
-- **Identity is the key, values are read from the item.** An entry re-renders from the item object it currently holds; when an update hands back the *same* object reference, its slots are already the projection of that object and the slot walk is skipped entirely. Reassigning a field in place (`rows[3].label = …`) therefore changes an object the runtime has no reason to re-read — the same reference-comparison boundary a `signal()` holding an object draws. Produce a new item (`{ ...row, label }`) or a new array instead. This is a performance boundary, not an accident: it is what keeps the common update proportional to what actually changed.
+- **Handle events on the parent.** Use the row key to look up the current item. An event handler inside a row template produces `OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`.
+- **The key identifies the node to reuse.** When the list receives an update, it reads each item again. Mutating `rows[3].label` alone sends no notification. Replace the changed item with `{ ...row, label }` and assign the new array to the signal.
 
 ## Measuring updates
 
-The in-repo js-framework-benchmark harness was removed on 2026-10-03; the upstream benchmark lane lives on the fork.
+Record list creation, a label change and a row swap separately in the Performance panel of your browser. Compare scripting, layout and paint time. Use the Elements panel to check whether a row with the same key keeps its node.
 
 ## See also
 

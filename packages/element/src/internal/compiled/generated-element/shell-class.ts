@@ -34,6 +34,7 @@ import {
   hostFor,
   snapshotProps,
   ensureInstance,
+  lightRootFor,
   rootFor,
   runErrorHandlers,
   NO_LIVE_SCOPE_SIGNAL,
@@ -60,6 +61,24 @@ function disposeGeneratedContext(state: ElementState): void {
 export function createGeneratedElementClassWithFeatures<P extends object = Record<string, unknown>>(
   descriptor: GeneratedElementDescriptor<P>,
   features: GeneratedElementFeatures,
+): GeneratedElementConstructor {
+  return buildGeneratedElementClass(descriptor, features, rootFor);
+}
+
+/** Document client bundles can omit shadow discovery for known light hosts. */
+export function createGeneratedLightElementClassWithFeatures<
+  P extends object = Record<string, unknown>,
+>(
+  descriptor: GeneratedElementDescriptor<P>,
+  features: GeneratedElementFeatures,
+): GeneratedElementConstructor {
+  return buildGeneratedElementClass(descriptor, features, lightRootFor);
+}
+
+function buildGeneratedElementClass<P extends object>(
+  descriptor: GeneratedElementDescriptor<P>,
+  features: GeneratedElementFeatures,
+  resolveRoot: typeof rootFor,
 ): GeneratedElementConstructor {
   const Form = features.form;
   const properties = features.properties as PropertyRuntime | undefined;
@@ -159,7 +178,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
       const previousRenderedProps = state.renderedProps;
       let retainedProps = previousRenderedProps;
       try {
-        const parent = rootFor(this, state);
+        const parent = resolveRoot(this, state);
         // 2026-11-20 client style adoption: a client-only island's shadow root
         // comes into existence only now, so this is the first moment its
         // declared sheets have a target. The scope is element-lifetime and

@@ -153,6 +153,39 @@ export function Card(props: { ${propsType} }) {
 // ─── 1. Text position ─────────────────────────────────────────────────
 
 describe('matrix: text position', () => {
+  test('list tags preserve escaping, read order, void markup and sink errors', async () => {
+    const source = card(
+      '<ul>{props.rows.map(row => <li key={row.id}><b>{row.label}</b><br/><a href={row.url}>{row.label}</a></li>)}</ul>',
+      'rows: Array<{ id: number; label: string; url: string }>',
+    );
+    const reads: string[] = [];
+    const row = {
+      get id() {
+        throw new Error('server keys are not rendered');
+      },
+      get label() {
+        reads.push('label');
+        return '<&>';
+      },
+      get url() {
+        reads.push('url');
+        return '/page';
+      },
+    };
+    const rows: (typeof row)[] = [];
+    rows[1] = row;
+    expect(await renderOf(source, { rows })).toBe(
+      '<ul><li><b>&lt;&amp;&gt;</b><br><a href="/page">&lt;&amp;&gt;</a></li></ul>',
+    );
+    expect(reads).toEqual(['label', 'url', 'label']);
+    const unsafe = await renderErrorOf(source, { rows: [{ url: 'javascript:alert(1)' }] });
+    expect(unsafe.code).toBe('OE_UNSAFE_URL_SINK');
+    const pending = await renderErrorOf(source, { rows: [{ label: Promise.resolve('x') }] });
+    expect(pending.code).toBe('OE_SERVER_TEXT_THENABLE');
+    const raw = diagnosticsOf(source.replace('<b>{row.label}</b>', '<script>{row.label}</script>'));
+    expect(raw[0]?.code).toBe('OEC9010');
+  });
+
   test('a <script> payload in dynamic text is escaped, never live markup', async () => {
     const html = await renderOf(card('<p>{props.bio}</p>', 'bio: string'), {
       bio: '<script>alert(1)</script>',

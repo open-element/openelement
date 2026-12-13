@@ -1,5 +1,14 @@
-/* The island shadow host's box; the row and clock are authored as Tailwind
-   utilities in live-timer.tsx. */
 :host {
   display: inline-block;
+  color: var(--color-ink-soft);
+  font-size: 0.9rem;
+  line-height: 2.75rem;
+}
+
+#elapsed {
+  margin-inline-end: 0.25rem;
+  color: var(--color-brand);
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

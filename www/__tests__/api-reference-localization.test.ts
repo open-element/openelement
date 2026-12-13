@@ -10,7 +10,7 @@ type ExportRow = {
   anchor: string;
   source: { path: string; line: number };
   summary: string;
-  options: readonly { name: string }[];
+  options: readonly { name: string; type: string }[];
 };
 
 const exports = apiReference.packages.flatMap<ExportRow>((pkg) =>
@@ -63,6 +63,22 @@ test('the same export fragments offer concise descriptions in both languages', (
 test('published option paths spell computed keys without compiler-generated symbol IDs', () => {
   const names = exports.flatMap((row) => row.options.map((option) => option.name));
   expect(names.filter((name) => /__@|\.\[/.test(name))).toEqual([]);
-  expect(names).toContain('key[Symbol.toPrimitive]');
+  expect(names).toContain('key');
+  expect(names.filter((name) => /^(key\[Symbol\.|status\.toFixed)/.test(name))).toEqual([]);
   expect(names).toContain('[Symbol.iterator]');
+});
+
+test('the reference distinguishes file configuration from the Vite plugin and platform parameters', () => {
+  const options = (anchor: string) =>
+    Object.fromEntries(
+      exports.find((row) => row.anchor === anchor)!.options.map(({ name, type }) => [name, type]),
+    );
+  const config = options('api-router-root-defineConfig');
+  const plugin = options('api-router-vite-openElement');
+  expect(config['dirs.routes']).toBe('string');
+  expect(config['inject.stylesheets']).toBeUndefined();
+  expect(plugin['inject.stylesheets']).toBeDefined();
+  expect(config.renderer).toBe('"native"');
+  expect(plugin.renderer).toBe(config.renderer);
+  expect(options('api-router-server-runtime-createRequestScope')).toEqual({});
 });

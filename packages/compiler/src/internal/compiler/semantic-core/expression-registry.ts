@@ -224,11 +224,10 @@ const PROPS_MEMBER_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * dependency and subscription stay a single props member.
  *
  * A19-01 close-out: a DEFAULTED binding lowers to a parenthesized conditional
- * `(props.<path> === undefined ? <literal> : props.<path>)`. The predicate is
- * EXACTLY `=== undefined` — never `??`, never a falsy test — so a supplied
- * `false`, `0` or `""` survives. The literal is rebuilt synthetically (never
- * the authored node) so the anchor walk cannot leave a marker comment on a node
- * of the authored tree.
+ * `(props.<path> === void 0 ? <literal> : props.<path>)`. Using `void 0` keeps
+ * the comparison correct when a callback binds `undefined`. Supplied values
+ * including `false`, `0` and `""` survive. The synthetic literal keeps anchor
+ * comments off the authored tree.
  */
 function rewritePropsMemberRead(
   module: ResolvedModule,
@@ -275,7 +274,7 @@ function rewritePropsMemberRead(
       ts.factory.createBinaryExpression(
         access(),
         ts.SyntaxKind.EqualsEqualsEqualsToken,
-        ts.factory.createIdentifier('undefined'),
+        ts.factory.createVoidZero(),
       ),
       ts.factory.createToken(ts.SyntaxKind.QuestionToken),
       literal,

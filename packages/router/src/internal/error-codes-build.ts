@@ -428,32 +428,18 @@ export const RouteScanErrorCode = {
   DOCUMENT_STYLE_LINKS_INCOMPLETE: 'OE_ROUTE_SCAN_DOCUMENT_STYLE_LINKS_INCOMPLETE',
 } as const;
 
-/**
- * Stable codes for the Tailwind entry seam (`vite/tailwind.ts`). Phase
- * `build`: the entry is an opt-in delivery (alpha9 C2 #1505; externalized in
- * the alpha15 S lane) — the app's declared style sources are compiled by the
- * OFFICIAL `@tailwindcss/vite` pipeline inside the client build and the
- * emitted stylesheet is linked in the document head, so the only failure this
- * seam owns is the peer's absence.
- */
+/** Style engine selection, sources and compilation errors. */
 export const PresetErrorCode = {
   /** The entry is enabled but `@tailwindcss/vite` is not resolvable. */
   TAILWIND_UNRESOLVABLE: 'OE_PRESET_TAILWIND_UNRESOLVABLE',
-  /**
-   * The application disabled the entry (`tailwind: false`) while an admitted
-   * component declaration requires the compile. Fails closed: the
-   * alternative is a component that ships without its presentation.
-   */
+  /** A component package requires compilation but the app disabled it. */
   TAILWIND_REQUIRED_DISABLED: 'OE_PRESET_TAILWIND_REQUIRED_DISABLED',
   /**
    * A declaration's declared source is not package-relative, or names a file
    * the installed package does not carry.
    */
   TAILWIND_SOURCE_UNRESOLVED: 'OE_PRESET_TAILWIND_SOURCE_UNRESOLVED',
-  /**
-   * The application declares both `tailwind` and `unocss`. The style entry has
-   * exactly one compiling engine and the winner must not depend on key order.
-   */
+  /** The application enabled both Tailwind and UnoCSS. */
   STYLE_PROVIDER_CONFLICT: 'OE_PRESET_STYLE_PROVIDER_CONFLICT',
   /**
    * An admitted component requires a utility dialect the selected provider

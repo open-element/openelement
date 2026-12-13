@@ -1,11 +1,13 @@
 /** Shared helpers for the M08 text-boundary browser suite. */
 import {
+  claimPage,
   compileFixture,
   createClaimSuite,
   type CompiledFixture as Fixture,
 } from './testlib/m08-browser-harness.ts';
 export { ssr, SETUPSUITE_TIMEOUT } from './testlib/m08-browser-harness.ts';
-import type { Page } from 'playwright';
+import type { JSHandle } from 'playwright';
+import { onTestFinished } from 'vitest';
 
 const FILE = '/proj/src/text-boundary-browser.tsx';
 
@@ -49,33 +51,14 @@ function TableCell(props) {
 
 const suite = createClaimSuite('M08-text-boundary');
 export const { setupSuite, teardownSuite } = suite;
-export let page: Page;
 let generated: Fixture | undefined;
 
-export interface Prepared {
-  readonly generated: Fixture;
-}
-
-export async function prepare(): Promise<Prepared> {
+export async function prepare(): Promise<{
+  generated: Fixture;
+  browser: JSHandle<ReturnType<typeof claimPage>>;
+}> {
   generated ??= compileFixture(SOURCE, FILE);
-  page = await suite.newPage(generated);
-  return { generated };
-}
-
-export interface PairSnapshot {
-  readonly claimError: string | null;
-  readonly claimMutations: number;
-  readonly nodes: readonly string[];
-  readonly sameRoot: boolean;
-  readonly sameStart: boolean;
-  readonly sameEnd: boolean;
-  readonly textA: string;
-  readonly textB: string;
-  readonly staticText: string;
-  readonly updateMutations: readonly string[];
-  readonly textBNodeSame: boolean;
-  readonly startSameAfterUpdate: boolean;
-  readonly endSameAfterUpdate: boolean;
-  readonly afterDefaultDispose: number;
-  readonly afterDetachDispose: number;
+  const page = await suite.newPage(generated);
+  onTestFinished(() => page.close());
+  return { generated, browser: await page.evaluateHandle(claimPage) };
 }

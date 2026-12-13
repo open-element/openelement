@@ -13,7 +13,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function makeApp(devClientScriptSrc: string | null = null) {
+function makeApp(devClientScriptSrc: string | null = null, middleware = false) {
   return createGeneratedApp({
     islands: { 'my-counter': '/counter.tsx', 'server-badge': '/badge.tsx' },
     clientIslandTags: ['my-counter'],
@@ -24,6 +24,7 @@ function makeApp(devClientScriptSrc: string | null = null) {
     defaultLocale: 'en',
     devClientScriptSrc,
     pageHandlerPaths: [],
+    fetchMiddleware: middleware ? [(_request, next) => next()] : [],
   });
 }
 
@@ -110,6 +111,48 @@ test('authored code that can introduce a host retains the existing bootstrap', (
   expect(app.clientScriptDescriptors('<p title="incomplete')).toHaveLength(1);
 });
 
+test('bare scripts and embedded documents select the full catalogue before later hosts', () => {
+  const app = makeApp();
+  const file = '/activate.js';
+  const asset = { file, strategy: 'load', activation: { file, children: [] } } as const;
+  app.setRequestTimeClientScript('/client.js', { 'my-counter': asset, 'late-host': asset });
+  const host = '<my-counter></my-counter>';
+  const catalogue = (html: string, head?: string) =>
+    JSON.parse(app.clientScriptDescriptors(html, head)[0]!.code!);
+  expect(catalogue('<main>' + host + '</main>')).toEqual([['my-counter', 'load', file]]);
+  const full = [
+    ['my-counter', 'load', file],
+    ['late-host', 'load', file],
+  ];
+  for (const executable of [
+    '<script></script>',
+    '<iframe></iframe>',
+    '<iframe sandbox onload="mount()"></iframe>',
+    '<object></object>',
+    '<embed>',
+    '<frame>',
+  ]) {
+    expect(catalogue(executable + host)).toEqual(full);
+    expect(catalogue(host, executable)).toEqual(full);
+  }
+});
+
+test('fetch middleware keeps all activations even when the current body has no hosts', () => {
+  const app = makeApp(null, true);
+  const file = '/activate.js';
+  const asset = { file, strategy: 'load', activation: { file, children: [] } } as const;
+  app.setRequestTimeClientScript('/client.js', { 'my-counter': asset, 'late-host': asset });
+  const full = [
+    ['my-counter', 'load', file],
+    ['late-host', 'load', file],
+  ];
+  for (const html of ['<p>Static</p>', '<my-counter></my-counter>']) {
+    const scripts = app.clientScriptDescriptors(html, '<title>Page</title>');
+    expect(JSON.parse(scripts[0]!.code!)).toEqual(full);
+    expect(scripts[1]).toEqual({ type: 'module', src: '/client.js' });
+  }
+});
+
 test('primitive generated state proves literal children while an opaque callback retains fallback', () => {
   const source = `
     import { signal as state } from '@openelement/element';
@@ -155,6 +198,7 @@ test('trusted JavaScript navigation carries late activations even before the fir
   expect(rows(host)).toEqual([['my-counter', 'load', file]]);
   for (const link of [
     '<a href="javascript:add()">Add</a>',
+    '<a href="JaVaScRiPt&#x3a;add()">Add</a>',
     '<a href="&#31;&#9;java&#115cript&colon;add()">Add</a>',
     '<a href="java&Tab;script&#58;add()">Add</a>',
     // V1-04: the protocol decoder is the ONE reader of the entity-decoded
@@ -180,6 +224,8 @@ test('trusted JavaScript navigation carries late activations even before the fir
     escaped,
     sandboxed,
     '<a href="/help#javascript:">Help</a>',
+    '<a href="javascript%3Aadd()">Relative URL</a>',
+    '<a href="javascript&colon">Incomplete reference</a>',
     '<a href="javascript://[">Invalid navigation URL</a>',
     '<a href="data:text/plain,Reference">Reference document</a>',
     '<a href="vbscript:">Legacy protocol</a>',

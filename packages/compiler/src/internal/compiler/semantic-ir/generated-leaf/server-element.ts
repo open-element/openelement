@@ -240,7 +240,7 @@ export function emitDynamicSsrElement(
       const multipleValueVar = nextName(state, 'selectMultipleValue');
       pushParts(
         state,
-        [`const ${multipleValueVar} = Boolean((`, { record }, '));'],
+        [`const ${multipleValueVar} = ${state.helpers.global('Boolean')}((`, { record }, '));'],
         attribute.span,
       );
       push(state, `${selectMultipleVar} = ${multipleValueVar};`, attribute.span);
@@ -263,7 +263,11 @@ export function emitDynamicSsrElement(
       const multipleValueVar = nextName(state, 'selectMultipleValue');
       pushParts(
         state,
-        [`const ${multipleValueVar} = attributeValueOf((`, { record }, '));'],
+        [
+          `const ${multipleValueVar} = ${state.helpers.use('attributeValueOf')}((`,
+          { record },
+          '));',
+        ],
         attribute.span,
       );
       push(state, `${selectMultipleVar} = ${multipleValueVar} !== null;`, attribute.span);
@@ -374,13 +378,13 @@ export function emitDynamicSsrElement(
     const textareaTextVar = nextName(state, 'textareaText');
     push(
       state,
-      `if (${textareaValueVar} !== null && ${textareaValueVar} !== undefined) {`,
+      `if (${textareaValueVar} !== null && ${textareaValueVar} !== ${state.helpers.global('undefined')}) {`,
       node.span,
     );
     state.indent += 1;
     push(
       state,
-      `const ${textareaTextVar} = displayValue(${textareaValueVar}).replace(/\\r\\n?/g, "\\n");`,
+      `const ${textareaTextVar} = ${state.helpers.use('displayValue')}(${textareaValueVar}).replace(/\\r\\n?/g, "\\n");`,
       node.span,
     );
     push(

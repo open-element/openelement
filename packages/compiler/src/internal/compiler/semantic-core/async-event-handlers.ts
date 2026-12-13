@@ -1,7 +1,7 @@
 /** Binding proof for deferred native event callbacks that contain await. */
 import ts from 'typescript';
 import { classifyIntrinsicAttribute, isComponentTag } from './attribute-classification.ts';
-import { isRuntimeBindingRead, isValueIdentifier } from './expression-refusals.ts';
+import { isValueIdentifier } from './expression-refusals.ts';
 import { hasIslandPolicyStatement } from './island-policy-statement.ts';
 import { unwrapExpression, type ResolvedModule } from './scope-resolution-contract.ts';
 
@@ -73,7 +73,7 @@ export function localAsyncEventBindings(
   const names = new Set(candidates.values());
   const visit = (node: ts.Node): void => {
     if (ts.isPartOfTypeNode(node)) return;
-    if (ts.isIdentifier(node) && names.has(node.text) && isRuntimeBindingRead(node)) {
+    if (ts.isIdentifier(node) && names.has(node.text) && isValueIdentifier(node)) {
       const start = resolved.resolveIdentifier(node)?.declarationSpan.start;
       if (start !== undefined && candidates.has(start) && node.getStart() !== start) {
         if (isNativeEventReference(node)) eventBindings.add(start);

@@ -1,17 +1,10 @@
 /**
- * @openelement/router - `openelement.config.ts` user configuration surface
- * (#1411 / D12, alpha.3; extended in alpha.4 by the config-schema review).
+ * @openelement/router configuration in `openelement.config.ts`.
  *
- * The framework options have exactly one home. In a generated app that home is
- * `openelement.config.ts`; the file is OPTIONAL and near-empty by default, and
- * every option it omits is provided by a file convention:
+ * The file is optional. The framework applies these defaults where available.
  *
- *   - design tokens: `app/styles/tokens.css` (inlined into the document head;
- *     a generic token channel — an app on the Tailwind entry typically names
- *     its sheet `theme.css` instead and reaches it through `tailwind.theme`,
- *     which replaces this convention for it: the sources compile through the
- *     official `@tailwindcss/vite` pipeline and the emitted stylesheet is
- *     linked as the document stylesheet, in dev and in the build alike)
+ *   - design tokens: `app/styles/tokens.css` in the document head. Including
+ *     this file in `tailwind.theme` or `unocss.theme` skips automatic inlining.
  *   - layout:        `app/layout.tsx` (auto-registered, deletable)
  *   - site title:    the `name` field of `package.json`
  *   - document head: `app/head.tsx` (structural head content, see below)
@@ -161,63 +154,35 @@ export interface OpenElementBuildConfig {
 }
 
 /**
- * Options for the opt-in Tailwind entry (alpha15 S lane; the pre-S "preset"
- * compiled the sources itself — this shape only declares them).
- *
- * `tailwind: true` enables the entry with no declared sources: the document
- * stylesheet is Tailwind's own default compile (`@import 'tailwindcss'`).
- *
- * The shape lives here, on the host-neutral config surface, and the Vite
- * build layer consumes it — the Framework-root declaration graph packed
- * consumers typecheck must never name `vite` (the packed-consumer gate's
- * declaration leak pattern).
+ * Tailwind options. Setting `tailwind: true` uses the default theme and
+ * package sources. Explicitly enabling Tailwind also includes Preflight.
  */
 export interface TailwindOptions {
   /**
-   * The style sources the entry `@import`s after Tailwind itself: package CSS
-   * specifiers (`@openelement/ui/theme.css`, `tailwindcss/theme.css`) or
-   * app-relative paths. Their `@theme` blocks, `@import`s and `url()` assets
-   * compile through the official `@tailwindcss/vite` pipeline into the
-   * document stylesheet — the router neither scans for classes nor transforms
-   * the compiled CSS.
+   * Package CSS specifiers or app-relative files to import after package
+   * sources. `@tailwindcss/vite` compiles their `@theme` blocks and imports.
    */
   theme?: string[];
 }
 
 /**
- * Options for the UnoCSS entry (alpha15 stage 2B) — the sibling of
- * {@linkcode TailwindOptions}, with the same shape and the same meaning of
- * every field. Declaring it selects UnoCSS as the application's style engine;
- * declaring it alongside `tailwind` is a conflict and fails closed.
- *
- * UnoCSS compiles from a configuration rather than from CSS entry text, so
- * the engine-specific half of the declaration lives in the project's own
- * `uno.config.ts` (presets, `theme`, shortcuts, extractors) — the router
- * loads it through the official `@unocss/config` loader and never
- * re-interprets it. What this key owns is the provider-neutral half:
- * `theme` names the token/role sources that ship in the document sheet.
- *
- * `unocss: true` enables the entry with no declared sources: the framework's
- * default preset (`presetWind4`, the `tailwind4` dialect) supplies the scale
- * layer and the declared utilities are compiled from the admitted candidates.
+ * UnoCSS options. Setting `unocss: true` uses the project's UnoCSS config
+ * and package sources. Without project presets the framework uses `presetWind4`.
  */
 export interface UnocssOptions {
   /**
-   * The style sources the document sheet carries after the preset's own theme
-   * layer: package CSS specifiers or app-relative paths. Plain CSS — an
-   * UnoCSS-generated document sheet is real CSS by the time it exists, so a
-   * role/token file (`open-props`, a package's `:root` block) is included
-   * verbatim and needs no engine-specific transform.
+   * Plain CSS files to include after package sources. Use package specifiers
+   * or app-relative paths. Tailwind `@theme` blocks are unsupported.
    */
   theme?: string[];
-  /** The project's own UnoCSS configuration file, app-relative. */
+  /** App-relative config path. Omit it to let UnoCSS discover `uno.config.ts`. */
   config?: string;
 }
 
 /** Overrides accepted by an `openelement.config.ts` file (unknown keys fail closed). */
 export interface OpenElementUserConfig {
-  /** Page renderer. Omit to keep the compiled native renderer. */
-  renderer?: 'native' | 'lit';
+  /** The native renderer is the only supported page renderer and the default. */
+  renderer?: 'native';
   /** Source roots; moves the tokens/layout/head conventions with them. */
   dirs?: OpenElementDirsConfig;
   /**
@@ -255,18 +220,15 @@ export interface OpenElementUserConfig {
    */
   viewTransition?: boolean;
   /**
-   * The Tailwind entry (alpha15 S lane, opt-in): the config-file home for the
-   * same option the inline `openElement(...)` face takes. `true` enables the
-   * entry with no declared sources; an object names the style sources that
-   * compile into the document stylesheet — see `TailwindOptions`
-   * (@openelement/router/vite).
+   * Set `true` or `{ theme }` to enable Tailwind. Leave `unocss` unset or `false`.
+   * If both keys are omitted, Tailwind runs only when a component package
+   * supplies style sources or requires compilation.
    */
   tailwind?: boolean | TailwindOptions;
   /**
-   * The UnoCSS entry (alpha15 stage 2B, opt-in): the sibling of `tailwind`.
-   * Declaring it selects UnoCSS as this application's style engine; declaring
-   * both keys is a conflict and fails closed — see `UnocssOptions`
-   * (@openelement/router/vite).
+   * Set `true` or `{ config, theme }` to enable UnoCSS. Leave `tailwind` unset
+   * or `false`. With neither engine enabled, `false` on either key disables
+   * automatic compilation. The build then fails if a package requires it.
    */
   unocss?: boolean | UnocssOptions;
   /**

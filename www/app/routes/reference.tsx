@@ -38,16 +38,10 @@ function brandProse(text: string): string {
 export interface ApiPackageItem {
   id: string;
   name: string;
-  importPath: string;
   copy: string;
-  note1: string;
-  note2: string;
-  note3: string;
-  export1: string;
-  export2: string;
-  export3: string;
-  export4: string;
-  export5: string;
+  notes: string;
+  subpaths: string;
+  exportsHref: string;
   kind: string;
   kindClass: string;
   kindLabel: string;
@@ -59,6 +53,7 @@ export interface ApiOptionRow {
   name: string;
   type: string;
   required: string;
+  entry: string;
   defaultValue: string;
   description: string;
 }
@@ -196,38 +191,29 @@ const authoredCopy: Record<string, AuthoredPackageCopy> = {
  * no authored copy — or authored copy for a package the truth no longer
  * lists — fails the build instead of silently drifting (#1158).
  */
-function projectPackages(): Array<{
-  id: string;
-  name: string;
-  importPath: string;
-  supportedSubpaths: readonly string[];
-  internalSubpaths: readonly string[];
-  authored: AuthoredPackageCopy;
-}> {
+function projectPackages(locale: Locale): ApiPackageItem[] {
   const generatedIds = new Set<string>();
   const projected = apiReference.packages.map((pkg) => {
     generatedIds.add(pkg.id);
     const authored = authoredCopy[pkg.id];
-    if (!authored) {
-      throw new Error(
-        `reference: generated package '${pkg.id}' has no authored bilingual copy in www/app/routes/reference.tsx`,
-      );
-    }
+    if (!authored) throw new Error(`reference: missing bilingual copy for '${pkg.id}'`);
     return {
       id: pkg.id,
       name: pkg.name,
-      importPath: pkg.importPath,
-      supportedSubpaths: pkg.supportedSubpaths,
-      internalSubpaths: pkg.internalSubpaths,
-      authored,
+      copy: authored.copy[locale],
+      notes: authored.notes[locale].join(' '),
+      subpaths: [
+        ...pkg.supportedSubpaths.map((path) => (path === '.' ? 'root' : path)),
+        ...pkg.internalSubpaths.map((path) => `${path}※`),
+      ].join(' · '),
+      exportsHref: `#ref-${pkg.id}-exports`,
+      kind: authored.kind,
+      kindClass: `kind kind-${authored.kind}`,
+      kindLabel: kindLabels[locale][authored.kind],
     };
   });
   for (const id of Object.keys(authoredCopy)) {
-    if (!generatedIds.has(id)) {
-      throw new Error(
-        `reference: authored copy for '${id}' has no generated package — remove the stale entry`,
-      );
-    }
+    if (!generatedIds.has(id)) throw new Error(`reference: stale package copy for '${id}'`);
   }
   return projected;
 }
@@ -247,26 +233,8 @@ const exportTags: Record<string, string> = {
   type: '类型',
 };
 
-// The generator currently lists the first overload. Point directly to the
-// function overload in packages/router/src/authoring.ts as well.
-const functionPageOverload =
-  'https://github.com/open-element/openelement/blob/main/packages/router/src/authoring.ts#L505-L511';
-
-/**
- * Render the generated export inventory as grouped, fixed-height scroll panes:
- * one pane per package, every export row keeping its generated `id` anchor.
- *
- * Why HTML rather than a compiled list: the compiler grammar admits nested
- * elements in a list item template but not a nested list Block, while the
- * reference needs package groups around per-export rows. The export corpus is
- * generated data rendered as trusted HTML at build time (the same innerHTML
- * channel article bodies use), so the grouping is expressible without
- * weakening the page grammar or adding client JavaScript.
- *
- * The panes keep the document short (~4-8k px instead of ~491k px) and every
- * generated search anchor still resolves inside its pane; native fragment
- * navigation scrolls the pane to the target.
- */
+// Render all records at build time. Native fragments still target every import
+// inside its package's scrolling pane when JavaScript is unavailable.
 function renderReferenceGroupsHtml(
   locale: Locale,
   requiredLabel: string,
@@ -330,30 +298,23 @@ function renderReferenceGroupsHtml(
       const rows = pkg.subpaths
         .flatMap((subpath) =>
           subpath.exports.map((exported) => {
-            const documentationKey = JSON.stringify([
-              exported.name,
-              exported.source.path,
-              exported.source.line,
-              exported.signature,
-              exported.summary,
-              exported.options.map(({ name, type, required, description }) => [
-                name,
-                type,
-                required,
-                description,
-              ]),
-            ]);
+            const { anchor, ...declaration } = exported;
+            const documentationKey = JSON.stringify(declaration);
             const documented = documentedExports.get(documentationKey);
             if (!documented) {
               documentedExports.set(documentationKey, {
-                anchor: exported.anchor,
+                anchor,
                 subpath: subpath.label,
               });
             }
             const preview = apiReferencePreview(exported, locale);
             const functionLink =
               exported.anchor === 'api-router-root-definePage'
-                ? ` ${inlineLink(functionPageOverload, locale === 'zh' ? '查看函数重载' : 'See the function overload')}${locale === 'zh' ? '。' : '.'}`
+                ? ' ' +
+                  inlineLink(
+                    `https://github.com/open-element/openelement/blob/main/${exported.source.path}#L${exported.source.line}`,
+                    locale === 'zh' ? '查看重载声明' : 'View overload declarations',
+                  )
                 : '';
             const sourceLocation = `<span class="ref-source">${escapeText(exported.source.path)}:${exported.source.line}</span>`;
             const hasNotes = !!exported.summary && preview !== exported.summary;
@@ -387,7 +348,9 @@ function renderReferenceGroupsHtml(
               `</div>` +
               `<span class="ref-container">${escapeText(pkg.name)} · ${escapeText(subpath.label)}</span>` +
               (preview ? `<p class="ref-summary">${summaryHtml(preview)}${functionLink}</p>` : '') +
-              `<pre class="ref-sig" tabindex="-1"><code>${escapeText(exported.signature)}</code></pre>` +
+              (exported.signature === exported.name
+                ? ''
+                : `<pre class="ref-sig" tabindex="-1"><code>${escapeText(exported.signature)}</code></pre>`) +
               details +
               `</li>`
             );
@@ -427,23 +390,46 @@ interface GeneratedElementDetail {
   default?: string;
 }
 
-/**
- * The application config option table (#1414 item 4), rendered from the type
- * the config entry is checked against. Dotted names come from the generator's
- * one-level descent into nested option bags, so a group's members are rows.
- */
+// Share a row only for matching signatures. Keep each option's original
+// fragment and place a distinct Vite signature directly below it.
 function projectConfigOptions(requiredLabel: string, optionalLabel: string): ApiOptionRow[] {
-  return apiReference.configOptions.map((option) => {
-    const def: string = option.default;
-    return {
-      key: `config-option-${option.name}`,
-      name: option.name,
-      type: option.type,
-      required: option.required ? requiredLabel : optionalLabel,
-      defaultValue: def === '' ? '' : `= ${def}`,
-      description: brandProse(option.description),
-    };
-  });
+  const router = apiReference.packages.find((pkg) => pkg.id === 'router');
+  const rows = new Map<string, ApiOptionRow[]>();
+  for (const [subpath, entry] of [
+    ['.', 'defineConfig'],
+    ['./vite', 'openElement'],
+  ] as const) {
+    const record = router?.subpaths
+      .find((item) => item.subpath === subpath)
+      ?.exports.find((item) => item.name === entry);
+    if (!record?.options.length) throw new Error(`reference: missing options for ${entry}()`);
+    for (const option of record.options) {
+      const variants = rows.get(option.name) ?? [];
+      const first = variants[0];
+      const required = option.required ? requiredLabel : optionalLabel;
+      const defaultValue = option.default ? `= ${option.default}` : '';
+      if (
+        first &&
+        first.type === option.type &&
+        first.required === required &&
+        first.defaultValue === defaultValue
+      ) {
+        first.entry += ` / ${entry}()`;
+        continue;
+      }
+      variants.push({
+        key: `config-option-${option.name}${first ? '-vite' : ''}`,
+        entry: `${entry}()`,
+        name: option.name,
+        type: option.type,
+        required,
+        defaultValue,
+        description: brandProse(option.description),
+      });
+      rows.set(option.name, variants);
+    }
+  }
+  return [...rows.values()].flat();
 }
 
 /** Render one generated detail list (attributes/events/slots/CSS parts) as inline text. */
@@ -491,23 +477,10 @@ function projectElementEntries(labels: {
   }));
 }
 
-/** Subpath display labels projected into the fixed chip grammar (5 slots). */
-function subpathChips(
-  supportedSubpaths: readonly string[],
-  internalSubpaths: readonly string[],
-): string[] {
-  const labels = [
-    ...supportedSubpaths.map((subpath) => (subpath === '.' ? 'root' : subpath)),
-    ...internalSubpaths.map((subpath) => `${subpath}※`),
-  ];
-  if (labels.length <= 5) return labels;
-  return [...labels.slice(0, 4), `+${labels.length - 4} more`];
-}
-
 const content = {
   en: {
     headTitle: 'API Reference',
-    headDescription: `The supported openElement API surface: ${packageCount} consumer packages, every documented export and every custom element, generated from repository truth.`,
+    headDescription: `Explore the supported openElement API surface across ${packageCount} packages. Find import paths, configuration options, and custom elements.`,
     pageTitle: 'API Reference',
     lede: (v: string) => `Look up import paths, signatures, and configuration for ${v}.`,
     s1Index: '01 / interface rule',
@@ -524,12 +497,10 @@ const content = {
     lookupSubmit: 'Find',
     keyboardHint:
       'Use Page Up or Page Down to read and ↑ or ↓ to select an export. Tab reaches long signatures, notes and links. Use ← or → to read across a signature and Esc to return to the list. Turn on “Scroll this list with the page” to browse without a separate scrollbar.',
-    s2Index: '02 / supported surface',
+    s2Index: '02 / packages and imports',
     s2Title: `${packageCount} supported packages`,
-    s2Copy: 'Check each package’s purpose and supported import paths.',
-    headPackage: 'Package',
-    headSubpaths: 'Supported subpaths',
-    headKind: 'Kind',
+    s2Copy:
+      'Select a package name to jump to its exports. Append a subpath to the package name, for example @openelement/router/vite.',
     railExports: 'Exports',
     railElements: 'Elements',
     railOptions: 'Config options',
@@ -538,35 +509,29 @@ const content = {
     s3Copy:
       'Signatures and paths follow the source version shown above. Expand source notes for longer descriptions or additional options.',
     changelogLabel: 'See published versions in the changelog',
-    headExport: 'Export',
-    headSummary: 'Summary',
-    headSource: 'Source',
-    s4Index: '04 / element reference',
-    s4Title: 'Custom elements from the compiler manifest.',
-    s4Copy:
-      'Tag, layer, hydration strategy, attributes, events, slots and CSS parts come from the @openelement/ui compiler manifest — the same truth the SSR/claim pipeline validates against.',
+    s4Index: '05 / element reference',
+    s4Title: 'Custom elements',
+    s4Copy: 'Check the attributes, events, slots and CSS parts of each @openelement/ui element.',
     attributesLabel: 'Attributes',
     eventsLabel: 'Events',
     slotsLabel: 'Slots',
     partsLabel: 'CSS parts',
     experimentalLabel: 'experimental',
-    s5Index: '05 / config options',
-    s5Title: 'The application options type, one row per member.',
+    s5Index: '04 / config options',
+    s5Title: 'Where to set each option',
     s5Copy:
-      'Rendered from the application options type the config entry is checked against, so the table and the real config surface cannot drift. Nested option bags render with dotted names; the type column is the declared type text.',
+      'Use defineConfig() in openelement.config.ts or openElement() in Vite. Choose one location for the project. When the accepted types differ, the table shows one row per entry point. Dots indicate nested objects.',
     headOption: 'Option',
     headOptionType: 'Type',
-    headOptionRequired: 'Required',
+    headOptionRequired: 'Configure in',
     requiredLabel: 'required',
     optionalLabel: 'optional',
     footnote: (v: string) =>
       `※ Internal subpaths serve framework tooling and generated code. Precompiled packages use the versioned component ABI. The ${v} author API is listed by package.`,
-    footnoteCheckPre: 'Generated from repository truth by ',
-    footnoteCheckPost: " and machine-checked against each package's exports map.",
   },
   zh: {
     headTitle: 'API 参考',
-    headDescription: `openElement 受支持的 API 面：${packageCount} 个面向使用者的包、全部记录在案的导出与 Custom Element，由仓库真值生成。`,
+    headDescription: `查阅 openElement 受支持的 API 面，了解 ${packageCount} 个包的导入路径、配置选项和自定义元素。`,
     pageTitle: 'API 参考',
     lede: (v: string) => `查阅 ${v} 的导入路径、签名和配置选项。`,
     s1Index: '01 / 接口规则',
@@ -583,12 +548,10 @@ const content = {
     lookupSubmit: '查找',
     keyboardHint:
       '用 Page Up 或 Page Down 翻页，用 ↑ 或 ↓ 选择导出项。按 Tab 进入长签名、说明或链接，用 ← 或 → 横向阅读签名，按 Esc 返回列表。打开“随页面滚动此列表”可用页面的滚动条浏览。',
-    s2Index: '02 / 受支持的产品面',
+    s2Index: '02 / 包和导入路径',
     s2Title: `${packageCount} 个受支持的包`,
-    s2Copy: '查看各个包的用途及受支持的导入路径。',
-    headPackage: '包',
-    headSubpaths: '受支持的子路径',
-    headKind: '类别',
+    s2Copy:
+      '点击包名跳转到导出列表。导入子路径时，在包名后加上路径，例如 @openelement/router/vite。',
     railExports: '导出',
     railElements: '元素',
     railOptions: '配置选项',
@@ -597,31 +560,25 @@ const content = {
     s3Copy:
       '签名和路径取自上方标明的源码版本。常用条目提供中文说明，展开即可查阅英文源码摘要和参数选项。',
     changelogLabel: '在更新日志中查看已发布版本',
-    headExport: '导出',
-    headSummary: '摘要',
-    headSource: '来源',
-    s4Index: '04 / 元素参考',
-    s4Title: '来自编译器 manifest 的 Custom Element。',
-    s4Copy:
-      '标签、层级、hydration 策略、属性、事件、插槽与 CSS parts 均来自 @openelement/ui 编译器 manifest——SSR/claim 管线校验所依据的同一份真值。',
+    s4Index: '05 / 元素参考',
+    s4Title: '自定义元素',
+    s4Copy: '查看 @openelement/ui 各组件的属性、事件、插槽和 CSS parts。',
     attributesLabel: '属性',
     eventsLabel: '事件',
     slotsLabel: '插槽',
     partsLabel: 'CSS parts',
     experimentalLabel: '实验性',
-    s5Index: '05 / 配置选项',
-    s5Title: '应用选项类型，逐成员一行。',
+    s5Index: '04 / 配置选项',
+    s5Title: '配置项写在哪里',
     s5Copy:
-      '由配置入口所校验的应用选项类型渲染而成，因此这张表与真实配置面不可能漂移。嵌套选项组以点号路径呈现；类型列是声明的类型文本。',
+      '项目统一在一处配置，可在 openelement.config.ts 中使用 defineConfig()，也可在 Vite 中使用 openElement()。同名选项接受的类型不同时，表中按入口分行列出。点号表示嵌套对象。',
     headOption: '选项',
     headOptionType: '类型',
-    headOptionRequired: '是否必填',
+    headOptionRequired: '配置入口',
     requiredLabel: '必填',
     optionalLabel: '可选',
     footnote: (v: string) =>
       `※ 内部子路径供框架工具和生成代码使用。预编译组件包遵循版本化的组件 ABI。${v} 的作者 API 按包列出。`,
-    footnoteCheckPre: '由 ',
-    footnoteCheckPost: ' 从仓库真值生成，并对照每个包的 exports map 做机器校验。',
   },
 } as const;
 
@@ -642,37 +599,13 @@ export function ReferencePage(props: {
   s2Index: string;
   s2Title: string;
   s2Copy: string;
-  headPackage: string;
-  headSubpaths: string;
-  headKind: string;
   footnote: string;
-  footnoteCheckPre: string;
-  footnoteCheckPost: string;
-  packages: Array<{
-    id: string;
-    name: string;
-    importPath: string;
-    copy: string;
-    note1: string;
-    note2: string;
-    note3: string;
-    export1: string;
-    export2: string;
-    export3: string;
-    export4: string;
-    export5: string;
-    kind: string;
-    kindClass: string;
-    kindLabel: string;
-  }>;
+  packages: ApiPackageItem[];
   s3Index: string;
   s3Title: string;
   s3Copy: string;
   changelogLabel: string;
   changelogHref: string;
-  headExport: string;
-  headSummary: string;
-  headSource: string;
   exportsHtml: TrustedHtml;
   s5Index: string;
   s5Title: string;
@@ -680,36 +613,11 @@ export function ReferencePage(props: {
   headOption: string;
   headOptionType: string;
   headOptionRequired: string;
-  configOptions: Array<{
-    key: string;
-    name: string;
-    type: string;
-    required: string;
-    defaultValue: string;
-    description: string;
-  }>;
+  configOptions: ApiOptionRow[];
   s4Index: string;
   s4Title: string;
   s4Copy: string;
-  elementEntries: Array<{
-    key: string;
-    anchor: string;
-    tag: string;
-    className: string;
-    description: string;
-    layer: string;
-    hydrate: string;
-    module: string;
-    status: string;
-    attributes: string;
-    events: string;
-    slots: string;
-    cssParts: string;
-    attributesLabel: string;
-    eventsLabel: string;
-    slotsLabel: string;
-    partsLabel: string;
-  }>;
+  elementEntries: ApiElementItem[];
   locale: string;
 }) {
   return (
@@ -764,34 +672,20 @@ export function ReferencePage(props: {
             {props.packages.map((pkg) => (
               <article class='pkg-card group' id={pkg.id} data-kind={pkg.kind} key={pkg.id}>
                 <div class='pkg-card-head'>
-                  <div class='min-w-0'>
-                    <h3 class='pkg-card-name group-data-[kind=optional]:text-muted-foreground'>
+                  <h3 class='pkg-card-name min-w-0'>
+                    <a href={pkg.exportsHref} class='underline underline-offset-4'>
                       {pkg.name}
-                    </h3>
-                    <span class='pkg-card-import'>{pkg.importPath}</span>
-                  </div>
+                    </a>
+                  </h3>
                   <span class={pkg.kindClass}>{pkg.kindLabel}</span>
                 </div>
-                <div class='pkg-card-chips'>
-                  <span class='pkg-chip empty:hidden'>{pkg.export1}</span>
-                  <span class='pkg-chip empty:hidden'>{pkg.export2}</span>
-                  <span class='pkg-chip empty:hidden'>{pkg.export3}</span>
-                  <span class='pkg-chip empty:hidden'>{pkg.export4}</span>
-                  <span class='pkg-chip empty:hidden'>{pkg.export5}</span>
-                </div>
                 <p class='pkg-card-copy'>{pkg.copy}</p>
-                <span class='pkg-card-note empty:hidden'>{pkg.note1}</span>
-                <span class='pkg-card-note empty:hidden'>{pkg.note2}</span>
-                <span class='pkg-card-note empty:hidden'>{pkg.note3}</span>
+                <p class='pkg-card-note empty:hidden'>{pkg.notes}</p>
+                <p class='pkg-card-import'>{pkg.subpaths}</p>
               </article>
             ))}
             <footer class='pt-6 text-(length:--text-xs) leading-normal text-muted-foreground'>
               <p class='m-0'>{props.footnote}</p>
-              <p class='mt-3 mb-0'>
-                {props.footnoteCheckPre}
-                <code class='text-primary'>pnpm --dir tools/repo run interface:snapshot</code>
-                {props.footnoteCheckPost}
-              </p>
             </footer>
           </div>
         </open-section-frame>
@@ -816,10 +710,7 @@ export function ReferencePage(props: {
           <span slot='title'>{props.s5Title}</span>
           <span slot='copy'>{props.s5Copy}</span>
           <div class='border-t border-border' id='config-options'>
-            <div
-              class='hidden grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)_auto] items-start gap-[clamp(1rem,4vw,3rem)] border-b border-border py-3 text-(length:--font-size-micro) font-bold tracking-[0.18em] text-muted-foreground uppercase min-[1101px]:grid'
-              aria-hidden='true'
-            >
+            <div class='ref-config-head' aria-hidden='true'>
               <span>{props.headOption}</span>
               <span>{props.headOptionType}</span>
               <span>{props.headOptionRequired}</span>
@@ -827,24 +718,17 @@ export function ReferencePage(props: {
             {props.configOptions.map((option) => (
               <div id={option.key} key={option.key}>
                 <div>
-                  <span class='inline text-primary font-mono text-(length:--text-base) font-bold wrap-anywhere'>
-                    {option.name}
-                  </span>
-                  <span class='mt-1 block text-(length:--text-xs) text-muted-foreground wrap-anywhere'>
-                    {option.defaultValue}
-                  </span>
+                  <b>{option.name}</b>
+                  <span>{option.defaultValue}</span>
                 </div>
                 <div>
-                  <code class='mt-2 block font-mono text-(length:--text-xs) leading-snug text-primary wrap-anywhere'>
-                    {option.type}
-                  </code>
-                  <p class='m-0 text-(length:--text-sm) leading-normal text-muted-foreground wrap-anywhere'>
-                    {option.description}
-                  </p>
+                  <code>{option.type}</code>
+                  <p lang='en'>{option.description}</p>
                 </div>
-                <span class='font-mono text-(length:--text-xs) text-muted-foreground wrap-anywhere'>
-                  {option.required}
-                </span>
+                <div>
+                  <code>{option.entry}</code>
+                  <span>{option.required}</span>
+                </div>
               </div>
             ))}
           </div>
@@ -855,10 +739,6 @@ export function ReferencePage(props: {
           <span slot='copy'>{props.s4Copy}</span>
           <div class='border-t border-border' id='element-reference'>
             {props.elementEntries.map((element) => (
-              // Compiled list-Block grammar (OEC9013): item children are
-              // static text, {element.<field>} values or intrinsic elements —
-              // no conditional JSX. Stable rows carry status:'' and the
-              // `empty:hidden` utility on the status chip hides it.
               <div id={element.anchor} key={element.key}>
                 <div>
                   <span class='inline text-primary font-mono text-(length:--text-base) font-bold wrap-anywhere'>
@@ -924,28 +804,7 @@ export default definePage(ReferencePage, {
   props({ locale }) {
     const resolved: Locale = contentLocale(locale ?? 'en');
     const t = content[resolved];
-    const kinds = kindLabels[resolved];
-    const packages = projectPackages();
-    const projectPackage = (pkg: (typeof packages)[number]): ApiPackageItem => {
-      const chips = subpathChips(pkg.supportedSubpaths, pkg.internalSubpaths);
-      return {
-        id: pkg.id,
-        name: pkg.name,
-        importPath: pkg.importPath,
-        copy: pkg.authored.copy[resolved],
-        note1: pkg.authored.notes[resolved][0] ?? '',
-        note2: pkg.authored.notes[resolved][1] ?? '',
-        note3: pkg.authored.notes[resolved][2] ?? '',
-        export1: chips[0] ?? '',
-        export2: chips[1] ?? '',
-        export3: chips[2] ?? '',
-        export4: chips[3] ?? '',
-        export5: chips[4] ?? '',
-        kind: pkg.authored.kind,
-        kindClass: `kind kind-${pkg.authored.kind}`,
-        kindLabel: kinds[pkg.authored.kind],
-      };
-    };
+    const packages = projectPackages(resolved);
     return {
       metadata: {
         breadcrumb: resolved === 'zh' ? '参考' : 'Reference',
@@ -980,21 +839,13 @@ export default definePage(ReferencePage, {
       s2Index: t.s2Index,
       s2Title: t.s2Title,
       s2Copy: t.s2Copy,
-      headPackage: t.headPackage,
-      headSubpaths: t.headSubpaths,
-      headKind: t.headKind,
       footnote: t.footnote(OPENELEMENT_VERSION),
-      footnoteCheckPre: t.footnoteCheckPre,
-      footnoteCheckPost: t.footnoteCheckPost,
-      packages: packages.map(projectPackage),
+      packages,
       s3Index: t.s3Index,
       s3Title: t.s3Title,
       s3Copy: t.s3Copy,
       changelogLabel: t.changelogLabel,
       changelogHref: siteHref('/changelog', resolved),
-      headExport: t.headExport,
-      headSummary: t.headSummary,
-      headSource: t.headSource,
       exportsHtml: trustedHtml(
         renderReferenceGroupsHtml(resolved, t.requiredLabel, t.optionalLabel),
       ),

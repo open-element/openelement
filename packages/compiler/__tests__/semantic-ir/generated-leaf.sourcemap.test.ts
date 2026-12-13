@@ -6,7 +6,12 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { eachMapping, originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
+import {
+  eachMapping,
+  originalPositionFor,
+  TraceMap,
+  type EachMapping,
+} from '@jridgewell/trace-mapping';
 import ts from 'typescript';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import {
@@ -59,18 +64,25 @@ function positionAt(text: string, offset: number): { line: number; column: numbe
   };
 }
 
-/** Rebase one A2 expression segment into module coordinates for a placement. */
-function composedPosition(
+// Locate the actual token in the printed module, independently of the emitter's
+// padding arithmetic. These fixtures have unambiguous expression suffixes.
+function emittedPosition(
+  compiled: Compiled,
   placement: ExpressionPlacement,
   segment: LoweredExpressionRecord['segments'][number],
 ): { line: number; column: number } {
-  return {
-    line: placement.generatedLine + segment.generatedLine - 1,
-    column:
-      segment.generatedLine === 1
-        ? placement.generatedColumn + segment.generatedColumn
-        : segment.generatedColumn,
-  };
+  const record = compiled.records.get(placement.exprId)!;
+  const raw = record.lowered.split('\n')[segment.generatedLine - 1]!;
+  const suffix = raw.slice(segment.generatedColumn).trimEnd();
+  const line = placement.generatedLine + segment.generatedLine - 1;
+  const generated = compiled.module.split('\n')[line - 1]!;
+  const column = generated.indexOf(
+    suffix,
+    segment.generatedLine === 1 ? placement.generatedColumn : 0,
+  );
+  expect(suffix.length).toBeGreaterThan(0);
+  expect(column, suffix).toBeGreaterThanOrEqual(0);
+  return { line, column };
 }
 
 function authoredOffset(sourceFile: ts.SourceFile, line: number, column: number): number {
@@ -156,7 +168,7 @@ describe('M05b — end-to-end generated-module source map', () => {
     for (const placement of compiled.placements) {
       const record = compiled.records.get(placement.exprId)!;
       for (const segment of record.segments) {
-        const expected = composedPosition(placement, segment);
+        const expected = emittedPosition(compiled, placement, segment);
         const decoded = originalPositionFor(map, expected);
         expect(decoded.line, `${placement.exprId}@${expected.line}:${expected.column}`).toBe(
           segment.sourceLine,
@@ -168,41 +180,35 @@ describe('M05b — end-to-end generated-module source map', () => {
     }
   });
 
-  test('multi-line lowered expressions keep later generated lines on their own coordinates', () => {
-    const source = `function Multi(props) {
+  const multiLineSource = `function Multi(props) {
   return <p>{props.label /* first
   second */ + props.suffix}</p>;
 }
 `;
-    const front = compileFunctionModule(source, FILE, {
-      importClassifier: CLASSIFIER,
-    });
-    expect(front.diagnostics, 'frontend admission').toEqual([]);
-    const generated = generateLeafModule(front.module!, {
-      authoredSource: source,
-    });
-    expect(generated.diagnostics).toEqual([]);
-    expect(generated.module).not.toBeNull();
-    const records = new Map(
-      front.module!.expressions.expressions.map((record) => [record.id, record]),
-    );
-    const map = consumer(generated.sourceMap!);
-    let checkedMultiLine = false;
-    for (const placement of generated.placements) {
-      const record = records.get(placement.exprId);
-      if (record === undefined) continue;
+
+  test('multi-line expressions retain exact coordinates and names at each placement', () => {
+    const compiled = compile(multiLineSource);
+    // Exact matches only: originalPositionFor can return an earlier mapping.
+    const mappings: EachMapping[] = [];
+    eachMapping(consumer(compiled.map), (mapping) => mappings.push(mapping));
+    expect(compiled.placements.length).toBeGreaterThanOrEqual(3);
+    const record = compiled.records.get(compiled.placements[0]!.exprId)!;
+    expect(record.segments.some((s) => s.generatedLine === 1 && s.name === 'label')).toBe(true);
+    expect(record.segments.some((s) => s.generatedLine > 1 && s.name === 'suffix')).toBe(true);
+    for (const placement of compiled.placements) {
+      expect(placement.exprId).toBe(record.id);
       for (const segment of record.segments) {
-        if (segment.generatedLine === 1) continue;
-        checkedMultiLine = true;
-        const decoded = originalPositionFor(map, composedPosition(placement, segment));
-        expect(decoded.line).toBe(segment.sourceLine);
-        expect(decoded.column).toBe(segment.sourceColumn);
+        const { line, column } = emittedPosition(compiled, placement, segment);
+        expect(mappings).toContainEqual({
+          generatedLine: line,
+          generatedColumn: column,
+          source: FILE,
+          originalLine: segment.sourceLine,
+          originalColumn: segment.sourceColumn,
+          name: segment.name ?? null,
+        });
       }
     }
-    expect(checkedMultiLine, 'fixture must produce a multi-line lowered expression').toBe(true);
-    // The lowered text itself really carried a newline into the module.
-    const multiLineRecord = [...records.values()].find((record) => record.lowered.includes('\n'));
-    expect(multiLineRecord).toBeDefined();
   });
 
   test('every placement points at the generated line that carries its lowered text', () => {
@@ -214,26 +220,13 @@ describe('M05b — end-to-end generated-module source map', () => {
     // lowered expression occupies more generated lines than one element, and
     // before the physical-line accounting every later chunk (claim, then SSR)
     // drifted by the embedded-newline count.
-    const source = `function Multi(props) {
-  return <p>{props.label /* first
-  second */ + props.suffix}</p>;
-}
-`;
-    const front = compileFunctionModule(source, FILE, {
-      importClassifier: CLASSIFIER,
-    });
-    expect(front.diagnostics, 'frontend admission').toEqual([]);
-    const generated = generateLeafModule(front.module!, { authoredSource: source });
-    expect(generated.diagnostics).toEqual([]);
-    const records = new Map(
-      front.module!.expressions.expressions.map((record) => [record.id, record]),
-    );
-    const moduleLines = generated.module!.split('\n');
-    const map = consumer(generated.sourceMap!);
-    expect(generated.placements.length).toBeGreaterThanOrEqual(3);
+    const compiled = compile(multiLineSource);
+    const moduleLines = compiled.module.split('\n');
+    const map = consumer(compiled.map);
+    expect(compiled.placements.length).toBeGreaterThanOrEqual(3);
     let multiLinePlacements = 0;
-    for (const placement of generated.placements) {
-      const record = records.get(placement.exprId);
+    for (const placement of compiled.placements) {
+      const record = compiled.records.get(placement.exprId);
       if (record === undefined) continue;
       if (record.lowered.includes('\n')) multiLinePlacements += 1;
       const firstLoweredLine = record.lowered.split('\n')[0]!.trim();
@@ -425,7 +418,7 @@ function Chip(props) {
       expect(decoded.line, placement.exprId).toBe(placement.authoredLine);
       expect(decoded.column, placement.exprId).toBe(placement.authoredColumn);
       for (const segment of record.segments) {
-        const segDecoded = originalPositionFor(map, composedPosition(placement, segment));
+        const segDecoded = originalPositionFor(map, emittedPosition(compiled, placement, segment));
         expect(segDecoded.line).toBe(segment.sourceLine);
         expect(segDecoded.column).toBe(segment.sourceColumn);
       }
@@ -472,7 +465,7 @@ function L(props) {
       const record = compiled.records.get(placement.exprId);
       if (record === undefined) continue;
       for (const segment of record.segments) {
-        const decoded = originalPositionFor(map, composedPosition(placement, segment));
+        const decoded = originalPositionFor(map, emittedPosition(compiled, placement, segment));
         expect(decoded.line).toBe(segment.sourceLine);
         expect(decoded.column).toBe(segment.sourceColumn);
       }

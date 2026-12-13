@@ -40,7 +40,7 @@ function compile(authoredSource: string) {
   return generated;
 }
 
-test('a host binding discovered after a keyed list cannot capture its minimum', () => {
+test('a host binding discovered after a keyed list cannot capture its size check', () => {
   const generated = compile(`
     const Math = 'host value';
     function Counter(props: { items: string[] }) {
@@ -49,13 +49,11 @@ test('a host binding discovered after a keyed list cannot capture its minimum', 
   `);
   expect(generated.requiredBindings).toEqual(['Math']);
   expect(generated.module).toContain('const Math = __oe_requireBinding("Math");');
-  expect(generated.module).toContain(
-    'next.length < previous.length ? next.length : previous.length',
-  );
+  expect(generated.module).toContain('if (matchEntry.count < previous.length) {');
   expect(generated.module).not.toContain('Math.min(next.length, previous.length)');
 });
 
-test('a guard-local shadow changes only the keyed claim inside its arm', () => {
+test('both claim arms count matched entries without reading a guard-local Math', () => {
   const generated = compile(`
     function Counter(props: { label: string; items: string[] }) {
       if (props.label) {
@@ -65,10 +63,8 @@ test('a guard-local shadow changes only the keyed claim inside its arm', () => {
       return <ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul>;
     }
   `);
-  expect(generated.module?.match(/Math\.min\(next\.length, previous\.length\)/gu)).toHaveLength(1);
-  expect(
-    generated.module?.match(/next\.length < previous\.length \? next\.length : previous\.length/gu),
-  ).toHaveLength(1);
+  expect(generated.module).not.toContain('Math.min(next.length, previous.length)');
+  expect(generated.module?.match(/matchEntry\.count < previous\.length/gu)).toHaveLength(2);
 });
 
 interface Host {
@@ -206,6 +202,49 @@ function Indexed(props) {
     expect(invocations[0]!.arguments).toHaveLength(builder.parameters.length);
     expect(invocations[0]!.arguments.slice(2).map((argument) => argument.getText(emitted))).toEqual(
       ['null', 'null'],
+    );
+  });
+
+  test('nested entries preserve authored bindings while SSR and DOM helpers keep their own names', () => {
+    const tree = compile(`function Rows({ rows, prefix }: { rows: string[][]; prefix: string }) {
+  return <ul>{rows.map((escapeText: string[], MARKERS: number) => {
+    const attributeValueOf = { prefix: prefix, MARKERS };
+    const document = attributeValueOf.prefix;
+    return <li key={MARKERS} title={document}>{escapeText.map((displayValue: string, assertSafeUrlAttribute: number) =>
+      <i key={assertSafeUrlAttribute} title={document}>{((__oe_row_displayValue) => displayValue + __oe_row_displayValue)('!')}</i>
+    )}</li>;
+  })}</ul>;
+}`);
+    const api = instantiate(tree.module!);
+    const html = ssr(api, 'Rows')({ rows: [['a&b']], prefix: '<test>' }, { bindings: {} });
+    expect(html).toContain('<li title="&lt;test&gt;">');
+    expect(html).toContain('<i title="&lt;test&gt;"><!--oe:t:0-->a&amp;b!<!--oe:/t:0--></i>');
+    expect(generated.module).not.toMatch(/__oe_runtime_|__oe_readDocument/);
+  });
+
+  test('a setup binding named TypeError preserves the native array diagnostic', () => {
+    const tree = compile(`function Rows(props) {
+      const TypeError = props.rows;
+      return <ul>{TypeError.map(item => <li>{item}</li>)}</ul>;
+    }`);
+    const render = ssr(instantiate(tree.module!), 'Rows');
+    expect(() => render({ rows: { map() {} } }, { bindings: {} })).toThrow(
+      'JSX lists require the native Array.map method',
+    );
+  });
+
+  test('a mapper index cannot capture a compiler-owned binding', () => {
+    const tree = compileWithDiagnostics(`
+      function Rows(props) {
+        return <ul>{props.rows.map((item, __oe_eachEntryKey) => <li key={item.id}>{__oe_eachEntryKey}</li>)}</ul>;
+      }
+    `);
+    expect(tree.module).toBeNull();
+    expect(tree.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'OEIR_LEAF_INVALID_BINDING',
+        message: expect.stringContaining('__oe_eachEntryKey'),
+      }),
     );
   });
 

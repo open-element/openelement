@@ -1,7 +1,6 @@
 /** Resolve lexical scopes and bindings across the declaration and analysis passes. */
 import ts from 'typescript';
 import { BUILTIN_GLOBALS } from './builtin-globals.ts';
-import { isLivePropsMemberElement } from './props-parameter.ts';
 import {
   emptySpan,
   sourceRange,
@@ -336,95 +335,37 @@ export class ScopeResolver {
     kind: DeclarationKind,
     initializing: boolean,
     slot: DeclarationSlot | null,
-    propsParameter = false,
   ): void {
     if (ts.isIdentifier(name)) {
-      const binding = this.declareBinding(scope, name.text, kind, name, initializing, slot, null);
-      if (propsParameter) {
-        binding.origin = { form: 'prop-param' };
-        binding.value = 'prop';
-        binding.classifiedBy = 'syntax';
-      }
+      this.declareBinding(scope, name.text, kind, name, initializing, slot, null);
       return;
     }
-    if (ts.isObjectBindingPattern(name)) {
-      for (const element of name.elements) {
-        // A18-06 / #1820: a shorthand identifier element of the DESTRUCTURED
-        // props parameter is a live props member (the frontend lowers the whole
-        // parameter to the named record; unsupported element shapes are refused
-        // there, so this resolver marking stays a plain JS binding).
-        //
-        // A19-01: a NESTED object pattern element is the same statement one level
-        // deeper — every identifier it binds is still a live props read whose
-        // dependency is the OUTERMOST member (`{ label: { name } }` reads
-        // `props.label.name`). The frontend supplies the full access path; the
-        // resolver only needs the dependency member.
-        if (propsParameter && this.declarePropsMember(scope, element, kind, slot)) continue;
+    for (const element of name.elements) {
+      if (!ts.isOmittedExpression(element))
         this.declarePattern(scope, element.name, kind, true, slot);
-      }
-      return;
-    }
-    if (ts.isArrayBindingPattern(name)) {
-      for (const element of name.elements) {
-        if (ts.isOmittedExpression(element)) continue;
-        this.declarePattern(scope, element.name, kind, true, slot);
-      }
     }
   }
 
-  /**
-   * A19-01 — declare one DESTRUCTURED props-parameter element's bindings as live
-   * props members. Returns false when the element shape is not a live member
-   * (a rest element, a computed property name, a default that is not a static
-   * literal, or a default whose NAME is not a plain identifier), so the caller
-   * keeps its plain JS declaration path.
-   */
-  declarePropsMember(
-    scope: ScopeNode,
-    element: ts.BindingElement,
-    kind: DeclarationKind,
-    slot: DeclarationSlot | null,
-  ): boolean {
-    if (!isLivePropsMemberElement(element)) return false;
-    const outer =
-      bindingPropertyName(element) ?? (ts.isIdentifier(element.name) ? element.name.text : null);
-    if (outer === null) return false;
-    const declare = (node: ts.BindingName): void => {
-      if (ts.isIdentifier(node)) {
-        const binding = this.declareBinding(scope, node.text, kind, node, true, slot, null);
-        binding.origin = { form: 'prop-param-member', propName: outer };
-        binding.value = 'prop';
-        binding.classifiedBy = 'syntax';
-        return;
-      }
-      if (!ts.isObjectBindingPattern(node)) {
-        this.declarePattern(scope, node, kind, true, slot);
-        return;
-      }
-      for (const child of node.elements) {
-        if (!isLivePropsMemberElement(child)) {
-          this.declarePattern(scope, child.name, kind, true, slot);
-          continue;
-        }
-        declare(child.name);
-      }
-    };
-    declare(element.name);
-    return true;
-  }
-
-  lookupAuthored(scope: ScopeNode, name: string): MutableBinding | undefined {
-    let current: ScopeNode | null = scope;
-    while (current !== null) {
-      const binding = current.byName.get(name);
-      if (binding !== undefined) return binding;
-      current = current.parent;
+  lookupAuthored(
+    identifier: ts.Identifier,
+    scope: ScopeNode = this.scopeAt(identifier.getStart(this.sf)),
+  ): MutableBinding | undefined {
+    for (let current: ScopeNode | null = scope; current !== null; current = current.parent) {
+      const binding = current.byName.get(identifier.text);
+      if (binding === undefined) continue;
+      // Parameters and var declarations share an identity, but defaults (and
+      // closures created there) cannot see a name introduced only in the body.
+      const body = current.bodyOwner;
+      if (
+        current.record.kind === 'function' &&
+        body !== null &&
+        identifier.pos < body.pos &&
+        binding.declarationSpan.start >= body.pos
+      )
+        continue;
+      return binding;
     }
     return undefined;
-  }
-
-  lookup(scope: ScopeNode, name: string): MutableBinding | undefined {
-    return this.lookupAuthored(scope, name) ?? this.builtinBinding(name);
   }
 
   builtinBinding(name: string): MutableBinding | undefined {
@@ -467,16 +408,6 @@ export class ScopeResolver {
     this.bindingViews.set(binding, view);
     return view;
   }
-}
-
-/** The authored property name of one object-binding element, or null. */
-function bindingPropertyName(element: ts.BindingElement): string | null {
-  const property = element.propertyName;
-  if (property === undefined) return null;
-  if (ts.isIdentifier(property) || ts.isStringLiteral(property) || ts.isNumericLiteral(property)) {
-    return property.text;
-  }
-  return null;
 }
 
 const ensureMethodTablesInstalled = deferMethodTables(

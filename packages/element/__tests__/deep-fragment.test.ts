@@ -16,3 +16,24 @@ test('deepGetElementById finds direct and nested shadow targets (#1090)', () => 
   expect(deepGetElementById('missing', root)).toEqual(null);
   expect(deepGetElementById('#%ZZ', root)).toEqual(null);
 });
+
+test.each([
+  ['#a%252Fb', 'a%2Fb', 'a/b'],
+  ['#%23heading', '#heading', 'heading'],
+  ['#100%25', '100%', '100'],
+])('decodes %s once through nested shadow roots', (hash, id, other) => {
+  const target = { id };
+  const inner = {
+    getElementById: (key: string) => (key === id ? target : null),
+    querySelectorAll: () => [],
+  };
+  const outer = {
+    getElementById: (key: string) => (key === other ? { id: other } : null),
+    querySelectorAll: () => [{ shadowRoot: inner }],
+  };
+  const root = {
+    getElementById: () => null,
+    querySelectorAll: () => [{ shadowRoot: outer }],
+  } as unknown as Document;
+  expect(deepGetElementById(hash, root)).toBe(target);
+});

@@ -89,6 +89,7 @@ export interface ClaimNodeHandlers {
     node: FunctionModelInsertionSite,
     parentExpr: string,
     collect: boolean,
+    context: ElementContext,
   ) => void;
   readonly childrenProjection: (
     state: EmitState,
@@ -104,5 +105,6 @@ export interface ClaimNodeHandlers {
     collect: boolean,
     cursor: string,
     phase2: Array<() => void>,
+    context: ElementContext,
   ) => void;
 }

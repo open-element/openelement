@@ -159,7 +159,11 @@ export function emitDynamicSsrNodes(
       const textValueVar =
         optionTextCaptureVar === undefined ? undefined : nextName(state, 'ssrTextValue');
       if (textValueVar !== undefined) {
-        pushParts(state, [`const ${textValueVar} = displayValue((`, { record }, '));'], node.span);
+        pushParts(
+          state,
+          [`const ${textValueVar} = ${state.helpers.use('displayValue')}((`, { record }, '));'],
+          node.span,
+        );
         push(state, `${optionTextCaptureVar}.push(${textValueVar});`, node.span);
       }
       push(
@@ -176,7 +180,11 @@ export function emitDynamicSsrNodes(
       } else {
         pushParts(
           state,
-          [`${outVar}.push(${state.helpers.use('escapeText')}(displayValue((`, { record }, '))));'], // displayValue((expr))
+          [
+            `${outVar}.push(${state.helpers.use('escapeText')}(${state.helpers.use('displayValue')}((`,
+            { record },
+            '))));',
+          ], // displayValue((expr))
           node.span,
         );
       }
@@ -285,6 +293,7 @@ export function emitDynamicSsrNodes(
         node.span,
       );
       const indexVar = nextName(state, 'eachIndex');
+      state.helpers.registerEntry(node);
       const itemVar = node.parameter;
       openListInput(state, node, itemsVar, itemVar, indexVar);
       const outerEntryName = state.entryNames.has(node.parameter);

@@ -613,7 +613,7 @@ test.each(['label: string', 'label?: string'])(
     // snapshot: the member stays live and the read site carries the authored
     // default, so absence is still preserved by the descriptor carrier alone.
     expect(compiled?.code).not.toContain("const { label = 'ready' } = __oe_props;");
-    expect(compiled?.code).toMatch(/props\.label === undefined \? ["']ready["'] : props\.label/);
+    expect(compiled?.code).toMatch(/props\.label === void 0 \? ["']ready["'] : props\.label/);
     expect(compiled?.code).toContain('default: () => undefined');
   },
 );

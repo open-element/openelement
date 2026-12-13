@@ -1,5 +1,7 @@
-/* The island shadow host's box; the row, buttons and count are authored as
-   Tailwind utilities in my-counter.tsx. */
 :host {
   display: inline-block;
+}
+
+:host(:not(:defined)) button {
+  display: none;
 }

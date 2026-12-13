@@ -388,9 +388,9 @@ export function gateGeneratedElementRootProps(
       severity: 'error',
       code: GENERATED_ELEMENT_DIAGNOSTIC.UNDECLARED_PROPS,
       message:
-        `the generated element root component takes a props parameter "${parameter}", but ` +
-        'M09-1 cannot declare attributes or property conversion yet; remove the parameter ' +
-        'or pass props through an admitted binding source',
+        `The root component takes a props parameter "${parameter}". ` +
+        'Declare each prop in openElement.properties and give the parameter a matching type, ' +
+        'or remove the parameter if unused.',
       span: component.span,
       origin: 'module',
     },

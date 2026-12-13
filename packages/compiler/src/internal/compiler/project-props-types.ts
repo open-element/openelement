@@ -3,11 +3,9 @@ import {
   canonicalPath,
   createModuleEffectRecorder,
   createProjectModuleCache,
-  type CompilerModuleProject,
   type CompilerProjectHandle,
   type CompilerTypeProjects,
   type ModuleInput,
-  type ProjectModuleResolver,
   type ProjectTypeObservation,
   projectOwner,
 } from './project-module-cache.ts';
@@ -62,15 +60,7 @@ interface ProjectRevision {
   readonly declarationCandidate: (file: string) => boolean;
 }
 
-export type {
-  CompilerModuleProject,
-  CompilerProjectHandle,
-  CompilerTypeProjects,
-  ModuleInput,
-  ProjectModuleResolver,
-  ProjectTypeObservation,
-};
-export { projectOwner };
+export type { ProjectTypeObservation };
 
 /** Vite observes mutable workspace links at their physical target, outside node_modules. */
 function linkedWorkspacePath(path: string): string | undefined {
@@ -145,13 +135,14 @@ function watchDependency(input: ModuleInput, dependency: Dependency): void {
   if (!dependency.missing) input.watch?.(dependency.file);
 }
 
-function buildRevision(input: ProjectInput): ProjectRevision {
+function buildRevision(input: ProjectInput, jsEntry: boolean): ProjectRevision {
   const parsed =
     input.configuration?.parsed ??
     ts.parseJsonConfigFileContent({}, ts.sys, input.root, INFERRED_OPTIONS);
+  const options = jsEntry ? { ...parsed.options, allowJs: true } : parsed.options;
   const rootNames = new Map(parsed.fileNames.map((name) => [canonicalPath(name), name]));
   for (const [key, file] of input.entries) rootNames.set(key, file);
-  const host = ts.createCompilerHost(parsed.options, true);
+  const host = ts.createCompilerHost(options, true);
   const readFile = host.readFile.bind(host);
   const fileExists = host.fileExists.bind(host);
   host.readFile = (file) => input.overlays.get(canonicalPath(file)) ?? readFile(file);
@@ -199,7 +190,9 @@ function buildRevision(input: ProjectInput): ProjectRevision {
           const normalized = toPosixModulePath(file);
           if (
             normalized.endsWith('/package.json') ||
-            (!exists && /\.(?:[cm]?ts|tsx)$/u.test(file))
+            (!exists &&
+              (isTypeScriptSourcePath(file) ||
+                (options.allowJs && /\.(?:[cm]?js|jsx)$/iu.test(file))))
           ) {
             if (!relative && normalized.includes(NODE_MODULES))
               packageProbes.set(normalized, !exists);
@@ -248,7 +241,7 @@ function buildRevision(input: ProjectInput): ProjectRevision {
   };
   const program = ts.createProgram({
     rootNames: [...rootNames.values()],
-    options: parsed.options,
+    options,
     host,
     projectReferences: parsed.projectReferences,
   });
@@ -278,8 +271,8 @@ function buildRevision(input: ProjectInput): ProjectRevision {
     // Reuse TypeScript's configured module detection for a candidate the
     // previous Program could not see, without creating another Program.
     const source = ts.createSourceFile(file, text, {
-      languageVersion: parsed.options.target ?? ts.ScriptTarget.Latest,
-      impliedNodeFormat: ts.getImpliedNodeFormatForFile(file, undefined, ts.sys, parsed.options),
+      languageVersion: options.target ?? ts.ScriptTarget.Latest,
+      impliedNodeFormat: ts.getImpliedNodeFormatForFile(file, undefined, ts.sys, options),
       setExternalModuleIndicator,
     });
     return contributesAmbientTypes(source);
@@ -413,7 +406,13 @@ export function createCompilerTypeProjects(): CompilerTypeProjects {
       configuration === undefined
         ? (input.root ?? moduleFileDirectory(file))
         : moduleFileDirectory(configuration.file);
-    const key = canonicalPath(configuration?.file ?? root);
+    // A Vite JSX entry can sit outside a TypeScript-only tsconfig. Keep its
+    // explicit root and imports in a separate program so it can't change
+    // type resolution for TS entries or expand the configured include globs.
+    const options = configuration?.parsed?.options;
+    const jsEntry =
+      options !== undefined && !(options.allowJs ?? options.checkJs) && /\.jsx?$/iu.test(file);
+    const key = canonicalPath(configuration?.file ?? root) + (jsEntry ? '\0js' : '');
     let project = projects.get(key);
     if (project === undefined) {
       project = {
@@ -438,7 +437,7 @@ export function createCompilerTypeProjects(): CompilerTypeProjects {
       project.current = undefined;
     }
     if (project.current?.program.getSourceFile(file)?.text !== input.source) {
-      project.current = buildRevision(project);
+      project.current = buildRevision(project, jsEntry);
     }
     return project.current;
   }
@@ -449,19 +448,16 @@ export function createCompilerTypeProjects(): CompilerTypeProjects {
     // Global declarations can contribute through project membership without an
     // import edge from the component. Follow their real module edges as well.
     input.observe?.declarationScope(current.declarationCandidate);
-    for (const dependency of current.ambient) {
-      const key = canonicalPath(dependency.file);
-      if (seen.has(key)) continue;
+    function enqueue(dependency: Dependency, key = canonicalPath(dependency.file)) {
+      if (seen.has(key)) return;
       seen.add(key);
       watchDependency(input, dependency);
-      pending.push(dependency.file);
+      if (!dependency.missing) pending.push(dependency.module ?? dependency.file);
     }
+    for (const dependency of current.ambient) enqueue(dependency);
     for (const owner of pending) {
       for (const [key, dependency] of current.edges.get(canonicalPath(owner)) ?? []) {
-        if (seen.has(key)) continue;
-        seen.add(key);
-        watchDependency(input, dependency);
-        if (!dependency.missing) pending.push(dependency.module ?? dependency.file);
+        enqueue(dependency, key);
       }
     }
   }

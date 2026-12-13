@@ -58,7 +58,7 @@ describe('leaf-emitter artifact invariants', () => {
 function List(props) {
   const items = signal([]);
   return <ul>{items.value.map((item) => <li key={item.id}>
-    <button data-id={item.id}>Native</button>
+    <button data-id={item.id}>{item.label}</button>
     <button is="oe-customized" data-id={item.id}>Customized</button>
     <oe-autonomous data-id={item.id} />
   </li>)}</ul>;
@@ -66,10 +66,13 @@ function List(props) {
 `).module!;
     const claimAt = module.search(/function \w+__claim\(/);
     const mountPart = claimAt === -1 ? module : module.slice(0, claimAt);
-    expect(
-      mountPart.match(/\.getAttribute\("data-id"\) === __oe_value\d+\) return;/g),
-    ).toHaveLength(1);
-    expect(mountPart.match(/\.setAttribute\("data-id", __oe_value\d+\);/g)).toHaveLength(3);
+    expect(mountPart).toContain('if (el.getAttribute(name) === value) return;');
+    expect(mountPart).toContain('else el.setAttribute(name, value);');
+    // The native button shares each writer across mount and update. Both
+    // custom elements keep an observable assignment on every refresh.
+    expect(mountPart.match(/__oe_writeAttr\(__oe_el\d+, "data-id",/g)).toHaveLength(2);
+    expect(mountPart.match(/__oe_writeText\(__oe_text\d+,/g)).toHaveLength(2);
+    expect(mountPart.match(/\.setAttribute\("data-id", __oe_value\d+\);/g)).toHaveLength(2);
     expect(mountPart).toContain('.setAttribute("is", "oe-customized");');
   });
 

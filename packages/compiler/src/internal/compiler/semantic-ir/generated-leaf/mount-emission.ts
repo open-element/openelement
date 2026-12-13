@@ -6,7 +6,7 @@
  * - `mount-sink.ts` — sink entries and the append helpers;
  * - `mount-dispatch.ts` — the recursive nested-body entry point the branch/
  *   list/recipe families call back through;
- * - `mount-dom-emission.ts` — text/attribute writes and event/ref installation;
+ * - `mount-dom-emission.ts` — text writes and event/ref installation;
  * - `mount-when-emission.ts` — conditional branches and nested builders;
  * - `mount-list-emission.ts` — keyed/unkeyed list entries and reconciliation;
  * - `mount-component-ref-emission.ts` — module-local/cross-module component refs;
@@ -49,6 +49,8 @@ import {
   emissionNodes,
   type ElementContext,
   elementContext,
+  svgLocalName,
+  namespaceCode,
   childContext,
   staticElementDirectory,
   textOrdinal,
@@ -59,9 +61,9 @@ import {
   emitTextWrite,
   clientOnlyAttributeAdmitted,
   emitClientOnlyInstall,
-  emitAttributeWrite,
   attributeAdmitted,
 } from './mount-dom-emission.ts';
+import { emitAttributeWrite, needsAttributeGuard } from './attribute-write.ts';
 import { emitCondition } from './mount-when-emission.ts';
 import { emitList } from './mount-list-emission.ts';
 import { emitComponentRef } from './mount-component-ref-emission.ts';
@@ -70,6 +72,15 @@ import {
   emitChildrenProjection,
   emitMountedDirectory,
 } from './mount-recipe-emission.ts';
+
+// Only duplicate simple reads. In particular a tagged template must keep one
+// call site so its tag sees the same template object on every update.
+function simpleEntryRead({ anchors }: LoweredExpressionRecord): boolean {
+  return (
+    anchors.length > 0 &&
+    anchors.every(({ kind }) => kind === 'Identifier' || kind === 'PropertyAccessExpression')
+  );
+}
 
 export function emitNode(
   state: EmitState,
@@ -83,7 +94,7 @@ export function emitNode(
     const varName = nextName(state, 'text');
     push(
       state,
-      `const ${varName} = document.createTextNode(${JSON.stringify(node.value)});`,
+      `const ${varName} = ${state.helpers.global('document')}.createTextNode(${JSON.stringify(node.value)});`,
       node.span,
     );
     sink.push({ kind: 'node', name: varName });
@@ -120,16 +131,19 @@ export function emitNode(
     const current = elementContext(context, node.tag);
     const compareEntryDataAttributes =
       state.keyedEntry === true &&
-      current !== 'svg' &&
+      (current === 'html' || current === 'restricted-html') &&
       !node.tag.includes('-') &&
       !node.attributes.some((attribute) => attribute.name.toLowerCase() === 'is');
-    push(
-      state,
+    const doc = state.helpers.global('document');
+    const createHtml = `${doc}.createElement(${JSON.stringify(node.tag)})`;
+    const createSvg = `${doc}.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(svgLocalName(node.tag))})`;
+    const create =
       current === 'svg'
-        ? `const ${varName} = document.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(node.tag)});`
-        : `const ${varName} = document.createElement(${JSON.stringify(node.tag)});`,
-      node.span,
-    );
+        ? createSvg
+        : current === 'inherited' || current === 'recipe'
+          ? `${namespaceCode(current, state.hostVar)} === 1 ? ${createSvg} : ${createHtml}`
+          : createHtml;
+    push(state, `const ${varName} = ${create};`, node.span);
     for (const attribute of node.attributes) {
       if (attribute.kind === 'dynamic' && CONSUMED_ATTRIBUTE_CHANNELS.has(attribute.channel)) {
         // `key` is list identity, consumed by the enclosing list emitter; it is
@@ -177,10 +191,12 @@ export function emitNode(
       // Compare after coercion so each refresh still observes the authored
       // expression and repairs DOM edits. A custom element can observe an
       // assignment even when the assigned value matches.
-      const compareLiveValue =
+      const mode =
         compareEntryDataAttributes &&
         attribute.channel === 'attribute' &&
-        attribute.name.toLowerCase().startsWith('data-');
+        attribute.name.toLowerCase().startsWith('data-')
+          ? 'compare'
+          : 'mount';
       const tracking = runtimeSignalTracking(state, record, records, dependencies);
       if (tracking !== null) {
         emitRuntimeSignalSlot(
@@ -188,18 +204,7 @@ export function emitNode(
           record,
           tracking,
           attribute.span,
-          (value) =>
-            emitAttributeWrite(
-              state,
-              varName,
-              attribute.name,
-              attribute.channel,
-              record,
-              attribute.span,
-              compareLiveValue,
-              '',
-              value,
-            ),
+          (value) => emitAttributeWrite(state, varName, attribute, record, mode, value),
           state.listDepth > 0 ? (refresh) => registerRefresh(state, refresh) : undefined,
           attribute.accessor ?? '',
         );
@@ -207,51 +212,23 @@ export function emitNode(
       }
       if (dependencies.length === 0) {
         if (!readsEntryLocal(state, record)) {
-          emitAttributeWrite(
-            state,
-            varName,
-            attribute.name,
-            attribute.channel,
-            record,
-            attribute.span,
-            false,
-            attribute.accessor ?? '',
-          );
+          emitAttributeWrite(state, varName, attribute, record, 'mount');
           continue;
         }
-        // Entry-local read without a reactive dependency: the enclosing entry
-        // builder's `update(next)` re-binds the mapper parameter, so the write
-        // must re-run from a registered refresh closure (M06b2c).
-        registerRefresh(
-          state,
-          emitLocalRefresh(state, attribute.span, () =>
-            emitAttributeWrite(
-              state,
-              varName,
-              attribute.name,
-              attribute.channel,
-              record,
-              attribute.span,
-              compareLiveValue,
-              attribute.accessor ?? '',
-            ),
-          ),
-        );
-        continue;
+        if (mode === 'compare' && simpleEntryRead(record) && !needsAttributeGuard(attribute.name)) {
+          state.helpers.needsEntryAttribute = true;
+          emitLocalRefresh(state, attribute.span, [
+            `__oe_writeAttr(${varName}, ${JSON.stringify(attribute.name)}, ${state.helpers.use('attributeValueOf')}((`,
+            { record },
+            `${attribute.accessor ?? ''})));`,
+          ]);
+          continue;
+        }
       }
       const refresh = nextName(state, 'refresh');
       push(state, `function ${refresh}() {`, attribute.span);
       state.indent += 1;
-      emitAttributeWrite(
-        state,
-        varName,
-        attribute.name,
-        attribute.channel,
-        record,
-        attribute.span,
-        compareLiveValue,
-        attribute.accessor ?? '',
-      );
+      emitAttributeWrite(state, varName, attribute, record, mode);
       state.indent -= 1;
       push(state, `}`);
       push(state, `${refresh}();`);
@@ -293,7 +270,11 @@ export function emitNode(
       sink.push({ kind: 'node', name: boundaryStart });
       const boundaryEnd = nextName(state, 'textEnd');
       textVar = nextName(state, 'text');
-      push(state, `const ${textVar} = document.createTextNode("");`, node.span);
+      push(
+        state,
+        `const ${textVar} = ${state.helpers.global('document')}.createTextNode("");`,
+        node.span,
+      );
       sink.push({ kind: 'node', name: textVar });
       push(
         state,
@@ -303,7 +284,11 @@ export function emitNode(
       sink.push({ kind: 'node', name: boundaryEnd });
     } else {
       textVar = nextName(state, 'text');
-      push(state, `const ${textVar} = document.createTextNode("");`, node.span);
+      push(
+        state,
+        `const ${textVar} = ${state.helpers.global('document')}.createTextNode("");`,
+        node.span,
+      );
       sink.push({ kind: 'node', name: textVar });
     }
     const tracking = runtimeSignalTracking(state, record, records, dependencies);
@@ -323,14 +308,15 @@ export function emitNode(
         emitTextWrite(state, textVar, record);
         return;
       }
-      // Entry-local read without a reactive dependency: the entry update hook
-      // re-binds the mapper parameter, so the text write must re-run from a
-      // registered refresh closure (M06b2c — unkeyed/same-key reuse).
-      registerRefresh(
-        state,
-        emitLocalRefresh(state, node.span, () => emitTextWrite(state, textVar, record, true)),
-      );
-      return;
+      if (simpleEntryRead(record)) {
+        state.helpers.needsEntryText = true;
+        emitLocalRefresh(state, node.span, [
+          `__oe_writeText(${textVar}, ${state.helpers.use('displayValue')}((`,
+          { record },
+          ')));',
+        ]);
+        return;
+      }
     }
     const refresh = nextName(state, 'refresh');
     push(state, `function ${refresh}() {`, node.span);
@@ -344,11 +330,11 @@ export function emitNode(
     return;
   }
   if (node.kind === 'component-ref') {
-    emitComponentRef(state, node, sink, records);
+    emitComponentRef(state, node, sink, records, context);
     return;
   }
   if (node.kind === 'insertion-site') {
-    emitInsertionSite(state, node, sink);
+    emitInsertionSite(state, node, sink, context);
     return;
   }
   if (node.kind === 'children-projection') {

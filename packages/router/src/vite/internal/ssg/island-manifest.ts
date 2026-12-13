@@ -19,7 +19,7 @@ import {
   runtimePreloadLinksByRoute,
 } from './html-insertion.ts';
 import type { IslandDeliveryStrategy } from './delivery.ts';
-import { visitRenderedTags } from './rendered-html.ts';
+import { scanRenderedTags } from './rendered-html.ts';
 
 /** Stable artifact timestamp; manifests must be byte-identical across builds. */
 export const DETERMINISTIC_MANIFEST_TIMESTAMP = '1970-01-01T00:00:00.000Z';
@@ -55,7 +55,7 @@ export type IslandLayerMap = Record<string, ComponentLayer>;
 /** Extract actual custom-element opening tags from the rendered markup. */
 export function extractCustomElementTags(html: string): string[] {
   const tags = new Set<string>();
-  visitRenderedTags(html, ({ name }) => {
+  scanRenderedTags(html, (name) => {
     if (isValidTagName(name)) tags.add(name);
   });
   return [...tags];

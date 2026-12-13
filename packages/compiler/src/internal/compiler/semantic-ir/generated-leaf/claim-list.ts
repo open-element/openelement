@@ -47,9 +47,6 @@ import {
   hasStructuralEntrySiblings,
 } from './list-entry-placement.ts';
 
-const GLOBAL_LIST_MIN = 'Math.min(next.length, previous.length)';
-const LOCAL_LIST_MIN = '(next.length < previous.length ? next.length : previous.length)';
-
 /** Structural children read entry bindings while verifying the server DOM. */
 function needsClaimSeed(nodes: readonly FunctionModelNode[]): boolean {
   return nodes.some(
@@ -59,13 +56,6 @@ function needsClaimSeed(nodes: readonly FunctionModelNode[]): boolean {
       node.kind === 'component-ref' ||
       ((node.kind === 'element' || node.kind === 'fragment') && needsClaimSeed(node.children)),
   );
-}
-
-/** A host binding discovered during the walk is hoisted over every claimed list. */
-export function avoidShadowedListMinimum(state: EmitState): void {
-  for (const index of state.claimListMinLines ?? []) {
-    state.lines[index] = state.lines[index]!.replace(GLOBAL_LIST_MIN, LOCAL_LIST_MIN);
-  }
 }
 
 /**
@@ -119,45 +109,41 @@ function emitClaimListSync(
   push(state, `for (const { item, key${fields} } of inputs) {`);
   state.indent += 1;
   push(state, 'const found = matchEntry(key);');
-  push(state, 'if (found !== undefined) {');
+  push(state, `if (found !== ${state.helpers.global('undefined')}) {`);
   state.indent += 1;
-  push(state, `found.item = item; if (!strict) found.update(item${fields}); next.push(found);`);
+  push(state, `if (!strict) found.update(item${fields}); next.push(found);`);
   if (entryStarts !== null) emitCurrentEntryNodes(state, 'found', entryStarts, endVar);
   state.indent -= 1;
   push(state, '} else {');
   state.indent += 1;
   push(state, `const owner = ${state.scopeVar}.child();`);
   push(state, '(staged ??= []).push(owner);');
-  push(state, `const built = ${entryCreateFn}(owner, item${fields});`);
+  push(state, `const built = ${entryCreateFn}(owner, key, item${fields});`);
   push(state, `const token = ${state.helpers.use('encodeListKey')}(key);`);
   push(
     state,
     `built.nodes.unshift(${state.helpers.use('emitComment')}(${state.helpers.use('entryKeyMarker')}(token)));`,
   );
-  push(state, 'owner.addRangeCleanup(() => removeNodes(built.nodes));');
-  push(state, 'next.push({ key, item, owner, nodes: built.nodes, update: built.update });');
+  push(state, 'const ownedNodes = built.nodes;');
+  push(state, `owner.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(ownedNodes));`);
+  push(state, 'next.push(built);');
   state.indent -= 1;
   push(state, '}');
   state.indent -= 1;
   push(state, '}');
-  push(state, 'const used = matchEntry.used;');
-  const shadowed = state.claimShadowsMath === true || state.entryNames.has('Math');
-  if (!shadowed) (state.claimListMinLines ??= []).push(state.lines.length);
-  push(state, `const count = used?.size ?? ${shadowed ? LOCAL_LIST_MIN : GLOBAL_LIST_MIN};`);
-  push(state, 'if (count < previous.length) {');
+  push(state, 'const remaining = matchEntry.remaining;');
+  push(state, 'const prefix = remaining ? previous.length - remaining.length : matchEntry.count;');
+  push(state, 'if (matchEntry.count < previous.length) {');
   state.indent += 1;
   push(
     state,
     `if (strict) throw ${claimError(state, `server entry key has no client item at ${path}/each`, anchor)};`,
   );
+  push(state, 'for (let index = prefix; index < previous.length; index++) {');
   push(
     state,
-    'for (let index = used === undefined ? count : 0; index < previous.length; index++) {',
+    '  if (!remaining || remaining[index - prefix]) previous[index].owner.dispose(true);',
   );
-  state.indent += 1;
-  push(state, 'const entry = previous[index];');
-  push(state, 'if (!used?.has(entry)) entry.owner.dispose(true);');
-  state.indent -= 1;
   push(state, '}');
   state.indent -= 1;
   push(state, '}');
@@ -255,6 +241,7 @@ export function emitClaimList(
   adopt(anchorVar);
 
   const entryClaimFn = nextName(state, 'eachEntryClaim');
+  state.helpers.registerEntry(node);
   const entryFacts = listEntryFacts(node);
   const prebound = needsClaimSeed(node.template);
   state.listDepth += 1;
@@ -341,19 +328,20 @@ export function emitClaimList(
     `const ${tokenVar} = ${parsedVar}.token !== "u" ? ${parsedVar}.token : ${state.helpers.use('readEntryKeyMarker')}(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span, state)});`,
   );
   push(state, `${cursor}.node = ${markerVar}.nextSibling;`);
-  let itemArg = 'null';
-  const fields = listInputFields(node);
-  let args = ', null'.repeat(fields.length);
+  const fields = ['item', ...listInputFields(node)];
+  const inputArgs = (input?: string) =>
+    fields.map((field) => (input ? `${input}.${field}` : 'null')).join(', ');
+  let client: string | undefined;
   if (prebound) {
-    const client = nextName(state, 'clientEntry');
-    push(state, `const ${client} = ${clientByToken}.get(${tokenVar})?.pop();`);
+    client = nextName(state, 'clientEntry');
+    const position = nextName(state, 'clientPosition');
+    push(state, `const ${position} = ${clientByToken}.get(${tokenVar})?.pop();`);
     const mismatch = `${state.helpers.use('entrySeedMismatch')}([...${wireTokensVar}, ${tokenVar}], ${tokensVar}) + ${JSON.stringify(` at ${here}/each`)}`;
     push(
       state,
-      `if (${client} === undefined) throw ${claimErrorFrom(state, mismatch, node.span)};`,
+      `if (${position} === ${state.helpers.global('undefined')}) throw ${claimErrorFrom(state, mismatch, node.span)};`,
     );
-    itemArg = `${client}.item`;
-    args = fields.map((field) => `, ${client}.${field}`).join('');
+    push(state, `const ${client} = ${inputsVar}[${position}];`);
   }
   const ownerVar = nextName(state, 'entryOwner');
   push(state, `const ${ownerVar} = ${state.scopeVar}.child();`);
@@ -361,19 +349,23 @@ export function emitClaimList(
   push(state, `let ${builtVar};`);
   push(state, 'try {');
   state.indent += 1;
-  push(state, `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, ${itemArg}${args});`);
+  push(state, `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, ${inputArgs(client)});`);
   state.indent -= 1;
   push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
+  const ownedNodes = nextName(state, 'ownedNodes');
+  push(state, `const ${ownedNodes} = [${markerVar}, ...${builtVar}.nodes];`);
   push(
     state,
-    `${ownerVar}.addRangeCleanup(() => removeNodes([${markerVar}, ...${builtVar}.nodes]));`,
+    `${ownerVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${ownedNodes}));`,
   );
-  const seededEntryVar = nextName(state, 'entry');
+  // A structural entry already captured its matched input above. Flat
+  // entries must wait until the whole server structure has been checked.
+  const seed = client ? `key: ${client}.key` : `token: ${tokenVar}, key: null, input: null`;
   push(
     state,
-    `const ${seededEntryVar} = { token: ${tokenVar}, key: null, item: null${fields.map((field) => `, ${field}: null`).join('')}, assigned: false, owner: ${ownerVar}, nodes: [${markerVar}, ...${builtVar}.nodes], activate: ${builtVar}.activate, update: ${builtVar}.update };`,
+    `${seededVar}.push({ ${seed}, owner: ${ownerVar}, nodes: ${ownedNodes}, activate: ${builtVar}.activate, update: ${builtVar}.update });`,
   );
-  push(state, `${seededVar}.push(${seededEntryVar}); ${wireTokensVar}.push(${tokenVar});`);
+  push(state, `${wireTokensVar}.push(${tokenVar});`);
   adopt(markerVar);
   const adoptedChildVar = nextName(state, 'entryChild');
   push(state, `for (const ${adoptedChildVar} of ${builtVar}.nodes) {`);
@@ -404,25 +396,21 @@ export function emitClaimList(
     state,
     `if (${mismatchVar} !== null) throw ${claimErrorFrom(state, seedDetail, node.span)};`,
   );
-  const seedByToken = nextName(state, 'seedByToken');
-  push(state, `const ${seedByToken} = ${LIST_ENTRY_INDEX}(${seededVar}, "token");`);
-  push(
-    state,
-    `for (const { token, key, item${fields.map((field) => `, ${field}`).join('')} } of ${inputsVar}) {`,
-  );
-  state.indent += 1;
-  push(state, 'if (token === null) continue;');
-  push(state, `const entry = ${seedByToken}.get(token)?.pop();`);
-  push(
-    state,
-    `if (entry !== undefined) { entry.assigned = true; entry.key = key; entry.item = item;${fields.map((field) => ` entry.${field} = ${field};`).join('')} }`,
-  );
-  state.indent -= 1;
-  push(state, '}');
-  push(
-    state,
-    `for (const entry of ${seededVar}) if (!entry.assigned) throw ${claimError(state, `server entry key has no client item at ${here}/each`, node.span)};`,
-  );
+  if (!prebound) {
+    const seedByToken = nextName(state, 'seedByToken');
+    push(state, `const ${seedByToken} = ${LIST_ENTRY_INDEX}(${seededVar}, "token");`);
+    push(state, `for (const input of ${inputsVar}) {`);
+    push(state, `  const position = ${seedByToken}.get(input.token)?.pop();`);
+    push(
+      state,
+      `  if (position !== ${state.helpers.global('undefined')}) { const entry = ${seededVar}[position]; entry.key = input.key; entry.input = input; }`,
+    );
+    push(state, '}');
+    push(
+      state,
+      `for (const entry of ${seededVar}) if (entry.input === null) throw ${claimError(state, `server entry key has no client item at ${here}/each`, node.span)};`,
+    );
+  }
 
   const entriesVar = nextName(state, 'eachEntries');
   push(state, `let ${entriesVar} = [];`);
@@ -439,10 +427,10 @@ export function emitClaimList(
   const entry = state.claimEntry;
   const activation = entry?.activate ?? phase2;
   activation.push(() => {
-    push(
-      state,
-      `for (const entry of ${seededVar}) entry.activate(entry.item${fields.map((field) => `, entry.${field}`).join('')});`,
-    );
+    const activate = prebound
+      ? 'entry.activate();'
+      : `{ entry.activate(${inputArgs('entry.input')}); entry.input = null; }`;
+    push(state, `for (const entry of ${seededVar}) ${activate}`);
   });
   const combinedDependencies = [...slot.dependencies, ...keyDependencies];
   if (combinedDependencies.length > 0) {
@@ -485,12 +473,8 @@ function emitClaimEntryBuilder(
 ): void {
   const { indexName, indexParam, locals } = entry;
   const hasIndex = indexName !== undefined && indexParam !== undefined;
-  const valuesParam = entryValuesParameter(locals);
-  push(
-    state,
-    `function ${functionName}(${scopeParam}, ${cursorParam}, ${itemParam}${hasIndex ? `, ${indexParam}` : ''}${valuesParam}) {`,
-    anchor,
-  );
+  const params = `${itemParam}${hasIndex ? `, ${indexParam}` : ''}${entryValuesParameter(locals)}`;
+  push(state, `function ${functionName}(${scopeParam}, ${cursorParam}, ${params}) {`, anchor);
   state.indent += 1;
   const outerScope = state.scopeVar;
   const outerOrdinals = state.textOrdinals;
@@ -499,7 +483,6 @@ function emitClaimEntryBuilder(
   const outerAdopted = state.claimAdoptedVar;
   const outerEntry = state.claimEntry;
   const outerGuardLocals = state.guardLocals;
-  const outerShadowsMath = state.claimShadowsMath;
   state.scopeVar = scopeParam;
   state.claimCursorShared = false;
   state.claimActivationVar = null;
@@ -514,8 +497,6 @@ function emitClaimEntryBuilder(
       ...(outerGuardLocals ?? []),
       ...locals.map((local) => bindingKey(local.binding)),
     ]);
-    state.claimShadowsMath =
-      outerShadowsMath === true || locals.some(({ binding }) => binding.name === 'Math');
   }
   const prepared = emissionNodes(state, nodes);
   state.textOrdinals = textSlotOrdinals(prepared);
@@ -544,23 +525,25 @@ function emitClaimEntryBuilder(
   // `update(next)` must be able to call the same closures after rebinding item.
   emitPhase2Steps(state, phase2);
   const rebind = [
-    `${itemName} = next;`,
-    ...(hasIndex ? [`${indexName} = nextIndex;`] : []),
+    `${itemName} = ${itemParam};`,
+    ...(hasIndex ? [`${indexName} = ${indexParam};`] : []),
     ...rebindLocals,
   ].join(' ');
-  const params = `next${hasIndex ? ', nextIndex' : ''}${valuesParam}`;
-  push(state, `function activate(${prebound ? '' : params}) {`);
+  const activate = nextName(state, 'entryActivate');
+  push(state, `function ${activate}(${prebound ? '' : params}) {`);
   state.indent += 1;
   if (!prebound) push(state, rebind);
   for (const step of entryState.activate) step();
   state.indent -= 1;
   push(state, '}');
   const update = [rebind, ...entryState.refreshes.map((name) => `${name}(true);`)].join(' ');
-  push(state, `return { nodes: ${nodesVar}, activate, update(${params}) { ${update} } };`);
+  push(
+    state,
+    `return { nodes: ${nodesVar}, activate: ${activate}, update(${params}) { ${update} } };`,
+  );
   if (!outerEntryName) state.entryNames.delete(itemName);
   if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
   state.guardLocals = outerGuardLocals;
-  state.claimShadowsMath = outerShadowsMath;
   state.textOrdinals = outerOrdinals;
   state.claimCursorShared = outerShared;
   state.claimActivationVar = outerActivation;

@@ -39,6 +39,7 @@ import {
   type EmitState,
   type LeafEmissionContext,
   MOUNT_HOST,
+  emitHostBindings,
   SSR_CHILDREN_RENDER,
   recordFor,
   declareReads,
@@ -127,7 +128,14 @@ function emitSsrRecipeHelpers(
     push(state, `const ${outVar} = [];`);
     const outerDepth = state.recipeDepth;
     state.recipeDepth = outerDepth + 1;
-    const emitted = ssrWalk(state, prepared, outVar, true, records, null);
+    const emitted = ssrWalk(
+      state,
+      prepared,
+      outVar,
+      !state.emission.inheritedNamespace.has(`r:${state.component.name}:${plan.recipe.id}`),
+      records,
+      null,
+    );
     state.recipeDepth = outerDepth;
     state.textOrdinals = outerOrdinals;
     if (!emitted) return false;
@@ -457,7 +465,7 @@ export function emitDynamicSsrFunction(
   if (projectsChildren) {
     push(
       state,
-      `if (${SSR_CHILDREN_RENDER} === null) throw new Error("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the server instance was given no children renderer");`,
+      `if (${SSR_CHILDREN_RENDER} === null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the server instance was given no children renderer");`,
       component.span,
     );
   }
@@ -471,7 +479,16 @@ export function emitDynamicSsrFunction(
   }
   const outVar = nextName(state, 'out');
   push(state, `const ${outVar} = [];`);
-  if (!ssrWalk(state, component.roots, outVar, true, records, slots)) {
+  if (
+    !ssrWalk(
+      state,
+      component.roots,
+      outVar,
+      !emission.inheritedNamespace.has(`c:${component.name}`),
+      records,
+      slots,
+    )
+  ) {
     return state.diagnostics.length > 0 ? failedSsr(state) : null;
   }
   push(state, `return ${outVar}.join("");`);
@@ -501,16 +518,7 @@ export function emitDynamicSsrFunction(
     prologue.push(`  const ${propsName} = ${ssrPropsSource ?? MOUNT_PROPS};`);
     state.requiredProps.add(propsName);
   }
-  if (state.requiredBindings.size > 0) {
-    prologue.push(
-      `  const ${INTERNAL_PREFIX}requireBinding = (name) => { const value = ${MOUNT_HOST}.bindings[name]; if (value === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: " + name); return value; };`,
-    );
-    for (const binding of [...state.requiredBindings].sort()) {
-      prologue.push(
-        `  const ${binding} = ${INTERNAL_PREFIX}requireBinding(${JSON.stringify(binding)});`,
-      );
-    }
-  }
+  emitHostBindings(state, prologue);
   // A18-06: the cross-module side of the children channel. A caller-owned
   // children renderer rides the props record the parent's SSR producer builds
   // (`props.children`), because the frozen entry's `ssr(props, host)` signature

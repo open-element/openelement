@@ -29,12 +29,14 @@ import {
   recordFor,
   declareReads,
 } from './emission.ts';
-import { emitClaimAttributeWrite } from './claim-attribute-write.ts';
+import { emitAttributeWrite } from './attribute-write.ts';
 import {
   normalizeTextRuns,
   textOrdinal,
   type ElementContext,
   elementContext,
+  namespaceCode,
+  svgLocalName,
   childContext,
   staticElementDirectory,
 } from './structure.ts';
@@ -50,6 +52,7 @@ import {
 } from './claim-cursor.ts';
 import { type ClaimNodeHandlers } from './claim-walk-contract.ts';
 import {
+  claimedLocalName,
   emitClaimOwnNamespace,
   emitClaimHtmlNamespace,
   emitClaimStaticAttributeSeed,
@@ -102,7 +105,7 @@ export function emitClaimInto(
       return;
     }
     if (node.kind === 'insertion-site') {
-      handlers.insertion(state, node, parentExpr, collect);
+      handlers.insertion(state, node, parentExpr, collect, context);
       return;
     }
     if (node.kind === 'children-projection') {
@@ -110,7 +113,7 @@ export function emitClaimInto(
       return;
     }
     if (node.kind === 'component-ref') {
-      handlers.componentRef(state, node, records, parentExpr, collect, cursor, phase2);
+      handlers.componentRef(state, node, records, parentExpr, collect, cursor, phase2, context);
       return;
     }
     if (node.kind === 'text') {
@@ -180,14 +183,24 @@ export function emitClaimInto(
       // route through the host-aware runtime predicates below.
       const isNestedHost = node.tag.includes('-');
       const current = elementContext(context, node.tag);
-      const ownNamespace = current === 'svg' || current === 'html-in-svg' ? current : undefined;
+      const ownNamespace =
+        current === 'html' || current === 'restricted-html' ? undefined : current;
+      const ns = namespaceCode(current, state.hostVar);
+      const tag = JSON.stringify(node.tag);
+      const adjusted = JSON.stringify(svgLocalName(node.tag));
+      const tagExpr =
+        current === 'svg'
+          ? adjusted
+          : (current === 'inherited' || current === 'recipe') && adjusted !== tag
+            ? `(${ns} === 1 ? ${adjusted} : ${tag})`
+            : tag;
       const usedCompactEl =
         !isNestedHost &&
         tryEmitCompactElementClaim(
           state,
           cursor,
           name,
-          node.tag,
+          tagExpr,
           node.attributes,
           ownNamespace,
           node.children.length === 0,
@@ -198,7 +211,7 @@ export function emitClaimInto(
         emitClaimTake(state, cursor, name, here, node.span);
         emitClaimMismatch(
           state,
-          `${name}.nodeType !== 1 || String(${name}.localName || ${name}.tagName || "").toLowerCase() !== ${JSON.stringify(node.tag)}`,
+          `${name}.nodeType !== 1 || ${claimedLocalName(state, name, ns)} !== ${tagExpr}`,
           `expected element '${node.tag}' at ${here}`,
           node.span,
         );
@@ -228,15 +241,12 @@ export function emitClaimInto(
         }
         const slot = prepareClaimSlot(state, attribute.expression, records);
         if (slot === null) return;
-        const attributeName = attribute.name;
-        const channel = attribute.channel;
-        const span = attribute.span;
-        const accessor = attribute.accessor ?? '';
+        const { span, accessor = '' } = attribute;
         const adoptsInputValue =
           current !== 'svg' &&
           node.tag === 'input' &&
-          channel === 'property' &&
-          attributeName === 'value';
+          attribute.channel === 'property' &&
+          attribute.name === 'value';
         const tracking = runtimeSignalTracking(state, slot.record, records, slot.dependencies);
         if (tracking !== null) {
           phase2.push(() =>
@@ -246,16 +256,14 @@ export function emitClaimInto(
               tracking,
               span,
               (value, inputValueClaim) =>
-                emitClaimAttributeWrite(
+                emitAttributeWrite(
                   state,
                   name,
-                  attributeName,
-                  channel,
+                  attribute,
                   slot.record,
-                  span,
-                  inputValueClaim,
-                  '',
+                  'claim',
                   value,
+                  inputValueClaim,
                 ),
               adoptsInputValue,
               accessor,
@@ -269,15 +277,14 @@ export function emitClaimInto(
             slot.dependencies,
             span,
             (inputValueClaim) =>
-              emitClaimAttributeWrite(
+              emitAttributeWrite(
                 state,
                 name,
-                attributeName,
-                channel,
+                attribute,
                 slot.record,
-                span,
+                'claim',
+                undefined,
                 inputValueClaim,
-                accessor,
               ),
             adoptsInputValue,
           ),

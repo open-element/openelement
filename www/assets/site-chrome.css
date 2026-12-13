@@ -243,11 +243,6 @@ open-search .search-hit-mark {
   background: var(--color-primary);
 }
 
-.page-contributing open-code-block pre {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
 @media (max-width: 640px) {
   .page-contributing #contributing-setup-commands pre {
     white-space: pre-wrap;
@@ -274,18 +269,13 @@ open-search .search-hit-mark {
   color: var(--site-ink);
 }
 
-/* The docs grid-paper wash and the sidebar's inset violet shadow were the old
- * brand; the unified canvas is flat. */
-.oe-content-frame {
+.oe-content-frame,
+.oe-content-frame > nav {
   background-color: var(--site-ground);
-  background-image: none;
 }
 
 .oe-content-frame > nav {
   border-inline-end-color: var(--site-hairline);
-  background: var(--site-ground);
-  background-image: none;
-  box-shadow: none;
   scroll-padding-block: 0.375rem;
 }
 
@@ -524,6 +514,8 @@ open-site-menu {
   z-index: 110;
   display: none;
   min-width: 13rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
   padding: 0.5rem;
   border: 1px solid var(--color-border);
   border-radius: 8px;
@@ -940,6 +932,8 @@ open-search .search-popover:has(.search-results[data-scrollable])::after {
 html:not([data-js]) open-search .oe-search-trigger,
 html:not([data-js]) .oe-theme-controls,
 html:not([data-js]) .home-layers,
+html:not([data-js]) .home-demo-state,
+html:not([data-js]) .home-demo-loading,
 html:not([data-js]) .home-hydrate open-counter {
   display: none !important;
 }
@@ -1051,6 +1045,7 @@ html:not([data-js]) .home-counter-static {
 }
 
 .page-home .home-alpha a {
+  display: inline-block;
   color: var(--site-ink);
   text-decoration-line: underline;
   text-decoration-color: var(--home-rule-strong);
@@ -1112,8 +1107,6 @@ html:not([data-js]) .home-counter-static {
 .page-home .home-gloss dd {
   grid-column: 2;
   margin: 0;
-  text-align: justify;
-  text-justify: inter-word;
   hyphens: auto;
 }
 
@@ -1395,22 +1388,30 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
   letter-spacing: 0.04em;
 }
 
-/* The island's real phase (H1). `open-counter:defined` flips when the island
-   chunk registers the element — the hydration the note describes — so the
-   badge is painted by CSS, not by the island, and cannot claim "hydrated"
-   before the upgrade. With JS off the badge never appears. */
+/* Both labels size the same cell so the button stays under the pointer
+   when the deferred counter upgrades, even in a wrapped phone header. */
 .page-home .home-demo-state {
-  display: none;
-  align-items: center;
-  gap: 0.32rem;
+  display: inline-grid;
   color: var(--site-ink);
   font-family: var(--font-mono);
   font-size: var(--font-size-micro);
   letter-spacing: 0.02em;
 }
 
-.page-home .home-demo:has(open-counter:defined) .home-demo-state {
+.page-home .home-demo-state > span,
+.page-home .home-demo-note > span {
+  grid-area: 1 / 1;
+}
+
+.page-home .home-demo-live {
   display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+html[data-js] .home-demo:has(open-counter:not(:defined)) :is(.home-demo-live, .home-demo-server),
+.page-home .home-demo:has(open-counter:defined) .home-demo-loading {
+  visibility: hidden;
 }
 
 .page-home .home-demo-state-dot {
@@ -1421,6 +1422,7 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
 }
 
 .page-home .home-demo-note {
+  display: inline-grid;
   min-width: 0;
   color: var(--site-muted);
   font-size: var(--font-size-micro);
@@ -1452,8 +1454,7 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
   gap: 0.45rem;
 }
 
-/* X5: the server-rendered read-out shown when the interactive island cannot
-   run (or has not upgraded yet). Plain text, no button semantics. */
+/* Without scripting the static readout replaces the interactive island. */
 .page-home .home-counter-static {
   display: none;
   min-height: 2.375rem;
@@ -1861,8 +1862,7 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
      of the scrollport, the bottom padding is zero — so line 13 begins exactly
      at the clip edge instead of bleeding its glyphs into the padding. */
   padding: 0.9rem 1rem 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto;
   max-height: calc(12 * 1.5em + 0.9rem);
   background: transparent;
   color: var(--site-ink-soft);
@@ -1871,18 +1871,21 @@ open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
   line-height: 1.5;
   white-space: pre;
   tab-size: 2;
+  scrollbar-width: thin;
+}
+
+/* Keep both axes scrollable until the disclosure can reveal the full sample. */
+.page-home .home-source:not([data-source-expanded]):has(open-source-toggle:defined) pre {
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 
-/* No scrollbar may steal a line of height while the panel is collapsed; the
-   footer's "scroll →" cue is the affordance instead. */
-.page-home .home-source:not([data-source-expanded]) pre::-webkit-scrollbar {
+.page-home .home-source:not([data-source-expanded]):has(open-source-toggle:defined) pre::-webkit-scrollbar {
   display: none;
 }
 
 /* Keep the overflow cue and line count in flow after the exact last line. */
 .page-home .home-source-foot {
-  position: relative;
   display: flex;
   min-height: 2.45rem;
   align-items: center;
@@ -1916,24 +1919,6 @@ open-source-toggle {
 .page-home .home-source[data-source-expanded] pre {
   max-height: none;
   padding-block-end: 0.9rem;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-
-.page-home .home-source-meta {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-end: 0.65rem;
-  color: var(--site-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-micro);
-  white-space: nowrap;
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-open-source-toggle:defined + .home-source-meta {
-  display: none;
 }
 
 /* Horizontal overflow is invisible on a dark pre; the fade and the cue say
@@ -2271,8 +2256,7 @@ open-source-toggle:defined .home-source-toggle {
   /* The glossary's two columns become a stack: the term above its definition
      at the 320px floor, where a 1fr definition column would be about 20
      characters wide. Entries keep the row rhythm via the definition's own
-     bottom margin; the justified edge is dropped (the measure is too short
-     to justify without rivers). */
+     bottom margin. */
   .page-home .home-gloss {
     grid-template-columns: minmax(0, 1fr);
     column-gap: 0;
@@ -2286,7 +2270,6 @@ open-source-toggle:defined .home-source-toggle {
 
   .page-home .home-gloss dd {
     margin-block-end: 0.9rem;
-    text-align: start;
     hyphens: none;
   }
 
@@ -2385,12 +2368,6 @@ open-source-toggle:defined .home-source-toggle {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-  }
-}
-
-@media (forced-colors: active) {
-  .page-home .home-release-dot {
-    background: CanvasText;
   }
 }
 
@@ -2557,43 +2534,9 @@ open-reading-shell[footer] .footer:has(> slot > [data-pager]):not(:has(> slot > 
   }
 }
 
-/* open-artifact-panel — same document-sheet delivery as the reading shell. */
-
-/* open-artifact-panel — the irreducible authored rules (alpha15 utility-first
- * migration).
- *
- * Kept here, and why:
- *   - the host box (the host tag is not authored markup);
- *   - `.panel::before` is a pseudo-element carrying the two-layer grid
- *     formula plus its mask-image fade — markup cannot address a pseudo box
- *     and the mask/background stack is the irreducible part of the surface.
- *     The `panel` class is the pseudo's subject in the markup.
- *
- * Everything else — the panel surface (box, min-height, radius, border,
- * background formula, inset edge highlight), the header rail and the body
- * offset — is authored as Tailwind utilities in open-artifact-panel.tsx. One
- * owner per property: nothing here is also a utility.
- */
 open-artifact-panel {
   display: block;
   min-width: 0;
-}
-
-open-artifact-panel .panel::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.5;
-  background:
-    linear-gradient(90deg,
-color-mix(in srgb,
-var(--color-primary) 12%,
-transparent) 1px,
-transparent 1px)
-    linear-gradient(color-mix(in srgb, var(--color-primary) 9%, transparent) 1px, transparent 1px);
-  background-size: 34px 34px;
-  mask-image: linear-gradient(135deg, black, transparent 72%);
 }
 
 /* open-section-frame — same document-sheet delivery as the reading shell. */
@@ -2843,27 +2786,7 @@ open-page-rail {
   overflow-wrap: anywhere;
 }
 
-/* ── fences (B per page; the plain-fence remainder came from A) ───────── */
-.article-content pre {
-  background: var(--surface-code);
-  color: var(--surface-code-foreground);
-  padding: calc(var(--spacing) * 4);
-  border: 0.5px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  overflow-x: auto;
-  font-size: var(--text-sm);
-  margin: calc(var(--spacing) * 4) 0;
-  box-shadow: none;
-}
-
-.article-content pre code {
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-/* Fenced blocks compile to Shiki token spans at generation time; token
-   colors resolve through the --shiki-* palette table (site-css.css), so the
-   rules above only own the surface, the border and the plain-fence ink. */
+/* Article rhythm around the host. site-css.css owns the slotted pre. */
 .article-content open-code-block {
   margin: calc(var(--spacing) * 5) 0;
 }
@@ -3121,16 +3044,53 @@ open-registry-lookup button[type='submit']:focus-visible {
     border-bottom: 1px solid var(--color-border);
   }
 
-  @media (width >= 1101px) {
-    .page-reference :is(#config-options, #element-reference) > [id] {
-      gap: clamp(1rem, 4vw, 3rem);
+  .page-reference #config-options {
+    color: var(--site-muted);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+
+    & b, & code {
+      font-family: var(--font-mono);
+      color: var(--site-ink);
     }
 
-    .page-reference #config-options > [id] {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1.2fr);
+    & b {
+      font-size: var(--text-base);
+    }
+
+    & p {
+      margin-top: var(--spacing);
+      font-size: var(--text-sm);
+    }
+
+    & div > span:not(:empty) {
+      margin-inline-start: var(--spacing);
+    }
+  }
+
+  .ref-config-head {
+    display: none;
+  }
+
+  @media (width >= 1101px) {
+    .page-reference #config-options > :is([id], .ref-config-head) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) 8rem;
+      gap: calc(var(--spacing) * 4);
+    }
+
+    .ref-config-head {
+      border-bottom: 1px solid var(--site-hairline);
+      padding-block: calc(var(--spacing) * 3);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .page-reference #config-options > div > div > span {
+      display: block;
     }
 
     .page-reference #element-reference > [id] {
+      gap: clamp(1rem, 4vw, 3rem);
       grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
     }
   }
@@ -3433,17 +3393,7 @@ open-registry-lookup button[type='submit']:focus-visible {
     max-width: none;
   }
 }
-/* ── Reference package cards (T5b) ────────────────────────────────────────
-   The registry rows used to be a 3-column grid (name+copy | subpath chips |
-   kind), so a long localized description made the left column tall while the
-   middle chips and the right badge stayed pinned to the first line: the row
-   read as three unrelated columns with a large empty gap. The card now aligns
-   name and kind on one header line, then lets chips and the description flow
-   full width beneath it. */
-.page-reference .pkg-card {
-  padding: 1.35rem 0;
-}
-
+/* Reference package cards */
 .page-reference .pkg-card-head {
   display: flex;
   align-items: flex-start;
@@ -3460,22 +3410,8 @@ open-registry-lookup button[type='submit']:focus-visible {
 
 .page-reference .pkg-card-import {
   display: block;
-  margin-top: 0.35rem;
+  margin-top: 0.75rem;
   font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-
-.page-reference .pkg-card-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  margin-top: 0.85rem;
-}
-
-.page-reference .pkg-chip {
-  padding: 0.2rem 0.5rem;
-  font-family: var(--font-mono);
-  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -3755,20 +3691,12 @@ open-code-block::part(copy):hover {
   border: 1px solid var(--site-hairline);
 }
 
-.article-content pre,
-open-code-block pre {
-  padding: calc(var(--spacing) * 4);
-  border: 1px solid var(--site-hairline);
-  border-radius: var(--radius-lg);
-  background: var(--site-code);
-  color: var(--site-code-foreground);
-}
-
 .article-content pre code {
   background: none;
   border: 0;
   color: var(--site-code-foreground);
   padding: 0;
+  line-height: 1.6;
 }
 
 .article-content blockquote {
@@ -3831,13 +3759,6 @@ open-code-block pre {
 .article-content h3:hover .heading-anchor,
 .article-content .heading-anchor:focus-visible {
   color: var(--site-ink);
-}
-
-/* The copy control sits on the fence's top edge; give it a clean band so no
- * code line can slide under it (this is the later declaration on purpose:
- * the article/pre padding shorthand above would otherwise reset it). */
-open-code-block pre {
-  padding-top: calc(var(--spacing) * 10);
 }
 
 /* ── Reading shell (article chrome, breadcrumbs, rail, pager) ───────────── */
@@ -4188,14 +4109,6 @@ open-section-frame > section > div {
   color: var(--site-muted);
 }
 
-.page-reference .pkg-chip {
-  border: 1px solid var(--site-hairline);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--site-ink-soft);
-  font-size: var(--text-xs);
-}
-
 .page-reference .kind {
   border-radius: 4px;
   font-size: var(--font-size-micro);
@@ -4291,6 +4204,20 @@ open-section-frame > section > div {
   border-radius: 4px;
   background: transparent;
   color: var(--site-ink);
+}
+
+/* Forced colors can put a Canvas backplate behind text. Keep inverse labels
+   legible against that surface and use a border to retain their shape. */
+@media (forced-colors: active) {
+  .page-home .home-button-primary,
+  .page-home .home-button-primary:hover,
+  .page-reference .kind-core,
+  .page-reference .kind-build,
+  .page-roadmap .timeline :is([data-stamp='current'], [data-stamp='baseline']) > div > span:nth-child(2) {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
 }
 
 .page-roadmap .timeline .font-serif {
@@ -4425,10 +4352,6 @@ open-artifact-panel > .panel {
   border-radius: var(--radius-lg);
   background: var(--site-panel);
   box-shadow: none;
-}
-
-open-artifact-panel .panel::before {
-  display: none;
 }
 
 open-standards-visual .package {

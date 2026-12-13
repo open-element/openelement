@@ -75,7 +75,7 @@ export function emitSetupAlias(
   push(state, `const ${ROOT_SETUP_RECORD} = ${state.hostVar}.${hostProperty} ?? {};`);
   push(
     state,
-    `const ${ROOT_SETUP_REQUIRE} = (name) => { if (!Object.hasOwn(${ROOT_SETUP_RECORD}, name)) throw new Error("OEIR_LEAF_MISSING_VALUE: " + name); return ${ROOT_SETUP_RECORD}[name]; };`,
+    `const ${ROOT_SETUP_REQUIRE} = (name) => { if (!${state.helpers.global('Object')}.hasOwn(${ROOT_SETUP_RECORD}, name)) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_VALUE: " + name); return ${ROOT_SETUP_RECORD}[name]; };`,
   );
   // `16b-CTX`: the retained record carries this component's OWNER SCOPE, so the
   // mount/claim body resolves consumers against the same owner a reconnect
@@ -110,10 +110,13 @@ export function emitSetupAlias(
  * Absence of the key is the hand-built-descriptor / hook-free shape and is a
  * no-op (never a fabricated subscription).
  */
-export function emitLifecycleReplay(hostRecordProperty: 'bindings' | 'setup'): string[] {
+export function emitLifecycleReplay(
+  state: EmitState,
+  hostRecordProperty: 'bindings' | 'setup',
+): string[] {
   return [
     `  const ${LIFECYCLE_HOOKS_VAR} = ${MOUNT_HOST}.${hostRecordProperty}.${GENERATED_ROOT_CONNECT_RECORD};`,
-    `  if (${LIFECYCLE_HOOKS_VAR} !== undefined) {`,
+    `  if (${LIFECYCLE_HOOKS_VAR} !== ${state.helpers.global('undefined')}) {`,
     `    for (const ${LIFECYCLE_HOOK_VAR} of ${LIFECYCLE_HOOKS_VAR}) {`,
     `      const ${LIFECYCLE_CLEANUP_VAR} = ${LIFECYCLE_HOOK_VAR}();`,
     `      if (typeof ${LIFECYCLE_CLEANUP_VAR} === "function") ${MOUNT_SCOPE}.add(${LIFECYCLE_CLEANUP_VAR});`,
@@ -136,10 +139,13 @@ export function emitLifecycleReplay(hostRecordProperty: 'bindings' | 'setup'): s
  * own replay lines, so a module whose callbacks are all zero-argument keeps its
  * exact pre-env bytes.
  */
-export function emitLifecycleEnvReplay(hostRecordProperty: 'bindings' | 'setup'): string[] {
+export function emitLifecycleEnvReplay(
+  state: EmitState,
+  hostRecordProperty: 'bindings' | 'setup',
+): string[] {
   return [
     `  const ${LIFECYCLE_ENV_HOOKS_VAR} = ${MOUNT_HOST}.${hostRecordProperty}.${GENERATED_ROOT_CONNECT_ENV_RECORD};`,
-    `  if (${LIFECYCLE_ENV_HOOKS_VAR} !== undefined) {`,
+    `  if (${LIFECYCLE_ENV_HOOKS_VAR} !== ${state.helpers.global('undefined')}) {`,
     `    for (const ${LIFECYCLE_ENV_HOOK_VAR} of ${LIFECYCLE_ENV_HOOKS_VAR}) {`,
     `      const ${LIFECYCLE_ENV_CLEANUP_VAR} = ${LIFECYCLE_ENV_HOOK_VAR}({ host: ${MOUNT_HOST}.${HOST_ELEMENT_PROPERTY}, signal: ${MOUNT_SCOPE}.signal, states: ${MOUNT_HOST}.${STATES_PROPERTY} });`,
     `      if (typeof ${LIFECYCLE_ENV_CLEANUP_VAR} === "function") ${MOUNT_SCOPE}.add(${LIFECYCLE_ENV_CLEANUP_VAR});`,
@@ -176,6 +182,6 @@ export function emitJoinTransaction(state: EmitState): void {
   push(state, `const ${TRANSACTION_VAR} = ${MOUNT_HOST}.txn;`);
   push(
     state,
-    `if (${TRANSACTION_VAR} !== undefined) ${state.helpers.use('joinInstancePass')}(${MOUNT_HOST}.instance, ${TRANSACTION_VAR});`,
+    `if (${TRANSACTION_VAR} !== ${state.helpers.global('undefined')}) ${state.helpers.use('joinInstancePass')}(${MOUNT_HOST}.instance, ${TRANSACTION_VAR});`,
   );
 }

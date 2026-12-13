@@ -356,10 +356,30 @@ test('each export list can scroll with the document and return to the same compa
 
   const localized = page.locator('#api-router-root-definePage > .ref-summary');
   await expect(localized).toContainText('服务端页面函数');
-  await expect(localized.getByRole('link', { name: '查看函数重载' })).toHaveAttribute(
+  const pageSource = apiReference.packages
+    .find((pkg) => pkg.id === 'router')!
+    .subpaths.find((path) => path.subpath === '.')!
+    .exports.find((item) => item.name === 'definePage')!.source;
+  await expect(localized.getByRole('link', { name: '查看重载声明' })).toHaveAttribute(
     'href',
-    /packages\/router\/src\/authoring\.ts#L505-L511$/,
+    `https://github.com/open-element/openelement/blob/main/${pageSource.path}#L${pageSource.line}`,
   );
+  const signature = page.locator('#api-router-root-definePage .ref-sig');
+  await expect(signature).toContainText('CustomElementConstructor');
+  await expect(signature).toContainText('ServerPageComponent');
+  const option = (name: string) => page.locator(`[id="config-option-${name}"]`);
+  await expect(option('dirs.routes')).toContainText('defineConfig()');
+  await expect(option('inject.stylesheets')).toContainText('openElement()');
+  await expect(option('renderer').locator('code')).toHaveText([
+    '"native"',
+    'defineConfig() / openElement()',
+  ]);
+  for (const name of ['layout', 'i18n', 'speculation', 'build.manifestBudget']) {
+    await expect(option(name)).toContainText('defineConfig()');
+    await expect(option(name + '-vite')).toContainText('openElement()');
+  }
+  await expect(option('speculation').locator('code').first()).toHaveText('boolean');
+  await expect(option('speculation-vite')).toContainText('prerender');
   const action = page.locator('#api-protocol-root-ActionResult');
   await expect(action.locator(':scope > .ref-summary')).toContainText(
     '协议错误使用 ProblemDetails',

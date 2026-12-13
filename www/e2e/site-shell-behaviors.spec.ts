@@ -111,12 +111,16 @@ test.describe('site shell behavior boundaries', () => {
       await page.goto(route);
       const menu = page.locator('details.oe-site-menu');
       const summary = menu.locator('summary');
-      const choices = menu.getByRole('group', { name: appearance });
+      const choices = menu.getByRole('group', { name: appearance, exact: true });
+      const mode = choices.locator('[data-menu-theme-mode]');
+      const systemMode = route === '/' ? 'Theme: follow system' : '主题：跟随系统';
       await expect(page.locator('.oe-theme-controls')).toHaveText('');
       await expect(choices).toBeHidden();
       await summary.press('Enter');
       await expect(menu.getByRole('navigation').getByRole('link')).toHaveText([docs, blog]);
       await expect(choices.getByRole('button')).toHaveText([toggle, system]);
+      await expect(mode).toBeVisible();
+      await expect(mode).toHaveText(systemMode);
 
       const toggleButton = choices.getByRole('button', { name: toggle });
       const followButton = choices.getByRole('button', { name: system });
@@ -133,13 +137,16 @@ test.describe('site shell behavior boundaries', () => {
       const root = page.locator('html');
       await toggleButton.press('Enter');
       await expect(root).toHaveAttribute('data-theme', 'light');
+      await expect(mode).toHaveText(route === '/' ? 'Theme: light' : '主题：浅色');
       await expect(followButton).toHaveAttribute('aria-pressed', 'false');
       await followButton.press('Enter');
       await expect(root).toHaveAttribute('data-theme', 'dark');
+      await expect(mode).toHaveText(systemMode);
       await expect(followButton).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('.oe-theme-system')).toHaveAttribute('aria-pressed', 'true');
       await page.emulateMedia({ colorScheme: 'light' });
       await expect(root).toHaveAttribute('data-theme', 'light');
+      await expect(mode).toHaveText(systemMode);
       await expect(followButton).toHaveAttribute('aria-pressed', 'true');
       await followButton.press('Escape');
       await expect(summary).toBeFocused();

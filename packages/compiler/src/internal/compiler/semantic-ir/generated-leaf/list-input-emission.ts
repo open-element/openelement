@@ -23,7 +23,7 @@ export function openListInput(
   const source = isAbsoluteModulePath(path) ? path.slice(path.lastIndexOf('/') + 1) : path;
   push(
     state,
-    `if (${method} !== [].map) throw new TypeError(${JSON.stringify(`${source}:${line}:${column}: JSX lists require the native Array.map method`)});`,
+    `if (${method} !== [].map) throw new ${state.helpers.global('TypeError')}(${JSON.stringify(`${source}:${line}:${column}: JSX lists require the native Array.map method`)});`,
     node.span,
   );
   push(state, `${method}.call(${items}, (${item}, ${index}) => {`, node.span);

@@ -20,6 +20,7 @@ const locales = [
     releaseNotes: 'release notes',
     copyName: 'Copy install command',
     sourceCopyName: 'Copy component source',
+    sourceLabel: 'Component body',
     menuName: 'Navigation',
     mobileNavName: 'Mobile navigation',
   },
@@ -37,6 +38,7 @@ const locales = [
     releaseNotes: '发布说明',
     copyName: '复制安装命令',
     sourceCopyName: '复制组件源码',
+    sourceLabel: '组件主体',
     menuName: '导航',
     mobileNavName: '移动端导航',
   },
@@ -80,7 +82,17 @@ for (const locale of locales) {
         .split('\n')
         .map((line) => line.trimEnd())
         .join('\n');
-      expect((await main.locator('pre').textContent())?.trimEnd()).toBe(sample);
+      const sourceRegion = main.getByRole('region', { name: locale.sourceLabel });
+      const pre = sourceRegion.locator('pre');
+      expect((await pre.textContent())?.trimEnd()).toBe(sample);
+      await expect(main.locator('.home-source-toggle')).toBeHidden();
+      await expect(pre).toHaveCSS('overflow-y', 'auto');
+      await pre.scrollIntoViewIfNeeded();
+      const lastLine = pre.locator('.line').last();
+      await expect(lastLine).not.toBeInViewport();
+      await pre.press('End');
+      await expect(pre).toBeFocused();
+      await expect(lastLine).toBeInViewport();
       // Without JavaScript, the server-rendered readout replaces the counter
       // and has no tab stop.
       await expect(main.locator('open-counter')).toBeHidden();
@@ -109,9 +121,10 @@ for (const locale of locales) {
       await expect(main.locator('.home-copy')).toHaveCount(2);
       await expect(main.locator('.home-copy').first()).not.toBeVisible();
       await expect(main.locator('.home-copy').last()).not.toBeVisible();
-      // The hydrated-on-view badge is painted by CSS only once the island
-      // chunk registers the element, so a no-JS reader never sees it.
+      // Static readers see neither a loading message nor an activation hint.
       await expect(main.locator('.home-demo-state')).toBeHidden();
+      await expect(main.locator('.home-demo-server')).toBeVisible();
+      await expect(main.locator('.home-demo-note .home-demo-loading')).toBeHidden();
 
       const docs = main.getByRole('link', { name: locale.docs, exact: true });
       await expect(docs).toHaveAttribute('href', `${locale.hrefPrefix}/docs/`);
@@ -333,16 +346,59 @@ test('arrow keys rove the layer group and the hash is a shareable deep link', as
   await expect(page).not.toHaveURL(/#layer=/);
 });
 
-test('the demo head reports the island as hydrated once it wakes', async ({ page }) => {
-  await page.goto('/');
+test('the counter shows pending activation and replays the first click in place', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 660 });
+  const chunk = '**/island-open-counter-*.js';
+  const requested = page.waitForRequest(chunk);
+  const release = Promise.withResolvers<void>();
+  await page.route(chunk, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
   const counter = page.locator('open-counter');
-  const state = page.locator('.home-demo-state');
-  // No-JS coverage (the block above) pins the other half: without the chunk
-  // the badge stays hidden. Here the island is in the hero, so hydrating on
-  // view happens immediately in a JS-enabled browser.
+  const loading = page.getByText('Loading…', { exact: true });
+  const recovery = page.getByText('Reload if it stalls', { exact: true });
+  const live = page.getByText('Use + to count', { exact: true });
+  const offset = () =>
+    counter.evaluate(
+      (host) =>
+        host.getBoundingClientRect().top -
+        host.closest('#home-live-demo')!.getBoundingClientRect().top,
+    );
+  let before: number;
+  try {
+    await page.goto('/', { waitUntil: 'commit' });
+    await counter.scrollIntoViewIfNeeded();
+    await requested;
+    // WebKit can defer fonts.ready until the held counter module loads.
+    await page.evaluate(async () => {
+      for (const selector of ['.home-demo-label', '.home-demo-note']) {
+        const label = document.querySelector(selector)!;
+        const { fontWeight, fontSize, fontFamily } = getComputedStyle(label);
+        const font = `${fontWeight} ${fontSize} ${fontFamily}`;
+        await document.fonts.load(font, label.textContent ?? '');
+      }
+    });
+    await expect(live).toBeHidden();
+    before = await offset();
+    await counter.getByRole('button', { name: 'Increment count, currently 0' }).click();
+    await expect(loading).toBeVisible();
+    await expect(loading).toBeInViewport();
+    await expect(recovery).toBeVisible();
+    await expect(recovery).toBeInViewport();
+    await expect(counter.locator('[aria-live="polite"]')).toHaveText('Count: 0');
+  } finally {
+    release.resolve();
+  }
   await expect.poll(() => counter.evaluate((host) => host.matches(':defined'))).toBe(true);
-  await expect(state).toBeVisible();
-  await expect(state).toContainText('Use + to count');
+  await expect(counter.locator('[aria-live="polite"]')).toHaveText('Count: 1');
+  await expect(loading).toBeHidden();
+  await expect(recovery).toBeHidden();
+  await expect(page.getByText('Rendered on the server', { exact: true })).toBeVisible();
+  await expect(live).toBeVisible();
+  expect(await offset()).toBeCloseTo(before, 0);
 });
 
 test('the hero labels the source version and the theme control is live on home', async ({

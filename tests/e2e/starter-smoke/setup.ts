@@ -152,17 +152,7 @@ async function assertCreateInitializerAliasCoverage(createTarball: string): Prom
  */
 const STARTER_FRAMEWORK_PACKAGES = ['protocol', 'element', 'compiler', 'router'] as const;
 
-/**
- * The scaffold default is the ONE showcase template (#1530): no Tailwind
- * variant pair anymore — the starter ships the @theme token sheet, one `:host`
- * box rule per component, and utility classes authored directly in the
- * markup, plus the two showcase islands. The toolchain is the
- * package-manager-neutral form (alpha15): the manifest PINS `vite` directly at
- * the version the router itself resolves, carries no pnpm-only `catalog:` or
- * `vite-plus` entry. The Tailwind
- * pins are imported in-process from the create package's own source module
- * (the same pattern as the canonical-command check above).
- */
+/** Check the packed project against the create package's Tailwind pin and the router's Vite pin. */
 async function assertShowcaseStarter(manifestPath: string, starterDir: string): Promise<void> {
   const versionUrl = pathToFileURL(join(repoRoot, 'packages', 'create', 'src', 'version.ts')).href;
   const { TAILWIND_STARTER_PIN } = (await import(versionUrl)) as {
@@ -244,26 +234,17 @@ async function assertShowcaseStarter(manifestPath: string, starterDir: string): 
     }
   }
   await readStarterPnpmOverrides(starterDir, 'Starter smoke', STARTER_DEV_SERVER_PNPM_OVERRIDES);
-  for (const sheet of ['theme.css']) {
-    if (!existsSync(join(starterDir, 'app', 'styles', sheet))) {
-      throw new Error(`[starter-smoke setup] the generated starter is missing app/styles/${sheet}`);
+  for (const path of [
+    'app/layout.tsx',
+    'app/styles/theme.css',
+    'app/islands/my-counter.tsx',
+    'app/islands/my-counter.css',
+    'app/islands/live-timer.tsx',
+    'app/islands/live-timer.css',
+  ]) {
+    if (!existsSync(join(starterDir, path))) {
+      throw new Error(`[starter-smoke setup] the generated starter is missing ${path}`);
     }
-  }
-  for (const island of ['my-counter.tsx', 'live-timer.tsx']) {
-    if (!existsSync(join(starterDir, 'app', 'islands', island))) {
-      throw new Error(
-        `[starter-smoke setup] the generated starter is missing the island module ` +
-          `app/islands/${island} (#1530)`,
-      );
-    }
-  }
-  // The layout convention lives outside the islands directory: the module at
-  // app/layout.tsx registers under the app-layout tag.
-  if (!existsSync(join(starterDir, 'app', 'layout.tsx'))) {
-    throw new Error(
-      '[starter-smoke setup] the generated starter is missing the layout module ' +
-        'app/layout.tsx (the auto-registered layout convention)',
-    );
   }
   console.log(
     `[starter-smoke setup] starter is the showcase form, package-manager neutral ` +

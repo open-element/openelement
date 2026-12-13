@@ -215,24 +215,17 @@ export function assertValidUserConfig(value: unknown): asserts value is OpenElem
   // no build reads pass validation.
   if (viewTransition !== undefined) assertBooleanKey('viewTransition', viewTransition);
   if (speculation !== undefined) assertBooleanKey('speculation', speculation);
-  if (tailwind !== undefined && tailwind !== true) {
-    if (!isPlainObject(tailwind)) {
-      throw typeError('tailwind', 'true or an object', tailwind);
+  for (const [name, options, keys] of [
+    ['tailwind', tailwind, OPEN_ELEMENT_TAILWIND_KEYS],
+    ['unocss', unocss, OPEN_ELEMENT_UNOCSS_KEYS],
+  ] as const) {
+    if (options === undefined || typeof options === 'boolean') continue;
+    if (!isPlainObject(options)) throw typeError(name, 'a boolean or an object', options);
+    assertKnownKeys(options, name, keys);
+    if (options.theme !== undefined) assertStringArray(`${name}.theme`, options.theme);
+    if (name === 'unocss' && options.config !== undefined) {
+      assertStringKey('unocss.config', options.config);
     }
-    assertKnownKeys(tailwind, 'tailwind', OPEN_ELEMENT_TAILWIND_KEYS);
-    const theme = (tailwind as { theme?: unknown }).theme;
-    if (theme !== undefined) assertStringArray('tailwind.theme', theme);
-  }
-
-  if (unocss !== undefined && unocss !== true) {
-    if (!isPlainObject(unocss)) {
-      throw typeError('unocss', 'true or an object', unocss);
-    }
-    assertKnownKeys(unocss, 'unocss', OPEN_ELEMENT_UNOCSS_KEYS);
-    const theme = (unocss as { theme?: unknown }).theme;
-    if (theme !== undefined) assertStringArray('unocss.theme', theme);
-    const config = (unocss as { config?: unknown }).config;
-    if (config !== undefined) assertStringKey('unocss.config', config);
   }
 
   if (build !== undefined) {

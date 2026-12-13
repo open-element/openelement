@@ -1,15 +1,7 @@
 import { frameworkError, KernelErrorCode } from '@openelement/protocol/errors';
 import { FirstErrorSink } from './first-error.ts';
 
-/**
- * The parent link the constructor already keeps, exposed as one module-internal
- * query for the M04 projection-lineage check (`runtime/lineage.ts`).
- *
- * The scope deliberately stays a scope: the class gains no ancestry method, no
- * graph walk and no public surface. The lineage check is the only reader, it
- * walks at most one insertion's owner depth, and no scope-creating path pays
- * for the feature beyond this one WeakMap entry.
- */
+/** The lineage check reads the existing private parent link without adding a public method. */
 let readParentScope!: (scope: LifetimeScope) => LifetimeScope | undefined;
 
 /** The parent scope of `scope`, or `undefined` for a root scope. Internal. */
@@ -78,7 +70,8 @@ export class LifetimeScope {
       cleanup();
       return;
     }
-    (this.#cleanups ??= []).push(cleanup);
+    if (this.#cleanups === null) this.#cleanups = [cleanup];
+    else this.#cleanups.push(cleanup);
   }
 
   addRangeCleanup(cleanup: () => void): void {
@@ -86,7 +79,8 @@ export class LifetimeScope {
       if (this.#detachOwnedNodes) cleanup();
       return;
     }
-    (this.#rangeCleanups ??= []).push(cleanup);
+    if (this.#rangeCleanups === null) this.#rangeCleanups = [cleanup];
+    else this.#rangeCleanups.push(cleanup);
   }
 
   setTimeout(handler: TimerHandler, timeout?: number): number {

@@ -164,25 +164,29 @@ html {
   background: color-mix(in srgb, var(--color-primary) 14%, transparent);
   color: var(--color-foreground);
 }
-/* The code-block surface (open-code-block's slotted <pre>), owned here for the
-   engine reason in the module doc. Two surface levels only: this block surface
-   (--surface-code with its paired ink) and the page paper; the block owns its
-   own horizontal scroll so a long line never widens the page, and the
-   padding/border/radius repeat the article fences' declaration (see
-   open-article-view.css, the .article-content pre rule), so a code block reads
-   the same wherever it appears. Highlighted code uses the same surface pair
-   through the Shiki palette aliases below. */
+/* Plain and highlighted fences share a single slotted scroll surface. */
 :where(:root) open-code-block pre {
   max-width: 100%;
   margin: 0;
   padding: var(--code-block-padding, calc(var(--spacing) * 4));
-  border: var(--code-block-border, 0.5px solid var(--color-border));
+  border: var(--code-block-border, 1px solid var(--color-border));
   border-radius: var(--code-block-radius, var(--radius-lg));
   background: var(--surface-code);
   color: var(--surface-code-foreground);
   overflow-x: auto;
   font-size: var(--code-block-font-size, var(--text-sm));
   line-height: 1.6;
+}
+:where(:root) .article-content open-code-block > pre {
+  margin: calc(var(--spacing) * 4) 0;
+}
+/* Article copy buttons need a 44px touch target and a half-rem gap on
+   either side. Reserve it before upgrade, even if theme-init.js is blocked.
+   Print, static readers and Contributing's external control use plain padding. */
+@media screen and (scripting: enabled) {
+  :where(:root) .article-content open-code-block > pre {
+    padding-top: calc(44px + 1rem);
+  }
 }
 /* Build-time syntax highlighting palette (www/lib/markdown.ts, issue #1552).
    Token classes read these aliases, which flip with the document theme.
