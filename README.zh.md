@@ -78,6 +78,5 @@ pnpm run dev
 | [tools](./tools) | 仓库检查、发布打包和打包消费者测试 |
 | [docs](./docs/architecture/README.md) | 当前架构和[决策记录](./docs/adr/README.md) |
 | [www](./www) | 官方文档站点及其浏览器测试 |
-| [apps/saas](./apps/saas) | 独立治理的第一方应用 |
 
 访问[官网](https://openelement.org)或阅读[贡献指南](./CONTRIBUTING.md)。如需报告安全问题，请参阅[安全策略](./SECURITY.md)。[MIT 许可证](./LICENSE)

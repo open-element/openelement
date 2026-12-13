@@ -101,7 +101,7 @@ The build reports DSD, light DOM or client-only classification and hydration mis
 | Rendering      | SSG by default, DSD/shadow as an explicit first-class mode (light DOM is the current compiled default), selective element upgrades, and static output with no framework JavaScript when interaction is unnecessary.                     |
 | DX             | TSX page functions and compiler-generated Custom Elements with `definePage`, `defineIslandConfig` and `buildApp`.                                                                                                                                                          |
 | Fit            | The Web Components-native, static-first application framework for delivering DSD-first applications on a standard Custom Element contract; current scope is static-first, not generic fullstack parity with Next.js, Nuxt or SvelteKit. |
-| Fullstack path | openElement × Supabase × Cloudflare: openElement owns the application UX, Supabase owns data/Auth/RLS/Storage/Realtime, Cloudflare owns edge/security/cache/async. Providers, never built-in framework features.                        |
+| Fullstack path | Router handles requests and rendering. The application chooses authentication, storage and hosting services. |
 
 | Framework                                         | Architecture                                                                                                              | Rendering                                                                    | DX                                                             | Lock-in / fit                                                                                                                                                                        |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -134,22 +134,17 @@ The build reports DSD, light DOM or client-only classification and hydration mis
 - Choose **Astro / Enhance / Lit / Stencil** when a standards-first Web Components story matters and you want to avoid a heavy application runtime.
 - Choose **Next.js / Nuxt / SvelteKit** when your product is intentionally built around a React, Vue, or Svelte application model.
 - Choose **Fresh** when you want a Deno-native Preact island experience.
-- Do not choose **openElement** when a mature ecosystem, a framework-specific UI runtime, or a ready-made enterprise design system is the main requirement. Teams evaluating openElement should validate the SaaS consumer and the deployment path against their own production environment.
+- Do not choose **openElement** when a mature ecosystem, a framework-specific UI runtime, or a ready-made enterprise design system is the main requirement.
 
 ## The official composition path
 
-openElement × Supabase × Cloudflare is the first-party fullstack delivery path, with explicit ownership boundaries: openElement owns the application UX; Supabase owns data, Auth, RLS, Storage and Realtime; Cloudflare owns edge delivery, security, cache and async execution. Supabase and Cloudflare are composed providers — never built-in framework features — and the package-graph boundary gate keeps provider code out of the framework packages.
-
-Configure recovery and caching with the deployment provider.
-
-- [First-party SaaS consumer](https://github.com/open-element/openelement/tree/main/apps/saas)
+Call application authentication and data services from server loaders and actions. Keep credentials on the server and configure caching and recovery with your deployment provider. See [Routing and Data](/guide/routing-and-data) and [Deployment](/guide/deployment).
 
 ## Evidence behind the position
 
 - Custom Elements as the durable application contract — the static surface and the request-time application loop are described by the current architecture. [Current architecture](https://github.com/open-element/openelement/tree/main/docs/architecture)
 - DSD-first SSR with selective upgrade, and explicit foreign-WC admission — the corpus pins the observed SSR form and admission of each third-party library kind as machine-readable evidence. [Third-party WC interop corpus](https://github.com/open-element/openelement/blob/main/tests/fixtures/web-component-interop/corpus.json)
 - Browser and packaged-artifact qualification — candidate releases prove Chromium, Firefox and WebKit, and consumers build from packed public artifacts. [Release workflow](https://github.com/open-element/openelement/blob/main/.github/workflows/autoflow-release.yml)
-- A composable provider stack instead of framework-owned Auth or database packages — implemented and unit-tested by the first-party SaaS consumer; hosted and deployed qualification is external pending, and the consumer's README records that qualification status. [Supabase × Cloudflare SaaS](https://github.com/open-element/openelement/tree/main/apps/saas)
 
 ## Sources and review scope
 

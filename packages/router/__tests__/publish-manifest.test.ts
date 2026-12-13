@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
+  checkPackagedPublicFiles,
   checkPublishOutput,
   invalidatePublishOutput,
   PUBLISH_MANIFEST_VERSION,
@@ -307,4 +308,20 @@ test('a record without the boolean completeness stamp fails closed', () => {
       }),
     }),
   );
+});
+
+test('Workers packaging preserves the public inventory and permits its empty host control file', () => {
+  writeFileSync(join(dist, 'index.html'), 'public marker');
+  writePublishOutput(dist, ['index.html']);
+  const { root, files } = checkPublishOutput(dist);
+  const packaged = join(scratch, 'public');
+  mkdirSync(packaged);
+  copyFileSync(join(root, 'index.html'), join(packaged, 'index.html'));
+  writeFileSync(join(packaged, '_headers'), '');
+  expect(() => checkPackagedPublicFiles(packaged, files, '_headers')).not.toThrow();
+  writeFileSync(join(packaged, 'ordinary-host-note.txt'), 'unlisted marker');
+  expect(() => checkPackagedPublicFiles(packaged, files, '_headers')).toThrow();
+  rmSync(join(packaged, 'ordinary-host-note.txt'));
+  writeFileSync(join(packaged, 'index.html'), 'edited marker');
+  expect(() => checkPackagedPublicFiles(packaged, files, '_headers')).toThrow();
 });

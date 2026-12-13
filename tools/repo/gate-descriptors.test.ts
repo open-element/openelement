@@ -76,9 +76,8 @@ function scriptsAt(path: string): Record<string, string> {
 
 test('verify checks tracked outputs before the site build and retains standalone coverage', async () => {
   const scripts = scriptsAt('../../package.json');
-  const root = gateStepLists(scripts, ['check', 'verify', 'saas:verify', 'site:build']);
+  const root = gateStepLists(scripts, ['check', 'verify', 'site:build']);
   const source = gateStepLists(scriptsAt('./package.json'), ['gate:source']).get('gate:source')!;
-  const standalone = [...source, ...root.get('saas:verify')!];
   const { vitest, projects } = await openNodeTestProjects(
     fileURLToPath(new URL('../..', import.meta.url)),
   );
@@ -90,14 +89,13 @@ test('verify checks tracked outputs before the site build and retains standalone
   expect(build[0]).toBe(generate);
   const theme = '@openelement/www#check:theme-init';
   expect(source.slice(0, 2)).toEqual([theme, generate]);
-  const covered = ['element', 'router', 'saas'].map((name) => {
-    const dir = name === 'saas' ? 'apps' : 'packages';
-    expect(scriptsAt(`../../${dir}/${name}/package.json`).test).toBe(
+  const covered = ['element', 'router'].map((name) => {
+    expect(scriptsAt(`../../packages/${name}/package.json`).test).toBe(
       `vitest run --root ../.. --project ${name}`,
     );
     expect(projects).toContain(name);
     const step = `@openelement/${name}#test`;
-    expect(standalone).toContain(step);
+    expect(source).toContain(step);
     return step;
   });
   const markdown = '@openelement/tools-repo#lint:markdown';
@@ -109,8 +107,8 @@ test('verify checks tracked outputs before the site build and retains standalone
     '@openelement/ui#ui-cem:check',
     theme,
     'test',
-    ...standalone.filter((step) => !covered.includes(step)),
-    'saas:workers',
+    ...source.filter((step) => !covered.includes(step)),
+    '@openelement/fixture-router-nitro#proof:workers',
     '@openelement/tools-release#gate:packed',
   ]);
 });

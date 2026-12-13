@@ -187,8 +187,6 @@ mixed in one build.
   DSD for generated hosts, depth ≥ 2 retention, shadow-root style adoption.
 - The browser entry still loads the generic executor, so **P1 stays NOT MET**;
   the evidence tool records that truthfully rather than passing.
-- `apps/saas` remains outside CI coverage (pre-existing); its `appShell → layout`
-  migration is a consumer fix, not new runtime surface.
 
 ## Retirement conditions (P5)
 
@@ -351,7 +349,7 @@ lane will not hoist a nested light-root sheet into an enclosing shadow template.
 - **Evidence.** The [original light-probe fixture](https://github.com/open-element/openelement/tree/cd7e9e065d74b30862f5d73edd4fd32d8044dd49/tests/fixtures/site-light-probe)'s generated port was built and
   run; it measured the missing delivery and was reverted (the class version's e2e
   is green, 25/25). The handoff's §6 measurement records **0** product-code
-  instances of the nesting across `www/app`, `apps/saas/app`, `packages/ui/src`
+  instances of the nesting across `www/app`, `packages/ui/src`
   and `packages/create/templates`; this rule section cites that measurement
   rather than re-running it.
 - **Fixture consequence.** The original light-probe e2e row was scheduled to

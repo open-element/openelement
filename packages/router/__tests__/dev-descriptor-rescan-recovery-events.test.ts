@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ViteDevServer } from 'vite';
 import { openElement } from '../src/vite/app-vite.ts';
 
@@ -226,16 +226,16 @@ async function getPage(handle: DevHandle): Promise<PageResponse> {
 let handle: DevHandle;
 let previousCwd: string;
 
-beforeAll(async () => {
+// A recovered HTTP response can precede the watcher's queued reload. Each
+// case needs its own server so a previous edit cannot count toward its +1.
+beforeEach(async () => {
   writeFixture();
-  // The dev channels scan from process.cwd() at request time (#951), so the
-  // fixture is the process cwd for this file's whole run.
   previousCwd = process.cwd();
   process.chdir(FIXTURE_DIR);
   handle = await bootDev();
 });
 
-afterAll(async () => {
+afterEach(async () => {
   await handle?.close();
   process.chdir(previousCwd);
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
@@ -290,6 +290,7 @@ test(
   '#1827: a healthy route edit still announces exactly one descriptor reload, and a healthy component edit stays off the rescan path',
   { timeout: 120_000 },
   async () => {
+    expect((await getPage(handle)).status).toBe(200);
     const rescansBefore = handle.rescanCount();
     const reloadsBefore = handle.descriptorReloads();
 
@@ -315,6 +316,10 @@ test(
 
     // A normal page-component edit: ordinary module invalidation (one client
     // reload), no descriptor rescan; the served page picks up the new content.
+    // SSR alone does not load the browser's module graph on a fresh server.
+    const component = await fetch(`${handle.base}/app/components/page-notes-index.tsx`);
+    expect(component.status).toBe(200);
+    await component.text();
     const reloadsBeforeComponentEdit = handle.descriptorReloads();
     writeFileSync(
       COMPONENT_PATH,

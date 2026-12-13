@@ -21,7 +21,7 @@ test('countLines counts physical lines and does not add one for the trailing new
 describe('path classification', () => {
   test('the three categories are recognized by their policy roots', () => {
     expect(classifyPath('packages/compiler/src/internal/a.ts')).toBe('source');
-    expect(classifyPath('apps/saas/app/a.ts')).toBe('source');
+    expect(classifyPath('apps/example/app/a.ts')).toBe('source');
     expect(classifyPath('tools/repo/check-a.ts')).toBe('source');
     expect(classifyPath('www/tools/generate-a.ts')).toBe('source');
     expect(classifyPath('tools/repo/check-a.test.ts')).toBe('test');

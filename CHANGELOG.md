@@ -319,9 +319,6 @@ Node.js 24.2 or newer.
   and islands. JavaScript authors can declare prop shapes with JSDoc.
 - Local fixtures exercise the generated Nitro Node and Workers hosts, including
   public asset delivery, request isolation, and private artifact denial.
-- The SaaS reference app supports workspace creation and single-use invitation
-  codes. Private attachments pass through server-side reservation and scan
-  checks. Disposable PostgreSQL and Chromium fixtures cover the local flows.
 
 See the [compiler and element runtime](./docs/architecture/compiler-and-element-runtime.md)
 for the current contract.

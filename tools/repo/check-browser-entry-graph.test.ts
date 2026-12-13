@@ -291,7 +291,7 @@ test('an app root may be `.` — the installed-consumer case — while a module 
   // browser-entry graph undecidable exactly where it matters most.
   expect(isBrowserEntryGraphAppRoot('.')).toBe(true);
   expect(isBrowserEntryGraphAppRoot('www')).toBe(true);
-  expect(isBrowserEntryGraphAppRoot('apps/saas')).toBe(true);
+  expect(isBrowserEntryGraphAppRoot('tests/fixtures/router-request-time')).toBe(true);
 
   // The module/id predicate is UNCHANGED: `.` is still not a file.
   expect(isNormalizedBrowserEntryGraphRelativePath('.')).toBe(false);

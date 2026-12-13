@@ -123,9 +123,6 @@ export default defineConfig({
         },
       },
       {
-        test: { name: 'saas', include: ['apps/saas/app/__tests__/**/*.test.ts'] },
-      },
-      {
         test: { name: 'www', include: ['www/__tests__/**/*.test.ts', 'www/tools/**/*.test.ts'] },
       },
       {

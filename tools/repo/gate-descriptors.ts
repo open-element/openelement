@@ -192,7 +192,7 @@ const SOURCE = {
 } as const satisfies GateDescriptor;
 
 // Root check runs Markdown lint, then root test builds the site (including
-// generate:all) and runs the element, router and SaaS Node projects.
+// generate:all) and runs the Element and Router Node projects.
 const COVERED_BEFORE_SOURCE = new Set<string>([
   ...TRACKED_CHECKS,
   '@openelement/tools-repo#lint:markdown',
@@ -210,7 +210,7 @@ const VERIFY = {
       name: 'source',
       steps: descriptorSteps(SOURCE).filter((step) => !COVERED_BEFORE_SOURCE.has(step)),
     },
-    { name: 'saas', steps: ['@openelement/saas#check', 'saas:workers'] },
+    { name: 'workers', steps: ['@openelement/fixture-router-nitro#proof:workers'] },
     { name: 'packed', steps: ['@openelement/tools-release#gate:packed'] },
   ],
 } as const satisfies GateDescriptor;

@@ -16,7 +16,7 @@ the former Adapter Vite surface is now split between Element and Router tooling 
 baseline rather than a 0.x compatibility migration. The npm `alpha` tag is used for Alpha; `latest`
 remains independently governed.
 
-UI, showcase/site code, Reader/Mastodon, SaaS/reference applications, and agent/control-plane
+UI, showcase/site code, Reader/Mastodon, reference applications, and agent/control-plane
 infrastructure are outside this repository. Their history remains in Git. Future reference apps
 must consume packed or published artifacts from an independent environment.
 
@@ -30,14 +30,7 @@ The ownership sentence above is superseded. Reconciled for `1.0.0-alpha.1`:
   stable API promise.
 - Site stays in this repository (`www`) as the official product
   surface.
-- SaaS stays in this repository (`apps/saas`) as an independent first-party
-  application, governed separately from the Alpha repository candidate. It is
-  not a core product and not part of the Alpha repository GO criteria.
-- "Not a core public package" does not mean "not owned by this
-  repository": UI/Site/SaaS do not extend the Element/Router stable API
-  promise, but all are maintained here. Daily development may use
-  workspace resolution; release qualification must install `deno pack`
-  tarballs, never relative internal source paths.
+- UI and Site consume the framework without extending its stable API. Release qualification builds consumers from packed artifacts.
 
 ### Router
 

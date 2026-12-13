@@ -76,8 +76,6 @@ tests/fixtures/abi-matrix/.cache/
 **/.dev.vars
 **/.dev.vars.*
 **/.wrangler/
-**/.wrangler-async.generated.json
-**/supabase/.temp/
 !.env.example
 !.env.sample
 !.env.template

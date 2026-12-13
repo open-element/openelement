@@ -33,7 +33,6 @@
     "component-abi:consumer:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-package/run-stock-consumer.ts --chromium-only --evidence .tmp/component-abi-evidence.json",
     "validation:boundary-check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-validation-boundary.ts",
     "vp:selector-flags:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-vp-selector-flags.ts",
-    "workers:boundary-check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-workers-boundary.ts apps/saas/.output-workers",
     "lint:markdown": "node ../../tools/repo/run-in.ts --root ../.. -- markdownlint-cli2 \"**/*.md\"",
     "url-pattern-list:provenance": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project tools tools/repo/url-pattern-list-provenance.test.ts && node ../../tools/repo/run-in.ts --root ../.. -- npm ci --prefix tests/fixtures/url-pattern-list-audit --ignore-scripts --no-audit --no-fund && node ../../tools/repo/run-in.ts --root ../.. -- npm audit signatures --prefix tests/fixtures/url-pattern-list-audit --ignore-scripts",
     "hooks:install": "git -C ../.. config core.hooksPath .githooks && chmod +x ../../.githooks/pre-commit ../../.githooks/pre-push",

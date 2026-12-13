@@ -100,7 +100,7 @@ Compiler 生成渲染器和生命周期函数，Element 提供 Custom Element �
 | 渲染     | 默认 SSG；DSD/shadow 为显式选择的一等模式（当前编译默认 light DOM），按需升级元素；无需交互时输出不含任何框架 JavaScript 的纯静态内容。                                                   |
 | DX       | TSX 页面函数和编译器生成的 Custom Element，使用 `definePage`、`defineIslandConfig` 和 `buildApp`。                                                                                                                  |
 | 适用     | 以 Web Components 为原生组件契约、static-first 的应用框架，用于以标准 Custom Element 契约交付 DSD-first 应用；当前范围是 static-first，而非与 Next.js、Nuxt 或 SvelteKit 的泛全栈对齐。   |
-| 全栈路径 | openElement × Supabase × Cloudflare：openElement 负责应用 UX，Supabase 负责数据/Auth/RLS/Storage/Realtime，Cloudflare 负责边缘/安全/缓存/异步执行。它们是服务提供方，绝不是框架内建功能。 |
+| 全栈路径 | Router 负责请求处理与渲染，应用选择身份验证、存储与部署服务。 |
 
 | 框架                                            | 架构                                                                     | 渲染                                                                 | DX                                                 | 锁定 / 适用                                                                                              |
 | ----------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -133,22 +133,17 @@ Compiler 生成渲染器和生命周期函数，Element 提供 Custom Element �
 - 选择 **Astro / Enhance / Lit / Stencil** 当标准优先的 Web Components 方案很重要，且想避开沉重的应用运行时时。
 - 选择 **Next.js / Nuxt / SvelteKit** 当你的产品明确围绕 React、Vue 或 Svelte 应用模型构建时。
 - 选择 **Fresh** 当你想要 Deno 原生的 Preact island 体验时。
-- 不要选择 **openElement** 当主要诉求是成熟生态、框架专属 UI 运行时或现成的企业级设计系统时。评估 openElement 的团队仍应在自己的生产环境中验证 SaaS 消费方与部署路径。
+- 不要选择 **openElement** 当主要诉求是成熟生态、框架专属 UI 运行时或现成的企业级设计系统时。
 
 ## 官方组合路径
 
-openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权边界明确：openElement 负责应用 UX；Supabase 负责数据、Auth、RLS、Storage 与 Realtime；Cloudflare 负责边缘交付、安全、缓存与异步执行。Supabase 与 Cloudflare 是被组合的服务提供方——绝不是框架内建功能——包图谱边界门禁保证服务提供方代码不进入框架包。
-
-请在部署平台配置恢复与缓存。
-
-- [第一方 SaaS 消费方](https://github.com/open-element/openelement/tree/main/apps/saas)
+在服务端的 loader 和 action 中调用应用自己的身份验证与数据服务。把凭据放在服务端环境中，按部署平台的规则配置缓存和恢复。参阅[路由与数据](/zh/guide/routing-and-data)和[部署](/zh/guide/deployment)。
 
 ## 定位背后的证据
 
 - Custom Elements 作为持久的应用契约——静态面与请求时应用闭环由当前架构文档描述。[当前架构](https://github.com/open-element/openelement/tree/main/docs/architecture)
 - DSD-first SSR 与选择性升级，以及显式的外来 WC 准入——语料库把每个第三方库形态的观测 SSR 输出与准入钉为机器可读证据。[第三方 WC 互操作语料库](https://github.com/open-element/openelement/blob/main/tests/fixtures/web-component-interop/corpus.json)
 - 浏览器与打包产物验证——候选版本需要 Chromium、Firefox 与 WebKit 证明，消费方从打包的公开产物构建。[发布工作流](https://github.com/open-element/openelement/blob/main/.github/workflows/autoflow-release.yml)
-- 可组合的服务提供方栈，而不是框架自有的 Auth 或数据库包——由第一方 SaaS 消费方实现并通过单元测试；托管与部署的 qualification 仍待外部完成，消费方 README 记录着该 qualification 状态。[Supabase × Cloudflare SaaS](https://github.com/open-element/openelement/tree/main/apps/saas)
 
 ## 来源与评审范围
 

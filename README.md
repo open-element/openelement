@@ -78,6 +78,5 @@ Edit `app/routes/index.tsx` to try the starter's file routing. Stop the dev serv
 | [tools](./tools) | Repository checks, release packaging and packed consumer tests |
 | [docs](./docs/architecture/README.md) | Current architecture and [decisions](./docs/adr/README.md) |
 | [www](./www) | Official documentation site and its browser tests |
-| [apps/saas](./apps/saas) | Separately governed first-party consumer app |
 
 Read the [website](https://openelement.org) or [contributor guide](./CONTRIBUTING.md). For security reports, follow the [security policy](./SECURITY.md). [MIT license](./LICENSE)

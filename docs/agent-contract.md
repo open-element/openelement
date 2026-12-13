@@ -97,7 +97,6 @@ scripts stay the single source of truth, pnpm stays the package manager, and
 | `@openelement/fixture-web-component-interop` | `tests/fixtures/web-component-interop` |
 | `@openelement/protocol` | `packages/protocol` |
 | `@openelement/router` | `packages/router` |
-| `@openelement/saas` | `apps/saas` |
 | `@openelement/tools-release` | `tools/release` |
 | `@openelement/tools-repo` | `tools/repo` |
 | `@openelement/ui` | `packages/ui` |
@@ -121,7 +120,7 @@ task by design: the repo vitest `tools` project (`vitest.config.ts`) owns
 | Build the site and run all Node projects | `vp run --no-cache test` |
 | Element browser-mode fixtures and tests | `vp run --no-cache --fail-if-no-match --filter @openelement/element browser:test` |
 | Source and packed gates | `vp run --no-cache verify:core` |
-| Build the website and SaaS app and verify their production browser graphs | `vp run test:p1` |
+| Build the website and verify its production browser graph | `vp run test:p1` |
 | One package's tests (canonical form) | `vp run --no-cache --fail-if-no-match --filter @openelement/element test` |
 | Router tests | `vp run --no-cache --fail-if-no-match --filter @openelement/router test` |
 | Compiler tests | `vp run --no-cache --fail-if-no-match --filter @openelement/compiler test` |
@@ -135,7 +134,7 @@ task by design: the repo vitest `tools` project (`vitest.config.ts`) owns
 | Interface snapshot (check / write) | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot` / `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot:write` |
 | Packed starter JS budget (after starter setup) | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release reference-payload:check` |
 | Doc figures (measured-output gate) | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:doc-figures` |
-| Version bump (one knob, eleven release-line points + four member stamps) | `pnpm --dir tools/repo run version-bump <version> [--write]` |
+| Version bump (one knob, release line and workspace stamps) | `pnpm --dir tools/repo run version-bump <version> [--write]` |
 | Workflow lint (after any `.github` touch) | `zizmor --offline .` |
 | This contract's own conformance check | `node tools/repo/check-agent-contract.ts` |
 
@@ -210,12 +209,10 @@ graph; it does not execute the gate.
 | `vp run check` | `fmt:check` → `lint` → `typecheck` → `@openelement/tools-repo#lint:markdown` → `@openelement/www#check:public-docs` → `check:file-size` → `check:examples` |
 | `vp run gate:release` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` |
 | `vp run release:check` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed:publish-dry-run` |
-| `vp run saas:verify` | `@openelement/saas#check` → `@openelement/saas#test` |
-| `vp run saas:workers` | `@openelement/saas#build` → `@openelement/saas#nitro:build-workers` → `@openelement/tools-repo#workers:boundary-check` |
 | `vp run site:build` | `@openelement/www#build` |
 | `vp run site:verify` | `site:build` → `@openelement/www#check:links` → `@openelement/www#check:theme-tokens` → `@openelement/www#check:content` → `@openelement/tools-repo#retired-api:check` |
 | `vp run test:e2e` | `site:build` → `@openelement/www#e2e:browsers` → `@openelement/fixture-router-native-framework#gate` |
-| `vp run verify` | `check` → `@openelement/ui#ui-manifest:check` → `@openelement/ui#ui-cem:check` → `@openelement/www#check:theme-init` → `test` → `@openelement/www#typecheck` → `@openelement/tools-repo#typecheck` → `@openelement/tools-repo#vp:selector-flags:check` → `@openelement/tools-repo#seams:check` → `@openelement/tools-repo#output-discipline:check` → `@openelement/tools-repo#constitution-parity:check` → `@openelement/tools-repo#shims:check` → `@openelement/tools-repo#adr-index:check` → `@openelement/tools-repo#docs-index:check` → `@openelement/www#check:content-dates` → `@openelement/www#check:doc-claims` → `@openelement/tools-repo#interface:snapshot` → `@openelement/fixture-router-request-time#gate` → `@openelement/element#browser:gate` → `@openelement/saas#check` → `saas:workers` → `@openelement/tools-release#gate:packed` |
+| `vp run verify` | `check` → `@openelement/ui#ui-manifest:check` → `@openelement/ui#ui-cem:check` → `@openelement/www#check:theme-init` → `test` → `@openelement/www#typecheck` → `@openelement/tools-repo#typecheck` → `@openelement/tools-repo#vp:selector-flags:check` → `@openelement/tools-repo#seams:check` → `@openelement/tools-repo#output-discipline:check` → `@openelement/tools-repo#constitution-parity:check` → `@openelement/tools-repo#shims:check` → `@openelement/tools-repo#adr-index:check` → `@openelement/tools-repo#docs-index:check` → `@openelement/www#check:content-dates` → `@openelement/www#check:doc-claims` → `@openelement/tools-repo#interface:snapshot` → `@openelement/fixture-router-request-time#gate` → `@openelement/element#browser:gate` → `@openelement/fixture-router-nitro#proof:workers` → `@openelement/tools-release#gate:packed` |
 | `vp run verify:core` | `@openelement/tools-repo#gate:source` → `@openelement/tools-release#gate:packed` |
 <!-- derived:gates:end -->
 
@@ -239,7 +236,7 @@ the verified snapshot occupies `www/dist` for the existing upload setting.
   The broader `verify` checks the tracked UI manifest, custom elements manifest
   and theme initializer before the root `test` builds the site. This preserves
   evidence of stale files that generation could overwrite. It runs all Node
-  projects once, including Element, Router and SaaS.
+  projects once, including Element and Router.
 - **Base CI** on pull requests and main pushes runs `vp run check`,
   `vp run generate:all`, site and tools typechecks, the interface snapshot and
   governance checks. The [workflow](../.github/workflows/autoflow-ci.yml)
@@ -433,7 +430,7 @@ export function printDiagnostics(text: string): boolean {
 | Content dates | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:content-dates` | The manifest `www/lib/content-dates.json` is hand-edited inside the content commit itself; the check is read-only validation. |
 | Doc figures | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:doc-figures` | The measured-output numbers in the comparison docs must match a fresh `www/dist` measurement; re-baseline on >1% growth. |
 | e2e outline pins | (www e2e specs) | Adding H2 sections to outline-pinned docs requires updating the pins; prefer not adding H2 sections. |
-| Version bump | `pnpm --dir tools/repo run version-bump <version> [--write]` | One knob: eleven release-line points plus the four release-line-shaped workspace-member stamps — 15 files today (the dry run's `points:` line is authoritative); the admitted-train constant has ONE owner module (`tools/repo/release-admitted-target.ts`) and the state-machine fixture imports it; see the internal release procedure (not published). |
+| Version bump | `pnpm --dir tools/repo run version-bump <version> [--write]` | One knob: release-line points plus every matching workspace-member stamp (the dry run's `points:` line is authoritative); the admitted-train constant has ONE owner module (`tools/repo/release-admitted-target.ts`) and the state-machine fixture imports it; see the internal release procedure (not published). |
 | Workflow lint | `zizmor --offline .` | Required after touching anything under `.github` — workflows AND composite actions. |
 | Cross-system seams | (register + test) | A seam change registers in `docs/architecture/seams.md` AND ships a consumer-form test (constitution P8, ADR-0163); a seam missing either does not pass the gate. |
 | Shim inventory | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo shims:check` | `docs/architecture/shim-inventory.md` is a hand-maintained registry with a mechanical reader: every row carries an existing tracked path, an owner, a status, and a non-empty retirement condition. The reader rides `gate:source`. |
