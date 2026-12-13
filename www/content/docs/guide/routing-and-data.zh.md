@@ -1,51 +1,47 @@
 ---
 title: '路由与数据'
-lede: '路由是基于文件的表面，带有显式的 metadata 与数据边界。'
+lede: '用文件定义路由，为页面加载数据并处理表单提交。'
 order: 40
 ---
 
 ## 文件路由
 
-路由应当能从仓库目录树中被发现。页面有且只有两种形态，两种形态里文件名都拥有 URL：
+`app/routes/` 下的文件路径决定 URL。先确定页面内容要渲染在哪里，再选择页面类型。
 
-- 标记是静态文本（或只依赖 props）的页面是**服务端函数页**：路由模块导出组件本身，并默认导出 `definePage(Component, descriptor?)`。编译器把该函数降阶为一个生成式 HTML 构造器，因此页面在设计上就是纯服务端的。
-- 需要状态、处理器或生命周期的页面，从非路由模块（例如 `app/components/`）import 一个组件，并默认导出 `definePage(PageComponent, { ... })`。
+- 要直接生成普通 HTML，在路由文件中导出**服务端函数页**，并将 `definePage(Component, descriptor?)` 作为默认导出。页面可以展示 loader 返回的数据，也可以嵌入交互式岛组件。
+- 如果页面组件本身需要状态、事件处理或生命周期钩子，从 `app/components/` 等路由目录之外的位置导入组件，传给 `definePage`。这种组件页需要设置 `root: 'shadow'`，以便编译器为页面根元素生成声明式 Shadow DOM。
 
-页面根必须是 **shadow** 组件：编译器发射的 DSD 宿主生产者是生成式页面根渲染所经之处，而 light root 没有它——因此 light 页面改用服务端函数形态。生成的构建入口会注册所有被准入的路由与 island 类——路由模块从不自行注册，`tagName` 导出也从不驱动页面注册。
+构建时会自动注册页面和岛组件，无需在路由文件里手动注册。
 
 ## 元数据
 
-导航与生成的文档依赖 route metadata，而路由按自身类型只在**一个**地方声明它。
+用 `definePage(PageComponent, { head })` 设置标题、描述、规范网址和结构化数据。`head` 可以是静态对象，也可以是接收与 `props` 相同上下文的纯函数。需要请求数据时，请在 loader 中完成。
 
-**内容页**在 Markdown frontmatter 中声明：`title`（必填）、`lede`、`order`（必填，决定组内排序）、`section`（侧边栏分组，按集合取默认值），以及可选的 `navLabel`（当侧边栏标签需要不同于标题时）。`zh` 同源文件用同一组字段提供自己的译文值。站点的导航生成器通过页面正文所用的同一个 loader 与 schema 读取 frontmatter，因此侧边栏不可能以不同于页面本身的方式描述页面。
+本网站的侧边栏另用一套导航元数据。自己的应用无需配置这些字段也能使用文件路由。
 
-**代码路由**在路由模块里声明 `export const meta = { section, label, order }`——`section` 在侧边栏中分组，`label` 是短导航标签，`order` 决定组内排序。若某个 section 名称未被对应 basePath 在站点 section map 中列出，导航生成会直接失败，而不是悄悄把该分组从该页侧边栏里去掉。既无 `meta` 也无 frontmatter 的路由不会出现在侧边栏中，但依然正常参与路由。
+- **内容页**在 Markdown 文件头填写 `title` 和 `order`，按需添加 `lede`、`section` 或 `navLabel`。译文使用相同字段，缺少标题或导语时会回退到英文。
 
-文档元数据——页面 head——与导航元数据是两件事。`definePage(PageComponent, { head })` 声明文档标题、描述、canonical 路径与结构化数据，既可以是静态对象，也可以是接收 props projector 同一份请求级上下文的 resolver。该 resolver 必须是这份上下文的纯函数：Document 接缝会按渲染解析它，自身绝不发起请求、缓存或调度 loader。对内容页而言，标题与 lede 取自渲染 locale 的 frontmatter，并以英文原文作为兜底，因此某个译文缺字段时页面仍能给出完整的 head。
-
-两类元数据都不是标记：这里没有任何东西会渲染进页面正文。
+- **代码路由**导出 `const meta = { section, label, order }`。`section` 必须在本站对应基础路径的分组表里。没有导航元数据的路由不会显示在侧边栏中。
 
 ## 数据边界
 
-数据加载与展示标记保持分离。这条边界明确而狭窄：loader 返回数据，`definePage` 的 `props` projector 把数据映射到页面**声明的属性**上，组件正文把这些属性当作普通的类型化 props 读取。
+静态页的 loader 在构建时运行，`getStaticPaths()` 返回的每条路径各运行一次。动态页的 loader 在每次请求时运行。在 loader 中读取请求并返回普通数据，页面组件只需读取 props。
 
-`'dynamic'` 页面的 loader 在服务端运行（`'static'` 页面则在构建期按 `getStaticPaths()` 的每个条目各运行一次）并返回普通值；它拿不到元素实例，也从不接触 DOM。props projector 是请求作用域与组件之间唯一的确定性接缝——它接收 `{ data, actionData, params, request, route, meta }`（配置 i18n 时还有 `locale`）并返回页面声明的那些属性，因此静态产物、请求时服务端与 SPA 引导跑的是同一套投影。省略 `props` 时使用默认投影：先路由 params，再 loader 数据记录自身的条目，并过滤危险键，使恶意载荷无法重新原型化投影结果。多余条目会被忽略，因为编译序列化器只消费页面声明过的属性。
+默认情况下，路由器先复制路径参数，再复制 loader 返回对象自身的可枚举字段。同名时以 loader 数据为准。数组和基本类型不会展开到 props 中。路由器会过滤不安全的键名。
 
-投影器打算写入的每个属性都必须作为 sidecar 的 `properties` 行存在，且类型能容纳投影出的值。只有 `string`、`number` 与 `boolean` 行有 attribute 通道；数组或对象行必须声明 `attribute: false` 并经 projector 到达——这正是这里真正有趣的是 props 通道而非 attribute 通道的原因。
+若要自定义映射，在 `definePage` 中提供 `props` 函数。它接收 `{ data, actionData, params, request, route, meta }`，启用国际化后还有 `locale`。返回页面需要的字段即可。例如，调用 `fail()` 后，可以从 `actionData` 取出校验提示传给页面。
 
-正是这层分离让两条链路可以互换、让标记可测试：页面的编译 render 只依赖自己的属性，因此它可以在构建期序列化、按请求重新渲染，或在浏览器里用同一份数据创建。它也是失败通道的挂载点——预期的校验失败以 `actionData` 到达而非异常，`fail()` 的回显经同一个 projector 重新进入页面。
-
-两条值得写下来的推论：绝不要让 loader 返回 DOM 节点、类实例或任何序列化器需要猜测的东西（props 是投影，不是序列化）；也绝不要在组件正文里直接读请求（编译组件没有请求作用域——它可能渲染的一切都必须经过 projector）。
+服务端函数页可以直接读取 props，见下方的 About 示例。若使用编译后的组件页，在组件的 `properties` 中声明各项输入。只有字符串、数字和布尔值可以通过 HTML 属性传递。数组和对象应设置 `attribute: false`。
 
 ## 渲染模式
 
-`renderIntent.mode` 决定页面在哪里渲染:`'static'`(默认)在构建时预渲染;`'dynamic'` 跳过预渲染,通过生成的 `dist/server` 入口按请求渲染,每次请求都会运行路由 loader。导出 action 的页面可以保持 `'static'`——即混合页:其 GET 被预渲染并由静态产物伺服,而其 action POST 在请求时分派给生成的服务器入口。当 GET 本身必须按请求执行时(按请求的 loader、响应头、不可重复的内容)才选择 `'dynamic'`。该行为已冻结。
+默认的 `renderIntent.mode` 是 `'static'`。构建时会预渲染页面，GET 请求直接读取静态文件。即使页面导出了 action，也只有提交表单的 POST 请求需要交给 `dist/server` 处理。若每次 GET 都要运行 loader、读取最新数据或设置响应头，请选择 `'dynamic'`。
 
-页面发送完整的 HTML 响应。先从 loader 返回页面所需的数据，再由页面渲染。通过 loader 的 `responseHeaders` 设置响应头或 cookie。需要支持无 JavaScript 的内容应包含在这次服务端渲染中。
+页面会等 loader 和渲染都完成后才开始响应。Alpha19 候选版可按需分段编码较大的 HTML，首段仍要等页面渲染完成。通过 loader 的 `responseHeaders` 设置响应头或 Cookie。用户禁用 JavaScript 时也需要看到的内容，应在服务端渲染。
 
 ## 服务端函数页
 
-当页面只是一次性的静态文本——法律条款、落地段落——编译组件的机制就显得多余。**服务端函数页**就是路由模块自己导出的 TSX 组件函数，包在 `definePage(Component, descriptor?)` 里:编译器把该函数降阶为一个生成式 HTML 构造器(与所有编译组件共用同一套语义检查与转义——文本走一条转义通道、属性走另一条),渲染输出在设计上就是纯服务端的。服务端函数页不产生编译程序、不产生属性状态机,也永远不会进入 island、静态组件或客户端 chunk 表面;只要没有组合任何 island,页面就零客户端 JS 出货。
+**服务端函数页**直接将 TSX 渲染为 HTML，并自动转义文本和属性值。函数本身不会生成客户端模块，共享布局或岛组件仍可能加载 JavaScript。
 
 ```tsx
 // app/routes/about.tsx
@@ -60,11 +56,11 @@ export function AboutPage(props: { title: string }) {
 export default definePage(AboutPage, { head: { title: 'About' } });
 ```
 
-组件函数必须是**本模块导出的声明**并以标识符形式传入——内联箭头或未导出的本地函数在编译器文法之外(运行时 JSX 没有解释器)。动态文本经 JSX 插值(`{props.title}`)由编译器转义;`props.children` 是编译器持有的组合通道(调用方的 JSX children 以终态 HTML 到达),而 loader 载荷若携带 `children` 键会在渲染运行前被拒绝,而不是被注入。
+在路由文件中声明并导出具名函数，再将函数名传给 `definePage`。内联箭头函数和未导出的局部函数都不支持。编译器会转义 `{props.title}` 这样的文本插值。`props.children` 专供 JSX 子内容使用，loader 返回的数据如果包含 `children` 键，会在渲染前被拒绝。
 
-**light 页面**用的也是这个形态。light root 没有编译器发射的 DSD 宿主生产者可供生成式页面根渲染，因此路由声明自己的组件，而该组件的标记就是文档内容——一个普通的 `<main>`，由文档和页面声明的样式表提供样式。当页面的标记必须完全留在 shadow 边界之外时，用的也是这个形态。
+如果希望页面内容位于文档的普通 DOM 中，直接使用文档和页面的样式表，就选用这种形式。
 
-页面之外的一切都与组件路由路径完全相同:loader 照常运行,`props` 投影器(或默认投影)构建 props 记录;render 输出流经同一套 renderer 包装、布局包装和文档包装——因此 HTTP/DSD 契约、head 解析、redirect/not-found 通道,以及错误投影器的 500 重渲染(把错误投影后的 props 交给同一个 render 函数)都与组件页面一致。
+两种页面共用相同的数据加载、布局、文档头、重定向、404 和错误渲染机制。
 
 ## 表单 action
 
@@ -195,10 +191,6 @@ request-time(`'dynamic'`)loader/action 运行在服务端,上下文是 Web 标�
 ### 集成配方
 
 [表单校验（Zod 4 / Valibot）](https://github.com/open-element/openelement/blob/main/docs/integrations/validation.md)——在 action 内做 schema 解析，失败 `fail(422)` 回显；由 request-time fixture 的 e2e 门禁验证。
-
-[Auth 限流（binding）](https://github.com/open-element/openelement/tree/main/apps/saas#status-working-product)——固定窗口每 IP 限流（`apps/saas/lib/rate-limit.ts`），通过 `AUTH_RATE_LIMITER` binding 作用于 auth action 与 API 请求，超限返回 429 JSON 失败；由 SaaS 测试套件覆盖。
-
-[Supabase（第一方 SaaS）](https://github.com/open-element/openelement/tree/main/apps/saas)——`@supabase/ssr` 服务端客户端经响应头通道写会话 cookie，loader/action 内复检授权，RLS 优先的 notes / Storage / Realtime；在 `apps/saas` 中实现，由其测试套件覆盖。
 
 ## 另见
 

@@ -32,7 +32,9 @@ test('finalizeHtmlDocuments (view transitions) links a static stylesheet with th
     expect(content).not.toMatch(/<(?:script|style)\b|<meta name="view-transition"/);
 
     const css = readFileSync(join(tmp, asset!), 'utf8');
-    expect(css).toContain('@view-transition { navigation: auto; }');
+    expect(css).toMatch(
+      /^@media \(scripting: enabled\) \{\s*@view-transition \{ navigation: auto; \}/,
+    );
     expect(css).toMatch(
       /@media\s*\(prefers-reduced-motion: reduce\)\s*\{\s*@view-transition\s*\{\s*navigation: none;\s*\}\s*\}/,
     );

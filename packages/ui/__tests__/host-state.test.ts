@@ -21,13 +21,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import {
-  createHostStateScope,
-  hostStateSlotCount,
-  readHostSlot,
-  resetHostState,
-  writeHostSlot,
-} from '../src/host-state.ts';
+import { createHostStateScope, hostStateSlotCount, resetHostState } from '../src/host-state.ts';
 import { cancelCopyReset, scheduleCopyReset } from '../src/copy-feedback.ts';
 import { syncOpenDialog } from '../src/dialog-machine.ts';
 import { installDomHarness, dialogHostWith, fakeDialog } from './harness.ts';
@@ -56,16 +50,16 @@ test('scopes are namespaced: the same slot name in two modules never collides', 
   expect(hostStateSlotCount(host)).toBe(0);
 });
 
-test('the public instance-state facade shares the one store and the reset', () => {
-  const host = {};
-  writeHostSlot(host, 'public-slot', 1);
-  expect(readHostSlot(host, 'public-slot', () => 0)).toBe(1);
-  const scoped = createHostStateScope<{ slot: number }>('facade-test');
-  scoped.write(host, 'slot', 2);
-  expect(hostStateSlotCount(host)).toBe(2);
-  resetHostState(host);
-  expect(hostStateSlotCount(host)).toBe(0);
-  expect(readHostSlot(host, 'public-slot', () => 'reinitialized')).toEqual('reinitialized');
+test('each host initializes its own slot and reset only releases that host', () => {
+  const scope = createHostStateScope<{ key: string }>('test');
+  const a = {};
+  const b = {};
+  expect(scope.read(a, 'key', () => 'first')).toBe('first');
+  scope.write(b, 'key', 'second');
+  expect(scope.read(a, 'key', () => 'unexpected')).toBe('first');
+  resetHostState(a);
+  expect(scope.read(a, 'key', () => 'fresh')).toBe('fresh');
+  expect(scope.read(b, 'key', () => 'unexpected')).toBe('second');
 });
 
 test('the copy-feedback timer is a scoped host slot, not a second WeakMap', () => {

@@ -253,12 +253,15 @@ export interface NormalizedDescriptor {
   readonly ssrProducer?: () => string;
 }
 
+/** Guard details at the call site so production bundles omit the strings and interpolations. */
 export function descriptorError(
-  message: string,
+  message: string | false,
   code: string = CompilerErrorCode.INVALID_SOURCE,
   phase: ErrorPhase = 'build',
 ): never {
-  throw frameworkError(code, `[generated-element] ${message}`, { phase });
+  throw frameworkError(code, message === false ? code : `[generated-element] ${message}`, {
+    phase,
+  });
 }
 
 export function isPrimitivePropertyType(type: GeneratedElementPropertyType): boolean {

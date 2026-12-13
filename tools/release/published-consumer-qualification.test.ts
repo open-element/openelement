@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,12 @@ import {
   preparePublishedStarter,
   runtimeOnlyStarterManifest,
 } from './published-consumer-install.ts';
+import { buildTemplates, resolveVersions } from '../../packages/create/src/template-builder.ts';
+import {
+  DEV_SERVER_DEPENDENCY_OVERRIDES,
+  DEV_SERVER_STARTER_PIN,
+  HONO_STARTER_PIN,
+} from '../../packages/create/src/version.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import {
   admitsRelease,
@@ -382,69 +388,14 @@ test('Element-only Node ESM probe rejects a Router or Vite dependency in the ins
   }
 });
 
-// Scaffold package-manager-neutrality guard (alpha15+): the harness checks
-// the shipped form before installing the scaffold under pnpm and npm. The Vite+ catalog form is retired —
-// the scaffold pins `vite` itself (at its own release's version), declares no
-// `packageManager`, carries no pnpm-only `catalog:`/`vite-plus` specifier, and
-// keeps workspace settings limited to overrides. A create-side regression makes
-// the generated project installable only under pnpm; the guard must name it
-// before the install runs.
-
-const repoRoot = join(import.meta.dirname!, '..', '..');
-const scaffoldManifestTemplate = () =>
-  readFile(join(repoRoot, 'packages', 'create', 'templates', 'package.json.tmpl'), 'utf8');
-
-/** A release-line record, as {@link releaseLineStarterContract} returns one. */
-const releaseLine = (pin: string, source = 'test release line'): ReleaseLineStarterContract => ({
+const releaseLine = (pin: string): ReleaseLineStarterContract => ({
   pin,
-  source,
-});
-
-test('neutrality guard accepts the create template shipped manifest', async () => {
-  // The real template payload (placeholders included — the `${...}` tokens sit
-  // in string values, so it parses as JSON) must satisfy the guard, so a
-  // create-side drift in the vite pin, the packageManager field, or a
-  // reintroduced catalog specifier fails here, on the repo surface. The
-  // working tree is the "release line" only because this file is not released:
-  // the guard is driven by the pin it is handed, and the working tree's pin is
-  // the one `deps:vite-check` holds the template to.
-  const template = await scaffoldManifestTemplate();
-  expect(() =>
-    assertPackageManagerNeutralManifest(
-      template,
-      'template starter',
-      releaseLine(VITE_DEV_PIN, 'packages/create/templates/package.json.tmpl (working tree)'),
-    ),
-  ).not.toThrow();
-});
-
-test('neutrality guard judges a published starter against its own release line (#1717)', () => {
-  // alpha.15 shipped vite 8.0.16; `main` moved to 8.1.6 afterwards (#1683).
-  // The published starter IS the alpha.15 artifact, so alpha.15's record is
-  // what judges it — anchoring the check to the working tree made every
-  // qualification run of an older release fail by construction.
-  const alpha15 = releaseLine(
-    '8.0.16',
-    'v1.0.0-alpha.15:packages/create/templates/package.json.tmpl',
-  );
-  expect(() =>
-    assertPackageManagerNeutralManifest(
-      JSON.stringify({ devDependencies: { vite: '8.0.16' } }),
-      'Published starter',
-      alpha15,
-    ),
-  ).not.toThrow();
-  // Still exact, in both directions: the release line is a record, not a floor.
-  assertThrowsIncludes(
-    () =>
-      assertPackageManagerNeutralManifest(
-        JSON.stringify({ devDependencies: { vite: VITE_DEV_PIN } }),
-        'Published starter',
-        alpha15,
-      ),
-    Error,
-    "expected the release's starter pin 8.0.16 (v1.0.0-alpha.15:",
-  );
+  source: 'test release line',
+  devServer: {
+    range: DEV_SERVER_STARTER_PIN,
+    honoRange: HONO_STARTER_PIN,
+    pins: DEV_SERVER_DEPENDENCY_OVERRIDES,
+  },
 });
 
 test('neutrality guard rejects a scaffold whose vite pin drifts from its release', () => {
@@ -513,64 +464,18 @@ test('neutrality guard rejects a packageManager pin on the scaffold', () => {
   );
 });
 
-test('neutrality guard fails closed when the scaffold ships a pnpm catalog', async () => {
-  const scaffold = await mkdtemp(join(tmpdir(), 'pcq-neutral-guard-file-'));
-  await writeFile(
-    join(scaffold, 'package.json'),
-    JSON.stringify({ devDependencies: { vite: VITE_DEV_PIN } }),
-  );
-  await writeFile(
-    join(scaffold, 'pnpm-workspace.yaml'),
-    'catalog:\n  vite-plus: 1.1.0\noverrides:\n',
-  );
-  const err = await assertRejectsIncludes(
-    () =>
-      assertStarterIsPackageManagerNeutral(
-        scaffold,
-        'regressed starter',
-        releaseLine(VITE_DEV_PIN),
-      ),
-    Error,
-    'ships a pnpm-workspace.yaml',
-  );
-  expect(err.message).toContain('regressed starter');
-});
-
-test('neutrality guard passes the neutral scaffold in place', async () => {
-  const scaffold = await mkdtemp(join(tmpdir(), 'pcq-neutral-guard-ok-'));
-  await writeFile(
-    join(scaffold, 'package.json'),
-    JSON.stringify({ devDependencies: { vite: VITE_DEV_PIN } }),
-  );
-  await assertStarterIsPackageManagerNeutral(
-    scaffold,
-    'neutral starter',
-    releaseLine(VITE_DEV_PIN),
-  );
-  // Workspace membership would introduce pnpm-specific installation behavior.
-  await writeFile(join(scaffold, 'pnpm-workspace.yaml'), 'packages: []\n');
-  await assertRejectsIncludes(
-    () =>
-      assertStarterIsPackageManagerNeutral(scaffold, 'neutral starter', releaseLine(VITE_DEV_PIN)),
-    Error,
-    'ships a pnpm-workspace.yaml absent from test release line',
-  );
-});
-
-// The release line itself: the qualification's expected pin is a fact about a
-// release tag, so it is read from git and never from a tracked copy (#1717).
-// A scratch repository proves all three paths hermetically — the T7 tag, the
-// absence of a compatibility candidate, and the fail-closed miss — without
-// depending on which tags this checkout happens to have fetched.
-
-async function scratchReleaseRepo(): Promise<{
-  repo: string;
-  repin: (pin: string) => Promise<void>;
-  git: (...args: string[]) => void;
-}> {
+// Tag the real source inputs in isolation so shallow checkouts exercise the
+// same contract as a published starter without relying on fetched tags.
+async function scratchReleaseRepo() {
+  // Git hooks can override -C and cwd for both fixture writes and the tag
+  // reader's subprocesses. Restore the worker environment even if setup fails.
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
+  }
   const repo = await mkdtemp(join(tmpdir(), 'pcq-release-line-'));
-  const templatePath = join(repo, 'packages', 'create', 'templates', 'package.json.tmpl');
-  await mkdir(dirname(templatePath), { recursive: true });
   const git = (...args: string[]) => {
     execFileSync(
       'git',
@@ -579,55 +484,108 @@ async function scratchReleaseRepo(): Promise<{
     );
   };
   git('init', '-q');
-  const repin = async (pin: string) => {
-    await writeFile(templatePath, JSON.stringify({ devDependencies: { vite: pin } }, null, 2));
-  };
-  await repin('8.0.16');
+  for (const file of [
+    'templates/package.json.tmpl',
+    'templates/pnpm-workspace.yaml.tmpl',
+    'src/version.ts',
+  ]) {
+    const path = join('packages/create', file);
+    await mkdir(dirname(join(repo, path)), { recursive: true });
+    await writeFile(join(repo, path), await readFile(join(import.meta.dirname, '../..', path)));
+  }
   git('add', '.');
   git('commit', '-qm', 'the release');
-  return { repo, repin, git };
+  return { repo, git };
 }
 
-test('release line is read from the release tag, not the working tree', async () => {
-  const { repo, repin, git } = await scratchReleaseRepo();
-  // T7 form: one tag per shipped package; `create` carries the template.
-  git('tag', 'create-v0.0.1');
-  // The working tree moves on after the release, exactly as `main` did after
-  // alpha.15 shipped.
-  await repin('9.9.9');
+test('a tagged create template qualifies its rendered starter independently of the working tree', async () => {
+  const { repo, git } = await scratchReleaseRepo();
+  try {
+    const version = resolveVersions().element;
+    git('tag', 'create-v' + version);
+    const create = join(repo, 'packages/create');
+    await writeFile(join(create, 'src/version.ts'), '');
+    await writeFile(join(create, 'templates/package.json.tmpl'), '{}');
+    const release = await releaseLineStarterContract('v' + version, repo);
+    expect(release).toEqual({
+      ...releaseLine(VITE_DEV_PIN),
+      source: `create-v${version}:packages/create/templates/package.json.tmpl`,
+    });
+    const starter = await buildTemplates(resolveVersions(), 'test-app');
+    for (const file of ['package.json', 'pnpm-workspace.yaml']) {
+      await writeFile(join(repo, file), starter[file]!);
+    }
+    await assertStarterIsPackageManagerNeutral(repo, 'Starter', release);
+    const manifest = JSON.parse(starter['package.json']!);
+    for (const key of ['hono', '@hono/vite-dev-server']) {
+      const devDependencies = { ...manifest.devDependencies, [key]: '^99.0.0' };
+      expect(() =>
+        assertPackageManagerNeutralManifest(
+          JSON.stringify({ ...manifest, devDependencies }),
+          'Starter',
+          release,
+        ),
+      ).toThrow('dev-server or Hono ranges');
+    }
+    expect(() =>
+      assertPackageManagerNeutralManifest(
+        JSON.stringify({ ...manifest, resolutions: {} }),
+        'Starter',
+        release,
+      ),
+    ).toThrow('Yarn dev-server resolutions');
+    for (const setting of ['catalog: {}', 'packages: []']) {
+      await writeFile(join(repo, 'pnpm-workspace.yaml'), setting);
+      await expect(assertStarterIsPackageManagerNeutral(repo, 'Starter', release)).rejects.toThrow(
+        'settings beyond overrides',
+      );
+    }
+    await expect(releaseLineStarterContract('0.0.2', repo)).rejects.toThrow(
+      'git fetch --tags origin',
+    );
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
 
-  const template = 'packages/create/templates/package.json.tmpl';
-  expect(await releaseLineStarterContract('0.0.1', repo)).toEqual({
-    pin: '8.0.16',
-    source: `create-v0.0.1:${template}`,
-  });
-  expect(await releaseLineStarterContract('v0.0.1', repo)).toEqual({
-    pin: '8.0.16',
-    source: `create-v0.0.1:${template}`,
-  });
-  // The retired umbrella tag is NOT a candidate: alpha.1–alpha.14 predate the
-  // neutral form, so their starter has no pin to compare and a fallback would
-  // be a compatibility path with no reachable use.
-  git('tag', 'v0.0.2');
-  const err = await assertRejectsIncludes(
-    () => releaseLineStarterContract('0.0.2', repo),
-    Error,
-    'no release-line record for 0.0.2',
-  );
-  expect(err.message).toContain('git fetch --tags origin');
+test('tagged starters require a workspace and literal dev-server pins', async () => {
+  const { repo, git } = await scratchReleaseRepo();
+  try {
+    await writeFile(join(repo, 'packages/create/src/version.ts'), '');
+    git('commit', '-qam', 'missing pins');
+    git('tag', 'create-v0.0.6');
+    await expect(releaseLineStarterContract('0.0.6', repo)).rejects.toThrow(
+      'literal dev-server overrides',
+    );
+    await rm(join(repo, 'packages/create/templates/pnpm-workspace.yaml.tmpl'));
+    git('commit', '-qam', 'missing workspace');
+    git('tag', 'create-v0.0.7');
+    await expect(releaseLineStarterContract('0.0.7', repo)).rejects.toThrow(
+      'no pnpm workspace template',
+    );
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
 });
 
 test('release line fails closed on a tag whose template pins no exact vite', async () => {
-  const { repo, repin, git } = await scratchReleaseRepo();
-  await repin('^8.0.0');
-  git('commit', '-qam', 'a range is not a pin');
-  git('tag', 'create-v0.0.4');
-  const err = await assertRejectsIncludes(
-    () => releaseLineStarterContract('0.0.4', repo),
-    Error,
-    'does not pin an exact vite version (devDependencies.vite=^8.0.0)',
-  );
-  expect(err.message).toContain('0.0.4');
+  const { repo, git } = await scratchReleaseRepo();
+  try {
+    await writeFile(
+      join(repo, 'packages/create/templates/package.json.tmpl'),
+      JSON.stringify({ devDependencies: { vite: '^8.0.0' } }),
+    );
+    git('commit', '-qam', 'a range is not a pin');
+    git('tag', 'create-v0.0.4');
+    const err = await assertRejectsIncludes(
+      () => releaseLineStarterContract('0.0.4', repo),
+      Error,
+      'does not pin an exact vite version (devDependencies.vite=^8.0.0)',
+    );
+    expect(err.message).toContain('0.0.4');
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
 });
 
 test('a tagged starter with overrides requires its own pins in the scaffold and install', async () => {
@@ -650,7 +608,9 @@ test('a tagged starter with overrides requires its own pins in the scaffold and 
     await mkdir(dirname(versionSource), { recursive: true });
     await writeFile(
       versionSource,
-      `export const DEV_SERVER_DEPENDENCY_OVERRIDES = { minimatch: '${taggedPin}' } as const;\n`,
+      `export const DEV_SERVER_STARTER_PIN = '^0.26.0';
+export const HONO_STARTER_PIN = '^4.14.0';
+export const DEV_SERVER_DEPENDENCY_OVERRIDES = { minimatch: '${taggedPin}' } as const;\n`,
     );
     await writeFile(join(create, 'templates/package.json.tmpl'), JSON.stringify(manifest));
     await writeFile(join(create, 'templates', workspaceFile + '.tmpl'), workspaceText);
@@ -660,12 +620,12 @@ test('a tagged starter with overrides requires its own pins in the scaffold and 
     await writeFile(versionSource, 'export const DEV_SERVER_DEPENDENCY_OVERRIDES = {} as const;');
 
     const release = await releaseLineStarterContract(version, repo);
-    expect(release.devServer?.pins).toEqual({ minimatch: taggedPin });
+    expect(release.devServer.pins).toEqual({ minimatch: taggedPin });
     const appManifest = join(scaffold, 'package.json');
     await writeFile(appManifest, JSON.stringify(manifest));
     await expect(
       assertStarterIsPackageManagerNeutral(scaffold, 'Starter', release),
-    ).rejects.toThrow(`requires pnpm override ${selector}: ${taggedPin}`);
+    ).rejects.toThrow('pnpm-workspace.yaml');
     const workspace = join(scaffold, workspaceFile);
     await writeFile(workspace, workspaceText.replace(taggedPin, '11.0.7'));
     await expect(

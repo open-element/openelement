@@ -8,7 +8,7 @@
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { assertNoScriptTags } from '../src/internal/head-safety.ts';
-import { buildHeadExtras, validateSafeUrl } from '../src/vite/head-injection.ts';
+import { validateSafeUrl } from '../src/vite/head-injection.ts';
 
 test('assertNoScriptTags: allows plain HTML without scripts', () => {
   // Should not throw for safe content
@@ -57,11 +57,11 @@ test('assertNoScriptTags: rejects script with attributes before src', () => {
 
 test('assertNoScriptTags: error message includes context name', () => {
   try {
-    assertNoScriptTags('<script></script>', 'inject.headFragments');
+    assertNoScriptTags('<script></script>', 'head');
     throw new Error('Should have thrown');
   } catch (e) {
-    expect((e as Error).message).toContain('inject.headFragments');
-    expect((e as Error).message).toContain('Use inject.scripts');
+    expect((e as Error).message).toContain('head');
+    expect((e as Error).message).toContain('Use head.scripts');
   }
 });
 
@@ -136,10 +136,10 @@ test('validateSafeUrl: rejects malformed percent-encoding', () => {
 
 test('validateSafeUrl: error message includes context name', () => {
   try {
-    validateSafeUrl('javascript:void(0)', 'inject.scripts');
+    validateSafeUrl('javascript:void(0)', 'head.scripts');
     throw new Error('Should have thrown');
   } catch (e) {
-    expect((e as Error).message).toContain('inject.scripts');
+    expect((e as Error).message).toContain('head.scripts');
   }
 });
 
@@ -170,70 +170,5 @@ test('validateSafeUrl: rejects protocols split by tab/newline', () => {
 test('validateSafeUrl: strips embedded tab/newline from safe URLs', () => {
   expect(validateSafeUrl('https://example.com/a\tpp\n.js', 'scripts')).toEqual(
     'https://example.com/app.js',
-  );
-});
-
-test('buildHeadExtras: emits normalized script src (tab/newline stripped)', () => {
-  const result = buildHeadExtras({
-    inject: { scripts: ['https://cdn.example.com/a\tpp\n.js'] },
-  } as Parameters<typeof buildHeadExtras>[0]);
-  expect(result.headExtras!).toContain('src="https://cdn.example.com/app.js"');
-});
-
-test('buildHeadExtras: rejects tab-split javascript: script src', () => {
-  assertThrowsIncludes(
-    () =>
-      buildHeadExtras({
-        inject: { scripts: ['java\tscript:alert(1)'] },
-      } as Parameters<typeof buildHeadExtras>[0]),
-    Error,
-    'javascript: protocol is not allowed',
-  );
-});
-
-test('buildHeadExtras: returns headExtras directly when provided', () => {
-  const result = buildHeadExtras({ headExtras: '<link rel="stylesheet" href="/app.css" />' });
-  expect(result.headExtras).toEqual('<link rel="stylesheet" href="/app.css" />');
-  expect(result.allowHeadExtrasScripts).toEqual(false);
-});
-
-test('buildHeadExtras: passes trusted headExtras markup through verbatim', () => {
-  // Raw head markup is developer-trusted input (trustedHtml trust level): the
-  // framework does not sanitize it. Untrusted data must be sanitized at the
-  // consumer system boundary before it reaches the framework.
-  const result = buildHeadExtras({
-    headExtras: '<meta name="x" content="ok"><link rel="stylesheet" href="/app.css">',
-  });
-  expect(result.headExtras).toEqual(
-    '<meta name="x" content="ok"><link rel="stylesheet" href="/app.css">',
-  );
-});
-
-test('buildHeadExtras: preserves style through restricted style path', () => {
-  const result = buildHeadExtras({
-    headExtras: '<style media="screen">:root { color: red; }</style>',
-  });
-  expect(result.headExtras).toEqual('<style media="screen">:root { color: red; }</style>');
-});
-
-test('buildHeadExtras: rejects dangerous style content and attributes', () => {
-  assertThrowsIncludes(
-    () =>
-      buildHeadExtras({ headExtras: '<style>body{background:url(javascript:alert(1))}</style>' }),
-    Error,
-    'Unsafe CSS',
-  );
-  assertThrowsIncludes(
-    () => buildHeadExtras({ headExtras: '<style onclick="evil()">body{color:red}</style>' }),
-    Error,
-    'Unsafe style attribute',
-  );
-});
-
-test('buildHeadExtras: rejects script in headExtras', () => {
-  assertThrowsIncludes(
-    () => buildHeadExtras({ headExtras: '<script src="/x.js"></script>' }),
-    Error,
-    'headExtras must not contain <script> tags',
   );
 });

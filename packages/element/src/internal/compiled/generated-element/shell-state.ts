@@ -5,6 +5,7 @@
  * primitive, the retained instance/connection scopes, the projection and owned
  * region, the form/style/context channels and the per-element feature map.
  */
+import { RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
 import type { CompiledStyleScope } from '../../../open-element-styles.ts';
 import { abortInstancePass, releaseRetainedChildren } from '../runtime/instance-ledger.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
@@ -196,7 +197,7 @@ export type ErrorHandler = (env: {
 export function stateOf(element: HTMLElement): ElementState {
   const state = states.get(element);
   if (state === undefined) {
-    descriptorError('element has no shell state (constructed outside this module)');
+    descriptorError(verbose && 'element has no shell state (constructed outside this module)');
   }
   return state;
 }

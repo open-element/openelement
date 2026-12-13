@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { EnvironmentModuleNode, ViteDevServer } from 'vite';
-import { createDevSsrErrorRecovery } from '../src/vite/internal/dev-ssr-error-recovery.ts';
+import { recoverDevSsrErrors } from '../src/vite/internal/dev-ssr-error-recovery.ts';
 import { openElement } from '../src/vite/app-vite.ts';
 import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 
@@ -74,8 +74,8 @@ describe('the recovery clears exactly the cached evaluation errors', () => {
   test('a clean graph is untouched (common request path)', () => {
     const entry = nodeOf('\0entry');
     const graph = fakeGraph([entry, nodeOf('/app/page.tsx')]);
-    const recovery = createDevSsrErrorRecovery(fakeServer({ ssr: graph }));
-    expect(recovery.recover()).toBe(false);
+    const server = fakeServer({ ssr: graph });
+    expect(recoverDevSsrErrors(server)).toBe(false);
     expect(graph.invalidated).toEqual([]);
     expect(entry.transformResult).not.toBeNull();
   });
@@ -85,15 +85,15 @@ describe('the recovery clears exactly the cached evaluation errors', () => {
     const page = nodeOf('/app/page.tsx', new Error('stale page failure'));
     const clean = nodeOf('/app/islands/panel.tsx');
     const graph = fakeGraph([entry, page, clean]);
-    const recovery = createDevSsrErrorRecovery(fakeServer({ ssr: graph }));
-    expect(recovery.recover()).toBe(true);
+    const server = fakeServer({ ssr: graph });
+    expect(recoverDevSsrErrors(server)).toBe(true);
     expect(graph.invalidated.sort()).toEqual(['\0entry', '/app/page.tsx']);
     expect(entry.ssrError).toBeNull();
     expect(page.ssrError).toBeNull();
     expect(entry.transformResult).toBeNull();
     expect(clean.transformResult).not.toBeNull();
     // The recovery is one-shot per poisoned state: a clean graph is a no-op.
-    expect(recovery.recover()).toBe(false);
+    expect(recoverDevSsrErrors(server)).toBe(false);
     expect(graph.invalidated).toHaveLength(2);
   });
 
@@ -102,8 +102,8 @@ describe('the recovery clears exactly the cached evaluation errors', () => {
     const ssr = fakeGraph([ssrEntry]);
     const clientEntry = nodeOf('\0entry');
     const client = fakeGraph([clientEntry]);
-    const recovery = createDevSsrErrorRecovery(fakeServer({ ssr, client }));
-    expect(recovery.recover()).toBe(true);
+    const server = fakeServer({ ssr, client });
+    expect(recoverDevSsrErrors(server)).toBe(true);
     expect(ssr.invalidated).toEqual(['\0entry']);
     expect(client.invalidated).toEqual([]);
     expect(clientEntry.transformResult).not.toBeNull();
@@ -112,8 +112,8 @@ describe('the recovery clears exactly the cached evaluation errors', () => {
   test('a poisoned non-entry module is recovered too (no entry-id allowlist)', () => {
     const page = nodeOf('/app/page.tsx', new Error('stale'));
     const graph = fakeGraph([page]);
-    const recovery = createDevSsrErrorRecovery(fakeServer({ ssr: graph }));
-    expect(recovery.recover()).toBe(true);
+    const server = fakeServer({ ssr: graph });
+    expect(recoverDevSsrErrors(server)).toBe(true);
     expect(graph.invalidated).toEqual(['/app/page.tsx']);
   });
 });

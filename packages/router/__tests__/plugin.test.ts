@@ -17,7 +17,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
 import { expect, test } from 'vitest';
-import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
 
@@ -225,24 +224,6 @@ test('openPlugin: island.upgradeStrategy flows into the SSR admission plan', asy
   // 'load' / 'visible' remain valid construction options.
   expectPluginOrder(createOpenPlugin({ island: { upgradeStrategy: 'load' } }));
   expectPluginOrder(createOpenPlugin({ island: { upgradeStrategy: 'visible' } }));
-});
-
-// ─── Invalid Options ──────────────────────────────────────────
-
-test('openPlugin: rejects script tags in headExtras', () => {
-  assertThrowsIncludes(
-    () => createOpenPlugin({ headExtras: '<script>alert(1)</script>' }),
-    Error,
-    'headExtras must not contain <script> tags',
-  );
-});
-
-test('openPlugin: rejects script tags in inject.headFragments', () => {
-  assertThrowsIncludes(
-    () => createOpenPlugin({ inject: { headFragments: ['<script src="/x.js"></script>'] } }),
-    Error,
-    'inject.headFragments must not contain <script> tags',
-  );
 });
 
 test('openPlugin: handles empty options object', () => {
@@ -465,43 +446,5 @@ test('openPlugin: accepts html config with lang', () => {
 
 test('openPlugin: accepts full html config', () => {
   const plugins = createOpenPlugin({ html: { lang: 'ja', title: 'テスト' } });
-  expect(plugins).toEqual(expect.anything());
-});
-
-// ─── Inject Structured API ────────────────────────────────────
-
-test('openPlugin: inject.stylesheets string form', () => {
-  const plugins = createOpenPlugin({
-    inject: { stylesheets: ['https://cdn.example.com/app.css'] },
-  });
-  expect(plugins).toEqual(expect.anything());
-});
-
-test('openPlugin: inject.stylesheets object form with integrity', () => {
-  const plugins = createOpenPlugin({
-    inject: {
-      stylesheets: [
-        {
-          href: 'https://cdn.example.com/app.css',
-          integrity: 'sha384-abc',
-        },
-      ],
-    },
-  });
-  expect(plugins).toEqual(expect.anything());
-});
-
-test('openPlugin: inject.scripts with defer', () => {
-  const plugins = createOpenPlugin({
-    inject: { scripts: [{ src: 'https://cdn.example.com/app.js', defer: true }] },
-  });
-  expect(plugins).toEqual(expect.anything());
-});
-
-test('openPlugin: headExtras and inject work together (headExtras wins)', () => {
-  const plugins = createOpenPlugin({
-    headExtras: '<meta name="override" />',
-    inject: { stylesheets: ['https://cdn.example.com/app.css'] },
-  });
   expect(plugins).toEqual(expect.anything());
 });

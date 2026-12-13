@@ -55,8 +55,6 @@ order: 90
 
 只使用静态 island 和浏览器原生能力的页面可以完全省去框架 JavaScript。交互式 island 升级时会复用服务端渲染的 DOM。之后 signal 变化只会更新读取该值的 DOM 绑定。
 
-**Alpha18 context 提示。** 如果消费 context 的元素从 provider A 脱离后，A 先重新连接，再把同一个元素挂到 provider B 下，它可能读到默认值而不是 B 的值。如果 A 先被销毁，挂载可能抛出 `OE_CONTEXT_SERVICE_DISPOSED` 并保留原来的 `v1`。在修复版本发布之前，如果应用能控制操作顺序，请先把脱离的元素挂到 B 下，再重新连接或销毁 A。Alpha18 对照中，消费者先读到 B 的 `v2`，随后读到更新后的 `v3`。修复目前在本地 Alpha19 候选中，尚未发布。
-
 ## 服务端优先
 
 静态页面在构建时渲染。浏览器可以在加载任何 island 模块之前显示 light DOM 或声明式 shadow root。即使禁用 JavaScript，静态页面仍然可读。[API 路由](/zh/guide/api)在请求时执行，不会预渲染。

@@ -36,7 +36,12 @@ export function directElementFactory(
   module: FunctionModelModule,
   leaf: GeneratedLeafModule,
   options: GenerateElementModuleOptions,
-): 'createDirectLightElementClass' | 'createDirectShadowElementClassWithProjection' | null {
+  hasClientStyles: boolean,
+):
+  | 'createDirectLightElementClass'
+  | 'createDirectShadowElementClassWithProjection'
+  | 'createDirectShadowClient'
+  | null {
   const light = options.root === undefined || options.root === 'light';
   if (
     options.allowDirectDriver !== true ||
@@ -90,5 +95,8 @@ export function directElementFactory(
   ) {
     return null;
   }
-  return light ? 'createDirectLightElementClass' : 'createDirectShadowElementClassWithProjection';
+  if (light) return 'createDirectLightElementClass';
+  // Dev may attach live sheets after registration. Only production can omit this capability.
+  if (options.clientBundle && !hasClientStyles) return 'createDirectShadowClient';
+  return 'createDirectShadowElementClassWithProjection';
 }

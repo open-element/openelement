@@ -19,9 +19,11 @@ afterAll(async () => {
 });
 
 function probeEntry(): string {
+  const descriptor = join(ELEMENT_SRC, 'internal/compiled/generated-element/descriptor.ts');
   const recipes = join(ELEMENT_SRC, 'internal/compiled/runtime/recipe.ts');
   const scopes = join(ELEMENT_SRC, 'internal/compiled/lifetime-scope.ts');
   return `
+import { normalizeDescriptor } from ${JSON.stringify(descriptor)};
 import { claimRecipe, createRecipe } from ${JSON.stringify(recipes)};
 import { LifetimeScope } from ${JSON.stringify(scopes)};
 
@@ -31,7 +33,8 @@ const recipe = createRecipe({
   source: '/app/card.tsx',
   mount: () => [],
 });
-export const probe = claimRecipe(owner, recipe, {} as Node);
+export { normalizeDescriptor };
+export const probe = () => claimRecipe(owner, recipe, {} as Node);
 `;
 }
 
@@ -50,7 +53,12 @@ async function buildProbe(define: Record<string, string> | undefined): Promise<s
     build: {
       write: false,
       minify: 'oxc',
-      rollupOptions: { input: { entry: join(root, 'entry.ts') }, output: { format: 'esm' } },
+      modulePreload: false,
+      rollupOptions: {
+        preserveEntrySignatures: 'strict',
+        input: { entry: join(root, 'entry.ts') },
+        output: { format: 'esm' },
+      },
     },
   });
   const batch = Array.isArray(outputs) ? outputs : [outputs];
@@ -66,12 +74,29 @@ async function buildProbe(define: Record<string, string> | undefined): Promise<s
 test('the production define strips the prose and keeps the codes', async () => {
   const code = await buildProbe({ ...ELEMENT_RUNTIME_MESSAGES_DEFINE });
   expect(code).not.toContain('no generated claim');
+  expect(code).not.toContain('tag must be a hyphenated custom-element name');
+  expect(code).not.toContain('property name must be a non-empty string');
+  const { normalizeDescriptor } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+  for (const [descriptor, errorCode, phase] of [
+    [{ tag: 'invalid' }, 'OE_INVALID_TAG_NAME', 'validation'],
+    [
+      { tag: 'oe-test', createRecipe: () => {}, properties: [{ name: '', type: 'string' }] },
+      'OE_COMPILER_INVALID_SOURCE',
+      'build',
+    ],
+  ] as const) {
+    expect(() => normalizeDescriptor(descriptor)).toThrow(
+      expect.objectContaining({ code: errorCode, phase, message: errorCode }),
+    );
+  }
   expect(code).toContain('OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE');
 }, 60_000);
 
 test('the same source without the injection keeps the full prose', async () => {
   const code = await buildProbe(undefined);
   expect(code).toContain('no generated claim');
+  expect(code).toContain('tag must be a hyphenated custom-element name');
+  expect(code).toContain('property name must be a non-empty string');
   expect(code).toContain('OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE');
 }, 60_000);
 

@@ -177,9 +177,8 @@ const preUpgradeRootBuckets = new WeakMap<Node, CapturedPreUpgradeEvent[]>();
  * (the same pending-for-my-own-upgrade rule as #1170, one level up).
  *
  * The declared set is the page capture's (the generated entry's island tag
- * list, merged by ensurePreHydrationClickCapture); without one — kernel-level
- * callers, legacy no-tags captures — the filter is inert and adoption keeps
- * the pure containment contract.
+ * list, merged by ensurePreHydrationClickCapture). Kernel callers without a
+ * page capture retain the pure containment contract.
  */
 function pendingDeclaredIslandBetween(root: Node, target: EventTarget): boolean {
   if (!isNodeValue(target)) return false;
@@ -187,7 +186,7 @@ function pendingDeclaredIslandBetween(root: Node, target: EventTarget): boolean 
   // any root of the page (the document entry uses the document, but a caller
   // may install on a shadow root), and the declared set is page truth.
   const declared = preUpgradeCaptureRoots.get(pageCaptureKey(root));
-  if (!declared || declared.size === 0) return false;
+  if (!declared) return false;
   let current: Node | null = target;
   while (current) {
     if (current === root) return false;
@@ -248,30 +247,29 @@ function adoptRootBucket(root: Node): CapturedPreUpgradeEvent[] {
  * interactions under a still-pending DECLARED island tag enter the queue —
  * ordinary events and undeclared third-party custom elements are skipped
  * (nested pending declared islands still capture through their own unsettled
- * host). With no tags declared the legacy dash heuristic applies. The shared
+ * host). Empty tag lists install no listeners. The shared
  * queue carries a hard capacity cap (fail closed), detached records are
  * swept when a claim root adopts its share (and under queue pressure), and
  * each activation decision deterministically empties that root's own bucket,
  * so post-hydration traffic and removals never grow retention.
  */
 export function ensurePreHydrationClickCapture(
-  root?: EventTarget,
-  pendingTags?: readonly string[],
+  root: EventTarget | undefined,
+  pendingTags: readonly string[],
 ): void {
   const target =
     root ?? (typeof document !== 'undefined' ? (document as unknown as EventTarget) : undefined);
-  if (!target || typeof target.addEventListener !== 'function') return;
+  if (!pendingTags?.length || !target || typeof target.addEventListener !== 'function') return;
   // Declared tags are PAGE truth: every install merges into the document-keyed
   // set, whichever root the listeners land on. The filter reads that same key,
   // so a capture installed on a shadow root is not a dead write.
   const pageKey = pageCaptureKey(target);
   const existing = preUpgradeCaptureRoots.get(pageKey);
   const declared = existing ?? new Set<string>();
-  if (pendingTags) {
-    for (const tag of pendingTags) {
-      if (typeof tag === 'string' && tag) declared.add(tag.toLowerCase());
-    }
+  for (const tag of pendingTags) {
+    if (typeof tag === 'string' && tag) declared.add(tag.toLowerCase());
   }
+  if (!declared.size) return;
   preUpgradeCaptureRoots.set(pageKey, declared);
   if (preUpgradeCaptureTargets.has(target)) return;
   // The live set includes declarations merged after these listeners were installed.

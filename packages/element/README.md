@@ -70,7 +70,6 @@ compiler, build, and runtime integration.
 | `@openelement/element/document-services` | Document-level installers for fragment navigation into shadow roots and pre-upgrade event capture. |
 | `@openelement/element/server` | HTML constructors called by compiled server function components. |
 | `@openelement/element/internal/compiled/leaf-runtime` | Runtime helpers imported by compiler-generated components, including mount, claim, and server context. |
-| `@openelement/element/internal/styles` | Retained for older generated client entries that call `themeManager.registerStyles()`. Current generated entries no longer register global stylesheets. Declare stylesheets in your component’s `styles` option. This internal entry carries no stability promise. |
 | `@openelement/element/internal/compiled/generated-element/shell` | The generated Native Custom Element shell (`createGeneratedElementClass`, `defineGeneratedElement`). Emitted-code import target; not author API — the compiler-private descriptor is the only contract. |
 
 In a compiled component, call `provideContext(token, () => value)` from the

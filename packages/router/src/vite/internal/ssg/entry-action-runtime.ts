@@ -19,7 +19,7 @@ export function renderActionProtocol(lines: string[], ctx: RouteHandlerEmitConte
   lines.push(`    const __actionExecution = await __runActionProtocol(`);
   lines.push(`      c, ${route.varName}, __loadContext,`);
   lines.push(
-    `      (title, message, status) => c.html(wrapInDocument(__statusHtml(title, message), {`,
+    `      (title, message, status) => __documentResponse(c, __statusHtml(title, message), documentStreamParts({`,
   );
   lines.push(`        title, lang: ${quoteGeneratedJavaScriptValue(docConfig.lang)},`);
   lines.push(`        headExtras: ${headExtrasExpr},`);

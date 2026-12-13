@@ -100,7 +100,7 @@ Compiler 生成渲染器和生命周期函数，Element 提供 Custom Element �
 | 渲染     | 默认 SSG；DSD/shadow 为显式选择的一等模式（当前编译默认 light DOM），按需升级元素；无需交互时输出不含任何框架 JavaScript 的纯静态内容。                                                   |
 | DX       | TSX 页面函数和编译器生成的 Custom Element，使用 `definePage`、`defineIslandConfig` 和 `buildApp`。                                                                                                                  |
 | 适用     | 以 Web Components 为原生组件契约、static-first 的应用框架，用于以标准 Custom Element 契约交付 DSD-first 应用；当前范围是 static-first，而非与 Next.js、Nuxt 或 SvelteKit 的泛全栈对齐。   |
-| 全栈路径 | openElement × Supabase × Cloudflare：openElement 负责应用 UX，Supabase 负责数据/Auth/RLS/Storage/Realtime，Cloudflare 负责边缘/安全/缓存/异步执行。它们是服务提供方，绝不是框架内建功能。 |
+| 全栈路径 | Router 负责请求处理与渲染，应用选择身份验证、存储与部署服务。 |
 
 | 框架                                            | 架构                                                                     | 渲染                                                                 | DX                                                 | 锁定 / 适用                                                                                              |
 | ----------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -133,22 +133,17 @@ Compiler 生成渲染器和生命周期函数，Element 提供 Custom Element �
 - 选择 **Astro / Enhance / Lit / Stencil** 当标准优先的 Web Components 方案很重要，且想避开沉重的应用运行时时。
 - 选择 **Next.js / Nuxt / SvelteKit** 当你的产品明确围绕 React、Vue 或 Svelte 应用模型构建时。
 - 选择 **Fresh** 当你想要 Deno 原生的 Preact island 体验时。
-- 不要选择 **openElement** 当主要诉求是成熟生态、框架专属 UI 运行时或现成的企业级设计系统时。评估 openElement 的团队仍应在自己的生产环境中验证 SaaS 消费方与部署路径。
+- 不要选择 **openElement** 当主要诉求是成熟生态、框架专属 UI 运行时或现成的企业级设计系统时。
 
 ## 官方组合路径
 
-openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权边界明确：openElement 负责应用 UX；Supabase 负责数据、Auth、RLS、Storage 与 Realtime；Cloudflare 负责边缘交付、安全、缓存与异步执行。Supabase 与 Cloudflare 是被组合的服务提供方——绝不是框架内建功能——包图谱边界门禁保证服务提供方代码不进入框架包。
-
-请在部署平台配置恢复与缓存。
-
-- [第一方 SaaS 消费方](https://github.com/open-element/openelement/tree/main/apps/saas)
+在服务端的 loader 和 action 中调用应用自己的身份验证与数据服务。把凭据放在服务端环境中，按部署平台的规则配置缓存和恢复。参阅[路由与数据](/zh/guide/routing-and-data)和[部署](/zh/guide/deployment)。
 
 ## 定位背后的证据
 
 - Custom Elements 作为持久的应用契约——静态面与请求时应用闭环由当前架构文档描述。[当前架构](https://github.com/open-element/openelement/tree/main/docs/architecture)
 - DSD-first SSR 与选择性升级，以及显式的外来 WC 准入——语料库把每个第三方库形态的观测 SSR 输出与准入钉为机器可读证据。[第三方 WC 互操作语料库](https://github.com/open-element/openelement/blob/main/tests/fixtures/web-component-interop/corpus.json)
 - 浏览器与打包产物验证——候选版本需要 Chromium、Firefox 与 WebKit 证明，消费方从打包的公开产物构建。[发布工作流](https://github.com/open-element/openelement/blob/main/.github/workflows/autoflow-release.yml)
-- 可组合的服务提供方栈，而不是框架自有的 Auth 或数据库包——由第一方 SaaS 消费方实现并通过单元测试；托管与部署的 qualification 仍待外部完成，消费方 README 记录着该 qualification 状态。[Supabase × Cloudflare SaaS](https://github.com/open-element/openelement/tree/main/apps/saas)
 
 ## 来源与评审范围
 
@@ -168,48 +163,48 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 
 ### 产物体积
 
-以下数字于 2026-12-11 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
+以下数字于 2026-12-14 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
 
 | 指标                  | 数值                                     |
 | ------------------- | -------------------------------------- |
 | 预渲染文档               | 66 个 HTML 文件                           |
 | `sitemap.xml` URL 数 | 64                                     |
-| 静态产物总量              | 10.7 MiB（11,257,647 B）                 |
+| 静态产物总量              | 8.6 MiB（9,018,960 B）                 |
 | island manifest     | 66 份——每页一份                             |
-| 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.5 MiB |
+| 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.3 MiB |
 
 ```bash
 # 先重新生成以下全部内容。
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 11,257,647 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,018,960 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # 每种语言 page_count 32
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,607,222 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,359,101 B
 ```
 
 ### Island bundle
 
-除下方单独注明日期的计数器行外，下表于 2026-12-11 从同一站点构建测量。下表列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
+下表基于 2026-12-14 的同一次站点构建，列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
 
 | Chunk                         | 原始字节    | gzip -9 |
 | ----------------------------- | ------- | ------- |
-| 包含 Element 模块的 JavaScript（5 个文件） | 65,729 | 23,186 |
-| `island-open-button` | 11,690 | 3,352 |
-| `island-open-code-block` | 6,619 | 2,595 |
-| `island-open-copy-button` | 8,638 | 2,589 |
+| 包含 Element 模块的 JavaScript（5 个文件） | 60,292 | 21,652 |
+| `island-open-button` | 11,179 | 3,221 |
+| `island-open-code-block` | 6,256 | 2,481 |
+| `island-open-copy-button` | 7,841 | 2,447 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
-| `island-open-layer-strip` | 3,654 | 1,574 |
-| `island-open-page-rail` | 27,445 | 6,755 |
-| `island-open-registry-lookup` | 19,902 | 6,682 |
-| `island-open-search` | 57,263 | 13,662 |
-| `island-open-site-menu` | 5,683 | 2,151 |
-| `island-open-source-toggle` | 6,185 | 2,168 |
-| `island-open-theme-toggle` | 18,197 | 3,837 |
-| `open-search-combobox` | 109,075 | 35,721 |
-| `client.js` | 4,702 | 2,130 |
+| `island-open-layer-strip` | 3,654 | 1,576 |
+| `island-open-page-rail` | 26,658 | 6,716 |
+| `island-open-registry-lookup` | 19,824 | 6,656 |
+| `island-open-search` | 48,802 | 12,175 |
+| `island-open-site-menu` | 5,750 | 2,173 |
+| `island-open-source-toggle` | 5,768 | 2,036 |
+| `island-open-theme-toggle` | 10,416 | 3,188 |
+| `open-search-combobox` | 108,628 | 35,662 |
+| `client.js` | 4,055 | 1,984 |
 
 计数器行与中英文首页采用同一份测量数据，采于 {{HOME_COUNTER_DATE}}，使用 `gzip -9 -c "$file"`。传入文件名时，它会写入 gzip 文件头。首页将同一字节数换算成十进制 kB，保留一位小数。
 
@@ -219,15 +214,15 @@ for file in www/dist/client/islands/*.js; do
 done
 ```
 
-搜索首次打开时才加载 combobox 运行时。构建将组件样式表输出到 `client/assets/`（ADR-0164）。数字校验允许原始体积有 ±1% 的偏差，gzip 体积有 ±3% 的偏差。
+搜索首次打开时才加载 combobox 运行时。只有 404 页面会加载路径建议模块。构建将组件样式表输出到 `client/assets/`（ADR-0164）。数字校验允许原始体积有 ±1% 的偏差，gzip 体积有 ±3% 的偏差。
 
-每条路由的载荷包括其 island manifest 列出的所有 chunk、共享客户端入口，以及这些文件的传递静态导入。每个 island 何时加载由其水合策略决定。
+每条路由的载荷包括其 island manifest 列出的所有 chunk、共享客户端入口，以及这些文件的传递静态导入。这里按原始字节数统计，同一路由的每个文件只计一次，不含搜索 combobox 等动态导入。每个 island 何时加载由其水合策略决定。
 
 | 路由                       | 客户端载荷（原始） | 不同 chunk 数 |
 | ------------------------ | --------- | ---------- |
-| `/guide/mdx` | 187,120 B | 15 |
-| `/guide/getting-started` | 187,120 B | 15 |
-| `/` | 178,376 B | 17 |
+| `/guide/mdx` | 163,934 B | 15 |
+| `/guide/getting-started` | 163,934 B | 15 |
+| `/` | 154,112 B | 17 |
 
 66 份页面 manifest 合计声明了 11 个 island 标签、318 条记录。`open-search`、`open-site-menu` 和 `open-theme-toggle` 出现在每一页，`open-page-rail` 出现在 52 页，`open-code-block` 出现在 46 页，`open-button` 出现在 8 页。`open-copy-button` 出现在两种语言的首页和贡献指南，`open-registry-lookup` 出现在两种语言的错误参考和 API 参考。`open-counter`、`open-layer-strip` 和 `open-source-toggle` 出现在两种语言的首页。
 

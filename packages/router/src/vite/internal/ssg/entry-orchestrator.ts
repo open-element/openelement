@@ -338,6 +338,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
     lines.push('  resolveLayout: __resolveLayout,');
     lines.push('  renderLayout: __renderLayout,');
     lines.push('  pageHandlers: __pageHandlers,');
+    lines.push('  documentResponse: __documentResponse,');
   }
   if (desc.apiRoutes.length > 0) {
     lines.push('  apiRouteRecords: __apiRouteRecords,');

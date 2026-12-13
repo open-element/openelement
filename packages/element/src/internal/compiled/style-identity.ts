@@ -5,7 +5,7 @@
  * resource the framework delivered?" — answered exclusively from the expected
  * resources the build recorded on the sheet objects.
  *
- * WHO ASKS IT. The style-ADOPTION guard (`OpenElementThemeManager.applyStyles`
+ * WHO ASKS IT. The style-ADOPTION guard (`adoptStyles`
  * → `sheetDeliveredByLink`): a document/root whose SSR markup already carries
  * the marked link must not adopt a second constructable copy of the same
  * resource. That is the one delivery-dedupe decision, and it is the only

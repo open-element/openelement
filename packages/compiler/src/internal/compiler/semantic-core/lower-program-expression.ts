@@ -83,23 +83,17 @@ export const expressionMethods = {
     }
     if (ts.isAwaitExpression(expr)) {
       if (staticOnly) this.fail(child, 'OEC9032', serverAwaitRefusal('staticBranch'));
-      const id = this.nextElementId();
-      this.serverExpressionSlots.set(id, `__t(${this.serverAwaitExpression(expr)})`);
-      return this.addElement(id, 'slot', [], []);
+      return this.serverSlot(this.serverAwaitExpression(expr));
     }
     if (this.expressionContainsAwait(expr)) {
       this.fail(child, 'OEC9032', serverAwaitRefusal(this.refusedAwaitChildPosition(expr)));
     }
     if (serverLocalRoot(expr, this.server.localBindings) !== null) {
-      const id = this.nextElementId();
-      this.serverExpressionSlots.set(id, `__t(${expr.getText(this.sf)})`);
-      return this.addElement(id, 'slot', [], []);
+      return this.serverSlot(expr.getText(this.sf));
     }
     this.refusePromiseField(expr, child, 'child');
     if (!staticOnly && this.server.projectText?.(expr) === true) {
-      const id = this.nextElementId();
-      this.serverExpressionSlots.set(id, '__t(' + expr.getText(this.sf) + ')');
-      return this.addElement(id, 'slot', [], []);
+      return this.serverSlot(expr.getText(this.sf));
     }
     const field = this.fieldAccess(expr);
     if (field) {
@@ -173,22 +167,8 @@ export const expressionMethods = {
     // Server branches emit a lazy JS conditional. An empty text node keeps
     // its single-node shape without a placeholder element in the response.
     if (branch.kind === ts.SyntaxKind.NullKeyword) return { k: 'text', value: '' };
-    if (ts.isJsxElement(branch)) {
-      return this.lowerElement(
-        branch.openingElement.tagName,
-        branch.openingElement.attributes,
-        [...branch.children],
-        // The branch root's address within the branch node list — the same
-        // node-list indexing the main template root uses ([0]). Branch sinks
-        // derive their runtime/serializer addresses from it, and the branch
-        // element locations record the same convention.
-        [0],
-        branch,
-        true,
-      );
-    }
-    if (ts.isJsxSelfClosingElement(branch)) {
-      return this.lowerElement(branch.tagName, branch.attributes, [], [0], branch, true);
+    if (ts.isJsxElement(branch) || ts.isJsxSelfClosingElement(branch)) {
+      return this.lowerElement(branch, [0], true);
     }
     if (ts.isConditionalExpression(branch)) return lowerWhen(this, branch, near, [0]);
     if (literalValue(branch) !== undefined) {

@@ -1,29 +1,8 @@
 /** Verify independent host state, transitions, reconnects and listener cleanup in Node. */
 import { expect, test } from 'vitest';
 import { dialogHostWith, dropdownHostWith, fakeDialog, installDomHarness } from './harness.ts';
-import { readInstanceState, writeInstanceState } from '../src/instance-state.ts';
 
 installDomHarness();
-
-// ─── instance-state: the per-host foundation every lifecycle guard builds on ─
-
-test('instance-state: slots are per-host — writes never leak across instances', () => {
-  const hostA = {};
-  const hostB = {};
-  let inits = 0;
-  const first = readInstanceState(hostA, 'key', () => {
-    inits++;
-    return 'a-value';
-  });
-  // The initializer runs exactly once per host.
-  expect(readInstanceState(hostA, 'key', () => 'other')).toEqual('a-value');
-  expect(inits).toEqual(1);
-  // A second host gets its own slot, initialized independently.
-  writeInstanceState(hostB, 'key', 'b-value');
-  expect(readInstanceState(hostA, 'key', () => 'other')).toEqual('a-value');
-  expect(first).toEqual('a-value');
-  expect(readInstanceState(hostB, 'key', () => 'other')).toEqual('b-value');
-});
 
 // ─── open-theme-toggle: generated element (see the www e2e suite) ────────────
 //

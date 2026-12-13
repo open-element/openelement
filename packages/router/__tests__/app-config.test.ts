@@ -17,10 +17,10 @@ import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
 import { OpenElementError } from '@openelement/element';
-import { openElement } from '../src/vite/app-vite.ts';
+
 import { resolveStylePlan } from '../src/vite/internal/style-plan.ts';
 import { PresetErrorCode } from '../src/internal/error-codes.ts';
-import { buildHeadExtras } from '../src/vite/head-injection.ts';
+import { serializeHeadExtras } from '../src/vite/head-injection.ts';
 import { assertNoRenamedInlineKeys, resolveAppConfig } from '../src/vite/app-config.ts';
 import {
   defineConfig,
@@ -93,8 +93,6 @@ test('defineConfig: identity helper, accepted key set is the documented surface'
     'build',
     'middleware',
   ]);
-  // `inject` is the framework's raw-HTML channel and deliberately has no home
-  // in the config file: structured head content is `head` + `app/head.tsx`.
   expect(OPEN_ELEMENT_CONFIG_KEYS.includes('inject')).toBeFalsy();
   // The inline `html` spelling is retired; `head` is the one spelling.
   expect(OPEN_ELEMENT_CONFIG_KEYS.includes('html')).toBeFalsy();
@@ -117,7 +115,7 @@ test('app config: no file and no inline options resolves every convention', asyn
       props: {},
     });
     expect(resolved.options.html).toEqual({ title: 'convention-app' });
-    expect(resolved.options.inject?.headFragments).toEqual([
+    expect(resolved.headAssets.headFragments).toEqual([
       '<style>\n:root { --brand: #8262db; }\n</style>',
     ]);
     expect(resolved.conventions.map((use) => `${use.path}:${use.provides}`)).toEqual([
@@ -202,8 +200,6 @@ test('app config: an all-undefined inline object is not a second home', async ()
 test('app config: unknown top-level and nested keys fail closed', () => {
   const cases: Array<[Record<string, unknown>, string]> = [
     [{ routez: { dir: 'app/routes' } }, 'routez'],
-    // `inject` is the raw-HTML channel: naming it in the config file is a
-    // rejection, not a silent ignore.
     [{ inject: { headFragments: ['<meta name="x" content="1">'] } }, 'inject'],
     [{ dirs: { routez: 'app/routes' } }, 'routez'],
     [{ head: { titel: 'typo' } }, 'titel'],
@@ -377,7 +373,7 @@ test('app config: explicit overrides beat the conventions', async () => {
     });
     expect(resolved.options.html?.title).toEqual('Custom title');
     expect(resolved.options.middleware).toEqual({ corsOrigin: ['https://example.com'] });
-    const fragments = resolved.options.inject?.headFragments ?? [];
+    const fragments = resolved.headAssets.headFragments ?? [];
     expect(fragments[0].includes('--brand: blue'), fragments[0]).toBeTruthy();
     expect(
       fragments.some((fragment) => fragment.includes('--brand: red')),
@@ -429,7 +425,7 @@ test('app config: head fragments preserve their exact order', async () => {
         },
       }),
     });
-    expect(resolved.options.inject?.headFragments).toEqual([
+    expect(resolved.headAssets.headFragments).toEqual([
       '<link rel="icon" href="/favicon.svg">',
       '<meta property="og:title" content="Site title">',
       '<meta property="og:site_name" content="Site title">',
@@ -455,8 +451,8 @@ test('app config: an explicit head block without title suppresses the site-level
     // block that omits `title` must not emit og:title/og:site_name/og:type —
     // the page-level head owns them, and a second block would trip strict
     // locators (the fresh-clone Site E2E double-emission failure).
-    const fragments = resolved.options.inject?.headFragments ?? [];
-    expect(resolved.options.inject?.scripts).toEqual([{ src: '/theme.js' }]);
+    const fragments = resolved.headAssets.headFragments ?? [];
+    expect(resolved.headAssets.scripts).toEqual([{ src: '/theme.js' }]);
     expect(
       fragments.some((fragment) => fragment.includes('og:')),
       `no site-level og meta without an explicit head.title: ${JSON.stringify(fragments)}`,
@@ -482,15 +478,6 @@ test('app config: an accepted head key without a handler fails closed', () => {
   } finally {
     acceptedKeys.length = originalLength;
   }
-});
-
-test('app config: head fragments from the file merge after inline fragments', () => {
-  const resolved = resolveAppConfig({
-    root: process.cwd(),
-    configFile: null,
-    inlineOptions: { inject: { headFragments: ['<meta name="inline" content="1">'] } },
-  });
-  expect(resolved.options.inject?.headFragments).toEqual(['<meta name="inline" content="1">']);
 });
 
 test('config: tagNameFromModule derives shell tags from module basenames', () => {
@@ -557,7 +544,7 @@ test('app config: dirs moves the tokens/layout conventions with the roots', asyn
       import: './src/layout.tsx',
       props: {},
     });
-    const fragments = resolved.options.inject?.headFragments ?? [];
+    const fragments = resolved.headAssets.headFragments ?? [];
     expect(fragments[0].includes('--brand: green'), fragments[0]).toBeTruthy();
     expect(
       fragments.some((fragment) => fragment.includes('--brand: red')),
@@ -591,7 +578,7 @@ test('app config: a partial dirs override leaves the conventions at their defaul
       import: './app/layout.tsx',
       props: {},
     });
-    const fragments = resolved.options.inject?.headFragments ?? [];
+    const fragments = resolved.headAssets.headFragments ?? [];
     expect(fragments[0].includes('--brand: red'), fragments[0]).toBeTruthy();
   });
 });
@@ -675,7 +662,7 @@ test('app config: the derivation ADDS to an inline ssr.noExternal list', () => {
 
 // ─── alpha.4: the structured head channel ───
 
-test('app config: head.scripts and head.stylesheets reach the inject channel', () => {
+test('app config: head.scripts and head.stylesheets resolve to validated entries', () => {
   const resolved = resolveAppConfig({
     root: process.cwd(),
     configFile: '/tmp/openelement.config.ts',
@@ -690,8 +677,8 @@ test('app config: head.scripts and head.stylesheets reach the inject channel', (
       },
     }),
   });
-  expect(resolved.options.inject?.stylesheets).toEqual(['/assets/site.css']);
-  expect(resolved.options.inject?.scripts).toEqual([
+  expect(resolved.headAssets.stylesheets).toEqual(['/assets/site.css']);
+  expect(resolved.headAssets.scripts).toEqual([
     { src: '/theme-init.js' },
     { src: '/prism.js', defer: true },
     { src: '/sri.js', defer: true, integrity: 'sha384-abc', crossorigin: 'anonymous' },
@@ -699,8 +686,6 @@ test('app config: head.scripts and head.stylesheets reach the inject channel', (
 });
 
 test('app config: head.scripts serialize into real <script> tags', () => {
-  // The config-file channel and the inline `inject.scripts` channel must reach
-  // ONE serializer: this asserts the bytes the framework actually emits.
   const resolved = resolveAppConfig({
     root: process.cwd(),
     configFile: '/tmp/openelement.config.ts',
@@ -708,15 +693,9 @@ test('app config: head.scripts serialize into real <script> tags', () => {
       head: { scripts: [{ src: '/theme-init.js' }, { src: '/prism.js', defer: true }] },
     }),
   });
-  const built = buildHeadExtras({ inject: resolved.options.inject });
-  expect(
-    built.headExtras?.includes('<script src="/theme-init.js"></script>'),
-    built.headExtras,
-  ).toBeTruthy();
-  expect(
-    built.headExtras?.includes('<script defer src="/prism.js"></script>'),
-    built.headExtras,
-  ).toBeTruthy();
+  const built = serializeHeadExtras(resolved.headAssets, (css) => css);
+  expect(built?.includes('<script src="/theme-init.js"></script>'), built).toBeTruthy();
+  expect(built?.includes('<script defer src="/prism.js"></script>'), built).toBeTruthy();
 });
 
 test('app config: a head.stylesheets entry cannot smuggle a javascript: URL', () => {
@@ -726,7 +705,7 @@ test('app config: a head.stylesheets entry cannot smuggle a javascript: URL', ()
     importedConfig: defineConfig({ head: { stylesheets: ['javascript:alert(1)'] } }),
   });
   assertThrowsIncludes(
-    () => buildHeadExtras({ inject: resolved.options.inject }),
+    () => serializeHeadExtras(resolved.headAssets, (css) => css),
     Error,
     'javascript:',
   );
@@ -771,22 +750,4 @@ test('starter template: openelement.config.ts validates against the accepted sch
       'export const openElement = defineIslandConfig(',
     );
   }
-});
-
-test('app config: a build whose head comes from inject.scripts still builds (#1411)', () => {
-  // Regression, found by gate:source on www/vite.config.ts: the plugin's
-  // serialized head channel is OUTPUT, not input. Re-validating it rejected the
-  // <script> tags the plugin itself generated from inject.scripts, so every app
-  // using the structured script API failed to build.
-  const plugins = openElement({
-    inject: { scripts: [{ src: '/assets/prism-init.js', defer: true }] },
-  } as Parameters<typeof openElement>[0]);
-  expect(plugins.length >= 7, 'openElement() must not throw on structured scripts').toBeTruthy();
-  const withFragments = openElement({
-    inject: {
-      scripts: [{ src: '/assets/prism-init.js', defer: true }],
-      headFragments: ['<meta name="x" content="1">'],
-    },
-  } as Parameters<typeof openElement>[0]);
-  expect(withFragments.length >= 7).toBeTruthy();
 });

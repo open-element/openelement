@@ -17,7 +17,7 @@ responsibilities are now owned by Element's tooling subpaths and Router's lifecy
 subpaths; it is not a current package boundary. `@openelement/create` remains the independent
 bootstrap package.
 
-UI systems, showcase applications, hosted sites, Reader/Mastodon applications, SaaS reference
+UI systems, showcase applications, hosted sites, Reader/Mastodon applications, reference
 applications, deployment control planes, and repository automation are not public core products.
 They may live in independent repositories and consume published artifacts.
 

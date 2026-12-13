@@ -1,5 +1,5 @@
 /**
- * Seam registry vocabulary and evidence primitives: the registry path/header/vaccine/owner-marker/baseline constants, the violation/report types, the Git tracked/ignored path probes and the table-cell/backticked-path parsers.
+ * Seam registry vocabulary and evidence primitives: the registry path/header/vaccine/owner-marker constants, the violation/report types, the Git tracked/ignored path probes and the table-cell/backticked-path parsers.
  */
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -17,22 +17,8 @@ export const EXPECTED_HEADER = ['Seam', 'Owner', 'Direction', 'Crossing artifact
  */
 export const VACCINE_CLAUSE = 'Missing/unreadable behavior:';
 
-/**
- * R1 increment enforcement (P8: exactly one named owner).
- *
- * A row that opts in carries this marker exactly once in its Owner cell and
- * names exactly ONE repo path there. Rows without it are the frozen legacy set in
- * `tools/repo/seams-owner-baseline.json`; that set may only shrink, and a new
- * unmarked row (or a new baseline entry) fails closed.
- *
- * The marker is opt-in on purpose: most Owner cells legitimately name several
- * supporting modules, so "count the paths in the Owner cell" is not a valid
- * global rule and would red the whole table.
- */
+/** Each Owner cell names exactly one repo path (P8). */
 export const OWNER_MARKER = 'ONE owner:';
-
-/** The frozen legacy set: seam rows that predate the marker. */
-export const OWNER_BASELINE_PATH = 'tools/repo/seams-owner-baseline.json';
 
 /** A path spelled as a test file: renamed/deleted ones must fail the check. */
 export const TEST_FILE_SPELLING = /\.(?:test|spec)\.(?:ts|tsx|mts|js|mjs|cjs)$/;
@@ -61,12 +47,8 @@ export type SeamViolationKind =
   | 'tracking-unavailable'
   | 'owner-ambiguous'
   | 'owner-path-missing'
-  | 'owner-baseline-missing'
-  | 'owner-baseline-stale'
-  | 'owner-baseline-marked'
-  | 'owner-baseline-unverifiable'
-  | 'owner-marked-regression'
-  | 'owner-marked-removal'
+  | 'owner-marker-missing'
+  | 'owner-removal'
   | 'invalid-retirement'
   | 'duplicate-seam'
   | 'vacuous';
@@ -92,11 +74,7 @@ export interface SeamReport {
   explicitRows: number;
   /** Rows carrying an explicit `ONE owner:` marker. */
   markedRows: number;
-  /**
-   * Whether the merge-base Owner state was read and the monotonicity layer
-   * ran. `unverified` (shallow checkout: no merge base) is reported, not
-   * hidden — the row-level ratchet still ran, and the summary says so.
-   */
+  /** The row checks always run, even when merge-base history is unavailable. */
   historyLayer: 'verified' | 'unverified';
   violations: SeamViolation[];
 }

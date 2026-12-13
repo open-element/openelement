@@ -36,7 +36,7 @@
 import process from 'node:process';
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import { isJsxModuleId } from '@openelement/compiler';
-import { invalidateModuleGraphId } from './internal/module-graph-invalidation.ts';
+import { invalidateEnvironmentModules } from './internal/module-graph-invalidation.ts';
 import { createLogger } from '@openelement/element';
 import {
   renderTailwindEntry,
@@ -54,7 +54,7 @@ const log = createLogger('router-vite:style-dev');
 
 /** Drop the cached virtual entry module so the next request re-evaluates it. */
 function invalidateEntryModule(server: ViteDevServer): void {
-  invalidateModuleGraphId(server.moduleGraph, RESOLVED_ENTRY_ID);
+  invalidateEnvironmentModules(server, { ids: [RESOLVED_ENTRY_ID] });
 }
 
 /** The peer's plugin hooks this wrapper proxies. */
@@ -350,7 +350,7 @@ export function devStylePlugin(state: OpenPluginState, session: DevStyleSession)
         version = versionDigest(`${sourceIdentity}#${Date.now()}`);
         setFrameworkStylesheets(state, [url()]);
         // The served link is baked twice: applyResolvedOptions (called above)
-        // refreshes state.headExtrasValue, but the entry DESCRIPTOR captured
+        // refreshes state.resolvedOptions.headExtras, but the entry DESCRIPTOR captured
         // the old value and the virtual entry module renders from the
         // descriptor — refresh both so the reload serves the new hrefs.
         syncEntryDescriptor(state);

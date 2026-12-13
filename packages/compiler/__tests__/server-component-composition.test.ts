@@ -64,6 +64,35 @@ describe('A1 — the compiled children channel', () => {
     expect(await renderOf(source, hidden, new Map(), {})).toBe('<main><p>Closed</p></main>');
   });
 
+  test('row conditions evaluate only the selected JSX and escape its fields', async () => {
+    const source = `
+      export function Panel(数据: { items: Array<{id: string; href?: string; title: string; hidden: boolean}> }) {
+        return <ul>{数据.items.map(l => <li key={l.id}>{l.href ? <a href={l.href}>{l.title}</a> : l.hidden ? null : <span>{l.title}</span>}</li>)}</ul>;
+      }
+    `;
+    const items = [
+      {
+        id: 'a',
+        href: '/?a&b',
+        title: '<&>',
+        get hidden(): boolean {
+          throw new Error('unused test');
+        },
+      },
+      { id: 'b', hidden: false, title: 'plain' },
+      {
+        id: 'c',
+        hidden: true,
+        get title(): string {
+          throw new Error('unused title');
+        },
+      },
+    ];
+    expect(await renderOf(source, { items }, new Map(), {})).toBe(
+      '<ul><li><a href="/?a&amp;b">&lt;&amp;&gt;</a></li><li><span>plain</span></li><li></li></ul>',
+    );
+  });
+
   test('Unicode props identifiers work in static and dynamic server output', async () => {
     const source = `
       export function Panel(数据: { title: string }) { return <p>Hi</p>; }
@@ -310,6 +339,31 @@ export default function Host(props: { details: { name: string }; onFoo: string; 
       expect(html).toContain('data-label="title"');
       expect(html).toContain('data-oe-prop-seed="{&quot;details&quot;:{&quot;name&quot;:');
       expect(html).not.toMatch(/<oe-property-seed[^>]* details=/u);
+
+      const rows = await renderOf(
+        `export function Panel(p: { rows: Array<{id: number; compiled: boolean; details: { name: string }; title: string}> }) {
+          return <ul>{p.rows.map(r => <li key={r.id}>{r.compiled ? <oe-property-seed details={r.details}/> : <foreign-card title={r.title}/>}</li>)}</ul>;
+        }`,
+        {
+          rows: [
+            { id: 1, compiled: true, details },
+            {
+              id: 2,
+              compiled: false,
+              title: '<&>',
+              get details(): never {
+                throw new Error('inactive host');
+              },
+            },
+          ],
+        },
+        entries,
+        { compiledTags: [tag] },
+      );
+      expect(rows).toContain('A &amp; B');
+      expect(rows).toContain('data-oe-prop-seed=');
+      expect(rows).not.toMatch(/<oe-property-seed[^>]* details=/u);
+      expect(rows).toContain('<foreign-card title="&lt;&amp;&gt;"></foreign-card>');
 
       const { __ssr } = (await importEmitted(
         "export { __ssr } from '@openelement/element/server';",

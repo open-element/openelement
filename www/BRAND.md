@@ -32,11 +32,11 @@ artwork comes entirely from the grid, radii, and offsets specified above.
 
 | File / 文件 | Use / 用途 |
 | --- | --- |
-| `mark.svg` | One transparent, inherited-color mark. / 单路径图形，背景透明，继承前景色。 |
-| `lockup.svg` | Mark with a live wordmark. / 图形配合可选中的字标。 |
-| `/favicon.svg` | Mark ink follows the browser’s light or dark preference. / 标记颜色随浏览器的明暗偏好切换。 |
-| `apple-touch-icon.png` | 180 × 180. Center a 128 × 128 mark on the fixed dark export background. / 180 × 180，在导出资源的固定深色背景上居中放置 128 × 128 的图形。 |
-| `og-default.png` | 1200 × 630. Center a 144 × 144 mark and 92 px, weight-800 Inter Variable wordmark with a 28 px gap on the dark ground. / 1200 × 630，在深色背景上居中排列 144 × 144 的图形和 92 像素、800 字重的 Inter Variable 字标，间距 28 像素。 |
+| [`mark.svg`](./public/brand/mark.svg) | One transparent, inherited-color mark. / 单路径图形，背景透明，继承前景色。 |
+| [`lockup.svg`](./public/brand/lockup.svg) | Mark with a live wordmark. / 图形配合可选中的字标。 |
+| [`/favicon.svg`](./public/favicon.svg) | Mark ink follows the browser’s light or dark preference. / 标记颜色随浏览器的明暗偏好切换。 |
+| [`apple-touch-icon.png`](./public/brand/apple-touch-icon.png) | 180 × 180. Center a 128 × 128 mark on the fixed dark export background. / 180 × 180，在导出资源的固定深色背景上居中放置 128 × 128 的图形。 |
+| [`og-default.png`](./public/brand/og-default.png) | 1200 × 630. Center a 144 × 144 mark and 92 px, weight-800 Inter Variable wordmark with a 28 px gap on the dark ground. / 1200 × 630，在深色背景上居中排列 144 × 144 的图形和 92 像素、800 字重的 Inter Variable 字标，间距 28 像素。 |
 
 The header mark uses `currentColor` to follow the site's foreground, `#151515` in light
 mode and `#f2f2f2` in dark mode. The downloadable mark and lockup use
@@ -48,8 +48,3 @@ uses the site's Inter Variable font at `-0.04em` letter spacing.
 下载的图形和带字标版本通过 `currentColor` 在内联时继承颜色。透明 favicon 自有亮色 `#0a0a0a` 和暗色
 `#f7f8f8`。两个 PNG 均为固定的 `#f7f8f8` 前景和 `#08090a` 背景。社交卡片使用网站的
 Inter Variable 字体，字距为 `-0.04em`。
-
-Historical assets under `/assets/` retain their existing paths for older links and
-repository READMEs. The current website identity uses the assets listed above.
-
-`/assets/` 下的历史资源保留原有路径，供旧链接和仓库 README 继续引用。当前官网使用上表中的品牌资源。

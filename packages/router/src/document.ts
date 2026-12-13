@@ -245,11 +245,10 @@ export function resolvePageDocument(
   // Route-resolved fragments are the only raw-head channel reachable from
   // request data (loader output, params, query), so they are held to a whole
   // -fragment allowlist, not just the script/style predicates the config-time
-  // channels (headExtras, inject.headFragments — build configuration, not
-  // request data) use: only top-level <meta>/<link>/<style> elements plus
+  // head entries use: only top-level <meta>/<link>/<style> elements plus
   // whitespace may appear, so request data can never close the head early,
   // inject a body, or hijack the document's base URL. The script predicate
-  // stays first so the failing author gets its established "use inject.scripts"
+  // stays first so the failing author gets its established "use head.scripts"
   // guidance (and every <script> spelling the regex knows is named as such).
   for (const fragment of dangerouslyHeadFragments ?? []) {
     assertNoScriptTags(fragment, 'head.dangerouslyHeadFragments');

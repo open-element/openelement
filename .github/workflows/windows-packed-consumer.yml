@@ -1,0 +1,89 @@
+name: Windows packed consumer
+
+on:
+  push:
+    branches: ['**']
+    paths: ['.github/workflows/windows-packed-consumer.yml']
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: 'Full 40-character candidate SHA'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-packed-consumer
+  cancel-in-progress: false
+
+jobs:
+  windows-packed-consumer:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    name: Windows packed consumer
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Bind the run to the exact candidate SHA
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          PUSH_AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            EXPECTED_SHA="$PUSH_AFTER"
+          fi
+          if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Expected a full 40-character commit SHA"
+            exit 1
+          fi
+          actual="$(git rev-parse HEAD)"
+          if [ "${EXPECTED_SHA}" != "${actual}" ]; then
+            echo "::error::expected_sha=${EXPECTED_SHA} != build SHA ${actual} — refusing to qualify a different commit"
+            exit 1
+          fi
+          echo "Windows gate bound to ${actual}"
+      - uses: ./.github/actions/setup-node-workspace
+      - name: Check Windows subprocess launch
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo node-command:check
+      - name: DUP-09 walker guard suites (Windows path spellings)
+        timeout-minutes: 10
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo dup09-walkers:check
+      # Run the CLI through Node so Windows never spawns a POSIX bin shim.
+      - name: Install Playwright browsers (Windows)
+        shell: bash
+        timeout-minutes: 15
+        run: node node_modules/playwright/cli.js install chromium firefox webkit
+      - name: Cache the packed-consumer npm downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/openelement-packed-consumer-npm-cache-v1
+          key: ${{ runner.os }}-packed-consumer-npm-${{ hashFiles('pnpm-lock.yaml', 'packages/*/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-packed-consumer-npm-
+      - name: Pack the candidate release tarballs
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
+      - name: Packed starter consumer (published-shape build path)
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
+      - name: Packed app consumer (native)
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
+      - name: Packed Element consumer (standalone Vite)
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-element
+      - name: Component ABI consumer (tarball harness)
+        timeout-minutes: 15
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
+      - name: Archive Windows gate diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-packed-consumer
+          path: |
+            .tmp/**
+            *.log
+          if-no-files-found: warn

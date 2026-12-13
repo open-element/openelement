@@ -20,7 +20,7 @@
  *   +     every OTHER pnpm-workspace member whose `version` sits on the
  *         release line's shape (same major.minor.patch base, prerelease
  *         train) is stamped to the target from wherever it lags — the private
- *         members (www, tools/*, apps/saas) ride the same train as the
+ *         members (www, tools/*) ride the same train as the
  *         published packages and must never fall behind (#1524). Members on
  *         a non-release-line version (the test fixtures' `0.0.0`) stay put.
  *         The workspace root's own manifest joins the same walk (#1534): no

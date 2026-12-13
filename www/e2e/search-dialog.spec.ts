@@ -83,7 +83,18 @@ test.describe('search dialog modal contract', () => {
     // Hold the lazy Pagefind module so the loading state is observable.
     await page.route('**/pagefind/pagefind.js', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 700));
-      await route.continue();
+      await route.fulfill({
+        contentType: 'text/javascript',
+        body: `
+          import * as index from './pagefind.js?index';
+          export * from './pagefind.js?index';
+          window.queries = [];
+          export function search(query) {
+            window.queries.push(query);
+            return index.search(query);
+          }
+        `,
+      });
     });
     await openHome(page);
     await openDialog(page);
@@ -102,6 +113,9 @@ test.describe('search dialog modal contract', () => {
     await field.fill('zzqxwvv');
     await expect(page.locator(STATUS)).toHaveText(/No results found for/, { timeout: 30_000 });
     await expect(page.locator('#open-search-count')).toBeHidden();
+    // Once the index is warm, the island and Zag both see the input.
+    const queries = await page.evaluate(() => Reflect.get(window, 'queries') as string[]);
+    expect(queries.filter((query) => query === 'zzqxwvv')).toHaveLength(1);
   });
 
   test('closing clears aria-activedescendant and a zero-result reopen leaves it clear', async ({

@@ -29,7 +29,7 @@ import {
   isMarkedStyleLinkNode,
   serializeStyleLinks,
 } from '../../src/internal/compiled/style-link-tags.ts';
-import { themeManager } from '../../src/open-element-styles.ts';
+import { adoptStyles } from '../../src/open-element-theme.ts';
 
 /** An element double with exactly the attribute surface the predicate reads. */
 function elementDouble(attributes: Record<string, string>, nodeName = 'LINK'): Element {
@@ -130,7 +130,7 @@ test('the style-adoption guard is the consumer of writer shape + resource identi
     replaceSync: () => {},
     [STYLE_SHEET_URL]: '/client/assets/a.css',
   } as StyleSheetLike;
-  themeManager.applyStyles(target, [delivered]);
+  adoptStyles(target, [delivered]);
   expect(target.adoptedStyleSheets).toEqual([]);
 
   const foreign = {
@@ -138,7 +138,7 @@ test('the style-adoption guard is the consumer of writer shape + resource identi
     replaceSync: () => {},
     [STYLE_SHEET_URL]: '/client/assets/b.css',
   } as StyleSheetLike;
-  themeManager.applyStyles(target, [foreign]);
+  adoptStyles(target, [foreign]);
   expect(target.adoptedStyleSheets).toEqual([foreign]);
 });
 

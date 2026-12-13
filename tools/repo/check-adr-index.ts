@@ -41,8 +41,6 @@ import { fileURLToPath } from 'node:url';
 
 export const ADR_DIR = 'docs/adr';
 export const ADR_INDEX_PATH = 'docs/adr/README.md';
-/** Closed records are archived here; they remain in the index but not in ADR_DIR. */
-export const LEGACY_ADR_DIR = 'docs/legacy/adr';
 
 /** The record-file spelling the index is required to cover. */
 export const RECORD_FILE_PATTERN = /^ADR-\d{4}-[A-Za-z0-9-]+\.md$/;
@@ -333,32 +331,20 @@ export function checkAdrIndex(root: string): AdrIndexReport {
   }
   const markdown = readFileSync(indexFile, 'utf8');
   const readRecord = (file: string): string | undefined => {
-    for (const dir of [ADR_DIR, LEGACY_ADR_DIR]) {
-      const path = join(root, dir, file);
-      if (!existsSync(path)) continue;
-      try {
-        return readFileSync(path, 'utf8');
-      } catch {
-        return undefined;
-      }
+    try {
+      return readFileSync(join(root, ADR_DIR, file), 'utf8');
+    } catch {
+      return undefined;
     }
-    return undefined;
   };
   return checkAdrIndexMarkdown(
     markdown,
     () => {
-      let files: string[];
       try {
-        files = readdirSync(join(root, ADR_DIR));
+        return readdirSync(join(root, ADR_DIR));
       } catch {
         return undefined;
       }
-      try {
-        files = files.concat(readdirSync(join(root, LEGACY_ADR_DIR)));
-      } catch {
-        // The archive is optional; an absent legacy directory is not a failure.
-      }
-      return [...new Set(files)];
     },
     readRecord,
   );

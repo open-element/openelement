@@ -25,19 +25,18 @@ export class TestFileWatcher {
   }
 }
 
-/** Test the independent client and SSR caches and Vite's separate union accessor. */
+/** Test the independent client and SSR caches. */
 export function testDevModuleGraphs(
-  onInvalidate: (id: string, environment: 'client' | 'ssr' | 'union') => void = () => {},
-  modulesByFile: () => Set<{ id: string }> = () => new Set(),
+  onInvalidate: (id: string, environment: 'client' | 'ssr') => void = () => {},
+  modulesByFile: (file: string) => Set<{ id: string }> = () => new Set(),
 ) {
-  const graph = (environment: 'client' | 'ssr' | 'union') => ({
+  const graph = (environment: 'client' | 'ssr') => ({
     getModuleById: (id: string) => ({ id }),
     getModulesByFile: modulesByFile,
     invalidateModule: ({ id }: { id: string }) => onInvalidate(id, environment),
     idToModuleMap: new Map(),
   });
   return {
-    moduleGraph: graph('union'),
     environments: {
       client: { moduleGraph: graph('client') },
       ssr: { moduleGraph: graph('ssr') },

@@ -3,6 +3,8 @@
  * node. Check failed admission, rollback, updates and detach cleanup.
  */
 
+import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
+import { bundleSsrIsland } from './testlib/generated-claim-bundle.ts';
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
 import {
   FAILURE_SITE,
@@ -638,3 +640,113 @@ describe('M09 intrinsic event/ref on the generated native element (Chromium)', (
     }
   });
 });
+
+test.each(['claim', 'mount'])(
+  '%s refreshes list events without replacing listeners',
+  async (phase) => {
+    const compiled = compileGeneratedElementIfAdmitted(
+      `import { defineIslandConfig } from '@openelement/router';
+import { onError } from '@openelement/element';
+export const openElement = defineIslandConfig({
+  root: 'shadow', hydrate: 'load', properties: {rows: {attribute:false, default:[]}}
+});
+export default function RowActions(props: { rows: { id:string; label:string; handler:()=>void; record:(name:string, index:number, type:string)=>void }[] }) {
+  onError(env => { globalThis.__caught = env.error.message; });
+  return <section>{props.rows.map((row,index) => {
+    const label = row.label;
+    return <button key={row.id} onClick={row.handler} onInput={async (event)=>{ await fetch('/api/review'); row.record(label, index, event.type); }}>{label}</button>;
+  })}</section>;
+}`,
+      '/project/RowActions.tsx',
+      { site: { tag: 'row-actions' } },
+    )!;
+    const page = await openPage();
+    try {
+      await page.addScriptTag({ content: await bundleSsrIsland(compiled, '__rowActions') });
+      const result = await page.evaluate(async (phase) => {
+        const api = Reflect.get(window, '__rowActions') as {
+          Element: CustomElementConstructor;
+          ssrHost(props: unknown): string;
+        };
+        const calls: string[] = [];
+        const reads: string[] = [];
+        const row = (id: string, label: string) => ({
+          id,
+          label,
+          get handler() {
+            reads.push(label);
+            return () => {
+              calls.push(label);
+              if (label === 'next') throw new Error(label);
+            };
+          },
+          record(name: string, index: number, type: string) {
+            calls.push([this.label, name, index, type].join(':'));
+          },
+        });
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+        const frame = document.createElement('div');
+        if (phase === 'claim')
+          frame.setHTMLUnsafe(api.ssrHost({ rows: [{ id: 'a', label: 'first' }] }));
+        else frame.append(document.createElement('row-actions'));
+        const host = frame.firstElementChild as HTMLElement & { rows: ReturnType<typeof row>[] };
+        const seeded = host.shadowRoot?.querySelector('button');
+        host.rows = [row('a', 'first')];
+        customElements.define('row-actions', api.Element);
+        document.body.append(frame);
+        await tick();
+        const buttons = () => host.shadowRoot!.querySelectorAll('button');
+        const button = buttons()[0]!;
+        const changes: string[] = [];
+        for (const method of ['addEventListener', 'removeEventListener'] as const) {
+          const original = button[method];
+          Object.defineProperty(button, method, {
+            value: (...args: unknown[]) => {
+              changes.push(method);
+              return Reflect.apply(original, button, args);
+            },
+          });
+        }
+        button.click();
+        let resume!: (value: Response) => void;
+        const gate = new Promise<Response>((resolve) => {
+          resume = resolve;
+        });
+        window.fetch = () => gate;
+        button.dispatchEvent(new Event('input'));
+        host.rows = [row('b', 'other'), row('a', 'next')];
+        await tick();
+        const same = (phase === 'mount' || seeded === button) && buttons()[1] === button;
+        resume(new Response());
+        await tick();
+        const beforeClick = reads.slice();
+        button.click();
+        button.dispatchEvent(new Event('input'));
+        const other = buttons()[0]!;
+        host.rows = [host.rows[0]!];
+        await tick();
+        button.click();
+        frame.remove();
+        other.click();
+        return {
+          calls,
+          beforeClick,
+          reads,
+          changes,
+          same,
+          caught: Reflect.get(window, '__caught'),
+        };
+      }, phase);
+      expect(result).toEqual({
+        calls: ['first', 'first:first:0:input', 'next', 'next:next:1:input'],
+        beforeClick: ['first', 'other', 'next'],
+        reads: ['first', 'other', 'next', 'other'],
+        changes: ['removeEventListener', 'removeEventListener'],
+        same: true,
+        caught: 'next',
+      });
+    } finally {
+      await page.close();
+    }
+  },
+);

@@ -14,7 +14,7 @@ import { buildMutableGuardLocal } from './mutable-guard-local.ts';
 import { checkComponentChoiceUses, type ComponentChoice } from './component-choice.ts';
 import { componentRegistries, type ComponentRegistries } from './component-registry.ts';
 import {
-  localAsyncEventBindings,
+  localEventBindings,
   moduleAsyncEvents,
   type ModuleAsyncEvent,
 } from './async-event-handlers.ts';
@@ -204,7 +204,7 @@ export class FunctionFrontendBuilder {
   currentPropsMemberDefaults: ReadonlyMap<string, PropsMemberDefault> | null = null;
   /** The component whose subtree is being built (spread key facts come from it). */
   currentComponentNode: ts.FunctionLikeDeclaration | null = null;
-  asyncEventBindings: ReadonlySet<number> = new Set();
+  eventBindings: ReadonlyMap<number, 'sync' | 'async'> = new Map();
 
   diagnosticsView(): readonly CompilerDiagnostic[] {
     return this.diagnostics;
@@ -221,16 +221,11 @@ export class FunctionFrontendBuilder {
     for (const start of this.registries.erasedDeclarations)
       this.erasedRegistryDeclarations.add(start);
     this.currentComponentNode = node;
-    const localEvents = localAsyncEventBindings(node.body, this.resolved);
-    this.asyncEventBindings =
-      this.moduleAsyncEvents.length === 0
-        ? localEvents
-        : new Set([
-            ...localEvents,
-            ...this.moduleAsyncEvents
-              .filter(({ eventOwned }) => eventOwned)
-              .map(({ start }) => start),
-          ]);
+    const localEvents = localEventBindings(node.body, this.resolved);
+    for (const { eventOwned, start } of this.moduleAsyncEvents) {
+      if (eventOwned) localEvents.set(start, 'async');
+    }
+    this.eventBindings = localEvents;
     const parameters = node.parameters;
     if (parameters.length > 1) {
       this.fail(node, CODES.shape, 'a function component takes at most one props parameter');
@@ -409,9 +404,9 @@ export class FunctionFrontendBuilder {
       const async = ts
         .getModifiers(statement)
         ?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword);
-      if (async && !this.asyncEventBindings.has(statement.name.getStart(this.sourceFile)))
-        return false;
-      const expression = this.expression(statement, 'setup', async ? { asyncEvent: true } : {});
+      const event = this.eventBindings.has(statement.name.getStart(this.sourceFile));
+      if (async && !event) return false;
+      const expression = this.expression(statement, 'setup', event ? { event: true } : {});
       resources.push({
         name: statement.name.text,
         kind: 'local',

@@ -25,8 +25,8 @@
  * - Files under `client/` do get the framework's own stable rule: the unhashed
  *   client entry is `no-cache`, exactly like the static server answers it.
  * - Site-owned path policies that are NOT the framework's business (the
- *   document-chrome stylesheet, the social image, the search index and the
- *   redirect table) are declared in `SITE_CACHE_RULES` with their reasons and
+ *   document-chrome stylesheet, the social image and the search
+ *   index) are declared in `SITE_CACHE_RULES` with their reasons and
  *   are the only rules this module adds on its own.
  */
 
@@ -84,13 +84,6 @@ const SITE_CACHE_RULES: readonly {
     rationale: [
       'The search index is rebuilt on every deploy under unhashed names, so browsers',
       'must revalidate it each time.',
-    ],
-  },
-  {
-    rule: { path: '/_redirects', cacheControl: 'no-store' },
-    rationale: [
-      'The redirect table is read by the host per request, never by the browser; the',
-      'edge should not store it at all.',
     ],
   },
 ];

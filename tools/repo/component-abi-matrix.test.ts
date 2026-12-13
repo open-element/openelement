@@ -609,9 +609,7 @@ describe('candidate artifact keys', () => {
     overlayKey: sha256Bytes(Buffer.from('clean')),
     dirtyFiles: [],
     untrackedFiles: [],
-    version: '1.0.0-alpha.18',
-    stagedVersion: '1.0.0-alpha.19',
-    mode: 'temp-version-bump',
+    version: lock.candidate.targetVersion,
   };
 
   test('same tree + overlay + target yields the same key; any input change misses', () => {
@@ -621,13 +619,13 @@ describe('candidate artifact keys', () => {
     expect(
       candidateKey(lock, { ...base, overlayKey: sha256Bytes(Buffer.from('dirty')) }, 'element-a19'),
     ).not.toBe(first);
-    expect(
-      candidateKey(lock, { ...base, stagedVersion: '1.0.0-alpha.20' }, 'element-a19'),
-    ).not.toBe(first);
-    expect(first).toContain(base.stagedVersion);
+    expect(candidateKey(lock, { ...base, version: '1.0.0-alpha.20' }, 'element-a19')).not.toBe(
+      first,
+    );
+    expect(first).toContain(base.version);
   });
 
-  test('the overlay key covers the entire patch beyond the default subprocess buffer', () => {
+  function candidateRepo() {
     const repo = scratch();
     // A hook may export the caller's Git directory and index, overriding -C.
     const env = Object.fromEntries(
@@ -653,6 +651,20 @@ describe('candidate artifact keys', () => {
       '-m',
       'base',
     );
+    return { repo, git };
+  }
+
+  test('the source version must match the locked candidate before qualifying artifacts', () => {
+    const { repo } = candidateRepo();
+    writeFileSync(
+      join(repo, 'packages/element/package.json'),
+      JSON.stringify({ version: lock.versions.runtime.published }),
+    );
+    expect(() => describeCandidate(repo, lock)).toThrow('does not match locked target');
+  });
+
+  test('the overlay key covers the entire patch beyond the default subprocess buffer', () => {
+    const { repo, git } = candidateRepo();
     writeFileSync(join(repo, 'large.txt'), 'x'.repeat(2 ** 20) + '\n');
     const patch = join(scratch(), 'overlay.patch');
     git('diff', 'HEAD', '--binary', '--output', patch);

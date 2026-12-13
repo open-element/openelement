@@ -19,12 +19,17 @@
  *
  * Both harnesses execute the GENERATED code verbatim in a data: module
  * (the entry-render-ssg.test.ts pattern) against the REAL emitter output:
- * the baked string is produced by headFragmentsForRoute + the buildHeadExtras
+ * the baked string is produced by headFragmentsForRoute + the serializeHeadExtras
  * join, and the canonical filterHeadExtrasForRoute is the oracle for the
  * expected site block (the rendererScopeMatches ↔ __matchingRenderers
  * keep-in-sync contract).
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { documentStreamParts } from '@openelement/element';
+import {
+  createRequestScope,
+  documentResponse,
+} from '../src/vite/internal/server-runtime/wintercg.ts';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderPageRoute } from '../src/vite/internal/ssg/entry-codegen.ts';
 import { renderSsgSection } from '../src/vite/internal/ssg/entry-render-ssg.ts';
@@ -40,7 +45,7 @@ const HEAD = {
 
 /**
  * The baked site string exactly as the build produces it: the real emitter
- * table's fragments, joined with the buildHeadExtras separator.
+ * table's fragments, joined with the serializeHeadExtras separator.
  */
 const BAKED_SITE_HEAD_EXTRAS = headFragmentsForRoute(HEAD, 'Site title', undefined).join('\n  ');
 
@@ -160,9 +165,9 @@ const requestRoutes: RouteEntry[] = [
   { path: '/status', filePath: 'status.tsx', type: 'page', varName: 'status_route' },
 ];
 
-async function loadRequestTimeHandler(): Promise<
-  (path: string) => Promise<{ status: number; html: string }>
-> {
+async function loadRequestTimeHandler(
+  meta: Record<string, string>[] = ROUTE_OG_META,
+): Promise<(path: string) => Promise<{ status: number; html: string; cache: string | null }>> {
   const desc = buildEntryDescriptor(requestRoutes, { headExtras: BAKED_SITE_HEAD_EXTRAS });
   const lines: string[] = [];
   for (const route of desc.pageRoutes) {
@@ -182,24 +187,12 @@ async function loadRequestTimeHandler(): Promise<
   const harness = `
 const __pageHandlers = { ${requestRoutes.map((route) => `${JSON.stringify(route.path)}: {}`).join(', ')} };
 const $og_route = {
-  default: { openElementPage: { head: { title: 'Route title', meta: ${JSON.stringify(
-    ROUTE_OG_META,
-  )} } } },
+  default: { openElementPage: { head: { title: 'Route title', meta: ${JSON.stringify(meta)} } } },
 };
 const $status_route = {
   loader: async () => { throw { __openNotFound: true, message: 'gone' }; },
   default: { openElementPage: {} },
 };
-function __requestScope(request) {
-  const headers = {};
-  return {
-    header: (name, value) => { headers[name] = value; },
-    get: () => undefined,
-    req: { raw: request, path: new URL(request.url).pathname },
-    env: {},
-    html: (body, status) => new Response(body, { status: status || 200, headers }),
-  };
-}
 function __mergeChannelHeaders(promise) { return promise; }
 function __resolvePageTag(routeModule, fallback) { return fallback; }
 function __pageDefinition(m) { return m?.default?.openElementPage || {}; }
@@ -222,15 +215,15 @@ function __resolvePageDocument(head, context, clientScripts) {
   const resolved = typeof head === 'function' ? head(context) : head;
   return Object.assign({ links: [] }, resolved);
 }
-${lines.join('\n')}
-export async function run(path) {
+export async function run(__requestScope, __documentResponse, documentStreamParts, path) {
+${lines.join('\n').replaceAll('import.meta.env.PROD', 'true')}
   const [handler] = __pageHandlers[path].GET;
   const response = await handler(new Request('http://localhost' + path), { params: {} });
-  return { status: response.status, html: await response.text() };
+  return { status: response.status, html: await response.text(), cache: response.headers.get('cache-control') };
 }
 `;
   const mod = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(harness));
-  return mod.run;
+  return mod.run.bind(null, createRequestScope, documentResponse, documentStreamParts);
 }
 
 test('request time: a route declaring head.meta og:title emits exactly one og:title', async () => {
@@ -254,4 +247,19 @@ test('request time: a not-found status page keeps the raw site og block (never o
   expect(status).toEqual(404);
   expect(ogTitleCount(html)).toEqual(1);
   expect(html).toContain('<meta property="og:title" content="Site title">');
+});
+
+test('request time: rejected meta attributes fail document serialization before relaxing no-store', async () => {
+  const run = await loadRequestTimeHandler([
+    { property: 'og:title', content: 'bad', 'bad key': 'x' },
+  ]);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect(await run('/og')).toMatchObject({ status: 500, cache: 'no-store' });
+    expect(log.mock.calls[0]?.[1]).toMatchObject({
+      message: expect.stringContaining('unsafe meta attribute'),
+    });
+  } finally {
+    log.mockRestore();
+  }
 });

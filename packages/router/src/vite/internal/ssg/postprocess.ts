@@ -95,8 +95,10 @@ function writeViewTransitionStylesheet(asset: string, css: Buffer): void {
 function viewTransitionStylesheet(dir: string): string {
   const css = Buffer.from(
     [
-      '@view-transition { navigation: auto; }',
-      '@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }',
+      '@media (scripting: enabled) {',
+      '  @view-transition { navigation: auto; }',
+      '  @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }',
+      '}',
       '',
     ].join('\n'),
   );

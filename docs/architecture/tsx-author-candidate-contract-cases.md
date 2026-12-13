@@ -1,7 +1,7 @@
 ---
 status: active
 topic: Author contract — TSX case catalogue
-summary: Author-facing behavior and failure cases keyed to the original 30-case TSX design review.
+summary: Author-facing behavior and failure cases for TSX compilation, rendering and claim.
 ---
 
 # TSX author case catalogue
@@ -10,18 +10,17 @@ These cases describe behavior to observe when an affected shape is admitted.
 They do not qualify every authored expression form or record a candidate test
 verdict. Use the [author contract](./tsx-author-candidate-contract.md) and the
 applicable compiler/runtime boundary to decide which phases and negative cases
-to exercise. The [original case catalogue](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/tsx-author-candidate-contract-cases.md)
-preserves the illustrative snippets, phase rows and historical open items.
+to exercise.
 
 | Case | Behavior to preserve |
 | --- | --- |
 | TSX-01 — roots and fragments | Admitted multiple roots retain document order. An empty projection still has an owner, and a matching claim adopts existing nodes. Unsupported return shapes fail at compile time. |
 | TSX-02 — signals and computed | Signal writes refresh only dependent output. Setup runs once, and writes after disposal leave the released region and subscription graph untouched. |
-| TSX-03 — props and destructuring | A tracked member read refreshes, while setup destructuring retains its snapshot. Object shorthand `{ count }` keeps its key and reads the live value. The compiler now flags writes to live destructured bindings such as `count++` or `({ count } = next)` at the binding. Earlier output could mutate the caller’s props. In an event callback, copy the value into a local variable before changing it, as in `let local = count; local++`. Nested object mutation such as `obj.value++` retains reference semantics. |
+| TSX-03 — props and destructuring | A tracked member read refreshes, while setup destructuring retains its snapshot. Object shorthand `{ count }` keeps its key and reads the live value. The compiler flags writes to live destructured bindings such as `count++` or `({ count } = next)` at the binding. In an event callback, copy the value into a local variable before changing it, as in `let local = count; local++`. Nested object mutation such as `obj.value++` retains reference semantics. |
 | TSX-04 — keyed replacement | Same owner, key and admitted type preserve private state, input value, DOM and current handlers. Deletion releases the region. A changed key creates a new entry. |
 | TSX-05 — expression evaluation | An ordinary setup local evaluates once, an explicit computed derives reactively, a tracked JSX expression refreshes on dependency changes, and an event callback evaluates at dispatch. |
 | TSX-06 — conditions and zero | A branch owns its inserted state and releases it on exit. Re-entry creates a fresh branch. Use the documented child-value rules for false, empty values and numeric zero. |
-| TSX-07 — keyed movement | Reuse the keyed entry and its current input. Observe focus and selection subject to real platform movement. Duplicate keys fail closed. |
+| TSX-07 — keyed movement | Reuse the keyed entry and its current input. Observe focus and selection subject to real platform movement. Keyed list updates consume duplicate keys in occurrence order. Claim checks [seed multiplicity](./m08-list-wire.md#3-duplicate-multiplicity). |
 | TSX-08 — unkeyed positions | Identity follows the position. A reorder can change which data is presented by an existing instance. |
 | TSX-09 — reusable JSX values | Each insertion of an admitted recipe creates independent state, ownership and cleanup. Lexical reads still see the values in the defining scope. |
 | TSX-10 — repeated children | Each JSX children projection creates an independent subtree. Removing one preserves its sibling. Explicit callback calls keep ordinary JavaScript semantics. |
@@ -39,7 +38,7 @@ preserves the illustrative snippets, phase rows and historical open items.
 | TSX-22 — development and source locations | Map errors to authored TSX and release subscriptions when replacing an instance. Full HMR state preservation needs a separate policy. |
 | TSX-23 — repeated insertion | Two insertions have two private state sets, owners, DOM ranges and cleanups. Updating one private state leaves the other alone. |
 | TSX-24 — shared signal | One write to a shared captured signal updates both projections. Disposing one leaves the sibling subscribed. Claim establishes each expected subscription once. |
-| TSX-25 — deferred insertion | Recipe creation runs no props expression or setup. Internal insertion checks liveness and reads current values. The historical public defer spelling remains illustrative. |
+| TSX-25 — deferred insertion | Recipe creation runs no props expression or setup. Internal insertion checks liveness and reads current values. |
 | TSX-26 — independent projection and lineage | Removing a projection detaches its own range and releases its resources. A stale or foreign owner is refused before allocation. |
 | TSX-27 — disposal cascades | Dispose each live descendant once. Plain disposal keeps the DOM, detach mode removes owned ranges, and repeating disposal cannot upgrade the original mode. Attempt remaining cleanups after a throw. |
 | TSX-28 — read counts | Getter bodies run at every read. Compare fresh mount with the equivalent client claim phase, and record SSR evaluations separately. Per-read counts are a decided contract. |
@@ -48,5 +47,5 @@ preserves the illustrative snippets, phase rows and historical open items.
 
 The [recipe execution detail](./jsx-value-and-children-model-execution.md)
 defines resource rollback and evaluation counts. The [claim protocol](./m08-text-boundary.md)
-defines text and conditional activation. [Semantic verification](./alpha16-18-semantic-test-matrix.md)
-records how to qualify affected scenarios and links to the original evidence.
+defines text and conditional activation. [Runtime qualification](./compiler-and-element-runtime.md#qualification)
+describes the required checks for each affected scenario.

@@ -36,7 +36,6 @@ export interface OpenElementI18nOptions {
  */
 export type FrameworkOptions = ElementFrameworkOptions & {
   criticalAssets?: CriticalAssetsOptions;
-  critical?: CriticalAssetsOptions;
   i18n?: OpenElementI18nOptions;
   /**
    * Set `true` or `{ theme }` to enable Tailwind. Leave `unocss` unset or `false`.

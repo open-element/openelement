@@ -369,7 +369,7 @@ test('each export list can scroll with the document and return to the same compa
   await expect(signature).toContainText('ServerPageComponent');
   const option = (name: string) => page.locator(`[id="config-option-${name}"]`);
   await expect(option('dirs.routes')).toContainText('defineConfig()');
-  await expect(option('inject.stylesheets')).toContainText('openElement()');
+  await expect(option('criticalAssets.styles')).toContainText('openElement()');
   await expect(option('renderer').locator('code')).toHaveText([
     '"native"',
     'defineConfig() / openElement()',

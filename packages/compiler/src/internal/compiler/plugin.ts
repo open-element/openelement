@@ -183,6 +183,8 @@ export interface CompiledElementPluginOptions {
    * server serialization code (`<Name>__ssr`, `ssrProducer`, `<Name>__ssrHost`,
    * and `ssr:` recipe-entry fields). Off (`false`/omitted) by default so
    * standalone, SSR, and package builds preserve their exact SSR exports.
+   * Omit this option in dev servers that install live styles for HMR.
+   * Browser bundles can drop stylesheet adoption for direct shadow hosts.
    */
   clientBundle?: boolean;
 }

@@ -1,51 +1,47 @@
 ---
 title: 'Routing and Data'
-lede: 'Routes are file-based surfaces with explicit metadata and data boundaries.'
+lede: 'Choose a page type, load data and handle form submissions in a file route.'
 order: 40
 ---
 
 ## File routes
 
-Routes should be discoverable from the repository tree. There are two page forms, and the file name owns the URL in both:
+The file path under `app/routes/` determines the URL. Choose the page type based on where the markup should render.
 
-- A page whose markup is static text (or props only) is a **server function page**: the route module exports the component itself and default-exports `definePage(Component, descriptor?)`. The compiler lowers the function into a generative HTML constructor, so the page is server-only by construction.
-- A page that needs state, handlers or lifecycle imports a component from a non-route module (for example `app/components/`) and default-exports `definePage(PageComponent, { ... })`.
+- For ordinary document HTML, export a **server function page** in the route file and default-export `definePage(Component, descriptor?)`. It can render loader data and include interactive islands.
+- If the page component itself needs state, handlers or lifecycle hooks, import it from outside the routes directory, such as `app/components/`. Pass it to `definePage` and use `root: 'shadow'` so the compiler can emit declarative Shadow DOM for the page root.
 
-A page root must be a **shadow** component: the compiler-emitted DSD host producer is what a generated page root renders through, and a light root has none — so a light page takes the server-function form instead. Generated build entries register every admitted route and island class — route modules never self-register, and a `tagName` export never drives page registration.
+The build registers page and island classes automatically. File routes need no manual registration.
 
 ## Metadata
 
-Navigation and generated docs rely on route metadata, and a route declares it in exactly one place depending on what the route *is*.
+Set the document title, description, canonical path and structured data with `definePage(PageComponent, { head })`. Use a static object or a pure function of the same context that `props` receives. Fetch data in the loader.
 
-A **content page** declares it in Markdown frontmatter: `title` (required), `lede`, `order` (required, sorts within its section), `section` (the sidebar group, defaulted per collection), and optional `navLabel` when the sidebar label should differ from the title. A `zh` sibling supplies its own translated values from the same fields. The site's nav generator reads frontmatter through the same loader and schema the page body uses, so the sidebar cannot describe a page differently from the page itself.
+The sidebar on this documentation site uses separate navigation metadata. Your own file routes work without it.
 
-A **code route** declares `export const meta = { section, label, order }` in the route module — `section` groups it in the sidebar, `label` is the short nav label, `order` sorts within the group. A section name that no basePath lists in the site's section map fails the nav generation rather than silently dropping the group from that page's sidebar. Routes with no `meta` and no frontmatter are simply absent from the sidebar; they are still routed.
+- **Content pages** use Markdown frontmatter. Set `title` and `order`, then add `lede`, `section` or `navLabel` as needed. Translated articles use the same keys. Missing localized title or lede values fall back to English.
 
-Document metadata — the head of the page — is separate from navigation metadata. `definePage(PageComponent, { head })` declares the document title, description, canonical path and structured data, either as a static object or as a resolver receiving the same request-scoped context the props projector gets. The resolver must stay a pure function of that context: the Document seam resolves it per render and never fetches, caches, or schedules loaders on its own. For content pages, title and lede come from the render locale's frontmatter with the English original as the fallback, so a page whose translation is missing a field still answers with a complete head.
-
-Neither kind of metadata is markup: nothing here renders into the page body.
+- **Code routes** export `const meta = { section, label, order }`. The section must exist in the site's section map for that base path. Routes without navigation metadata stay out of the sidebar.
 
 ## Data boundary
 
-Keep data loading separate from presentation markup. The boundary is explicit and narrow: a loader returns data, `definePage`'s `props` projector maps that data onto the page's **declared properties**, and the component's body reads those properties as ordinary typed props.
+A loader runs at build time for static pages, once per `getStaticPaths()` entry, or on each request for dynamic pages. Return plain data and keep request access out of the page component.
 
-A route loader runs server-side for a `'dynamic'` page (or at build time for a `'static'` one, once per `getStaticPaths()` entry) and returns a plain value; it is never handed the element and never touches the DOM. The props projector is the single deterministic seam between request scope and the component — it receives `{ data, actionData, params, request, route, meta }` (plus `locale` when i18n is configured) and returns the properties the page declared, so the same projection runs for the static artifact, the request-time server and the SPA bootstrap. Omit `props` and the default projection applies: route params first, then the loader-data record's own entries, with dangerous keys filtered so a hostile payload cannot re-prototype the projection. Extra entries are ignored, because the compiled serializer consumes only the properties the page declared.
+By default, the page receives route parameters followed by the loader object's own enumerable fields. Loader fields win on a name collision. Arrays and primitives are not spread into props. The router filters unsafe keys.
 
-Every property a projector intends to write must exist as a sidecar `properties` row, with a type that can hold the projected value. Only `string`, `number` and `boolean` rows have an attribute channel; an array or object row must declare `attribute: false` and arrive through the projector, which is exactly why the props channel rather than the attribute channel is the interesting one here.
+To replace this mapping, supply `props` in `definePage`. It receives `{ data, actionData, params, request, route, meta }` and, with i18n, `locale`. Return the fields the page needs, including any validation feedback from `actionData` after `fail()`.
 
-That separation is what makes the two chains interchangeable and the markup testable: a page's compiled render depends on nothing but its props, so it can be serialized at build time, re-rendered per request, or created in the browser from the same data. It is also the seam where the failure channels attach — an expected validation failure arrives as `actionData`, not as an exception, and `fail()`'s echo re-enters the page through the same projector.
-
-Two consequences worth writing down: never let a loader return a DOM node, a class instance or anything the serializer would have to guess at (props are projected, not serialized); and never read the request directly from the component body (a compiled component has no request scope — everything it may render must pass through the projector).
+A server function page can read props directly, as in the About example below. For a compiled component page, declare each input in the component's `properties` configuration. Only strings, numbers and booleans can use HTML attributes. Set `attribute: false` for arrays and objects.
 
 ## Rendering modes
 
-`renderIntent.mode` selects where a page renders: `'static'` (default) prerenders at build; `'dynamic'` skips prerendering and renders per request through the generated `dist/server` entry, running the route loader on every request. A page that exports an action may stay `'static'` — a hybrid page: its GET is prerendered and served from the static artifact, while its action POST is dispatched to the generated server entry at request time. Choose `'dynamic'` when the GET itself must run per request (per-request loaders, response headers, non-repeatable content). This behavior is frozen.
+With the default `renderIntent.mode` of `'static'`, GET serves the HTML built ahead of time. If the route exports an action, form POSTs still go to `dist/server` at request time. Choose `'dynamic'` when each GET needs to run the loader, fetch fresh data or set response headers.
 
-Pages send a complete HTML response. Resolve page data in the loader before rendering, and set headers or cookies through the loader’s `responseHeaders` channel. Include content needed without JavaScript in the server render.
+The response starts after the loader and page render finish. The Alpha19 candidate can encode large HTML documents in chunks on demand, but the first chunk still waits for the full render. Set headers or cookies through the loader’s `responseHeaders`. Render essential content on the server so it remains available without JavaScript.
 
 ## Server function pages
 
-When a page is one-shot static text — a legal notice, a landing section — the compiled-component machinery is more than it needs. A **server function page** is the route module's own exported TSX component function wrapped in `definePage(Component, descriptor?)`: the compiler lowers the function into a generative HTML constructor (the same semantic checks and the same escaping as every compiled component — text crosses one escape channel, attributes another), and the render output is server-only by construction. A server function page produces no compiled program, no property state machinery, and never reaches the island, static-component, or client-chunk surfaces; the function itself adds no client module, while the application may still load a shared bootstrap for layout or island delivery.
+A **server function page** renders its TSX directly to HTML with escaped text and attributes. The function adds no client module. A shared layout or an island can still load JavaScript.
 
 ```tsx
 // app/routes/about.tsx
@@ -60,11 +56,11 @@ export function AboutPage(props: { title: string }) {
 export default definePage(AboutPage, { head: { title: 'About' } });
 ```
 
-The component function must be an exported declaration of THIS module passed by identifier — an inline arrow or an unexported local is outside the compiler grammar (runtime JSX has no interpreter). Dynamic text interpolates through JSX (`{props.title}`) and is escaped by the compiler; `props.children` is the compiler-owned composition channel (a caller's JSX children arrive as final HTML), and a loader payload carrying a `children` key is refused before the render runs rather than injected.
+Declare and export a named function in the route file and pass its name to `definePage`. Inline arrows and unexported local functions are unsupported. The compiler escapes text such as `{props.title}` and reserves `props.children` for JSX children. A loader result containing a `children` key is rejected before rendering.
 
-This is also the form a **light page** uses. A light root has no compiled DSD host producer for a generated page root to render through, so the route declares its own component, and that component's markup is document content — a plain `<main>`, styled by the document and by the page's declared sheet. It is also the form a page uses when its markup must stay out of a shadow boundary at all.
+Use this form to keep the page's markup in the document's light DOM, where the document and page stylesheets apply directly.
 
-Everything around the page stays the same as the component route path: the loader runs and the `props` projector (or the default projection) builds the props record; the render output flows through the same renderer wraps, layout wrap, and document wrap — so the HTTP/DSD contract, the head resolution, the redirect/not-found channels, and the error projector's 500 re-render (which hands the error-projected props to the same render function) behave exactly as they do for a component page.
+Both page types share the same loader, layout, document head, redirects, not-found handling and error rendering.
 
 ## Form actions
 
@@ -195,10 +191,6 @@ Request-time (`'dynamic'`) loaders/actions run on the server with the Web-standa
 ### Integration recipes
 
 [Validation (Zod 4 / Valibot)](https://github.com/open-element/openelement/blob/main/docs/integrations/validation.md) — schema parse inside the action, `fail(422)` with the echo on failure; verified by the request-time fixture e2e gate.
-
-[Auth rate limit (binding)](https://github.com/open-element/openelement/tree/main/apps/saas#status-working-product) — fixed-window per-IP limiting (`apps/saas/lib/rate-limit.ts`) applied to auth action and API requests through the `AUTH_RATE_LIMITER` binding, returning a 429 JSON failure over the limit; covered by the SaaS test suite.
-
-[Supabase (first-party SaaS)](https://github.com/open-element/openelement/tree/main/apps/saas) — `@supabase/ssr` server client writing session cookies over the response-header channel, authorization re-checked in loaders/actions, RLS-first notes / Storage / Realtime; implemented in `apps/saas` and covered by its test suite.
 
 ## See also
 

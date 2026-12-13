@@ -62,13 +62,13 @@ export {
 export {
   type SpanLike,
   diag,
-  emitLocalRefresh,
   fragmentLineCount,
   nextName,
   originArgs,
   push,
   pushParts,
   readsEntryLocal,
+  isEntryRead,
   registerRefresh,
 } from './emission-text.ts';
 export {

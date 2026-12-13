@@ -209,8 +209,8 @@ test('build output: artifact scan — no vendored highlighter, no CDN font refer
   expect(violations, 'artifact scan violations').toEqual([]);
 });
 
-test('build output: static publication includes redirects, robots directives, headers, and a sitemap', () => {
-  for (const file of ['_headers', '_redirects', 'robots.txt', 'sitemap.xml']) {
+test('build output: static publication includes robots directives, headers, and a sitemap', () => {
+  for (const file of ['_headers', 'robots.txt', 'sitemap.xml']) {
     expect(statSync(join(DIST, file)).size, `${file} is missing or empty`).toBeGreaterThan(0);
   }
   expect(existsSync(join(DIST, 'server'))).toBe(false);
@@ -221,7 +221,7 @@ test('build output: the public snapshot includes Pagefind and the final Site met
   const pagefindDir = join(DIST, 'pagefind');
   expect(existsSync(pagefindDir), `Pagefind output is missing: ${pagefindDir}`).toBeTruthy();
   const { files } = checkPublishOutput(DIST);
-  for (const path of ['_headers', '_redirects', 'robots.txt', 'sitemap.xml']) {
+  for (const path of ['_headers', 'robots.txt', 'sitemap.xml']) {
     expect(files.has(path), `Public snapshot is missing ${path}`).toBeTruthy();
   }
 
@@ -477,7 +477,6 @@ test('build output: island runtime is shared and preloaded only by pages that re
   // executor id to check; the retirement is pinned above (table + digest).
 
   // Match preloads to islands due at page load or the first idle turn.
-  // Redirects written after the Router build have no island manifest.
   const manifestsDir = join(DIST, 'island-manifests');
   const manifests = readdirSync(manifestsDir)
     .filter((file) => file.endsWith('.json'))

@@ -10,7 +10,7 @@
  * sitemap scanner passes `(name) => ':' + name` so dynamic routes stay
  * enumerable as `:param` placeholders downstream. Without it the historic
  * contract holds — a dynamic segment makes the whole path unmappable
- * (`undefined`), which is what the retired-URL and nav consumers rely on.
+ * (`undefined`), which is what the navigation builder relies on.
  */
 export function fileToRoutePath(
   relativePath: string,

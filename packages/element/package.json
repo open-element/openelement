@@ -14,7 +14,6 @@
     "./build-utils": "./src/build-utils.ts",
     "./internal/compiled/generated-element/shell": "./src/internal/compiled/generated-element/shell.ts",
     "./internal/compiled/leaf-runtime": "./src/internal/compiled/leaf-runtime.ts",
-    "./internal/styles": "./src/internal/styles-entry.ts",
     "./lifecycle": "./src/lifecycle.ts",
     "./document-services": "./src/document-services.ts"
   },

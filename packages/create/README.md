@@ -12,9 +12,7 @@ About page, an `/api/ping` server route, and a Tailwind design-token sheet.
 Its lifecycle scripts are plain Node commands and the manifest has no
 `packageManager` pin. The starter pins the optional dev server’s transitive dependencies in root
 `package.json` overrides for npm and Bun 1.4+, Yarn 4 resolutions, and pnpm 12
-overrides in `pnpm-workspace.yaml`. See the
-[dev server setup](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies)
-for the configuration to add when upgrading an existing project.
+overrides in `pnpm-workspace.yaml`.
 
 ## Usage
 
@@ -64,13 +62,6 @@ Non-interactive runs (CI, packed consumers) behave identically.
 
 ```bash
 npx @openelement/create my-app --no-install --no-git -t showcase
-```
-
-`npm create @openelement` resolves the npm `latest` tag. To pin the CLI
-version explicitly, name it:
-
-```bash
-npm create @openelement@1.0.0-alpha.18 my-app
 ```
 
 The starter writes caret ranges for the OpenElement packages based on the

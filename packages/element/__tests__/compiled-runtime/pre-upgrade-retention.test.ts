@@ -38,7 +38,7 @@ function asNode(host: FacadeElement): Node {
 }
 
 test('retention: release empties the root bucket and replay is a no-op', () => {
-  ensurePreHydrationClickCapture();
+  ensurePreHydrationClickCapture(undefined, ['oe-retention-claimed']);
   const { host, button } = pendingHost(dom, 'oe-retention-claimed');
   button.dispatchEvent(click());
   expect(
@@ -67,7 +67,7 @@ test('retention: release empties the root bucket and replay is a no-op', () => {
 });
 
 test('retention: reentrant replay and reconnect keep the adopted order without double replay', () => {
-  ensurePreHydrationClickCapture();
+  ensurePreHydrationClickCapture(undefined, ['oe-retention-reentrant']);
   const { host, button } = pendingHost(dom, 'oe-retention-reentrant');
   const second = new FacadeElement('button', dom.document);
   host.appendChild(second);
@@ -92,7 +92,10 @@ test('retention: reentrant replay and reconnect keep the adopted order without d
 });
 
 test('retention: a failed activation drops its record and leaves room for a pending sibling', () => {
-  ensurePreHydrationClickCapture();
+  ensurePreHydrationClickCapture(undefined, [
+    'oe-retention-cancelled',
+    'oe-retention-after-failure',
+  ]);
   const { host, button } = pendingHost(dom, 'oe-retention-cancelled');
   button.dispatchEvent(click());
 
@@ -124,7 +127,7 @@ test('retention: a failed activation drops its record and leaves room for a pend
 });
 
 test('retention: a root release never touches another pending root share', () => {
-  ensurePreHydrationClickCapture();
+  ensurePreHydrationClickCapture(undefined, ['oe-retention-a', 'oe-retention-b']);
   const a = pendingHost(dom, 'oe-retention-a');
   const b = pendingHost(dom, 'oe-retention-b');
   a.button.dispatchEvent(click());
@@ -161,7 +164,7 @@ test('the shell hook is published by the capture install and chains the ONE regi
     hook.replayPreUpgradeCaptures(asNode(pendingHost(dom, 'oe-hook-none').host)),
   ).not.toThrow();
 
-  ensurePreHydrationClickCapture();
+  ensurePreHydrationClickCapture(undefined, ['oe-hook-claimed']);
   expect(hook.preUpgradeReplayHookInstalled()).toBe(true);
 
   // The hook's implementation IS the registry's pair: a record captured before a
@@ -257,6 +260,7 @@ test('the replay hook slot replaces its pair, last-install-wins, and settles bef
     // per-target install is idempotent, so use a target the ledger has not seen.
     ensurePreHydrationClickCapture(
       new FacadeElement('oe-hook-slot-restore', dom.document) as unknown as EventTarget,
+      ['oe-hook-slot-restore'],
     );
     cleanup(a.host, b.host);
   }

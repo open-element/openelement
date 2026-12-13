@@ -151,8 +151,7 @@ test('matrix · scan: an explicitly listed package that is not installed reports
 });
 
 test('matrix · scan: a listed package with no manifest export reports and fails closed', async () => {
-  // @openelement/element resolves and imports but exports no manifest — the
-  // root-entry fallback's verdict, distinguishable from a missing package.
+  // Installed package without a ./manifest export.
   await expectScanFatalRow({
     name: 'scan: manifest absent',
     code: 'PACKAGE_MANIFEST_ERROR',

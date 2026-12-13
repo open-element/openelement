@@ -134,9 +134,7 @@ carried by GH #1800.
 >    the latter measured this session by porting and reverting the
 >    [original light-probe fixture](https://github.com/open-element/openelement/tree/cd7e9e065d74b30862f5d73edd4fd32d8044dd49/tests/fixtures/site-light-probe).
 >
-> See the [historical migration log](https://github.com/open-element/openelement/blob/03e1e07e2eb87d703a9e8efbc56e6108f91472e9/docs/architecture/alpha16-class-migration-matrix.md)
-> and the [capability inventory](../architecture/alpha16-capability-inventory.md)
-> for the measured evidence and current disposition.
+> See the [current shadow style rules](../architecture/compiler-and-element-runtime.md#styles-and-html-trust).
 
 ## Enumerated interface deltas (diff this against the snapshot)
 
@@ -189,8 +187,6 @@ mixed in one build.
   DSD for generated hosts, depth ≥ 2 retention, shadow-root style adoption.
 - The browser entry still loads the generic executor, so **P1 stays NOT MET**;
   the evidence tool records that truthfully rather than passing.
-- `apps/saas` remains outside CI coverage (pre-existing); its `appShell → layout`
-  migration is a consumer fix, not new runtime surface.
 
 ## Retirement conditions (P5)
 
@@ -198,13 +194,13 @@ mixed in one build.
 RETIRE the generated-host registration pair WHEN P1 reports MET on the tracked
   browser-entry graph artifact for every applicable production app at one clean SHA ;
   VERIFY gate:source AND gate:packed GREEN AT THAT SHA ;
-  RECORD 16b-MN + browser-entry-graph evidence ; OWNER single owner
+  RECORD browser-entry-graph evidence ; OWNER single owner
 RETIRE the private instance ledger WHEN the emitted retention plan is replaced by the
   Alpha17 precompiled distribution AND no emitted module imports the ledger ;
-  VERIFY gate:source GREEN AT one SHA ; RECORD 16b-MN row ; OWNER single owner
+  VERIFY gate:source GREEN AT one SHA ; RECORD the capability disposition ; OWNER single owner
 RETIRE OE_ISLAND_STYLE_SHADOW_UNWIRED WHEN GH #1800 lands a shadow style-link carrier AND
   a shadow-root generated island with styles builds and renders on three engines ;
-  VERIFY gate:release GREEN AT one SHA ; RECORD 16b-MN row ; OWNER single owner
+  VERIFY gate:release GREEN AT one SHA ; RECORD the capability disposition ; OWNER single owner
 ```
 
 Each condition is an event on a standard artifact, never a date or a review
@@ -353,7 +349,7 @@ lane will not hoist a nested light-root sheet into an enclosing shadow template.
 - **Evidence.** The [original light-probe fixture](https://github.com/open-element/openelement/tree/cd7e9e065d74b30862f5d73edd4fd32d8044dd49/tests/fixtures/site-light-probe)'s generated port was built and
   run; it measured the missing delivery and was reverted (the class version's e2e
   is green, 25/25). The handoff's §6 measurement records **0** product-code
-  instances of the nesting across `www/app`, `apps/saas/app`, `packages/ui/src`
+  instances of the nesting across `www/app`, `packages/ui/src`
   and `packages/create/templates`; this rule section cites that measurement
   rather than re-running it.
 - **Fixture consequence.** The original light-probe e2e row was scheduled to

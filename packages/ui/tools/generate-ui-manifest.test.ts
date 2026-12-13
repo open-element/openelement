@@ -346,7 +346,7 @@ test('the live tag source is the published exports map, not a path rule', () => 
   expect(sites.get('open-button.tsx')).toEqual('open-button');
   // Non-component exports and non-matching targets carry no tag.
   expect(sites.get('theme-contract.ts')).toBeUndefined();
-  expect(sites.get('instance-state.ts')).toBeUndefined();
+  expect(sites.get('manifest.ts')).toBeUndefined();
   expect(sites.get('open-not-exported.tsx')).toBeUndefined();
 });
 

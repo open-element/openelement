@@ -101,7 +101,7 @@ The build reports DSD, light DOM or client-only classification and hydration mis
 | Rendering      | SSG by default, DSD/shadow as an explicit first-class mode (light DOM is the current compiled default), selective element upgrades, and static output with no framework JavaScript when interaction is unnecessary.                     |
 | DX             | TSX page functions and compiler-generated Custom Elements with `definePage`, `defineIslandConfig` and `buildApp`.                                                                                                                                                          |
 | Fit            | The Web Components-native, static-first application framework for delivering DSD-first applications on a standard Custom Element contract; current scope is static-first, not generic fullstack parity with Next.js, Nuxt or SvelteKit. |
-| Fullstack path | openElement × Supabase × Cloudflare: openElement owns the application UX, Supabase owns data/Auth/RLS/Storage/Realtime, Cloudflare owns edge/security/cache/async. Providers, never built-in framework features.                        |
+| Fullstack path | Router handles requests and rendering. The application chooses authentication, storage and hosting services. |
 
 | Framework                                         | Architecture                                                                                                              | Rendering                                                                    | DX                                                             | Lock-in / fit                                                                                                                                                                        |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -134,22 +134,17 @@ The build reports DSD, light DOM or client-only classification and hydration mis
 - Choose **Astro / Enhance / Lit / Stencil** when a standards-first Web Components story matters and you want to avoid a heavy application runtime.
 - Choose **Next.js / Nuxt / SvelteKit** when your product is intentionally built around a React, Vue, or Svelte application model.
 - Choose **Fresh** when you want a Deno-native Preact island experience.
-- Do not choose **openElement** when a mature ecosystem, a framework-specific UI runtime, or a ready-made enterprise design system is the main requirement. Teams evaluating openElement should validate the SaaS consumer and the deployment path against their own production environment.
+- Do not choose **openElement** when a mature ecosystem, a framework-specific UI runtime, or a ready-made enterprise design system is the main requirement.
 
 ## The official composition path
 
-openElement × Supabase × Cloudflare is the first-party fullstack delivery path, with explicit ownership boundaries: openElement owns the application UX; Supabase owns data, Auth, RLS, Storage and Realtime; Cloudflare owns edge delivery, security, cache and async execution. Supabase and Cloudflare are composed providers — never built-in framework features — and the package-graph boundary gate keeps provider code out of the framework packages.
-
-Configure recovery and caching with the deployment provider.
-
-- [First-party SaaS consumer](https://github.com/open-element/openelement/tree/main/apps/saas)
+Call application authentication and data services from server loaders and actions. Keep credentials on the server and configure caching and recovery with your deployment provider. See [Routing and Data](/guide/routing-and-data) and [Deployment](/guide/deployment).
 
 ## Evidence behind the position
 
 - Custom Elements as the durable application contract — the static surface and the request-time application loop are described by the current architecture. [Current architecture](https://github.com/open-element/openelement/tree/main/docs/architecture)
 - DSD-first SSR with selective upgrade, and explicit foreign-WC admission — the corpus pins the observed SSR form and admission of each third-party library kind as machine-readable evidence. [Third-party WC interop corpus](https://github.com/open-element/openelement/blob/main/tests/fixtures/web-component-interop/corpus.json)
 - Browser and packaged-artifact qualification — candidate releases prove Chromium, Firefox and WebKit, and consumers build from packed public artifacts. [Release workflow](https://github.com/open-element/openelement/blob/main/.github/workflows/autoflow-release.yml)
-- A composable provider stack instead of framework-owned Auth or database packages — implemented and unit-tested by the first-party SaaS consumer; hosted and deployed qualification is external pending, and the consumer's README records that qualification status. [Supabase × Cloudflare SaaS](https://github.com/open-element/openelement/tree/main/apps/saas)
 
 ## Sources and review scope
 
@@ -169,48 +164,48 @@ What we measure, and the commands that reproduce each row.
 
 ### Output size
 
-Measured on 2026-12-11 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
+Measured on 2026-12-14 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
 
 | Metric                 | Value                                               |
 | ---------------------- | --------------------------------------------------- |
 | Pre-rendered documents | 66 HTML files                                       |
 | URLs in `sitemap.xml`  | 64                                                  |
-| Total static output    | 10.7 MiB (11,257,647 B)                              |
+| Total static output    | 8.6 MiB (9,018,960 B)                              |
 | Island manifests       | 66 — one per page                                   |
-| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.5 MiB |
+| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.3 MiB |
 
 ```bash
 # Regenerate everything below first.
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 11,257,647 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,018,960 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # page_count 32 per locale
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,607,222 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,359,101 B
 ```
 
 ### Island bundles
 
-Measured on 2026-12-11 from the same site build, except for the separately dated counter row below. The table shows the raw and gzip sizes of its island chunks, search combobox runtime, and shared entry. The Element-bearing row sums the complete bytes of each emitted file containing a rendered module from `@openelement/element`, including files that also carry document services and other code. `check:doc-figures` selects these files by module identity in the emitted browser graph.
+Measured on 2026-12-14 from the same site build. The table shows the raw and gzip sizes of its island chunks, search combobox runtime, and shared entry. The Element-bearing row sums the complete bytes of each emitted file containing a rendered module from `@openelement/element`, including files that also carry document services and other code. `check:doc-figures` selects these files by module identity in the emitted browser graph.
 
 | Chunk                         | Raw bytes | gzip -9 |
 | ----------------------------- | --------- | ------- |
-| Element-bearing JavaScript (5 files) | 65,729 | 23,186 |
-| `island-open-button` | 11,690 | 3,352 |
-| `island-open-code-block` | 6,619 | 2,595 |
-| `island-open-copy-button` | 8,638 | 2,589 |
+| Element-bearing JavaScript (5 files) | 60,292 | 21,652 |
+| `island-open-button` | 11,179 | 3,221 |
+| `island-open-code-block` | 6,256 | 2,481 |
+| `island-open-copy-button` | 7,841 | 2,447 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
-| `island-open-layer-strip` | 3,654 | 1,574 |
-| `island-open-page-rail` | 27,445 | 6,755 |
-| `island-open-registry-lookup` | 19,902 | 6,682 |
-| `island-open-search` | 57,263 | 13,662 |
-| `island-open-site-menu` | 5,683 | 2,151 |
-| `island-open-source-toggle` | 6,185 | 2,168 |
-| `island-open-theme-toggle` | 18,197 | 3,837 |
-| `open-search-combobox` | 109,075 | 35,721 |
-| `client.js` | 4,702 | 2,130 |
+| `island-open-layer-strip` | 3,654 | 1,576 |
+| `island-open-page-rail` | 26,658 | 6,716 |
+| `island-open-registry-lookup` | 19,824 | 6,656 |
+| `island-open-search` | 48,802 | 12,175 |
+| `island-open-site-menu` | 5,750 | 2,173 |
+| `island-open-source-toggle` | 5,768 | 2,036 |
+| `island-open-theme-toggle` | 10,416 | 3,188 |
+| `open-search-combobox` | 108,628 | 35,662 |
+| `client.js` | 4,055 | 1,984 |
 
 The counter row and both homepages use the same measurement, taken on {{HOME_COUNTER_DATE}} with `gzip -9 -c "$file"`. Passing the filename includes it in the gzip header. Home displays the same byte counts rounded to one decimal kB.
 
@@ -220,15 +215,15 @@ for file in www/dist/client/islands/*.js; do
 done
 ```
 
-Search loads its combobox runtime when first opened. The build emits component stylesheets under `client/assets/` (ADR-0164). The figure gate allows ±1% for raw bytes and ±3% for gzip bytes.
+Search loads its combobox runtime when first opened. Only the 404 page loads the route suggestion module. The build emits component stylesheets under `client/assets/` (ADR-0164). The figure gate allows ±1% for raw bytes and ±3% for gzip bytes.
 
-Each route's payload includes all chunks named in its island manifest, the shared client entry and their transitive static imports. The hydration strategy determines when each island loads.
+Each route's payload includes all chunks named in its island manifest, the shared client entry and their transitive static imports. These raw sizes count each file once per route. They exclude dynamic imports such as the search combobox. The hydration strategy determines when each island loads.
 
 | Route                    | Client payload (raw) | Distinct chunks |
 | ------------------------ | -------------------- | --------------- |
-| `/guide/mdx` | 187,120 B | 15 |
-| `/guide/getting-started` | 187,120 B | 15 |
-| `/` | 178,376 B | 17 |
+| `/guide/mdx` | 163,934 B | 15 |
+| `/guide/getting-started` | 163,934 B | 15 |
+| `/` | 154,112 B | 17 |
 
 Across 66 page manifests the site declares 11 island tags in 318 entries. Every page declares `open-search`, `open-site-menu` and `open-theme-toggle`. The site declares `open-page-rail` on 52 pages, `open-code-block` on 46 pages and `open-button` on 8 pages. In both languages, the homepage and contributing guide declare `open-copy-button`, and the error and API references declare `open-registry-lookup`. Both versions of the homepage declare `open-counter`, `open-layer-strip` and `open-source-toggle`.
 

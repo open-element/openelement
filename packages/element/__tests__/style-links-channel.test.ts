@@ -3,7 +3,7 @@
  *
  * The DSD serializer declares framework-generated component CSS as a marked
  * external `<link rel="stylesheet">`; the runtime's one adoption owner
- * (themeManager.applyStyles) must NOT adopt a second constructable copy into a
+ * (adoptStyles) must NOT adopt a second constructable copy into a
  * root whose own markup already references that URL. These tests pin the two
  * halves of that contract without a DOM implementation:
  *
@@ -24,7 +24,8 @@ import {
   requestTimeStyleLinks,
 } from '../src/internal/compiled/server/style-links.ts';
 import { setErrorTelemetryHook, StyleErrorCode } from '../src/internal/core/errors.ts';
-import { CompiledStyleScope, themeManager } from '../src/open-element-styles.ts';
+import { adoptStyles } from '../src/open-element-theme.ts';
+import { CompiledStyleScope } from '../src/open-element-styles.ts';
 
 /** A sheet double carrying the external-identity key. */
 function sheetWithUrl(url: string | undefined): StyleSheetLike {
@@ -33,7 +34,7 @@ function sheetWithUrl(url: string | undefined): StyleSheetLike {
   return sheet;
 }
 
-/** A shadow-root double: exactly the surface applyStyles touches. */
+/** A shadow-root double: exactly the surface adoptStyles touches. */
 function rootWithLinks(links: readonly { href: string; marked: boolean }[]): ShadowRoot {
   const nodes = links.map((link) => {
     const attributes = new Map<string, string>([['href', link.href]]);
@@ -58,7 +59,6 @@ function rootWithLinks(links: readonly { href: string; marked: boolean }[]): Sha
 }
 
 beforeEach(() => {
-  themeManager.resetStyles();
   __setRequestTimeStyleSheetUrls(null);
 });
 
@@ -102,55 +102,43 @@ test('the process channel is one last-writer-wins configuration for both halves 
 test('a link-delivered sheet is not adopted a second time', () => {
   const sheet = sheetWithUrl('/client/assets/abc.css');
   const root = rootWithLinks([{ href: '/client/assets/abc.css', marked: true }]);
-  themeManager.applyStyles(root, [sheet]);
+  adoptStyles(root, [sheet]);
   expect(root.adoptedStyleSheets, 'no duplicate adoption for a delivered URL').toEqual([]);
 });
 
 test('a sheet with no delivered link adopts as before', () => {
   const sheet = sheetWithUrl('/client/assets/other.css');
   const root = rootWithLinks([{ href: '/client/assets/abc.css', marked: true }]);
-  themeManager.applyStyles(root, [sheet]);
+  adoptStyles(root, [sheet]);
   expect(root.adoptedStyleSheets).toEqual([sheet]);
 });
 
 test('a sheet without an external identity is never treated as delivered', () => {
   const sheet = sheetWithUrl(undefined);
   const root = rootWithLinks([{ href: '/client/assets/abc.css', marked: true }]);
-  themeManager.applyStyles(root, [sheet]);
+  adoptStyles(root, [sheet]);
   expect(root.adoptedStyleSheets).toEqual([sheet]);
 });
 
 test('a link with a different href does not satisfy the delivery', () => {
   const sheet = sheetWithUrl('/client/assets/abc.css');
   const root = rootWithLinks([{ href: '/client/assets/xyz.css', marked: true }]);
-  themeManager.applyStyles(root, [sheet]);
+  adoptStyles(root, [sheet]);
   expect(root.adoptedStyleSheets).toEqual([sheet]);
-});
-
-test('globally registered sheets follow the same rule', () => {
-  const sheet = sheetWithUrl('/client/assets/abc.css');
-  themeManager.registerStyles([sheet]);
-  const delivered = rootWithLinks([{ href: '/client/assets/abc.css', marked: true }]);
-  themeManager.applyStyles(delivered);
-  expect(delivered.adoptedStyleSheets).toEqual([]);
-  const missing = rootWithLinks([]);
-  themeManager.applyStyles(missing);
-  expect(missing.adoptedStyleSheets).toEqual([sheet]);
 });
 
 test('shadow disconnect preserves pre-existing sheets even when also requested', () => {
   const root = rootWithLinks([]);
   const external = sheetWithUrl('/external.css');
   root.adoptedStyleSheets = [external as unknown as CSSStyleSheet];
-  const global = sheetWithUrl('/global.css');
-  themeManager.registerStyles([external, global]);
+  const local = sheetWithUrl('/local.css');
   const scope = new CompiledStyleScope();
-  scope.connect(root, [global, external, global]);
-  expect(root.adoptedStyleSheets).toEqual([external, global]);
+  scope.connect(root, Object.freeze([local, external, local]));
+  expect(root.adoptedStyleSheets).toEqual([external, local]);
   // A later adoption of the same object belongs to its external caller.
-  root.adoptedStyleSheets.push(global as unknown as CSSStyleSheet);
+  root.adoptedStyleSheets.push(local as unknown as CSSStyleSheet);
   scope.disconnect();
-  expect(root.adoptedStyleSheets).toEqual([external, global]);
+  expect(root.adoptedStyleSheets).toEqual([external, local]);
 });
 
 test('same-root reconnect replaces only owned sheets and releases them on an empty update', () => {

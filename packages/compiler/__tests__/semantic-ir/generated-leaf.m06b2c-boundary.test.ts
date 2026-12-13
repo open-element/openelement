@@ -66,7 +66,7 @@ function List(props) {
 `).module!;
     const claimAt = module.search(/function \w+__claim\(/);
     const mountPart = claimAt === -1 ? module : module.slice(0, claimAt);
-    expect(mountPart).toContain('if (el.getAttribute(name) === value) return;');
+    expect(mountPart).toContain('if (!fresh && el.getAttribute(name) === value) return;');
     expect(mountPart).toContain('else el.setAttribute(name, value);');
     // The native button shares the attribute writer across mount and update. Both
     // custom elements keep an observable assignment on every refresh.

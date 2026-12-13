@@ -1,21 +1,13 @@
 ---
 status: active
 topic: M07b static sibling ranges
-summary: The paired-marker static sibling-range directory and the bounded M07b generator extension; not a public ABI and not the M07 exit.
+summary: Parent-scoped sibling ranges, paired markers, static activation and rollback of partially committed claims.
 ---
 
 # M07b static sibling ranges
 
-Status: scope accepted in the retired M07 workboard §13 (Git history, 2026-11-10;
-technical plan only); fixed-head QA
-passed at `4feffef00` (#1747) and at `d7a4db434` (bounded generator extension,
-#1749). Not a public ABI, not an SSR producer, and not the M07 exit.
-
-The slice was authored on the M07a acceptance head `146d8385` (squash
-`0a97602c4`) and retargeted onto `main` after #1747's squash (`0df1621a5`); the
-QA-accepted #1747 head was `4feffef00`. M07a behavior stays:
-a missing generated claim is `OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE`; validation
-writes nothing; activation may keep an earlier dynamic write;
+A missing generated claim raises `OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE`.
+Validation writes nothing. Activation may keep an earlier dynamic write.
 `dispose(false)` does not upgrade to `dispose(true)`.
 
 ## Directory
@@ -111,25 +103,10 @@ do not each get a public code. `LEAF_CLAIM_UNAVAILABLE` stays the missing-claim
 code and is not reused here. The public interface snapshot records the new
 member because `RuntimeErrorCode` is exported.
 
-## Still outside M07b
+## Private contract
 
-Key alignment, dynamic seed, subscription multisets, property channels,
-input, focus, selection, byte-level restoration of a claim, an SSR producer,
-production wiring, and a public ABI freeze remain M07/M08 work. Mount emission
-for a pure static directory is the bounded generator section below.
-A global marker lock is not part of this slice. A committed node moved to a
-different parent is outside the supported domain. Different parents stay
-different identities.
-The same-list path SSR → claim → update → dispose is still required. These
-fixtures do not fill TSX-18 or TSX-30.
-
-## M07 private contract
-
-The directory behavior in this note is unchanged. The three surfaces that used
-to differ from the generated leaf are recorded in
-[the M07-5 protocol record](./m07-5-protocol-record.md). That record is in
-progress and is not signed off. It is not an M07 exit, not an SSR producer,
-and not a public ABI freeze. The marker/seed private contract stays OPEN.
+A committed marker belongs to its parent. Moving it to another parent falls
+outside this protocol. Compare [generated-leaf claims](./m07-5-protocol-record.md).
 
 - **Attribute-seed strictness**: this directory still compares parsed
   attributes as an ordered exact set (`sameAttributes`). The generated-leaf
@@ -143,39 +120,14 @@ and not a public ABI freeze. The marker/seed private contract stays OPEN.
   directory code.
 - **Namespace checks**: this directory still requires the HTML namespace on
   the parent, its element ancestors, and in-range elements. The generated-leaf
-  claim path now requires that namespace too. This directory check is not
-  loosened.
-- **Mount/claim node-set asymmetry**: for a directory whose component emits a
-  claim function, mount projection nodes include the marker comments and claim
-  projection nodes are the range interiors only. A pure-mount tree no longer
-  emits those markers (ADR-0175 D-2). The general contract for a directory
-  that admits a dynamic slot stays outside this note.
+  claim path requires the same namespace.
 
-## M07b generator extension
+## Generator
 
-This is a bounded generator extension inside M07b, not a new slice or
-milestone. The head branch ref `cursor/m07c-generator-mount-claim-21d0` is a
-slice name only; M07c and M07d remain unapproved labels (retired workboard
-§3, §13.5, §14.2; Git history, 2026-11-10).
-
-PR #1749 carries two commits — the generator change with its tests, and this
-document. They were authored on the M07b head
-`197f243260447c48728785110f53e82260fbc4a9`, rebased to `4feffef00` for the
-fixed-head QA, and rebased onto `main` after #1747's squash merge
-(`0df1621a5`). For a parent whose flattened children are two or
-more fully static elements, mount emits the paired markers and the generated
-claim calls `openStaticSiblingDirectory` and `claimStaticSiblingRange`.
-Expected ordinals are generator literals. The fixed-head QA record on this head
-is the implementation acceptance evidence for the extension.
-
-**D5 is closed by this extension.** The retired workboard's §13.2 (Git history,
-2026-11-10) recorded "Mount markers | Left open
-as D5". Mount now emits the paired `oe:r:` markers for a parent whose flattened
-children are two or more fully static elements, claim consumes them through the
-§13 directory consumer of the retired workboard (Git history, 2026-11-10), and
-the Owner accepted the bounded extension on 2026-11-09 (retired workboard
-§14.2). This is not the M07c design (key, dynamic
-structure, duplicate subscription, cleanup).
+For a claimable component with two or more fully static element siblings
+after flattening, mount emits paired markers. The generated claim calls
+`openStaticSiblingDirectory` and `claimStaticSiblingRange` with literal
+ordinals. Pure-mount trees omit the markers under ADR-0175 D-2.
 
 **Internal contract: mount/claim node-set asymmetry.** For a directory, mount
 projection nodes include the `oe:r:` / `oe:/r:` marker comments; claim
@@ -191,16 +143,6 @@ is not a complete claim. A later path that admits a dynamic slot into a
 directory must pass an `activate` that performs those bindings. Keeping
 `() => {}` on that path would present an incomplete claim as complete.
 
-**Known consequence, closed for pure-mount trees by M07-5 (in progress, not
-signed off).** ADR-0175 D-2: mount emits `oe:r:` / `oe:/r:` pairs only when a
-claim function is emitted for that component. A pure-static directory inside a
-condition, a list template, a reusable-JSX recipe that belongs to a component
-whose claim is omitted, or any other pure-mount tree no longer carries those
-comments. `childNodes` / `innerHTML` do not gain the pair; `children` and
-`textContent` stay the element and text contract. A component that does emit
-a claim function still mounts the markers, and claim still consumes them.
-This is not an SSR producer and not SSR→claim.
-
 `claimRecipe` records one owner and one region before it calls the generated
 claim, then `dispose(false)`s that owner when the claim throws. `runtimeProbe`
 owners and regions only increment. The +1 after a failed generated claim is an
@@ -214,10 +156,7 @@ account.
 
 ### Bounded recovery after a mid-directory partial commit
 
-M07-4 is signed off on `c4bff6dfc7efbdf2d5ad65442b82f1ccd4b3bb20` (not an M07
-exit). It closes the previous
-limitation that a mid-directory partial commit was permanent. The directory
-still claims ranges in order. It does not batch-reserve up front. If an
+The directory claims ranges in order. It does not batch-reserve up front. If an
 earlier range commits and a later range fails validation or activation, the
 failed claim releases the reservation, rolls back the tombstones and success
 cursor committed in that attempt, and releases those ranges' owners with
@@ -231,5 +170,4 @@ Still outside this recovery: byte-level restoration of the whole claim,
 deleting borrowed nodes, undoing a fully successful claim, and moving a
 committed marker onto another parent. A first-range validation failure is
 unchanged: no owner, no DOM write, reservation released, and the same parent
-can be claimed again. This recovery is not the M07-5 protocol record, not M08,
-and not SSR→claim.
+can be claimed again.

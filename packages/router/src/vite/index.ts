@@ -32,7 +32,6 @@ export interface OpenPipelineConfig {
   output?: { outDir?: string };
   island?: { dir?: string; upgradeStrategy?: string };
   viewTransition?: boolean;
-  headExtras?: string;
 }
 
 /** Low-level Vite plugin pipeline: SSR dev server, SSG and islands without the content/i18n conveniences of `openElement()`. */
@@ -41,7 +40,6 @@ export function openPipeline(config: OpenPipelineConfig = {}): Plugin[] {
     routesDir: config.routes?.dir || DEFAULT_ROUTES_DIR,
     islandsDir: config.island?.dir || DEFAULT_ISLANDS_DIR,
     viewTransition: config.viewTransition ?? true,
-    headExtras: config.headExtras,
     island: config.island as FrameworkOptions['island'],
     build: config.output as FrameworkOptions['build'],
   };
@@ -143,10 +141,6 @@ export type { ArtifactInfo, BuildManifest } from './build-manifest.ts';
 
 // Protocol type re-exports
 export type { SpeculationRulesOptions, SsgBehaviorOptions } from '@openelement/protocol/ssg';
-
-// Head injection (public helpers)
-export { buildHeadExtras } from './head-injection.ts';
-export type { HeadExtrasResult } from './head-injection.ts';
 
 // MDX integration
 export { mdxPlugin } from './plugin-mdx.ts';

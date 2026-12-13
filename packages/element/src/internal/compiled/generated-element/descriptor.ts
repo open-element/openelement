@@ -18,7 +18,7 @@
  */
 import {
   INVALID_TAG_NAME_ERROR_CODE,
-  RUNTIME_MESSAGES_ENABLED,
+  RUNTIME_MESSAGES_ENABLED as verbose,
 } from '@openelement/protocol/errors';
 import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { descriptorError, isPrimitivePropertyType } from './descriptor-contract.ts';
@@ -74,7 +74,7 @@ export function normalizeRowlessDescriptor(
 ): NormalizedDescriptor {
   return normalizeDescriptorWithRows(descriptor, (rows, formAssociated) => {
     if (rows !== undefined && (!Array.isArray(rows) || rows.length !== 0)) {
-      descriptorError('declared properties require the generated property runtime');
+      descriptorError(verbose && 'declared properties require the generated property runtime');
     }
     return {
       properties: [],
@@ -87,7 +87,7 @@ export function normalizeRowlessDescriptor(
 export function assertGeneratedElementTag(tag: string): void {
   if (typeof tag !== 'string' || !tag.includes('-')) {
     descriptorError(
-      'tag must be a hyphenated custom-element name',
+      verbose && 'tag must be a hyphenated custom-element name',
       INVALID_TAG_NAME_ERROR_CODE,
       'validation',
     );
@@ -95,7 +95,7 @@ export function assertGeneratedElementTag(tag: string): void {
 }
 
 export function assertGeneratedLightFocus(delegatesFocus: boolean | undefined): void {
-  if (delegatesFocus) descriptorError('delegatesFocus requires a shadow root');
+  if (delegatesFocus) descriptorError(verbose && 'delegatesFocus requires a shadow root');
 }
 
 export function normalizeGeneratedStyles(
@@ -112,7 +112,7 @@ export function normalizeGeneratedStyles(
   // on that read in Firefox (the class lane's KR-2/Q1-B race), and adoption
   // needs no rule read at all.
   if (declaredStyles !== undefined && !Array.isArray(declaredStyles)) {
-    descriptorError('styles must be an array of stylesheet objects when present');
+    descriptorError(verbose && 'styles must be an array of stylesheet objects when present');
   }
   const styles: readonly StyleSheetLike[] = declaredStyles ?? [];
   for (const [index, sheet] of styles.entries()) {
@@ -122,11 +122,10 @@ export function normalizeGeneratedStyles(
       typeof (sheet as { replaceSync?: unknown }).replaceSync !== 'function'
     ) {
       descriptorError(
-        RUNTIME_MESSAGES_ENABLED
-          ? `styles[${index}] is not a stylesheet object: a client-only island's declared sheet must ` +
-              'arrive as the module-graph import the build intercepts, never as a string or a missing ' +
-              'binding (refusing instead of rendering the element unstyled)'
-          : `styles[${index}] is not a stylesheet object`,
+        verbose &&
+          `styles[${index}] is not a stylesheet object: a client-only island's declared sheet must ` +
+            'arrive as the module-graph import the build intercepts, never as a string or a missing ' +
+            'binding (refusing instead of rendering the element unstyled)',
       );
     }
   }
@@ -142,22 +141,24 @@ function normalizeDescriptorWithRows(
 ): NormalizedDescriptor {
   assertGeneratedElementTag(descriptor.tag);
   if (typeof descriptor.createRecipe !== 'function') {
-    descriptorError('createRecipe must be the generated recipe factory');
+    descriptorError(verbose && 'createRecipe must be the generated recipe factory');
   }
   if (descriptor.createInstance !== undefined && typeof descriptor.createInstance !== 'function') {
-    descriptorError('createInstance must be a function when present');
+    descriptorError(verbose && 'createInstance must be a function when present');
   }
   const rootMode = descriptor.root ?? 'light';
   if (rootMode !== 'light' && rootMode !== 'shadow-open' && rootMode !== 'shadow-closed') {
-    descriptorError(`root must be light, shadow-open or shadow-closed, got ${String(rootMode)}`);
+    descriptorError(
+      verbose && `root must be light, shadow-open or shadow-closed, got ${String(rootMode)}`,
+    );
   }
   if (descriptor.delegatesFocus !== undefined && typeof descriptor.delegatesFocus !== 'boolean') {
-    descriptorError('delegatesFocus must be a boolean when present');
+    descriptorError(verbose && 'delegatesFocus must be a boolean when present');
   }
   const delegatesFocus = descriptor.delegatesFocus === true;
   if (rootMode === 'light') assertGeneratedLightFocus(delegatesFocus);
   if (descriptor.formAssociated !== undefined && typeof descriptor.formAssociated !== 'boolean') {
-    descriptorError('formAssociated must be a boolean when present');
+    descriptorError(verbose && 'formAssociated must be a boolean when present');
   }
   const styles = normalizeGeneratedStyles(descriptor.styles);
   const formAssociated = descriptor.formAssociated === true;
@@ -188,12 +189,12 @@ function normalizeDeclaredProperties(
   const byAttribute = new Map<string, NormalizedProperty>();
   for (const property of properties) {
     if (byName.has(property.name)) {
-      descriptorError(`duplicate property "${property.name}"`);
+      descriptorError(verbose && `duplicate property "${property.name}"`);
     }
     byName.set(property.name, property);
     if (property.attribute !== null) {
       if (byAttribute.has(property.attribute)) {
-        descriptorError(`duplicate attribute "${property.attribute}"`);
+        descriptorError(verbose && `duplicate attribute "${property.attribute}"`);
       }
       byAttribute.set(property.attribute, property);
     }
@@ -207,12 +208,12 @@ function normalizeDeclaredProperties(
     const type = byName.get('type');
     if (required !== undefined && required.type !== 'boolean') {
       descriptorError(
-        `the optional form property "required" must be boolean, got ${required.type}`,
+        verbose && `the optional form property "required" must be boolean, got ${required.type}`,
       );
     }
     if (disabled !== undefined && disabled.type !== 'boolean') {
       descriptorError(
-        `the optional form property "disabled" must be boolean, got ${disabled.type}`,
+        verbose && `the optional form property "disabled" must be boolean, got ${disabled.type}`,
       );
     }
     if (value === undefined) {
@@ -224,18 +225,22 @@ function normalizeDeclaredProperties(
       // contract and is admitted.
       if (required !== undefined) {
         descriptorError(
-          'the optional form property "required" mirrors valueMissing on the declared form value; ' +
-            'a form-associated descriptor without a "value" property publishes no form value',
+          verbose &&
+            'the optional form property "required" mirrors valueMissing on the declared form value; ' +
+              'a form-associated descriptor without a "value" property publishes no form value',
         );
       }
     } else {
       if (value.type !== 'string') {
-        descriptorError(`the form value property "value" must be a string, got ${value.type}`);
+        descriptorError(
+          verbose && `the form value property "value" must be a string, got ${value.type}`,
+        );
       }
       if (disabled?.reflect === true) {
         descriptorError(
-          'the form property "disabled" must not reflect: the fieldset/authored disabled state ' +
-            'must stay reversible',
+          verbose &&
+            'the form property "disabled" must not reflect: the fieldset/authored disabled state ' +
+              'must stay reversible',
         );
       }
     }
