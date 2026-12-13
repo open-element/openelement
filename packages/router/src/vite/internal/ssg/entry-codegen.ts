@@ -207,9 +207,6 @@ function renderRouteContentLines(
 function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitContext): void {
   const { isAction, matchingRenderers, docConfig, pathLiteral, headExtrasExpr } = ctx;
 
-  // The streamed-page channel retired with the class lane (owner decision
-  // 2026-11-22): no emitted route carries a stream manifest. Alpha18 owns
-  // the replacement carrier.
   // #1326: one request-scoped context object feeds both the props projector
   // and the resolved-Document seam.
   requestTimePageContextLines(lines, {

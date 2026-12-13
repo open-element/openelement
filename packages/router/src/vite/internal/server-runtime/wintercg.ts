@@ -131,20 +131,37 @@ export function documentResponse(
 // stream instead, retaining BYOB support. Empty chunks cannot be enqueued.
 function htmlBody(html: string, method: string, parts?: DocumentParts): BodyInit {
   if (typeof html !== 'string') return parts ? parts.prefix + html + parts.suffix : html;
-  if (!parts && !html) return html;
-  // Middleware may still read or clone a HEAD answer before final disposal.
-  // With a zero-watermark byte stream, an unread HEAD never encodes its HTML.
-  const send = (controller: ReadableByteStreamController) => {
-    // documentStreamParts ends the prefix and starts the suffix with ASCII
-    // whitespace, so neither boundary can split a UTF-16 surrogate pair.
-    if (parts?.prefix) controller.enqueue(htmlEncoder.encode(parts.prefix));
-    if (html) controller.enqueue(htmlEncoder.encode(html));
-    if (parts?.suffix) controller.enqueue(htmlEncoder.encode(parts.suffix));
-    controller.close();
-  };
-  return new ReadableStream(
-    method === 'HEAD' ? { type: 'bytes', pull: send } : { type: 'bytes', start: send },
-  );
+  if (!html && !parts?.prefix && !parts?.suffix) return html;
+  // Keep small GETs eager. Large responses and inspectable HEAD answers
+  // encode only on demand, so cancellation skips all remaining chunks.
+  const limit = 128 * 1024; // UTF-16 units, at most 384 KiB of UTF-8
+  const length = html.length + (parts ? parts.prefix.length + parts.suffix.length : 0);
+  if (method === 'HEAD' || length > limit) {
+    // documentStreamParts guarantees ASCII whitespace at both body boundaries.
+    const segments = [parts?.prefix, html, parts?.suffix].filter((s): s is string => !!s);
+    return new ReadableStream({
+      type: 'bytes',
+      pull(controller) {
+        const segment = segments[0]!;
+        let end = limit;
+        // Leave a high surrogate for the next chunk if its pair could follow.
+        if (end < segment.length && (segment.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
+        controller.enqueue(htmlEncoder.encode(segment.slice(0, end)));
+        if (end < segment.length) segments[0] = segment.slice(end);
+        else segments.shift();
+        if (!segments.length) controller.close();
+      },
+    });
+  }
+  return new ReadableStream({
+    type: 'bytes',
+    start(controller) {
+      if (parts?.prefix) controller.enqueue(htmlEncoder.encode(parts.prefix));
+      if (html) controller.enqueue(htmlEncoder.encode(html));
+      if (parts?.suffix) controller.enqueue(htmlEncoder.encode(parts.suffix));
+      controller.close();
+    },
+  });
 }
 
 /**

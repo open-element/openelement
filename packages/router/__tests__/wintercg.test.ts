@@ -80,6 +80,35 @@ test('GET encodes the rendered body separately from Unicode document markup', as
   expect(scope.headers.get('Cache-Control')).toBe('no-store');
 });
 
+test('large HTML encodes one bounded chunk per pull and stops on cancellation', async () => {
+  const scope = createRequestScope(new Request('https://app.test/'));
+  const limit = 128 * 1024;
+  const html = '字'.repeat(limit - 1) + '🚀' + 'a'.repeat(limit) + '\ud800';
+  const parts = { prefix: html + ' ', suffix: ' ' + html };
+  const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+  try {
+    const reader = documentResponse(scope, html, parts).body!.getReader({ mode: 'byob' });
+    expect(encode).not.toHaveBeenCalled();
+    const first = await reader.read(new Uint8Array(3 * limit));
+    expect(first.value?.length).toBe(3 * (limit - 1));
+    await reader.cancel();
+    expect(encode).toHaveBeenCalledTimes(1);
+  } finally {
+    encode.mockRestore();
+  }
+  const reader = documentResponse(scope, html, parts).body!.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let decoded = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    expect(value.length).toBeLessThanOrEqual(3 * limit);
+    decoded += decoder.decode(value);
+  }
+  expect(decoded).toBe((parts.prefix + html + parts.suffix).replaceAll('\ud800', '\ufffd'));
+  expect(await scope.html(html).text()).toBe(html.replace('\ud800', '\ufffd'));
+});
+
 test('HEAD only encodes HTML if middleware reads it before disposal', async () => {
   const app = getApp();
   const html = '<main>中文 🚀</main>';

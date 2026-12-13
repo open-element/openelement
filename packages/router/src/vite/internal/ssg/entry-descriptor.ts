@@ -280,15 +280,6 @@ export function buildEntryDescriptor(
     declaredTags: options.declaredElementTags,
     declaredHostExports: options.declaredElementHostExports,
   });
-  // Streaming boundary, project-level by construction: the generated streamed
-  // document is flushed in parts and never passes through __renderLayout
-  // (entry-codegen.ts emits __streamBody directly), so a resolved shell would
-  // be silently dropped. The descriptor carries no per-route layout — the
-  // scan records the manifest, not `route.layout` — so the check cannot be
-  // narrowed to the routes that actually resolve a shell; it fails closed for
-  // the whole project instead of admitting a descriptor that would only fail
-  // at request time. The generated route guard (entry-codegen.ts) keeps the
-  // route-level check for descriptors that reach the runtime by another path.
   const reservedTags = new Set([
     ...pageRoutes.map((route) => route.tagName),
     ...islands.map((island) => island.tagName),
