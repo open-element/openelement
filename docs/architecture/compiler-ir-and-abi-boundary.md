@@ -166,8 +166,8 @@ The emitted server entrypoint runs per request:
 Request scope rules:
 
 - no module-level mutable state on the render path; per-request objects only;
-- full-await in **Alpha16b (M14)**: data is awaited before output; no out-of-order
-  fragment streaming (bounded defer is Alpha18);
+- await data and render the page before sending the response. Encoding HTML
+  on demand does not enable out-of-order fragment rendering.
 - server-only modules never enter client graphs (existing guard, #1618);
 - streaming keeps admission, backpressure, cancellation and identity checks.
 
@@ -454,7 +454,7 @@ but it may not be deferred to Alpha17 with a callback or API name.
 
 - Final ABI field set — blocked on packed-consumer evidence (Alpha17 freeze).
 - Cross-module recipe distribution — Alpha17.
-- Bounded defer wire changes — Alpha18.
+- Bounded defer requires a separate wire protocol decision (ADR-0158).
 - Rust/Oxc compiler frontend — post-Alpha18 evaluation.
 
 ## 17. Risks

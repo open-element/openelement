@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { gateStepLists } from './check-generator-gates.ts';
 import { expect, test } from 'vitest';
 import { openNodeTestProjects } from './vitest-node-projects.ts';
-import { parseGateStep } from './gate.ts';
+import { parseGateStep, remainingReleaseSteps } from './gate.ts';
 import {
   GATE_DESCRIPTORS,
   descriptorPhase,
@@ -160,4 +160,44 @@ test('the root release gates differ only in the single producer before all packe
   expect(expand('release:check', publish)).toEqual(
     ordinary.map((step) => (step === pack ? publish : step)),
   );
+});
+
+test('only exact main dispatches reuse full CI browser and packed consumer proofs', () => {
+  const sha = 'b'.repeat(40);
+  const env = {
+    QUALIFIED_CI_SHA: sha,
+    GITHUB_SHA: sha,
+    RELEASE_CANDIDATE_SHA: sha,
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REF: 'refs/heads/main',
+  };
+  const all = [
+    ...descriptorSteps(GATE_DESCRIPTORS.release),
+    ...descriptorSteps(GATE_DESCRIPTORS.packed),
+  ];
+  expect(remainingReleaseSteps(all, {})).toEqual(all);
+  for (const key of Object.keys(env)) {
+    expect(() => remainingReleaseSteps(all, { ...env, [key]: 'missing' })).toThrow('evidence');
+  }
+  const rest = remainingReleaseSteps(all, env);
+  const covered = all.filter((s) => !rest.includes(s));
+  expect(covered).toHaveLength(14);
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/autoflow-ci.yml', import.meta.url),
+    'utf8',
+  );
+  const full = workflow.slice(workflow.indexOf('  e2e-full:'), workflow.indexOf('  bfcache:'));
+  const packed = workflow.slice(
+    workflow.indexOf('  packed-consumer-matrix:'),
+    workflow.indexOf('  fresh-install:'),
+  );
+  for (const s of covered) {
+    const job = s.startsWith('@openelement/tools-release#') ? packed : full;
+    expect(job.split('\n').map((line) => line.trim().replace(/^run: /u, ''))).toContain(
+      'vp run --no-cache --fail-if-no-match --filter ' + s.replace('#', ' '),
+    );
+  }
+  expect(rest).toContain('@openelement/tools-repo#component-abi:stock-consumer:check');
+  expect(rest).toContain('@openelement/tools-release#pack:dry-run');
+  expect(rest).toContain('@openelement/e2e-starter-smoke#gate');
 });

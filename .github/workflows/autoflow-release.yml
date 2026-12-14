@@ -195,8 +195,7 @@ jobs:
         run: node "${GITHUB_WORKSPACE}/tools/release/verify-publish-ci.ts"
 
   # ── Job 2: Release gate on the exact evidence SHA (publish only) ───────
-  # M-T7b: the release train (site build, every www check, coverage, fixture
-  # gates, boundary scans, full browser matrices) runs only after the same-SHA
+  # Reuse the full browser matrices only after the same-SHA
   # CI evidence above passed, on exactly that SHA. Its success is the
   # RELEASE_GATE_PASSED transition; a failed or skipped gate means the
   # Browser-installing jobs pin ubuntu-24.04: Playwright 1.59.1 does not
@@ -248,6 +247,7 @@ jobs:
             abi-matrix-${{ runner.os }}-
       - name: Run the release train gate
         env:
+          QUALIFIED_CI_SHA: ${{ needs.ci-evidence.result == 'success' && github.sha || 'missing' }}
           RELEASE_CANDIDATE_SHA: ${{ github.sha }}
           RELEASE_CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
           RELEASE_CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
@@ -290,8 +290,9 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - name: Pack and verify
+        id: pack-dry-run
         run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
+          vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run --record-packed
           vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack-surface:check
 
       - name: Create initializer alias probe (offline, packed tarball)
@@ -315,6 +316,7 @@ jobs:
       - name: Publish to npm (OIDC trusted publishing)
         id: npm-publish
         env:
+          OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
           CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm -- --release-channel --packages "${CANDIDATE_PACKAGES}"
 

@@ -163,6 +163,38 @@ function readFlag(argv: readonly string[], name: string): string | undefined {
   return value;
 }
 
+// Full CI runs these exact commands in its browser and packed consumer matrices.
+export function remainingReleaseSteps(steps: string[], env: NodeJS.ProcessEnv): string[] {
+  const sha = env.QUALIFIED_CI_SHA;
+  if (sha === undefined) return steps;
+  if (
+    !/^[0-9a-f]{40}$/u.test(sha) ||
+    sha !== env.GITHUB_SHA ||
+    sha !== env.RELEASE_CANDIDATE_SHA ||
+    env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+    env.GITHUB_REF !== 'refs/heads/main'
+  ) {
+    throw new Error('Full CI evidence does not match the release candidate');
+  }
+  const verified = new Set([
+    '@openelement/tools-release#consumer:packaged',
+    '@openelement/tools-release#consumer:packaged-app',
+    '@openelement/tools-release#consumer:packaged-router',
+    '@openelement/tools-release#consumer:packaged-ui',
+    '@openelement/tools-release#consumer:packaged-element',
+    '@openelement/tools-release#consumer:packaged-unocss',
+    '@openelement/www#e2e:browsers',
+    '@openelement/element#browser:gate:full',
+    '@openelement/fixture-router-native-framework#gate',
+    '@openelement/fixture-router-ui-dogfood#gate',
+    '@openelement/fixture-router-static-only#gate',
+    '@openelement/fixture-router-nitro#typecheck',
+    '@openelement/fixture-router-nitro#proof:node',
+    '@openelement/fixture-router-nitro#proof:workers',
+  ]);
+  return steps.filter((step) => !verified.has(step));
+}
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const descriptorName = readFlag(argv, '--descriptor');
@@ -195,7 +227,11 @@ if (import.meta.main) {
       for (const step of steps) console.log(step);
       process.exit(0);
     }
-    const { ok } = await runGate(steps);
+    const { ok } = await runGate(
+      (descriptorName === 'release' || descriptorName === 'packed') && phase === undefined
+        ? remainingReleaseSteps(steps, process.env)
+        : steps,
+    );
     if (!ok) process.exit(1);
   }
 }

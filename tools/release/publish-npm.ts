@@ -34,7 +34,7 @@ import { publishPackage } from './npm-publisher.ts';
 import { COMMANDS, cleanStaleTarballs, selectPackages } from './publish-npm-payload.ts';
 import { gitRef, packPackage, sha256File } from './publish-npm-pack.ts';
 import { publishPackedRelease } from './publish-npm-coordinator.ts';
-import { cleanPackedSource, packedDryRunDigest } from './packed-dry-run.ts';
+import { assertPackedDryRun, cleanPackedSource, packedDryRunDigest } from './packed-dry-run.ts';
 
 // The coordinator re-exports the manifest/publisher surface its behavioral
 // tests import; the implementations live in npm-manifest*.ts / npm-publisher.ts.
@@ -128,13 +128,14 @@ async function main(): Promise<void> {
       packages.map((pkg) => pkg.name).join(' -> '),
   );
 
-  // Remove stale tarballs from previous pack runs so the working tree does not
-  // accumulate `.tgz` artifacts.
-  cleanStaleTarballs(packages);
-
-  const tarballs = await Promise.all(
-    packages.map((pkg) => packPackage(pkg, dependencyMap.get(pkg.name) ?? {})),
-  );
+  const releaseChannel = process.argv.includes('--release-channel');
+  if (releaseChannel && publish && !dryRun) {
+    // Check the whole dry-run set, even when the verified selection is smaller.
+    await assertPackedDryRun(process.cwd(), process.env.OPENELEMENT_PACKED_DRY_RUN_DIGEST ?? '');
+  } else {
+    cleanStaleTarballs(packages);
+    await Promise.all(packages.map((pkg) => packPackage(pkg, dependencyMap.get(pkg.name) ?? {})));
+  }
 
   if (publish && dryRun) {
     // Dry-run: exercise `npm publish --dry-run` for each package, but never
@@ -152,9 +153,7 @@ async function main(): Promise<void> {
     }
   } else if (publish) {
     const candidates = await Promise.all(packages.map(readPackedCandidate));
-    const tags = process.argv.includes('--release-channel')
-      ? candidateTags
-      : (version: string) => [primaryPublishTag(version)];
+    const tags = releaseChannel ? candidateTags : (version: string) => [primaryPublishTag(version)];
     const receipt = await publishPackedRelease(packages, candidates, {
       publishedVersions: npmViewVersions,
       queryIntegrity: registryIntegrity,
@@ -190,7 +189,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`[npm] ${command} complete. Tarballs:`);
-  for (const tar of tarballs) console.log(`  ${tar}`);
+  for (const pkg of packages) console.log(`  ${tarballPath(pkg)}`);
 }
 
 if (import.meta.main) {

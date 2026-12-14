@@ -16,6 +16,8 @@ English | [简体中文](./README.zh.md)
 
 OpenElement is a TSX framework for sites that serve HTML first and add interaction where people need it. Use it for a documentation site with search, a product page with a price calculator, or a form that sends data to a server.
 
+[Try the live counter](https://openelement.org/#home-live-demo) · [Browse examples](./examples/README.md)
+
 ## Start with npm
 
 Use Node.js 24.2 or newer. The project generator installs dependencies for you.
@@ -51,7 +53,7 @@ Open `/hello` at the address printed by the dev server. Click **+** to change th
 2. **Interaction.** The compiler turns `app/islands/my-counter.tsx` into a Custom Element. The Element runtime connects its buttons to the rendered counter when the browser is idle. Try changing the initial value in `signal(0)`.
 3. **Deployment.** Stop the dev server, run `npm run build`, then `npm start`. Only `dist-public/` is for static hosting. Keep `dist/server/` private and run the server for request-time routes such as `/api/ping`. See [deployment options](https://openelement.org/guide/deployment/).
 
-[Build a form](https://openelement.org/guide/tutorial/) · [Choose an example](./examples/README.md) · [Changelog](./CHANGELOG.md)
+[Build a form](https://openelement.org/guide/tutorial/) · [Changelog](./CHANGELOG.md)
 
 The npm command uses `latest`. Run `npm view @openelement/create dist-tags` to compare versions or `npm create @openelement@alpha my-app` to select the alpha channel.
 
@@ -68,6 +70,8 @@ pnpm run dev
 ```
 
 Edit `app/routes/index.tsx` to try the starter's file routing. Stop the dev server, then run `pnpm test`, `pnpm run build`, and `pnpm start` in the generated app. [Starter package](./packages/create/README.md)
+
+[Measure keyed updates in Chromium](./benchmarks/keyed/README.md) with the same browser and workload across revisions. It times synchronous event handling and DOM updates, excluding paint. The [Alpha19 comparison](https://github.com/open-element/openelement/releases/tag/alpha.19) reports separate JFB and e18e measurements.
 
 ## Repository
 
