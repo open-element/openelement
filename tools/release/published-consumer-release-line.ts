@@ -15,6 +15,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { join, resolve } from 'node:path';
 import { formatError } from '@openelement/element';
 import { runWithOutput } from '../lib/process.ts';
+import { releaseTag } from './release-tag.ts';
 import { normalizeVersion } from './published-consumer-gate.ts';
 
 /** Repository root, the default cwd for reading a release line out of git. */
@@ -100,11 +101,6 @@ function readTaggedDevServer(
   };
 }
 
-/** The per-package release tag; older umbrella tags lack a starter Vite pin. */
-function releaseLineTag(version: string): string {
-  return `create-v${normalizeVersion(version)}`;
-}
-
 /**
  * Read the starter vite pin `version`'s release carried, from the release tag's
  * own copy of the create template.
@@ -119,7 +115,7 @@ export async function releaseLineStarterContract(
   version: string,
   cwd: string = repoRoot,
 ): Promise<ReleaseLineStarterContract> {
-  const tag = releaseLineTag(version);
+  const tag = releaseTag(normalizeVersion(version));
   const record = `${tag}:${RELEASE_LINE_TEMPLATE}`;
   const result = await runWithOutput('git', ['show', record], { cwd });
   if (!result.success) {

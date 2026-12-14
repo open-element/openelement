@@ -47,15 +47,9 @@ releaseLineVitePin(version) -> git show <tag>:packages/create/templates/package.
                             -> devDependencies.vite
 ```
 
-- The tag is `create-v<version>` — the T7 per-package form
-  `.github/workflows/autoflow-release.yml` "Create per-package GitHub Releases"
-  creates with `gh release create --target <sha>`. `1.0.0-alpha.15` is the first
-  release that has it (all six `<pkg>-v1.0.0-alpha.15` tags exist).
-- The retired `v<version>` umbrella tag is deliberately **not** a candidate. It
-  is the only record alpha.1–alpha.14 have, and those releases shipped the
-  Vite+ catalog form whose starter carried no vite devDependency of its own —
-  there is no pin to compare, so a fallback would be a compatibility path that
-  can never produce a value.
+- Publication and starter verification share `tools/release/release-tag.ts`.
+  The Alpha19 tag is `alpha.19`. The workflow creates one framework Release
+  at the verified candidate SHA, with the current section of `CHANGELOG.md`.
 - The resolved pin is a required argument to
   `assertPackageManagerNeutralManifest` / `assertStarterIsPackageManagerNeutral`
   — there is **no default**. A default would restore exactly this defect: an
@@ -95,7 +89,7 @@ P6 forbids the parallel mechanism; the tag alone is the single authority.
 | File | Change |
 | --- | --- |
 | `tools/release/published-consumer-qualification.ts` | `releaseLineVitePin()` + `ReleaseLineVitePin`; the pin becomes a required parameter; both published call sites resolve it from the qualified version. `VITE_DEV_PIN` stays for `nodeConsumerManifest` (the harness installs vite itself to satisfy the router's optional peer) and is no longer an implicit expectation. |
-| `tools/release/published-consumer-qualification.test.ts` | Every guard test states its release line explicitly; one regression test pins the alpha.15 shape (a `8.0.16` starter passing under the alpha.15 record and failing under a different one); two tests drive `releaseLineVitePin` against a scratch git repo — T7 tag, absence of a compatibility candidate, missing-tag failure, non-exact pin failure — so the resolver is proven without depending on which tags CI happens to fetch. |
+| `tools/release/published-consumer-qualification.test.ts` | Every guard test states its release line explicitly; one regression test pins the alpha.15 shape (a `8.0.16` starter passing under the alpha.15 record and failing under a different one); two tests drive `releaseLineVitePin` against a scratch git repo — framework tag, absence of a compatibility candidate, missing-tag failure, non-exact pin failure — so the resolver is proven without depending on which tags CI happens to fetch. |
 | `.github/workflows/published-consumers.yml` | `fetch-depth: 0` + `fetch-tags: true` on both checkouts, with the reason inline. |
 
 ## Design-principle check
@@ -131,7 +125,7 @@ P6 forbids the parallel mechanism; the tag alone is the single authority.
 None is needed: this record introduces no compatibility path. It deletes a
 default (the implicit `VITE_DEV_PIN`) rather than adding one, and it accepts
 exactly one tag form. P5 is satisfied by construction — there is nothing here
-to retire later. A release whose `create-v<version>` tag is absent fails closed
+to retire later. A release whose framework tag is absent fails closed
 and names the fetch that restores it.
 
 ## What this record does not do
@@ -142,7 +136,7 @@ and names the fetch that restores it.
   this false negative; the run must still be dispatched and its result recorded
   in the release evidence. A green matrix is not a milestone exit.
 - It does not make pre-T7 releases qualifiable: alpha.1–alpha.14 have no
-  `create-v<version>` tag and no neutral-form starter, so they fail closed with
+  framework tag and no neutral-form starter, so they fail closed with
   the cause named instead of passing silently.
 - It grants no exemption from ADR-0137 §1, and it is not evidence for any P5
   inventory, milestone exit or owner decision (D2).

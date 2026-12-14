@@ -1,12 +1,12 @@
-/** Finish the per-package GitHub Releases for the verified npm candidate. */
-import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+/** Finish the GitHub Release for the verified npm candidate. */
+import { releaseTag } from './release-tag.ts';
 import { runCommand, runWithOutput } from '../lib/process.ts';
 import type { EvidenceSource } from './evidence-bind-contract.ts';
 import { createGhSource } from './evidence-bind-source.ts';
 import { verifyPublishSelection } from './verify-publish-selection.ts';
 
 interface GitHubPublishIo extends Pick<EvidenceSource, 'getTagSha' | 'getRelease'> {
-  roundLog: (pkg: string, tag: string, sha: string) => Promise<string>;
+  changelog: (sha: string) => Promise<string>;
   create: (tag: string, sha: string, title: string, notes: string) => Promise<void>;
 }
 
@@ -18,61 +18,33 @@ function assertTagSha(tag: string, observed: string | null, expected: string): v
   }
 }
 
-export async function publishGitHubReleases(
+export async function publishGitHubRelease(
   selection: { sha: string; version: string; packages: readonly string[] },
   io: GitHubPublishIo,
 ): Promise<void> {
-  const { sha, version, packages } = selection;
-  const rows = await Promise.all(
-    packages.map(async (pkg) => {
-      const tag = `${pkg}-v${version}`;
-      const [tagSha, release] = await Promise.all([io.getTagSha(tag), io.getRelease(tag)]);
-      if (tagSha !== null || release) assertTagSha(tag, tagSha, sha);
-      return { pkg, tag, release };
-    }),
-  );
+  const { sha, version } = selection;
+  const tag = releaseTag(version);
+  const [tagSha, release] = await Promise.all([io.getTagSha(tag), io.getRelease(tag)]);
+  if (tagSha !== null || release) assertTagSha(tag, tagSha, sha);
+  if (release) return;
 
-  const unchanged = RETAINED_PACKAGE_NAMES.map((name) => name.replace('@openelement/', '')).filter(
-    (name) => !packages.includes(name),
-  );
-  const unchangedLine = unchanged.length
-    ? `Unchanged in this round: ${unchanged.join(',')}.`
-    : 'Unchanged in this round: none.';
+  const sections = (await io.changelog(sha)).split(/^## +/mu).slice(1);
+  const [heading, ...body] = (sections[0] ?? '').split('\n');
+  const notes = body.join('\n').trim();
+  if (heading?.trim() !== version || !notes)
+    throw new Error(`Missing CHANGELOG entry for ${version}`);
 
-  for (const { pkg, tag, release } of rows) {
-    if (release) continue;
-    const roundLog = await io.roundLog(pkg, tag, sha);
-    const title = `@openelement/${pkg}@${version}`;
-    const notes = `## @openelement/${pkg} ${version}\n\n${roundLog}\n\n${unchangedLine}`;
-    // Recheck immediately before creation, which may inherit an existing tag.
-    const tagSha = await io.getTagSha(tag);
-    if (tagSha !== null) assertTagSha(tag, tagSha, sha);
-    await io.create(tag, sha, title, notes);
-    assertTagSha(tag, await io.getTagSha(tag), sha);
-  }
+  // An existing tag wins over --target. Recheck after reading the candidate.
+  const current = await io.getTagSha(tag);
+  if (current !== null) assertTagSha(tag, current, sha);
+  await io.create(tag, sha, version, notes);
+  assertTagSha(tag, await io.getTagSha(tag), sha);
 }
 
 async function gitOutput(args: string[]): Promise<string> {
   const result = await runWithOutput('git', args);
   if (!result.success) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
   return result.stdout.trim();
-}
-
-async function packageRoundLog(pkg: string, tag: string, sha: string): Promise<string> {
-  const tags = await gitOutput(['tag', '--list', `${pkg}-v*`, '--sort=-v:refname']);
-  const previous =
-    tags.split('\n').find((value) => value && value !== tag) ||
-    (await gitOutput(['tag', '--list', 'v*', '--sort=-v:refname'])).split('\n')[0];
-  if (!previous) return '(first per-package release; no prior tag)';
-  return (
-    (await gitOutput([
-      'log',
-      '--format=- %h %s',
-      `${previous}..${sha}`,
-      '--',
-      `packages/${pkg}`,
-    ])) || `(no package-path commits since ${previous})`
-  );
 }
 
 if (import.meta.main) {
@@ -95,11 +67,11 @@ if (import.meta.main) {
     CANDIDATE_VERSION,
     CANDIDATE_PACKAGES,
   );
-  await publishGitHubReleases(
+  await publishGitHubRelease(
     { ...selection, sha: CANDIDATE_SHA },
     {
       ...createGhSource(GITHUB_REPOSITORY),
-      roundLog: packageRoundLog,
+      changelog: (sha) => gitOutput(['show', `${sha}:CHANGELOG.md`]),
       create: (tag, sha, title, notes) =>
         runCommand('gh', [
           'release',
@@ -109,7 +81,7 @@ if (import.meta.main) {
           GITHUB_REPOSITORY,
           '--target',
           sha,
-          '--prerelease',
+          '--latest',
           '--title',
           title,
           '--notes',
