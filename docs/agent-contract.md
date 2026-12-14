@@ -248,9 +248,12 @@ the verified snapshot occupies `www/dist` for the existing upload setting.
   packed-consumer matrix and a fresh install. The Router static fixture runs
   its base-path and light-probe tests in one browser matrix. Dispatch AutoFlow
   CI with `full_qualification=true` and the candidate's `expected_sha`.
-- **Release train** (`autoflow-release.yml`): the long gates
-  (`@openelement/tools-repo#gate:release`), the publish path, and the
-  post-publish consumer qualification.
+- **Release train** (`autoflow-release.yml`) reuses the website and Element browser suites,
+  static, native and UI Router gates and Nitro typecheck, Node and Workers
+  proofs and packed consumer checks from Full qualification on the same commit.
+  Local `vp run gate:release`
+  runs them all. Publication verifies the dry-run tarballs again before upload,
+  then qualifies installed consumers against the registry.
 - **Local hooks** in `.githooks/` are installed by `prepare`. Pre-commit checks
   the effective Git author and committer identities before running `fmt:check`
   and lint. Pre-push runs `fmt:check`, lint, Markdown lint, docs index, typecheck,

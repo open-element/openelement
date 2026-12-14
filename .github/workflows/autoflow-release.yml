@@ -112,6 +112,9 @@ on:
         default: ''
         type: string
 
+env:
+  RELEASE_NPM: '12.2.0' # npm 12 minimum for trusted dist-tag writes.
+
 concurrency:
   group: openelement-release
   cancel-in-progress: false
@@ -192,8 +195,7 @@ jobs:
         run: node "${GITHUB_WORKSPACE}/tools/release/verify-publish-ci.ts"
 
   # ── Job 2: Release gate on the exact evidence SHA (publish only) ───────
-  # M-T7b: the release train (site build, every www check, coverage, fixture
-  # gates, boundary scans, full browser matrices) runs only after the same-SHA
+  # Reuse the full browser matrices only after the same-SHA
   # CI evidence above passed, on exactly that SHA. Its success is the
   # RELEASE_GATE_PASSED transition; a failed or skipped gate means the
   # Browser-installing jobs pin ubuntu-24.04: Playwright 1.59.1 does not
@@ -214,9 +216,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-node-workspace
-      # Node is set up by the workspace composite above (same `.node-version`
-      # resolution); this job configures no cache or registry URL, so a second
-      # setup-node step here only re-ran the same install.
+      - name: Verify the release gate selection
+        id: candidate
+        env:
+          OPERATION: ${{ inputs.operation }}
+          EXPECTED_SHA: ${{ github.sha }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+        run: node tools/release/verify-publish-selection.ts
+      - name: Read the registry with the publishing CLI before installing browsers
+        env:
+          PACKAGES: ${{ steps.candidate.outputs.packages }}
+        run: npm exec --yes --package="npm@$RELEASE_NPM" -- node tools/release/registry-preflight.ts
       - uses: ./.github/actions/install-browsers
       # -w pins the workspace ROOT's gate:release: the bare task name would
       # also match @openelement/tools-repo#gate:release and run the train
@@ -234,16 +245,9 @@ jobs:
           key: abi-matrix-${{ runner.os }}-${{ hashFiles('tests/fixtures/abi-matrix/abi-matrix.lock.json', 'tests/fixtures/abi-package/leaf-kit/**', 'packages/*/package.json', 'packages/*/src/**', 'tools/lib/**/*.ts', 'tools/release/**/*.ts', 'tools/repo/version-bump.ts', 'tools/repo/project-constants.ts', 'docs/release/release-state.json', 'pnpm-lock.yaml') }}
           restore-keys: |
             abi-matrix-${{ runner.os }}-
-      - name: Verify the release gate selection
-        id: candidate
-        env:
-          OPERATION: ${{ inputs.operation }}
-          EXPECTED_SHA: ${{ github.sha }}
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_PACKAGES: ${{ inputs.packages }}
-        run: node tools/release/verify-publish-selection.ts
       - name: Run the release train gate
         env:
+          QUALIFIED_CI_SHA: ${{ needs.ci-evidence.result == 'success' && github.sha || 'missing' }}
           RELEASE_CANDIDATE_SHA: ${{ github.sha }}
           RELEASE_CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
           RELEASE_CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
@@ -286,8 +290,9 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - name: Pack and verify
+        id: pack-dry-run
         run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
+          vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run --record-packed
           vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack-surface:check
 
       - name: Create initializer alias probe (offline, packed tarball)
@@ -295,7 +300,7 @@ jobs:
 
       # Dist-tag writes over trusted publishing need npm >= 12.2.0.
       - name: Install pinned npm (dist-tag OIDC floor)
-        run: npm install -g npm@12.2.0 # zizmor: ignore[adhoc-packages] — exact version required for dist-tag over trusted publishing
+        run: npm install -g "npm@$RELEASE_NPM" # zizmor: ignore[adhoc-packages] — pinned in workflow env
 
       - name: Re-verify operation, SHA, version and package set (pre-publish)
         id: candidate
@@ -311,6 +316,7 @@ jobs:
       - name: Publish to npm (OIDC trusted publishing)
         id: npm-publish
         env:
+          OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
           CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm -- --release-channel --packages "${CANDIDATE_PACKAGES}"
 
@@ -398,7 +404,7 @@ jobs:
           node-version-file: .node-version
           registry-url: 'https://registry.npmjs.org'
       - name: Install pinned npm (dist-tag OIDC floor)
-        run: npm install -g npm@12.2.0 # zizmor: ignore[adhoc-packages] — pinned exact version; npm dist-tag over trusted publishing requires npm >= 12.2.0 (npm docs), and the runner's bundled npm is older
+        run: npm install -g "npm@$RELEASE_NPM" # zizmor: ignore[adhoc-packages] — pinned in workflow env
       - name: Re-point the channel tag for the selected packages
         # Inputs travel through env, never interpolated into the script body
         # (zizmor template-injection): a dispatch input is arbitrary text.

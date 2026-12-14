@@ -24,7 +24,6 @@ import {
   type ReleaseReceipt,
 } from './publish-npm-release.ts';
 import {
-  DEFAULT_FIELD_DELAYS_MS,
   NpmSlowPropagationError,
   NpmVerifyTimeoutError,
   NpmViewError,
@@ -675,16 +674,31 @@ test('verifyNpmRelease enforces the total budget across packages and fields (M-T
   expect(queries).toEqual(0);
 });
 
-test('verifyNpmRelease parallel worst case fits the total budget (M-T6)', () => {
-  // Six packages verify concurrently, two fields each: the wall-clock sleep
-  // worst is one package's two ladders, which must sit inside the total cap
-  // with room for publish, alias re-point, and registry sync. Query latency
-  // adds on top; a hung query is bounded by the workflow job timeout.
-  // The sum is a plain number, not one of the ladder's literal delay values:
-  // without the explicit accumulator type, `reduce` constrains it to the
-  // tuple's element union and rejects `total + delay`.
-  const fieldSum = DEFAULT_FIELD_DELAYS_MS.reduce<number>((total, delay) => total + delay, 0);
-  expect(2 * fieldSum).toBeLessThan(VERIFY_TOTAL_BUDGET_MS);
+test('fresh tarballs can take five minutes to propagate before tag writes', async () => {
+  let elapsed = 0;
+  let tagged = false;
+  await verifyNpmRelease({
+    version: '1.0.0',
+    packages: ['element'],
+    integrity: new Map([['@openelement/element', 'sha512-example']]),
+    clock: () => elapsed,
+    sleep: (ms) => {
+      elapsed += ms;
+      return Promise.resolve();
+    },
+    query: (_, field) => {
+      if (field !== 'dist.integrity') return Promise.resolve('1.0.0');
+      if (elapsed < 300_000) throw new NpmViewError('pending upload', true);
+      return Promise.resolve('sha512-example');
+    },
+    reconcileTags: () => {
+      expect(elapsed).toBeGreaterThanOrEqual(300_000);
+      tagged = true;
+      return Promise.resolve();
+    },
+  });
+  expect(tagged).toBe(true);
+  expect(elapsed).toBeLessThan(VERIFY_TOTAL_BUDGET_MS);
 });
 
 test('verifyNpmRelease does not retry malformed registry responses', async () => {

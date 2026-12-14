@@ -17,24 +17,8 @@ import {
   tryParseLineVersion,
 } from '../lib/version.ts';
 
-// ---------------------------------------------------------------------------
-// npm release verification
-//
-// Post-publish registry verification: exact-version and dist-tag checks with
-// a bounded per-field retry ladder, plus the same-line predecessor continuity
-// invariant (#869-2.5) so a release can never skip a number.
-//
-// Budget discipline (M-T6): the old ladder slept 710s per field and every
-// package verified serially — 1420s for one package's two fields already
-// breaks the release job's 20-minute ceiling, and six packages stacked to
-// 142-213min worst case. The ladder below is ceiling-derived: each field gets
-// at most 110s of sleeps, packages verify concurrently, and a total deadline
-// caps the whole phase at 15 minutes. The per-field attempt counts are logged
-// so a future schedule can be fitted to measured propagation p95 from real
-// release runs; until then the ceiling arithmetic above is the stated basis.
-// ---------------------------------------------------------------------------
-
-/** Per-field retry ladder: 110s of sleeps worst case (M-T6). */
+// The first read of a fresh tarball can lag several minutes. Keep the
+// ordinary tag and predecessor schedule short under the same deadline.
 export const DEFAULT_FIELD_DELAYS_MS = [0, 5_000, 15_000, 30_000, 60_000] as const;
 
 /**
@@ -173,6 +157,16 @@ interface VerifyRuntime {
   log?: (message: string) => void;
 }
 
+async function waitForAttempt(runtime: VerifyRuntime, label: string, delay: number): Promise<void> {
+  if (runtime.clock() + delay >= runtime.deadline)
+    throw new NpmVerifyTimeoutError(label, 'total verification budget exceeded');
+  if (delay > 0) {
+    await runtime.sleep(delay);
+    if (runtime.clock() >= runtime.deadline)
+      throw new NpmVerifyTimeoutError(label, 'total verification budget exceeded');
+  }
+}
+
 async function verifyField(
   label: string,
   specifier: string,
@@ -185,11 +179,7 @@ async function verifyField(
   let lastDiagnostic = '';
 
   for (let attempt = 0; attempt < runtime.delaysMs.length; attempt++) {
-    if (runtime.clock() >= runtime.deadline) {
-      throw new NpmVerifyTimeoutError(label, 'total verification budget exceeded');
-    }
-    const delay = runtime.delaysMs[attempt];
-    if (delay > 0) await runtime.sleep(delay);
+    await waitForAttempt(runtime, label, runtime.delaysMs[attempt]);
     try {
       const observed = await runtime.query(specifier, field);
       answered = true;
@@ -232,11 +222,7 @@ async function readPublishedVersions(
   let lastDiagnostic = '<not queried>';
   let answered = false;
   for (let attempt = 0; attempt < runtime.delaysMs.length; attempt++) {
-    if (runtime.clock() >= runtime.deadline) {
-      throw new NpmVerifyTimeoutError(label, 'total verification budget exceeded');
-    }
-    const delay = runtime.delaysMs[attempt];
-    if (delay > 0) await runtime.sleep(delay);
+    await waitForAttempt(runtime, label, runtime.delaysMs[attempt]);
     try {
       const raw = await runtime.query(packageName, 'versions');
       answered = true;
@@ -323,6 +309,12 @@ export async function verifyNpmRelease(options: VerifyNpmReleaseOptions): Promis
 
   if (options.integrity) {
     const expectedByName = options.integrity;
+    const propagation = options.delaysMs
+      ? runtime
+      : {
+          ...runtime,
+          delaysMs: [...DEFAULT_FIELD_DELAYS_MS, 60_000, 60_000, 60_000, 60_000, 60_000],
+        };
     await Promise.all(
       options.packages.map((shortName) => {
         const name = `@openelement/${shortName}`;
@@ -333,7 +325,7 @@ export async function verifyNpmRelease(options: VerifyNpmReleaseOptions): Promis
           `${name}@${options.version}`,
           'dist.integrity',
           integrity,
-          runtime,
+          propagation,
         );
       }),
     );

@@ -4,7 +4,8 @@ Project scaffolding CLI for openElement applications.
 
 Docs and guides: <https://openelement.org>.
 
-Use `npm view @openelement/create dist-tags` to check the published versions.
+The default command currently runs `@openelement/create@1.0.0-alpha.19`.
+Check the current tags with `npm view @openelement/create dist-tags`.
 
 `@openelement/create` generates a new openElement project from ONE template —
 the showcase starter: a static-first landing page with two islands, a static

@@ -16,6 +16,8 @@
 
 OpenElement 是一个 TSX 框架，先提供 HTML，再为需要交互的部分加载 JavaScript。它适合带搜索的文档站、内置价格计算器的商品页，以及向服务端提交数据的表单。
 
+[在线试用计数器](https://openelement.org/zh/#home-live-demo) · [浏览示例](./examples/README.md)
+
 ## 通过 npm 开始
 
 需要 Node.js 24.2 或更新版本。脚手架会自动安装依赖。
@@ -51,7 +53,7 @@ export default definePage(HelloPage, { head: { title: 'Hello' } });
 2. **局部交互。** 编译器将 `app/islands/my-counter.tsx` 编译成自定义元素。浏览器空闲时，Element 运行时为已渲染的计数器绑定按钮事件。试试修改 `signal(0)` 中的初始值。
 3. **部署。** 停止开发服务器，运行 `npm run build`，再运行 `npm start`。静态托管只上传 `dist-public/`。`dist/server/` 应保持私有，`/api/ping` 等需要在请求时执行的路由还需部署服务端。详见[部署指南](https://openelement.org/zh/guide/deployment/)。
 
-[添加表单](https://openelement.org/zh/guide/tutorial/) · [选择示例](./examples/README.md) · [更新日志](./CHANGELOG.md)
+[添加表单](https://openelement.org/zh/guide/tutorial/) · [更新日志](./CHANGELOG.md)
 
 默认命令使用 npm 的 `latest` 标签。运行 `npm view @openelement/create dist-tags` 比较版本，或用 `npm create @openelement@alpha my-app` 选择 alpha 渠道。
 
@@ -68,6 +70,8 @@ pnpm run dev
 ```
 
 编辑 `app/routes/index.tsx` 即可体验文件路由。停止开发服务器后，在生成的应用目录运行 `pnpm test`、`pnpm run build` 和 `pnpm start`。[脚手架包](./packages/create/README.md)
+
+按[Chromium 列表更新测试说明](./benchmarks/keyed/README.md)，在相同浏览器和负载下比较两个版本。脚本测量同步事件处理和 DOM 更新耗时，不含绘制。[Alpha19 发布说明](https://github.com/open-element/openelement/releases/tag/alpha.19)另列 JFB 和 e18e 的实测结果。
 
 ## 仓库结构
 
