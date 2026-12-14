@@ -10,7 +10,7 @@ Generic checks are delegated directly to mature tools: gitleaks, CodeQL, depende
 
 Executable specifications live in explicit fixtures, not in `tools/`. Source fixtures diagnose development regressions; release admission accepts only packed or published consumers installed outside the workspace. Test layers stay separate: vitest owns pure semantics and the Router’s Node HTTP contracts, vitest browser mode with the Playwright provider owns compiled Custom Element browser conformance — Chromium-only on the PR layer, the full Chromium/Firefox/WebKit matrix on the release train — and Playwright owns document/application E2E.
 
-A release is bound to one exact candidate SHA. Required CI, human review, a fresh independent verifier, Trusted Publishing/OIDC, package provenance, and explicit maintainer approval establish release trust. Git tags preserve pre-1.0 source history; GitHub Releases begin with `1.0.0-alpha.1` and release tooling must work with no older Release objects.
+A release is bound to one exact candidate SHA. Before browser installation, a read-only job uses the pinned publishing CLI to check registry metadata and integrity for each selected package. After upload, fresh tarballs get up to 410 seconds of retry delays within the shared 15-minute verification budget. A retry checks the exact tarball integrity before skipping an existing version. Required CI, human review, a fresh independent verifier, Trusted Publishing/OIDC, package provenance, and explicit maintainer approval establish release trust. Git tags preserve pre-1.0 source history; GitHub Releases begin with `1.0.0-alpha.1` and release tooling must work with no older Release objects.
 
 ## Evidence provenance
 

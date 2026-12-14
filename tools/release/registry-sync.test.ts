@@ -16,6 +16,7 @@
  */
 
 import { expect, test, vi } from 'vitest';
+import { checkPublishedPackage } from './registry-preflight.ts';
 import { npmView } from './npm-release-verifier.ts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -402,6 +403,13 @@ test('one npm response must provide well-formed tags and versions together', asy
       stderr: 'piped',
     });
     const record = { 'dist-tags': distTags, versions: [VERSION] };
+    respond([record]);
+    respond(['sha512-' + 'A'.repeat(86) + '==']);
+    await expect(checkPublishedPackage('element')).resolves.toBeUndefined();
+    respond([record]);
+    respond(['malformed']);
+    await expect(checkPublishedPackage('element')).rejects.toThrow('SHA-512');
+
     respond([record]);
     await expect(npmRegistryEvidence(name)).resolves.toEqual({ distTags, versions: [VERSION] });
     respond([record, record]);
