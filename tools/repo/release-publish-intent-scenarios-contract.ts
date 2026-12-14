@@ -232,7 +232,7 @@ export function registerScenarios(ctx: IntentHarness): void {
       ['openelement-release environment', 'environment: openelement-release'],
       ['npm OIDC trusted publishing', 'id-token: write'],
       ['publish:npm step', 'publish:npm'],
-      ['per-package GitHub Releases', 'publish-github-release.ts'],
+      ['framework GitHub Release', 'publish-github-release.ts'],
       ['npm registry url', 'registry.npmjs.org'],
       ['pack surface check', 'pack-surface:check'],
       ['post-publish consumers', 'published-consumers.yml'],

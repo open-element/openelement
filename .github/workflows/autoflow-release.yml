@@ -55,7 +55,7 @@ name: Release
 #                         `release-gate` (a dispatch can no longer skip it).
 #   PUBLISHING            the "Publish to npm (OIDC trusted publishing)" step.
 #   PUBLISHED             registry verification inside publish:npm, then the
-#                         per-package tag/Release step.
+#                         framework tag/Release step.
 #   POST_PUBLISH_VERIFIED registry-state read-back and either the full consumer
 #                         matrix (3 OS) or a registry install for a subset.
 #   Fail-closed rule: a missing piece — no successful exact-SHA main push or
@@ -72,8 +72,8 @@ name: Release
 # | dispatch, operation=repoint                   | dispatch-guard → repoint         | dist-tag writes only                  |
 # | dispatch, operation=publish, evidence or gate | dispatch-guard → ci-evidence →   | none (publish-side jobs stay skipped) |
 # | red                                           | release-gate                     |                                       |
-# | dispatch, operation=publish, all gates green  | dispatch-guard → ci-evidence →   | npm publish + per-package tags +      |
-# |                                               | release-gate → release →         | GitHub Releases + registry read-back  |
+# | dispatch, operation=publish, all gates green  | dispatch-guard → ci-evidence →   | npm publish + framework tag +      |
+# |                                               | release-gate → release →         | GitHub Release + registry read-back  |
 # |                                               | post-publish-consumers           | + published-consumer qualification    |
 #
 # The single-file shape is deliberate: each package's npm Trusted Publisher
@@ -275,8 +275,6 @@ jobs:
         with:
           # Dispatch-only workflow: the dispatched SHA IS the CI-verified,
           # gate-passed candidate (ci-evidence refused anything else).
-          # Tags ride along explicitly: the per-package Release notes read
-          # the previous package tag for the round's commit list.
           ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
@@ -332,14 +330,7 @@ jobs:
           path: docs/release/release-state.json
           if-no-files-found: error
 
-      # T7 per-package tags + format-A notes: one Release object per shipped
-      # package on its own `<pkg>-v<version>` tag (the single `v<version>`
-      # umbrella tag is retired). Each body carries that package's round
-      # (package-path commits since its last tag, falling back to the last
-      # umbrella tag on the first split) plus the one "unchanged" sentence
-      # naming the packages that did not ship. gh creates the tag
-      # server-side — the job holds no push identity for `git push`.
-      - name: Create per-package GitHub Releases
+      - name: Create framework GitHub Release
         env:
           CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
           CANDIDATE_SHA: ${{ github.sha }}

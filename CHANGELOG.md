@@ -2,104 +2,78 @@
 
 ## 1.0.0-alpha.19
 
-Source candidate `1.0.0-alpha.19` (unpublished). Node.js 24.2 or newer.
-[Release state](./docs/release/release-state.json)
+Alpha19 makes nested TSX lists easier to write, keeps form state alive during
+more page edits and sends less JavaScript to interactive pages.
 
-Alpha19 expands ordinary TSX support, unifies route matching and reduces
-the JavaScript delivered to interactive pages.
+Use Node.js 24.2 or newer. Start a project with
+`npm create @openelement@1.0.0-alpha.19 my-app`, then run `npm run dev` in
+`my-app`. The [getting started guide](https://openelement.org/guide/getting-started/)
+walks through your first page.
 
-### Routing (#1854, #1856)
+### What changes in an application
 
-- The client router, WinterCG dispatcher and static server share one matcher.
-  Router uses `@openelement/url-pattern-list` 0.6.7. A leading `//` in a
-  pathname stays part of the path, so `//a` and `/a` have distinct identities.
-- With a GET-only method object in `api/new.ts` and a function in
-  `api/[id].ts`, `GET /api/new` selects the static route. `POST /api/new`
-  returns 405 with `Allow: GET, HEAD` instead of invoking the dynamic handler.
+- **TSX and lists.** Write conditional rows, nested lists, mapper locals and
+  component prop spreads directly in TSX. The compiler follows type-only
+  imports and TypeScript path aliases. Server rendering and client adoption
+  agree on sparse arrays, local evaluation order and duplicate keys.
+  New native rows skip redundant attribute reads on mount. Updates still
+  check live DOM values to repair external edits and support mutable objects.
+- **Page edits.** Changing a single literal text node in an eligible static
+  page can now preserve the document, selection and interactive islands
+  without rerunning loaders. A syntax error leaves the working page visible.
+  Structural edits and ambiguous matches still trigger a reload.
+- **Server responses.** Pages, form actions, 404s and errors encode HTML
+  segments as the consumer reads them. HEAD and cancellation can skip unused
+  work. Loaders and rendering still finish before the response starts.
+  Static pages can ship without scripts or an activation manifest.
+- **Routing.** The client, WinterCG dispatcher and static server share a
+  matcher. A GET-only `api/new.ts` takes precedence over `api/[id].ts`.
+  A POST to `/api/new` returns 405 with `Allow: GET, HEAD`. Paths beginning
+  with `//` remain distinct from paths beginning with a single slash.
+- **Starter and docs.** The starter follows the website's design. Search
+  prioritizes full title matches among visible results. The
+  [order editor](https://github.com/open-element/openelement/tree/alpha.19/examples/order-editor)
+  shows the same workflow in JSX and TSX.
 
-### Ordinary TSX authoring (#1854)
+### Alpha18 and Alpha19 on the same Apple M2
 
-- Nested lists, conditional rows and component prop spreads compile; mapper
-  locals run in authored order, and SSR and client adoption agree on sparse
-  arrays and reads before local initialization.
-- Guards keep their returns, including concatenated text and template text;
-  async event handlers and local async function listeners are admitted;
-  barrel and star re-exports, aliases and named default components resolve
-  through the same admission.
-- Typed props resolve through the project: relative type-only imports, named
-  export lists, preferred type files and `paths` aliases all participate, and
-  an unresolvable project type is refused rather than silently degraded.
+These are local production builds of `1.0.0-alpha.18` and `1.0.0-alpha.19`
+using selected workloads from two independent benchmark suites. They do
+not establish an upstream ranking or predict performance on other machines.
 
-### SSR list adoption (#1854)
+[JS Framework Benchmark](https://github.com/krausest/js-framework-benchmark)
+used a keyed 1,000-row table in headless Chrome 158.0.8127.109. Times are
+medians of 15 retained samples per case. Total time includes rendering.
+The script column measures just the JavaScript portion.
 
-- Entry templates can contain conditions, nested lists, component references
-  and children projections; SSR emits the anchor, one key marker per item and
-  the list end, evaluating the items expression once and each key once.
-- Mapper-local declarations run in a fresh lexical scope on SSR, mount, claim
-  and reuse; a failed initializer leaves the previous entry bindings available
-  to already active slots; matching consumes duplicate key tokens in occurrence
-  order.
+| Operation | Alpha18 total | Alpha19 total | Alpha18 script | Alpha19 script |
+| --- | ---: | ---: | ---: | ---: |
+| Update every tenth row (`03_update10th1k_x16`) | 25.7 ms | 20.9 ms | 7.2 ms | 4.2 ms |
+| Swap two rows (`05_swap1k`) | 31.1 ms | 26.4 ms | 9.5 ms | 5.1 ms |
 
-### Development and delivery (#1855)
+The table application's JavaScript fell from 18,886 to 14,541 bytes gzip
+(23% smaller). This includes application code and shared chunks. Swapping
+still reads unchanged rows, so the cost grows with the list.
 
-- Eligible edits to a single literal text node on an unconditional page return
-  can update the page in place without rerunning loaders. Structural edits
-  can still reload the document. Incomplete saves show a syntax error while
-  keeping the working page visible.
-- The project type resolver reuses parsed TypeScript source files when path
-  and text match. Scanner module facts are frozen to prevent cross-scanner
-  mutations. Declaration changes invalidate dependent owners, with a full
-  reset for untracked declarations.
-- Static output can omit client scripts and the activation manifest. Interactive
-  pages load island code using the document catalogue. The compiler skips
-  redundant callable checks for inline arrow handlers and retains runtime
-  validation for dynamic handlers.
-- Large HTML responses encode in chunks on demand. Page loaders and rendering
-  still finish before the document response starts. A cancelled response can
-  skip the remaining encoding work.
+[e18e framework performance](https://github.com/e18e/framework-performance)
+ran the SSR throughput workload on Node.js 24.18.0. Both versions returned
+1,000 rows in 99,563 bytes of HTML with no scripts. Across 5 runs,
+median throughput moved from 265.0 to 521.7 requests per second.
+The separate initial-load HTML measured 786 bytes gzip in both versions.
 
-### Build, packaging and evidence (#1854)
+### Before upgrading
 
-- Declaration generation moved to Oxc; the build reuses parsed IR, compacts
-  island claims and shares one pack staging workspace across all six packages.
-  Independent no-emit checks run concurrently, and 23 generated article routes
-  were deduplicated.
-- Phase 1 declared bundle closures, including the site chrome stylesheet, are
-  sealed into `dist-public` and `publish-manifest.json`; unreferenced plugin
-  `emitFile` notes stay private.
-- New examples: `examples/order-editor` (paired JSX and TSX consumers),
-  `examples/quote` and `examples/standalone-vite`. Property-based, differential
-  and bounded-exhaustive suites cover the router, the element runtime and the
-  compiler, alongside the three-engine browser qualification.
+- Rebuild deployment output. Router accepts only v3 publish manifests.
+  Verify the result with `npx oe publish --check`.
+- Package islands need a `./manifest` export. Router reads the declaration
+  without running the package root. The UI instance-state export and
+  Element's internal styles entry have been removed.
+- Use `head.stylesheets` and `head.scripts` for external resources and the
+  Vite plugin's `criticalAssets` for preloads and inline critical CSS.
+- Restart Node after adding or removing a nested `package.json` that changes
+  package scope. An in-process Vite restart can retain the old scope.
 
-### Runtime and tooling
-
-- Injected Router patterns receive the string input defined by the public
-  `RoutePattern.exec` contract. Element telemetry disposers follow individual
-  registrations, including successive registrations of the same callback.
-- The build CLI revokes its previous publish record before loading Vite
-  config, including when the prior build used a custom output directory.
-  Router writes and accepts only v3 publish manifests. The manifest records
-  which build produced the output. Verify it with `npx oe publish --check`.
-- A failed island import now emits one `vite:preloadError` event. Applications
-  that cancel its default handling can continue to manage recovery.
-
-### Package and configuration changes
-
-- Package islands require a `./manifest` export. Router reads declarations
-  from that module without executing the package root.
-- Use `head.stylesheets` and `head.scripts` for external resources. Configure
-  preloads and inline critical CSS with the Vite plugin’s `criticalAssets`.
-- Removed the UI instance-state export and Element’s internal styles entry.
-
-### Known limits
-
-- Local compiler, keyed-table and SSR measurements cover individual workloads.
-  The full e18e 12-key comparison remains outstanding. The three JFB script
-  targets withdrawn in Alpha18 remain withdrawn.
-- Restart the Node process after adding or removing a nested `package.json`
-  that changes a module's package scope during development. Node can retain
-  the old scope across an in-process Vite restart.
+[Full comparison](https://github.com/open-element/openelement/compare/alpha.18...alpha.19)
 
 ## 1.0.0-alpha.18
 

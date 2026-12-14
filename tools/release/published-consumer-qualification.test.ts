@@ -1,3 +1,4 @@
+import { releaseTag } from './release-tag.ts';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -502,14 +503,14 @@ test('a tagged create template qualifies its rendered starter independently of t
   const { repo, git } = await scratchReleaseRepo();
   try {
     const version = resolveVersions().element;
-    git('tag', 'create-v' + version);
+    git('tag', releaseTag(version));
     const create = join(repo, 'packages/create');
     await writeFile(join(create, 'src/version.ts'), '');
     await writeFile(join(create, 'templates/package.json.tmpl'), '{}');
     const release = await releaseLineStarterContract('v' + version, repo);
     expect(release).toEqual({
       ...releaseLine(VITE_DEV_PIN),
-      source: `create-v${version}:packages/create/templates/package.json.tmpl`,
+      source: `${releaseTag(version)}:packages/create/templates/package.json.tmpl`,
     });
     const starter = await buildTemplates(resolveVersions(), 'test-app');
     for (const file of ['package.json', 'pnpm-workspace.yaml']) {
@@ -553,13 +554,13 @@ test('tagged starters require a workspace and literal dev-server pins', async ()
   try {
     await writeFile(join(repo, 'packages/create/src/version.ts'), '');
     git('commit', '-qam', 'missing pins');
-    git('tag', 'create-v0.0.6');
+    git('tag', '0.0.6');
     await expect(releaseLineStarterContract('0.0.6', repo)).rejects.toThrow(
       'literal dev-server overrides',
     );
     await rm(join(repo, 'packages/create/templates/pnpm-workspace.yaml.tmpl'));
     git('commit', '-qam', 'missing workspace');
-    git('tag', 'create-v0.0.7');
+    git('tag', '0.0.7');
     await expect(releaseLineStarterContract('0.0.7', repo)).rejects.toThrow(
       'no pnpm workspace template',
     );
@@ -576,7 +577,7 @@ test('release line fails closed on a tag whose template pins no exact vite', asy
       JSON.stringify({ devDependencies: { vite: '^8.0.0' } }),
     );
     git('commit', '-qam', 'a range is not a pin');
-    git('tag', 'create-v0.0.4');
+    git('tag', '0.0.4');
     const err = await assertRejectsIncludes(
       () => releaseLineStarterContract('0.0.4', repo),
       Error,
@@ -616,7 +617,7 @@ export const DEV_SERVER_DEPENDENCY_OVERRIDES = { minimatch: '${taggedPin}' } as 
     await writeFile(join(create, 'templates', workspaceFile + '.tmpl'), workspaceText);
     git('add', '.');
     git('commit', '-qm', 'enable the override');
-    git('tag', `create-v${version}`);
+    git('tag', releaseTag(version));
     await writeFile(versionSource, 'export const DEV_SERVER_DEPENDENCY_OVERRIDES = {} as const;');
 
     const release = await releaseLineStarterContract(version, repo);

@@ -1,4 +1,4 @@
-/** GitHub data used by the publish CI guard and the per-package Release writer. */
+/** GitHub data used by the publish CI guard and the framework Release writer. */
 /** The workflow whose runs are the qualification evidence. */
 export const EVIDENCE_WORKFLOW = 'autoflow-ci.yml';
 
