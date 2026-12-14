@@ -16,6 +16,7 @@
  */
 
 import { expect, test, vi } from 'vitest';
+import { npmView } from './npm-release-verifier.ts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -400,6 +401,28 @@ test('one npm response must provide well-formed tags and versions together', asy
       stdout: 'piped',
       stderr: 'piped',
     });
+    const record = { 'dist-tags': distTags, versions: [VERSION] };
+    respond([record]);
+    await expect(npmRegistryEvidence(name)).resolves.toEqual({ distTags, versions: [VERSION] });
+    respond([record, record]);
+    await expect(npmRegistryEvidence(name)).rejects.toThrow('both dist-tags and versions');
+    for (const field of ['version', 'dist-tags.alpha', 'dist.integrity']) {
+      const value = field === 'dist.integrity' ? 'sha512-example' : VERSION;
+      for (const result of [value, [value]]) {
+        respond(result);
+        await expect(npmView(name, field)).resolves.toBe(value);
+      }
+      for (const invalid of [[], [value, value], [1]]) {
+        respond(invalid);
+        await expect(npmView(name, field)).rejects.toThrow('Unexpected npm value');
+      }
+    }
+    for (const versions of [[VERSION], ['1.0.0-alpha.1', VERSION]]) {
+      respond(versions);
+      await expect(npmView(name, 'versions')).resolves.toBe(JSON.stringify(versions));
+    }
+    respond([[VERSION]]);
+    await expect(npmView(name, 'versions')).rejects.toThrow('Unexpected npm value');
     respond({ 'dist-tags': distTags });
     await expect(npmRegistryEvidence(name)).rejects.toThrow('both dist-tags and versions');
     respond({ 'dist-tags': distTags, versions: [VERSION, 1] });

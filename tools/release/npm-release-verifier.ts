@@ -115,10 +115,15 @@ export async function npmView(specifier: string, field: string): Promise<string>
   } catch (error) {
     throw new NpmViewError(`Invalid npm JSON for ${specifier} ${field}: ${error}`, false);
   }
+  // npm 12 wraps scalar fields in a result list, but versions is itself
+  // a flat list even when the registry has only one published version.
+  if (Array.isArray(value)) {
+    if (field === 'versions' && value.every((entry) => typeof entry === 'string')) {
+      return JSON.stringify(value);
+    }
+    if (field !== 'versions' && value.length === 1) value = value[0];
+  }
   if (typeof value !== 'string') {
-    // Array-valued fields (e.g. `versions`) keep their JSON encoding so the
-    // string contract holds; callers JSON.parse it back (predecessor check).
-    if (Array.isArray(value)) return JSON.stringify(value);
     throw new NpmViewError(`Unexpected npm value for ${specifier} ${field}`, false);
   }
   return value;

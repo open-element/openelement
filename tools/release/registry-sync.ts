@@ -110,6 +110,8 @@ export async function npmRegistryEvidence(packageName: string): Promise<Registry
       `npm view ${packageName} dist-tags versions returned invalid JSON: ${String(error)}`,
     );
   }
+  // npm 12 wraps a single multi-field record in a result list.
+  if (Array.isArray(answer) && answer.length === 1) answer = answer[0];
   if (
     typeof answer !== 'object' ||
     answer === null ||
