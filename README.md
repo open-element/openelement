@@ -2,25 +2,22 @@
   <img src="./www/public/favicon.svg" alt="openElement logo" width="64" height="64" />
 </p>
 
-# OpenElement
+# openElement
 
 <p align="center">
   <a href="https://www.bestpractices.dev/projects/16052"><img src="https://www.bestpractices.dev/projects/16052/badge" alt="OpenSSF Best Practices: passing" /></a>
   <img src="https://img.shields.io/npm/v/%40openelement%2Frouter" alt="npm version" />
-  <img src="https://badgen.net/npm/dm/%40openelement%2Felement" alt="npm monthly downloads" />
-  <img src="https://img.shields.io/badge/license-MIT-blue" alt="license: MIT" />
-  <img src="https://img.shields.io/badge/node-%3E%3D24.2-informational" alt="node: >=24.2" />
 </p>
 
-English | [简体中文](./README.zh.md)
+English · [简体中文](./README.zh.md) · [Documentation](https://openelement.org/guide/getting-started/) · [Live demo](https://openelement.org/#home-live-demo)
 
-OpenElement is a TSX framework for sites that serve HTML first and add interaction where people need it. Use it for a documentation site with search, a product page with a price calculator, or a form that sends data to a server.
+**openElement is a TSX framework for building HTML pages with interactive components.** Write a page once, then choose whether to render it at build time or on each request. The compiler turns interactive parts into custom elements called islands. Each island can start up on its own schedule.
 
-[Try the live counter](https://openelement.org/#home-live-demo) · [Browse examples](./examples/README.md)
+A documentation site can serve an article as static HTML and load JavaScript for search. A team workspace can render private notes on the server and connect just the notes list to live updates.
 
-## Start with npm
+## Try it with Node.js 24.2+
 
-Use Node.js 24.2 or newer. The project generator installs dependencies for you.
+openElement is in alpha. APIs may change between releases. The starter installs dependencies for you.
 
 ```sh
 npm create @openelement my-app
@@ -28,38 +25,51 @@ cd my-app
 npm run dev
 ```
 
-Create `app/routes/hello.tsx` in the generated app. This page uses the starter’s counter.
+Create `app/routes/score.tsx` in the new project. Reuse the starter’s counter twice to make a scoreboard.
 
 ```tsx
 import { definePage } from '@openelement/router';
 
-export function HelloPage() {
+export function Scoreboard() {
   return (
     <section>
-      <h1>Hello, openElement</h1>
+      <h1>Scoreboard</h1>
+      <h2>Home</h2>
+      <my-counter></my-counter>
+      <h2>Away</h2>
       <my-counter></my-counter>
     </section>
   );
 }
 
-export default definePage(HelloPage, { head: { title: 'Hello' } });
+export default definePage(Scoreboard, { head: { title: 'Scoreboard' } });
 ```
 
-Open `/hello` at the address printed by the dev server. Click **+** to change the count from 0 to 1. Reload with JavaScript disabled to see the heading and initial count in the HTML.
+Open `/score` on the dev server. Click **+** under Home. The away score stays at zero. Now disable JavaScript and reload. Both initial scores are still in the HTML.
 
-## From page to deployment
+The [counter](./packages/create/templates/app/islands/my-counter.tsx.tmpl) creates a separate `signal(0)` for each instance. Its `hydrate: "idle"` setting tells the browser to connect the buttons when it has time. The headings need no client code. Compare this with the starter’s [About page](./packages/create/templates/app/routes/about.tsx.tmpl), which has no islands.
 
-1. **Page.** Router maps the filename to `/hello`. It can render HTML at build time or on request. Remove `<my-counter></my-counter>` and this route needs no client code of its own.
-2. **Interaction.** The compiler turns `app/islands/my-counter.tsx` into a Custom Element. The Element runtime connects its buttons to the rendered counter when the browser is idle. Try changing the initial value in `signal(0)`.
-3. **Deployment.** Stop the dev server, run `npm run build`, then `npm start`. Only `dist-public/` is for static hosting. Keep `dist/server/` private and run the server for request-time routes such as `/api/ping`. See [deployment options](https://openelement.org/guide/deployment/).
+## Build and deploy
 
-[Build a form](https://openelement.org/guide/tutorial/) · [Changelog](./CHANGELOG.md)
+Stop the dev server, then run `npm run build` and `npm start`. For static hosting, upload only `dist-public/`. Keep `dist/server/` private. Request-time routes such as `/api/ping` need a running server. [Deployment guide](https://openelement.org/guide/deployment/)
 
-The npm command uses `latest`. Run `npm view @openelement/create dist-tags` to compare versions or `npm create @openelement@alpha my-app` to select the alpha channel.
+## Explore the code
 
-## Preview the source checkout
+- [Build a form](https://openelement.org/guide/tutorial/) or [browse small examples](./examples/README.md).
+- [openElement Workspace](https://github.com/open-element/openelement-saas) shows how server-rendered pages, live notes and team permissions fit together. Its [browser demo](https://saas.openelement.org/demo/) keeps data on your device.
+- [URLPatternList](https://github.com/open-element/url-pattern-list) indexes URL patterns for the [router](./packages/router/src/internal/router/url-pattern-router.ts) shared by the browser and server.
 
-This checkout previews `1.0.0-alpha.19` from source. To test local source changes, build the packages from this checkout and install them into a temporary starter app. [Release state](./docs/release/release-state.json)
+[Compiler](./packages/compiler) · [Element runtime](./packages/element) · [Router](./packages/router) · [Documentation site](./www)
+
+## Benchmarks
+
+[Run the Chromium benchmark](./benchmarks/keyed/README.md) to compare two revisions on the same machine. It updates every tenth row in a 1,000-row table and measures synchronous event handling and DOM updates, excluding paint.
+
+The [Alpha19 release notes](https://github.com/open-element/openelement/releases/tag/alpha.19) compare local JFB and e18e results for that release. These historical measurements carry no official ranking.
+
+## Contribute
+
+This checkout previews `1.0.0-alpha.19` from source. To try a local framework change, run these commands from the repository root. They install the locally built packages into a temporary starter.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -69,18 +79,4 @@ cd "$STARTER_SMOKE_WORK_DIR/my-blog"
 pnpm run dev
 ```
 
-Edit `app/routes/index.tsx` to try the starter's file routing. Stop the dev server, then run `pnpm test`, `pnpm run build`, and `pnpm start` in the generated app. [Starter package](./packages/create/README.md)
-
-[Measure keyed updates in Chromium](./benchmarks/keyed/README.md) with the same browser and workload across revisions. It times synchronous event handling and DOM updates, excluding paint. The [Alpha19 comparison](https://github.com/open-element/openelement/releases/tag/alpha.19) reports separate JFB and e18e measurements.
-
-## Repository
-
-| Directory | What lives here |
-| --- | --- |
-| [packages](./packages) | [Element runtime](./packages/element), [compiler](./packages/compiler), [protocol contracts](./packages/protocol), [Router](./packages/router), [starter CLI](./packages/create), and [experimental UI](./packages/ui) |
-| [tests](./tests) | Cross-package tests, starter smoke and deployment fixtures |
-| [tools](./tools) | Repository checks, release packaging and packed consumer tests |
-| [docs](./docs/architecture/README.md) | Current architecture and [decisions](./docs/adr/README.md) |
-| [www](./www) | Official documentation site and its browser tests |
-
-Read the [website](https://openelement.org) or [contributor guide](./CONTRIBUTING.md). For security reports, follow the [security policy](./SECURITY.md). [MIT license](./LICENSE)
+[Contributor guide](./CONTRIBUTING.md) · [Architecture](./docs/architecture/README.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md) · [MIT license](./LICENSE)
