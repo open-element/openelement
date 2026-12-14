@@ -2,25 +2,22 @@
   <img src="./www/public/favicon.svg" alt="openElement 标志" width="64" height="64" />
 </p>
 
-# OpenElement
+# openElement
 
 <p align="center">
   <a href="https://www.bestpractices.dev/projects/16052"><img src="https://www.bestpractices.dev/projects/16052/badge" alt="OpenSSF Best Practices: passing" /></a>
   <img src="https://img.shields.io/npm/v/%40openelement%2Frouter" alt="npm version" />
-  <img src="https://badgen.net/npm/dm/%40openelement%2Felement" alt="npm monthly downloads" />
-  <img src="https://img.shields.io/badge/license-MIT-blue" alt="license: MIT" />
-  <img src="https://img.shields.io/badge/node-%3E%3D24.2-informational" alt="node: >=24.2" />
 </p>
 
-[English](./README.md) | 简体中文
+[English](./README.md) · 简体中文 · [中文文档](https://openelement.org/zh/guide/getting-started/) · [在线体验](https://openelement.org/zh/#home-live-demo)
 
-OpenElement 是一个 TSX 框架，先提供 HTML，再为需要交互的部分加载 JavaScript。它适合带搜索的文档站、内置价格计算器的商品页，以及向服务端提交数据的表单。
+**openElement 是一个用 TSX 写页面、按需添加交互的 Web 框架。** 你可以让页面在构建时生成 HTML，也可以等请求到达后再渲染。编译器会把需要交互的部分编译成自定义元素。每个这样的组件都叫作「岛」，可以单独设置启动时机。
 
-[在线试用计数器](https://openelement.org/zh/#home-live-demo) · [浏览示例](./examples/README.md)
+比如，文档站可以直接返回文章的静态 HTML，只为搜索框加载 JavaScript。团队工作台则可以在服务端按用户身份渲染私人笔记，再让笔记列表接收实时更新。
 
-## 通过 npm 开始
+## 用 Node.js 24.2 或更高版本试一试
 
-需要 Node.js 24.2 或更新版本。脚手架会自动安装依赖。
+openElement 目前处于 Alpha 阶段，后续版本可能调整 API。脚手架会自动安装依赖。
 
 ```sh
 npm create @openelement my-app
@@ -28,38 +25,51 @@ cd my-app
 npm run dev
 ```
 
-在生成的项目中新建 `app/routes/hello.tsx`，用脚手架自带的计数器做一个页面。
+在新项目中创建 `app/routes/score.tsx`。用两次自带的计数器，就能做一个记分牌。
 
 ```tsx
 import { definePage } from '@openelement/router';
 
-export function HelloPage() {
+export function Scoreboard() {
   return (
     <section>
-      <h1>Hello, openElement</h1>
+      <h1>Scoreboard</h1>
+      <h2>Home</h2>
+      <my-counter></my-counter>
+      <h2>Away</h2>
       <my-counter></my-counter>
     </section>
   );
 }
 
-export default definePage(HelloPage, { head: { title: 'Hello' } });
+export default definePage(Scoreboard, { head: { title: 'Scoreboard' } });
 ```
 
-在开发服务器输出的地址后加上 `/hello`，打开页面。点击 **+**，计数会从 0 变成 1。禁用 JavaScript 后刷新，仍能看到 HTML 中的标题和初始计数。
+在开发服务器的地址后加上 `/score`。点击主队（Home）下方的 **+**，客队（Away）的分数仍然是 0。再禁用 JavaScript 并刷新页面，两队的初始分数依然能显示出来。
 
-## 从页面到部署
+打开[计数器源码](./packages/create/templates/app/islands/my-counter.tsx.tmpl)，你会看到每个实例都用 `signal(0)` 保存自己的分数。`hydrate: "idle"` 让浏览器等到空闲时再给按钮绑定事件。标题本身不需要客户端代码。还可以对照看看[关于页](./packages/create/templates/app/routes/about.tsx.tmpl)，它整页都没有交互岛。
 
-1. **页面。** Router 根据文件名匹配 `/hello`，可以在构建时或收到请求时生成 HTML。删掉 `<my-counter></my-counter>` 后，这条路由本身就不需要客户端代码了。
-2. **局部交互。** 编译器将 `app/islands/my-counter.tsx` 编译成自定义元素。浏览器空闲时，Element 运行时为已渲染的计数器绑定按钮事件。试试修改 `signal(0)` 中的初始值。
-3. **部署。** 停止开发服务器，运行 `npm run build`，再运行 `npm start`。静态托管只上传 `dist-public/`。`dist/server/` 应保持私有，`/api/ping` 等需要在请求时执行的路由还需部署服务端。详见[部署指南](https://openelement.org/zh/guide/deployment/)。
+## 构建和部署
 
-[添加表单](https://openelement.org/zh/guide/tutorial/) · [更新日志](./CHANGELOG.md)
+停止开发服务器，依次运行 `npm run build` 和 `npm start`。静态托管只需上传 `dist-public/`，请勿公开 `dist/server/`。如果用到了 `/api/ping` 这类需要在请求时执行的路由，还要运行服务端。[部署指南](https://openelement.org/zh/guide/deployment/)
 
-默认命令使用 npm 的 `latest` 标签。运行 `npm view @openelement/create dist-tags` 比较版本，或用 `npm create @openelement@alpha my-app` 选择 alpha 渠道。
+## 从示例读到源码
 
-## 预览当前源码
+- 跟着教程[写一个表单](https://openelement.org/zh/guide/tutorial/)，或浏览[小型示例](./examples/README.md)。
+- [openElement Workspace 源码](https://github.com/open-element/openelement-saas)展示了如何在同一个应用中实现服务端渲染、实时笔记和团队权限。[在线演示](https://saas.openelement.org/demo/)的数据只保存在本机。
+- 浏览器和服务端共用的[路由实现](./packages/router/src/internal/router/url-pattern-router.ts)通过 [URLPatternList](https://github.com/open-element/url-pattern-list) 为 URL 匹配规则建立索引。
 
-当前源码预览的是 `1.0.0-alpha.19`。如需验证本地源码改动，可以用 setup 任务构建当前检出的包，并将其安装到临时示例应用。[发布状态](./docs/release/release-state.json)
+[编译器](./packages/compiler) · [Element 运行时](./packages/element) · [路由器](./packages/router) · [官网源码](./www)
+
+## 性能测试
+
+按[Chromium 基准测试说明](./benchmarks/keyed/README.md)在同一台机器上比较两个版本。测试在 1,000 行表格中每隔 10 行更新一行，测量同步事件处理和 DOM 更新的耗时，不含绘制。
+
+[Alpha19 发布说明](https://github.com/open-element/openelement/releases/tag/alpha.19)记录了该版本的 JFB 和 e18e 本地测试对比。这些历史数据不代表官方排名。
+
+## 参与开发
+
+当前源码预览的是 `1.0.0-alpha.19`。如果你改了框架代码，可以在仓库根目录运行以下命令，将本地构建的包安装到临时示例项目中试用。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -69,18 +79,4 @@ cd "$STARTER_SMOKE_WORK_DIR/my-blog"
 pnpm run dev
 ```
 
-编辑 `app/routes/index.tsx` 即可体验文件路由。停止开发服务器后，在生成的应用目录运行 `pnpm test`、`pnpm run build` 和 `pnpm start`。[脚手架包](./packages/create/README.md)
-
-按[Chromium 列表更新测试说明](./benchmarks/keyed/README.md)，在相同浏览器和负载下比较两个版本。脚本测量同步事件处理和 DOM 更新耗时，不含绘制。[Alpha19 发布说明](https://github.com/open-element/openelement/releases/tag/alpha.19)另列 JFB 和 e18e 的实测结果。
-
-## 仓库结构
-
-| 目录 | 用途 |
-| --- | --- |
-| [packages](./packages) | [Element 运行时](./packages/element)、[编译器](./packages/compiler)、[协议契约](./packages/protocol)、[Router](./packages/router)、[脚手架 CLI](./packages/create)和[实验性 UI](./packages/ui) |
-| [tests](./tests) | 跨包测试、脚手架冒烟测试和部署测试项目 |
-| [tools](./tools) | 仓库检查、发布打包和打包消费者测试 |
-| [docs](./docs/architecture/README.md) | 当前架构和[决策记录](./docs/adr/README.md) |
-| [www](./www) | 官方文档站点及其浏览器测试 |
-
-访问[官网](https://openelement.org)或阅读[贡献指南](./CONTRIBUTING.md)。如需报告安全问题，请参阅[安全策略](./SECURITY.md)。[MIT 许可证](./LICENSE)
+[贡献指南](./CONTRIBUTING.md) · [架构说明](./docs/architecture/README.md) · [更新日志](./CHANGELOG.md) · [安全策略](./SECURITY.md) · [MIT 许可证](./LICENSE)
