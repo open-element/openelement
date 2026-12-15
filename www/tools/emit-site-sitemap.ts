@@ -11,11 +11,11 @@ import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../site-config.ts';
 import { scanSiteRoutes } from './lib/site-route-scan.ts';
 import { enumeratePublicRoutes, renderRobotsTxt, renderSitemapXml } from './lib/site-sitemap.ts';
 import { articleLastmodByRoute } from './lib/site-lastmod.ts';
-import { access, rename, rm, writeFile } from 'node:fs/promises';
+import { access, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { finalizeStaticOutput } from '@openelement/router/vite';
-import { emitSiteHeaders } from './emit-site-headers.ts';
-import { readdir } from 'node:fs/promises';
+import { renameSync, writeFileSync } from 'node:fs';
+import { renderCacheHeaders } from './lib/site-cache-headers.ts';
 export const SITE_DIST = 'www/dist';
 const SITE_ROUTES = 'www/app/routes';
 
@@ -59,7 +59,10 @@ if (import.meta.main) {
   const dist = join(repoRoot, SITE_DIST);
   const search = await readdir(join(dist, 'pagefind'), { recursive: true, withFileTypes: true });
   const root = finalizeStaticOutput(dist, (files) => {
-    emitSiteHeaders(dist, files);
+    const headers = join(dist, '_headers');
+    const temporary = headers + '.' + process.pid + '.tmp';
+    writeFileSync(temporary, renderCacheHeaders(files));
+    renameSync(temporary, headers);
     const paths = [];
     for (const entry of search) {
       if (entry.isDirectory()) continue;

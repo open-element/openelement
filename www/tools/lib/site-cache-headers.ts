@@ -268,7 +268,7 @@ export function renderCacheHeaders(files: CachePolicyFiles): string {
     '# Source: the verified publish manifest (dist/publish-manifest.json), written by the',
     '#   Router build and verified by checkPublishOutput; framework cache policy owned by',
     '#   packages/router/src/vite/internal/static-cache.ts.',
-    '# Generator: www/tools/emit-site-headers.ts (regenerated on every site build).',
+    '# Generator: www/tools/emit-site-sitemap.ts (regenerated on every site build).',
     '#',
     '# Cloudflare Pages reads this file from the build output root. It is the edge',
     '# translation of the framework cache policy, never a second copy: every immutable rule',
