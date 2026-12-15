@@ -1,4 +1,5 @@
 // Each control enhances already readable markup independently.
+import { cleanPath } from './clean-path.js';
 import { createRouter } from '@openelement/router/router/client';
 
 const chapters = document.querySelector('.oros-pages');
@@ -122,10 +123,7 @@ if (window.navigation && window.URLPattern) {
         return false;
       }
     };
-    for (const address of new Set([
-      path,
-      path.replace(/\/index\.html$/, '/').replace(/\.html$/, ''),
-    ])) {
+    for (const address of new Set([path, cleanPath(path)])) {
       routes.push({
         path: address.replace(/[\\+*?{}():]/g, '\\$&'),
         tagName: 'oros-article',

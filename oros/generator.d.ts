@@ -41,6 +41,8 @@ export function buildSite(
     >;
     title?: string;
     origin?: string;
+    /** Use directory and extensionless URLs in canonical links, language alternates and sitemap. */
+    cleanCanonicalUrls?: boolean;
     assets?: string;
     /** Local CSS entry compiled with the default theme by Vite and Tailwind. */
     theme?: string;

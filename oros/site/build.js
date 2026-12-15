@@ -19,6 +19,7 @@ try {
       text.replaceAll('{{OROS_ARCHIVE}}', `openelement-oros-${oros.version}.tgz`),
     title: 'Oros by openElement',
     origin: 'https://oros.openelement.org',
+    cleanCanonicalUrls: true,
     assets,
     theme: 'theme.css',
     scripts: ['/preference.js'],

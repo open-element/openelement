@@ -130,6 +130,10 @@ Set `markdoc` to a Markdoc configuration for tags and variables. Set
 `labels` to partial UI translations by locale, for example
 `{ ar: { search: 'بحث' } }`. Page language determines text direction.
 Setting `origin` also generates `sitemap.xml` from the canonical links.
+If your host redirects `/index.html` to `/` and `/guide.html` to `/guide`,
+set `cleanCanonicalUrls: true` to use those destinations in the sitemap,
+canonical links and language alternates. Output files and navigation links
+keep their `.html` paths so the same build works on a plain file server.
 
 Use `assets` for a static asset directory,
 `stylesheet` for your theme URL and `header` for trusted header markup.

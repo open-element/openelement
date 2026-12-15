@@ -38,7 +38,8 @@ async function verifyDocumentation(output: string) {
         await page.goto(server.origin + '/zh/guide.html');
         const sidebar = await page.locator('.oros-pages').elementHandle();
         assert.ok(sidebar);
-        const sameDocument = async (path: string) => {
+        const sameDocument = async (slug: string) => {
+          const path = '/zh/' + (slug || 'index') + '.html';
           await page.waitForFunction((path) => {
             const current = document.querySelector<HTMLAnchorElement>(
               '.oros-pages a[aria-current="page"]',
@@ -52,14 +53,14 @@ async function verifyDocumentation(output: string) {
             await page.evaluate(() =>
               document.querySelector('link[rel="canonical"]')?.getAttribute('href'),
             ),
-            'https://oros.openelement.org' + path,
+            'https://oros.openelement.org/zh/' + slug,
           );
         };
         await page.evaluate(() =>
           document.querySelector<HTMLAnchorElement>('header a.brand')!.focus(),
         );
         await page.keyboard.press('Enter');
-        await sameDocument('/zh/index.html');
+        await sameDocument('');
         assert.ok(
           await page.evaluate(() => !document.querySelector('.oros-pages')!.checkVisibility()),
         );
@@ -67,9 +68,9 @@ async function verifyDocumentation(output: string) {
           document.querySelector<HTMLAnchorElement>('main a[href="./start.html"]')!.focus(),
         );
         await page.keyboard.press('Enter');
-        await sameDocument('/zh/start.html');
+        await sameDocument('start');
         await page.evaluate(() => history.go(-2));
-        await sameDocument('/zh/guide.html');
+        await sameDocument('guide');
         assert.match(
           await page.evaluate(
             () => document.querySelector('.oros-pages summary')!.textContent ?? '',
@@ -78,13 +79,13 @@ async function verifyDocumentation(output: string) {
         );
         await page.locator('.oros-pages summary').click();
         await page.locator('.oros-pages a[href="/zh/manual.html"]').click({ noWaitAfter: true });
-        await sameDocument('/zh/manual.html');
+        await sameDocument('manual');
         await page.evaluate(() => history.back());
-        await sameDocument('/zh/guide.html');
+        await sameDocument('guide');
         await page.evaluate(() => history.forward());
-        await sameDocument('/zh/manual.html');
+        await sameDocument('manual');
         await page.evaluate(() => history.back());
-        await sameDocument('/zh/guide.html');
+        await sameDocument('guide');
         await page.locator('pagefind-modal-trigger button').click();
         const input = page.getByRole('searchbox');
         await input.press('Enter');
@@ -96,7 +97,7 @@ async function verifyDocumentation(output: string) {
         await input.press('ArrowDown');
         assert.ok(await page.locator('pagefind-results a:focus').count());
         await result('验证归档文件').press('Enter', { noWaitAfter: true });
-        await sameDocument('/zh/manual.html');
+        await sameDocument('manual');
         assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#验证归档文件');
         // Locator auto-wait can wait for a document load after an intercepted
         // WebKit navigation. Observe the actual focus and drive the keyboard.
@@ -125,7 +126,7 @@ async function verifyDocumentation(output: string) {
           return section && document.activeElement === section;
         });
         await page.keyboard.press('Enter');
-        await sameDocument('/zh/start.html');
+        await sameDocument('start');
         assert.equal(
           await page.evaluate(() => decodeURIComponent(location.hash)),
           '#在已有项目中安装-oros',

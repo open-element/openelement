@@ -26,6 +26,7 @@
     "CHANGELOG.md",
     "generator.js",
     "layout.js",
+    "clean-path.js",
     "highlight.js",
     "highlight.d.ts",
     "highlight.css",

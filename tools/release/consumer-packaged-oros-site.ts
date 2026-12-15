@@ -95,7 +95,10 @@ try {
     const ids = tags.flatMap((tag) => (tag.attributes.has('id') ? [tag.attributes.get('id')] : []));
     assert.equal(new Set(ids).size, ids.length, href);
     assert.equal(tags.filter((tag) => tag.name === 'h1').length, 1, href);
-    const canonical = 'https://oros.openelement.org' + href;
+    const path = href.slice(href.lastIndexOf('/') + 1, -'.html'.length);
+    const slug = path === 'index' ? '' : path;
+    const root = 'https://oros.openelement.org/';
+    const canonical = root + (href.startsWith('/zh/') ? 'zh/' : '') + slug;
     assert.deepEqual(
       tags
         .filter((tag) => tag.attributes.get('rel') === 'canonical')
@@ -103,10 +106,13 @@ try {
       [canonical],
     );
     assert.ok(canonicals.delete(canonical), href);
-    assert.equal(
-      tags.filter((tag) => tag.attributes.has('hreflang') && tag.name === 'link').length,
-      2,
-      href,
+    const alternates = tags.filter((tag) => tag.attributes.has('hreflang') && tag.name === 'link');
+    assert.equal(alternates.length, 2, href);
+    assert.deepEqual(
+      Object.fromEntries(
+        alternates.map(({ attributes }) => [attributes.get('hreflang'), attributes.get('href')]),
+      ),
+      { en: root + slug, zh: root + 'zh/' + slug },
     );
     for (const { id } of outline) assert.ok(ids.includes(id), id);
   }
@@ -118,13 +124,19 @@ try {
       '--input-type=module',
       '-e',
       `import { buildSite } from '@openelement/oros/generator';
-       await buildSite({ input: ['rtl.md'], output: 'rtl', labels: {
+       await buildSite({ input: ['rtl.md'], output: 'rtl', origin: 'https://example.org', labels: {
          ar: { pages: 'وثائق <tag>' }, 'ar-EG': { copy: 'نسخ "><img>' }
        } });`,
     ],
     { cwd: tmp },
   );
   const rtl = await readFile(join(tmp, 'rtl/rtl.html'), 'utf8');
+  assert.equal(
+    findTags(rtl)
+      .find((tag) => tag.attributes.get('rel') === 'canonical')
+      ?.attributes.get('href'),
+    'https://example.org/rtl.html',
+  );
   assert.equal(findElements(rtl, 'html')[0]?.attributes.get('dir'), 'rtl');
   assert.ok(rtl.includes('وثائق &lt;tag&gt;') && rtl.includes('نسخ '));
   assert.ok(rtl.includes('On this page') && rtl.includes('Copy manually'));
