@@ -157,8 +157,9 @@ export async function checkOutput(output, targets = []) {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   // Detect aliases before writes or stale-file removal on insensitive volumes.
   const spelling = new Map();
+  const pending = new Set();
   const claim = (name) => {
-    const key = name.normalize('NFC').toLowerCase();
+    const key = name.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
     if (spelling.has(key) && spelling.get(key) !== name)
       throw Error(`Oros: conflicting output names ${spelling.get(key)} and ${name}`);
     spelling.set(key, name);
@@ -166,12 +167,27 @@ export async function checkOutput(output, targets = []) {
   for (const target of targets) {
     if (target.split('/').some((part) => !part || part === '.' || part === '..'))
       throw Error('Oros: invalid output path ' + target);
-    for (let name = target; name !== '.'; name = posix.dirname(name)) claim(name);
+    for (let name = target; name !== '.'; name = posix.dirname(name)) {
+      claim(name);
+      pending.add(name);
+    }
   }
   for (const entry of entries) {
-    claim(relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
+    const name = relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/');
+    claim(name);
+    pending.delete(name);
     if (!entry.isFile() && !entry.isDirectory())
       throw Error('Oros: unsupported output entry ' + entry.name);
+  }
+  // Let the actual volume catch additional aliases in its own Unicode tables.
+  for (const name of pending) {
+    try {
+      await lstat(join(root, name));
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw error;
+    }
+    throw Error('Oros: conflicting output names for ' + name);
   }
   return entries;
 }

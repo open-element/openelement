@@ -305,6 +305,12 @@ Done.
     assert.throws(generate, { stdout: reason });
   }
   await writeFile(join(author, 'docs/bad.md'), '# New');
+  await writeFile(join(author, 'docs/ſ.md'), '# Long s');
+  const existing = join(author, 'dist/S.html');
+  await writeFile(existing, 'original');
+  assert.throws(generate, { stdout: /conflicting output names/ });
+  assert.equal(await readFile(existing, 'utf8'), 'original');
+  await rm(join(author, 'docs/ſ.md'));
   const alias = join(author, 'dist/BAD.html');
   await writeFile(alias, 'untouched');
   assert.throws(generate, { stdout: /conflicting output names/ });
