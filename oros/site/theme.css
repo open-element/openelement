@@ -57,7 +57,10 @@ pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-help {
 }
 @keyframes reveal-help { from { visibility: hidden } to { visibility: visible } }
 .search-help summary { @apply cursor-pointer text-accent leading-10 }
-.search-help button { @apply text-accent underline cursor-pointer min-h-11; font: inherit }
+.search-failure { @apply hidden m-4 text-body }
+pagefind-modal:has(.pf-error) :is(.pf-error, pagefind-summary, .search-help, .search-grouping) { display: none !important }
+pagefind-modal:has(.pf-error) .search-failure { @apply block }
+.search-failure button, .search-help button { @apply text-accent underline cursor-pointer min-h-11; font: inherit }
 .oros-pages a:is([href$="/deploy.html"], [href$="/reference.html"]) { margin-block-start: 1rem }
 
 @media (max-width: 28rem) {

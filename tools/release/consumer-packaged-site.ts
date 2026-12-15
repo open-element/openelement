@@ -236,6 +236,27 @@ async function verifyDocumentation(output: string) {
           await offline.locator('pagefind-results a[href="/zh/deploy.html"]').first().waitFor();
           await offline.close();
         }
+        const disconnected = await browser.newPage({ viewport: { width: 390, height: 780 } });
+        disconnected.setDefaultTimeout(8000);
+        await disconnected.goto(server.origin + '/zh/');
+        await disconnected.context().setOffline(true);
+        await disconnected.locator('.pf-trigger-btn').click();
+        await disconnected.getByRole('searchbox').fill('npm 包');
+        const retry = disconnected.getByRole('button', { name: '重新搜索' });
+        await retry.waitFor();
+        assert.doesNotMatch(
+          await disconnected.locator('dialog').innerText(),
+          /Pagefind Error|Bundle path|更短的关键词/,
+        );
+        await disconnected.context().setOffline(false);
+        await Promise.all([disconnected.waitForEvent('load'), retry.click()]);
+        await disconnected.locator('.pf-result-link[href="/zh/manual.html"]').waitFor();
+        assert.equal(await disconnected.getByRole('searchbox').inputValue(), 'npm 包');
+        assert.equal(
+          await disconnected.locator('.pf-result-link').first().getAttribute('href'),
+          '/zh/manual.html',
+        );
+        await disconnected.close();
         const plain = await browser.newPage({ javaScriptEnabled: false });
         await plain.goto(server.origin);
         assert.equal(await plain.locator('pagefind-modal-trigger button').isVisible(), false);
