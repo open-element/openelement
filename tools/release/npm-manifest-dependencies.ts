@@ -2,7 +2,7 @@
  * Published dependency derivation: the npm-only registry guard, the package.json imports shape, the lockfile/workspace resolution IO, the npm spec parser/ranges, deriveDependencies/deriveAllDependencies and applyPackageJsonOverrides.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { extractOpenImports, type PackageInfo } from '../lib/package-graph.ts';
+import { normalizeInternalDep, type PackageInfo } from '../lib/package-graph.ts';
 import { extractStaticModuleSpecifiers } from '../lib/typescript-ast.ts';
 import { BUGS, REPOSITORY, packedMetadata } from './npm-manifest.ts';
 
@@ -236,14 +236,8 @@ export function deriveDependencies(
   for (const text of io.readSrcFiles(pkg.dir)) {
     for (const { value } of extractStaticModuleSpecifiers(text)) {
       sourceSpecifiers.add(value);
-    }
-    for (const specifier of extractOpenImports(text)) {
-      const prefix = '@openelement/';
-      if (!specifier.startsWith(prefix)) continue;
-      const rest = specifier.slice(prefix.length);
-      const slashIdx = rest.indexOf('/');
-      const base = slashIdx === -1 ? specifier : prefix + rest.slice(0, slashIdx);
-      if (base === pkg.name) continue;
+      const base = normalizeInternalDep(value, pkg.name);
+      if (base === null) continue;
       const depPkg = byName.get(base);
       if (depPkg) deps[base] = `>=${depPkg.version}`;
     }

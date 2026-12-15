@@ -79,4 +79,4 @@ If Router writes more pages after Oros runs, leave `search` off and call [indexS
 
 ## Local archive
 
-Follow [the preview steps](./index.md#try-the-preview) to produce `{{OROS_ARCHIVE}}`. The same archive can [generate an offline manual](./manual.md#generate-the-records).
+Follow [the preview steps](./index.md#install-the-preview) to produce `{{OROS_ARCHIVE}}`. The same archive can [generate an offline manual](./manual.md#generate-the-records).

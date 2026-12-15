@@ -17,6 +17,7 @@ if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(code.textContent);
         feedback.textContent = labels.copied;
       } catch {
+        window.getSelection()?.selectAllChildren(code);
         feedback.textContent = labels.copyFailed;
       }
       clearTimeout(timer);
@@ -91,9 +92,6 @@ if (dialog) {
   const list = dialog.querySelector('ul');
   let request = 0;
   let submitted;
-  dialog.onclose = () => {
-    submitted = undefined;
-  };
   trigger.hidden = false;
   if (/Mac|iPhone|iPad/.test(navigator.platform)) trigger.querySelector('kbd').textContent = '⌘ K';
   const showTopics = () => {
@@ -106,6 +104,8 @@ if (dialog) {
   };
   showTopics();
   trigger.onclick = () => {
+    // The preceding dialog's close event can arrive after a quick reopen.
+    submitted = undefined;
     trigger.focus({ preventScroll: true });
     dialog.showModal();
     input.select();
@@ -156,11 +156,18 @@ if (dialog) {
       const pages = await Promise.all(results.slice(0, limit).map((hit) => hit.data()));
       if (id !== request) return;
       const phrase = query.toLowerCase().replace(/\s+/g, ' ');
-      const exact = (excerpt) =>
-        excerpt
-          ?.replace(/<\/?mark>/g, '')
-          .toLowerCase()
-          .includes(phrase) ?? false;
+      const rank = ({ title, excerpt }) => {
+        const heading = title?.toLowerCase() ?? '';
+        if (heading === phrase) return 4;
+        if (heading.startsWith(phrase)) return 3;
+        if (heading.includes(phrase)) return 2;
+        return Number(
+          excerpt
+            ?.replace(/<\/?mark>/g, '')
+            .toLowerCase()
+            .includes(phrase) ?? false,
+        );
+      };
       const hits = pages
         .flatMap((page) =>
           page.sub_results?.length
@@ -173,7 +180,7 @@ if (dialog) {
               }))
             : [{ url: page.url, title: page.meta.title, excerpt: page.excerpt }],
         )
-        .map((hit) => ({ ...hit, rank: Number(exact(hit.excerpt)) }))
+        .map((hit) => ({ ...hit, rank: rank(hit) }))
         .sort((a, b) => b.rank - a.rank)
         .slice(0, limit);
       status.textContent = labels.results[hits.length];

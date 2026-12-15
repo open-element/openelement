@@ -9,13 +9,13 @@ translationKey: index
 
 使用 Node.js 24.2 或更高版本。按项目情况选择一条路径。
 
-- **现在试用**，从已安装依赖的 openElement 源码仓库[构建预览包](#试用预览版)。
-- **已有库**，Oros 0.1.0 发布后[从 npm 安装](#安装构建工具)。
+- **现在试用**，[安装预览版](#安装预览版)，需要 openElement 源码和 pnpm。
+- **已有库**，Oros 0.1.0 发布后[从 npm 安装](#为已有库添加文档)。
 - **新建独立站**，Alpha20 发布后[使用模板](#新建文档站)。
 
-## 试用预览版
+## 安装预览版
 
-在 openElement 仓库根目录运行以下命令。
+下载 [Alpha20 源码](https://github.com/open-element/openelement/tree/codex/alpha20-integration)。在仓库根目录按[开发环境说明](https://github.com/open-element/openelement/blob/codex/alpha20-integration/CONTRIBUTING.md)准备 Node.js 和 pnpm，运行 `pnpm install --frozen-lockfile`，再打包。
 
 ```sh
 node oros/stage.js .
@@ -28,29 +28,7 @@ npm install -D ./{{OROS_ARCHIVE}}
 npx oros --help
 ```
 
-看到 `build` 和 `preview` 后，直接[写一个页面](#写一个页面)。请为站点预留空的 `dist` 目录。
-
-## 安装构建工具
-
-Oros 0.1.0 发布到 npm 后，在已有库的根目录安装这一个开发依赖，为站点预留空的 `dist` 目录。
-
-```sh
-npm install -D @openelement/oros
-```
-
-接下来[写一个页面](#写一个页面)。只想随库发布文档？可以单独生成[离线手册](./manual.md)。
-
-## 新建文档站
-
-Alpha20 脚手架与 Oros 0.1.0 均发布到 npm 后，可用以下命令创建项目。
-
-```sh
-npm create @openelement@latest my-docs -- --template oros
-cd my-docs
-npm run dev
-```
-
-编辑 `docs/index.md` 并保存，浏览器会自动刷新。运行 `npm run build` 和 `npm run preview` 检查静态站点。建站到此完成，跳过本页其余步骤，直接[添加搜索](./guide.md)。
+看到 `build` 和 `preview` 后，为站点预留空的 `dist` 目录，接着写第一页。
 
 ## 写一个页面
 
@@ -83,3 +61,27 @@ npx oros build
 确认输出包含 `/index.html`。打开 `dist/index.html` 阅读页面，在大纲里找到**重置**。查看 `dist/articles.json`，核对标题、语言与章节 ID。
 
 接着用静态 HTTP 服务器把 `dist` 挂载到根路径，禁用 JavaScript 后测试导航。下一步可以[添加搜索和第二种语言](./guide.md)，或查阅[公开 API](./reference.md)。
+
+## 发布到 npm 后
+
+### 为已有库添加文档
+
+Oros 0.1.0 发布到 npm 后，在已有库的根目录安装这一个开发依赖，为站点预留空的 `dist` 目录。
+
+```sh
+npm install -D @openelement/oros
+```
+
+接下来[写一个页面](#写一个页面)。只想随库发布文档？可以单独生成[离线手册](./manual.md)。
+
+### 新建文档站
+
+Alpha20 脚手架与 Oros 0.1.0 均发布到 npm 后，可用以下命令创建项目。
+
+```sh
+npm create @openelement@latest my-docs -- --template oros
+cd my-docs
+npm run dev
+```
+
+编辑 `docs/index.md` 并保存，浏览器会自动刷新。运行 `npm run build` 和 `npm run preview` 检查静态站点。模板已经包含 Oros，可以直接[添加搜索](./guide.md)。

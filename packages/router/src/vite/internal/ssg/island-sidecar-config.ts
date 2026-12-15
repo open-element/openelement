@@ -1,7 +1,9 @@
 /** Read `export const openElement = defineIslandConfig({ ... })` without executing the island module. */
 import ts from 'typescript';
 import { isValidTagName } from '@openelement/element';
-import { hasControlCharacter } from '../../../internal/control-characters.ts';
+import { isIslandConfigField, checkIslandExports } from '../../../internal/island-config.ts';
+import { islandMediaMismatch } from '../../../internal/island-media.ts';
+import type { IslandConfig } from '../../../authoring-island.ts';
 import {
   isIslandDeliveryStrategy,
   resolveIslandDeliveryTags,
@@ -20,23 +22,7 @@ import {
 } from './island-sidecar-literal.ts';
 
 /** Static island metadata literal read from defineIslandConfig(). */
-export type StaticIslandConfig = Pick<
-  LocalIslandMeta,
-  | 'ssr'
-  | 'dsd'
-  | 'hydrate'
-  | 'media'
-  | 'styles'
-  | 'root'
-  | 'scopedElements'
-  | 'delegatesFocus'
-  | 'formAssociated'
-  | 'properties'
-  | 'tags'
-  | 'tagNames'
-  | 'exportNames'
-  | 'tag'
->;
+export type StaticIslandConfig = Pick<LocalIslandMeta, keyof IslandConfig>;
 
 // Keep the imported binding identity, without executing DOM-only modules on the server.
 function scopedImports(raw: ts.Expression, file: ts.SourceFile) {
@@ -89,24 +75,7 @@ function parseStaticIslandConfig(
   for (const [key, raw] of staticEntries(objectLiteral)) {
     if (seen.has(key)) throw staticOpenElementError(`duplicate metadata key "${key}"`);
     seen.add(key);
-    if (
-      ![
-        'ssr',
-        'dsd',
-        'hydrate',
-        'media',
-        'styles',
-        'root',
-        'scopedElements',
-        'delegatesFocus',
-        'formAssociated',
-        'properties',
-        'tags',
-        'tagNames',
-        'exportNames',
-        'tag',
-      ].includes(key)
-    ) {
+    if (!isIslandConfigField(key)) {
       throw staticOpenElementError(`unsupported openElement metadata key "${key}"`);
     }
     if (key === 'ssr' || key === 'dsd') {
@@ -210,21 +179,15 @@ function parseStaticIslandConfig(
       ? undefined
       : resolveIslandDeliveryTags('island-capability', meta.tags, meta.tagNames, 'openElement');
   if (meta.exportNames !== undefined) {
-    for (const [tag, exportName] of Object.entries(meta.exportNames)) {
-      if (
-        !isValidTagName(tag) ||
-        (deliveryTags !== undefined && !deliveryTags.includes(tag)) ||
-        exportName.trim() === '' ||
-        hasControlCharacter(exportName)
-      ) {
-        throw staticOpenElementError(`openElement.exportNames has an invalid entry for "${tag}"`);
-      }
-    }
+    checkIslandExports(meta.exportNames, deliveryTags, (tag) =>
+      staticOpenElementError(`openElement.exportNames has an invalid entry for "${tag}"`),
+    );
   }
-  if (meta.media !== undefined && meta.hydrate !== 'media') {
+  const mismatch = islandMediaMismatch(meta.hydrate, meta.media);
+  if (mismatch === 'unexpected') {
     throw staticOpenElementError('openElement.media is only valid when hydrate is "media"');
   }
-  if (meta.hydrate === 'media' && meta.media === undefined) {
+  if (mismatch === 'missing') {
     throw staticOpenElementError('openElement.media is required when hydrate is "media"');
   }
   if (meta.delegatesFocus === true && meta.root !== 'shadow') {

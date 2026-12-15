@@ -29,7 +29,7 @@ translationKey: reference
 
 配置 `origin` 后，Oros 用每页的规范链接生成 `sitemap.xml`。通过 `labels` 覆盖界面文案。例如 `labels: { ar: { search: 'بحث' } }` 会用于 `ar-EG` 页面。未指定的词条先查找基础语言，再回退到英文。页面的 `lang` 决定阅读方向，代码保持从左到右。
 
-## MDX 与 Markdoc
+### MDX 与 Markdoc
 
 只在信任文档作者和所有导入模块的项目中启用 MDX。`build`、`dev` 和 `manual` 都会用当前 Node 进程的权限执行代码。普通 Markdown 无需启用这个选项。
 
@@ -87,7 +87,7 @@ for (const { path, outline } of articles) {
 
 `highlight(code, language, escapedBlock)` 回调可以返回高亮后的 HTML。请转义源文本。遇到不认识的语言时，原样返回第三个参数。回调是可执行的构建代码，请勿从投稿文档中读取。
 
-## createCodeHighlighter
+### createCodeHighlighter
 
 自定义布局时，从 `@openelement/oros/highlight` 导入 `createCodeHighlighter`。
 在一次构建中复用 `const painter = await createCodeHighlighter(['html', 'ts'])`。

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../../tests/lib/vitest-asserts.ts';
 import { dirname, join, resolve } from 'node:path';
+import { defineIslandConfig } from '../../src/authoring-island.ts';
+import { validateIslandDeliveryExportNames } from '../../src/vite/internal/ssg/delivery.ts';
 import { buildCriticalHeadExtras } from '../../src/vite/internal/ssg/critical-assets.ts';
 import { generateClientEntry } from '../../src/vite/internal/ssg/entry-client-codegen.ts';
 import { createIslandScheduler } from '../../src/vite/internal/ssg/island-scheduler.ts';
@@ -225,6 +227,19 @@ test('v0.44 island metadata remains static and carries delivery aliases', () => 
       readIslandConfig("export const openElement = defineIslandConfig({ hydrate: 'load' }).value;"),
     Error,
     'one static object literal',
+  );
+});
+
+test('export membership is deferred until the delivery tags are known', () => {
+  const exportNames = { 'oe-clock': 'Clock' };
+  expect(defineIslandConfig({ exportNames }).exportNames).toBe(exportNames);
+  expect(
+    readIslandConfig(
+      `export const openElement = defineIslandConfig({ exportNames: { 'oe-clock': 'Clock' } });`,
+    )?.exportNames,
+  ).toEqual(exportNames);
+  expect(() => validateIslandDeliveryExportNames(exportNames, ['oe-other'], 'fixture')).toThrow(
+    'Invalid island export name for fixture: oe-clock',
   );
 });
 

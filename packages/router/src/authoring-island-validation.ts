@@ -1,12 +1,12 @@
 /** Runtime validation of island media queries, tag names, styles, and property declarations. */
-import { isValidTagName } from '@openelement/element/authoring';
+import { checkIslandTags } from './internal/island-config.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import {
   ISLAND_PROPERTY_DEFAULT_MAX_DEPTH,
   ISLAND_PROPERTY_FIELDS,
   ISLAND_PROPERTY_NAME,
 } from '@openelement/protocol/island';
-import { isInvalidIslandMedia, ISLAND_MEDIA_QUERY_MAX_LENGTH } from './internal/island-media.ts';
+import { normalizeIslandMedia, ISLAND_MEDIA_QUERY_MAX_LENGTH } from './internal/island-media.ts';
 import {
   createIslandAttributeClaim,
   normalizeIslandAttribute,
@@ -17,45 +17,39 @@ import { ERROR_PREFIX } from '@openelement/element/authoring';
 import type { IslandPropertyConfig } from './authoring-island.ts';
 
 export function validateIslandMedia(media: unknown): string {
-  if (typeof media !== 'string' || media.trim() === '') {
-    throw authoringError(
-      IslandErrorCode.HYDRATE,
-      `${ERROR_PREFIX} defineIslandConfig() media must be a non-empty string. ` +
-        "Write media: '(min-width: 48rem)' — a CSS media query that gates hydration.",
-    );
-  }
-  const value = media.trim();
-  if (isInvalidIslandMedia(value)) {
-    throw authoringError(
+  return normalizeIslandMedia(media, (reason) => {
+    if (reason === 'empty') {
+      return authoringError(
+        IslandErrorCode.HYDRATE,
+        `${ERROR_PREFIX} defineIslandConfig() media must be a non-empty string. ` +
+          "Write media: '(min-width: 48rem)' — a CSS media query that gates hydration.",
+      );
+    }
+
+    return authoringError(
       IslandErrorCode.HYDRATE,
       `${ERROR_PREFIX} defineIslandConfig() media contains an unsafe or oversized query. ` +
         `Keep the query under ${ISLAND_MEDIA_QUERY_MAX_LENGTH} characters and free of control characters.`,
     );
-  }
-  return value;
+  });
 }
 
 export function validateIslandTags(value: unknown, field: 'tags' | 'tagNames'): string[] {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw authoringError(
-      IslandErrorCode.TAGS,
-      `${ERROR_PREFIX} defineIslandConfig() ${field} must be a non-empty array. ` +
-        `Write ${field}: ['my-island'] — one or more custom-element tag names, in the same ` +
-        'order as the other tag field.',
-    );
-  }
-  const seen = new Set<string>();
-  return value.map((tag) => {
-    if (typeof tag !== 'string' || !isValidTagName(tag) || seen.has(tag)) {
-      throw authoringError(
+  return checkIslandTags(value, (reason) => {
+    if (reason === 'empty') {
+      return authoringError(
         IslandErrorCode.TAGS,
-        `${ERROR_PREFIX} defineIslandConfig() ${field} contains an invalid or duplicate tag. ` +
-          `Every entry in ${field} must be a lowercase custom-element name with a hyphen ` +
-          "(e.g. 'my-island'), and no tag may appear twice.",
+        `${ERROR_PREFIX} defineIslandConfig() ${field} must be a non-empty array. ` +
+          `Write ${field}: ['my-island'] — one or more custom-element tag names, in the same ` +
+          'order as the other tag field.',
       );
     }
-    seen.add(tag);
-    return tag;
+    return authoringError(
+      IslandErrorCode.TAGS,
+      `${ERROR_PREFIX} defineIslandConfig() ${field} contains an invalid or duplicate tag. ` +
+        `Every entry in ${field} must be a lowercase custom-element name with a hyphen ` +
+        "(e.g. 'my-island'), and no tag may appear twice.",
+    );
   });
 }
 

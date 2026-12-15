@@ -32,6 +32,7 @@ import {
   VERIFY_TOTAL_BUDGET_MS,
   verifyNpmRelease,
 } from './npm-release-verifier.ts';
+import { hashFileTree } from './npm-manifest.ts';
 import type { PackageInfo } from '../lib/package-graph.ts';
 
 function pkg(name: string, version: string): PackageInfo {
@@ -211,11 +212,17 @@ test('importsShapeFromPackageJson filters workspace/catalog and rejects non-npm 
 test('deriveDependencies resolves an internal workspace dependency from source', () => {
   const localIo: DeriveDepsIo = {
     ...io,
-    readSrcFiles: () => [`import { x } from '@openelement/router';`],
+    readSrcFiles: () => [
+      `import { x } from '@openelement/router'; import '@openelement/element/self'; import '@openelement/ui/styles';`,
+    ],
   };
-  const all = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.2.3')];
+  const all = [
+    pkg('@openelement/element', '1.0.0'),
+    pkg('@openelement/router', '1.2.3'),
+    pkg('@openelement/ui', '2.0.0'),
+  ];
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), all, localIo);
-  expect(deps).toEqual({ '@openelement/router': '>=1.2.3' });
+  expect(deps).toEqual({ '@openelement/router': '>=1.2.3', '@openelement/ui': '>=2.0.0' });
 });
 
 test('deriveDependencies materializes a root-mapped npm dependency used by source', () => {
@@ -300,7 +307,10 @@ test('findRawTypeScriptPayload flags sources but keeps declarations and template
     await writeFile(`${root}/nested/view.tsx`, 'export const view = <div />;');
     await writeFile(`${root}/nested/template.tsx.tmpl`, '<div />');
 
-    expect(findRawTypeScriptPayload(root)).toEqual(['nested/source.ts', 'nested/view.tsx']);
+    expect(findRawTypeScriptPayload(Object.keys(await hashFileTree(root)))).toEqual([
+      'nested/source.ts',
+      'nested/view.tsx',
+    ]);
     for (const retained of ['entry.js', 'entry.d.ts', 'nested/template.tsx.tmpl']) {
       await stat(`${root}/${retained}`);
     }
@@ -353,27 +363,31 @@ test('readPackageSourceManifest derives an empty pair when files is missing (M4-
 test('findAbsoluteFileUrlPayload fails closed on machine paths in inline maps', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pack-absolute-urls-'));
   try {
+    const leaks = async () =>
+      findAbsoluteFileUrlPayload(root, Object.keys(await hashFileTree(root)));
     // A generic file:// URL in a comment is authored content, not a leak.
     await writeFile(
       `${root}/clean.js`,
       "export const x = 1; // see 'file:///client/islands/client.js'\n",
     );
     await writeFile(`${root}/plain.txt`, 'file:///Users/somebody/project\n');
-    expect(findAbsoluteFileUrlPayload(root)).toEqual([]);
+    expect(await leaks()).toEqual([]);
 
     await writeFile(
       `${root}/mapped.js`,
       'export {};\n//# sourceMappingURL=data:application/json;base64,' +
         btoa(JSON.stringify({ sources: ['file:///Users/somebody/project/src/a.ts'] })),
     );
-    expect(findAbsoluteFileUrlPayload(root)).toEqual(['mapped.js']);
+    expect(await leaks()).toEqual(['mapped.js']);
 
     await writeFile(
       `${root}/portable.js`,
       'export {};\n//# sourceMappingURL=data:application/json;base64,' +
         btoa(JSON.stringify({ sources: ['../src/a.ts'] })),
     );
-    expect(findAbsoluteFileUrlPayload(root)).toEqual(['mapped.js']);
+    expect(await leaks()).toEqual(['mapped.js']);
+    await writeFile(`${root}/bad.mjs`, '//# sourceMappingURL=data:application/json;base64,eA==');
+    expect(await leaks()).toEqual(['bad.mjs', 'mapped.js']);
   } finally {
     await rm(root, { recursive: true });
   }

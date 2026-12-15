@@ -332,7 +332,7 @@ test('version-bump: consistency check reports the points that lag', async () => 
 });
 
 test('version-bump: per-package subset stamps only the selected manifests (T7)', async () => {
-  expect(resolvePackageSubset(['router', '@openelement/ui'])).toEqual([
+  expect(resolvePackageSubset([' router ', '@openelement/ui', 'router'])).toEqual([
     'packages/router/package.json',
     'packages/ui/package.json',
   ]);

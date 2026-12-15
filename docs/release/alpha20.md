@@ -1466,3 +1466,51 @@ Tests account for 238,185 lines and other code for 185,303. The six packages
 contain 116,838 non-test source lines, up 179. Exclude 2,427 Oros lines and
 restore 1,121 shared lines to get 422,182, down 406 from Alpha19 and 298 from
 main. Gross growth is 900 lines. Qualify the combined revision again.
+
+### CodeQL follow-up and shared validation
+
+On 9ec8704af local verify passed all 22 steps. The release suite passed
+6,420 tests with two skips. A cold npm create trial timed out at 900 seconds
+even though its installer eventually reported success. The registry log
+recorded 768 seconds for the SWC WASM archive alone. Keep that timeout
+distinct from cached and offline installs. The SaaS replay initially failed
+to verify pnpm inside a network-denied sandbox. Selecting the installed
+12.8.1 binary directly allowed offline verification without changing the lock.
+
+On 09e287d16 [CodeQL](https://github.com/open-element/openelement/runs/152592461154)
+reported no new alerts after four findings. Exclusive create preserved an
+existing home through a failed initial build and retry. Content checks
+covered mixed-case markup and highlighted commands. Router trims output
+separators in one reverse scan. Thirty parser and Router tests, 349 website
+tests, the eight-page Oros build, packaged Oros and both external SaaS
+distributions passed. The latter used disposable PostgreSQL.
+
+The reader follow-up prioritizes matching section titles, selects code
+on clipboard refusal and separates preview instructions from future npm
+commands. Reopening search now resets pending submission on open. Three
+rounds in each browser resolved 安装 to the preview, npm pack to the manual
+and selected only the requested command on clipboard failure.
+
+| Duplicate work in Alpha19 | Remaining owner | Evidence for the combined tree |
+| --- | --- | --- |
+| Authoring and AST field lists | Router island-config fields and IslandConfig keys | Sidecar and scanner cases |
+| Ordered tag validation and alias agreement | checkIslandTags and islandTagsConflict | Authoring and delivery suites |
+| Export membership and value admission | checkIslandExports | Deferred membership and explicit tag tests |
+| Media normalization and trigger pairing | Router island-media | Invalid queries and delivery tests |
+| Import scan and internal package splitting | normalizeInternalDep in the existing specifier walk | Self and workspace subpaths |
+| Independent release and bump subset matching | release-roster resolvePackageNames | Whitespace, scope, duplicates and ordering |
+| Two recursive staging payload scans | hashFileTree inventory | Raw TypeScript, portable and malformed maps |
+
+These seven candidate retirements bring the provisional sample to 41
+against at least 37 additions. Count the staging inventory once. The two
+payload checks remain independent. Verify actual archive prefixes and the
+overall inventory before sign-off. Initial isolated declaration checking
+caught a missing return type. After correction all seven check steps and
+164 targeted tests passed.
+
+Source tree 4c44e7863 has 423,530 lines across 2,084 files and 17,175,820
+bytes, including 238,229 test lines and 185,301 other lines. Six-package
+production code is 116,830 lines, up 171. Deduct 2,436 Oros lines and
+restore 1,121 shared lines for 422,215 existing lines, down 373 against
+Alpha19 and 265 against main. Total growth is 942. Repeat integrated local
+and hosted checks and external consumer validation at the same revision.

@@ -29,7 +29,7 @@ See the [site guide](./guide.md) for a complete configuration.
 
 Set `origin` to generate `sitemap.xml` from the canonical links. Override UI strings with `labels`. For example, `labels: { ar: { search: 'بحث' } }` applies to `ar-EG` pages. Missing labels fall back to the base language and then English. Page direction follows `lang`, while code reads left to right.
 
-## MDX and Markdoc
+### MDX and Markdoc
 
 Enable MDX only when you trust every author and imported module. The build, dev and manual commands execute code with the privileges of the Node process. Ordinary Markdown needs no opt-in.
 
@@ -87,7 +87,7 @@ Both builders accept `language(path)`, `headingId(label, usedIds)`, `sectionAnch
 
 A `highlight(code, language, escapedBlock)` callback can return highlighted HTML. Escape source text. For unknown languages return the third argument unchanged. Treat callbacks as executable build code and keep them out of contributed documents.
 
-## createCodeHighlighter
+### createCodeHighlighter
 
 For a custom shell, import `createCodeHighlighter` from `@openelement/oros/highlight`.
 Use `const painter = await createCodeHighlighter(['html', 'ts'])` once per build.

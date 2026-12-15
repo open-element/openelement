@@ -23,11 +23,21 @@ export function isIslandDeliveryStrategy(value: unknown): value is IslandDeliver
  */
 export const ISLAND_MEDIA_QUERY_MAX_LENGTH = 512;
 
-/**
- * Whether {@linkcode media} exceeds the island media-query bound or
- * carries a control character. The length is checked first so an oversized
- * value never pays for the character scan.
- */
-export function isInvalidIslandMedia(media: string): boolean {
-  return media.length > ISLAND_MEDIA_QUERY_MAX_LENGTH || hasControlCharacter(media);
+export function normalizeIslandMedia(
+  media: unknown,
+  error: (reason: 'empty' | 'unsafe') => Error,
+): string {
+  const value = typeof media === 'string' ? media.trim() : '';
+  if (!value) throw error('empty');
+  if (value.length > ISLAND_MEDIA_QUERY_MAX_LENGTH || hasControlCharacter(value))
+    throw error('unsafe');
+  return value;
+}
+
+export function islandMediaMismatch(
+  strategy?: IslandDeliveryStrategy,
+  media?: string,
+): 'missing' | 'unexpected' | undefined {
+  if (strategy === 'media') return media === undefined ? 'missing' : undefined;
+  return media === undefined ? undefined : 'unexpected';
 }

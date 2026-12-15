@@ -79,7 +79,10 @@ export async function packPackage(
     const rawManifest = await hashFileTree(archiveRoot);
     const rawPackageJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as Record<string, unknown>;
     const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
-    const rawPayload = findRawTypeScriptPayload(pkgRoot);
+    const files = Object.keys(rawManifest)
+      .filter((path) => path.startsWith('package/'))
+      .map((path) => path.slice('package/'.length));
+    const rawPayload = findRawTypeScriptPayload(files);
     if (rawPayload.length > 0) {
       throw new Error(
         `[npm] ${pkg.name}: raw TypeScript in tarball (fix publish input, never silently strip):\n${rawPayload.join(
@@ -87,7 +90,7 @@ export async function packPackage(
         )}`,
       );
     }
-    const absoluteUrls = findAbsoluteFileUrlPayload(pkgRoot);
+    const absoluteUrls = findAbsoluteFileUrlPayload(pkgRoot, files);
     if (absoluteUrls.length > 0) {
       throw new Error(
         `[npm] ${pkg.name}: packed modules embed absolute file:// URLs (failing closed):\n${absoluteUrls.join(
