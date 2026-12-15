@@ -26,6 +26,11 @@
   system.addEventListener('change', apply);
   document.addEventListener('DOMContentLoaded', () => {
     apply();
+    const results = document.querySelector('pagefind-modal-body');
+    if (results) {
+      results.append(document.querySelector('#search-help').content.cloneNode(true));
+      results.querySelector('.search-slow button').onclick = () => location.reload();
+    }
     document.querySelector('[data-theme-toggle]')?.addEventListener('click', () => {
       preference = root.dataset.theme === 'dark' ? 'light' : 'dark';
       apply();

@@ -1,5 +1,5 @@
 ---
-title: 测试本地构建
+title: 贡献者指南
 lang: zh
 order: 7
 translationKey: source

@@ -1,5 +1,5 @@
 ---
-title: Test a local build
+title: Contributor guide
 lang: en
 order: 7
 translationKey: source

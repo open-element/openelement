@@ -52,11 +52,18 @@ header [hreflang]::before { content: ""; height: 1.3rem; border-left: 1px solid 
   header [hreflang] { gap: .35rem; font-size: .8125rem }
 }
 
-pagefind-modal-body:has(.pf-summary:not(:empty)) .pf-results[aria-busy="false"]:empty::after {
-  content: "Try fewer words or switch to the Chinese docs.";
-  color: var(--text);
-  font-size: .9rem;
+/* The Pagefind dialog owns search state and the input. */
+.search-empty, .search-slow { display: none; margin: .75rem 1rem; color: var(--text); font-size: .9rem }
+pagefind-modal-body:has(.pf-summary:not(:empty)):has(.pf-results[aria-busy="false"]:empty) .search-empty { display: block }
+pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-slow {
+  display: block;
+  animation: reveal-help 0s 3s backwards;
 }
-:lang(zh) pagefind-modal-body:has(.pf-summary:not(:empty)) .pf-results[aria-busy="false"]:empty::after {
-  content: "试试更短的关键词，或切换到英文文档再搜索。";
+@keyframes reveal-help { from { visibility: hidden } to { visibility: visible } }
+.search-slow button { color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer }
+.oros-pages a:is([href$="/deploy.html"], [href$="/reference.html"]) { margin-block-start: 1rem }
+
+@media (max-width: 28rem) {
+  .terminal .line { display: inline-block; width: 100%; padding-inline-start: 2ch; text-indent: -2ch }
+  .terminal .line > span { text-indent: 0 }
 }

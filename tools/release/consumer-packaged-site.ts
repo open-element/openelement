@@ -86,14 +86,11 @@ async function verifyDocumentation(output: string) {
           await page.keyboard.insertText(query);
         };
         await search('missing');
-        await page.waitForFunction(() => {
-          const empty = document.querySelector('.pf-results[aria-busy="false"]:empty');
-          return (
-            empty &&
-            document.querySelector('pagefind-summary')?.textContent?.includes('missing') &&
-            getComputedStyle(empty, '::after').content.includes('试试更短的关键词')
-          );
-        });
+        await page.waitForFunction(
+          () =>
+            document.querySelector('.search-empty')?.checkVisibility() &&
+            document.querySelector('pagefind-summary')?.textContent?.includes('missing'),
+        );
         await page.keyboard.press('Escape');
         await page.waitForFunction(() =>
           document.activeElement?.matches('pagefind-modal-trigger button'),
@@ -172,6 +169,19 @@ async function verifyDocumentation(output: string) {
             document.querySelector('.oros-pages a[aria-current="page"]')?.getAttribute('href') ===
               '/guide.html' && scrollY === 0,
         );
+        const offline = await browser.newPage({ viewport: { width: 390, height: 780 } });
+        offline.setDefaultTimeout(8000);
+        await offline.route('**/pagefind-entry.json*', (request) => request.abort());
+        await offline.goto(server.origin + '/zh/index.html');
+        await offline.locator('pagefind-modal-trigger button').click();
+        await offline.getByRole('searchbox').fill('部署');
+        const reload = offline.getByRole('button', { name: '刷新页面' });
+        await reload.waitFor();
+        await offline.unrouteAll();
+        await Promise.all([offline.waitForEvent('load'), reload.click()]);
+        await offline.locator('pagefind-modal-trigger button').click();
+        await offline.getByRole('searchbox').fill('部署');
+        await offline.locator('pagefind-results a[href="/zh/deploy.html"]').first().waitFor();
         const plain = await browser.newPage({ javaScriptEnabled: false });
         await plain.goto(server.origin);
         assert.equal(await plain.locator('pagefind-modal-trigger button').isVisible(), false);

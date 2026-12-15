@@ -41,10 +41,30 @@ export function Actions(p: { theme: string; source: string }) {
   );
 }
 
+export function SearchHelp(p: { empty: string; slow: string; retry: string }) {
+  return (
+    <template id='search-help'>
+      <p class='search-empty'>{p.empty}</p>
+      <p class='search-slow' role='status'>
+        {p.slow} <button type='button'>{p.retry}</button>
+      </p>
+    </template>
+  );
+}
+
 export function header({ lang }: { lang: string }) {
   const zh = lang === 'zh';
   return (
     Identity({ home: zh ? '/zh/' : '/' }) +
+    SearchHelp({
+      empty: zh
+        ? '试试更短的关键词，或切换到英文文档再搜索。'
+        : 'Try fewer words or switch to the Chinese docs.',
+      slow: zh
+        ? '搜索仍未完成。检查网络后刷新页面，或关闭搜索，从目录继续阅读。'
+        : 'Still searching? Check your connection and reload, or close search to browse the sidebar.',
+      retry: zh ? '刷新页面' : 'Reload page',
+    }) +
     Actions({
       theme: zh ? '切换主题' : 'Switch theme',
       source: zh ? '在 GitHub 查看 Oros 源码' : 'Oros source on GitHub',
