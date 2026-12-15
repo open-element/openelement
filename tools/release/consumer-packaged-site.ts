@@ -257,6 +257,49 @@ async function verifyDocumentation(output: string) {
           await disconnected.locator('.pf-result-link').first().getAttribute('href'),
           '/zh/manual.html',
         );
+        // Retry after Router has swapped the chapter. WebKit cannot fulfill 301 routes.
+        await disconnected.goto(server.origin + '/zh/');
+        await disconnected.evaluate(() =>
+          document.querySelector<HTMLAnchorElement>('main a[href="./start.html"]')!.focus(),
+        );
+        await disconnected.keyboard.press('Enter');
+        await disconnected.waitForFunction(
+          () =>
+            document.querySelector<HTMLAnchorElement>('.oros-pages a[aria-current]')?.pathname ===
+            '/zh/start.html',
+        );
+        if (engine !== webkit) {
+          await disconnected.route('**/zh/start.html', (route) =>
+            route.fulfill({ status: 301, headers: { location: '/zh/start' } }),
+          );
+        }
+        await disconnected.context().setOffline(true);
+        await disconnected.evaluate(() =>
+          document.querySelector<HTMLButtonElement>('.pf-trigger-btn')!.click(),
+        );
+        await disconnected.keyboard.insertText('npm 包');
+        await disconnected.waitForFunction(() =>
+          document.querySelector('.search-failure button')?.checkVisibility(),
+        );
+        await disconnected.context().setOffline(false);
+        await Promise.all([
+          disconnected.waitForEvent('load'),
+          disconnected.evaluate(() =>
+            document.querySelector<HTMLButtonElement>('.search-failure button')!.click(),
+          ),
+        ]);
+        await disconnected.locator('.pf-result-link[href="/zh/manual.html"]').waitFor();
+        assert.equal(await disconnected.getByRole('searchbox').inputValue(), 'npm 包');
+        assert.equal(
+          new URL(disconnected.url()).pathname,
+          engine === webkit ? '/zh/start.html' : '/zh/start',
+        );
+        assert.deepEqual(
+          await disconnected.evaluate(() =>
+            Object.keys(sessionStorage).filter((key) => key.startsWith('oros:retry:')),
+          ),
+          [],
+        );
         await disconnected.close();
         const plain = await browser.newPage({ javaScriptEnabled: false });
         await plain.goto(server.origin);
