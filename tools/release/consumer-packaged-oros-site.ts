@@ -12,9 +12,9 @@ const tmp = await mkdtemp(join(tmpdir(), 'oros-site-'));
 try {
   const archive =
     process.env.OROS_ARCHIVE ??
-    execFileSync(process.execPath, ['oros/stage.mjs', tmp], { cwd: root, encoding: 'utf8' }).trim();
+    execFileSync(process.execPath, ['oros/stage.js', tmp], { cwd: root, encoding: 'utf8' }).trim();
   const packed = resolve(tmp, archive);
-  for (const file of ['build.mjs', 'header.mjs', 'docs', 'public'])
+  for (const file of ['build.js', 'header.js', 'docs', 'public'])
     await cp(join(source, file), join(tmp, file), { recursive: true });
   await writeFile(join(tmp, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   execFileSync(
@@ -30,7 +30,7 @@ try {
     ],
     { cwd: tmp, stdio: 'inherit' },
   );
-  execFileSync(process.execPath, ['build.mjs'], { cwd: tmp, stdio: 'inherit' });
+  execFileSync(process.execPath, ['build.js'], { cwd: tmp, stdio: 'inherit' });
   const dist = join(tmp, 'dist');
   const pages: { lang: string; href: string; outline: { id: string }[] }[] = JSON.parse(
     await readFile(join(dist, 'articles.json'), 'utf8'),

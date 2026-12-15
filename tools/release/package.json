@@ -16,7 +16,7 @@
     "consumer:packaged": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-starter.ts --with-ui",
     "consumer:packaged-element": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-element.ts",
     "oros:dry-run": "node ../repo/run-in.ts --root ../.. -- node tools/release/oros-dry-run.ts",
-    "oros:pack": "node ../repo/run-in.ts --root ../.. -- node oros/stage.mjs",
+    "oros:pack": "node ../repo/run-in.ts --root ../.. -- node oros/stage.js",
     "consumer:packaged-site": "node consumer-packaged-site.ts",
     "consumer:mixed-versions": "node consumer-mixed-versions.ts",
     "consumer:packaged-oros-site": "node consumer-packaged-oros-site.ts",

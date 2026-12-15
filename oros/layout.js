@@ -2,8 +2,8 @@ import { escapeHtml as text, escapeAttr as attr } from '@openelement/element/htm
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { checkOutput, emit } from './pages.mjs';
-import { searchFiles } from './search.mjs';
+import { checkOutput, emit } from './pages.js';
+import { searchFiles } from './search.js';
 
 const marker = '<!doctype html><!-- Oros -->';
 const language = (lang) => new Intl.DisplayNames([lang], { type: 'language' }).of(lang);

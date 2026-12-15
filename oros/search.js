@@ -1,6 +1,6 @@
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { checkOutput, emit } from './pages.mjs';
+import { checkOutput, emit } from './pages.js';
 
 const PRESERVE_TEXT_TAGS = new Set(['code', 'pre', 'script', 'style', 'textarea']);
 

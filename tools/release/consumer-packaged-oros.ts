@@ -27,7 +27,7 @@ try {
   await writeFile(join(author, 'public/old.txt'), 'first');
   const archive =
     process.env.OROS_ARCHIVE ??
-    execFileSync(process.execPath, [join(product, 'stage.mjs'), root], {
+    execFileSync(process.execPath, [join(product, 'stage.js'), root], {
       cwd: resolve(product, '..'),
       encoding: 'utf8',
     }).trim();
@@ -87,7 +87,7 @@ Done.
   const cli = (command: string) =>
     execFileSync(
       process.execPath,
-      [join(author, 'node_modules/@openelement/oros/cli.mjs'), command],
+      [join(author, 'node_modules/@openelement/oros/cli.js'), command],
       { cwd: starter, stdio: 'pipe', encoding: 'utf8' },
     );
   cli('init');
@@ -124,7 +124,7 @@ Done.
   {
     await using dev = await startConsumerProcess(
       process.execPath,
-      [join(author, 'node_modules/@openelement/oros/cli.mjs'), 'dev'],
+      [join(author, 'node_modules/@openelement/oros/cli.js'), 'dev'],
       { cwd: starter },
     );
     const until = async (ready: () => boolean | Promise<boolean>) => {

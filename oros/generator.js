@@ -1,12 +1,12 @@
-import { indexSite } from './search.mjs';
+import { indexSite } from './search.js';
 export { indexSite };
-import { metadata, getConfig } from './core.mjs';
-import { writeSite } from './layout.mjs';
+import { metadata, getConfig } from './core.js';
+import { writeSite } from './layout.js';
 import { toHast } from 'mdast-util-to-hast';
 import { visit } from 'unist-util-visit';
 import { defaultSchema, sanitize } from 'hast-util-sanitize';
 import { toHtml } from 'hast-util-to-html';
-import { pages } from './pages.mjs';
+import { pages } from './pages.js';
 
 function article(
   { path, lang, title, blocks, metadata },
@@ -100,7 +100,7 @@ async function site(entries, options) {
 
 async function createPainter() {
   const { createHighlighter, createCssVariablesTheme } = await import('shiki');
-  const { highlightClasses } = await import('./highlight.mjs');
+  const { highlightClasses } = await import('./highlight.js');
   const languages = new Map(
     Object.entries({
       sh: 'Terminal',

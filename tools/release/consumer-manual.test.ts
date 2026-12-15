@@ -28,13 +28,14 @@ test(
           join(author, 'package.json'),
           JSON.stringify({
             name: 'manual-probe',
+            type: 'module',
             version: `${i + 1}.0.0`,
-            exports: { ['./' + entry]: './index.cjs', './agent-docs.json': './agent-docs.json' },
+            exports: { ['./' + entry]: './index.js', './agent-docs.json': './agent-docs.json' },
           }),
         );
         writeFileSync(
-          join(author, 'index.cjs'),
-          "exports.check = n => { if (n < 0) throw Error('ERR_NEGATIVE'); return n }",
+          join(author, 'index.js'),
+          "export const check = n => { if (n < 0) throw Error('ERR_NEGATIVE'); return n }",
         );
         writeFileSync(
           join(author, 'README.md'),
@@ -54,13 +55,11 @@ Use a nonnegative value, e.g. \`check(2)\`. Expect 2.
             '--input-type=module',
             '-e',
             `
-        import createGenerator from '@doc-kit/core';
-        import { setConfig } from '@doc-kit/core/utils/configuration/index.mjs';
-        import { writeManual } from './manual.mjs';
+        import {metadata} from './core.js';
+        import { writeManual } from './manual.js';
         import { readFileSync } from 'node:fs';
         process.chdir(process.argv[1]);
-        const config = await setConfig({ input: ['README.md'], target: ['@doc-kit/core/metadata'], threads: 1 });
-        const [entries] = await createGenerator().runGenerators(config);
+        const entries = await metadata(['README.md']);
         await writeManual(entries, JSON.parse(readFileSync('package.json', 'utf8')), '.');
       `,
             author,
@@ -91,13 +90,14 @@ Use a nonnegative value, e.g. \`check(2)\`. Expect 2.
         execFileSync(
           process.execPath,
           [
+            '--input-type=module',
             '-e',
             `
-        const assert = require('node:assert/strict');
-        const {check} = require('manual-probe/${entry}');
+        import assert from 'node:assert/strict';
+        import {check} from 'manual-probe/${entry}';
         assert.throws(() => check(-1), /ERR_NEGATIVE/);
         assert.equal(check(2), 2);
-        if ('${entry}' === 'check') assert.throws(() => require.resolve('manual-probe/old'), {code:'ERR_PACKAGE_PATH_NOT_EXPORTED'});
+        if ('${entry}' === 'check') assert.throws(() => import.meta.resolve('manual-probe/old'), {code:'ERR_PACKAGE_PATH_NOT_EXPORTED'});
       `,
           ],
           { cwd },

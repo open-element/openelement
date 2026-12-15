@@ -32,7 +32,7 @@ export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
   if (!notes.split(/\r?\n/).includes(`## ${version}`)) {
     throw new Error(`Missing oros/CHANGELOG.md entry for ${version}`);
   }
-  execFileSync(process.execPath, [join(dir, 'stage.mjs')], { cwd: root });
+  execFileSync(process.execPath, [join(dir, 'stage.js')], { cwd: root });
   const archive = tarballPath(pkg);
   const candidate = await readPackedCandidate(pkg);
   const { integrity } = candidate;

@@ -1,6 +1,6 @@
 import { buildSite } from '@openelement/oros/generator';
 import { copyFile, cp, mkdtemp, rm } from 'node:fs/promises';
-import { header } from './header.mjs';
+import { header } from './header.js';
 
 const assets = await mkdtemp('site-assets-');
 try {

@@ -14,35 +14,35 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./generator": "./generator.mjs",
-    "./reference": "./reference.mjs",
-    "./highlight": "./highlight.mjs",
+    "./generator": "./generator.js",
+    "./reference": "./reference.js",
+    "./highlight": "./highlight.js",
     "./highlight.css": "./highlight.css",
-    "./manual": "./manual.mjs",
+    "./manual": "./manual.js",
     "./agent-docs.json": "./agent-docs.json",
-    "./vite": "./vite.mjs"
+    "./vite": "./vite.js"
   },
   "files": [
     "CHANGELOG.md",
-    "generator.mjs",
-    "layout.mjs",
-    "highlight.mjs",
-    "highlight.d.mts",
+    "generator.js",
+    "layout.js",
+    "highlight.js",
+    "highlight.d.ts",
     "highlight.css",
     "oros.js",
     "oros.css",
-    "generator.d.mts",
-    "reference.mjs",
-    "reference.d.mts",
-    "manual.mjs",
-    "pages.mjs",
-    "search.mjs",
+    "generator.d.ts",
+    "reference.js",
+    "reference.d.ts",
+    "manual.js",
+    "pages.js",
+    "search.js",
     "agent-docs",
     "agent-docs.json",
-    "cli.mjs",
-    "core.mjs",
-    "vite.mjs",
-    "vite.d.mts"
+    "cli.js",
+    "core.js",
+    "vite.js",
+    "vite.d.ts"
   ],
   "peerDependencies": {
     "@doc-kit/core": ">=1.4.1"
@@ -63,6 +63,6 @@
     "vite": ">=8.1.6"
   },
   "bin": {
-    "oros": "./cli.mjs"
+    "oros": "./cli.js"
   }
 }

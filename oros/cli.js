@@ -39,13 +39,13 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
   const { input = ['docs/**/*.md'], output = 'dist', base = '/' } = options;
   if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
   if (command === 'manual') {
-    const { metadata } = await import('./core.mjs');
-    const { writeManual } = await import('./manual.mjs');
+    const { metadata } = await import('./core.js');
+    const { writeManual } = await import('./manual.js');
     const manifest = JSON.parse(await readFile('package.json', 'utf8'));
     const index = await writeManual(await metadata(input), manifest, output);
     console.log(join(output, 'agent-docs.json'), index.tasks.length, 'sections');
   } else if (command === 'build') {
-    const { buildSite } = await import('./generator.mjs');
+    const { buildSite } = await import('./generator.js');
     for (const page of await buildSite({
       ...options,
       output: process.env.OROS_DEV_OUTPUT || output,
@@ -59,7 +59,7 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
         throw Error('Oros: run oros build before preview.');
       (await preview({ ...shared, base, build: { outDir: resolve(output) } })).printUrls();
     } else {
-      const { watchContent } = await import('./vite.mjs');
+      const { watchContent } = await import('./vite.js');
       const root = await realpath(await mkdtemp(join(tmpdir(), 'oros-dev-')));
       const target = join(root, base);
       const home = join(target, 'index.html');

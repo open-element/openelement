@@ -1,9 +1,9 @@
-import { metadata } from './core.mjs';
+import { metadata } from './core.js';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { writeManual } from './manual.mjs';
+import { writeManual } from './manual.js';
 
 // One Core run per packaging process. Keep configuration local to this build.
 let input;
