@@ -1,7 +1,7 @@
 ---
 status: active
 topic: File-size ceilings
-summary: Line limits for source, tests and documentation, generated exclusions and how to split files while preserving behavior.
+summary: Source and test line limits, generated exclusions and guidance for long documents.
 ---
 
 # File-size policy
@@ -16,23 +16,28 @@ lines in the working tree. A final newline adds no extra line.
 | --- | --- | --- |
 | Handwritten source | `packages/<pkg>/src/`, `apps/`, `tools/`, `www/tools/` — `.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.jsx`/`.mjs`/`.cjs` | 600 lines |
 | Tests | Files with the code extensions above that match `*.test.*` or `*.spec.*`, reside under `__tests__/`, or belong to the `tests/` tree | 1000 lines |
-| Documentation | `docs/` pages (`*.md`) | 500 lines |
 
-Classify Markdown under `docs/` first, then test code, then source code.
+Classify eligible tests before source code.
 For example, `tools/repo/check-file-size.test.ts` uses the test limit.
 Only two generated prefixes are excluded by `tools/repo/file-size-policy.ts`.
 
 - `www/app/data/_generated-` contains generated site data.
 - `packages/element/__wtr__/generated/` contains compiled browser fixtures.
 
-## How to split
+## Long documents
+
+Plans, ADRs, guides, articles and blog posts have no line ceiling. Keep
+decisions, their evidence and reproduction steps together when that helps
+readers. Use descriptive headings, navigation and stable links. Split
+documents by subject when separate reading paths help. Continue running
+the applicable Markdown, index, link and content checks.
+
+## How to split code
 
 1. Read the callers and tests to identify distinct responsibilities.
 2. Move a cohesive responsibility into its own module and update importers
    directly. Keep the export surface and generated output stable.
-3. Split tests by behavior and share fixtures in a named helper. Split
-   documentation by topic, cross-link the pages and regenerate the architecture
-   index with `docs-index:write`.
+3. Split tests by behavior and share fixtures in a named helper.
 4. Run affected tests and the file-size check. Review any changes in dependency
    direction separately.
 

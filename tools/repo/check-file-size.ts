@@ -72,7 +72,7 @@ export function renderReport(files: readonly ScannedFile[], violations: readonly
     '# File-size report',
     '',
     'Policy: `docs/architecture/file-size-policy.md`.',
-    `Ceilings: source ${THRESHOLDS.source}, test ${THRESHOLDS.test}, docs ${THRESHOLDS.docs}.`,
+    `Ceilings: source ${THRESHOLDS.source}, test ${THRESHOLDS.test}.`,
     `Scanned ${files.length} file(s), ${violations.length} violation(s).`,
     ...violations.map((message) => '- ' + message),
     '',
@@ -123,7 +123,7 @@ async function main(): Promise<void> {
     for (const message of violations) console.error(message);
     process.exit(1);
   }
-  emitSummary(`file-size: ${files.length} file(s) scanned, 0 above the source/test/docs ceilings.`);
+  emitSummary(`file-size: ${files.length} file(s) scanned, 0 above the source/test ceilings.`);
 }
 
 if (import.meta.main) await main();

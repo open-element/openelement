@@ -69,6 +69,8 @@ The [Alpha19 release notes](https://github.com/open-element/openelement/releases
 
 ## Contribute
 
+Before changing OpenElement, read the [developer guide](./DEVELOPER.md).
+
 This checkout previews `1.0.0-alpha.19` from source. To try a local framework change, run these commands from the repository root. They install the locally built packages into a temporary starter.
 
 ```sh

@@ -47,6 +47,33 @@ A change that is convenient for the implementation but costs authors or users
 loses. A change that is elegant internally but adds runtime surface to shipped
 applications loses.
 
+## Five design questions
+
+Human developers and agents follow the same [developer guide](../../DEVELOPER.md)
+and provide the same evidence. Start with the affected questions below, then
+apply P1–P8 using the constituency order above to resolve conflicts. These questions describe design goals.
+Only tested behavior supports a compatibility claim.
+[Decision record](../adr/ADR-0192-design-review.md)
+
+- **Runtime Agnostic (P3, P8).** Which host capabilities does the change need?
+  Isolate them in adapters. Exercise the same public contract on each host
+  claimed for that feature.
+- **Web Standards First (P1, P5, P7).** Which native behavior can we reuse?
+  Identify the gap, the closest precedent and when we can delete the workaround.
+- **HTML First (P2, P4).** What content, links and controls arrive in the HTTP
+  response before scripts run? Inspect the response itself.
+- **Progressive Enhancement (P4).** Which tasks still work with scripts delayed,
+  disabled or failing? Exercise the fallback and recovery for script-dependent tasks.
+- **Agent First (P6, P8).** Can an agent discover the API, act on a diagnostic
+  and verify a fix using published artifacts alone? Derive human and machine
+  views from the same facts. Keep build tools out of the consumer's runtime.
+
+For portable components, compare one instance with many instances of the same
+component, then compare one package with many distinct packages in a consumer
+build. Measure HTML and JavaScript separately, raw and compressed. Inspect
+the module graph for duplicated helpers and styles, and the DOM for repeated
+structure. Compression saves transfer bytes but leaves the DOM intact.
+
 ## P1 — Use the platform
 
 The platform is the default implementation. The framework must not reimplement

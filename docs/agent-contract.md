@@ -1,13 +1,17 @@
 ---
 status: active
-topic: Agent and gate contract
+topic: Development and gate contract
 summary: Canonical commands, generated surfaces, gate semantics and the diagnostics consumption contract.
 ---
 
-# Agent Development Contract
+# Shared development contract
 
-What a coding agent may rely on when working in this repository. The
-mechanically checkable facts here are checked by
+Start with the [developer guide](../DEVELOPER.md). Human developers and agents
+apply the same [design principles](architecture/design-principles.md#five-design-questions)
+([设计原则](architecture/design-principles.zh.md#五个设计问题)). Before changing a
+contract, identify its consumers and how to verify the affected behavior.
+
+The executable rules in this contract are checked by
 `node tools/repo/check-agent-contract.ts` (the conformance test rides the
 vitest `tools` project, so PR CI fails on drift): the workspace and gate tables
 are rendered from `package.json` facts (never hand-copied), every command named
@@ -33,21 +37,16 @@ version. The published consumer index is
 
 ## Repository entry points
 
-There are three committed, public entry points for an agent:
-
-- this contract (the maintainer/agent surface of the repository),
-- the published consumer index [llms.txt](https://openelement.org/llms.txt), which links to the consumer guides, deployment and API reference,
-- the `AGENTS.md` a generated application ships ([starter template](../packages/create/templates/AGENTS.md.tmpl)), which
-  points a user's agents at the index, the lifecycle commands, the layout and
-  the server/client boundary rules.
+- The tracked root [AGENTS.md](../AGENTS.md) points to the shared [developer guide](../DEVELOPER.md). This contract details the commands and gates for everyone.
+- The published consumer index [llms.txt](https://openelement.org/llms.txt) links to the consumer guides, deployment and API reference.
+- Generated applications ship their own [starter AGENTS.md](../packages/create/templates/AGENTS.md.tmpl) covering the index, lifecycle commands, layout and server/client boundary rules.
 
 The generated [architecture index](architecture/README.md) identifies the
 document in force for each topic. It reads each governing document's
 `status`, `topic` and `summary` from its front matter.
 
-Contributor commands and gates run from a clean clone. The starter's
-`AGENTS.md` ships with generated applications. Maintainers keep session
-instructions, dispatch notes and handoffs in their own workspaces.
+Contributor commands and gates run from a clean clone. Session notes and
+handoffs stay in individual workspaces.
 
 ## The canonical task entry
 
@@ -109,7 +108,7 @@ task by design: the repo vitest `tools` project (`vitest.config.ts`) owns
 `tools/repo`, `tools/lib` and `tools/release`, and CI runs it with
 `vitest run --project tools`.
 
-### The commands agents actually run
+### Developer commands
 
 | Purpose | Command |
 | --- | --- |
@@ -418,12 +417,9 @@ export function printDiagnostics(text: string): boolean {
 - CI green is necessary, not sufficient: merge authorization is a human
   owner decision per PR.
 - CodeQL findings need their thread resolved before merge.
-- The tracked agent-facing entry is [CONTRIBUTING.md](../CONTRIBUTING.md)
-  (the vp task doctrine and the gate architecture); this contract is its
-  detailed, mechanically checked form. CONTRIBUTING.md is prose and is not
-  machine-checked, so where the two differ on the executable vp form, this
-  contract and its checkers are authoritative. `AGENTS.md`, where a checkout
-  carries one, is an owner-local overlay, not a repository fact.
+- Follow [the developer guide](../DEVELOPER.md) and
+  [contribution guidelines](../CONTRIBUTING.md). This contract and its checkers
+  are authoritative for the executable vp command forms.
 
 ## Ritual checklist (learned the hard way)
 
