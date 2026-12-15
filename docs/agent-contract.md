@@ -94,6 +94,7 @@ scripts stay the single source of truth, pnpm stays the package manager, and
 | `@openelement/fixture-router-ui-dogfood` | `tests/fixtures/router-ui-dogfood` |
 | `@openelement/fixture-third-party-web-components` | `tests/fixtures/third-party-web-components` |
 | `@openelement/fixture-web-component-interop` | `tests/fixtures/web-component-interop` |
+| `@openelement/oros` | `oros` |
 | `@openelement/protocol` | `packages/protocol` |
 | `@openelement/router` | `packages/router` |
 | `@openelement/tools-release` | `tools/release` |

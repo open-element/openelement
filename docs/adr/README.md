@@ -56,3 +56,4 @@ annotation.
 - [ADR-0191-package-manifest-conditions.md](./ADR-0191-package-manifest-conditions.md)
 - [ADR-0192-design-review.md](./ADR-0192-design-review.md)
 - [ADR-0193-hono-peer.md](./ADR-0193-hono-peer.md)
+- [ADR-0194-oros.md](./ADR-0194-oros.md)

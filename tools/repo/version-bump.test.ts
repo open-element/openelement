@@ -515,7 +515,13 @@ test('version-bump: workspace members ride the stamp on a fixture tree (#1524)',
     // not invent it.
     await writeFile(
       join(root, 'pnpm-workspace.yaml'),
-      'packages:\n  - www\n  - apps/*\n  - tests/fixtures/*\n  - "!apps/secret"\n',
+      'packages:\n  - www\n  - oros\n  - apps/*\n  - tests/fixtures/*\n  - "!apps/secret"\n',
+    );
+    // An identical version never enrolls the independent product.
+    await mkdir(join(root, 'oros'));
+    await writeFile(
+      join(root, 'oros/package.json'),
+      JSON.stringify({ name: '@openelement/oros', version }),
     );
     // The workspace root itself, lagging the same train (#1534): no glob
     // names it, so only the explicit append can pick it up.

@@ -32,3 +32,6 @@ export const PUBLISHED_PACKAGE_NAMES: readonly string[] = Object.freeze(
 
 /** How many packages the retained release line carries. */
 export const PACKAGE_COUNT: number = RETAINED_PACKAGE_NAMES.length;
+
+/** Independently versioned documentation product outside the framework train. */
+export const OROS_DIR = 'oros';

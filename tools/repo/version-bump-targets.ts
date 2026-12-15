@@ -5,7 +5,7 @@ import { parse } from 'semver';
 import { join } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 import fastGlob from 'fast-glob';
-import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import { OROS_DIR, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { readWorkspaceGlobs } from './workspace-tasks.ts';
 
 /** The version a package.json declares, or null when absent/invalid. */
@@ -164,7 +164,7 @@ export async function workspaceMemberConfigPaths(root: string): Promise<string[]
     // no root manifest — nothing to stamp at the workspace root
   }
   for (const member of matched) {
-    if (excluded.has(member)) continue;
+    if (excluded.has(member) || member === OROS_DIR) continue;
     const path = `${member.replace(/\/+$/, '')}/package.json`;
     if (RELEASE_LINE_CONFIGS.has(path)) continue; // point 1-4 already owns it
     try {

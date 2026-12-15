@@ -5,6 +5,7 @@
 packages:
   - packages/*
   - www
+  - oros
   - tools/*
   - tests/fixtures/*
   - tests/e2e/starter-smoke
