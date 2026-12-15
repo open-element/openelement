@@ -730,3 +730,44 @@ fix. Repeat the complete verification and site browser run on the
 combined commit. Keep the hosted checks, Oros registry replay, release
 authorization, full maintenance inventory, performance and application
 budgets open. No public release or production deployment occurred.
+
+### Search recovery and integration checkpoint at 22592b721
+
+The website browser run at 9f2e0754c passed 1,323 cases. The later
+72654dd5a verification logged two 20-second nested light-host timeouts
+while the site matrix was active. Repeat in isolation. Release checks
+caught the orphan header task, the ESM boundary and outdated client
+figures in succession. The sitemap now owns atomic header emission.
+Oros ships ESM JavaScript and declarations under its package type.
+The packaged eight-page self-build, offline manual test and Oros dry
+run passed after that conversion. The generated UI export map includes
+the theme contract. The production client at 28c73e125 measured 4,132
+bytes and 1,999 with gzip -9. The ABI matrix passed separately.
+
+The Hono example used a non-callable default export. Passing the named
+handler directly also lost the request context. c07083f2f documents
+the explicit three-argument bridge and exercises middleware, bindings
+and execution context on a generated route. Four files passed 53 tests.
+Earlier packed runtime trials at 72654dd5a covered Hono 5.0.0 and
+5.0.3, Node 24.18.0 and Deno 2.9.7, including a Deno client disconnect.
+Repeat against fresh declarations.
+
+Oros search now shows text excerpts with marked matches. The bilingual
+site had no horizontal overflow across 216 browser, viewport and page
+combinations. The Chromium axe sample had zero reported violations
+in 32 states and 16 incomplete contrast checks. Manual palette checks
+found minimum search text ratios of 5.70 in light and 6.68 in dark.
+Independent review scored 39/40 when an index failure left no usable
+topics. Block the Pagefind module, search for npm pack, press Enter,
+then use Down twice and Enter. In both languages on all three engines
+the dialog kept four topics, avoided unsolicited navigation and opened
+the guide. The reviewed flows scored 40/40 after recovery. Physical
+keyboards on mobile devices and live field performance remain untested.
+
+Four site suites now share one axe scan and report path with unchanged
+assertions and scopes. The code inventory counts 424,484 lines including
+2,099 under Oros. The adjusted 422,385 is 203 below Alpha19 and 95 below
+main. Charging back the 110 previously identified transferred lines
+leaves a 93-line reduction against Alpha19. Further transfers and the
+whole-system obligation count still need review. Re-run the full gates
+on one commit before treating these separate observations as acceptance.
