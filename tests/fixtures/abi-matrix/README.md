@@ -7,10 +7,10 @@ consumed only by the `@openelement/element` runtime it was built against, and th
 a cross-version pairing is refused at build time with a coded diagnostic instead
 of failing later in the browser.
 
-| compiled package | Alpha18 element                   | candidate A19 element             |
+| compiled package | Alpha18 element                   | candidate A20 element             |
 | ---------------- | --------------------------------- | --------------------------------- |
 | Alpha18          | **green** — builds and renders    | fail closed (`_RUNTIME_MISMATCH`) |
-| candidate A19    | fail closed (`_RUNTIME_MISMATCH`) | **green** — builds and renders    |
+| candidate A20    | fail closed (`_RUNTIME_MISMATCH`) | **green** — builds and renders    |
 
 Each cell installs verified `file:` tarballs into a fresh app outside the
 repository and proves the refusal/acceptance twice:
@@ -38,7 +38,7 @@ each cell's `schema` / `abi` / `runtime` rows separately:
 | `runtime.version` | exact `@openelement/element` version | The runtime the compiled bytes were built against; matched exactly against the version the consumer resolves. No range. |
 
 Both generations in this matrix carry schema v1 and ABI v1; only the runtime pin
-differs (`1.0.0-alpha.18` vs `1.0.0-alpha.19`). That is why the cross-version
+differs (`1.0.0-alpha.18` vs `1.0.0-alpha.20`). That is why the cross-version
 cells fail on the runtime row while their witness row still passes — the
 artifacts are well-formed; the pairing is not supported.
 
@@ -51,7 +51,7 @@ exact versions. Each cell uses the toolchain matching its runtime.
 | --- | --- | --- |
 | `element-a18`, `toolchain-a18` | npm registry, Element, protocol, compiler and Router at `1.0.0-alpha.18` | `dist.integrity` (sha512) **and** sha256 in `abi-matrix.lock.json` |
 | `component-package-a18` | generated from the pinned Alpha18 published tree `4c9d1c300072` (reachable on `origin/main`) with the `@openelement/compiler/package` producer entry | output sha256 in the lock |
-| `element-a19`, `toolchain-a19`, `component-package-a19` | built from the candidate tree under test | sha256 recorded per run in the cache manifest and the evidence JSON |
+| `element-a20`, `toolchain-a20`, `component-package-a20` | built from the candidate tree under test | sha256 recorded per run in the cache manifest and the evidence JSON |
 
 The candidate side is built in a **detached temporary worktree** that reproduces the
 candidate tree (committed `HEAD` plus every uncommitted tracked change and

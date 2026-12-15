@@ -1,7 +1,7 @@
 {
   "lockFormat": 1,
-  "task": "A18-05 ABI compatibility matrix (#1837) — exact-version matrix inputs (Alpha18 × Alpha19)",
-  "policy": "No tarball or binary is committed. The published Alpha18 element runtime comes from the npm registry at the exact published version with its dist.integrity pinned here; the published Alpha18 compiled component package is generated in CI from the pinned Alpha18 published tree (@openelement/compiler/package producer entry) and verified against the sha256 below; the candidate Alpha19 inputs are built from the candidate tree under test. Everything lands in a git-ignored .cache/ and every file is hash-verified fail-closed before a cell runs (owner artifact policy, reports/r20-a18-05-artifact-policy.md).",
+  "task": "A18-05 ABI compatibility matrix (#1837) — exact-version matrix inputs (Alpha18 × Alpha20)",
+  "policy": "No tarball or binary is committed. The published Alpha18 element runtime comes from the npm registry at the exact published version with its dist.integrity pinned here; the published Alpha18 compiled component package is generated in CI from the pinned Alpha18 published tree (@openelement/compiler/package producer entry) and verified against the sha256 below; the candidate Alpha20 inputs are built from the candidate tree under test. Everything lands in a git-ignored .cache/ and every file is hash-verified fail-closed before a cell runs (owner artifact policy, reports/r20-a18-05-artifact-policy.md).",
   "versions": {
     "schema": {
       "constant": "COMPONENT_MANIFEST_SCHEMA_VERSION",
@@ -18,7 +18,7 @@
     "runtime": {
       "package": "@openelement/element",
       "published": "1.0.0-alpha.18",
-      "candidate": "1.0.0-alpha.19",
+      "candidate": "1.0.0-alpha.20",
       "semantics": "Exact @openelement/element version the compiled bytes were built against, compared exactly with the version the consumer resolves. No range and no N−1 window; a package must be repacked per element release (ADR-0186 D-6)."
     }
   },
@@ -30,7 +30,7 @@
   },
   "candidate": {
     "note": "The candidate artifacts are built from the source tree under test.",
-    "targetVersion": "1.0.0-alpha.19",
+    "targetVersion": "1.0.0-alpha.20",
     "finalQualification": "The source version must match targetVersion before any candidate cache lookup or artifact build."
   },
   "artifacts": {
@@ -111,17 +111,17 @@
       "generator": "git worktree add --detach <tmp> 4c9d1c300072 && pnpm install --frozen-lockfile && node tests/fixtures/abi-package/build-fixture.ts <out>",
       "generation": "published"
     },
-    "element-a19": {
+    "element-a20": {
       "kind": "element-runtime",
       "source": {
         "type": "candidate-tree",
-        "targetVersion": "1.0.0-alpha.19"
+        "targetVersion": "1.0.0-alpha.20"
       },
-      "version": "1.0.0-alpha.19",
+      "version": "1.0.0-alpha.20",
       "outputs": [
         {
           "role": "element",
-          "fileName": "openelement-element-1.0.0-alpha.19.tgz",
+          "fileName": "openelement-element-1.0.0-alpha.20.tgz",
           "sha256": null
         }
       ],
@@ -129,42 +129,42 @@
       "generator": "pack:dry-run in the candidate tree",
       "generation": "candidate"
     },
-    "toolchain-a19": {
+    "toolchain-a20": {
       "kind": "runtime-toolchain",
       "source": {
         "type": "candidate-tree",
-        "targetVersion": "1.0.0-alpha.19"
+        "targetVersion": "1.0.0-alpha.20"
       },
-      "version": "1.0.0-alpha.19",
+      "version": "1.0.0-alpha.20",
       "outputs": [
         {
           "role": "protocol",
-          "fileName": "openelement-protocol-1.0.0-alpha.19.tgz",
+          "fileName": "openelement-protocol-1.0.0-alpha.20.tgz",
           "sha256": null
         },
         {
           "role": "compiler",
-          "fileName": "openelement-compiler-1.0.0-alpha.19.tgz",
+          "fileName": "openelement-compiler-1.0.0-alpha.20.tgz",
           "sha256": null
         },
         {
           "role": "router",
-          "fileName": "openelement-router-1.0.0-alpha.19.tgz",
+          "fileName": "openelement-router-1.0.0-alpha.20.tgz",
           "sha256": null
         }
       ],
-      "sha256Policy": "recorded per run — same content-key determinism rule as element-a19",
-      "generator": "pack:dry-run in the same candidate tree as element-a19",
+      "sha256Policy": "recorded per run — same content-key determinism rule as element-a20",
+      "generator": "pack:dry-run in the same candidate tree as element-a20",
       "generation": "candidate"
     },
-    "component-package-a19": {
+    "component-package-a20": {
       "kind": "component-package",
       "source": {
         "type": "candidate-tree",
-        "targetVersion": "1.0.0-alpha.19"
+        "targetVersion": "1.0.0-alpha.20"
       },
       "version": "1.0.0",
-      "runtimePin": "1.0.0-alpha.19",
+      "runtimePin": "1.0.0-alpha.20",
       "outputs": [
         {
           "role": "package",
@@ -172,8 +172,8 @@
           "sha256": null
         }
       ],
-      "sha256Policy": "recorded per run — same content-key determinism rule as element-a19",
-      "generator": "node tests/fixtures/abi-package/build-fixture.ts <out> in the same candidate tree as the A19 runtime (@openelement/compiler/package producer entry)",
+      "sha256Policy": "recorded per run — same content-key determinism rule as element-a20",
+      "generator": "node tests/fixtures/abi-package/build-fixture.ts <out> in the same candidate tree as the A20 runtime (@openelement/compiler/package producer entry)",
       "generation": "candidate"
     }
   },
@@ -188,36 +188,36 @@
       }
     },
     {
-      "id": "a18-package__a19-element",
-      "label": "A18 package × A19 element",
+      "id": "a18-package__a20-element",
+      "label": "A18 package × A20 element",
       "package": "component-package-a18",
-      "runtime": "element-a19",
+      "runtime": "element-a20",
       "expect": {
         "outcome": "mismatch",
         "code": "OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH",
         "expectedVersion": "1.0.0-alpha.18",
-        "actualVersion": "1.0.0-alpha.19",
+        "actualVersion": "1.0.0-alpha.20",
         "emitted": false
       }
     },
     {
-      "id": "a19-package__a18-element",
-      "label": "A19 package × A18 element",
-      "package": "component-package-a19",
+      "id": "a20-package__a18-element",
+      "label": "A20 package × A18 element",
+      "package": "component-package-a20",
       "runtime": "element-a18",
       "expect": {
         "outcome": "mismatch",
         "code": "OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH",
-        "expectedVersion": "1.0.0-alpha.19",
+        "expectedVersion": "1.0.0-alpha.20",
         "actualVersion": "1.0.0-alpha.18",
         "emitted": false
       }
     },
     {
-      "id": "a19-package__a19-element",
-      "label": "A19 package × A19 element",
-      "package": "component-package-a19",
-      "runtime": "element-a19",
+      "id": "a20-package__a20-element",
+      "label": "A20 package × A20 element",
+      "package": "component-package-a20",
+      "runtime": "element-a20",
       "expect": {
         "outcome": "green"
       }

@@ -3,9 +3,9 @@
  *
  * Cell grid (real artifacts only, no fabricated compatibility):
  *
- *                       Alpha18 element     candidate A19 element
+ *                       Alpha18 element     candidate A20 element
  *   Alpha18 package     green (consume)     fail closed (runtime pin)
- *   candidate A19 pkg   fail closed         green (consume)
+ *   candidate A20 pkg   fail closed         green (consume)
  *
  * Each cell installs verified `file:` tarballs into a fresh app outside the
  * repository, proves the exact-pin contract through the independent compiler
