@@ -123,7 +123,11 @@ if (window.navigation && window.URLPattern) {
       path,
       path.replace(/\/index\.html$/, '/').replace(/\.html$/, ''),
     ])) {
-      routes.push({ path: address.replace(/[+*?{}():]/g, '\\$&'), tagName: 'oros-article', guard });
+      routes.push({
+        path: address.replace(/[\\+*?{}():]/g, '\\$&'),
+        tagName: 'oros-article',
+        guard,
+      });
     }
   }
   createRouter({
