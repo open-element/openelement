@@ -1,19 +1,3 @@
-/**
- * CEM INPUT migration (D-② phase 1) — generator acceptance and artifact pins.
- *
- * The generated-element branch is exercised end to end from a REAL fixture root
- * (a directory of `.tsx` modules, never `packages/ui/src/`), while the shipped
- * artifacts stay byte-identical:
- *
- * - a class-authored module still takes the untouched class branch;
- * - the fixture module really is emitted by the generated native element lane,
- *   and the projection's class name is that artifact's own named export;
- * - the fixture root never enters the shipped manifest, and the tracked
- *   manifest bytes are unchanged;
- * - the CEM projection still reproduces the tracked `custom-elements.json`
- *   byte-for-byte and stays class-only.
- */
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,16 +41,7 @@ function readFixture(file: string): string {
   return readFileSync(join(ADMITTED, file), 'utf8');
 }
 
-test('declines class-authored modules and leaves the class branch byte-identical', () => {
-  // The subject is an INLINE class-authored fixture, not a file under src/:
-  // every shipped component migrated to the generated lane (open-button and
-  // open-input were the last two), so the repository no longer contains a
-  // class-authored component to point at. The generator's legacy class branch
-  // reads the authored shape by text (`@element` plus `extends OpenElement`),
-  // and this is the source that proves it still declines the generated lane and
-  // keeps the class-branch declaration shape. It is not an authoring example:
-  // the public surface has no class base since the class lane was deleted, so
-  // the fixture imports nothing.
+test('the retired class authoring path cannot produce a package declaration', () => {
   const classSource = [
     '/**',
     ' * @status stable',
@@ -79,26 +54,20 @@ test('declines class-authored modules and leaves the class branch byte-identical
     '}',
     '',
   ].join('\n');
-  // The projection is not the class path: a class-authored module is declined,
-  // so generator dispatch keeps it on the untouched class branch.
   expect(
     readGeneratedElementFacts({ file: 'open-button.tsx', source: classSource, tag: 'x' }),
   ).toEqual({
     kind: 'declined',
   });
 
-  // A relocated class module produces the class-branch declaration shape
-  // (the class branch is shared, not duplicated for fixtures).
   const tempRoot = mkdtempSync(join(tmpdir(), 'ui-manifest-class-'));
   try {
     writeFileSync(join(tempRoot, 'open-button.tsx'), classSource);
-    const fixtureRootManifest = buildManifestFromRoot(pathToFileURL(`${tempRoot}/`));
-    expect(fixtureRootManifest.declarations).toHaveLength(1);
-    const [declaration] = fixtureRootManifest.declarations;
-    expect(declaration.tagName).toEqual('open-button');
-    // The class branch is what carries the superclass fact; the generated
-    // branch deliberately has none (its class extends a non-public base).
-    expect(declaration.superclassName).toEqual('OpenElement');
+    expect(() =>
+      buildManifestFromRoot(pathToFileURL(`${tempRoot}/`), {
+        site: () => 'open-button',
+      }),
+    ).toThrow('open-button.tsx');
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -179,12 +148,6 @@ test('the tracked CEM is unchanged and carries no public superclass for any comp
     for (const declaration of module.declarations) {
       expect(declaration.kind).toEqual('class');
       expect(declaration.customElement).toEqual(true);
-      // EVERY published component now rides the generated lane (open-button and
-      // open-input were the last two class-authored modules), so none of them
-      // has a truthful public superclass: the emitted class extends the
-      // non-public OpenElementBase. The class branch still emits `OpenElement`
-      // for a class-authored module — pinned by the "declines class-authored
-      // modules" row above with a class-shaped source.
       expect(
         'superclass' in declaration,
         `${String(declaration.tagName)} must not name a public superclass`,

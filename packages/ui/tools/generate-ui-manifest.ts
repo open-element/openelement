@@ -19,12 +19,9 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import type {
-  OpenElementAttribute,
-  OpenElementCssPart,
   OpenElementDeclaration,
   OpenElementEvent,
   OpenElementPackageManifest,
-  OpenElementSlot,
 } from '@openelement/element';
 import ts from 'typescript';
 import { formatJson } from '@openelement/element/build-utils';
@@ -178,38 +175,6 @@ export function parseStatus(source: string): ComponentStatus | undefined {
   return value === 'stable' || value === 'experimental' ? value : undefined;
 }
 
-interface ClassComponentMeta {
-  readonly origin: 'class';
-  file: string;
-  tagName: string;
-  className: string;
-  description: string;
-  attributes: OpenElementAttribute[];
-  events: OpenElementEvent[];
-  slots: OpenElementSlot[];
-  cssParts: OpenElementCssPart[];
-  readonly policy: ComponentPolicy;
-  /** The authored `@status` row the published manifest status derives from. */
-  readonly status: ComponentStatus;
-}
-
-/**
- * A function-component module the compiler lane emitted. The facts are the
- * emitted element's own (see `generated-element-facts.ts`); the policy row,
- * when the host supplies one, is UI package policy, not a compiler fact.
- */
-interface GeneratedComponentMeta {
-  readonly origin: 'generated-element';
-  readonly file: string;
-  readonly facts: GeneratedElementFacts;
-  readonly events: OpenElementEvent[];
-  readonly policy?: ComponentPolicy;
-  /** The authored `@status` row; required when a package policy is supplied. */
-  readonly status?: ComponentStatus;
-}
-
-type ComponentMeta = ClassComponentMeta | GeneratedComponentMeta;
-
 const COMPONENT_ORDER = [
   'open-button',
   'open-input',
@@ -218,130 +183,6 @@ const COMPONENT_ORDER = [
   'open-dialog',
   'open-dropdown',
 ];
-
-function inferAttributeType(name: string): string {
-  if (name === 'disabled' || name === 'open' || name === 'required') {
-    return 'boolean';
-  }
-  return 'string';
-}
-
-function parseObservedAttributes(
-  text: string,
-  parsed?: ts.SourceFile,
-): { name: string; type: string }[] {
-  // v0.44: compiled components declare attribute-backed properties with
-  // @property(...) decorators; the observed set is the compiled property list.
-  // S2-07: the caller's shared parse is reused; `text` is only the fallback for
-  // the standalone recognizer seam.
-  const source = parsed ?? parseTypeScript(text, 'component.tsx');
-  const out: { name: string; type: string }[] = [];
-  const kebab = (value: string): string => value.replace(/([A-Z])/g, '-$1').toLowerCase();
-  const visit = (node: ts.Node): void => {
-    if (ts.isPropertyDeclaration(node) && ts.isIdentifier(node.name)) {
-      const decorators = ts.getDecorators(node) ?? [];
-      for (const decorator of decorators) {
-        const call = decorator.expression;
-        if (!ts.isCallExpression(call) || call.expression.getText(source) !== 'property') continue;
-        const options = call.arguments[0];
-        if (!options || !ts.isObjectLiteralExpression(options)) continue;
-        let attribute: string | null | undefined;
-        let type = 'string';
-        for (const entry of options.properties) {
-          if (!ts.isPropertyAssignment(entry)) continue;
-          const key = entry.name.getText(source);
-          if (key === 'attribute') {
-            if (entry.initializer.kind === ts.SyntaxKind.FalseKeyword) attribute = null;
-            else if (ts.isStringLiteral(entry.initializer)) {
-              attribute = kebab(entry.initializer.text);
-            }
-          }
-          if (key === 'type') {
-            const typeName = entry.initializer.getText(source);
-            if (typeName === 'Boolean') type = 'boolean';
-            else if (typeName === 'Number') type = 'number';
-            else if (typeName === 'Array') type = 'array';
-            else if (typeName === 'Object') type = 'object';
-          }
-        }
-        if (attribute === null) continue;
-        const attrName = attribute ?? kebab(node.name.text);
-        const initializer = node.initializer?.getText(source) ?? '';
-        const inferred =
-          type !== 'string'
-            ? type
-            : initializer === 'true' || initializer === 'false'
-              ? 'boolean'
-              : inferAttributeType(attrName);
-        out.push({ name: attrName, type: inferred });
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return out;
-}
-
-function parseTagName(text: string): string {
-  // v0.44: the compiled program owns the tag — read the @element decorator.
-  const match = text.match(/@element\(\s*['"]([^'"]+)['"]/);
-  if (!match) throw new Error('Could not find @element(...) decorator');
-  return match[1];
-}
-
-function parseClassName(text: string, file: string): string {
-  const match = text.match(/export\s+(?:default\s+)?class\s+(\w+)\s+extends\s+OpenElement/);
-  if (!match) throw new Error(`Could not find exported class in ${file}`);
-  return match[1];
-}
-
-export function parseCssParts(text: string): OpenElementCssPart[] {
-  const parts: OpenElementCssPart[] = [];
-  const seen = new Set<string>();
-  const add = (name: string, description: string): void => {
-    if (seen.has(name)) return;
-    seen.add(name);
-    parts.push({ name, description });
-  };
-  for (const m of text.matchAll(/\*\s*@csspart\s+(\S+)\s*-+(.*)/g)) {
-    add(m[1].trim(), m[2].trim());
-  }
-  // Also scan JSX `part='...'` literals so parts without @csspart doc
-  // comments (e.g. open-badge, open-callout) are not silently dropped.
-  for (const m of text.matchAll(/\bpart=['"]([^'"]+)['"]/g)) {
-    for (const name of m[1].trim().split(/\s+/)) {
-      if (name) add(name, `The '${name}' part`);
-    }
-  }
-  return parts;
-}
-
-export function parseSlots(text: string): OpenElementSlot[] {
-  const slots: OpenElementSlot[] = [];
-  const seen = new Set<string>();
-  const add = (name: string, description: string): void => {
-    if (seen.has(name)) return;
-    seen.add(name);
-    slots.push({ name, description });
-  };
-  for (const m of text.matchAll(/\*\s*@slot\s+(\S*)\s*-+(.*)/g)) {
-    add(m[1].trim(), m[2].trim());
-  }
-  // Also scan JSX `<slot name='...'>` literals so named slots without @slot
-  // doc comments (e.g. open-card header/footer, open-dialog trigger/footer)
-  // are not silently dropped.
-  for (const m of text.matchAll(/<slot\s+name=['"]([^'"]+)['"]/g)) {
-    add(m[1].trim(), `The '${m[1].trim()}' slot`);
-  }
-  // Default slot: a <slot> tag without a name attribute. (A named slot such
-  // as `<slot name='tab'>` must not imply a default slot.)
-  if (/<slot(?![^>]*\bname\s*=)[^>]*>/.test(text)) {
-    if (!seen.has('')) {
-      slots.unshift({ name: '', description: 'Default slot' });
-    }
-  }
-  return slots;
-}
 
 /**
  * Read the events a source file DISPATCHES.
@@ -373,10 +214,7 @@ export function parseEvents(text: string, parsed?: ts.SourceFile): OpenElementEv
     ) {
       const [eventNode] = node.arguments;
       if (eventNode !== undefined && ts.isNewExpression(eventNode)) {
-        // A generated component authors the constructor through the global
-        // namespace (`new globalThis.CustomEvent(...)`) because the function
-        // lane's value allowlist has no bare DOM globals; the class lane writes
-        // `new CustomEvent(...)`. Both spell the same declaration.
+        // Helper modules and components can use either global spelling.
         const callee = eventNode.expression;
         const isCustomEvent =
           (ts.isIdentifier(callee) && callee.text === 'CustomEvent') ||
@@ -525,91 +363,6 @@ function inferExpressionType(node: ts.Expression, source: ts.SourceFile): string
   return 'unknown';
 }
 
-function parseDescription(text: string): string {
-  const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (line.startsWith('* @openelement/ui')) {
-      // Collect the first prose paragraph, joining wrapped lines: component
-      // docstrings wrap at ~80 cols, so the first *line* is usually a
-      // sentence fragment (open-input/open-theme-toggle/open-button).
-      const paragraph: string[] = [];
-      for (let j = i + 1; j < lines.length; j++) {
-        const next = lines[j].replace(/^\s*\*\s?/, '').trim();
-        if (!next) {
-          if (paragraph.length) break;
-          continue;
-        }
-        // Stop at the tag block (@csspart/@slot/...) or the comment end
-        // without finding prose.
-        if (next.startsWith('@') || next.startsWith('/')) break;
-        paragraph.push(next);
-      }
-      const joined = paragraph.join(' ');
-      // First *sentence*, not first line.
-      const sentence = joined.match(/^(.+?[.!?])(\s|$)/);
-      return sentence ? sentence[1] : joined;
-    }
-  }
-  return '';
-}
-
-function buildMeta(file: string, source: string): ClassComponentMeta {
-  // S2-07: the class branch parses its module once and both AST readers
-  // (observed attributes, dispatched events) read that parse.
-  const sourceFile = parseTypeScript(source, 'component.tsx');
-  const tagName = parseTagName(source);
-  const policy = componentPolicy(tagName);
-  const status = parseStatus(source);
-  if (status === undefined) {
-    throw new Error(
-      `open-*.tsx ${file} must declare its authored stability row: add exactly ` +
-        '`@status stable` or `@status experimental` on its own doc-comment line (S2-01).',
-    );
-  }
-  const className = parseClassName(source, file);
-  const observed = parseObservedAttributes(source, sourceFile);
-  const attributes: OpenElementAttribute[] = observed.map(({ name, type }) => ({
-    name,
-    type,
-    description: `${name} attribute`,
-  }));
-
-  for (const attr of attributes) {
-    if (attr.type === 'boolean') {
-      attr.default = 'false';
-    }
-  }
-
-  return {
-    origin: 'class',
-    file,
-    tagName,
-    className,
-    description: parseDescription(source),
-    attributes,
-    events: parseEvents(source, sourceFile),
-    slots: parseSlots(source),
-    cssParts: parseCssParts(source),
-    policy,
-    status,
-  };
-}
-
-/**
- * Read the component declarations under `rootDir`.
- *
- * Dispatch is structural: a class-authored module keeps the existing class
- * branch untouched; a module the generated-element lane owns needs the two host
- * facts (the site tag and, for the shipped scan, the policy row) and is
- * projected only when the compiler lane actually emitted it. A module that passes the `open-*.tsx` naming convention
- * but reaches neither branch is NOT filtered out — it would disappear from the
- * manifest, from custom-elements.json, from the packed tarball and from the API
- * reference while `ui-manifest:check`, `ui-cem:check` and `gate:packed` all
- * stay green, because all three compare against a file this loop never wrote.
- * That is a silent capability loss, so the skip below refuses instead of
- * filtering: it names the files.
- */
 export interface ComponentScanHost {
   /** The host site fact for function-component modules. */
   readonly site?: GeneratedElementTagResolver;
@@ -623,8 +376,8 @@ export interface ComponentScanHost {
 function readComponentSources(
   rootDir: URL = UI_SRC_DIR,
   host: ComponentScanHost = {},
-): ComponentMeta[] {
-  const metas: ComponentMeta[] = [];
+): OpenElementDeclaration[] {
+  const declarations: OpenElementDeclaration[] = [];
   const skipped: string[] = [];
   const refused: string[] = [];
   const rootPath = resolve(fileURLToPath(rootDir));
@@ -633,10 +386,6 @@ function readComponentSources(
       continue;
     }
     const source = readFileSync(`${entry.parentPath}/${entry.name}`, 'utf8');
-    if (source.includes('extends OpenElement')) {
-      metas.push(buildMeta(entry.name, source));
-      continue;
-    }
     const tag = host.site?.(entry.name) ?? null;
     if (tag === null) {
       skipped.push(entry.name);
@@ -652,26 +401,19 @@ function readComponentSources(
             '(S2-01). The published manifest status is derived from it, never restated in a table.',
         );
       }
-      metas.push({
-        origin: 'generated-element',
-        file: entry.name,
-        facts: read.facts,
-        // Authored custom events stay a source-side fact on both lanes; the
-        // emitted artifact carries no event table. The recognizer follows the
-        // component's own local imports so a helper-owned dispatch is ONE
-        // authored site, not a copy the component must repeat (S2-02).
-        // S2-07: the entry module's events read the SAME compiler parse the
-        // facts projection used; only non-component helper modules are parsed
-        // by the recognizer itself.
-        events: parseEventsAcrossModuleClosure(
-          `${entry.parentPath}/${entry.name}`,
-          source,
-          rootPath,
-          read.sourceFile,
-        ),
-        ...(status === undefined ? {} : { status }),
-        ...(host.policy === undefined ? {} : { policy: host.policy(tag) }),
-      });
+      declarations.push(
+        buildGeneratedElementDeclaration(read.facts, {
+          // Reuse the compiler parse and include dispatches owned by local helpers.
+          events: parseEventsAcrossModuleClosure(
+            `${entry.parentPath}/${entry.name}`,
+            source,
+            rootPath,
+            read.sourceFile,
+          ),
+          ...(status === undefined ? {} : { status }),
+          ...(host.policy === undefined ? {} : { policy: host.policy(tag) }),
+        }),
+      );
       continue;
     }
     if (read.kind === 'refused') {
@@ -693,9 +435,8 @@ function readComponentSources(
   }
   if (skipped.length > 0) {
     throw new Error(
-      `open-*.tsx files must declare \`export [default] class <Name> extends OpenElement\` ` +
-        `or be admitted by the compiler generated-element lane: ${skipped.join(', ')} passed ` +
-        'the naming convention but not either shape, so it would be dropped from the manifest, ' +
+      `open-*.tsx files must be admitted by the compiler generated-element lane: ${skipped.join(', ')} ` +
+        'would be dropped from the manifest, ' +
         'the Custom Elements Manifest, the packed artifact and the API reference unnoticed. ' +
         'Declare the component shape, or rename the file so it is not published. A ' +
         'function-component module needs a host-supplied generated-element site fact: under ' +
@@ -707,32 +448,16 @@ function readComponentSources(
   // keeps a root with several non-policy components (the test fixture roots)
   // deterministic instead of inheriting the filesystem's readdir order.
   const order = new Map(COMPONENT_ORDER.map((t, i) => [t, i]));
-  const tagOf = (meta: ComponentMeta): string =>
-    meta.origin === 'class' ? meta.tagName : meta.facts.tag;
-  metas.sort((a, b) => {
-    const byOrder = (order.get(tagOf(a)) ?? 999) - (order.get(tagOf(b)) ?? 999);
-    return byOrder === 0 ? tagOf(a).localeCompare(tagOf(b)) : byOrder;
-  });
-  return metas;
+  return declarations.sort(
+    (a, b) =>
+      (order.get(a.tagName) ?? 999) - (order.get(b.tagName) ?? 999) ||
+      a.tagName.localeCompare(b.tagName),
+  );
 }
 
 /**
- * Project emitted-element facts into the internal manifest declaration.
- *
- * The declaration describes the EMITTED native class, which is what the lane
- * produced and shipped: `className`/`openElement.export` are the emitted
- * module's own named export. `superclassName` is deliberately absent — the
- * emitted class extends the non-public `OpenElementBase`, so there is no
- * truthful public superclass to name. `events` is absent because the function
- * lane has no authored custom-event surface; delivery policy is absent because
- * it is UI package policy, not a compiler fact (phase 1 adds no
- * `POLICY_BY_CLASS` entry).
- */
-/**
  * The published delivery block: the ONE place a component's policy and its
- * package identity become `openElement`. Both lanes use it, so a class->function
- * migration cannot drop the Tailwind requirement, the SSR/DSD promise or the
- * stability row.
+ * package identity become `openElement`.
  *
  * ADR-0167: every component's internals author Tailwind utilities directly
  * (alpha15 S lane), so the compile is a REQUIREMENT of this package — the
@@ -765,7 +490,7 @@ function openElementDelivery(
 }
 
 export interface GeneratedElementDeclarationOptions {
-  /** Authored custom events parsed from the source (both lanes). */
+  /** Authored custom events parsed from the source. */
   readonly events?: readonly OpenElementEvent[];
   /** The published policy row; absent for fixture roots with no package policy. */
   readonly policy?: ComponentPolicy;
@@ -816,35 +541,6 @@ export function buildGeneratedElementDeclaration(
   };
 }
 
-function buildClassDeclaration(meta: ClassComponentMeta): OpenElementDeclaration {
-  return {
-    tagName: meta.tagName,
-    className: meta.className,
-    superclassName: 'OpenElement',
-    description: meta.description,
-    attributes: meta.attributes.length ? meta.attributes : undefined,
-    events: meta.events.length ? meta.events : undefined,
-    slots: meta.slots.length ? meta.slots : undefined,
-    cssParts: meta.cssParts.length ? meta.cssParts : undefined,
-    openElement: openElementDelivery(
-      meta.policy,
-      meta.status,
-      `@openelement/ui/${meta.file.replace(/\.tsx$/, '')}`,
-      meta.className,
-    ),
-  };
-}
-
-function buildDeclaration(meta: ComponentMeta): OpenElementDeclaration {
-  return meta.origin === 'generated-element'
-    ? buildGeneratedElementDeclaration(meta.facts, {
-        events: meta.events,
-        ...(meta.policy === undefined ? {} : { policy: meta.policy }),
-        ...(meta.status === undefined ? {} : { status: meta.status }),
-      })
-    : buildClassDeclaration(meta);
-}
-
 export type GeneratedUiManifest = OpenElementPackageManifest & {
   /** JSON has no comment syntax; this is the generated-file header. */
   $comment: string;
@@ -863,8 +559,7 @@ export function buildManifestFromRoot(
   rootDir: URL,
   host: ComponentScanHost = {},
 ): GeneratedUiManifest {
-  const metas = readComponentSources(rootDir, host);
-  const declarations = metas.map(buildDeclaration);
+  const declarations = readComponentSources(rootDir, host);
   // No `modules` block (#797): it emitted CEM-style paths like
   // `./open-card.js` that do not exist in the published package (`src/**`),
   // and the only manifest consumer (island-scanner) reads `declarations`.

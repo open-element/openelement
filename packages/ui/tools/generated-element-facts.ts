@@ -1,37 +1,6 @@
-/**
- * Generated-element facts for the @openelement/ui manifest (alpha16, D-②
- * phase 1).
- *
- * The manifest generator's class branch reads authored class sources
- * (`@element`, `extends OpenElement`, `@property`). A function component has
- * none of those facts: it is admitted by the compiler's generated native
- * element lane, which EMITS the native class (`__oe<Name>Element` bound and
- * exported as `<Name>Element`). This module projects that emitted element into
- * the internal manifest vocabulary — nothing is re-parsed with a second reader
- * and nothing is invented:
- *
- * - admission (island sidecar, root/focus/form facts, typed props table) comes
- *   from the compiler's `admitGeneratedElementSite`;
- * - the JSX model for slot/part NAMES comes from `compileFunctionModule`;
- * - the emitted constructor identity comes from the real lane entry
- *   (`compileGeneratedElementIfAdmitted`) and is read from the emitted module's
- *   own export table — the emitted artifact is the authority, so this module
- *   carries no copy of the emitter's `<Name>Element` naming rule;
- * - the authored description is the first JSDoc summary paragraph of the
- *   default-exported component, read from the compiler-parsed `SourceFile`;
- * - events are deliberately absent: the function lane has no authored
- *   custom-event surface, and `on*` handler metadata is not an event catalogue;
- * - delivery policy (`layer`/`hydrate`/`status`, `ssr`/`dsd`, `tailwind`) is
- *   NOT a compiler fact and is not produced here.
- *
- * The module is pure (no filesystem access): the caller supplies the module
- * text and the host site fact (the tag), exactly as the compiler lane receives
- * it. Cross-package relative imports of compiler internals follow the
- * established repository tooling/test convention; the compiler excluded these
- * internals from its packed `files` set, and `packages/ui` does not ship its
- * tools, so no published artifact is affected.
+/** Reuse compiler admission, lowered JSX and emitted export identities.
+ * The host supplies package policy and projects events from the same parse.
  */
-
 import ts from 'typescript';
 import type {
   OpenElementAttribute,
@@ -246,10 +215,7 @@ interface SlotAndPartNames {
 /**
  * Collect slot and CSS-part NAMES from the root component's lowered JSX model.
  *
- * Only static `name`/`part` attribute values are read: a dynamic value is
- * skipped rather than guessed, and no description text is synthesized (the
- * class branch's `Default slot` / `The 'x' part` prose is deliberately not
- * copied — the generated path has no authored slot/part docs convention).
+ * Dynamic names and synthesized descriptions are excluded.
  */
 function collectSlotAndPartNames(component: FunctionModelComponent): SlotAndPartNames {
   const slots: string[] = [];
