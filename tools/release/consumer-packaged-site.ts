@@ -1,0 +1,91 @@
+/** Build the official site with installed products and no framework source tree. */
+import assert from 'node:assert/strict';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { findTags } from '../lib/built-html.ts';
+import { repoRoot, runConsumer } from './consumer-packaged-process.ts';
+import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
+
+const packages = await resolvePackedAppTarballs();
+const root = await mkdtemp(join(tmpdir(), 'oe-installed-site-'));
+const site = join(root, 'www');
+const source = join(repoRoot, 'www');
+
+async function run(cwd: string, command: string, ...args: string[]) {
+  const result = await runConsumer(command, args, cwd, { timeoutMs: 300_000 });
+  if (!result.success) throw Error(result.output);
+  return result.output.trim();
+}
+
+async function inventory(dir: string) {
+  const pages = (await readdir(dir, { recursive: true }))
+    .filter((name) => name.endsWith('.html'))
+    .sort();
+  assert.ok(pages.length);
+  return Promise.all(
+    pages.map(async (path) => {
+      const tags = findTags(await readFile(join(dir, path), 'utf8'));
+      return [
+        path,
+        tags.flatMap(({ name, attributes }) => {
+          if (name === 'link' && ['canonical', 'alternate'].includes(attributes.get('rel') ?? ''))
+            return [attributes.get('rel'), attributes.get('hreflang'), attributes.get('href')];
+          return attributes.has('id') ? [attributes.get('id')] : [];
+        }),
+      ];
+    }),
+  );
+}
+
+try {
+  const oros = await run(repoRoot, process.execPath, 'oros/stage.mjs', root);
+  // The release ledger, reference and diagnostic data are editorial inputs.
+  // Regenerate content, navigation and routes against installed packages.
+  for (const path of [
+    'tools/lib/built-html.ts',
+    'tools/lib/version.ts',
+    'docs/release/release-state.json',
+    'tsconfig.base.json',
+  ])
+    await cp(join(repoRoot, path), join(root, path));
+  for (const name of await readdir(source))
+    if (
+      ['app', 'assets', 'content', 'lib', 'public', 'tools'].includes(name) ||
+      /\.(ts|css|json)$/.test(name)
+    )
+      await cp(join(source, name), join(site, name), { recursive: true });
+  const pkg = JSON.parse(await readFile(join(site, 'package.json'), 'utf8'));
+  const { devDependencies } = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8'));
+  const dependencies = {
+    ...pkg.dependencies,
+    ...pkg.devDependencies,
+    ...packedFileSpecs(packages),
+    '@openelement/oros': 'file:./' + oros,
+    semver: devDependencies.semver,
+  };
+  await writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({ private: true, type: 'module', dependencies }),
+  );
+  await run(root, 'npm', 'install', '--ignore-scripts', '--no-audit', '--no-fund');
+  for (const generator of ['content-data', 'article-routes', 'nav'])
+    await run(root, process.execPath, 'www/tools/generate-site-' + generator + '.ts');
+  for (const task of [
+    'build:router:framework',
+    'emit:reading-font-preloads',
+    'pagefind',
+    'emit:sitemap',
+  ])
+    await run(site, 'npm', 'run', task);
+  console.log(await run(site, 'npm', 'exec', '--offline', '--', 'oe', 'publish', '--check'));
+  const actual = await inventory(join(site, 'dist-public'));
+  assert.deepEqual(actual, await inventory(join(source, 'dist-public')));
+  console.log(
+    'Installed site matches workspace routes, canonical links, alternates and IDs across',
+    actual.length,
+    'pages',
+  );
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

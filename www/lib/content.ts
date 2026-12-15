@@ -1,3 +1,4 @@
+import { manifest } from '@openelement/ui/manifest';
 import { HOME_COUNTER_FIGURE_PLACEHOLDERS } from '../app/data/home-measurements.ts';
 import {
   articleCollections,
@@ -64,26 +65,9 @@ function releasePackageCount(): number {
  * instead of rendering a zero.
  */
 function uiComponentCount(): number {
-  const path = fileURLToPath(
-    new URL('../../packages/ui/src/generated-manifest.json', import.meta.url),
-  );
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
-    packageName?: unknown;
-    declarations?: unknown;
-  };
-  if (parsed.packageName !== '@openelement/ui' || !Array.isArray(parsed.declarations)) {
-    throw new Error(
-      `content placeholders: ${path} is not the ui package manifest — ` +
-        'the component count cannot be derived.',
-    );
-  }
-  if (parsed.declarations.length === 0) {
-    throw new Error(
-      `content placeholders: ${path} declares no components — ` +
-        'the component count cannot be derived.',
-    );
-  }
-  return parsed.declarations.length;
+  if (manifest.packageName !== '@openelement/ui' || !manifest.declarations.length)
+    throw Error('content placeholders: expected UI component declarations');
+  return manifest.declarations.length;
 }
 
 export const CONTENT_PLACEHOLDERS: Readonly<Record<string, string>> = {

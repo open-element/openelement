@@ -30,10 +30,7 @@
  *   are the only rules this module adds on its own.
  */
 
-import {
-  IMMUTABLE_CACHE_CONTROL,
-  REVALIDATE_CACHE_CONTROL,
-} from '../../../packages/router/src/vite/internal/static-cache.ts';
+import { IMMUTABLE_CACHE_CONTROL, REVALIDATE_CACHE_CONTROL } from '@openelement/router/vite';
 
 /**
  * Cloudflare Pages applies at most 100 header rules per `_headers` file

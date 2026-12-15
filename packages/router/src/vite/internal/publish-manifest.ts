@@ -375,7 +375,7 @@ export function invalidatePublishOutput(outDir: string): boolean {
  */
 export function checkPublishOutput(
   outDir: string,
-  options: { allowIncomplete?: boolean } = {},
+  options: { allowIncomplete?: boolean | 'only' } = {},
 ): { root: string; files: PublicFiles } {
   const root = publicOutputDir(outDir);
   const manifest = join(outDir, MANIFEST_FILE);
@@ -391,6 +391,8 @@ export function checkPublishOutput(
     // snapshot is refused by name, not as an unexplained mismatch; both legs
     // fail closed.
     const record = parsePublishManifest(text, canonicalManifest);
+    if (record.complete && options.allowIncomplete === 'only')
+      throw new Error('Expected a partial build. Run oe build --publish-partial first.');
     if (!record.complete && !options.allowIncomplete) {
       throw new Error(
         'The publish record is an INTERMEDIATE snapshot: the pipeline that owns this output ' +
@@ -423,4 +425,19 @@ export function checkPackagedPublicFiles(
   if (serializeFiles(actual) !== serializeFiles([...publicFiles.values()])) {
     throw new Error(`Packaged public files in ${root} differ from the verified build manifest`);
   }
+}
+
+/**
+ * Finish an exclusive `oe build --publish-partial` pipeline and return its verified public root.
+ * The synchronous producer returns individual extra files relative to the output directory.
+ */
+export function finalizeStaticOutput(
+  outDir: string,
+  produce: (files: ReadonlyMap<string, { readonly cacheControl: string }>) => readonly string[],
+): string {
+  const { files } = checkPublishOutput(outDir, { allowIncomplete: 'only' });
+  const paths = [...files.keys()];
+  const additions = produce(files);
+  writePublishOutput(outDir, [...paths, ...additions]);
+  return checkPublishOutput(outDir).root;
 }

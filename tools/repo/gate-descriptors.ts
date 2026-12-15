@@ -211,7 +211,13 @@ const VERIFY = {
       steps: descriptorSteps(SOURCE).filter((step) => !COVERED_BEFORE_SOURCE.has(step)),
     },
     { name: 'workers', steps: ['@openelement/fixture-router-nitro#proof:workers'] },
-    { name: 'packed', steps: ['@openelement/tools-release#gate:packed'] },
+    {
+      name: 'packed',
+      steps: [
+        '@openelement/tools-release#gate:packed',
+        '@openelement/tools-release#consumer:packaged-site',
+      ],
+    },
   ],
 } as const satisfies GateDescriptor;
 

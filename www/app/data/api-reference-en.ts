@@ -50,4 +50,7 @@ export const englishExportOverrides: ReadonlyMap<string, string> = new Map([
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts#GeneratedComponentModuleResolver", "Host lookup that maps an authored specifier and its importer module id to the compiled component module the import targets."],
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts#GeneratedRecipeModuleAdmission", "Host admission for one recipe module: its components, the root kinds that consume them, and any import cycle fact."],
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts#GeneratedRecipeRootKind", "The root kind a consuming island renders with; it decides which stylesheet scope a recipe module’s class candidates register under."],
+  ['packages/ui/src/theme-contract.ts#resolveSiteTheme', 'Use a saved light or dark theme. Otherwise, follow the device and default to dark when it does not prefer light.'],
+  ['packages/ui/src/theme-contract.ts#resolveThemePreference', 'Resolve a preference to light or dark. Only system follows the device setting.'],
+  ['packages/ui/src/theme-contract.ts#themePreferenceOf', 'Keep light or dark and normalize any other stored value to system.'],
 ]);

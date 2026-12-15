@@ -16,7 +16,7 @@
     "test:e2e": "node tools/repo/gate.ts site:build @openelement/www#e2e:browsers @openelement/fixture-router-native-framework#gate",
     "build": "pnpm -r --parallel --filter @openelement/protocol --filter @openelement/element --filter @openelement/compiler --filter @openelement/router --filter @openelement/create --filter @openelement/ui run build",
     "verify": "node tools/repo/gate.ts --descriptor verify",
-    "release:check": "node tools/repo/gate.ts @openelement/tools-repo#gate:release @openelement/tools-release#gate:packed:publish-dry-run",
+    "release:check": "node tools/repo/gate.ts @openelement/tools-repo#gate:release @openelement/tools-release#gate:packed:publish-dry-run @openelement/tools-release#consumer:packaged-site",
     "site:build": "node tools/repo/gate.ts @openelement/www#build",
     "pages:build": "vp run site:build",
     "site:verify": "node tools/repo/gate.ts site:build @openelement/www#check:links @openelement/www#check:theme-tokens @openelement/www#check:content @openelement/tools-repo#retired-api:check",
@@ -30,7 +30,7 @@
     "fmt:check": "oxfmt --check",
     "lint": "oxlint",
     "typecheck": "pnpm -r --parallel --filter @openelement/protocol --filter @openelement/element --filter @openelement/compiler --filter @openelement/router --filter @openelement/create --filter @openelement/ui run typecheck",
-    "gate:release": "node tools/repo/gate.ts @openelement/tools-repo#gate:release @openelement/tools-release#gate:packed",
+    "gate:release": "node tools/repo/gate.ts @openelement/tools-repo#gate:release @openelement/tools-release#gate:packed @openelement/tools-release#consumer:packaged-site",
     "verify:core": "node tools/repo/gate.ts @openelement/tools-repo#gate:source @openelement/tools-release#gate:packed",
     "prepare": "vp run --fail-if-no-match --filter @openelement/tools-repo hooks:install"
   },

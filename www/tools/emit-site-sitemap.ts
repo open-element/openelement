@@ -5,7 +5,7 @@
  * and never from a hand-synced index.
  * Fails closed: an unenumerable dynamic route or a duplicate fails the build.
  */
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../site-config.ts';
 import { scanSiteRoutes } from './lib/site-route-scan.ts';
@@ -13,12 +13,9 @@ import { enumeratePublicRoutes, renderRobotsTxt, renderSitemapXml } from './lib/
 import { articleLastmodByRoute } from './lib/site-lastmod.ts';
 import { access, rename, rm, writeFile } from 'node:fs/promises';
 import process from 'node:process';
-import {
-  checkPublishOutput,
-  publicTreePaths,
-  writePublishOutput,
-} from '../../packages/router/src/vite/internal/publish-manifest.ts';
-
+import { finalizeStaticOutput } from '@openelement/router/vite';
+import { emitSiteHeaders } from './emit-site-headers.ts';
+import { readdir } from 'node:fs/promises';
 export const SITE_DIST = 'www/dist';
 const SITE_ROUTES = 'www/app/routes';
 
@@ -59,18 +56,18 @@ if (import.meta.main) {
   // no committed output, so no drift check exists or is pretended.
   const written = await generateSiteSitemap();
   console.log(`site sitemap written (${written.join(', ')}).`);
-  // The sitemap is the last producer in site:build, after Pagefind
-  // and the generated cache-header file. The Router step staged an INCOMPLETE
-  // publish record (`--publish-partial`): reading that staged subset is legal
-  // here only because this is the pipeline's final producer — every external
-  // consumer (oe start, oe publish --check, host packaging) refuses the
-  // incomplete record. The strict check below proves the seal this step just
-  // wrote is complete and matches the public tree byte for byte.
   const dist = join(repoRoot, SITE_DIST);
-  const { files } = checkPublishOutput(dist, { allowIncomplete: true });
-  const search = publicTreePaths(join(dist, 'pagefind')).map((name) => `pagefind/${name}`);
-  writePublishOutput(dist, [...files.keys(), ...search, '_headers', 'robots.txt', 'sitemap.xml']);
-  const { root } = checkPublishOutput(dist);
+  const search = await readdir(join(dist, 'pagefind'), { recursive: true, withFileTypes: true });
+  const root = finalizeStaticOutput(dist, (files) => {
+    emitSiteHeaders(dist, files);
+    const paths = [];
+    for (const entry of search) {
+      if (entry.isDirectory()) continue;
+      if (!entry.isFile()) throw Error('Invalid Pagefind file ' + entry.name);
+      paths.push(relative(dist, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
+    }
+    return [...paths, '_headers', 'robots.txt', 'sitemap.xml'];
+  });
   if (process.env['CF_PAGES'] === '1') {
     // Pages' existing upload destination is www/dist. This site deploys
     // statically, so replace its build workspace with the verified upload.

@@ -122,10 +122,12 @@ export function findUndocumentedSubpaths(
 ): PackSurfaceViolation[] {
   if (!exportsMap || typeof exportsMap !== 'object') return [];
   const violations: PackSurfaceViolation[] = [];
+  const names = new Set(readme.match(/[@\w./*-]+/g)?.map((word) => word.replace(/\.$/, '')));
   for (const subpath of Object.keys(exportsMap as Record<string, unknown>)) {
     if (subpath === '.') continue;
     const bare = subpath.replace(/^\.\//, '');
-    if (readme.includes(`${packageName}/${bare}`) || readme.includes(subpath)) continue;
+    if (names.has(`${packageName}/${bare}`) || names.has(subpath) || names.has('/' + bare))
+      continue;
     violations.push({
       packageName,
       path: 'README.md',

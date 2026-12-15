@@ -154,3 +154,6 @@ export type { TailwindOptions } from '../config.ts';
 
 // Default export
 export { openPipeline as default };
+
+export { finalizeStaticOutput } from './internal/publish-manifest.ts';
+export { IMMUTABLE_CACHE_CONTROL, REVALIDATE_CACHE_CONTROL } from './internal/static-cache.ts';

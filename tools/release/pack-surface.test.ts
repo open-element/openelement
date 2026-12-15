@@ -136,6 +136,13 @@ test('pack surface: ui declares the packaged Custom Elements Manifest', () => {
 });
 
 test('pack surface: undocumented export subpaths fail, documented ones pass', () => {
+  expect(
+    findUndocumentedSubpaths(
+      '@openelement/ui',
+      { './theme': './theme.js' },
+      '@openelement/ui/theme.css',
+    ),
+  ).toHaveLength(1);
   const readme = 'The package exposes `@openelement/element/compiler` and `/html`.';
   const undocumented = findUndocumentedSubpaths(
     '@openelement/element',

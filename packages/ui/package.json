@@ -11,6 +11,7 @@
     "./open-theme-toggle": "./src/open-theme-toggle.tsx",
     "./open-dialog": "./src/open-dialog.tsx",
     "./open-dropdown": "./src/open-dropdown.tsx",
+    "./theme": "./src/theme-contract.ts",
     "./theme.css": "./src/theme.css"
   },
   "files": [

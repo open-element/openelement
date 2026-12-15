@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   checkPackagedPublicFiles,
   checkPublishOutput,
+  finalizeStaticOutput,
   invalidatePublishOutput,
   PUBLISH_MANIFEST_VERSION,
   publicFileDigest,
@@ -324,4 +325,28 @@ test('Workers packaging preserves the public inventory and permits its empty hos
   rmSync(join(packaged, 'ordinary-host-note.txt'));
   writeFileSync(join(packaged, 'index.html'), 'edited marker');
   expect(() => checkPackagedPublicFiles(packaged, files, '_headers')).toThrow();
+});
+
+test('only a verified partial build may admit explicit additional files', () => {
+  const page = join(dist, 'index.html');
+  writeFileSync(page, 'initial');
+  writePublishOutput(dist, ['index.html'], { complete: false });
+  const produce = vi.fn(() => ['_headers']);
+  expect(() => finalizeStaticOutput(dist, produce)).toThrow();
+  expect(() => checkPublishOutput(dist)).toThrow();
+  writePublishOutput(dist, ['index.html'], { complete: false });
+  expect(() => finalizeStaticOutput(dist, () => ['../private'])).toThrow();
+  writePublishOutput(dist, ['index.html'], { complete: false });
+  writeFileSync(page, 'postprocessed');
+  writeFileSync(join(dist, 'private'), 'excluded');
+  const root = finalizeStaticOutput(dist, (files) => {
+    writeFileSync(join(dist, '_headers'), files.get('index.html')!.cacheControl);
+    return ['_headers'];
+  });
+  expect(readFileSync(join(root, 'index.html'), 'utf8')).toBe('postprocessed');
+  expect(readFileSync(join(root, '_headers'), 'utf8')).toBe('no-cache');
+  expect(existsSync(join(root, 'private'))).toBe(false);
+  expect(() => finalizeStaticOutput(dist, produce)).toThrow();
+  expect(produce).toHaveBeenCalledTimes(1);
+  expect(checkPublishOutput(dist).root).toBe(root);
 });
