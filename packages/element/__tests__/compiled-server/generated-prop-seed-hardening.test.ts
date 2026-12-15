@@ -334,6 +334,36 @@ describe('consumer: inner prototype-shaped keys are data, not a prototype channe
 });
 
 describe('producer: values the JSON seed cannot carry fail closed', () => {
+  test('a gap cannot silently become an explicit null during claim', () => {
+    const sparse = new Array(2);
+    sparse[1] = 'last';
+    for (const items of [sparse, [undefined], [{ children: sparse }]]) {
+      expect(() => seedGeneratedElementHostProperties(rows(), { items }, [])).toThrow(
+        /OEIR_LEAF_UNSEEDABLE_PROPERTY: items .*array index/,
+      );
+    }
+    for (const item of [Infinity, NaN, Symbol(), () => 1]) {
+      expect(() => seedGeneratedElementHostProperties(rows(), { items: [item] }, [])).toThrow(
+        /OEIR_LEAF_UNSEEDABLE_PROPERTY: items .*not JSON-encodable/,
+      );
+    }
+    const valid = seedGeneratedElementHostProperties(rows(), { items: [null] }, []);
+    expect(valid.__oeHostAttributes).toEqual([[SEED, '{"items":[null]}']]);
+  });
+
+  test('the host renders the same nested getter snapshot it sends for claim', () => {
+    let reads = 0;
+    const model = {
+      get value() {
+        return ++reads;
+      },
+    };
+    const seeded = seedGeneratedElementHostProperties(rows(), { model }, []);
+    expect(seeded.model).toEqual({ value: 1 });
+    expect(seeded.__oeHostAttributes).toEqual([[SEED, '{"model":{"value":1}}']]);
+    expect(reads).toBe(1);
+  });
+
   test('a cyclic array row is OEIR_LEAF_UNSEEDABLE_PROPERTY', () => {
     const cyclic: unknown[] = [];
     cyclic.push(cyclic);
