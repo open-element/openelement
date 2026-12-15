@@ -1268,3 +1268,13 @@ with ignored scripts missed ERR_PNPM_IGNORED_BUILDS. Resolve the current
 manifests against the pre-change lock, keep the build allowlist unchanged
 and use pnpm install --frozen-lockfile for candidate qualification. The
 previous results do not establish acceptance for the new dependency tree.
+
+### Ordinary shadow root control
+
+A fresh local clone at a2b4d4c59 installed with the normal frozen pnpm
+command and no lockfile diff. The preceding full unit run exposed a test
+double missing HTMLTemplateElement.hasAttribute. Model the ordinary open
+template on a registry-aware host and assert the exact attachShadow options.
+The original isolated test failed before the change. All 72 cases in
+runtime-edge-helpers, morph, enhance-client and scoped-owners passed after
+it. Add three lines to the previous comparable inventory (422,132).

@@ -167,7 +167,9 @@ test('WebKit morph helpers instantiate nested DSD and repair skipped custom elem
   };
   const host = {
     shadowRoot: null as unknown,
-    attachShadow: () => {
+    customElementRegistry: {},
+    attachShadow: (options: ShadowRootInit) => {
+      expect(options).toStrictEqual({ mode: 'open' });
       host.shadowRoot = shadowRoot;
       created.push(shadowRoot);
       return shadowRoot;
@@ -176,7 +178,8 @@ test('WebKit morph helpers instantiate nested DSD and repair skipped custom elem
   const template = {
     parentNode: host,
     content: { nodeType: 11 },
-    getAttribute: () => 'open',
+    hasAttribute: (name: string) => name === 'shadowrootmode',
+    getAttribute: (name: string) => (name === 'shadowrootmode' ? 'open' : null),
     remove: () => created.push('removed'),
   };
   const fragment = { nodeType: 11, querySelectorAll: () => [template] };
