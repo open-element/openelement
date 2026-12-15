@@ -6,21 +6,28 @@ order: 0
 translationKey: index
 ---
 
-# Build a docs site with Oros
+# Oros
 
-Write your docs in Markdown. Oros builds a searchable static site and an offline manual you can include in your npm package.
+Build a docs site from Markdown and ship an offline manual with your npm package.
 
-```sh
-npm create @openelement@latest my-docs -- --template oros
-cd my-docs
-npm run dev
-```
+[Get started →](./start.md) [Existing project](./start.md#add-oros-to-an-existing-project)
 
-[Get started](./start.md) [API reference](./reference.md)
+Requires Node.js 24.2 or later and npm
 
-## Guides
+- **Write your docs**
 
-- [Write docs](./guide.md) Add pages, section links and translations
-- [Search and themes](./customize.md) Configure Pagefind, your home page and Tailwind styles
-- [Deploy a site](./deploy.md) Set the domain, base path and sitemap
-- [Offline manuals](./manual.md) Include instructions for coding agents in an npm package
+  Start with Markdown. Add MDX components or a translation when you need them.
+
+  [Add a page](./guide.md) · [API reference](./reference.md)
+
+- **Publish a site**
+
+  Deploy the search index alongside your HTML. Readers can browse chapters without JavaScript.
+
+  [Search and themes](./customize.md) · [Deploy](./deploy.md)
+
+- **Ship a manual**
+
+  Give coding agents examples that match the installed package version, even offline.
+
+  [Create a manual](./manual.md) · [Test the archive](./manual.md#test-the-archive)

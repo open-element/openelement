@@ -67,6 +67,10 @@ sidebar, outline and adjacent chapter links. Use Markdown links in the
 page body to lead readers to a guide. Without this field the index keeps
 the same layout as other chapters.
 
+Language links preserve the current section when the heading IDs match.
+Set `alignedSections: true` only if translators keep sections in the same
+order. For outlines of equal length, unmatched IDs then map by position.
+
 ## Customize the default theme
 
 Oros includes Vite and Tailwind CSS. Set `theme: './theme.css'` in

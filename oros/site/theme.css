@@ -54,6 +54,7 @@ pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-help {
   animation: reveal-help 0s 3s backwards;
 }
 @keyframes reveal-help { from { visibility: hidden } to { visibility: visible } }
+.search-help summary { @apply cursor-pointer text-accent leading-10 }
 .search-help button { @apply text-accent underline cursor-pointer min-h-11; font: inherit }
 .oros-pages a:is([href$="/deploy.html"], [href$="/reference.html"]) { margin-block-start: 1rem }
 
@@ -62,19 +63,41 @@ pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-help {
   .terminal .line > span { text-indent: 0 }
 }
 
-.oros-home { @apply max-w-3xl pt-14 }
-.oros-home > p:first-of-type { @apply leading-relaxed }
-.oros-home > p:nth-of-type(2) { @apply flex flex-wrap items-center gap-6 }
-.oros-home > p:nth-of-type(2) a { @apply inline-flex min-h-11 items-center font-medium }
-.oros-home > p:nth-of-type(2) a:first-child { @apply bg-key text-on-key px-5 rounded-lg no-underline hover:underline }
-.oros-home h2 { @apply text-2xl }
-.oros-home ul { @apply list-none ps-0 }
-.oros-home li {
-  @apply grid grid-cols-[12rem_1fr] items-center py-2 text-muted;
+.oros-home {
+  @apply grid grid-cols-[5fr_4fr] max-w-6xl gap-x-10 items-center px-10 pt-16;
+}
+.oros-home::before {
+  content: "";
+  @apply col-start-2 row-start-1 row-span-4 w-full aspect-[6/5];
+  background: url(/handbook.svg) center / contain no-repeat;
+}
+.oros-home h1 { @apply self-end text-8xl tracking-tighter leading-none }
+.oros-home > p { @apply m-0 }
+.oros-home > p:first-of-type { @apply mt-5 text-2xl leading-relaxed text-body text-balance }
+.oros-home > p:nth-of-type(2) { @apply mt-8 flex items-center gap-6 flex-wrap }
+.oros-home > p:nth-of-type(2) a { @apply inline-flex min-h-12 items-center font-semibold no-underline hover:underline }
+.oros-home > p:nth-of-type(2) a:first-child { @apply bg-key text-on-key px-6 rounded-full }
+.oros-home > p:last-of-type { @apply self-start mt-4 text-sm text-muted }
+.oros-home ul {
+  @apply col-span-full list-none grid grid-cols-3 gap-12 ps-0 mt-16 pt-10;
   border-top: 1px solid var(--line);
 }
-.oros-home li a { @apply inline-flex min-h-11 items-center font-medium }
-@media (max-width: 50rem) {
-  .oros-home { @apply pt-8 }
-  .oros-home li { @apply grid-cols-1 pb-4 }
+.oros-home li { @apply flex flex-col gap-3 text-muted }
+.oros-home li p { @apply m-0 }
+.oros-home strong { @apply text-xl text-ink }
+.oros-home li p:last-child { @apply mt-auto }
+.oros-home li a { @apply inline-flex items-center min-h-11 font-medium }
+@media (max-width: 60rem) {
+  .oros-home { @apply gap-x-5 px-6 }
+  .oros-home h1 { @apply text-7xl }
+  .oros-home > p:first-of-type { @apply text-xl }
+  .oros-home ul { @apply gap-6 }
+}
+@media (max-width: 48rem) {
+  .oros-home { @apply block pt-5 text-center }
+  .oros-home::before { @apply block w-52 mx-auto mb-4 }
+  .oros-home h1 { @apply text-6xl }
+  .oros-home > p:first-of-type { @apply mx-auto max-w-md }
+  .oros-home > p:nth-of-type(2) { @apply justify-center gap-x-4 gap-y-1 mt-6 }
+  .oros-home ul { @apply grid-cols-1 text-start mt-10 pt-8 }
 }

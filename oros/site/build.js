@@ -25,6 +25,7 @@ try {
     header,
     sectionAnchor: (lang, heading) =>
       lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`,
+    alignedSections: true,
     search: true,
   });
 } finally {

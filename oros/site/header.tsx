@@ -41,14 +41,29 @@ export function Actions(p: { theme: string; source: string }) {
   );
 }
 
-export function SearchHelp(p: { empty: string; slow: string; retry: string }) {
+export function SearchHelp(p: {
+  empty: string;
+  slow: string;
+  retry: string;
+  trouble: string;
+  connection: string;
+}) {
   return (
     <template id='search-help'>
-      <p class='search-help' role='status'>
-        <span class='search-empty'>{p.empty}</span>
-        <span class='search-slow'>{p.slow}</span>
-        <button type='button'>{p.retry}</button>
-      </p>
+      <div class='search-help'>
+        <div class='search-empty'>
+          <span role='status'>{p.empty}</span>
+          <details>
+            <summary>{p.trouble}</summary>
+            {p.connection}
+            <button type='button'>{p.retry}</button>
+          </details>
+        </div>
+        <div class='search-slow'>
+          <span role='status'>{p.slow}</span>
+          <button type='button'>{p.retry}</button>
+        </div>
+      </div>
     </template>
   );
 }
@@ -59,8 +74,12 @@ export function header({ lang }: { lang: string }) {
     Identity({ home: zh ? '/zh/' : '/' }) +
     SearchHelp({
       empty: zh
-        ? '试试更短的关键词，或切换到英文文档。如果刚才网络中断，索引可能没有加载完整。'
-        : 'Try fewer words or switch to the Chinese docs. A dropped connection can also leave the index incomplete.',
+        ? '试试更短的关键词，或切换到英文文档。'
+        : 'Try fewer words or switch to the Chinese docs.',
+      trouble: zh ? '已知的页面也搜不到？' : 'Missing a page you know exists?',
+      connection: zh
+        ? '网络中断时，索引可能没有加载完整。请检查连接后重试。'
+        : 'A network interruption may have stopped the index loading. Check your connection and try again.',
       slow: zh
         ? '搜索仍未完成。检查网络后刷新页面，或关闭搜索，从目录继续阅读。'
         : 'Still searching? Check your connection and reload, or close search to browse the sidebar.',

@@ -28,8 +28,21 @@
     apply();
     const results = document.querySelector('pagefind-modal-body');
     if (results) {
+      // The modal handles Escape before the input can clear its value.
+      const modal = document.querySelector('pagefind-modal');
+      modal.addEventListener('focusin', (event) => {
+        const input = event.target.closest('pagefind-input');
+        if (!input) return;
+        const search = input.instance;
+        search.deregisterShortcut('esc', input);
+        search.registerShortcut(
+          { label: 'esc', description: search.translate('keyboard_close') },
+          input,
+        );
+      });
       results.append(document.querySelector('#search-help').content.cloneNode(true));
-      results.querySelector('.search-help button').onclick = () => location.reload();
+      for (const button of results.querySelectorAll('.search-help button'))
+        button.onclick = () => location.reload();
     }
     document.querySelector('[data-theme-toggle]')?.addEventListener('click', () => {
       preference = root.dataset.theme === 'dark' ? 'light' : 'dark';

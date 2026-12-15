@@ -136,6 +136,8 @@ async function verifyDocumentation(output: string) {
           await page.evaluate(() => window.getSelection()?.toString()),
           'npm create @openelement@latest my-docs -- --template oros\ncd my-docs\nnpm run dev',
         );
+        await page.goto(server.origin + '/zh/start.html#' + encodeURIComponent('修改首页'));
+        await page.locator('header a[hreflang="en"][href$="#edit-the-home-page"]').waitFor();
         await page.goto(server.origin + '/zh/reference.html#buildsite');
         const toc = page.locator('.oros-outline');
         await toc.locator('summary').click();
@@ -192,6 +194,9 @@ async function verifyDocumentation(output: string) {
           await offline.locator('pagefind-modal-trigger button').click();
           await offline.getByRole('searchbox').fill('部署');
           const reload = offline.getByRole('button', { name: '刷新页面' });
+          if (resource.endsWith('pf_index')) {
+            await offline.locator('.search-empty summary').click();
+          }
           await reload.waitFor();
           const help = offline.locator('.search-help');
           assert.match(

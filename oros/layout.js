@@ -35,7 +35,16 @@ function render(page, index, options, locale) {
       Language({
         href: item.href,
         lang: item.lang,
-        sections: item.outline.map(({ id }) => encodeURIComponent(id)).join(' '),
+        sections: outline
+          .map(({ id }, position) => {
+            const translated =
+              item.outline.find((section) => section.id === id) ??
+              (options.alignedSections && item.outline.length === outline.length
+                ? item.outline[position]
+                : undefined);
+            return encodeURIComponent(translated?.id ?? '');
+          })
+          .join(' '),
         label: new Intl.DisplayNames([item.lang], { type: 'language' }).of(item.lang),
       }),
     );

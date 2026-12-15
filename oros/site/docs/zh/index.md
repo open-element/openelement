@@ -6,21 +6,28 @@ order: 0
 translationKey: index
 ---
 
-# 用 Oros 构建文档站
+# Oros
 
-用 Markdown 写项目文档。Oros 会生成带搜索的静态网站，也能把离线手册打进 npm 包。
+用 Markdown 构建文档网站，为你的 npm 包附上一份离线手册。
 
-```sh
-npm create @openelement@latest my-docs -- --template oros
-cd my-docs
-npm run dev
-```
+[快速开始 →](./start.md) [已有项目](./start.md#在已有项目中安装-oros)
 
-[快速开始](./start.md) [API 参考](./reference.md)
+需要 Node.js 24.2 或更高版本和 npm
 
-## 使用指南
+- **编写文档**
 
-- [编写文档](./guide.md) 添加页面、章节链接和译文
-- [搜索与主题](./customize.md) 配置 Pagefind、独立首页和 Tailwind 样式
-- [部署网站](./deploy.md) 设置域名、子路径和站点地图
-- [离线手册](./manual.md) 随 npm 包提供编程助手能读取的文档
+  从一篇 Markdown 开始，按需加入 MDX 组件和多语言页面。
+
+  [添加页面](./guide.md) · [API 参考](./reference.md)
+
+- **发布网站**
+
+  搜索索引随 HTML 一起部署。读者关闭 JavaScript 也能浏览章节。
+
+  [搜索与主题](./customize.md) · [部署指南](./deploy.md)
+
+- **随包交付**
+
+  让编程助手离线查阅与本地依赖版本对应的用法和示例。
+
+  [生成手册](./manual.md) · [验证 npm 包](./manual.md#验证归档文件)
