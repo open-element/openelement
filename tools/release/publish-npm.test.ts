@@ -699,32 +699,49 @@ test('verifyNpmRelease enforces the total budget across packages and fields (M-T
   expect(queries).toEqual(0);
 });
 
-test('fresh tarballs can take five minutes to propagate before tag writes', async () => {
-  let elapsed = 0;
-  let tagged = false;
-  await verifyNpmRelease({
-    version: '1.0.0',
-    packages: ['element'],
-    integrity: new Map([['@openelement/element', 'sha512-example']]),
-    clock: () => elapsed,
-    sleep: (ms) => {
-      elapsed += ms;
-      return Promise.resolve();
-    },
-    query: (_, field) => {
-      if (field !== 'dist.integrity') return Promise.resolve('1.0.0');
-      if (elapsed < 300_000) throw new NpmViewError('pending upload', true);
-      return Promise.resolve('sha512-example');
-    },
-    reconcileTags: () => {
-      expect(elapsed).toBeGreaterThanOrEqual(300_000);
-      tagged = true;
-      return Promise.resolve();
-    },
-  });
-  expect(tagged).toBe(true);
-  expect(elapsed).toBeLessThan(VERIFY_TOTAL_BUDGET_MS);
-});
+test.each([300_000, 410_000])(
+  'verify integrity before tag writes when the tarball appears at %i ms',
+  async (availableAt) => {
+    let elapsed = 0;
+    const attempts: number[] = [];
+    let tagged = false;
+    await verifyNpmRelease({
+      version: '1.0.0',
+      packages: ['element'],
+      integrity: new Map([['@openelement/element', 'sha512-example']]),
+      clock: () => elapsed,
+      sleep: (ms) => {
+        elapsed += ms;
+        return Promise.resolve();
+      },
+      query: (_, field) => {
+        if (field !== 'dist.integrity') return Promise.resolve('1.0.0');
+        attempts.push(elapsed);
+        if (elapsed < availableAt) throw new NpmViewError('pending upload', true);
+        return Promise.resolve('sha512-example');
+      },
+      reconcileTags: () => {
+        expect(elapsed).toBeGreaterThanOrEqual(availableAt);
+        tagged = true;
+        return Promise.resolve();
+      },
+    });
+    expect(attempts).toEqual([
+      0,
+      5_000,
+      20_000,
+      50_000,
+      110_000,
+      170_000,
+      230_000,
+      290_000,
+      350_000,
+      ...(availableAt > 350_000 ? [410_000] : []),
+    ]);
+    expect(tagged).toBe(true);
+    expect(elapsed).toBeLessThan(VERIFY_TOTAL_BUDGET_MS);
+  },
+);
 
 test('verifyNpmRelease does not retry malformed registry responses', async () => {
   let attempts = 0;

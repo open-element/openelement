@@ -156,7 +156,7 @@ kbd, .oros-finder button {
 
 .oros-layout {
   display: grid;
-  grid-template-columns: var(--rail) minmax(0, 53rem) minmax(14rem,1fr);
+  grid-template-columns: var(--rail) minmax(0, 53rem) minmax(16rem,1fr);
   align-items: start;
 }
 .oros-pages, .oros-outline {

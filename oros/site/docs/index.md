@@ -7,11 +7,7 @@ translationKey: index
 
 # Your first Oros site
 
-Use Node.js 24.2 or later. Choose one path.
-
-- **Preview today** — [install the preview](#install-the-preview) with the openElement source and pnpm.
-- **Existing library** — [install from npm](#add-docs-to-a-library) after Oros 0.1.0 ships.
-- **New site** — [use the template](#create-a-documentation-site) after Alpha20 ships.
+Build a preview from the openElement source with Node.js 24.2 or later and pnpm. You’ll install one archive in your project and turn a Markdown file into a page.
 
 ## Install the preview
 
@@ -28,7 +24,13 @@ npm install -D ./{{OROS_ARCHIVE}}
 npx oros --help
 ```
 
-When you see `build` and `preview`, reserve an empty `dist` directory for your site.
+Check that the help lists `build` and `preview`. Oros writes your site to `dist` by default. If your library already uses that directory, keep it intact. Create `oros.config.mjs` beside `package.json` with the following setting, or add `output` to your existing config.
+
+```js
+export default { output: 'docs-dist' };
+```
+
+Use `docs-dist` wherever the steps below mention `dist`. Choose an empty directory dedicated to the site.
 
 ## Write a page
 
@@ -66,7 +68,7 @@ Serve `dist` at the root of a static HTTP server to test navigation with JavaScr
 
 ### Add docs to a library
 
-Once Oros 0.1.0 is on npm, reserve an empty `dist` directory and install one development dependency at the root of your library.
+Once Oros 0.1.0 is on npm, install one development dependency at the root of your library.
 
 ```sh
 npm install -D @openelement/oros

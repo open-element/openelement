@@ -13,6 +13,13 @@
  * path and must never carry human status text.
  */
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+/** Keep explicit paths relative for checkers that report the caller's input. */
+export function checkerRootArg(argv: readonly string[]): string {
+  const flag = argv.find((token) => token.startsWith('--root='));
+  return flag?.slice('--root='.length) ?? fileURLToPath(new URL('../..', import.meta.url));
+}
 
 /**
  * Emit the one summary line a passing check may print. Throws when the line

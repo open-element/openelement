@@ -7,11 +7,7 @@ translationKey: index
 
 # 用 Oros 构建第一个文档站
 
-使用 Node.js 24.2 或更高版本。按项目情况选择一条路径。
-
-- **现在试用**，[安装预览版](#安装预览版)，需要 openElement 源码和 pnpm。
-- **已有库**，Oros 0.1.0 发布后[从 npm 安装](#为已有库添加文档)。
-- **新建独立站**，Alpha20 发布后[使用模板](#新建文档站)。
+准备好 Node.js 24.2 或更高版本和 pnpm。从 openElement 源码构建预览版后，在自己的项目里安装一个压缩包，就能把 Markdown 文件生成网页。
 
 ## 安装预览版
 
@@ -28,7 +24,13 @@ npm install -D ./{{OROS_ARCHIVE}}
 npx oros --help
 ```
 
-看到 `build` 和 `preview` 后，为站点预留空的 `dist` 目录，接着写第一页。
+确认帮助里列出了 `build` 和 `preview`。Oros 默认将站点写入 `dist`。如果你的库已经在用这个目录，请保留原有文件。在 `package.json` 旁新建 `oros.config.mjs` 并写入以下配置。已有配置时，只需添加 `output` 字段。
+
+```js
+export default { output: 'docs-dist' };
+```
+
+请为站点选一个专用的空目录。采用上面的配置后，下文中的 `dist` 都要换成 `docs-dist`。
 
 ## 写一个页面
 
@@ -66,7 +68,7 @@ npx oros build
 
 ### 为已有库添加文档
 
-Oros 0.1.0 发布到 npm 后，在已有库的根目录安装这一个开发依赖，为站点预留空的 `dist` 目录。
+Oros 0.1.0 发布到 npm 后，在已有库的根目录安装这一个开发依赖。
 
 ```sh
 npm install -D @openelement/oros

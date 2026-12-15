@@ -90,8 +90,7 @@
 
 import { writeFileSync } from 'node:fs';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
-import { emitSummary, reportPathArg } from './checker-io.ts';
+import { checkerRootArg, emitSummary, reportPathArg } from './checker-io.ts';
 import type { Violation } from './check-vp-selector-flags-parse.ts';
 import { scanRepository } from './check-vp-selector-flags-scan.ts';
 import { ALLOW_MARKER, EFFECTIVE_FORM } from './check-vp-selector-flags-parse.ts';
@@ -106,11 +105,7 @@ function formatViolation(violation: Violation): string {
 }
 
 async function main(): Promise<void> {
-  const arg = process.argv.slice(2).find((token) => token.startsWith('--root='));
-  const repoRoot =
-    arg !== undefined
-      ? arg.slice('--root='.length)
-      : fileURLToPath(new URL('../..', import.meta.url));
+  const repoRoot = checkerRootArg(process.argv.slice(2));
   const report = await scanRepository(repoRoot);
   // The exemption inventory is the detailed report, not stdout content: the
   // summary line already carries the exemption count, and `--report <path>`

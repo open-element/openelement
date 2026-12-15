@@ -2,8 +2,7 @@ import { countLines } from './file-size-policy.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
-import { emitSummary } from './checker-io.ts';
-import { fileURLToPath } from 'node:url';
+import { checkerRootArg, emitSummary } from './checker-io.ts';
 import {
   backtickedTokens,
   gitTrackedPaths,
@@ -143,12 +142,7 @@ export function checkShims(root: string) {
 }
 
 function main(): void {
-  const arg = process.argv.slice(2).find((token) => token.startsWith('--root='));
-  const root = resolve(
-    arg !== undefined
-      ? arg.slice('--root='.length)
-      : fileURLToPath(new URL('../..', import.meta.url)),
-  );
+  const root = resolve(checkerRootArg(process.argv.slice(2)));
   const report = checkShims(root);
   if (report.violations.length > 0) {
     console.error(

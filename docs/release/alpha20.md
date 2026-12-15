@@ -1514,3 +1514,52 @@ production code is 116,830 lines, up 171. Deduct 2,436 Oros lines and
 restore 1,121 shared lines for 422,215 existing lines, down 373 against
 Alpha19 and 265 against main. Total growth is 942. Repeat integrated local
 and hosted checks and external consumer validation at the same revision.
+
+### Independent maintenance and change review at 8bb6618b7
+
+The independent review confirmed the preceding seven consolidations,
+including the archive-root prefix in the payload projection. It also found
+two earlier removals and six missed additions. The corrected sample has
+43 retired responsibilities and at least 43 added. Keep this gate open.
+
+| Owner and consumer | Change to the inventory |
+| --- | --- |
+| npm-release-verifier, registry reads | One shared waitForAttempt replaces duplicated delay arithmetic. Integrity reads add a separate 410-second retry schedule before tag writes. Ordinary reads still allow 110 seconds. |
+| autoflow-release, framework publishers | RELEASE_NPM replaces independent tool version pins. |
+| oros.js, readers | Count mobile heading tracking, browsing after an index failure, keyboard and IME focus handling, and safe match text display separately. |
+| Element shell-prop-seed, SSR and claim | Nested accessors require a serialization snapshot while plain data retains its identity. |
+
+Replayed the four maintenance tasks against 7f7f53384 and 8bb6618b7.
+Use the production file, input and path convention above.
+
+- Rename both theming articles and remove the checklist headings. Both
+  builds produced the new English and Chinese pages, inbound links,
+  navigation, sitemap and Pagefind entries without the old route. Six
+  authored files, eight edits and four paths in each version.
+- Change copyLabel. Including both negative assertions in the website
+  page-structure test corrects the test-inclusive count to six files and
+  ten edits versus four files and eight edits. Production facts and paths
+  still drop from three to two. Installed components passed three engines
+  with simulated clipboard writes. The changed website guards were
+  inspected and edited in isolation but were not run in this exercise.
+- Change HEAD cleanup. Across 32 cases, the generated handler and WinterCG
+  boundary can each invoke the helper. The candidate cancels the body once.
+  Direct and Hono 4 and 5 responses retained status and Allow. The exercise
+  ran the generated entry in Node with a stub registry.
+- Bump the framework. Both previews matched, writes touched the same 15
+  files, and a second preview was empty. The Oros 0.1.1 rehearsal still
+  needs two files and a separate dispatch with operation, reviewed SHA,
+  version and tag. Only offline staging was exercised.
+
+Existing production tasks remain 9/13/10 versus 8/12/8. Including Oros
+gives 10/14/11 plus the dispatch inputs. The full-release complexity
+reduction is unproven.
+
+Local verify passed all 22 steps. A cold-cache npm create using staged
+packages on loopback passed installation, collision handling, live edits,
+build, offline manual and preview in 14m10s. Eight Oros site pages built
+with a staged Oros and public dependencies. These checks do not establish
+public availability. The first full hosted test job in run 49561483597
+timed out after 60 seconds in Firefox with JavaScript disabled in
+dev-authored-css.test.ts. GET / returned 200 in 1 ms. All four Firefox
+cases passed three consecutive local runs. The cause remains unresolved.
