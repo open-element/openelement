@@ -23,6 +23,7 @@ export function buildSite(
     input?: string[];
     output?: string;
     base?: string;
+    search?: boolean;
   },
 ): Promise<(Pick<Article, 'title' | 'lang' | 'outline'> & { href: string })[]>;
 declare const generator: {
@@ -31,3 +32,7 @@ declare const generator: {
   generate(entries: unknown[]): Promise<string[]>;
 };
 export default generator;
+export function indexSite(
+  root: string,
+  base?: string,
+): Promise<Record<string, { hash: string; wasm: string | null; page_count: number }>>;

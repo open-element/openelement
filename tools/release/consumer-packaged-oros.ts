@@ -40,6 +40,7 @@ try {
     '-D',
     join(root, archive),
     '@doc-kit/cli@1.1.3',
+    'pagefind@1.5.2',
     '@doc-kit/core@1.4.1',
     '@openelement/element@1.0.0-alpha.19',
   );
@@ -103,7 +104,7 @@ Done.
     join(author, 'build.mjs'),
     `
     import {buildSite} from '@openelement/oros/generator';
-    await buildSite({output: 'preview', base: '/library/', language: path => path.endsWith('.zh') ? 'zh' : 'en'});
+    await buildSite({output: 'preview', search: true, base: '/library/', language: path => path.endsWith('.zh') ? 'zh' : 'en'});
   `,
   );
   for (const label of ['Count', 'Current count']) {
@@ -134,6 +135,10 @@ Done.
           item.href === '/library/recipe-theming.zh.html' && item.lang === 'zh',
       ),
     );
+    const search = JSON.parse(
+      await readFile(join(author, 'preview/pagefind/pagefind-entry.json'), 'utf8'),
+    );
+    assert.deepEqual(Object.keys(search.languages), ['en', 'zh']);
     const reference = JSON.parse(
       await readFile(join(author, 'dist/agent-docs/counter.json'), 'utf8'),
     );

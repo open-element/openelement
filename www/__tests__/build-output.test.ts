@@ -16,7 +16,7 @@ import {
   homeKilobytes,
 } from '../app/data/home-measurements.ts';
 import { SITE_BUDGET } from '../site-budget.ts';
-import { PAGEFIND_UI_SUITE_FILES } from '../build-pagefind.ts';
+
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import {
   type BrowserEntryGraphArtifact,
@@ -237,9 +237,7 @@ test('build output: the public snapshot includes Pagefind and the final Site met
     ).toBeTruthy();
     expect(files.has(`pagefind/${required}`)).toBeTruthy();
   }
-  const uiSuites = emitted.filter((f) =>
-    (PAGEFIND_UI_SUITE_FILES as readonly string[]).includes(f),
-  );
+  const uiSuites = emitted.filter((f) => /^pagefind-.*ui\.(js|css)$/.test(f));
   expect(
     uiSuites,
     `Pagefind UI suites must not ship (the runtime never loads them): ${uiSuites.join(', ')}`,

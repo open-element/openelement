@@ -27,6 +27,12 @@ import { buildSite } from '@openelement/oros/generator';
 await buildSite({ base: '/library/' });
 ```
 
+For a search index install Pagefind 1.5.2 alongside Oros and set
+`search: true`. When Router owns the final output, run
+`await indexSite('dist', '/library/')` from the same generator subpath
+once after rendering all routes. The static site can load pagefind.js
+on demand. Generated index files live under the reserved pagefind directory.
+
 For a custom shell use `buildArticles(['docs/**/*.md'], options)` once
 per build process. Reserve layout IDs before allocating heading IDs.
 The optional highlight callback is trusted build code and must escape

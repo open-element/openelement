@@ -1,3 +1,5 @@
+import { indexSite } from './search.mjs';
+export { indexSite };
 import createGenerator from '@doc-kit/core';
 import getConfig, { setConfig } from '@doc-kit/core/utils/configuration/index.mjs';
 import { escapeHtml, escapeAttr } from '@openelement/element/html';
@@ -98,6 +100,7 @@ export async function buildSite({
   input = ['docs/**/*.md'],
   output = 'dist',
   base = '/',
+  search = false,
   ...options
 } = {}) {
   if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
@@ -123,6 +126,7 @@ export async function buildSite({
     ),
   );
   await emit(output, 'articles.json', JSON.stringify(index));
+  if (search) await indexSite(output, base);
   return index;
 }
 

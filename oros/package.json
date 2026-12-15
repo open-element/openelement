@@ -14,14 +14,17 @@
     "generator.d.mts",
     "manual.mjs",
     "pages.mjs",
+    "search.mjs",
     "agent-docs",
     "agent-docs.json"
   ],
   "peerDependencies": {
+    "pagefind": "^1.5.2",
     "@doc-kit/core": "^1.4.1",
     "@openelement/element": "^1.0.0-alpha.19"
   },
   "peerDependenciesMeta": {
+    "pagefind": {"optional": true},
     "@openelement/element": {
       "optional": true
     }
