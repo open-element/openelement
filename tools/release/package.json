@@ -15,6 +15,7 @@
     "publish:npm:dry-run": "node ../repo/run-in.ts --root ../.. -- node tools/release/publish-npm.ts publish:npm:dry-run",
     "consumer:packaged": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-starter.ts --with-ui",
     "consumer:packaged-element": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-element.ts",
+    "oros:dry-run": "node ../repo/run-in.ts --root ../.. -- node tools/release/oros-dry-run.ts",
     "oros:pack": "node ../repo/run-in.ts --root ../.. -- node oros/stage.mjs",
     "consumer:packaged-oros": "node consumer-packaged-oros.ts",
     "consumer:packaged-router": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-router.ts && node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packed-dev-signal.ts",
