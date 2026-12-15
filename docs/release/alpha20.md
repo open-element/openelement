@@ -1865,3 +1865,36 @@ A concurrent Doc Kit rehearsal exposed a race between file scans and temporary
 volume probes. The package serializes those checks within one process.
 The external library, offline manual and 32 concurrent probe checks passed.
 Registry installation and production deployment still depend on publication.
+
+### Oros release candidate on main 41751257c
+
+PR #1911 passed CodeQL, lint, pack, test and E2E. The squash commit and
+reviewed 066d42728 share Git tree d4f77ae7f6cf3dbba3d78b15c6e35b80dad4d406.
+The [GitHub rehearsal](https://github.com/open-element/openelement/actions/runs/49647898472)
+produced artifact 16931153096. Its archive matches the locally tested
+0.1.0 package byte for byte.
+
+```text
+sha512-WuQKXij+Qd8HFHProGck+Gb3nJDCS3Ypu0OxjH1SABQaE61wyDxrHCjt5fvMBhCAENyeuexjTprqAPSHbUO5+w==
+```
+
+The reader site at cdb6ecb92 changes no package sources. Its clean archive
+consumer built 16 bilingual pages. Chromium, Firefox and WebKit passed
+search, keyboard focus, same-document chapter navigation, no-script links
+and restoration of a query after reconnecting. The installed framework site
+matched 66 pages and verified 294 public files. The independent Impeccable
+review scored the tested flows 40/40 after a first-search network failure
+was reproduced and fixed. Four browser views had no runtime findings.
+The static detector separately flagged 31 palette, 9 Pagefind type-size
+and 2 font choices. This score does not cover the release gates.
+
+The plan inventory at cdb6ecb92 counts 2,089 files, 238,307 test lines,
+186,050 other lines and 17,201,430 bytes. Subtracting the 3,005 Oros lines
+from 424,357 leaves 421,352, down 1,236 from Alpha19 and 1,128 from
+pre-project main. Adding back all 1,406 shared lines gives 422,758,
+170 above Alpha19. The owner requested the product exclusion and deferred
+further structural work. Do not claim a gross or shared-inclusive reduction.
+
+Next verify the main push and full qualification on 41751257c, protected
+publication, provenance, signature audit and both registry consumers before
+merging the reader site. The rehearsal alone does not establish publication.
