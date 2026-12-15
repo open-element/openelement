@@ -50,8 +50,20 @@ export default definePage(Page);
   'app/model.ts': `import { computed, signal } from '@openelement/element';
 export function createModel() {
   const amount = signal(1);
-  if (typeof window !== 'undefined') Reflect.set(window, 'packedProbeQuantity', amount);
-  return { quantity: amount, total: computed(() => amount.value * 25) };
+  function reconnect() {
+    const hosts = document.querySelectorAll('dev-signal');
+    if (hosts.length !== 1) throw new Error('expected one dev-signal host');
+    const host = hosts[0];
+    const output = host.shadowRoot.querySelector('output');
+    const parent = host.parentNode;
+    host.remove();
+    amount.value = 4;
+    if (output.textContent !== '75') throw new Error('disconnected output still subscribed');
+    parent.appendChild(host);
+    if (host.shadowRoot.querySelector('output') !== output) throw new Error('output replaced');
+    host.setAttribute('data-reconnected', 'true');
+  }
+  return { reconnect, quantity: amount, total: computed(() => amount.value * 25) };
 }
 `,
   'app/islands/dev-signal.tsx': `import { defineIslandConfig } from '@openelement/router';
@@ -59,7 +71,11 @@ import { createModel } from '../model.ts';
 export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'load', ssr: true, dsd: true });
 export default function DevSignal() {
   const model = createModel();
-  return <div><output>{model.total.value}</output><button type="button" onClick={() => { model.quantity.value = 3; }}>Triple</button></div>;
+  return <div>
+    <output>{model.total.value}</output>
+    <button type="button" onClick={() => { model.quantity.value = 3; }}>Triple</button>
+    <button type="button" onClick={() => model.reconnect()}>Reconnect</button>
+  </div>;
 }
 `,
 };
@@ -138,29 +154,9 @@ async function verifyBrowser(
     if (noDiscovery) assert.equal(initialDocuments, 1, 'explicit optimization restarted the page');
 
     assert.ok(requests.some((url) => new URL(url).pathname === '/app/model.ts'));
-    // Resolve and mutate in one main-world task. Firefox can stall adopting
-    // a locator's element handle even after resolving the visible host.
-    await page.waitForFunction(
-      () => {
-        const hosts = document.querySelectorAll('dev-signal');
-        if (hosts.length > 1) throw new Error('multiple dev-signal hosts');
-        const element = hosts.item(0);
-        const output = element?.shadowRoot?.querySelector('output');
-        if (!element?.matches(':defined') || output?.textContent !== '75') return false;
-        const parent = element.parentNode!;
-        const quantity: { value: number } = Reflect.get(window, 'packedProbeQuantity');
-        element.remove();
-        quantity.value = 4;
-        if (output.textContent !== '75') throw new Error('disconnected output still subscribed');
-        parent.appendChild(element);
-        if (element.shadowRoot!.querySelector('output') !== output) {
-          throw new Error('reconnection replaced the existing output node');
-        }
-        return true;
-      },
-      undefined,
-      { timeout: 30_000, polling: 50 },
-    );
+    // Exercise cleanup from the installed application's own event handler.
+    await host.getByRole('button', { name: 'Reconnect' }).click();
+    await expect(host).toHaveAttribute('data-reconnected', 'true');
     await expect(output).toHaveText('100');
     await page.close();
 
@@ -169,6 +165,36 @@ async function verifyBrowser(
     observe(subsequentPage, 'repeat');
     subsequentPage.on('request', (request) => {
       if (request.resourceType() === 'script') subsequentScripts.add(request.url());
+    });
+    // Import exactly the URLs the repeat visit used, before adding any
+    // dependencies to its graph. Avoid adopting a module script handle.
+    const optimized: string[] = [];
+    await subsequentPage.route(origin + '/identity.js', async (route) => {
+      optimized.push(...[...subsequentScripts].filter((url) => url.includes('/deps/')));
+      const entry = (suffix: string) =>
+        optimized.findLast((url) => new URL(url).pathname.endsWith(suffix));
+      const publicEntry = entry('/@openelement_element.js');
+      const leaf = entry('/@openelement_element_internal_compiled_leaf-runtime.js');
+      const shell = entry('/@openelement_element_internal_compiled_generated-element_shell.js');
+      if (!publicEntry || !leaf || !shell) return route.abort();
+      await route.fulfill({
+        contentType: 'text/javascript',
+        body: `import { signal as publicSignal } from ${JSON.stringify(publicEntry)};
+import { signal as leafSignal } from ${JSON.stringify(leaf)};
+document.documentElement.setAttribute('data-packed-probe-same-signal', String(publicSignal === leafSignal));`,
+      });
+    });
+    await subsequentPage.addInitScript(() => {
+      window.addEventListener(
+        'click',
+        () => {
+          const script = document.createElement('script');
+          script.type = 'module';
+          script.src = '/identity.js';
+          document.head.append(script);
+        },
+        { once: true },
+      );
     });
     assert.equal((await subsequentPage.goto(origin + '/probe'))?.status(), 200);
     const subsequentIsland = subsequentPage.locator('dev-signal');
@@ -181,19 +207,6 @@ async function verifyBrowser(
     await subsequentIsland.getByRole('button', { name: 'Triple' }).click();
     await expect(subsequentOutput).toHaveText('75');
 
-    const optimized = [...subsequentScripts].filter((url) => url.includes('/deps/'));
-    const entry = (suffix: string) =>
-      optimized.findLast((url) => new URL(url).pathname.endsWith(suffix));
-    const publicEntry = entry('/@openelement_element.js');
-    const leaf = entry('/@openelement_element_internal_compiled_leaf-runtime.js');
-    const shell = entry('/@openelement_element_internal_compiled_generated-element_shell.js');
-    assert.ok(publicEntry && leaf && shell, optimized.join('\n'));
-    await subsequentPage.addScriptTag({
-      type: 'module',
-      content: `import { signal as publicSignal } from ${JSON.stringify(publicEntry)};
-import { signal as leafSignal } from ${JSON.stringify(leaf)};
-document.documentElement.setAttribute('data-packed-probe-same-signal', String(publicSignal === leafSignal));`,
-    });
     await expect(subsequentPage.locator('html')).toHaveAttribute(
       'data-packed-probe-same-signal',
       'true',

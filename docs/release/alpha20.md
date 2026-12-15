@@ -989,3 +989,22 @@ scope is 422,417, down 171 from Alpha19 and 63 from pre-project main.
 The standalone layout is new product work. Counting those additional
 176 lines too would be five lines above Alpha19. This comparison relies
 on the agreed new-product boundary.
+
+### Installed Firefox lifecycle follow-up
+
+[The macOS packed job](https://github.com/open-element/openelement/actions/runs/49497751051/job/152380301024)
+also failed at the first visit's waitForFunction after displaying 75.
+The f2059d338 hosted matrix passed both operating systems, but a local
+trial stalled after the second Firefox navigation. Keep the evidence
+of intermittency. The installed model now disconnects and reconnects
+in a button handler, checking the detached value and node identity.
+The repeat click loads a test module importing the actual observed
+optimized URLs. Missing public, leaf or shell requests fail the check.
+Vite 8.1.6 and 8.0.0, discovery on and off, passed all 12 browser cells
+locally after these changes. Repeat on the integrated commit.
+
+The probe adds 13 lines relative to 991de386a. The conservative existing
+scope is 422,430 of 423,546 total, down 158 from Alpha19 and 50 from
+the initial main. Counting the standalone layout too would instead
+exceed Alpha19 by 18. Website tests passed 349 cases. The registry
+still returned E401 for identity and E404 for Oros 0.1.0.
