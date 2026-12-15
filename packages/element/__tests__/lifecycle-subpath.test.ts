@@ -152,3 +152,17 @@ test('the subpath module has no module-scope side effect and no executor path', 
   expect(code).not.toContain('open-element');
   expect(code).not.toContain('compiled/runtime');
 });
+
+test('development and production JSX factories reject uncompiled calls with the same diagnostic', async () => {
+  const prod = await import('../src/jsx-runtime.ts');
+  const dev = await import('../src/jsx-dev-runtime.ts');
+  for (const factory of [prod.jsx, prod.jsxs, prod.Fragment, dev.jsxDEV, dev.Fragment]) {
+    expect(() => Reflect.apply(factory, undefined, [])).toThrow(
+      expect.objectContaining({
+        code: FacadeErrorCode.JSX_OUTSIDE_COMPILER,
+        phase: 'build',
+        message: expect.stringContaining('Compile this module with the OpenElement Vite plugin.'),
+      }),
+    );
+  }
+});

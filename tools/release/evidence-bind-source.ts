@@ -1,24 +1,16 @@
 /** Read-only GitHub source for live release qualification and package tags. */
-import { spawn } from 'node:child_process';
+import { runWithOutput } from '../lib/process.ts';
+import { isTransportFailure } from './network-failure.ts';
 import type { CiJob, CiRun, EvidenceSource, RawRun } from './evidence-bind-contract.ts';
 
 /** True when a failure reads as "the network is not available" (loud SKIP). */
 export function isOfflineFailure(message: string): boolean {
-  const markers = [
-    'ENOTFOUND',
-    'EAI_AGAIN',
-    'ETIMEDOUT',
-    'ECONNREFUSED',
-    'ECONNRESET',
-    'ENETUNREACH',
-    'EHOSTUNREACH',
-    'getaddrinfo',
-    'socket hang up',
-    'error connecting to api.github.com',
-    'Could not resolve host',
-    'network is unreachable',
-  ];
-  return markers.some((marker) => message.includes(marker));
+  return (
+    isTransportFailure(message) ||
+    message.includes('error connecting to api.github.com') ||
+    message.includes('Could not resolve host') ||
+    message.includes('network is unreachable')
+  );
 }
 
 function toRun(raw: RawRun): CiRun {
@@ -34,27 +26,14 @@ function toRun(raw: RawRun): CiRun {
   };
 }
 
-async function run(
-  cmd: string,
-  args: string[],
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return await new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-    });
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code: code ?? -1, stdout, stderr }));
+function githubRequest(path: string) {
+  return runWithOutput('gh', ['api', '-H', 'Accept: application/vnd.github+json', path], {
+    stdin: 'null',
   });
 }
 
 async function ghApi<T>(path: string): Promise<T> {
-  const result = await run('gh', ['api', '-H', 'Accept: application/vnd.github+json', path]);
+  const result = await githubRequest(path);
   if (result.code !== 0)
     throw new Error(`gh api ${path} failed: ${result.stderr.trim() || result.stdout.trim()}`);
   return JSON.parse(result.stdout) as T;
@@ -62,7 +41,7 @@ async function ghApi<T>(path: string): Promise<T> {
 
 /** \`gh api\` against a resource that may legitimately be absent (404 -> null). */
 async function ghApiOptional<T>(path: string): Promise<T | null> {
-  const result = await run('gh', ['api', '-H', 'Accept: application/vnd.github+json', path]);
+  const result = await githubRequest(path);
   if (result.code === 0) return JSON.parse(result.stdout) as T;
   const message = `${result.stderr}${result.stdout}`;
   if (/HTTP 404|Not Found/i.test(message)) return null;

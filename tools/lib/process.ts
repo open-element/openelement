@@ -58,11 +58,7 @@ export async function runCommand(
   }
 }
 
-export interface RunWithOutputOptions {
-  cwd?: string | URL;
-  env?: Record<string, string>;
-  signal?: AbortSignal;
-}
+export type RunWithOutputOptions = Pick<RunCommandOptions, 'cwd' | 'env' | 'signal' | 'stdin'>;
 
 /** Run a command capturing stdout/stderr and return the result without throwing. */
 export async function runWithOutput(
@@ -74,6 +70,7 @@ export async function runWithOutput(
   const result = await spawnCommand(command, {
     args,
     cwd: resolveCwd(cwd),
+    stdin: options.stdin,
     env,
     signal,
     stdout: 'piped',

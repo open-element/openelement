@@ -112,6 +112,8 @@ test.each([{ attempt: 2 }, { event: 'pull_request' }, { headBranch: 'feature' }]
 
 test.each([
   ['ETIMEDOUT', 'skips', 'offline'],
+  ['error connecting to api.github.com', 'skips', 'offline'],
+  ['request to https://registry.npmjs.org failed', 'refusals', 'unavailable'],
   ['HTTP 403', 'refusals', 'unavailable'],
 ] as const)(
   'classifies a GitHub query failure %s without qualifying',

@@ -31,6 +31,14 @@
 
 import { FacadeErrorCode, OpenElementError } from './errors.ts';
 
+export function jsxOutsideCompiler(): never {
+  throw new OpenElementError(
+    '[openElement] JSX executed outside the compiler pipeline. ' +
+      'Compile this module with the OpenElement Vite plugin.',
+    { code: FacadeErrorCode.JSX_OUTSIDE_COMPILER, phase: 'build' },
+  );
+}
+
 function outsideCompiler(intrinsic: string): never {
   throw new OpenElementError(
     `[openElement] ${intrinsic}(...) is a compile-time intrinsic executed outside the ` +

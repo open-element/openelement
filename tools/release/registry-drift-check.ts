@@ -8,6 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
+import { isTransportFailure } from './network-failure.ts';
 import { compare } from 'semver';
 import {
   readDisplayProjection,
@@ -25,22 +26,11 @@ import { registryTagDifferences } from './publish-npm-tags.ts';
 /** The read-only query surface (shared with the sync: one implementation). */
 export type DriftQuery = RegistryEvidenceQuery;
 
-const NETWORK_MARKERS = [
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'ETIMEDOUT',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENETUNREACH',
-  'EHOSTUNREACH',
-  'getaddrinfo',
-  'socket hang up',
-  'request to https://registry.npmjs.org failed',
-] as const;
-
 /** True when a query failure reads as "the network is not available". */
 export function isOfflineFailure(message: string): boolean {
-  return NETWORK_MARKERS.some((marker) => message.includes(marker));
+  return (
+    isTransportFailure(message) || message.includes('request to https://registry.npmjs.org failed')
+  );
 }
 
 /** True when npm answered "no such package" (the expected answer for a name

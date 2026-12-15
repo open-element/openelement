@@ -1417,3 +1417,52 @@ other lines, 17,170,504 bytes). Removing 2,392 Oros lines and charging back
 Combined growth is 851 lines. The added coverage measures three capabilities
 within the existing interop harness. Review its ongoing cost with the whole
 inventory before signing off on maintenance and complexity.
+
+### Qualification at 69eb54a12 and mobile review
+
+The [full run](https://github.com/open-element/openelement/actions/runs/49546371386)
+passed all 13 jobs. Base CI, CodeQL, local verify (22 steps) and release:check
+(three stages) passed on the same revision. There were 6,417 passing tests,
+two skips, 1,323 website browser passes, eight self-hosted pages, 66 matched
+website pages and 294 public files. The SaaS comparison still added 603 gzip
+bytes. Neither the framework nor Oros was published.
+
+Independent reader assessment scored 32/40. After the initial changes, a
+second assessment scored 33/40 and found that the preview link still landed
+on a future registry command. In f72d133a8 both first-install paths now start
+with the archive instructions. Following the two localized examples in separate
+empty consumers produced Counter with Reset and 计数器 with 重置. The packaged
+site checks the first three commands. One shared validator now owns the base
+directory rule at the CLI, layout and index boundaries.
+
+The new mobile test exposed a WebKit scroll of 119 pixels during a locale
+change. Offsetting content targets instead of the whole viewport kept the
+shared section. The three-engine test passed three repeats. The revised guides
+then passed the eight-page bootstrap and the three-engine navigation probe.
+Across six widths on each engine five short API names occupied one line each.
+Reassess the final guide, including the preview journey, before claiming a score.
+
+### Maintenance audit and follow-up
+
+The earlier 31 retirements versus at least 30 additions was incomplete.
+Include registry preflight, the same-revision CI reuse policy, binding a publish
+to the qualified archive, clipboard feedback, cross-language section links,
+search ranking and pending query submission. This gives at least 37 additions.
+The following changes remove three old implementations relative to Alpha19.
+
+| Retired owner | Remaining owner | Consumer evidence |
+| --- | --- | --- |
+| Separate JSX development and production error builders | Element compile-lifecycle | Five factories reject execution with the same code, phase and guidance |
+| GitHub evidence subprocess buffering | tools/lib/process and node-command | Live workflow list and detail for run 49546371386 agreed on 69eb54a12 |
+| Duplicate npm and GitHub transport markers | release/network-failure | Both suites keep service-specific messages separate and refuse access failures |
+
+Seven focused files passed 92 tests. Two Windows-only subprocess tests skipped
+on macOS. Do not count the new base validator as retiring an Alpha19 owner.
+The provisional inventory of 34 retirements remains short of the additions.
+Reconcile the full register and repeat the change exercises before sign-off.
+
+Tree 69a632610 contains 423,488 lines across 2,083 files and 17,173,154 bytes.
+Tests account for 238,185 lines and other code for 185,303. The six packages
+contain 116,838 non-test source lines, up 179. Exclude 2,427 Oros lines and
+restore 1,121 shared lines to get 422,182, down 406 from Alpha19 and 298 from
+main. Gross growth is 900 lines. Qualify the combined revision again.
