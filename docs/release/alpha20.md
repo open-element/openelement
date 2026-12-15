@@ -890,3 +890,84 @@ package source lines are 192 above Alpha19. Removing 2,102 Oros lines
 leaves 422,388, down 200 from Alpha19 and 92 from main. Adding back the
 110 known transferred lines leaves 90 saved since Alpha19 and 18 added
 since main. Repeat the full gates after these test-only corrections.
+
+### Existing-scope reductions and browser follow-up at 243193170
+
+At 0d58acc83 the PR base checks and CodeQL passed. The Linux packed UI
+consumer passed. Full CI fixture job 152380300947 then timed out in
+Firefox evaluating the active element after an error response. The
+request-time fixture now waits for enhancement and claim, observes an
+actual non-navigation POST returning 422 and checks focused controls with
+Playwright. Two cases across three engines passed three repetitions each
+without retries. Repeat hosted qualification on the combined revision.
+
+#### Preserve the tests while reducing their maintenance
+
+- 2ebbb1c6c removes 957 lines. The generated root and form suites share
+  page setup and cleanup. Router history, enhanced forms, SSG, route
+  scanning, registry restoration and UnoCSS retain separate inputs and
+  cases. Eight focused files passed all 139 cases. An independent AST
+  review confirmed the 22 compiler and 117 Router identities and checked
+  parameterized negative assertions.
+- One in-page probe now exercises the seven component checks for native,
+  Lit, FAST and Stencil across child, application dependency, fresh and
+  generated-host placements. Fresh construction still matches by tag
+  after the captured start offset. The generated placement checks the
+  composed event path to the document. Probe data and evidence share
+  the corpus types. The fixture passed typecheck, twelve unit tests and
+  qualification. Replaying the old browser verifier twice over the same
+  output matched the new evidence on all engines after comparing only
+  the two asynchronous definition-name lists as multisets. The actual
+  constructor/connection order, node and state assertions were unchanged.
+- 243193170 removes twelve more lines by replacing two shadow walks
+  with assertions on the relevant controls. The replacement case checks
+  the textarea and its caret as well as focus.
+
+#### Transfer sensitivity and verdict
+
+| Files | Test lines | Other | Total | Bytes | Existing scope excluding Oros |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2,075 | 238,628 | 184,893 | 423,521 | 17,175,135 | 421,419 |
+
+Six-package non-test source is 116,851 lines (+192). This reduction
+comes from eliminating duplicated work in the wider engineering scope.
+The gross result includes 2,102 lines under Oros. Excluding them gives
+1,169 fewer lines than Alpha19 and 1,061 fewer than pre-Alpha20 main.
+The 23 changed YAML, JSON and TOML files account for 1,579 additions
+and 179 deletions against Alpha19, including the lockfile (+1,084 net).
+These configuration costs remain visible outside the code metric.
+
+The earlier 110-line transfer floor omitted the reference and diagnostic
+renderers. Charge **every line** of the following Oros modules against
+existing scope, including new logic and declarations. This deliberately
+overestimates the cost of transferred behavior.
+
+| Earlier website responsibility | Charged Oros files | Lines |
+| --- | --- | ---: |
+| Markdown, article paths and content collection | core.js, generator.js, generator.d.ts, pages.js | 439 |
+| Code highlighting and CSS | highlight.js, highlight.d.ts, highlight.css | 101 |
+| API and error reference markup | reference.js, reference.d.ts | 295 |
+| Pagefind and dev watcher | search.js, vite.js, vite.d.ts | 151 |
+
+421,419 + 986 = 422,405. This leaves **183 fewer** than Alpha19 and
+**75 fewer** than main. Even charging all 176 lines of the standalone
+layout, which the website does not render, leaves seven fewer than
+Alpha19 and 101 more than main. The Oros-only CLI, manual, staging,
+standalone chrome and self-site remain new product work.
+
+For maintenance, exclude the disputed unused marked path. Count the
+retirement of the private text and attribute escaping pair as one.
+The Element HTML helpers now supply that policy. A Chromium round trip
+of package and export names with quotes, markup, ampersands and Greek
+text preserved text and dataset values without creating markup. Count
+the shared interop contract as one additional retirement and count
+native form suppression under unsupported scopes separately from global
+registration suppression. The sampled balance is 23 retired versus 22
+added. Do not count the placement or browser repetitions separately.
+
+The existing-task 9/13/10 to 8/12/8 comparison counts manually edited
+production files, independent fact locations and implementation paths.
+Counting individual edit sites instead gives 13 to 11 production edits.
+The new Oros patch increases the combined totals to 10/14/11 under the
+file convention. Its separate approvals and registry checks still apply.
+The comparison is independent of the hosted and registry acceptance gates.
