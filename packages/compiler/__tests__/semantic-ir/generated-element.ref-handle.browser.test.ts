@@ -197,233 +197,215 @@ async function openPage(bundle: string): Promise<Page> {
 
 describe('16b-REF node handle lifetime (Chromium)', () => {
   test('F1 mount populates; disconnect clears; reconnect repopulates the SAME handle', async () => {
-    const page = await openPage(mainBundle);
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeRef;
-        const tick = window.__oeTick;
-        window.__oeRefJournal = [];
-        window.__oeRefTargets = [];
-        window.__oeRefHandles = [];
-        window.__oeRefHandle = null;
-        window.__oeRefCleanupSawNode = [];
-        customElements.define(tagName, mod.GeneratedElement);
+    await using page = await openPage(mainBundle);
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeRef;
+      const tick = window.__oeTick;
+      window.__oeRefJournal = [];
+      window.__oeRefTargets = [];
+      window.__oeRefHandles = [];
+      window.__oeRefHandle = null;
+      window.__oeRefCleanupSawNode = [];
+      customElements.define(tagName, mod.GeneratedElement);
 
-        // ── MOUNT (CSR: the element creates its own node) ──────────────────
-        const host = document.createElement(tagName);
-        document.body.append(host);
-        await tick();
-        const mountedNode = host.shadowRoot!.querySelector('#field') as HTMLElement;
-        const mounted = {
-          journal: [...window.__oeRefJournal],
-          currentIsNode:
-            window.__oeRefHandle !== null && window.__oeRefHandle.current === mountedNode,
-          attachCount: window.__oeRefJournal.length,
-        };
+      // ── MOUNT (CSR: the element creates its own node) ──────────────────
+      const host = document.createElement(tagName);
+      document.body.append(host);
+      await tick();
+      const mountedNode = host.shadowRoot!.querySelector('#field') as HTMLElement;
+      const mounted = {
+        journal: [...window.__oeRefJournal],
+        currentIsNode:
+          window.__oeRefHandle !== null && window.__oeRefHandle.current === mountedNode,
+        attachCount: window.__oeRefJournal.length,
+      };
 
-        // ── DISCONNECT ─────────────────────────────────────────────────────
-        host.remove();
-        await tick();
-        const disconnected = {
-          journal: [...window.__oeRefJournal],
-          currentIsNull: window.__oeRefHandle !== null && window.__oeRefHandle.current === null,
-          cleanupSawNode: [...window.__oeRefCleanupSawNode],
-        };
+      // ── DISCONNECT ─────────────────────────────────────────────────────
+      host.remove();
+      await tick();
+      const disconnected = {
+        journal: [...window.__oeRefJournal],
+        currentIsNull: window.__oeRefHandle !== null && window.__oeRefHandle.current === null,
+        cleanupSawNode: [...window.__oeRefCleanupSawNode],
+      };
 
-        // ── RECONNECT (the retained DOM is claimed again) ───────────────────
-        document.body.append(host);
-        await tick();
-        const reclaimedNode = host.shadowRoot!.querySelector('#field') as HTMLElement;
-        const reconnected = {
-          journal: [...window.__oeRefJournal],
-          currentIsNode:
-            window.__oeRefHandle !== null && window.__oeRefHandle.current === reclaimedNode,
-          sameNodeReclaimed: reclaimedNode === mountedNode,
-          cleanupSawNode: [...window.__oeRefCleanupSawNode],
-        };
+      // ── RECONNECT (the retained DOM is claimed again) ───────────────────
+      document.body.append(host);
+      await tick();
+      const reclaimedNode = host.shadowRoot!.querySelector('#field') as HTMLElement;
+      const reconnected = {
+        journal: [...window.__oeRefJournal],
+        currentIsNode:
+          window.__oeRefHandle !== null && window.__oeRefHandle.current === reclaimedNode,
+        sameNodeReclaimed: reclaimedNode === mountedNode,
+        cleanupSawNode: [...window.__oeRefCleanupSawNode],
+      };
 
-        // ── IDENTITY: every notification saw the SAME handle object ─────────
-        const first = window.__oeRefHandles[0];
-        const identityStable = window.__oeRefHandles.every((handle) => handle === first);
+      // ── IDENTITY: every notification saw the SAME handle object ─────────
+      const first = window.__oeRefHandles[0];
+      const identityStable = window.__oeRefHandles.every((handle) => handle === first);
 
-        // ── DISPOSE: the disconnect cleanup ran once more, never twice ──────
-        (host as unknown as { dispose: (detach?: boolean) => void }).dispose(true);
-        await tick();
-        const disposed = {
-          journal: [...window.__oeRefJournal],
-          currentIsNull: window.__oeRefHandle !== null && window.__oeRefHandle.current === null,
-        };
+      // ── DISPOSE: the disconnect cleanup ran once more, never twice ──────
+      (host as unknown as { dispose: (detach?: boolean) => void }).dispose(true);
+      await tick();
+      const disposed = {
+        journal: [...window.__oeRefJournal],
+        currentIsNull: window.__oeRefHandle !== null && window.__oeRefHandle.current === null,
+      };
 
-        return { mounted, disconnected, reconnected, identityStable, disposed };
-      }, mainTag);
+      return { mounted, disconnected, reconnected, identityStable, disposed };
+    }, mainTag);
 
-      // Attach populates `current` with the CREATED node.
-      expect(result.mounted).toEqual({
-        journal: ['attach'],
-        currentIsNode: true,
-        attachCount: 1,
-      });
-      // Disconnect clears it, and the author cleanup ran ONCE for that detach —
-      // and it observed the node still populated (cleanup-before-clear order).
-      expect(result.disconnected).toEqual({
-        journal: ['attach', 'detach'],
-        currentIsNull: true,
-        cleanupSawNode: [true],
-      });
-      // Reconnect repopulates the SAME handle object with the SAME retained node.
-      expect(result.reconnected).toEqual({
-        journal: ['attach', 'detach', 'attach'],
-        currentIsNode: true,
-        sameNodeReclaimed: true,
-        cleanupSawNode: [true],
-      });
-      // The handle object is the retained one, not a per-connect rebuild.
-      expect(result.identityStable).toBe(true);
-      // Dispose is one more detach: cleanup ran exactly twice in total (once
-      // per detach), and `current` is cleared.
-      expect(result.disposed).toEqual({
-        journal: ['attach', 'detach', 'attach', 'detach'],
-        currentIsNull: true,
-      });
-    } finally {
-      await page.close();
-    }
+    // Attach populates `current` with the CREATED node.
+    expect(result.mounted).toEqual({
+      journal: ['attach'],
+      currentIsNode: true,
+      attachCount: 1,
+    });
+    // Disconnect clears it, and the author cleanup ran ONCE for that detach —
+    // and it observed the node still populated (cleanup-before-clear order).
+    expect(result.disconnected).toEqual({
+      journal: ['attach', 'detach'],
+      currentIsNull: true,
+      cleanupSawNode: [true],
+    });
+    // Reconnect repopulates the SAME handle object with the SAME retained node.
+    expect(result.reconnected).toEqual({
+      journal: ['attach', 'detach', 'attach'],
+      currentIsNode: true,
+      sameNodeReclaimed: true,
+      cleanupSawNode: [true],
+    });
+    // The handle object is the retained one, not a per-connect rebuild.
+    expect(result.identityStable).toBe(true);
+    // Dispose is one more detach: cleanup ran exactly twice in total (once
+    // per detach), and `current` is cleared.
+    expect(result.disposed).toEqual({
+      journal: ['attach', 'detach', 'attach', 'detach'],
+      currentIsNull: true,
+    });
   });
 
   test('F2 claim populates on an SSR-shaped host with the ADOPTED node', async () => {
-    const page = await openPage(mainBundle);
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeRef;
-        const tick = window.__oeTick;
-        window.__oeRefJournal = [];
-        window.__oeRefTargets = [];
-        window.__oeRefHandles = [];
-        window.__oeRefHandle = null;
-        window.__oeRefCleanupSawNode = [];
-        customElements.define(tagName, mod.GeneratedElement);
+    await using page = await openPage(mainBundle);
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeRef;
+      const tick = window.__oeTick;
+      window.__oeRefJournal = [];
+      window.__oeRefTargets = [];
+      window.__oeRefHandles = [];
+      window.__oeRefHandle = null;
+      window.__oeRefCleanupSawNode = [];
+      customElements.define(tagName, mod.GeneratedElement);
 
-        // The SSR producer emits the light-root host bytes; parsing them creates
-        // the DOM the client will ADOPT (never create).
-        const ssrHost = mod.RefCard__ssrHost;
-        if (ssrHost === undefined) throw new Error('the fixture emitted no SSR host producer');
-        const hostHtml = ssrHost({ seed: 0 });
-        const frame = document.createElement('div');
-        frame.setHTMLUnsafe(hostHtml);
-        const host = frame.firstElementChild as HTMLElement;
-        // A shadow descriptor's DSD template is parsed into the root the host
-        // already carries: those are the server's nodes, adopted not created.
-        const serverNode = host.shadowRoot!.querySelector('#field') as HTMLElement;
-        document.body.append(frame);
-        await tick();
+      // The SSR producer emits the light-root host bytes; parsing them creates
+      // the DOM the client will ADOPT (never create).
+      const ssrHost = mod.RefCard__ssrHost;
+      if (ssrHost === undefined) throw new Error('the fixture emitted no SSR host producer');
+      const hostHtml = ssrHost({ seed: 0 });
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(hostHtml);
+      const host = frame.firstElementChild as HTMLElement;
+      // A shadow descriptor's DSD template is parsed into the root the host
+      // already carries: those are the server's nodes, adopted not created.
+      const serverNode = host.shadowRoot!.querySelector('#field') as HTMLElement;
+      document.body.append(frame);
+      await tick();
 
-        const claimedNode = host.shadowRoot!.querySelector('#field') as HTMLElement;
-        const claimed = {
-          journal: [...window.__oeRefJournal],
-          isTheServerNode: claimedNode === serverNode,
-          currentIsServerNode:
-            window.__oeRefHandle !== null && window.__oeRefHandle.current === serverNode,
-        };
+      const claimedNode = host.shadowRoot!.querySelector('#field') as HTMLElement;
+      const claimed = {
+        journal: [...window.__oeRefJournal],
+        isTheServerNode: claimedNode === serverNode,
+        currentIsServerNode:
+          window.__oeRefHandle !== null && window.__oeRefHandle.current === serverNode,
+      };
 
-        // Sanity: the claim path installed the handle on the borrowed node, and
-        // its detach clears exactly that reference.
-        host.remove();
-        await tick();
-        const detached = {
-          currentIsNull: window.__oeRefHandle !== null && window.__oeRefHandle.current === null,
-          journal: [...window.__oeRefJournal],
-        };
-        return { hostHtml, claimed, detached };
-      }, mainTag);
+      // Sanity: the claim path installed the handle on the borrowed node, and
+      // its detach clears exactly that reference.
+      host.remove();
+      await tick();
+      const detached = {
+        currentIsNull: window.__oeRefHandle !== null && window.__oeRefHandle.current === null,
+        journal: [...window.__oeRefJournal],
+      };
+      return { hostHtml, claimed, detached };
+    }, mainTag);
 
-      expect(result.hostHtml).toContain('<template shadowrootmode="open">');
-      // Claim: `current` is the server-rendered node the client adopted, so the
-      // ref is populated on claim exactly as on mount.
-      expect(result.claimed).toEqual({
-        journal: ['attach'],
-        isTheServerNode: true,
-        currentIsServerNode: true,
-      });
-      expect(result.detached).toEqual({
-        currentIsNull: true,
-        journal: ['attach', 'detach'],
-      });
-    } finally {
-      await page.close();
-    }
+    expect(result.hostHtml).toContain('<template shadowrootmode="open">');
+    // Claim: `current` is the server-rendered node the client adopted, so the
+    // ref is populated on claim exactly as on mount.
+    expect(result.claimed).toEqual({
+      journal: ['attach'],
+      isTheServerNode: true,
+      currentIsServerNode: true,
+    });
+    expect(result.detached).toEqual({
+      currentIsNull: true,
+      journal: ['attach', 'detach'],
+    });
   });
 
   test('F3 a throwing cleanup still clears the handle and runs once per detach', async () => {
-    const page = await openPage(throwBundle);
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeRefThrow;
-        const tick = window.__oeTick;
-        window.__oeRefThrowCount = 0;
-        window.__oeRefHandle = null;
-        const errors: string[] = [];
-        const onError = (event: ErrorEvent): void => {
-          errors.push(
-            String((event.error as { message?: string } | null)?.message ?? event.message),
-          );
-        };
-        window.addEventListener('error', onError);
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName);
-        document.body.append(host);
-        await tick();
-        const attached = window.__oeRefHandle !== null && window.__oeRefHandle.current !== null;
-        host.remove();
-        await tick();
-        window.removeEventListener('error', onError);
-        return {
-          attached,
-          currentIsNull: window.__oeRefHandle !== null && window.__oeRefHandle.current === null,
-          throwCount: window.__oeRefThrowCount,
-          errors,
-        };
-      }, throwTag);
-      expect(result.attached).toBe(true);
-      // The `finally { handler(null) }` in the existing channel is what makes
-      // this true: a throwing cleanup cannot leave a stale `current`.
-      expect(result.currentIsNull).toBe(true);
-      expect(result.throwCount).toBe(1);
-      // The throw is platform dispatch after the scope cleanup completed; the
-      // channel deliberately does not swallow it (the 16b-EB boundary is the
-      // mechanism for reporting an author cleanup failure).
-      expect(result.errors).toContain('cleanup boom');
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage(throwBundle);
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeRefThrow;
+      const tick = window.__oeTick;
+      window.__oeRefThrowCount = 0;
+      window.__oeRefHandle = null;
+      const errors: string[] = [];
+      const onError = (event: ErrorEvent): void => {
+        errors.push(String((event.error as { message?: string } | null)?.message ?? event.message));
+      };
+      window.addEventListener('error', onError);
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName);
+      document.body.append(host);
+      await tick();
+      const attached = window.__oeRefHandle !== null && window.__oeRefHandle.current !== null;
+      host.remove();
+      await tick();
+      window.removeEventListener('error', onError);
+      return {
+        attached,
+        currentIsNull: window.__oeRefHandle !== null && window.__oeRefHandle.current === null,
+        throwCount: window.__oeRefThrowCount,
+        errors,
+      };
+    }, throwTag);
+    expect(result.attached).toBe(true);
+    // The `finally { handler(null) }` in the existing channel is what makes
+    // this true: a throwing cleanup cannot leave a stale `current`.
+    expect(result.currentIsNull).toBe(true);
+    expect(result.throwCount).toBe(1);
+    // The throw is platform dispatch after the scope cleanup completed; the
+    // channel deliberately does not swallow it (the 16b-EB boundary is the
+    // mechanism for reporting an author cleanup failure).
+    expect(result.errors).toContain('cleanup boom');
   });
 
   test('F4 the SSR producer is client-only: it runs no notification and builds no handle', async () => {
-    const page = await openPage(mainBundle);
-    try {
-      const result = await page.evaluate((tagName) => {
-        const mod = window.__oeRef;
-        window.__oeRefJournal = [];
-        window.__oeRefHandles = [];
-        window.__oeRefHandle = null;
-        const ssrHost = mod.RefCard__ssrHost;
-        if (ssrHost === undefined) throw new Error('the fixture emitted no SSR host producer');
-        const html = ssrHost({ seed: 0 });
-        return {
-          html,
-          journal: [...window.__oeRefJournal],
-          handleBuilt: window.__oeRefHandle !== null,
-          handleCount: window.__oeRefHandles.length,
-          definesTag: mod.__oeElementTag === tagName,
-        };
-      }, mainTag);
-      expect(result.html).toContain('<template shadowrootmode="open">');
-      expect(result.html).toContain('id="field"');
-      expect(result.journal).toEqual([]);
-      expect(result.handleBuilt).toBe(false);
-      expect(result.handleCount).toBe(0);
-      expect(result.definesTag).toBe(true);
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage(mainBundle);
+    const result = await page.evaluate((tagName) => {
+      const mod = window.__oeRef;
+      window.__oeRefJournal = [];
+      window.__oeRefHandles = [];
+      window.__oeRefHandle = null;
+      const ssrHost = mod.RefCard__ssrHost;
+      if (ssrHost === undefined) throw new Error('the fixture emitted no SSR host producer');
+      const html = ssrHost({ seed: 0 });
+      return {
+        html,
+        journal: [...window.__oeRefJournal],
+        handleBuilt: window.__oeRefHandle !== null,
+        handleCount: window.__oeRefHandles.length,
+        definesTag: mod.__oeElementTag === tagName,
+      };
+    }, mainTag);
+    expect(result.html).toContain('<template shadowrootmode="open">');
+    expect(result.html).toContain('id="field"');
+    expect(result.journal).toEqual([]);
+    expect(result.handleBuilt).toBe(false);
+    expect(result.handleCount).toBe(0);
+    expect(result.definesTag).toBe(true);
   });
 });

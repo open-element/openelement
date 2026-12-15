@@ -65,50 +65,46 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
       await buildQuote(project, QUOTE);
       const ssr = (await import(pathToFileURL(join(project, 'dist/ssr.mjs')).href)) as QuoteBundle;
       const markup = ssr.OrderQuote__ssrHost();
-      const page = await newPage(engine);
-      try {
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.addScriptTag({ path: join(project, 'dist/browser.js') });
-        const rendered = await page.evaluate((markup) => {
-          const frame = document.createElement('div');
-          frame.setHTMLUnsafe(markup);
-          const claimed = frame.firstElementChild as HTMLElement;
-          const before = claimed.shadowRoot!.querySelector('#inline');
-          customElements.define('order-quote', window.quoteBundle.Quote);
-          document.body.append(frame);
-          const fresh = document.createElement('order-quote');
-          document.body.append(fresh);
-          const sample = (host: HTMLElement) =>
-            ['snapshot', 'live', 'inline'].map(
-              (id) => host.shadowRoot!.querySelector('#' + id)?.textContent,
-            );
-          const initial = [sample(claimed), sample(fresh)];
-          const click = (host: HTMLElement) =>
-            host.shadowRoot!.querySelector<HTMLButtonElement>('button')!.click();
-          click(claimed);
-          const afterClaimed = [sample(claimed), sample(fresh)];
-          click(fresh);
-          const afterFresh = [sample(claimed), sample(fresh)];
-          return {
-            initial,
-            afterClaimed,
-            afterFresh,
-            sameInline: claimed.shadowRoot!.querySelector('#inline') === before,
-          };
-        }, markup);
-        expect(errors).toEqual([]);
-        const initial = ['20', '20', '20'];
-        const updated = ['20', '40', '40'];
-        expect(rendered).toEqual({
-          initial: [initial, initial],
-          afterClaimed: [updated, initial],
-          afterFresh: [updated, updated],
-          sameInline: true,
-        });
-      } finally {
-        await page.close();
-      }
+      await using page = await newPage(engine);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addScriptTag({ path: join(project, 'dist/browser.js') });
+      const rendered = await page.evaluate((markup) => {
+        const frame = document.createElement('div');
+        frame.setHTMLUnsafe(markup);
+        const claimed = frame.firstElementChild as HTMLElement;
+        const before = claimed.shadowRoot!.querySelector('#inline');
+        customElements.define('order-quote', window.quoteBundle.Quote);
+        document.body.append(frame);
+        const fresh = document.createElement('order-quote');
+        document.body.append(fresh);
+        const sample = (host: HTMLElement) =>
+          ['snapshot', 'live', 'inline'].map(
+            (id) => host.shadowRoot!.querySelector('#' + id)?.textContent,
+          );
+        const initial = [sample(claimed), sample(fresh)];
+        const click = (host: HTMLElement) =>
+          host.shadowRoot!.querySelector<HTMLButtonElement>('button')!.click();
+        click(claimed);
+        const afterClaimed = [sample(claimed), sample(fresh)];
+        click(fresh);
+        const afterFresh = [sample(claimed), sample(fresh)];
+        return {
+          initial,
+          afterClaimed,
+          afterFresh,
+          sameInline: claimed.shadowRoot!.querySelector('#inline') === before,
+        };
+      }, markup);
+      expect(errors).toEqual([]);
+      const initial = ['20', '20', '20'];
+      const updated = ['20', '40', '40'];
+      expect(rendered).toEqual({
+        initial: [initial, initial],
+        afterClaimed: [updated, initial],
+        afterFresh: [updated, updated],
+        sameInline: true,
+      });
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
@@ -237,93 +233,89 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
       const markup = ssr.OrderQuote__ssrHost({ tax: 10 });
       expect(ssr.models).toHaveLength(1);
       expect(ssr.calls).toEqual(['title:30', 'text:30', 'mixed:30']);
-      const page = await newPage(engine);
-      try {
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.addScriptTag({ path: join(project, 'dist/browser.js') });
-        const result = await page.evaluate((markup) => {
-          const frame = document.createElement('div');
-          frame.setHTMLUnsafe(markup);
-          const host = frame.firstElementChild as HTMLElement & { tax: number };
-          const output = () => host.shadowRoot!.querySelector('#live')!;
-          const mixed = () => host.shadowRoot!.querySelector('#mixed')!;
-          const first = output();
-          const bundle = window.quoteBundle;
-          const take = () => bundle.calls.splice(0).sort();
-          const observe = () => ({
-            text: output().textContent,
-            title: output().getAttribute('title'),
-            mixed: mixed().textContent,
-            snapshot: host.shadowRoot!.querySelector('#snapshot')?.textContent,
-            same: first === output(),
-            calls: take(),
-          });
-
-          customElements.define('order-quote', bundle.Quote);
-          document.body.append(frame);
-          const claim = observe();
-          host.tax = 15;
-          const propsOnly = observe();
-          const quantity = bundle.models[0]!.quantity;
-          bundle.runBatched(() => {
-            host.tax = 20;
-            quantity.value = 2;
-          });
-          const batch = observe();
-          quantity.value = 3;
-          const failed = observe();
-          quantity.value = 4;
-          const recovered = observe();
-
-          host.remove();
-          quantity.value = 5;
-          host.tax = 25;
-          const detached = take();
-          document.body.append(host);
-          const reconnected = observe();
-          return {
-            claim,
-            propsOnly,
-            batch,
-            failed,
-            recovered,
-            detached,
-            reconnected,
-            models: bundle.models.length,
-          };
-        }, markup);
-        const normal = (value: string) => ({
-          text: value,
-          title: value,
-          mixed: value,
-          snapshot: '20',
-          same: true,
-          calls: ['mixed:' + value, 'text:' + value, 'title:' + value],
+      await using page = await newPage(engine);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addScriptTag({ path: join(project, 'dist/browser.js') });
+      const result = await page.evaluate((markup) => {
+        const frame = document.createElement('div');
+        frame.setHTMLUnsafe(markup);
+        const host = frame.firstElementChild as HTMLElement & { tax: number };
+        const output = () => host.shadowRoot!.querySelector('#live')!;
+        const mixed = () => host.shadowRoot!.querySelector('#mixed')!;
+        const first = output();
+        const bundle = window.quoteBundle;
+        const take = () => bundle.calls.splice(0).sort();
+        const observe = () => ({
+          text: output().textContent,
+          title: output().getAttribute('title'),
+          mixed: mixed().textContent,
+          snapshot: host.shadowRoot!.querySelector('#snapshot')?.textContent,
+          same: first === output(),
+          calls: take(),
         });
-        expect(result).toEqual({
-          claim: normal('30'),
-          propsOnly: normal('35'),
-          batch: normal('60'),
-          failed: {
-            ...normal('60'),
-            mixed: '80',
-            calls: ['Error: text', 'Error: title', 'mixed:80', 'text:80', 'title:80'],
-          },
-          recovered: normal('100'),
-          detached: [],
-          // The shell replays its last committed props before publishing offline writes.
-          // Retained setup callbacks already read the live props record on this pass.
-          reconnected: {
-            ...normal('125'),
-            calls: ['mixed:120', 'mixed:125', 'text:125', 'text:125', 'title:125', 'title:125'],
-          },
-          models: 1,
+
+        customElements.define('order-quote', bundle.Quote);
+        document.body.append(frame);
+        const claim = observe();
+        host.tax = 15;
+        const propsOnly = observe();
+        const quantity = bundle.models[0]!.quantity;
+        bundle.runBatched(() => {
+          host.tax = 20;
+          quantity.value = 2;
         });
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
-      }
+        const batch = observe();
+        quantity.value = 3;
+        const failed = observe();
+        quantity.value = 4;
+        const recovered = observe();
+
+        host.remove();
+        quantity.value = 5;
+        host.tax = 25;
+        const detached = take();
+        document.body.append(host);
+        const reconnected = observe();
+        return {
+          claim,
+          propsOnly,
+          batch,
+          failed,
+          recovered,
+          detached,
+          reconnected,
+          models: bundle.models.length,
+        };
+      }, markup);
+      const normal = (value: string) => ({
+        text: value,
+        title: value,
+        mixed: value,
+        snapshot: '20',
+        same: true,
+        calls: ['mixed:' + value, 'text:' + value, 'title:' + value],
+      });
+      expect(result).toEqual({
+        claim: normal('30'),
+        propsOnly: normal('35'),
+        batch: normal('60'),
+        failed: {
+          ...normal('60'),
+          mixed: '80',
+          calls: ['Error: text', 'Error: title', 'mixed:80', 'text:80', 'title:80'],
+        },
+        recovered: normal('100'),
+        detached: [],
+        // The shell replays its last committed props before publishing offline writes.
+        // Retained setup callbacks already read the live props record on this pass.
+        reconnected: {
+          ...normal('125'),
+          calls: ['mixed:120', 'mixed:125', 'text:125', 'text:125', 'title:125', 'title:125'],
+        },
+        models: 1,
+      });
+      expect(errors).toEqual([]);
     } finally {
       rmSync(project, { recursive: true, force: true });
     }

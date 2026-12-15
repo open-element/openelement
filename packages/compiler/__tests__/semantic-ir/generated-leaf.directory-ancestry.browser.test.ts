@@ -60,48 +60,44 @@ test.each([
     );
     const props = { tone: 'gold', items: [{ id: 'a' }] };
     const wire = ssr(fixture.loaded, 'View')(props);
-    const page = await suite.newPage(fixture);
-    try {
-      const result = await page.evaluate(
-        ({ wire, props, namespace }) => {
-          const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
-            __oeRuntime: RuntimePage;
-            __oeModule: PageModule;
+    await using page = await suite.newPage(fixture);
+    const result = await page.evaluate(
+      ({ wire, props, namespace }) => {
+        const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+          __oeRuntime: RuntimePage;
+          __oeModule: PageModule;
+        };
+        const scope = new runtime.LifetimeScope();
+        const recipe = () =>
+          recipes.createViewRecipe!(scope, { props, propsChanged: runtime.signal(0) });
+        const mounted = document.createElement('main');
+        const claimed = document.createElement('main');
+        claimed.innerHTML = wire;
+        const before = [...claimed.querySelectorAll('*')];
+        try {
+          runtime.insertRecipe(scope, recipe(), mounted);
+          runtime.claimRecipe(scope, recipe(), claimed);
+          const after = [...claimed.querySelectorAll('*')];
+          return {
+            mount: mounted.innerHTML,
+            claim: claimed.innerHTML,
+            namespaces: [...mounted.querySelectorAll('*'), ...after].every(
+              (el) => el.namespaceURI === namespace,
+            ),
+            retained: before.length === after.length && before.every((el, i) => el === after[i]),
           };
-          const scope = new runtime.LifetimeScope();
-          const recipe = () =>
-            recipes.createViewRecipe!(scope, { props, propsChanged: runtime.signal(0) });
-          const mounted = document.createElement('main');
-          const claimed = document.createElement('main');
-          claimed.innerHTML = wire;
-          const before = [...claimed.querySelectorAll('*')];
-          try {
-            runtime.insertRecipe(scope, recipe(), mounted);
-            runtime.claimRecipe(scope, recipe(), claimed);
-            const after = [...claimed.querySelectorAll('*')];
-            return {
-              mount: mounted.innerHTML,
-              claim: claimed.innerHTML,
-              namespaces: [...mounted.querySelectorAll('*'), ...after].every(
-                (el) => el.namespaceURI === namespace,
-              ),
-              retained: before.length === after.length && before.every((el, i) => el === after[i]),
-            };
-          } finally {
-            scope.dispose();
-          }
-        },
-        { wire, props, namespace },
-      );
-      expect(wire).toBe(expected);
-      expect(result).toEqual({
-        mount: expected,
-        claim: expected,
-        namespaces: true,
-        retained: true,
-      });
-    } finally {
-      await page.close();
-    }
+        } finally {
+          scope.dispose();
+        }
+      },
+      { wire, props, namespace },
+    );
+    expect(wire).toBe(expected);
+    expect(result).toEqual({
+      mount: expected,
+      claim: expected,
+      namespaces: true,
+      retained: true,
+    });
   },
 );

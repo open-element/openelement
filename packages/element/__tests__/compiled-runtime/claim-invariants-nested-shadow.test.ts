@@ -158,172 +158,150 @@ afterAll(async () => {
 
 describe('R7 shadow-including ancestor walk (Chromium)', () => {
   test('a claim parent nested inside another shadow tree reports the outer non-HTML ancestor', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(() => {
-        const { inner, host, outer, middle } = (
-          window as unknown as {
-            __oeBuildNested: (svg: boolean) => Record<string, ShadowRoot | HTMLElement>;
-          }
-        ).__oeBuildNested(true);
-        const outcome = (
-          window as unknown as { __oeOutcome: (run: () => void) => Outcome }
-        ).__oeOutcome(() =>
-          window.__oeR7.assertElementInHtmlNamespace(inner as unknown as Node, 'nested'),
-        );
-        return {
-          outcome,
-          // The host and the inner root are real HTML/ShadowRoot objects; only
-          // the OUTER ancestor is foreign, so the failure can only come from
-          // crossing the boundary.
-          brandInner: window.__oeR7.isClaimParentShadowRoot(inner as unknown as Node),
-          brandOuter: window.__oeR7.isClaimParentShadowRoot(outer as unknown as Node),
-          hostNamespace: (host as HTMLElement).namespaceURI,
-          middleNamespace: (middle as HTMLElement).namespaceURI,
-        };
-      });
-      expect(result.brandInner).toBe(true);
-      expect(result.brandOuter).toBe(true);
-      expect(result.hostNamespace).toBe('http://www.w3.org/1999/xhtml');
-      expect(result.middleNamespace).toBe('http://www.w3.org/1999/xhtml');
-      expect(result.outcome.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
-      expect(result.outcome.message).toContain('non-HTML namespace at nested');
-      expect(result.outcome.message).toContain('http://www.w3.org/2000/svg');
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage();
+    const result = await page.evaluate(() => {
+      const { inner, host, outer, middle } = (
+        window as unknown as {
+          __oeBuildNested: (svg: boolean) => Record<string, ShadowRoot | HTMLElement>;
+        }
+      ).__oeBuildNested(true);
+      const outcome = (
+        window as unknown as { __oeOutcome: (run: () => void) => Outcome }
+      ).__oeOutcome(() =>
+        window.__oeR7.assertElementInHtmlNamespace(inner as unknown as Node, 'nested'),
+      );
+      return {
+        outcome,
+        // The host and the inner root are real HTML/ShadowRoot objects; only
+        // the OUTER ancestor is foreign, so the failure can only come from
+        // crossing the boundary.
+        brandInner: window.__oeR7.isClaimParentShadowRoot(inner as unknown as Node),
+        brandOuter: window.__oeR7.isClaimParentShadowRoot(outer as unknown as Node),
+        hostNamespace: (host as HTMLElement).namespaceURI,
+        middleNamespace: (middle as HTMLElement).namespaceURI,
+      };
+    });
+    expect(result.brandInner).toBe(true);
+    expect(result.brandOuter).toBe(true);
+    expect(result.hostNamespace).toBe('http://www.w3.org/1999/xhtml');
+    expect(result.middleNamespace).toBe('http://www.w3.org/1999/xhtml');
+    expect(result.outcome.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
+    expect(result.outcome.message).toContain('non-HTML namespace at nested');
+    expect(result.outcome.message).toContain('http://www.w3.org/2000/svg');
   });
 
   test('the same nesting without the foreign ancestor passes (green control)', async () => {
-    const page = await openPage();
-    try {
-      const outcome = await page.evaluate(() => {
-        const { inner } = (
-          window as unknown as {
-            __oeBuildNested: (svg: boolean) => Record<string, ShadowRoot>;
-          }
-        ).__oeBuildNested(false);
-        return (window as unknown as { __oeOutcome: (run: () => void) => Outcome }).__oeOutcome(
-          () => window.__oeR7.assertElementInHtmlNamespace(inner as unknown as Node, 'nested'),
-        );
-      });
-      expect(outcome).toEqual({ message: null, code: null });
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage();
+    const outcome = await page.evaluate(() => {
+      const { inner } = (
+        window as unknown as {
+          __oeBuildNested: (svg: boolean) => Record<string, ShadowRoot>;
+        }
+      ).__oeBuildNested(false);
+      return (window as unknown as { __oeOutcome: (run: () => void) => Outcome }).__oeOutcome(() =>
+        window.__oeR7.assertElementInHtmlNamespace(inner as unknown as Node, 'nested'),
+      );
+    });
+    expect(outcome).toEqual({ message: null, code: null });
   });
 
   test('a claim target whose element chain crosses a shadow boundary is refused', async () => {
-    const page = await openPage();
-    try {
-      const outcome = await page.evaluate(() => {
-        const { inner } = (
-          window as unknown as {
-            __oeBuildNested: (svg: boolean) => Record<string, ShadowRoot>;
-          }
-        ).__oeBuildNested(true);
-        const target = document.createElement('span');
-        (inner as unknown as ShadowRoot).append(target);
-        return (window as unknown as { __oeOutcome: (run: () => void) => Outcome }).__oeOutcome(
-          () => window.__oeR7.assertElementInHtmlNamespace(target, 'target'),
-        );
-      });
-      expect(outcome.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
-      expect(outcome.message).toContain('non-HTML namespace at target');
-      expect(outcome.message).toContain('http://www.w3.org/2000/svg');
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage();
+    const outcome = await page.evaluate(() => {
+      const { inner } = (
+        window as unknown as {
+          __oeBuildNested: (svg: boolean) => Record<string, ShadowRoot>;
+        }
+      ).__oeBuildNested(true);
+      const target = document.createElement('span');
+      (inner as unknown as ShadowRoot).append(target);
+      return (window as unknown as { __oeOutcome: (run: () => void) => Outcome }).__oeOutcome(() =>
+        window.__oeR7.assertElementInHtmlNamespace(target, 'target'),
+      );
+    });
+    expect(outcome.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
+    expect(outcome.message).toContain('non-HTML namespace at target');
+    expect(outcome.message).toContain('http://www.w3.org/2000/svg');
   });
 
   test('a ShadowRoot from another realm is still traversed by the native brand check', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(() => {
-        const frame = document.createElement('iframe');
-        document.body.append(frame);
-        const view = frame.contentWindow!;
-        const doc = view.document;
-        doc.body.innerHTML = '';
-        const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        doc.body.append(svg);
-        const middle = doc.createElement('div');
-        svg.append(middle);
-        const outer = middle.attachShadow({ mode: 'open' });
-        const host = doc.createElement('x-r7-cross');
-        outer.append(host);
-        const inner = host.attachShadow({ mode: 'open' });
-        // The brand predicate must accept both realms' roots ...
-        const brands = {
-          inner: window.__oeR7.isClaimParentShadowRoot(inner as unknown as Node),
-          outer: window.__oeR7.isClaimParentShadowRoot(outer as unknown as Node),
-          local: window.__oeR7.isClaimParentShadowRoot(
-            document.createElement('div').attachShadow({ mode: 'open' }),
-          ),
-        };
-        // ... and the walk must cross the boundary into the foreign realm's
-        // shadow tree and reach the SVG ancestor.
-        const own = (
-          window as unknown as { __oeOutcome: (run: () => void) => Outcome }
-        ).__oeOutcome(() =>
-          window.__oeR7.assertElementInHtmlNamespace(inner as unknown as Node, 'cross-realm'),
-        );
-        const sameRealm = (
-          window as unknown as { __oeOutcome: (run: () => void) => Outcome }
-        ).__oeOutcome(() =>
-          window.__oeR7.assertElementInHtmlNamespace(
-            document.createElement('div').attachShadow({ mode: 'open' }),
-            'local',
-          ),
-        );
-        return { brands, own, sameRealm };
-      });
-      expect(result.brands).toEqual({ inner: true, outer: true, local: true });
-      expect(result.own.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
-      expect(result.own.message).toContain('non-HTML namespace at cross-realm');
-      expect(result.sameRealm).toEqual({ message: null, code: null });
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage();
+    const result = await page.evaluate(() => {
+      const frame = document.createElement('iframe');
+      document.body.append(frame);
+      const view = frame.contentWindow!;
+      const doc = view.document;
+      doc.body.innerHTML = '';
+      const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      doc.body.append(svg);
+      const middle = doc.createElement('div');
+      svg.append(middle);
+      const outer = middle.attachShadow({ mode: 'open' });
+      const host = doc.createElement('x-r7-cross');
+      outer.append(host);
+      const inner = host.attachShadow({ mode: 'open' });
+      // The brand predicate must accept both realms' roots ...
+      const brands = {
+        inner: window.__oeR7.isClaimParentShadowRoot(inner as unknown as Node),
+        outer: window.__oeR7.isClaimParentShadowRoot(outer as unknown as Node),
+        local: window.__oeR7.isClaimParentShadowRoot(
+          document.createElement('div').attachShadow({ mode: 'open' }),
+        ),
+      };
+      // ... and the walk must cross the boundary into the foreign realm's
+      // shadow tree and reach the SVG ancestor.
+      const own = (window as unknown as { __oeOutcome: (run: () => void) => Outcome }).__oeOutcome(
+        () => window.__oeR7.assertElementInHtmlNamespace(inner as unknown as Node, 'cross-realm'),
+      );
+      const sameRealm = (
+        window as unknown as { __oeOutcome: (run: () => void) => Outcome }
+      ).__oeOutcome(() =>
+        window.__oeR7.assertElementInHtmlNamespace(
+          document.createElement('div').attachShadow({ mode: 'open' }),
+          'local',
+        ),
+      );
+      return { brands, own, sameRealm };
+    });
+    expect(result.brands).toEqual({ inner: true, outer: true, local: true });
+    expect(result.own.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
+    expect(result.own.message).toContain('non-HTML namespace at cross-realm');
+    expect(result.sameRealm).toEqual({ message: null, code: null });
   });
 
   test('a bare DocumentFragment is still not a claim parent and a same-tree HTML chain passes', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(() => {
-        const outcome = (run: () => void) => {
-          try {
-            run();
-            return { message: null, code: null };
-          } catch (error) {
-            return {
-              message: (error as Error).message,
-              code: (error as { code?: string }).code ?? null,
-            };
-          }
-        };
-        const fragment = document.createDocumentFragment();
-        const wrapper = document.createElement('div');
-        wrapper.append(fragment);
-        const attached = document.createElement('div').attachShadow({ mode: 'open' });
-        const child = document.createElement('p');
-        attached.append(child);
-        return {
-          fragment: outcome(() => window.__oeR7.assertElementInHtmlNamespace(fragment, 'fragment')),
-          brandFragment: window.__oeR7.isClaimParentShadowRoot(fragment),
-          sameTree: outcome(() => window.__oeR7.assertElementInHtmlNamespace(child, 'child')),
-          shadowParent: outcome(() =>
-            window.__oeR7.assertElementInHtmlNamespace(attached, 'shadow-parent'),
-          ),
-        };
-      });
-      expect(result.brandFragment).toBe(false);
-      expect(result.fragment.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
-      expect(result.fragment.message).toContain('not an element');
-      expect(result.sameTree).toEqual({ message: null, code: null });
-      expect(result.shadowParent).toEqual({ message: null, code: null });
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage();
+    const result = await page.evaluate(() => {
+      const outcome = (run: () => void) => {
+        try {
+          run();
+          return { message: null, code: null };
+        } catch (error) {
+          return {
+            message: (error as Error).message,
+            code: (error as { code?: string }).code ?? null,
+          };
+        }
+      };
+      const fragment = document.createDocumentFragment();
+      const wrapper = document.createElement('div');
+      wrapper.append(fragment);
+      const attached = document.createElement('div').attachShadow({ mode: 'open' });
+      const child = document.createElement('p');
+      attached.append(child);
+      return {
+        fragment: outcome(() => window.__oeR7.assertElementInHtmlNamespace(fragment, 'fragment')),
+        brandFragment: window.__oeR7.isClaimParentShadowRoot(fragment),
+        sameTree: outcome(() => window.__oeR7.assertElementInHtmlNamespace(child, 'child')),
+        shadowParent: outcome(() =>
+          window.__oeR7.assertElementInHtmlNamespace(attached, 'shadow-parent'),
+        ),
+      };
+    });
+    expect(result.brandFragment).toBe(false);
+    expect(result.fragment.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
+    expect(result.fragment.message).toContain('not an element');
+    expect(result.sameTree).toEqual({ message: null, code: null });
+    expect(result.shadowParent).toEqual({ message: null, code: null });
   });
 });

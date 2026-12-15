@@ -319,76 +319,72 @@ describe('M09-1a generated element class (Chromium)', () => {
         root === 'shadow' ? [shadowBundle, legacyShadowBundle] : [lightBundle, legacyLightBundle];
       const observations = [];
       for (const bundle of bundles) {
-        const page = await openPage(bundle);
-        try {
-          const errors: string[] = [];
-          page.on('pageerror', (error) => errors.push(error.message));
-          const result = await page.evaluate((mode) => {
-            const module = window.__oeM09;
-            const tag = mode === 'shadow' ? 'x-shadow-profile' : 'x-profile';
-            customElements.define(tag, module.GeneratedElement);
-            return ['{}', 'not JSON', '{"unknown":"transferred"}'].map((seed) => {
-              const attributes = [
-                ['title', 'author supplied'],
-                ['data-oe-prop-seed', seed],
-              ] as const;
-              const frame = document.createElement('div');
-              let lightSeedRows: unknown;
-              if (mode === 'shadow') {
-                frame.setHTMLUnsafe(module.Profile__ssrHost(undefined, undefined, attributes));
-              } else {
-                const host = document.createElement(tag);
-                const lightSsr = (
-                  module.GeneratedElement as unknown as {
-                    __ssr: (
-                      props: object,
-                      attrs: typeof attributes,
-                    ) => {
-                      content: string;
-                      hostAttributes: readonly (readonly [string, string])[];
-                      seedRows: readonly string[];
-                    };
-                  }
-                ).__ssr({}, attributes);
-                for (const [name, value] of lightSsr.hostAttributes) host.setAttribute(name, value);
-                lightSeedRows = lightSsr.seedRows;
-                host.innerHTML = lightSsr.content;
-                frame.append(host);
-              }
-              const host = frame.firstElementChild!;
-              const target = host.shadowRoot ?? host;
-              const before = target.querySelector('#profile')!;
-              document.body.append(frame);
-              const claimed = target.querySelector('#profile') === before;
-              frame.remove();
-              document.body.append(frame);
-              const reconnected = target.querySelector('#profile') === before;
-              frame.remove();
-              return {
-                seed: host.getAttribute('data-oe-prop-seed'),
-                title: host.getAttribute('title'),
-                text: before.textContent,
-                claimed,
-                reconnected,
-                lightSeedRows,
-              };
-            });
-          }, root);
-          expect(errors).toEqual([]);
-          expect(result).toEqual(
-            ['{}', 'not JSON', '{"unknown":"transferred"}'].map((seed) => ({
-              seed,
-              title: 'author supplied',
-              text: 'hello',
-              claimed: true,
-              reconnected: true,
-              lightSeedRows: root === 'light' ? [] : undefined,
-            })),
-          );
-          observations.push(result);
-        } finally {
-          await page.close();
-        }
+        await using page = await openPage(bundle);
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        const result = await page.evaluate((mode) => {
+          const module = window.__oeM09;
+          const tag = mode === 'shadow' ? 'x-shadow-profile' : 'x-profile';
+          customElements.define(tag, module.GeneratedElement);
+          return ['{}', 'not JSON', '{"unknown":"transferred"}'].map((seed) => {
+            const attributes = [
+              ['title', 'author supplied'],
+              ['data-oe-prop-seed', seed],
+            ] as const;
+            const frame = document.createElement('div');
+            let lightSeedRows: unknown;
+            if (mode === 'shadow') {
+              frame.setHTMLUnsafe(module.Profile__ssrHost(undefined, undefined, attributes));
+            } else {
+              const host = document.createElement(tag);
+              const lightSsr = (
+                module.GeneratedElement as unknown as {
+                  __ssr: (
+                    props: object,
+                    attrs: typeof attributes,
+                  ) => {
+                    content: string;
+                    hostAttributes: readonly (readonly [string, string])[];
+                    seedRows: readonly string[];
+                  };
+                }
+              ).__ssr({}, attributes);
+              for (const [name, value] of lightSsr.hostAttributes) host.setAttribute(name, value);
+              lightSeedRows = lightSsr.seedRows;
+              host.innerHTML = lightSsr.content;
+              frame.append(host);
+            }
+            const host = frame.firstElementChild!;
+            const target = host.shadowRoot ?? host;
+            const before = target.querySelector('#profile')!;
+            document.body.append(frame);
+            const claimed = target.querySelector('#profile') === before;
+            frame.remove();
+            document.body.append(frame);
+            const reconnected = target.querySelector('#profile') === before;
+            frame.remove();
+            return {
+              seed: host.getAttribute('data-oe-prop-seed'),
+              title: host.getAttribute('title'),
+              text: before.textContent,
+              claimed,
+              reconnected,
+              lightSeedRows,
+            };
+          });
+        }, root);
+        expect(errors).toEqual([]);
+        expect(result).toEqual(
+          ['{}', 'not JSON', '{"unknown":"transferred"}'].map((seed) => ({
+            seed,
+            title: 'author supplied',
+            text: 'hello',
+            claimed: true,
+            reconnected: true,
+            lightSeedRows: root === 'light' ? [] : undefined,
+          })),
+        );
+        observations.push(result);
       }
       expect(observations[0]).toEqual(observations[1]);
     },
@@ -402,229 +398,209 @@ describe('M09-1a generated element class (Chromium)', () => {
   });
 
   test('loading the bundle registers nothing; define is caller-driven', async () => {
-    const page = await openPage(lightBundle);
-    try {
-      expect(await page.evaluate(() => customElements.get('x-profile') === undefined)).toBe(true);
-      const result = await page.evaluate(() => {
-        customElements.define('x-profile', window.__oeM09.GeneratedElement);
-        const ctor = customElements.get('x-profile');
-        let idempotent = true;
-        try {
-          if (!customElements.get('x-profile'))
-            customElements.define('x-profile', window.__oeM09.GeneratedElement);
-        } catch {
-          idempotent = false;
-        }
-        return { registered: typeof ctor === 'function', idempotent };
-      });
-      expect(result).toEqual({ registered: true, idempotent: true });
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage(lightBundle);
+    expect(await page.evaluate(() => customElements.get('x-profile') === undefined)).toBe(true);
+    const result = await page.evaluate(() => {
+      customElements.define('x-profile', window.__oeM09.GeneratedElement);
+      const ctor = customElements.get('x-profile');
+      let idempotent = true;
+      try {
+        if (!customElements.get('x-profile'))
+          customElements.define('x-profile', window.__oeM09.GeneratedElement);
+      } catch {
+        idempotent = false;
+      }
+      return { registered: typeof ctor === 'function', idempotent };
+    });
+    expect(result).toEqual({ registered: true, idempotent: true });
   });
 
   test('parser-created host upgrades, mounts once and reads zero attributes in the constructor', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent('<x-profile id="parser-host"></x-profile>');
-      await page.addScriptTag({ path: lightBundle.file });
-      const result = await page.evaluate(() => {
-        customElements.define('x-profile', window.__oeM09.GeneratedElement);
-        const host = document.getElementById('parser-host')!;
-        const upgraded = host instanceof customElements.get('x-profile')!;
-        const html = host.innerHTML;
-        // Constructor conformance: a fresh construction reads no attributes.
-        let reads = 0;
-        const originalGet = Element.prototype.getAttribute;
-        const originalHas = Element.prototype.hasAttribute;
-        Element.prototype.getAttribute = function (this: Element, name: string) {
-          reads += 1;
-          return originalGet.call(this, name);
-        };
-        Element.prototype.hasAttribute = function (this: Element, name: string) {
-          reads += 1;
-          return originalHas.call(this, name);
-        };
-        try {
-          document.createElement('x-profile');
-        } finally {
-          Element.prototype.getAttribute = originalGet;
-          Element.prototype.hasAttribute = originalHas;
-        }
-        return {
-          upgraded,
-          html,
-          matches: host.querySelectorAll('#profile').length,
-          reads,
-        };
-      });
-      expect(result.upgraded).toBe(true);
-      expect(result.html).toContain('<p id="profile">hello</p>');
-      expect(result.matches).toBe(1);
-      expect(result.reads).toBe(0);
-    } finally {
-      await page.close();
-    }
+    await using page = await browser.newPage();
+    await page.setContent('<x-profile id="parser-host"></x-profile>');
+    await page.addScriptTag({ path: lightBundle.file });
+    const result = await page.evaluate(() => {
+      customElements.define('x-profile', window.__oeM09.GeneratedElement);
+      const host = document.getElementById('parser-host')!;
+      const upgraded = host instanceof customElements.get('x-profile')!;
+      const html = host.innerHTML;
+      // Constructor conformance: a fresh construction reads no attributes.
+      let reads = 0;
+      const originalGet = Element.prototype.getAttribute;
+      const originalHas = Element.prototype.hasAttribute;
+      Element.prototype.getAttribute = function (this: Element, name: string) {
+        reads += 1;
+        return originalGet.call(this, name);
+      };
+      Element.prototype.hasAttribute = function (this: Element, name: string) {
+        reads += 1;
+        return originalHas.call(this, name);
+      };
+      try {
+        document.createElement('x-profile');
+      } finally {
+        Element.prototype.getAttribute = originalGet;
+        Element.prototype.hasAttribute = originalHas;
+      }
+      return {
+        upgraded,
+        html,
+        matches: host.querySelectorAll('#profile').length,
+        reads,
+      };
+    });
+    expect(result.upgraded).toBe(true);
+    expect(result.html).toContain('<p id="profile">hello</p>');
+    expect(result.matches).toBe(1);
+    expect(result.reads).toBe(0);
   });
 
   test('server __ssr content is claimed in place with zero mutations and node identity', async () => {
-    const page = await openPage(lightBundle);
-    try {
-      await page.evaluate(() => {
-        customElements.define('x-profile', window.__oeM09.GeneratedElement);
+    await using page = await openPage(lightBundle);
+    await page.evaluate(() => {
+      customElements.define('x-profile', window.__oeM09.GeneratedElement);
+    });
+    const result = await page.evaluate(async () => {
+      const ssr = window.__oeM09.Profile__ssr();
+      const host = document.createElement('x-profile');
+      host.innerHTML = ssr;
+      const before = host.querySelector('#profile')!;
+      const container = document.createElement('div');
+      document.body.append(container);
+      const records: MutationRecord[] = [];
+      const observer = new MutationObserver((list) => records.push(...list));
+      // Observe the HOST, not the container: inserting the host is the test's
+      // own append, not a claim-period mutation.
+      observer.observe(host, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
       });
-      const result = await page.evaluate(async () => {
-        const ssr = window.__oeM09.Profile__ssr();
-        const host = document.createElement('x-profile');
-        host.innerHTML = ssr;
-        const before = host.querySelector('#profile')!;
-        const container = document.createElement('div');
-        document.body.append(container);
-        const records: MutationRecord[] = [];
-        const observer = new MutationObserver((list) => records.push(...list));
-        // Observe the HOST, not the container: inserting the host is the test's
-        // own append, not a claim-period mutation.
-        observer.observe(host, {
-          subtree: true,
-          childList: true,
-          characterData: true,
-          attributes: true,
-        });
-        container.append(host);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        records.push(...observer.takeRecords());
-        observer.disconnect();
-        return {
-          ssr,
-          mutations: records.length,
-          identity: host.querySelector('#profile') === before,
-          count: host.querySelectorAll('#profile').length,
-        };
-      });
-      expect(result.ssr).toContain('id="profile"');
-      expect(result.mutations).toBe(0);
-      expect(result.identity).toBe(true);
-      expect(result.count).toBe(1);
-    } finally {
-      await page.close();
-    }
+      container.append(host);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      records.push(...observer.takeRecords());
+      observer.disconnect();
+      return {
+        ssr,
+        mutations: records.length,
+        identity: host.querySelector('#profile') === before,
+        count: host.querySelectorAll('#profile').length,
+      };
+    });
+    expect(result.ssr).toContain('id="profile"');
+    expect(result.mutations).toBe(0);
+    expect(result.identity).toBe(true);
+    expect(result.count).toBe(1);
   });
 
   test('an open DSD root is adopted without attachShadow and claimed in place', async () => {
-    const page = await openPage(shadowBundle);
-    try {
-      await page.evaluate(() => {
-        customElements.define('x-shadow-profile', window.__oeM09.GeneratedElement);
-      });
-      const result = await page.evaluate(
-        async (template) => {
-          const dsd = template.replace('__OE_CONTENT__', window.__oeM09.Profile__ssr());
-          let attachShadowCalls = 0;
-          const originalAttach = Element.prototype.attachShadow;
-          Element.prototype.attachShadow = function (this: Element, init: ShadowRootInit) {
-            attachShadowCalls += 1;
-            return originalAttach.call(this, init);
+    await using page = await openPage(shadowBundle);
+    await page.evaluate(() => {
+      customElements.define('x-shadow-profile', window.__oeM09.GeneratedElement);
+    });
+    const result = await page.evaluate(
+      async (template) => {
+        const dsd = template.replace('__OE_CONTENT__', window.__oeM09.Profile__ssr());
+        let attachShadowCalls = 0;
+        const originalAttach = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function (this: Element, init: ShadowRootInit) {
+          attachShadowCalls += 1;
+          return originalAttach.call(this, init);
+        };
+        try {
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(`<x-shadow-profile>${dsd}</x-shadow-profile>`);
+          const host = frame.firstElementChild as HTMLElement;
+          const shadow = host.shadowRoot!;
+          const before = shadow.querySelector('#profile');
+          const records: MutationRecord[] = [];
+          const observer = new MutationObserver((list) => records.push(...list));
+          observer.observe(shadow, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+            attributes: true,
+          });
+          document.body.append(frame);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          records.push(...observer.takeRecords());
+          observer.disconnect();
+          return {
+            hasRoot: shadow !== null,
+            attachShadowCalls,
+            mutations: records.length,
+            identity: shadow.querySelector('#profile') === before,
+            count: shadow.querySelectorAll('#profile').length,
+            lightChildren: host.childNodes.length,
           };
-          try {
-            const frame = document.createElement('div');
-            frame.setHTMLUnsafe(`<x-shadow-profile>${dsd}</x-shadow-profile>`);
-            const host = frame.firstElementChild as HTMLElement;
-            const shadow = host.shadowRoot!;
-            const before = shadow.querySelector('#profile');
-            const records: MutationRecord[] = [];
-            const observer = new MutationObserver((list) => records.push(...list));
-            observer.observe(shadow, {
-              subtree: true,
-              childList: true,
-              characterData: true,
-              attributes: true,
-            });
-            document.body.append(frame);
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            records.push(...observer.takeRecords());
-            observer.disconnect();
-            return {
-              hasRoot: shadow !== null,
-              attachShadowCalls,
-              mutations: records.length,
-              identity: shadow.querySelector('#profile') === before,
-              count: shadow.querySelectorAll('#profile').length,
-              lightChildren: host.childNodes.length,
-            };
-          } finally {
-            Element.prototype.attachShadow = originalAttach;
-          }
-        },
-        serializeShadowTemplate('open', '__OE_CONTENT__'),
-      );
-      expect(result.hasRoot).toBe(true);
-      expect(result.attachShadowCalls).toBe(0);
-      expect(result.mutations).toBe(0);
-      expect(result.identity).toBe(true);
-      expect(result.count).toBe(1);
-      expect(result.lightChildren).toBe(0);
-    } finally {
-      await page.close();
-    }
+        } finally {
+          Element.prototype.attachShadow = originalAttach;
+        }
+      },
+      serializeShadowTemplate('open', '__OE_CONTENT__'),
+    );
+    expect(result.hasRoot).toBe(true);
+    expect(result.attachShadowCalls).toBe(0);
+    expect(result.mutations).toBe(0);
+    expect(result.identity).toBe(true);
+    expect(result.count).toBe(1);
+    expect(result.lightChildren).toBe(0);
   });
 
   test('disconnect retains DOM, reconnect claims it, and dispose(true) removes only owned nodes', async () => {
-    const page = await openPage(lightBundle);
-    try {
-      await page.evaluate(() => {
-        customElements.define('x-profile', window.__oeM09.GeneratedElement);
-      });
-      const result = await page.evaluate(async () => {
-        const host = document.createElement('x-profile');
-        document.body.append(host);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        const first = host.querySelector('#profile');
-        const mounted = host.querySelectorAll('#profile').length;
-        // Disconnect keeps the DOM (dispose(false) path inside the shell) ...
-        host.remove();
-        const retained = host.querySelectorAll('#profile').length;
-        // ... and reconnect claims with the same node identity, no duplicate.
-        document.body.append(host);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        const reconnected = host.querySelector('#profile');
-        const afterReconnect = host.querySelectorAll('#profile').length;
-        // An explicit plain disposal releases ownership but keeps the DOM.
-        host.dispose(false);
-        const afterPlainDispose = host.querySelectorAll('#profile').length;
-        document.body.append(host);
-        host.remove();
-        document.body.append(host);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        const afterSecondReconnect = host.querySelectorAll('#profile').length;
-        // A detach disposal removes only the shell-owned range.
-        const foreign = document.createElement('span');
-        foreign.id = 'foreign';
-        host.append(foreign);
-        host.dispose(true);
-        return {
-          mounted,
-          retained,
-          identity: reconnected === first,
-          afterReconnect,
-          afterPlainDispose,
-          afterSecondReconnect,
-          profileAfterDetach: host.querySelectorAll('#profile').length,
-          foreignAfterDetach: host.querySelectorAll('#foreign').length,
-        };
-      });
-      expect(result).toEqual({
-        mounted: 1,
-        retained: 1,
-        identity: true,
-        afterReconnect: 1,
-        afterPlainDispose: 1,
-        afterSecondReconnect: 1,
-        profileAfterDetach: 0,
-        foreignAfterDetach: 1,
-      });
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage(lightBundle);
+    await page.evaluate(() => {
+      customElements.define('x-profile', window.__oeM09.GeneratedElement);
+    });
+    const result = await page.evaluate(async () => {
+      const host = document.createElement('x-profile');
+      document.body.append(host);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const first = host.querySelector('#profile');
+      const mounted = host.querySelectorAll('#profile').length;
+      // Disconnect keeps the DOM (dispose(false) path inside the shell) ...
+      host.remove();
+      const retained = host.querySelectorAll('#profile').length;
+      // ... and reconnect claims with the same node identity, no duplicate.
+      document.body.append(host);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const reconnected = host.querySelector('#profile');
+      const afterReconnect = host.querySelectorAll('#profile').length;
+      // An explicit plain disposal releases ownership but keeps the DOM.
+      host.dispose(false);
+      const afterPlainDispose = host.querySelectorAll('#profile').length;
+      document.body.append(host);
+      host.remove();
+      document.body.append(host);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const afterSecondReconnect = host.querySelectorAll('#profile').length;
+      // A detach disposal removes only the shell-owned range.
+      const foreign = document.createElement('span');
+      foreign.id = 'foreign';
+      host.append(foreign);
+      host.dispose(true);
+      return {
+        mounted,
+        retained,
+        identity: reconnected === first,
+        afterReconnect,
+        afterPlainDispose,
+        afterSecondReconnect,
+        profileAfterDetach: host.querySelectorAll('#profile').length,
+        foreignAfterDetach: host.querySelectorAll('#foreign').length,
+      };
+    });
+    expect(result).toEqual({
+      mounted: 1,
+      retained: 1,
+      identity: true,
+      afterReconnect: 1,
+      afterPlainDispose: 1,
+      afterSecondReconnect: 1,
+      profileAfterDetach: 0,
+      foreignAfterDetach: 1,
+    });
   });
 });
 

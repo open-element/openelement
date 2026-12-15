@@ -33,12 +33,8 @@ async function evaluateRoot<T>(
   tag: string,
   run: (tagName: string) => Promise<T>,
 ): Promise<T> {
-  const page = await openPage(bundle);
-  try {
-    return await page.evaluate(run, tag);
-  } finally {
-    await page.close();
-  }
+  await using page = await openPage(bundle);
+  return await page.evaluate(run, tag);
 }
 
 describe('T3 root generated setup retention (Chromium)', () => {

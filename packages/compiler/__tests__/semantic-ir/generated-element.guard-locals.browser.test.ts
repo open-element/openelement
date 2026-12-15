@@ -169,96 +169,92 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
         'alternate:get:SSR',
       ]);
 
-      const page = await newPage(engine);
-      try {
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
-        const phases = await page.evaluate(
-          async ({ tag, markup }) => {
-            const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-            const mount = document.createElement(tag) as HTMLElement & Props;
-            document.body.append(mount);
+      await using page = await newPage(engine);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+      const phases = await page.evaluate(
+        async ({ tag, markup }) => {
+          const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+          const mount = document.createElement(tag) as HTMLElement & Props;
+          document.body.append(mount);
 
-            const frame = document.createElement('div');
-            frame.setHTMLUnsafe(markup);
-            const claim = frame.firstElementChild as HTMLElement & Props;
-            const adopted = claim.shadowRoot!.querySelector('#selected')!;
-            customElements.define(tag, window.guardLocals.Element);
-            claim.mode = 'selected';
-            claim.label = 'SSR';
-            document.body.append(frame);
-            await tick();
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(markup);
+          const claim = frame.firstElementChild as HTMLElement & Props;
+          const adopted = claim.shadowRoot!.querySelector('#selected')!;
+          customElements.define(tag, window.guardLocals.Element);
+          claim.mode = 'selected';
+          claim.label = 'SSR';
+          document.body.append(frame);
+          await tick();
 
-            const trace = window.guardLocals.trace;
-            const record = (host: HTMLElement) => ({
-              text: host.shadowRoot!.textContent,
-              trace: trace.splice(0),
-            });
-            const claimed = record(claim);
-            const identical = claim.shadowRoot!.querySelector('#selected') === adopted;
-            const skipped = record(mount);
+          const trace = window.guardLocals.trace;
+          const record = (host: HTMLElement) => ({
+            text: host.shadowRoot!.textContent,
+            trace: trace.splice(0),
+          });
+          const claimed = record(claim);
+          const identical = claim.shadowRoot!.querySelector('#selected') === adopted;
+          const skipped = record(mount);
 
-            mount.mode = 'selected';
-            await tick();
-            const selected = record(mount);
-            const firstNode = mount.shadowRoot!.querySelector('#selected');
-            mount.label = 'B';
-            await tick();
-            const updated = record(mount);
-            const retained = mount.shadowRoot!.querySelector('#selected') === firstNode;
+          mount.mode = 'selected';
+          await tick();
+          const selected = record(mount);
+          const firstNode = mount.shadowRoot!.querySelector('#selected');
+          mount.label = 'B';
+          await tick();
+          const updated = record(mount);
+          const retained = mount.shadowRoot!.querySelector('#selected') === firstNode;
 
-            mount.mode = 'blocked';
-            await tick();
-            const left = record(mount);
-            mount.mode = 'selected';
-            await tick();
-            const reentered = record(mount);
-            const recreated = mount.shadowRoot!.querySelector('#selected') !== firstNode;
+          mount.mode = 'blocked';
+          await tick();
+          const left = record(mount);
+          mount.mode = 'selected';
+          await tick();
+          const reentered = record(mount);
+          const recreated = mount.shadowRoot!.querySelector('#selected') !== firstNode;
 
-            claim.label = 'updated';
-            await tick();
-            const claimedUpdate = record(claim);
-            return {
-              claimed,
-              identical,
-              skipped,
-              selected,
-              updated,
-              retained,
-              left,
-              reentered,
-              recreated,
-              claimedUpdate,
-            };
-          },
-          { tag: TAG, markup },
-        );
-        expect(errors).toEqual([]);
-        expect(phases).toEqual({
-          claimed: {
-            text: 'SSR/SSR',
-            trace: ['first:call', 'first:get:SSR', 'second:call', 'second:get:SSR'],
-          },
-          identical: true,
-          skipped: { text: 'A', trace: [] },
-          selected: {
-            text: 'A/A',
-            trace: ['first:call', 'first:get:A', 'second:call', 'second:get:A'],
-          },
-          updated: { text: 'A/B', trace: [] },
-          retained: true,
-          left: { text: 'B', trace: [] },
-          reentered: {
-            text: 'B/B',
-            trace: ['first:call', 'first:get:B', 'second:call', 'second:get:B'],
-          },
-          recreated: true,
-          claimedUpdate: { text: 'SSR/updated', trace: [] },
-        });
-      } finally {
-        await page.close();
-      }
+          claim.label = 'updated';
+          await tick();
+          const claimedUpdate = record(claim);
+          return {
+            claimed,
+            identical,
+            skipped,
+            selected,
+            updated,
+            retained,
+            left,
+            reentered,
+            recreated,
+            claimedUpdate,
+          };
+        },
+        { tag: TAG, markup },
+      );
+      expect(errors).toEqual([]);
+      expect(phases).toEqual({
+        claimed: {
+          text: 'SSR/SSR',
+          trace: ['first:call', 'first:get:SSR', 'second:call', 'second:get:SSR'],
+        },
+        identical: true,
+        skipped: { text: 'A', trace: [] },
+        selected: {
+          text: 'A/A',
+          trace: ['first:call', 'first:get:A', 'second:call', 'second:get:A'],
+        },
+        updated: { text: 'A/B', trace: [] },
+        retained: true,
+        left: { text: 'B', trace: [] },
+        reentered: {
+          text: 'B/B',
+          trace: ['first:call', 'first:get:B', 'second:call', 'second:get:B'],
+        },
+        recreated: true,
+        claimedUpdate: { text: 'SSR/updated', trace: [] },
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -306,74 +302,70 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
       expect(markup).toContain('id="continuation"');
       expect(server.GuardLocals__ssrHost({ a: true, flags: { b: true } })).toContain('id="early"');
 
-      const page = await newPage(engine);
-      try {
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
-        const seen = await page.evaluate(
-          async ({ tag, markup }) => {
-            const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-            let reads = 0;
-            const flags = (b: boolean) => ({
-              get b() {
-                reads++;
-                return b;
-              },
-            });
-            const frame = document.createElement('div');
-            frame.setHTMLUnsafe(markup);
-            const claimed = frame.firstElementChild as HTMLElement & {
-              a: boolean;
-              flags: { b: boolean };
-            };
-            const adopted = claimed.shadowRoot!.querySelector('#continuation')!;
-            customElements.define(tag, window.guardLocals.Element);
-            claimed.flags = flags(false);
-            claimed.a = true;
-            document.body.append(frame);
-            await tick();
-            const sameOnClaim = claimed.shadowRoot!.querySelector('#continuation') === adopted;
-            const claimReads = reads;
-            claimed.a = false;
-            await tick();
-            const sameAfterShortCircuit =
-              claimed.shadowRoot!.querySelector('#continuation') === adopted;
-            const shortCircuitReads = reads;
-            claimed.a = true;
-            await tick();
-            const sameAfterInnerFalse =
-              claimed.shadowRoot!.querySelector('#continuation') === adopted;
-            const innerFalseReads = reads;
-            claimed.flags = flags(true);
-            await tick();
-            return {
-              sameOnClaim,
-              sameAfterShortCircuit,
-              sameAfterInnerFalse,
-              claimReads,
-              shortCircuitReads,
-              innerFalseReads,
-              finalReads: reads,
-              text: claimed.shadowRoot!.textContent,
-            };
-          },
-          { tag: TAG, markup },
-        );
-        expect(errors).toEqual([]);
-        expect(seen).toEqual({
-          sameOnClaim: true,
-          sameAfterShortCircuit: true,
-          sameAfterInnerFalse: true,
-          claimReads: 1,
-          shortCircuitReads: 1,
-          innerFalseReads: 2,
-          finalReads: 3,
-          text: 'both',
-        });
-      } finally {
-        await page.close();
-      }
+      await using page = await newPage(engine);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+      const seen = await page.evaluate(
+        async ({ tag, markup }) => {
+          const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+          let reads = 0;
+          const flags = (b: boolean) => ({
+            get b() {
+              reads++;
+              return b;
+            },
+          });
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(markup);
+          const claimed = frame.firstElementChild as HTMLElement & {
+            a: boolean;
+            flags: { b: boolean };
+          };
+          const adopted = claimed.shadowRoot!.querySelector('#continuation')!;
+          customElements.define(tag, window.guardLocals.Element);
+          claimed.flags = flags(false);
+          claimed.a = true;
+          document.body.append(frame);
+          await tick();
+          const sameOnClaim = claimed.shadowRoot!.querySelector('#continuation') === adopted;
+          const claimReads = reads;
+          claimed.a = false;
+          await tick();
+          const sameAfterShortCircuit =
+            claimed.shadowRoot!.querySelector('#continuation') === adopted;
+          const shortCircuitReads = reads;
+          claimed.a = true;
+          await tick();
+          const sameAfterInnerFalse =
+            claimed.shadowRoot!.querySelector('#continuation') === adopted;
+          const innerFalseReads = reads;
+          claimed.flags = flags(true);
+          await tick();
+          return {
+            sameOnClaim,
+            sameAfterShortCircuit,
+            sameAfterInnerFalse,
+            claimReads,
+            shortCircuitReads,
+            innerFalseReads,
+            finalReads: reads,
+            text: claimed.shadowRoot!.textContent,
+          };
+        },
+        { tag: TAG, markup },
+      );
+      expect(errors).toEqual([]);
+      expect(seen).toEqual({
+        sameOnClaim: true,
+        sameAfterShortCircuit: true,
+        sameAfterInnerFalse: true,
+        claimReads: 1,
+        shortCircuitReads: 1,
+        innerFalseReads: 2,
+        finalReads: 3,
+        text: 'both',
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -414,47 +406,43 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
       const markup = server.GuardLocals__ssrHost({ mode: 'A', label: '', empty: false });
       expect(markup).toContain('prefix-A');
 
-      const page = await newPage(engine);
-      try {
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
-        const result = await page.evaluate(
-          async ({ markup, tag }) => {
-            const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-            const frame = document.createElement('div');
-            frame.setHTMLUnsafe(markup);
-            const claimed = frame.firstElementChild as HTMLElement & { mode: string };
-            const root = claimed.shadowRoot!;
-            const textNode = () =>
-              [...root.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
-            const original = textNode();
-            customElements.define(tag, window.guardLocals.Element);
-            document.body.append(frame);
-            const fresh = document.createElement(tag);
-            document.body.append(fresh);
-            await tick();
-            const initial = [root.textContent, fresh.shadowRoot!.textContent];
-            const adopted = original !== undefined && textNode() === original;
-            claimed.mode = '<other>';
-            await tick();
-            const changed = [root.textContent, root.innerHTML];
-            claimed.mode = 'A';
-            await tick();
-            return { initial, adopted, changed, returned: root.textContent };
-          },
-          { markup, tag: TAG },
-        );
-        expect(result.initial).toEqual(['prefix-A', 'prefix-A']);
-        expect(result.adopted).toBe(true);
-        expect(result.changed[0]).toBe('<other>');
-        expect(result.changed[1]).toContain('<p>');
-        expect(result.changed[1]).toContain('&lt;other&gt;');
-        expect(result.returned).toBe('prefix-A');
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
-      }
+      await using page = await newPage(engine);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+      const result = await page.evaluate(
+        async ({ markup, tag }) => {
+          const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(markup);
+          const claimed = frame.firstElementChild as HTMLElement & { mode: string };
+          const root = claimed.shadowRoot!;
+          const textNode = () =>
+            [...root.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+          const original = textNode();
+          customElements.define(tag, window.guardLocals.Element);
+          document.body.append(frame);
+          const fresh = document.createElement(tag);
+          document.body.append(fresh);
+          await tick();
+          const initial = [root.textContent, fresh.shadowRoot!.textContent];
+          const adopted = original !== undefined && textNode() === original;
+          claimed.mode = '<other>';
+          await tick();
+          const changed = [root.textContent, root.innerHTML];
+          claimed.mode = 'A';
+          await tick();
+          return { initial, adopted, changed, returned: root.textContent };
+        },
+        { markup, tag: TAG },
+      );
+      expect(result.initial).toEqual(['prefix-A', 'prefix-A']);
+      expect(result.adopted).toBe(true);
+      expect(result.changed[0]).toBe('<other>');
+      expect(result.changed[1]).toContain('<p>');
+      expect(result.changed[1]).toContain('&lt;other&gt;');
+      expect(result.returned).toBe('prefix-A');
+      expect(errors).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -522,71 +510,67 @@ test.each(
       expect(server.GuardLocals__ssrHost({ active: '', fallback: 'waiting' })).toContain('outer');
       expect(server.trace.splice(0)).toEqual([]);
 
-      const page = await newPage(engine);
-      try {
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
-        const result = await page.evaluate(
-          ({ tag, markup }) => {
-            type Host = HTMLElement & { active: string; fallback: string };
-            const { Element, trace } = window.guardLocals;
-            const wrapper = document.createElement('div');
-            wrapper.setHTMLUnsafe(markup);
-            document.body.append(wrapper);
-            const claimed = wrapper.firstElementChild as Host;
-            const existing = claimed.shadowRoot!.querySelector('button');
-            customElements.define(tag, Element);
-            const claim = trace.splice(0);
-            const adopted =
-              existing !== null && existing === claimed.shadowRoot!.querySelector('button');
+      await using page = await newPage(engine);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+      const result = await page.evaluate(
+        ({ tag, markup }) => {
+          type Host = HTMLElement & { active: string; fallback: string };
+          const { Element, trace } = window.guardLocals;
+          const wrapper = document.createElement('div');
+          wrapper.setHTMLUnsafe(markup);
+          document.body.append(wrapper);
+          const claimed = wrapper.firstElementChild as Host;
+          const existing = claimed.shadowRoot!.querySelector('button');
+          customElements.define(tag, Element);
+          const claim = trace.splice(0);
+          const adopted =
+            existing !== null && existing === claimed.shadowRoot!.querySelector('button');
 
-            const mounted = document.createElement(tag) as Host;
-            mounted.active = 'initial';
-            wrapper.append(mounted);
-            const mount = trace.splice(0);
+          const mounted = document.createElement(tag) as Host;
+          mounted.active = 'initial';
+          wrapper.append(mounted);
+          const mount = trace.splice(0);
 
-            function exercise(host: Host) {
-              const root = host.shadowRoot!;
-              const first = root.querySelector('button');
-              host.active = 'still-active';
-              host.fallback = 'changed';
-              const updated = root.textContent;
-              const retained = first !== null && root.querySelector('button') === first;
-              host.active = '';
-              const fallback = root.textContent;
-              const inactive = trace.splice(0);
-              host.active = 'reentered';
-              return {
-                retained,
-                updated,
-                fallback,
-                inactive,
-                text: root.textContent,
-                reentry: trace.splice(0),
-              };
-            }
+          function exercise(host: Host) {
+            const root = host.shadowRoot!;
+            const first = root.querySelector('button');
+            host.active = 'still-active';
+            host.fallback = 'changed';
+            const updated = root.textContent;
+            const retained = first !== null && root.querySelector('button') === first;
+            host.active = '';
+            const fallback = root.textContent;
+            const inactive = trace.splice(0);
+            host.active = 'reentered';
+            return {
+              retained,
+              updated,
+              fallback,
+              inactive,
+              text: root.textContent,
+              reentry: trace.splice(0),
+            };
+          }
 
-            return { adopted, claim, mount, updates: [exercise(claimed), exercise(mounted)] };
-          },
-          { tag: TAG, markup },
-        );
-        expect(errors).toEqual([]);
-        expect(result.adopted).toBe(true);
-        expect(result.claim).toEqual(sequence);
-        expect(result.mount).toEqual(sequence);
-        for (const update of result.updates) {
-          expect(update).toEqual({
-            retained: true,
-            updated: 'ready:changed',
-            fallback: 'outer:changed',
-            inactive: [],
-            text: 'ready:changed',
-            reentry: sequence,
-          });
-        }
-      } finally {
-        await page.close();
+          return { adopted, claim, mount, updates: [exercise(claimed), exercise(mounted)] };
+        },
+        { tag: TAG, markup },
+      );
+      expect(errors).toEqual([]);
+      expect(result.adopted).toBe(true);
+      expect(result.claim).toEqual(sequence);
+      expect(result.mount).toEqual(sequence);
+      for (const update of result.updates) {
+        expect(update).toEqual({
+          retained: true,
+          updated: 'ready:changed',
+          fallback: 'outer:changed',
+          inactive: [],
+          text: 'ready:changed',
+          reentry: sequence,
+        });
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -626,63 +610,59 @@ export default function GuardLocals(props: { mode: string; label: string; empty:
       server.GuardLocals__ssr({ ...props, mode: 'normal' });
       expect(server.trace.splice(0)).toEqual(full);
 
-      const page = await newPage(engine);
-      try {
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
-        const result = await page.evaluate(
-          async ({ tag, markup, props }) => {
-            const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-            const api = window.guardLocals;
-            const frame = document.createElement('div');
-            frame.setHTMLUnsafe(markup);
-            const claim = frame.firstElementChild as HTMLElement & Props;
-            const adopted = claim.shadowRoot!.querySelector('#result')!;
-            const serverText = adopted.textContent;
-            customElements.define(tag, api.Element);
-            document.body.append(frame);
-            await tick();
-            const claimTrace = api.trace.splice(0);
-            const claimedText = adopted.textContent;
-            const sameNode = claim.shadowRoot!.querySelector('#result') === adopted;
+      await using page = await newPage(engine);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+      const result = await page.evaluate(
+        async ({ tag, markup, props }) => {
+          const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+          const api = window.guardLocals;
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(markup);
+          const claim = frame.firstElementChild as HTMLElement & Props;
+          const adopted = claim.shadowRoot!.querySelector('#result')!;
+          const serverText = adopted.textContent;
+          customElements.define(tag, api.Element);
+          document.body.append(frame);
+          await tick();
+          const claimTrace = api.trace.splice(0);
+          const claimedText = adopted.textContent;
+          const sameNode = claim.shadowRoot!.querySelector('#result') === adopted;
 
-            const mount = Object.assign(document.createElement(tag), { ...props, mode: 'normal' });
-            document.body.append(mount);
-            await tick();
-            const mountTrace = api.trace.splice(0);
-            const node = mount.shadowRoot!.querySelector('#result')!;
-            const mountedText = node.textContent;
-            claim.label = 'new';
-            mount.mode = 'discount';
-            await tick();
-            return {
-              serverText,
-              claimedText,
-              sameNode,
-              claimTrace,
-              mountedText,
-              mountTrace,
-              afterText: [adopted.textContent, node.textContent],
-              afterTrace: api.trace,
-            };
-          },
-          { tag: TAG, markup, props },
-        );
-        expect(errors).toEqual([]);
-        expect(result).toEqual({
-          serverText: 'x:y',
-          claimedText: 'x:y',
-          sameNode: true,
-          claimTrace: adjusted,
-          mountedText: 'x:x',
-          mountTrace: full,
-          afterText: ['x:y', 'x:x'],
-          afterTrace: [],
-        });
-      } finally {
-        await page.close();
-      }
+          const mount = Object.assign(document.createElement(tag), { ...props, mode: 'normal' });
+          document.body.append(mount);
+          await tick();
+          const mountTrace = api.trace.splice(0);
+          const node = mount.shadowRoot!.querySelector('#result')!;
+          const mountedText = node.textContent;
+          claim.label = 'new';
+          mount.mode = 'discount';
+          await tick();
+          return {
+            serverText,
+            claimedText,
+            sameNode,
+            claimTrace,
+            mountedText,
+            mountTrace,
+            afterText: [adopted.textContent, node.textContent],
+            afterTrace: api.trace,
+          };
+        },
+        { tag: TAG, markup, props },
+      );
+      expect(errors).toEqual([]);
+      expect(result).toEqual({
+        serverText: 'x:y',
+        claimedText: 'x:y',
+        sameNode: true,
+        claimTrace: adjusted,
+        mountedText: 'x:x',
+        mountTrace: full,
+        afterText: ['x:y', 'x:x'],
+        afterTrace: [],
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

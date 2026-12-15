@@ -30,12 +30,8 @@ async function evaluateForm<T>(
   run: (fixture: { tagName: string; properties: typeof formProperties }) => T | Promise<T>,
   tagName = SITE.tag,
 ): Promise<T> {
-  const page = await openPage();
-  try {
-    return await page.evaluate(run, { tagName, properties: formProperties });
-  } finally {
-    await page.close();
-  }
+  await using page = await openPage();
+  return await page.evaluate(run, { tagName, properties: formProperties });
 }
 
 describe('bounded generated-element form mechanism (Chromium)', () => {
