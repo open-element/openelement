@@ -15,7 +15,7 @@ translationKey: reference
 
 | 选项 | 含义 |
 | --- | --- |
-| `input` | Markdown 文件匹配模式数组。默认为 `['docs/**/*.md']`。 |
+| `input` | 文档文件匹配模式数组。默认为 `['docs/**/*.{md,mdx,mdoc}']`。 |
 | `output` | 输出目录，默认为 `dist`。 |
 | `base` | URL 目录，如 `/` 或 `/library/`。保留首尾斜杠。 |
 | `title` | 页面布局共用的站点名称。 |
@@ -27,6 +27,43 @@ translationKey: reference
 
 完整配置见[站点指南](./guide.md)。
 
+配置 `origin` 后，Oros 用每页的规范链接生成 `sitemap.xml`。通过 `labels` 覆盖界面文案。例如 `labels: { ar: { search: 'بحث' } }` 会用于 `ar-EG` 页面。未指定的词条先查找基础语言，再回退到英文。页面的 `lang` 决定阅读方向，代码保持从左到右。
+
+## MDX 与 Markdoc
+
+只在信任文档作者和所有导入模块的项目中启用 MDX。`build`、`dev` 和 `manual` 都会用当前 Node 进程的权限执行代码。普通 Markdown 无需启用这个选项。
+
+下面的配置把 `Label` 注册为可用组件，并把 Markdoc 的 `note` 标签映射到 HTML 旁注。
+
+```js
+export default {
+  mdx: { components: { Label: ({ value }) => value } },
+  markdoc: { tags: { note: { render: 'aside' } } },
+};
+```
+
+在 `docs/demo.mdx` 中可以导入本地模块、导出值并计算表达式。组件在构建时输出静态 HTML。只用导入的组件时可简写为 `mdx: true`。
+
+```mdx
+export const count = 2
+
+# Demo
+
+<Label value={count + 1} />
+
+[Help](./help.mdoc)
+```
+
+创建 `docs/help.mdoc`，然后运行 `npx oros build` 和 `npx oros manual`。
+
+```md
+# Help
+
+{% note %}
+Open the guide.
+{% /note %}
+```
+
 ## buildArticles
 
 如果其他工具负责页面布局，可以用这个函数取得内存中的文章。请先预留布局占用的 ID，再由 Oros 分配标题锚点。
@@ -34,7 +71,7 @@ translationKey: reference
 ```js
 import { buildArticles } from '@openelement/oros/generator';
 
-const articles = await buildArticles(['docs/**/*.md'], {
+const articles = await buildArticles(['docs/**/*.{md,mdx,mdoc}'], {
   reservedIds: ['content', 'menu'],
 });
 for (const { path, outline } of articles) {

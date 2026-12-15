@@ -51,7 +51,7 @@ lang: zh
 再次传入起始值即可重新计数。
 ```
 
-请把 HTML 示例放在围栏代码块中。Oros 不支持直接嵌入 HTML 或编写 MDX。
+请把 HTML 示例放在围栏代码块中。组件用法见 [MDX 与 Markdoc](./reference.md#mdx-与-markdoc)。
 
 ## 构建并检查
 

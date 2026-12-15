@@ -38,7 +38,7 @@ a:hover { text-decoration-thickness: 2px }
 button, input { font: inherit; color: inherit; background: transparent; border: 0 }
 button, summary { cursor: pointer }
 button { padding: 0 }
-.skip { position: fixed; z-index: 3; inset: .5rem auto auto 1rem; background: var(--paper); padding: .6rem 1rem }
+.skip { position: fixed; z-index: 3; top: .5rem; inset-inline-start: 1rem; background: var(--paper); padding: .6rem 1rem }
 .skip:not(:focus) { transform: translateY(-160%) }
 
 header {
@@ -55,11 +55,11 @@ header {
 }
 header a { text-decoration: none; color: var(--text) }
 .oros-search:not([hidden]) {
-  margin-right: auto;
+  margin-inline-end: auto;
   display: flex;
   align-items: center;
   gap: .65rem;
-  padding: 0 .7rem 0 .9rem;
+  padding-inline: .9rem .7rem;
   width: min(25rem, 33vw);
   height: 2.5rem;
   border-radius: .6rem;
@@ -76,7 +76,7 @@ kbd, .oros-finder button {
   line-height: 1.6;
   font-family: inherit;
   font-size: .75rem;
-  margin-left: auto;
+  margin-inline-start: auto;
   background: var(--chrome);
   color: var(--muted);
   border: 1px solid var(--line);
@@ -122,7 +122,7 @@ kbd, .oros-finder button {
   border-top: 1px solid var(--line);
 }
 .oros-finder footer kbd { margin: 0 }
-.oros-finder footer kbd:last-child { margin-left: .75rem }
+.oros-finder footer kbd:last-child { margin-inline-start: .75rem }
 .oros-finder ul { overflow: auto; scroll-padding: .35rem; padding: .35rem .65rem .65rem; margin: 0; list-style: none }
 .oros-finder a {
   color: var(--ink);
@@ -130,7 +130,8 @@ kbd, .oros-finder button {
   text-decoration: none;
   position: relative;
   font-weight: 600;
-  padding: .7rem 2.2rem .7rem .8rem;
+  padding-block: .7rem;
+  padding-inline: .8rem 2.2rem;
   overflow-wrap: anywhere;
   border-radius: .5rem;
 }
@@ -148,7 +149,7 @@ kbd, .oros-finder button {
 }
 .oros-finder mark { color: var(--accent); background: transparent; font-weight: 650 }
 .oros-finder a:focus-visible { outline-offset: -2px }
-.oros-finder a::after { content: "↵"; position: absolute; top: .8rem; right: .85rem; color: var(--accent); visibility: hidden }
+.oros-finder a::after { content: "↵"; position: absolute; top: .8rem; inset-inline-end: .85rem; color: var(--accent); visibility: hidden }
 .oros-finder a:is(:hover,:focus-visible) { background: var(--wash); color: var(--accent) }
 .oros-finder a:is(:hover,:focus-visible)::after { visibility: visible }
 
@@ -165,13 +166,13 @@ kbd, .oros-finder button {
   overflow: auto;
   font-size: .9rem;
 }
-.oros-pages { border-right: 1px solid var(--line); height: calc(100dvh - 4rem) }
-.oros-outline { grid-column: 3; grid-row: 1; padding-left: 1.75rem; font-size: .86rem }
+.oros-pages { border-inline-end: 1px solid var(--line); height: calc(100dvh - 4rem) }
+.oros-outline { grid-column: 3; grid-row: 1; padding-inline-start: 1.75rem; font-size: .86rem }
 summary { color: var(--ink); font-weight: 650; font-size: 1rem; list-style: none; line-height: 2.4rem }
 summary::-webkit-details-marker { display: none }
 summary::after {
   content: "";
-  float: right;
+  float: inline-end;
   width: .42rem;
   height: .42rem;
   margin: .85rem .4rem 0;
@@ -179,6 +180,7 @@ summary::after {
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
+:dir(rtl):not([open]) > summary::after { transform: rotate(135deg) }
 [open] > summary::after { transform: rotate(45deg) }
 .oros-pages nav, .oros-outline nav { display: grid; gap: .15rem; margin-top: .35rem }
 .oros-pages a, .oros-outline a {
@@ -193,19 +195,21 @@ summary::after {
 .oros-pages a:hover, .oros-outline a:hover { color: var(--accent); background: var(--wash) }
 .oros-pages a[aria-current] { background: var(--key); color: var(--on-key); font-weight: 560 }
 .oros-outline a { padding: .32rem .65rem }
-.oros-outline [data-depth="3"] { padding-left: 1.5rem }
+.oros-outline [data-depth="3"] { padding-inline-start: 1.5rem }
 .oros-outline a[aria-current] { color: var(--accent); font-weight: 600 }
 .oros-neighbors { grid-column: 2; display: flex; margin: 2.75rem var(--gutter) 5rem; gap: 1rem }
 .oros-neighbors a { text-decoration: none; display: flex; align-items: center; gap: .6rem; min-height: 44px }
 .oros-neighbors a:hover { text-decoration: underline }
-[rel="next"] { margin-left: auto }
+[rel="next"] { margin-inline-start: auto }
 [rel="next"]::after { content: "→" }
 [rel="prev"]::before { content: "←" }
+[rel="next"]:dir(rtl)::after { content: "←" }
+[rel="prev"]:dir(rtl)::before { content: "→" }
 
 main {
   min-width: 0;
   padding: 2.6rem var(--gutter) 0;
-  border-right: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
 }
 h1, h2, h3 { color: var(--ink); text-wrap: balance; font-weight: 660; letter-spacing: -.028em }
 h1 { margin: 0 calc(-1 * var(--gutter)) 1.5rem; padding: 0 var(--gutter) 2rem; font-size: 2.7rem; line-height: 1.12; border-bottom: 1px solid var(--line) }
@@ -217,17 +221,18 @@ main h3 { font-size: 1.35rem; margin: 2rem 0 .75rem }
 @media (hover: hover) {
   :is(h2,h3):not(:hover,:focus-within,:target) .heading-anchor { opacity: 0 }
 }
+code, pre, kbd, .sample figcaption::before { direction: ltr; unicode-bidi: isolate }
 code, pre { font: .875rem/1.65 var(--mono) }
 :not(pre) > code { color: var(--ink); background: var(--chrome); padding: .1em .3em; border-radius: .24rem }
 pre, table { display: block; max-width: 100%; overflow: auto; margin: 1.25rem 0 }
 table { border-collapse: collapse }
-th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left }
+th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: start }
 th { background: var(--chrome) }
 .sample { margin: 1.25rem 0; border-radius: .55rem; border: 1px solid var(--edge); background: var(--surface-code) }
 .sample figcaption {
   display: flex;
   align-items: center;
-  padding: 0 .25rem 0 1rem;
+  padding-inline: 1rem .25rem;
   height: 2.65rem;
   font: 540 .8rem "Inter Variable", system-ui, sans-serif;
   color: var(--muted);
@@ -235,13 +240,13 @@ th { background: var(--chrome) }
   border-bottom: 1px solid var(--line);
   border-radius: .55rem .55rem 0 0;
 }
-.sample figcaption::before { content: "</>"; color: var(--accent); font: 600 1rem var(--mono); margin-right: .6rem }
+.sample figcaption::before { content: "</>"; color: var(--accent); font: 600 1rem var(--mono); margin-inline-end: .6rem }
 .sample.terminal figcaption::before { content: "›_" }
 .sample pre { margin: 0; padding: 1rem; border-radius: 0 0 .55rem .55rem; tab-size: 2 }
 .oros-copy {
   min-width: 44px;
   min-height: 40px;
-  margin-left: auto;
+  margin-inline-start: auto;
   padding: 0 .6rem;
   border-radius: .4rem;
   font-size: .8125rem;
@@ -267,7 +272,7 @@ th { background: var(--chrome) }
 }
 @media (max-width: 50rem) {
   header { padding-inline: 1rem; gap: .15rem }
-  .oros-search:not([hidden]) { width: 44px; height: 44px; margin-right: 0; border: 0; background: transparent; box-shadow: none; padding: 0; justify-content: center; color: var(--ink) }
+  .oros-search:not([hidden]) { width: 44px; height: 44px; margin-inline-end: 0; border: 0; background: transparent; box-shadow: none; padding: 0; justify-content: center; color: var(--ink) }
   .oros-search span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
   kbd, .oros-finder footer { display: none }
 

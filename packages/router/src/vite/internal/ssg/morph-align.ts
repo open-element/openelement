@@ -30,6 +30,7 @@ export interface MorphAlign {
     form: HTMLFormElement | null,
     regionName: string | null,
     redirected?: boolean,
+    firstEcho?: boolean,
   ) => boolean;
 }
 
@@ -230,11 +231,16 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
       return oldEl;
     }
     if (oldElement.hasAttribute('data-open-preserve')) return oldEl;
+    const newTemplate = shadowTemplate(newElement);
+    if (
+      newTemplate?.hasAttribute('shadowrootcustomelementregistry') &&
+      (!oldElement.shadowRoot || oldElement.customElementRegistry !== undefined)
+    )
+      return replaceNode(oldEl, newEl);
     const isPageRoot =
       oldElement.hasAttribute(PAGE_ROOT_ATTRIBUTE) && newElement.hasAttribute(PAGE_ROOT_ATTRIBUTE);
     const isIsland = !isPageRoot && tags.includes(oldElement.tagName.toLowerCase());
     if (isIsland) {
-      const newTemplate = shadowTemplate(newElement);
       if (
         (oldElement as HTMLElement).shadowRoot &&
         newTemplate &&
@@ -262,7 +268,6 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     if (!isIsland) {
       // Page-level DSD: the element's real content is its shadow tree; the
       // incoming document carries it in the <template shadowrootmode> child.
-      const newTemplate = shadowTemplate(newElement);
       if ((oldElement as HTMLElement).shadowRoot && newTemplate) {
         morphChildren((oldElement as HTMLElement).shadowRoot as ShadowRoot, newTemplate.content);
         // #937: a slot-based shell keeps its pages as light-DOM children
@@ -288,28 +293,41 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     return null;
   }
 
-  function morphRegion(current: Element, next: Element, scoped: boolean): boolean {
-    // A parser-inert template loses its deferred registry on adoption.
-    // Only the document parser can preserve the owner's choice of registry.
-    if (
-      current.customElementRegistry === null ||
-      (scoped &&
-        current.customElementRegistry !== undefined &&
-        findDeep(next, 'template[shadowrootmode][shadowrootcustomelementregistry]'))
-    ) {
-      log.warn('Scoped shadow root needs native document navigation');
-      return false;
-    }
-    morphNode(current, next);
-    return true;
-  }
-
   function applyMorph(
     incoming: Document,
     scoped: boolean,
     form: HTMLFormElement | null,
     regionName: string | null,
+    firstEcho: boolean,
   ): boolean {
+    // Adopt only the selected branch, still detached. Template scripts can
+    // execute on extraction. Keep deferred content inert until its import.
+    function prepareEcho(node: Element | DocumentFragment, adopt = true): void {
+      if (node.ownerDocument !== incoming)
+        for (const script of node.querySelectorAll('script')) script.remove();
+      if (adopt) doc.adoptNode(node);
+      for (const template of node.querySelectorAll<HTMLTemplateElement>('template[shadowrootmode]'))
+        prepareEcho(
+          template.content,
+          adopt && !template.hasAttribute('shadowrootcustomelementregistry'),
+        );
+    }
+
+    function morphRegion(current: Element, next: Element): boolean {
+      const deferred =
+        scoped && findDeep(next, 'template[shadowrootmode][shadowrootcustomelementregistry]');
+      if (
+        current.customElementRegistry === null ||
+        (deferred && !firstEcho && current.customElementRegistry !== undefined)
+      ) {
+        log.warn('Scoped shadow root needs native document navigation');
+        return false;
+      }
+      if (deferred && firstEcho) prepareEcho(next);
+      morphNode(current, next);
+      return true;
+    }
+
     // The form scopes the morph — data-open-region-target
     // (submitter wins over the form), else its nearest ancestor region, else
     // the whole body. A scope missing on either side is a full navigation,
@@ -328,7 +346,7 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
         const newScope = scoped
           ? regionRoot(root, incoming.body)?.querySelector(selector)
           : findDeep(incoming.body, selector);
-        if (oldScope && newScope) return morphRegion(oldScope, newScope, scoped);
+        if (oldScope && newScope) return morphRegion(oldScope, newScope);
         // #589: a scoped morph that cannot find its region is a navigation,
         // and it should say so (silent navigations were the round-2 DX finding).
         log.warn(
@@ -337,7 +355,7 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
         return false;
       }
     }
-    return morphRegion(doc.body, incoming.body, scoped);
+    return morphRegion(doc.body, incoming.body);
   }
 
   function styles(head: HTMLHeadElement): string {
@@ -352,6 +370,7 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     form: HTMLFormElement | null,
     regionName: string | null,
     redirected = false,
+    firstEcho = false,
   ): boolean {
     const incoming = new win.DOMParser().parseFromString(html, 'text/html');
     // A redirected GET can safely load its own document resources. Never discard a 422 echo.
@@ -365,6 +384,7 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
       /shadowrootcustomelementregistry/i.test(html),
       form,
       regionName,
+      firstEcho,
     );
     if (morphed) {
       if (incoming.title) doc.title = incoming.title;

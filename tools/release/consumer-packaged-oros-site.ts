@@ -36,6 +36,18 @@ try {
     await readFile(join(dist, 'articles.json'), 'utf8'),
   );
   assert.deepEqual(new Set(pages.map((page) => page.lang)), new Set(['en', 'zh']));
+  const sitemap = await readFile(join(dist, 'sitemap.xml'), 'utf8');
+  const roots = findElements(sitemap, 'urlset');
+  assert.equal(roots.length, 1);
+  assert.equal(roots[0]!.attributes.get('xmlns'), 'http://www.sitemaps.org/schemas/sitemap/0.9');
+  const canonicals = new Set<string>();
+  for (const { content } of findElements(roots[0]!.content, 'url')) {
+    const entries = findElements(content, 'loc');
+    assert.equal(entries.length, 1);
+    const location = entries[0]!.content;
+    assert.ok(!canonicals.has(location), location);
+    canonicals.add(location);
+  }
   for (const { href, outline } of pages) {
     const html = await readFile(join(dist, href), 'utf8');
     const tags = findTags(html);
@@ -50,12 +62,14 @@ try {
     const ids = tags.flatMap((tag) => (tag.attributes.has('id') ? [tag.attributes.get('id')] : []));
     assert.equal(new Set(ids).size, ids.length, href);
     assert.equal(tags.filter((tag) => tag.name === 'h1').length, 1, href);
+    const canonical = 'https://oros.openelement.org' + href;
     assert.deepEqual(
       tags
         .filter((tag) => tag.attributes.get('rel') === 'canonical')
         .map((tag) => tag.attributes.get('href')),
-      ['https://oros.openelement.org' + href],
+      [canonical],
     );
+    assert.ok(canonicals.delete(canonical), href);
     assert.equal(
       tags.filter((tag) => tag.attributes.has('hreflang') && tag.name === 'link').length,
       2,
@@ -63,6 +77,25 @@ try {
     );
     for (const { id } of outline) assert.ok(ids.includes(id), id);
   }
+  assert.equal(canonicals.size, 0);
+  await writeFile(join(tmp, 'rtl.md'), '---\nlang: ar-EG\n---\n\n# دليل\n\n## مثال\n');
+  execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `import { buildSite } from '@openelement/oros/generator';
+       await buildSite({ input: ['rtl.md'], output: 'rtl', labels: {
+         ar: { pages: 'وثائق <tag>' }, 'ar-EG': { copy: 'نسخ "><img>' }
+       } });`,
+    ],
+    { cwd: tmp },
+  );
+  const rtl = await readFile(join(tmp, 'rtl/rtl.html'), 'utf8');
+  assert.equal(findElements(rtl, 'html')[0]?.attributes.get('dir'), 'rtl');
+  assert.ok(rtl.includes('وثائق &lt;tag&gt;') && rtl.includes('نسخ '));
+  assert.ok(rtl.includes('On this page') && rtl.includes('Copy manually'));
+  assert.doesNotMatch(rtl, /<(?:img|tag)>/);
   const target = join(source, 'dist');
   const stage = await mkdtemp(join(source, 'dist-stage-'));
   try {

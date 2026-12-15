@@ -3,6 +3,9 @@ import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/p
 import { basename, dirname, join, posix, relative, resolve } from 'node:path';
 import { visit } from 'unist-util-visit';
 
+// Authored front matter must never substitute a pre-rendered tree.
+export const renderedTree = Symbol('renderedTree');
+
 export function pages(
   entries,
   extension = '.html',
@@ -114,36 +117,46 @@ export function pages(
         lang,
         title,
         blocks,
+        rendered: first[renderedTree],
         metadata: { title: authoredTitle, lede, section, order, navLabel, locale, translationKey },
       };
     });
   const routes = new Map(result.map((page) => [page.path + '.html', page.blocks]));
-  for (const { path, blocks } of result) {
+  for (const { path, blocks, rendered } of result) {
+    const rewrite = (node) => {
+      const target = new URL(node.url, 'https://oros.invalid' + path + '.html');
+      if (!['http:', 'https:', 'mailto:'].includes(target.protocol))
+        throw Error(path + ': unsupported URL ' + node.url);
+      if (target.origin !== 'https://oros.invalid') return;
+      const route = decodeURIComponent(target.pathname).replace(/\.md(?:x|oc)?$/, '.html');
+      if (!route.endsWith('.html')) return;
+      const destination = routes.get(route);
+      if (
+        !destination ||
+        (target.hash &&
+          !reservedIds.includes(decodeURIComponent(target.hash.slice(1))) &&
+          !destination.some((block) => block.slug === decodeURIComponent(target.hash.slice(1))))
+      ) {
+        throw Error(path + ': unknown target ' + node.url);
+      }
+      if (node.url && !node.url.startsWith('#') && !node.url.startsWith('?')) {
+        const local = posix.relative(posix.dirname(path), route);
+        node.url = (local.startsWith('../') ? local : './' + local) + target.search + target.hash;
+      }
+      node.url = node.url.replace(/^([^?#]*)\.(?:md|html)(?=[?#]|$)/, '$1' + extension);
+    };
     for (const { body, inline = [] } of blocks) {
       visit({ type: 'root', children: [...inline, ...body.children] }, (node) => {
-        if (!['link', 'definition', 'image'].includes(node.type)) return;
-        const target = new URL(node.url, 'https://oros.invalid' + path + '.html');
-        if (!['http:', 'https:', 'mailto:'].includes(target.protocol))
-          throw Error(path + ': unsupported URL ' + node.url);
-        if (target.origin !== 'https://oros.invalid') return;
-        const route = decodeURIComponent(target.pathname).replace(/\.md$/, '.html');
-        if (!route.endsWith('.html')) return;
-        const destination = routes.get(route);
-        if (
-          !destination ||
-          (target.hash &&
-            !reservedIds.includes(decodeURIComponent(target.hash.slice(1))) &&
-            !destination.some((block) => block.slug === decodeURIComponent(target.hash.slice(1))))
-        ) {
-          throw Error(path + ': unknown target ' + node.url);
-        }
-        if (node.url && !node.url.startsWith('#') && !node.url.startsWith('?')) {
-          const local = posix.relative(posix.dirname(path), route);
-          node.url = (local.startsWith('../') ? local : './' + local) + target.search + target.hash;
-        }
-        node.url = node.url.replace(/^([^?#]*)\.(?:md|html)(?=[?#]|$)/, '$1' + extension);
+        if (['link', 'definition', 'image'].includes(node.type)) rewrite(node);
       });
     }
+    if (rendered)
+      visit(rendered, 'element', ({ tagName, properties }) => {
+        if (tagName !== 'a' || !properties.href) return;
+        const link = { url: properties.href };
+        rewrite(link);
+        properties.href = link.url;
+      });
   }
   return result;
 }

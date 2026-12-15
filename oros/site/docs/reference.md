@@ -15,7 +15,7 @@ Choose a package subpath for the work your build performs. Use `@openelement/oro
 
 | Option | Meaning |
 | --- | --- |
-| `input` | Array of Markdown globs. Defaults to `['docs/**/*.md']`. |
+| `input` | Array of document globs. Defaults to `['docs/**/*.{md,mdx,mdoc}']`. |
 | `output` | Output directory. Defaults to `dist`. |
 | `base` | URL directory such as `/` or `/library/`. Keep both slashes. |
 | `title` | Site name for the shared page layout. |
@@ -27,6 +27,43 @@ Choose a package subpath for the work your build performs. Use `@openelement/oro
 
 See the [site guide](./guide.md) for a complete configuration.
 
+Set `origin` to generate `sitemap.xml` from the canonical links. Override UI strings with `labels`. For example, `labels: { ar: { search: 'بحث' } }` applies to `ar-EG` pages. Missing labels fall back to the base language and then English. Page direction follows `lang`, while code reads left to right.
+
+## MDX and Markdoc
+
+Enable MDX only when you trust every author and imported module. The build, dev and manual commands execute code with the privileges of the Node process. Ordinary Markdown needs no opt-in.
+
+Register a component for MDX and map a Markdoc tag to a native aside in `oros.config.mjs`.
+
+```js
+export default {
+  mdx: { components: { Label: ({ value }) => value } },
+  markdoc: { tags: { note: { render: 'aside' } } },
+};
+```
+
+In `docs/demo.mdx`, import local components, export values and use expressions. Components render to static HTML at build time. With imported components alone you can use `mdx: true`.
+
+```mdx
+export const count = 2
+
+# Demo
+
+<Label value={count + 1} />
+
+[Help](./help.mdoc)
+```
+
+Create `docs/help.mdoc`, then run `npx oros build` and `npx oros manual`.
+
+```md
+# Help
+
+{% note %}
+Open the guide.
+{% /note %}
+```
+
 ## buildArticles
 
 Use this lower-level function when another tool owns the layout. It returns articles in memory. Reserve IDs used by your shell before Oros allocates heading anchors.
@@ -34,7 +71,7 @@ Use this lower-level function when another tool owns the layout. It returns arti
 ```js
 import { buildArticles } from '@openelement/oros/generator';
 
-const articles = await buildArticles(['docs/**/*.md'], {
+const articles = await buildArticles(['docs/**/*.{md,mdx,mdoc}'], {
   reservedIds: ['content', 'menu'],
 });
 for (const { path, outline } of articles) {

@@ -82,7 +82,16 @@ Never accept callbacks from Markdown or dependency documentation.
 
 Oros renders Markdown sections with inline heading markup. Start with
 relative links, one document per route, and front matter for title and lang.
-Raw HTML and MDX are unsupported. Use `assets` for a static asset directory,
+Keep raw HTML out of Markdown. The CLI also reads Markdoc (`.mdoc`) and
+requires explicit opt-in for MDX (`.mdx`). Set `mdx: true` only when every
+author and import is trusted. Both build and manual execute modules with
+the privileges of the Node process. MDX components render to static HTML.
+Set `markdoc` to a Markdoc configuration for tags and variables. Set
+`labels` to partial UI translations by locale, for example
+`{ ar: { search: 'بحث' } }`. Page language determines text direction.
+Setting `origin` also generates `sitemap.xml` from the canonical links.
+
+Use `assets` for a static asset directory,
 `stylesheet` for your theme URL and `header` for trusted header markup.
 The default theme includes syntax highlighting and copy buttons.
 For a custom shell, use `createCodeHighlighter(languages)` from

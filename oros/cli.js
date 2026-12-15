@@ -22,13 +22,13 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
   console.log('Created docs and oros.config.mjs. Run npx oros dev.');
 } else {
   const options = existsSync(config) ? (await import(pathToFileURL(config))).default : {};
-  const { input = ['docs/**/*.md'], output = 'dist', base = '/' } = options;
+  const { metadata, defaultInput } = await import('./core.js');
+  const { input = defaultInput, output = 'dist', base = '/' } = options;
   if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
   if (command === 'manual') {
-    const { metadata } = await import('./core.js');
     const { writeManual } = await import('./manual.js');
     const manifest = JSON.parse(await readFile('package.json', 'utf8'));
-    const index = await writeManual(await metadata(input), manifest, output);
+    const index = await writeManual(await metadata(input, options), manifest, output);
     console.log(join(output, 'agent-docs.json'), index.tasks.length, 'sections');
   } else if (command === 'build') {
     const { buildSite } = await import('./generator.js');

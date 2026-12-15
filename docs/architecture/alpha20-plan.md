@@ -924,8 +924,11 @@ under the [current development contract](../agent-contract.md#local-verification
    stabilize without another major redesign. Address late blockers before
    promotion. Scoped registries, native TSX expansion, Hono v5 and the
    distributed Oros product built on Doc Kit Core, installed agent manuals
-   and the migrated website must all pass. Keep new transports, browser compilation,
-   general MDX execution and additional SDKs outside Alpha20.
+   and the migrated website must all pass. Validate Markdown, Markdoc and
+   explicitly trusted MDX modules with custom components at build time,
+   including static HTML, search and offline manuals. Verify localized UI,
+   RTL layout and canonical sitemaps. Keep new transports, browser compilation
+   and additional SDKs outside Alpha20.
 
 ## Final objective and decision rule
 

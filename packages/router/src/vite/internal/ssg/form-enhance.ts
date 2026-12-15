@@ -296,7 +296,13 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
             if (!proceed) return;
           }
           if (
-            morphDocument(result.html, form, regionName, result.redirected && result.status === 200)
+            morphDocument(
+              result.html,
+              form,
+              regionName,
+              result.redirected && result.status === 200,
+              result.status === 422 && !hasScopedRoots,
+            )
           ) {
             scanSubmitRoots(doc);
             observeVisible();

@@ -62,10 +62,28 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
     for (const template of templates) {
       const host = template.parentNode as HTMLElement | null;
       if (!host || host.shadowRoot) continue;
+      // Adopting a deferred root loses its registry in WebKit. Import only
+      // its children through a temporary clonable root in the inert document.
+      // The actual host must stay detached and its root stays non-clonable.
+      const deferred =
+        template.hasAttribute('shadowrootcustomelementregistry') &&
+        host.customElementRegistry !== undefined;
       const root = host.attachShadow({
         mode: template.getAttribute('shadowrootmode') as ShadowRootMode,
+        ...(deferred
+          ? {
+              customElementRegistry: null,
+              delegatesFocus: template.hasAttribute('shadowrootdelegatesfocus'),
+            }
+          : {}),
       });
-      root.appendChild(template.content);
+      if (deferred) {
+        const holder = template.content.ownerDocument.createElement('div');
+        holder
+          .attachShadow({ mode: 'open', customElementRegistry: null, clonable: true })
+          .appendChild(template.content);
+        root.appendChild(win.document.importNode(holder, true).shadowRoot!);
+      } else root.appendChild(template.content);
       template.remove();
       if (created) created.push(root);
       instantiateDsd(root, created);

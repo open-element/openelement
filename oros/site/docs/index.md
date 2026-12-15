@@ -51,7 +51,7 @@ Call `count(2)` to get `3`.
 Pass the starting value again to start over.
 ```
 
-Keep examples of HTML in fenced code blocks. Raw HTML and MDX are unsupported.
+Keep examples of HTML in fenced code blocks. For components, see [MDX and Markdoc](./reference.md#mdx-and-markdoc).
 
 ## Build and inspect
 

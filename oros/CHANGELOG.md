@@ -11,4 +11,6 @@ The reference target renders structured API and diagnostic records.
 
 Requires Node.js 24.2 or later for generation. The HTML target uses Element.
 Pagefind search is optional. Static readers need neither dependency.
-Raw HTML and MDX are unsupported. See [the package guide](./README.md).
+The CLI supports Markdown, Markdoc and trusted MDX modules with static
+component rendering. MDX execution requires explicit opt-in. Configure
+localized labels, RTL navigation and canonical sitemaps. See [the package guide](./README.md).

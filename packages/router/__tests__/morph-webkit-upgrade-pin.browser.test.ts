@@ -112,7 +112,9 @@ async function bundleMorph(directory: string): Promise<Bundle> {
       lib: { entry, formats: ['iife'], name: '__oeMorph' },
     },
   });
-  const output = Array.isArray(result) ? result[0]!.output : result.output;
+  const bundle = Array.isArray(result) ? result[0]! : result;
+  if (!('output' in bundle)) throw Error('unexpected morph build watcher');
+  const output = bundle.output;
   const chunk = output.find((item) => item.type === 'chunk');
   if (chunk === undefined) throw new Error('missing morph browser chunk');
   const file = join(directory, 'morph.js');
@@ -187,6 +189,98 @@ for (const engine of ENGINES) {
       const page = await browser.newPage();
       await page.setContent(html);
       return page;
+    }
+
+    for (const region of [false, true]) {
+      test(`422 introduces a scoped owner without replaying the POST (region=${region})`, async () => {
+        const page = await browser.newPage();
+        const requests: string[] = [];
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        try {
+          await page.route('https://fixture.test/**', (route) => {
+            const method = route.request().method();
+            requests.push(method);
+            const echo = method === 'POST';
+            const owner = `<x-owner><template shadowrootmode="open" shadowrootcustomelementregistry shadowrootdelegatesfocus>
+              <x-local>Error 422</x-local><script>throw Error('executed')</script>
+              <div><template shadowrootmode="open"><script>throw Error('nested script')</script></template></div>
+            </template></x-owner>`;
+            return route.fulfill({
+              status: echo ? 422 : 200,
+              contentType: 'text/html',
+              body: `<main><template shadowrootmode="open">
+                <section ${region ? 'data-open-region="summary"' : ''}>
+                  <form data-open-enhance method="post"><input><button>Send</button></form>
+                  ${echo ? owner : region ? '<x-owner data-placeholder></x-owner>' : ''}
+                </section>
+                ${region && echo ? '<x-outside></x-outside>' : ''}
+              </template></main>`,
+            });
+          });
+          await page.goto('https://fixture.test/');
+          await page.addScriptTag({ path: morph.file });
+          const scoped = await nativeScopedDsd(page);
+          await page.evaluate((scoped) => {
+            class Unexpected extends HTMLElement {
+              constructor() {
+                super();
+                throw Error('unexpected upgrade: ' + this.localName);
+              }
+            }
+            customElements.define('x-outside', Unexpected);
+            if (scoped) customElements.define('x-local', class extends Unexpected {});
+            class Owner extends HTMLElement {
+              constructor() {
+                super();
+                if (
+                  !this.hasAttribute('data-placeholder') &&
+                  (!this.isConnected || !this.shadowRoot)
+                )
+                  throw Error('early owner upgrade');
+              }
+            }
+            customElements.define('x-owner', Owner);
+            (window as unknown as MorphScope).__oeMorph.createEnhanceClient({
+              win: window,
+              doc: document,
+              tags: [],
+              log: console,
+              actionHeader: 'test',
+              observeVisible() {},
+            });
+          }, scoped);
+          await page.fill('input', 'typed');
+          const input = await page.locator('input').evaluateHandle((el) => el);
+          await page.click('button');
+          await expect.poll(() => page.locator('x-local').allTextContents()).toEqual(['Error 422']);
+          expect(await input.evaluate((el) => el.isConnected)).toBe(true);
+          expect(await page.inputValue('input')).toBe('typed');
+          if (scoped) {
+            expect(
+              await page.locator('x-owner').evaluate((host) => {
+                const root = host.shadowRoot!;
+                const leaf = root.querySelector('x-local')!;
+                const deferred =
+                  host instanceof customElements.get('x-owner')! &&
+                  root.customElementRegistry === null &&
+                  !root.clonable &&
+                  root.delegatesFocus;
+                const registry = new CustomElementRegistry();
+                class Local extends HTMLElement {}
+                registry.define('x-local', Local);
+                registry.initialize(root);
+                registry.upgrade(root);
+                return deferred && leaf instanceof Local;
+              }),
+            ).toBe(true);
+          }
+          expect(requests).toEqual(['GET', 'POST']);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      });
     }
 
     test('scoped DSD preserves local upgrades and input through repeated morphs and repair', async () => {

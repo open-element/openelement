@@ -1211,3 +1211,24 @@ At this checkpoint the inventory has 2,077 files and 17,175,836 bytes,
 starter lines to Create yields 422,477. Reconcile the extra Quote
 overrides and shared template distribution before accepting maintenance
 savings. The protected main workflow and npm trust remain unverified.
+
+### Trusted document formats and first scoped validation response
+
+- The previous head 113651bcc passed hosted base CI, CodeQL and all 13
+  jobs of qualification run 49524607781. These do not cover this change.
+- The standalone archive rebuilt the eight Oros pages. The packaged site
+  checked sitemap membership against every canonical URL and verified
+  Arabic direction, regional fallback and label escaping. The packed
+  library ran build and manual with Markdown, Markdoc, trusted MDX imports,
+  TSX, nested components and expressions. Rejected disabled MDX and an
+  unknown Markdoc tag. Fixed an extra heading in the Markdown footnote
+  path found on the first consumer run. Keep Pagefind as the default
+  search engine when enabled. No hosted search credentials are needed.
+- The first scoped validation response failed four cases before the fix.
+  The targeted Router rerun passed 59 tests across three engines. Verify
+  the combined archive, CSP, site UI and full candidate independently.
+- Inventory at tree 6bd0bdb67 totals 424,052 lines across 2,080 files.
+  Subtract 2,394 Oros lines and charge back 1,070 shared website lines.
+  The resulting 422,728 exceeds Alpha19 by 140. Further simplification,
+  including the new build dependencies and their maintenance cost, remains
+  open. Registry, trusted publishing and public site acceptance remain open.

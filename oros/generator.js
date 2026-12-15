@@ -1,6 +1,6 @@
 import { indexSite } from './search.js';
 export { indexSite };
-import { metadata, getConfig } from './core.js';
+import { metadata, getConfig, defaultInput } from './core.js';
 import { writeSite } from './layout.js';
 import { toHast } from 'mdast-util-to-hast';
 import { visit } from 'unist-util-visit';
@@ -9,7 +9,7 @@ import { toHtml } from 'hast-util-to-html';
 import { pages } from './pages.js';
 
 function article(
-  { path, lang, title, blocks, metadata },
+  { path, lang, title, blocks, metadata, rendered },
   { sectionAnchor, normalizeHref, highlight } = {},
 ) {
   const outline = [];
@@ -28,7 +28,7 @@ function article(
     }
     children.push(...body.children);
   }
-  const tree = sanitize(toHast({ type: 'root', children }, { clobberPrefix: '' }));
+  const tree = rendered ?? sanitize(toHast({ type: 'root', children }, { clobberPrefix: '' }));
   const anchors = new Set(headings.map(({ slug }) => slug));
   // Sanitization prefixes IDs and ARIA references but leaves fragment URLs alone.
   visit(tree, 'element', ({ properties: props }) => {
@@ -37,8 +37,9 @@ function article(
       props.href = '#' + defaultSchema.clobberPrefix + props.href.slice(1);
   });
   let index = 0;
-  for (const node of tree.children) {
-    if (/^h[1-6]$/.test(node.tagName)) {
+  visit(tree, 'element', (node, _, parent) => {
+    if ((rendered || parent === tree) && /^h[1-6]$/.test(node.tagName)) {
+      if (!headings[index]) throw Error(path + ': inconsistent component headings');
       const { slug, text } = headings[index++];
       if (slug) node.properties.id = slug;
       if (slug && sectionAnchor && /^h[23]$/.test(node.tagName))
@@ -53,7 +54,7 @@ function article(
           children: [],
         });
     }
-  }
+  });
   visit(tree, 'element', (node) => {
     if (node.tagName === 'a' && node.properties.href && normalizeHref) {
       const href = normalizeHref(node.properties.href);
@@ -62,7 +63,12 @@ function article(
       node.properties.href = href;
     }
     if (node.tagName === 'table' || node.tagName === 'pre') node.properties.tabIndex = 0;
-    if (node.tagName === 'pre' && highlight) {
+    if (
+      node.tagName === 'pre' &&
+      highlight &&
+      node.children[0]?.tagName === 'code' &&
+      node.children[0].children.every((item) => item.type === 'text')
+    ) {
       const code = node.children[0];
       const lang = code.properties.className?.[0]?.replace(/^language-/, '') ?? '';
       const html = highlight(code.children[0]?.value?.replace(/\n$/, '') ?? '', lang, toHtml(node));
@@ -76,12 +82,14 @@ function article(
     outline,
     metadata,
     html: toHtml(tree, { allowDangerousHtml: Boolean(highlight) }),
-    hasHeading: blocks.some(({ depth }) => depth === 1),
+    hasHeading: rendered
+      ? blocks.some((b) => b.depth === 1 && b.text)
+      : blocks.some(({ depth }) => depth === 1),
   };
 }
 
 export async function buildArticles(input, options = {}) {
-  const entries = await metadata(input);
+  const entries = await metadata(input, options);
   return pages(entries, '.html', options).map((page) => article(page, options));
 }
 
@@ -125,8 +133,8 @@ async function createPainter() {
   };
 }
 
-export async function buildSite({ input = ['docs/**/*.md'], output = 'dist', ...options } = {}) {
-  return (await site(await metadata(input), { output, ...options })).index;
+export async function buildSite({ input = defaultInput, output = 'dist', ...options } = {}) {
+  return (await site(await metadata(input, options), { output, ...options })).index;
 }
 
 export default {

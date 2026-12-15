@@ -1,11 +1,11 @@
 // Each control enhances already readable markup independently.
-const zh = document.documentElement.lang.startsWith('zh');
+const labels = JSON.parse(document.body.dataset.labels);
 if (navigator.clipboard?.writeText) {
   for (const code of document.querySelectorAll('main pre > code')) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'oros-copy';
-    const label = zh ? '复制代码' : 'Copy code';
+    const label = labels.copy;
     button.setAttribute('aria-label', label);
     button.title = label;
     const feedback = document.createElement('span');
@@ -15,9 +15,9 @@ if (navigator.clipboard?.writeText) {
     button.onclick = async () => {
       try {
         await navigator.clipboard.writeText(code.textContent);
-        feedback.textContent = zh ? '已复制' : 'Copied';
+        feedback.textContent = labels.copied;
       } catch {
-        feedback.textContent = zh ? '请手动复制' : 'Copy manually';
+        feedback.textContent = labels.copyFailed;
       }
       clearTimeout(timer);
       timer = setTimeout(() => (feedback.textContent = ''), 2500);
@@ -78,7 +78,7 @@ if (dialog) {
   trigger.hidden = false;
   if (/Mac|iPhone|iPad/.test(navigator.platform)) trigger.querySelector('kbd').textContent = '⌘ K';
   const showTopics = () => {
-    status.textContent = zh ? '浏览文档' : 'Browse documentation';
+    status.textContent = labels.browse;
     for (const topic of chapters.querySelectorAll('a')) {
       const row = document.createElement('li');
       row.append(topic.cloneNode(true));
@@ -127,13 +127,14 @@ if (dialog) {
     const query = input.value.trim();
     list.replaceChildren();
     if (!query) return showTopics();
-    status.textContent = zh ? '搜索中…' : 'Searching…';
+    status.textContent = labels.searching;
+    const limit = labels.results.length - 1;
     try {
       // An unindexed development build has no Pagefind module.
       const modulePath = './pagefind/pagefind.js';
       const engine = await import(/* @vite-ignore */ modulePath);
       const { results } = await engine.search(query);
-      const pages = await Promise.all(results.slice(0, 8).map((hit) => hit.data()));
+      const pages = await Promise.all(results.slice(0, limit).map((hit) => hit.data()));
       if (id !== request) return;
       const phrase = query.toLowerCase().replace(/\s+/g, ' ');
       const exact = (excerpt) =>
@@ -155,14 +156,8 @@ if (dialog) {
         )
         .map((hit) => ({ ...hit, rank: Number(exact(hit.excerpt)) }))
         .sort((a, b) => b.rank - a.rank)
-        .slice(0, 8);
-      status.textContent = hits.length
-        ? zh
-          ? `显示 ${hits.length} 项`
-          : `Showing ${hits.length} ${hits.length === 1 ? 'result' : 'results'}`
-        : zh
-          ? '未找到中文结果。请缩短关键词或切换语言。'
-          : 'No results in this language. Try fewer words or switch languages.';
+        .slice(0, limit);
+      status.textContent = labels.results[hits.length];
       for (const page of hits) {
         const link = document.createElement('a');
         link.dataset.result = '';
@@ -194,9 +189,7 @@ if (dialog) {
       if (id !== request) return;
       list.replaceChildren();
       showTopics();
-      status.textContent = zh
-        ? '搜索不可用，请浏览以下目录。'
-        : 'Search unavailable. Browse the topics below.';
+      status.textContent = labels.unavailable;
     }
   };
 }

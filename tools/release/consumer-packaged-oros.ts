@@ -127,6 +127,52 @@ Done.
   await readFile(join(starter, 'dist/index.html'));
   await rename(join(starter, 'docs/INDEX.md'), intro);
   await writeFile(starterGuide, before);
+  await writeFile(join(starter, 'package.json'), JSON.stringify(manifest));
+  await writeFile(
+    join(starter, 'badge.tsx'),
+    'export const Badge = ({n}) => <strong className="badge">Count {n}</strong>',
+  );
+  await writeFile(join(starter, 'partial.mdx'), '---\ntitle: Partial\n---\n<Label />');
+  await writeFile(
+    join(starter, 'docs/demo.mdx'),
+    `---
+lang: zh
+---
+import {Badge} from '../badge.tsx'
+import Partial from '../partial.mdx'
+
+export const count = 4
+
+# Demo
+
+<Badge n={count+1} />
+
+<Partial />
+
+[Note](./note.mdoc#help)`,
+  );
+  assert.throws(() => cli('build'), { stderr: /enable mdx only for trusted sources/ });
+  await writeFile(
+    config,
+    `export default {mdx:{components:{Label:()=> 'Nested label'}},
+    markdoc:{tags:{note:{render:'aside'}},variables:{subject:'World'}}}`,
+  );
+  const note = join(starter, 'docs/note.mdoc');
+  await writeFile(note, '# Help\n\n{% missing /%}');
+  assert.throws(() => cli('build'), { stderr: /tag-undefined/ });
+  await writeFile(note, '# Help\n\n{% note %}\nHello {% $subject %}\n{% /note %}');
+  cli('build');
+  cli('manual');
+  const demo = await readFile(join(starter, 'dist/demo.html'), 'utf8');
+  assert.match(demo, /<html lang="zh"/);
+  assert.match(demo, /<strong class="badge">Count 5<\/strong>/);
+  assert.match(demo, /Nested label/);
+  assert.match(demo, /href="[.]\/note.html#help"/);
+  assert.match(
+    await readFile(join(starter, 'dist/note.html'), 'utf8'),
+    /<aside>.*Hello World.*<\/aside>/s,
+  );
+  assert.match(await readFile(join(starter, 'dist/agent-docs/demo.json'), 'utf8'), /Count 5/);
   await rename(join(starter, 'docs'), join(starter, 'guide'));
   await writeFile(config, "export default {input:['guide/**/*.md'],base:'/lib/',search:false};");
   {

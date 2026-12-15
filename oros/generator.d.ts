@@ -1,4 +1,7 @@
 export interface ArticleOptions {
+  /** Executes trusted modules at build time with Node.js privileges. */
+  mdx?: boolean | { components: Record<string, unknown> };
+  markdoc?: import('@markdoc/markdoc').Config;
   reservedIds?: readonly string[];
   headingId?: (label: string, usedIds: Set<string>) => string;
   language?: (path: string) => string;
@@ -24,6 +27,31 @@ export function buildSite(
     output?: string;
     base?: string;
     search?: boolean;
+    /** Partial UI translations by BCP 47 locale. Result labels accept {{count}}. */
+    labels?: Record<
+      string,
+      Partial<
+        Record<
+          | 'pages'
+          | 'toc'
+          | 'skip'
+          | 'neighbors'
+          | 'search'
+          | 'close'
+          | 'navigate'
+          | 'open'
+          | 'copy'
+          | 'copied'
+          | 'copyFailed'
+          | 'browse'
+          | 'searching'
+          | 'empty'
+          | 'unavailable'
+          | `results_${'one' | 'two' | 'few' | 'many' | 'other'}`,
+          string
+        >
+      >
+    >;
     title?: string;
     origin?: string;
     assets?: string;

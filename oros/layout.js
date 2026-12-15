@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { checkOutput, emit } from './pages.js';
+import { siteLocale } from './locale.js';
 import { searchFiles } from './search.js';
 
 const marker = '<!doctype html><!-- Oros -->';
@@ -10,10 +11,10 @@ const language = (lang) => new Intl.DisplayNames([lang], { type: 'language' }).o
 const link = ({ href, title, lang }, extra = '') =>
   `<a href="${attr(href)}" lang="${attr(lang)}"${extra}>${text(title)}</a>`;
 
-function render(page, index, options) {
+function render(page, index, options, locale) {
   const { title, lang, href, outline, html, hasHeading, group } = page;
   const { title: brand, header, origin, base, stylesheet, search } = options;
-  const zh = lang.startsWith('zh');
+  const { t, dir, client } = locale;
   const local = index.filter((item) => item.lang === lang);
   const position = local.findIndex((item) => item.href === href);
   const translations = index.filter((item) => item.group === group);
@@ -43,9 +44,9 @@ function render(page, index, options) {
         `<a data-depth="${level}" href="#${attr(encodeURIComponent(id))}">${text(label)}</a>`,
     )
     .join('');
-  const toc = zh ? '本页目录' : 'On this page';
-  const pages = zh ? '文档' : 'Documentation';
-  const find = zh ? '搜索文档' : 'Search docs';
+  const toc = attr(t('toc'));
+  const pages = attr(t('pages'));
+  const find = attr(t('search'));
   const glass =
     '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
   const trigger = search
@@ -53,23 +54,23 @@ function render(page, index, options) {
     : '';
   const dialog = search
     ? `<dialog class="oros-finder" aria-label="${find}" closedby="any">
-<form role="search">${glass}<input type="search" aria-label="${find}" placeholder="${zh ? '搜索文档…' : 'Search docs…'}" autocomplete="off" autofocus>
-<button type="button" aria-keyshortcuts="Escape" title="Esc">${zh ? '关闭' : 'Close'}</button></form>
+<form role="search">${glass}<input type="search" aria-label="${find}" placeholder="${find}…" autocomplete="off" autofocus>
+<button type="button" aria-keyshortcuts="Escape" title="Esc">${text(t('close'))}</button></form>
 <div role="status"></div><ul></ul>
-<footer><kbd>↑</kbd><kbd>↓</kbd>${zh ? '选择' : 'Navigate'} <kbd>Enter</kbd>${zh ? '打开' : 'Open'}</footer></dialog>`
+<footer><kbd>↑</kbd><kbd>↓</kbd>${text(t('navigate'))} <kbd>Enter</kbd>${text(t('open'))}</footer></dialog>`
     : '';
-  return `${marker}<html lang="${attr(lang)}"><head><meta charset="utf-8">
+  return `${marker}<html lang="${attr(lang)}" dir="${dir}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${text(brand ? title + ' · ' + brand : title)}</title>${head}
 <link rel="stylesheet" href="${base}oros.css">${stylesheet ? `<link rel="stylesheet" href="${attr(stylesheet)}">` : ''}
-<script type="module" src="${base}oros.js"></script></head><body>
-<a class="skip" href="#oros-content">${zh ? '跳到正文' : 'Skip to content'}</a>
+<script type="module" src="${base}oros.js"></script></head><body data-labels="${attr(client)}">
+<a class="skip" href="#oros-content">${text(t('skip'))}</a>
 <header>${header ? header({ lang, title, href }) : text(brand ?? '')}${trigger}${alternates}</header>${dialog}
 <div class="oros-layout"><details class="oros-pages" open><summary>${pages}</summary>
 <nav aria-label="${pages}">${topics}</nav></details>
 ${contents ? `<details class="oros-outline"><summary>${toc}</summary><nav aria-label="${toc}">${contents}</nav></details>` : ''}
 <main id="oros-content" tabindex="-1" data-pagefind-body>${hasHeading ? '' : '<h1>' + text(title) + '</h1>'}${html}</main>
-<nav class="oros-neighbors" aria-label="${zh ? '相邻页面' : 'Adjacent pages'}">${neighbor(-1, 'prev')}${neighbor(1, 'next')}</nav>
+<nav class="oros-neighbors" aria-label="${attr(t('neighbors'))}">${neighbor(-1, 'prev')}${neighbor(1, 'next')}</nav>
 </div></body></html>`;
 }
 
@@ -115,14 +116,25 @@ export async function writeSite(articles, options) {
     outline,
     group,
   }));
+  const locale = await siteLocale(options.labels, search);
   const files = new Map(
-    pages.map((page) => [page.path.slice(1) + '.html', render(page, index, { ...options, base })]),
+    pages.map((page) => [
+      page.path.slice(1) + '.html',
+      render(page, index, { ...options, base }, locale(page.lang)),
+    ]),
   );
   const state = '.oros-files.json';
   const html = [...files.values()];
   if (search) {
     const index = await searchFiles(files.keys(), (name) => files.get(name));
     for (const [name, data] of index.files) files.set('pagefind/' + name, data);
+  }
+  if (origin) {
+    const urls = index.map(({ href }) => `  <url><loc>${text(origin + href)}</loc></url>`);
+    files.set(
+      'sitemap.xml',
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,
+    );
   }
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
