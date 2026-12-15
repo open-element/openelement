@@ -278,7 +278,12 @@ try {
     const tmp = await mkdtemp(join(tmpdir(), 'openelement-packed-hono-'));
     try {
       await routeModeConsumer(tmp, version);
-      console.log(`Packed Router adapter passed with Hono ${version}.`);
+      const installed = JSON.parse(
+        await readFile(join(tmp, 'node_modules/hono/package.json'), 'utf8'),
+      );
+      console.log(
+        `Packed Router adapter passed with Hono ${installed.version} (requested ${version}).`,
+      );
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }

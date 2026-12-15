@@ -109,6 +109,18 @@ test('deriveDependencies pins the maintained matching fork exactly (#1324)', () 
   expect(deps).toEqual({ '@openelement/url-pattern-list': '0.6.0' });
 });
 
+test('exact-only dependencies reject open minima', () => {
+  for (const name of ['@openelement/url-pattern-list', 'typescript']) {
+    expect(() =>
+      deriveDependencies(pkg('@openelement/router', '1.0.0'), [], {
+        ...io,
+        readRootJson: () => ({ imports: { [name]: `npm:${name}@>=1.0.0` } }),
+        readSrcFiles: () => [`import '${name}';`],
+      }),
+    ).toThrow('requires an exact version');
+  }
+});
+
 test('deriveDependencies skips declared-but-unused externals', () => {
   // A dependency the source never imports does not ship: only imported
   // specifiers are derived.

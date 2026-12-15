@@ -223,11 +223,11 @@ export function parseNpmSpec(
  * external dep keeps its explicit minimum or the default caret policy.
  */
 export function publishRange(spec: { name: string; version: string }): string {
-  return spec.version.startsWith('>=') ||
-    spec.name === '@openelement/url-pattern-list' ||
-    spec.name === 'typescript'
-    ? spec.version
-    : `^${spec.version}`;
+  if (spec.name === '@openelement/url-pattern-list' || spec.name === 'typescript') {
+    if (spec.version.startsWith('>=')) throw Error(`[npm] ${spec.name} requires an exact version`);
+    return spec.version;
+  }
+  return spec.version.startsWith('>=') ? spec.version : `^${spec.version}`;
 }
 
 export function deriveDependencies(
