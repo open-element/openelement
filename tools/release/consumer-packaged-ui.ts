@@ -1,4 +1,5 @@
 /** Packed UI consumer: fresh TypeScript project installs the UI tarball and typechecks. */
+import { proveUiBrowser } from './consumer-packaged-ui-browser.ts';
 import { tmpdir } from 'node:os';
 import {
   assertConsumerDoesNotResolveIntoRepository,
@@ -180,6 +181,7 @@ if (manifest.packageName !== '@openelement/ui') throw new Error('unexpected UI m
     throw new Error(`Packed @openelement/ui declaration graph violations:\n${problems.join('\n')}`);
   }
   console.log(`PASS packaged-ui declarations — ${modules} declaration modules resolved clean`);
+  await proveUiBrowser(tmp);
 } finally {
   await rm(tmp, { recursive: true });
 }
