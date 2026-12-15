@@ -129,7 +129,7 @@ Done.
   await writeFile(starterGuide, before);
   await writeFile(join(starter, 'package.json'), JSON.stringify(manifest));
   await writeFile(
-    join(starter, 'badge.tsx'),
+    join(starter, 'docs/badge.tsx'),
     'export const Badge = ({n}) => <strong className="badge">Count {n}</strong>',
   );
   await writeFile(join(starter, 'docs/message.txt'), 'Content token');
@@ -139,7 +139,7 @@ Done.
     `---
 lang: zh
 ---
-import {Badge} from '../badge.tsx'
+import {Badge} from './badge.tsx'
 import Partial from '../partial.mdx'
 import {readFileSync} from 'node:fs'
 
@@ -192,7 +192,13 @@ export const count = 4
   );
   assert.match(await readFile(join(starter, 'dist/agent-docs/demo.json'), 'utf8'), /Count 5/);
   await rename(join(starter, 'docs'), join(starter, 'guide'));
-  await writeFile(config, "export default {input:['guide/**/*.md'],base:'/lib/',search:false};");
+  await writeFile(
+    config,
+    (await readFile(config, 'utf8')).replace(
+      'export default {',
+      "export default {input:['guide/**/*.{md,mdoc,mdx}'],base:'/lib/',search:false,",
+    ),
+  );
   {
     await using dev = await startConsumerProcess(
       process.execPath,
@@ -211,6 +217,9 @@ export const count = 4
     await until(() => !!url());
     const base = url()!;
     assert.equal((await fetch(base + 'oros.js')).status, 200);
+    const badge = join(starter, 'guide/badge.tsx');
+    await writeFile(badge, (await readFile(badge, 'utf8')).replace('Count {n}', 'Updated {n}'));
+    await until(async () => (await (await fetch(base + 'demo.html')).text()).includes('Updated 5'));
     const extra = join(starter, 'guide/more.md');
     const has = async (text: string) => (await (await fetch(base)).text()).includes(text);
     await writeFile(extra, '# Another');

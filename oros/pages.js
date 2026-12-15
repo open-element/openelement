@@ -11,7 +11,8 @@ export function pages(
   extension = '.html',
   { reservedIds = [], headingId, language, transformText } = {},
 ) {
-  if (!entries?.length) throw Error('Oros: expected Doc Kit Core ^1.4.1 metadata');
+  if (!entries?.length)
+    throw Error('Oros: expected Doc Kit Core metadata. Check the document input patterns.');
   const result = [...Map.groupBy(entries, (entry) => entry.path)]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([path, sections]) => {
@@ -50,7 +51,7 @@ export function pages(
           content.children[index].data?.slug !== heading.data?.slug ||
           (index > 0 && blocks.length)
         ) {
-          throw Error(`${path}: expected Markdown sections from Doc Kit Core ^1.4.1`);
+          throw Error(`${path}: expected Markdown sections from Doc Kit Core`);
         }
         visit(content, (node) => {
           if (node.type === 'imageReference')

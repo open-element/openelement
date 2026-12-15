@@ -13,7 +13,7 @@
  */
 
 import { escapeAttr } from '@openelement/element/html';
-import { OpenElementError } from '@openelement/element/authoring';
+import { buildError } from '../internal/error-codes.ts';
 import { OPEN_ELEMENT_HEAD_KEYS, type OpenElementUserConfig } from '../config.ts';
 import { headScriptsToInject } from './head-channel.ts';
 import { headStylesheetsToInject } from './head-channel.ts';
@@ -126,13 +126,13 @@ function assertHeadSurfaceHandled(): void {
   ]);
   const unhandled = OPEN_ELEMENT_HEAD_KEYS.filter((key) => !handled.has(key));
   if (unhandled.length > 0) {
-    throw new OpenElementError(
+    throw buildError(
+      'CONFIG_INVALID',
       `[openElement] openelement.config.ts head key(s) ${unhandled.join(
         ', ',
       )} are accepted by the schema but not read by the loader. Accepted head keys: ${OPEN_ELEMENT_HEAD_KEYS.join(
         ', ',
       )}. Wire the key into app-config.ts or remove it from the schema.`,
-      { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
     );
   }
 }

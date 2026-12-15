@@ -32,7 +32,7 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'pathe';
 import { pathToFileURL } from 'node:url';
-import { OpenElementError } from '@openelement/element/authoring';
+import { buildError } from '../internal/error-codes.ts';
 import { OPEN_ELEMENT_DIR } from './internal/paths.ts';
 import { resolveHeadConventionExport, serializeHeadConvention } from './head-channel.ts';
 
@@ -48,7 +48,7 @@ export interface HeadConventionInput {
 
 /**
  * Compile and serialize `app/head.tsx` into ordered head fragments. Throws
- * {@linkcode OpenElementError} when the module fails to build, exports no
+ * `OpenElementError` when the module fails to build, exports no
  * default, or exports an invalid entry: a head module that cannot be read is a
  * build failure, never a silently head-less document.
  */
@@ -56,9 +56,9 @@ export async function resolveHeadConvention(input: HeadConventionInput): Promise
   const { root, relativePath } = input;
   const file = join(root, relativePath);
   if (!existsSync(file)) {
-    throw new OpenElementError(
+    throw buildError(
+      'CONFIG_INVALID',
       `[openElement] ${relativePath} was resolved as the head convention but does not exist.`,
-      { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
     );
   }
 
@@ -97,19 +97,19 @@ export async function resolveHeadConvention(input: HeadConventionInput): Promise
       },
     });
   } catch (error) {
-    throw new OpenElementError(
+    throw buildError(
+      'CONFIG_INVALID',
       `[openElement] ${relativePath} failed to compile: ${
         error instanceof Error ? error.message : error
       }`,
-      { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
     );
   }
 
   const emitted = join(outDir, 'head.js');
   if (!existsSync(emitted)) {
-    throw new OpenElementError(
+    throw buildError(
+      'CONFIG_INVALID',
       `[openElement] ${relativePath} compiled to no module (expected ${HEAD_CONVENTION_BUILD_DIR}/head.js).`,
-      { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
     );
   }
 
@@ -119,18 +119,18 @@ export async function resolveHeadConvention(input: HeadConventionInput): Promise
       default?: unknown;
     };
   } catch (error) {
-    throw new OpenElementError(
+    throw buildError(
+      'CONFIG_INVALID',
       `[openElement] ${relativePath} could not be evaluated: ${
         error instanceof Error ? error.message : error
       }`,
-      { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
     );
   }
   if (module.default === undefined) {
-    throw new OpenElementError(
+    throw buildError(
+      'CONFIG_INVALID',
       `[openElement] ${relativePath} must default-export the head entries ` +
         `(an array, or a function returning one).`,
-      { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
     );
   }
   return serializeHeadConvention(resolveHeadConventionExport(module.default, relativePath));

@@ -22,7 +22,8 @@
  * way.
  */
 
-import { isSafeAttributeName, OpenElementError } from '@openelement/element/authoring';
+import { configError, isPlainObject } from '../internal/config-validation.ts';
+import { isSafeAttributeName } from '@openelement/element/authoring';
 import { escapeAttr } from '@openelement/element/html';
 import { assertNoScriptTags, assertTrustedHeadHtml } from '../internal/head-safety.ts';
 import { validateSafeUrl } from './head-injection.ts';
@@ -56,19 +57,6 @@ export type HeadConvention = readonly HeadEntry[];
 
 const ENTRY_KEYS: readonly string[] = ['meta', 'link', 'style'];
 
-function headError(message: string, code: string): OpenElementError {
-  return new OpenElementError(`[openElement] ${message}`, {
-    code,
-    severity: 'error',
-    phase: 'build',
-    recoverable: false,
-  });
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function describe(value: unknown): string {
   return value === null ? 'null' : Array.isArray(value) ? 'an array' : typeof value;
 }
@@ -83,14 +71,14 @@ function serializeAttrs(attrs: Record<string, string>, context: string): string 
   const tokens: string[] = [];
   for (const [name, value] of Object.entries(attrs)) {
     if (!isSafeAttributeName(name)) {
-      throw headError(
+      throw configError(
         `${context} has an unsafe attribute name: "${name}". ` +
           `Allowed: letters, digits, and the punctuation HTML attribute names use.`,
         'CONFIG_INVALID',
       );
     }
     if (typeof value !== 'string') {
-      throw headError(
+      throw configError(
         `${context} attribute "${name}" must be a string; got ${describe(value)}.`,
         'CONFIG_INVALID',
       );
@@ -107,7 +95,7 @@ function serializeMeta(attrs: Record<string, string>, context: string): string {
 function serializeLink(attrs: Record<string, string>, context: string): string {
   for (const required of ['rel', 'href']) {
     if (typeof attrs[required] !== 'string' || attrs[required].length === 0) {
-      throw headError(
+      throw configError(
         `${context} must declare a non-empty "${required}". A <link> without it ` +
           `is meaningless to the browser.`,
         'CONFIG_INVALID',
@@ -126,7 +114,7 @@ function serializeLink(attrs: Record<string, string>, context: string): string {
 
 function serializeStyle(css: unknown, context: string): string {
   if (typeof css !== 'string' || css.length === 0) {
-    throw headError(
+    throw configError(
       `${context} must be a non-empty CSS string; got ${describe(css)}.`,
       'CONFIG_INVALID',
     );
@@ -140,13 +128,13 @@ function serializeStyle(css: unknown, context: string): string {
 }
 
 /**
- * Validate the `app/head.tsx` default export. Throws {@linkcode OpenElementError}
+ * Validate the `app/head.tsx` default export. Throws `OpenElementError`
  * with `CONFIG_INVALID`; every unknown shape is named, never skipped.
  */
 export function assertValidHeadConvention(value: unknown): asserts value is HeadConvention {
   const context = 'app/head.tsx';
   if (!Array.isArray(value)) {
-    throw headError(
+    throw configError(
       `${context} must default-export an array of head entries ` +
         `({ meta: {…} } | { link: {…} } | { style: 'css' }); got ${describe(value)}. ` +
         `Export a value or a function returning one.`,
@@ -156,14 +144,14 @@ export function assertValidHeadConvention(value: unknown): asserts value is Head
   for (const [index, entry] of value.entries()) {
     const entryContext = `${context}[${index}]`;
     if (!isPlainObject(entry)) {
-      throw headError(
+      throw configError(
         `${entryContext} must be an object; got ${describe(entry)}.`,
         'CONFIG_INVALID',
       );
     }
     const keys = Object.keys(entry);
     if (keys.length !== 1 || !ENTRY_KEYS.includes(keys[0])) {
-      throw headError(
+      throw configError(
         `${entryContext} must carry exactly one of: ${ENTRY_KEYS.join(', ')}; ` +
           `got ${keys.length === 0 ? 'no keys' : keys.join(', ')}.`,
         'CONFIG_INVALID',
@@ -175,7 +163,7 @@ export function assertValidHeadConvention(value: unknown): asserts value is Head
       continue;
     }
     if (!isPlainObject(entry[kind])) {
-      throw headError(
+      throw configError(
         `${entryContext}.${kind} must be an object; got ${describe(entry[kind])}.`,
         'CONFIG_INVALID',
       );
@@ -183,7 +171,7 @@ export function assertValidHeadConvention(value: unknown): asserts value is Head
     const values = entry[kind] as Record<string, unknown>;
     for (const [name, attribute] of Object.entries(values)) {
       if (typeof attribute !== 'string') {
-        throw headError(
+        throw configError(
           `${entryContext}.${kind} attribute "${name}" must be a string; got ${describe(
             attribute,
           )}.`,
@@ -219,7 +207,7 @@ export function resolveHeadConventionExport(value: unknown, context: string): He
   try {
     assertValidHeadConvention(resolved);
   } catch (error) {
-    throw headError(
+    throw configError(
       `${context}: ${error instanceof Error ? error.message : error}`,
       'CONFIG_INVALID',
     );
@@ -240,7 +228,7 @@ export function headScriptsToInject(
   return scripts.map((script, index) => {
     const context = `head.scripts[${index}]`;
     if (typeof script !== 'object' || script === null || Array.isArray(script)) {
-      throw headError(
+      throw configError(
         `${context} must be an object ({ src, defer?, crossOrigin?, integrity? }); got ${describe(
           script,
         )}.`,
@@ -249,7 +237,7 @@ export function headScriptsToInject(
     }
     for (const key of Object.keys(script)) {
       if (!OPEN_ELEMENT_HEAD_SCRIPT_KEYS.includes(key)) {
-        throw headError(
+        throw configError(
           `Unknown ${context} key "${key}". Accepted keys: ${OPEN_ELEMENT_HEAD_SCRIPT_KEYS.join(
             ', ',
           )}.`,
@@ -258,13 +246,13 @@ export function headScriptsToInject(
       }
     }
     if (typeof script.src !== 'string' || script.src.length === 0) {
-      throw headError(
+      throw configError(
         `${context}.src must be a non-empty string; got ${describe(script.src)}.`,
         'CONFIG_INVALID',
       );
     }
     if (script.defer !== undefined && typeof script.defer !== 'boolean') {
-      throw headError(
+      throw configError(
         `${context}.defer must be a boolean; got ${describe(script.defer)}.`,
         'CONFIG_INVALID',
       );
@@ -275,7 +263,7 @@ export function headScriptsToInject(
       crossOrigin !== 'anonymous' &&
       crossOrigin !== 'use-credentials'
     ) {
-      throw headError(
+      throw configError(
         `${context}.crossOrigin must be "anonymous" or "use-credentials"; got ${describe(
           crossOrigin,
         )}.`,
@@ -283,7 +271,7 @@ export function headScriptsToInject(
       );
     }
     if (script.integrity !== undefined && typeof script.integrity !== 'string') {
-      throw headError(
+      throw configError(
         `${context}.integrity must be a string; got ${describe(script.integrity)}.`,
         'CONFIG_INVALID',
       );

@@ -22,7 +22,7 @@ import {
   styleAssetRegistryKey,
   urlOnlySheetAdapterModule,
 } from './style-assets-identity.ts';
-import { processedEdgeCss, styleEdgeResolveId } from './style-assets-edge.ts';
+import { loadStyleRequest, processedEdgeCss, styleEdgeResolveId } from './style-assets-edge.ts';
 import { islandStyleScopeTag, type IslandStyleDeclaration } from './island-style-declarations.ts';
 
 /**
@@ -197,17 +197,10 @@ export function devStyleAssetPlugin(styleContext: object): Plugin {
       return styleEdgeResolveId(sessionFor(this.environment).styles, source, importer);
     },
     load(id) {
-      const registryKey = styleAssetRegistryKey(id);
-      if (registryKey === undefined) return null;
       const session = sessionFor(this.environment);
-      const request = session.styles.requests.get(registryKey);
-      if (!request) {
-        throw buildError(
-          ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
-          `Resolved style module ${id} carries no registry entry — the edge ` +
-            'disappeared between resolution and load',
-        );
-      }
+      const request = loadStyleRequest(session.styles, id);
+      if (!request) return null;
+      const registryKey = request.moduleId;
       const url = devAuthoredStyleUrl(session.base, registryKey);
       const digest = devStyleDigest(registryKey);
       // The index is written by both halves: the server half registers it

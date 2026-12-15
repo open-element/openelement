@@ -22,7 +22,7 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
   console.log('Created docs and oros.config.mjs. Run npx oros dev.');
 } else {
   const options = existsSync(config) ? (await import(pathToFileURL(config))).default : {};
-  const { metadata, defaultInput } = await import('./core.js');
+  const { metadata, defaultInput, globParent } = await import('./core.js');
   const { input = defaultInput, output = 'dist', base = '/' } = options;
   if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
   if (command === 'manual') {
@@ -59,8 +59,7 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
           env: { ...process.env, OROS_DEV_OUTPUT: target },
         });
       };
-      const { default: globParent } = await import('glob-parent');
-      const paths = input.map((pattern) => globParent(pattern));
+      const paths = input.map(globParent);
       if (options.assets) paths.push(options.assets);
       const server = await createServer({
         ...shared,

@@ -54,6 +54,24 @@ export function styleEdgeResolveId(
   return styleAssetGraphId(registryKey);
 }
 
+/** A resolved graph ID must still have a request in the same build or dev session. */
+export function loadStyleRequest(
+  styles: BuildStyleState,
+  id: string,
+): RegisteredStyleRequest | null {
+  const registryKey = styleAssetRegistryKey(id);
+  if (registryKey === undefined) return null;
+  const request = styles.requests.get(registryKey);
+  if (!request) {
+    throw buildError(
+      ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
+      `Resolved style module ${id} carries no registry entry — the edge ` +
+        'disappeared between resolution and load',
+    );
+  }
+  return request;
+}
+
 /**
  * The authored sheet's text as VITE's CSS pipeline produces it for this build
  * (S-C1.3 follow-up).
@@ -192,16 +210,8 @@ export const clientStyleAssetPlugin: (
       return styleEdgeResolveId(buildStyles(styleContext), source, importer);
     },
     async load(id) {
-      const registryKey = styleAssetRegistryKey(id);
-      if (registryKey === undefined) return null;
-      const request = buildStyles(styleContext).requests.get(registryKey);
-      if (!request) {
-        throw buildError(
-          ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
-          `Resolved style module ${id} carries no registry entry — the edge ` +
-            'disappeared between resolution and load',
-        );
-      }
+      const request = loadStyleRequest(buildStyles(styleContext), id);
+      if (!request) return null;
       // One emission operation, shared with the discovery pass (below).
       const { referenceId } = await emitStyleAsset(this, request, records, emitted);
       return fetchSheetAdapterModule(referenceId);

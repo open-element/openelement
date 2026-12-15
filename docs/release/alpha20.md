@@ -1278,3 +1278,51 @@ template on a registry-aware host and assert the exact attachShadow options.
 The original isolated test failed before the change. All 72 cases in
 runtime-edge-helpers, morph, enhance-client and scoped-owners passed after
 it. Add three lines to the previous comparable inventory (422,132).
+
+### Qualification at eaa3f4710 and follow-up consolidation
+
+Local verify passed all 22 steps at eaa3f4710. It ran 6,415 tests with
+two skipped, verified 294 public files and matched the installed site
+against 66 workspace pages. Coverage passed with 86.49% lines, 80.31%
+branches and 85.77% functions under packages/*/src. The optional foreign
+component report still measures 10/11 T0 and no T1 or T2. CodeQL passed.
+Base job 152495886607 failed the CSS HMR reload check by one millisecond
+with four update messages. The separate full run passed that test job.
+The follow-up checks actual document identity after both updates. A
+deliberate reload failed the identity predicate on all three browsers.
+
+The staged Oros package built eight pages. Chromium, Firefox and WebKit
+ran 108 page loads across those pages and an Arabic sample with scripts
+on/off and widths 360 and 1280. Thirty-four Chromium axe checks reported
+no violations. Search and Escape focus restoration passed in all engines.
+The local scoped registry also passed npm create with a fresh cache,
+installation, collision refusal, editing, preview and ten manual sections.
+This excludes physical devices, screen readers and public npm downloads.
+
+The SaaS checkout at 2d4c70d32 passed both distributions, 48 browser route
+checks, the role matrix and temporary PostgreSQL proofs. Aggregate scripts
+grew from 141,201 to 143,039 raw bytes and 46,867 to 47,470 gzip bytes.
+Both exceed the 120 KiB raw advisory budget. Hosted Supabase remains open.
+The public Oros registry lookup returned E404. The local npm identity
+returned E401. The site hostname did not resolve. GitHub showed protected
+main and one required reviewer on the shared environment but no environment
+branch restriction. Do not alter shared release protections implicitly.
+
+Independent maintenance review added three retirements to the 23 recorded
+earlier. Router shares sameElement between root and child comparisons
+(runtime-edge-helpers and morph-replay-double-fire). Compiler list entry
+admission and collection share one traversal (nested-list-claim and
+function-frontend). Playwright owns the repeated cleanup described above.
+Add at least eight obligations to the previous 22 for trusted MDX, Markdoc,
+rendered IDs and manual projection, sitemap, language fallback, RTL, first
+scoped validation transfer and Quote tooling overrides. This gives 26
+retired against at least 30 added before the following work.
+
+- Router uses buildError for config and head diagnostics and one registered
+  style request lookup in dev and both builds. The seven targeted suites
+  passed 119 tests, including drift checks for Quote, Router and Create.
+- Oros reuses Core globParent for the watcher. Packed dev reloaded a TSX
+  edit in a nested-base MDX page and recovered after invalid Markdown.
+- Tree 137cce0fb has 423,420 lines. Excluding 2,392 Oros lines and charging
+  back 1,116 shared lines yields 422,144, 444 below Alpha19 and 336 below
+  main. Requalify the changed tree and review remaining maintenance costs.

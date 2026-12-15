@@ -16,11 +16,11 @@ if (!satisfies(version, manifest.peerDependencies['@doc-kit/core']))
 const { default: createGenerator } = await import('@doc-kit/core');
 const { default: getConfig, setConfig } =
   await import('@doc-kit/core/utils/configuration/index.mjs');
-export { getConfig };
+const { findFiles, globParent } = await import('@doc-kit/core/utils/glob.mjs');
+export { getConfig, globParent };
 export const defaultInput = ['docs/**/*.{md,mdx,mdoc}'];
 export async function metadata(input, options = {}) {
   const config = await setConfig({ input, target: ['@doc-kit/core/metadata'], threads: 1 });
-  const { findFiles, globParent } = await import('@doc-kit/core/utils/glob.mjs');
   const { posix } = await import('node:path');
   const sources = new Map();
   for (const pattern of config.ast.input) {
