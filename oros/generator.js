@@ -128,7 +128,8 @@ async function createPainter() {
     highlight(code, lang, fallback) {
       const label = languages.get(lang) ?? 'Code';
       const html = languages.has(lang) ? highlighter.render(code, lang) : fallback;
-      return `<figure class="sample${label === 'Terminal' ? ' terminal' : ''}"><figcaption>${label}</figcaption>${html}</figure>`;
+      return `<figure class="sample${label === 'Terminal' ? ' terminal' : ''}"><figcaption data-pagefind-ignore>${label}</figcaption>
+${html}</figure>`;
     },
   };
 }

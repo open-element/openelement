@@ -7,7 +7,38 @@ translationKey: index
 
 # 用 Oros 构建第一个文档站
 
-把 Markdown 构建成 HTML。检查第一个页面后，再[添加搜索](./guide.md)。
+使用 Node.js 24.2 或更高版本。按项目情况选择一条路径。
+
+- **现在试用**，从已安装依赖的 openElement 源码仓库[构建预览包](#试用预览版)。
+- **已有库**，Oros 0.1.0 发布后[从 npm 安装](#安装构建工具)。
+- **新建独立站**，Alpha20 发布后[使用模板](#新建文档站)。
+
+## 试用预览版
+
+在 openElement 仓库根目录运行以下命令。
+
+```sh
+node oros/stage.js .
+```
+
+将生成的 `{{OROS_ARCHIVE}}` 复制到含 `package.json` 的项目目录。在该目录安装并核对命令行帮助。
+
+```sh
+npm install -D ./{{OROS_ARCHIVE}}
+npx oros --help
+```
+
+看到 `build` 和 `preview` 后，直接[写一个页面](#写一个页面)。请为站点预留空的 `dist` 目录。
+
+## 安装构建工具
+
+Oros 0.1.0 发布到 npm 后，在已有库的根目录安装这一个开发依赖，为站点预留空的 `dist` 目录。
+
+```sh
+npm install -D @openelement/oros
+```
+
+接下来[写一个页面](#写一个页面)。只想随库发布文档？可以单独生成[离线手册](./manual.md)。
 
 ## 新建文档站
 
@@ -19,25 +50,7 @@ cd my-docs
 npm run dev
 ```
 
-编辑 `docs/index.md` 并保存，浏览器会自动刷新。运行 `npm run build` 和 `npm run preview` 检查静态站点。
-
-## 安装构建工具
-
-在你的库目录中使用 Node.js 24.2 或更高版本，准备好 `package.json` 和空的 `dist` 目录。
-
-Oros 0.1.0 发布到 npm 后，在项目中安装一个开发依赖即可。
-
-```sh
-npm install -D @openelement/oros
-```
-
-试用未发布版本时，改用[本地安装包](./guide.md#本地安装包)。将它复制到项目目录后运行以下命令。
-
-```sh
-npm install -D ./{{OROS_ARCHIVE}}
-```
-
-只需安装 Oros。它会用 Doc Kit Core 读取 Markdown，用 openElement 生成 HTML。只想随库发布文档？可以单独生成[离线手册](./manual.md)。
+编辑 `docs/index.md` 并保存，浏览器会自动刷新。运行 `npm run build` 和 `npm run preview` 检查静态站点。建站到此完成，跳过本页其余步骤，直接[添加搜索](./guide.md)。
 
 ## 写一个页面
 

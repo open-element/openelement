@@ -79,10 +79,4 @@ If Router writes more pages after Oros runs, leave `search` off and call [indexS
 
 ## Local archive
 
-From an openElement checkout with dependencies installed, run this at the repository root.
-
-```sh
-node oros/stage.js .
-```
-
-Copy `{{OROS_ARCHIVE}}` from the repository root to your library. Return to the library directory and run the install command for [a site](./index.md#install-the-build-tools) or [an offline manual](./manual.md#generate-the-records).
+Follow [the preview steps](./index.md#try-the-preview) to produce `{{OROS_ARCHIVE}}`. The same archive can [generate an offline manual](./manual.md#generate-the-records).

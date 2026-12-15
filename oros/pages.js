@@ -3,6 +3,10 @@ import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/p
 import { basename, dirname, join, posix, relative, resolve } from 'node:path';
 import { visit } from 'unist-util-visit';
 
+export function checkBase(base) {
+  if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
+}
+
 // Authored front matter must never substitute a pre-rendered tree.
 export const renderedTree = Symbol('renderedTree');
 

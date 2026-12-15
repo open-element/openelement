@@ -46,6 +46,21 @@ async function verifyDocumentation(output: string) {
         await input.fill('missing');
         await input.press('Escape');
         assert.ok(await page.locator('.oros-search:focus').count());
+        await page.goto(server.origin + '/zh/reference.html#buildsite');
+        const toc = page.locator('.oros-outline');
+        await toc.locator('summary').click();
+        await toc.locator('a[href="#indexsite"]').click();
+        await page.locator('header a[hreflang="en"][href$="#indexsite"]').click();
+        await page.waitForURL('**/reference.html#indexsite');
+        await page
+          .locator('.oros-outline a[aria-current][href="#indexsite"]')
+          .waitFor({ state: 'attached' });
+        const bar = await toc.locator('summary').boundingBox();
+        assert.ok(bar && bar.y >= 60 && bar.y + bar.height <= 128);
+        await page.locator('.oros-search').click();
+        await input.fill('npx');
+        await page.locator('a[data-result]').first().waitFor();
+        assert.doesNotMatch(await page.locator('.oros-finder ul').innerText(), /Terminalnpx/i);
         const plain = await browser.newPage({ javaScriptEnabled: false });
         await plain.goto(server.origin);
         assert.equal(await plain.locator('.oros-search').isVisible(), false);

@@ -42,17 +42,36 @@ if (outline) {
   const headings = links.map((link) =>
     document.getElementById(decodeURIComponent(link.hash.slice(1))),
   );
+  const translations = document.querySelectorAll('header a[data-sections]');
+  const summary = outline.querySelector('summary');
+  const title = summary.textContent;
+  outline.onclick = (event) => {
+    if (!wide.matches && event.target.closest('a')) outline.open = false;
+  };
   let active;
   const markSection = () => {
     const end = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
     const current = end
       ? links.at(-1)
-      : links[headings.findLastIndex((heading) => heading?.getBoundingClientRect().top <= 100)];
+      : links[
+          headings.findLastIndex(
+            (heading) => heading?.getBoundingClientRect().top <= (wide.matches ? 100 : 144),
+          )
+        ];
+    const label = wide.matches || !current ? title : title + ' · ' + current.textContent;
+    if (summary.textContent !== label) summary.textContent = label;
     if (current === active) return;
+    for (const link of translations) {
+      link.hash =
+        current && link.dataset.sections.split(' ').includes(current.hash.slice(1))
+          ? current.hash
+          : '';
+    }
     active?.removeAttribute('aria-current');
     current?.setAttribute('aria-current', 'location');
     active = current;
   };
+  outline.classList.add('enhanced');
   const adapt = () => {
     outline.open = wide.matches;
     markSection();

@@ -1,6 +1,6 @@
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { checkOutput, emit } from './pages.js';
+import { checkBase, checkOutput, emit } from './pages.js';
 
 const PRESERVE_TEXT_TAGS = new Set(['code', 'pre', 'script', 'style', 'textarea']);
 
@@ -72,7 +72,7 @@ export async function indexSite(root, base = '/') {
 }
 
 export async function searchFiles(paths, read, base = '/') {
-  if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
+  checkBase(base);
   const { createIndex, close } = await import('pagefind');
   const { index, errors } = await createIndex();
   try {

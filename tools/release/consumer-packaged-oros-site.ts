@@ -57,6 +57,13 @@ try {
       const commands = findElements(html, 'pre').flatMap(({ content }) =>
         content.replace(/<[^>]+>/g, '').split('\n'),
       );
+      if (href.endsWith('/index.html')) {
+        assert.deepEqual(commands.slice(0, 3), [
+          'node oros/stage.js .',
+          `npm install -D ./${basename(packed)}`,
+          'npx oros --help',
+        ]);
+      }
       assert.ok(commands.includes('npm install -D @openelement/oros'), href);
       assert.ok(commands.includes(`npm install -D ./${basename(packed)}`), href);
     }

@@ -7,7 +7,38 @@ translationKey: index
 
 # Your first Oros site
 
-Turn Markdown into HTML. After checking your first page, [add search](./guide.md).
+Use Node.js 24.2 or later. Choose one path.
+
+- **Preview today** — [build a local archive](#try-the-preview) from an openElement checkout with dependencies installed.
+- **Existing library** — [install from npm](#install-the-build-tools) after Oros 0.1.0 ships.
+- **New site** — [use the template](#create-a-documentation-site) after Alpha20 ships.
+
+## Try the preview
+
+Run this at the root of the openElement checkout.
+
+```sh
+node oros/stage.js .
+```
+
+Copy `{{OROS_ARCHIVE}}` into the project that contains your `package.json`. From that directory, install the archive and check the CLI.
+
+```sh
+npm install -D ./{{OROS_ARCHIVE}}
+npx oros --help
+```
+
+When you see `build` and `preview`, reserve an empty `dist` directory and skip ahead to [write a page](#write-a-page).
+
+## Install the build tools
+
+Once Oros 0.1.0 is on npm, reserve an empty `dist` directory and install one development dependency at the root of your library.
+
+```sh
+npm install -D @openelement/oros
+```
+
+Next, [write a page](#write-a-page) or generate [an offline manual](./manual.md) on its own.
 
 ## Create a documentation site
 
@@ -19,25 +50,7 @@ cd my-docs
 npm run dev
 ```
 
-Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
-
-## Install the build tools
-
-Start with Node.js 24.2+, a `package.json` and an empty `dist` directory.
-
-Once Oros 0.1.0 is on npm, install it as your only documentation dependency.
-
-```sh
-npm install -D @openelement/oros
-```
-
-For an unpublished preview, [build the local archive](./guide.md#local-archive), copy it to the project directory and use this command instead.
-
-```sh
-npm install -D ./{{OROS_ARCHIVE}}
-```
-
-Oros uses Doc Kit Core to read Markdown and openElement to render HTML. You can also generate [an offline manual](./manual.md) on its own.
+Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site. Your setup is complete. Skip the remaining steps and [add search](./guide.md).
 
 ## Write a page
 

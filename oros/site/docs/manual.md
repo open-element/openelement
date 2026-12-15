@@ -41,7 +41,7 @@ Once Oros 0.1.0 is on npm, install it as your only documentation dependency.
 npm install -D @openelement/oros
 ```
 
-For an unpublished preview, [build the local archive](./guide.md#local-archive), copy it to the project directory and use this command instead.
+For an unpublished preview, [build the local archive](./index.md#try-the-preview), copy it to the project directory and use this command instead.
 
 ```sh
 npm install -D ./{{OROS_ARCHIVE}}

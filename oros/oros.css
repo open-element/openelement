@@ -24,12 +24,13 @@
   background: var(--paper);
   color: var(--text);
   accent-color: var(--accent);
-  scroll-padding-top: 5.5rem;
+  --anchor-offset: 5.5rem;
 }
 :root[data-theme="light"] { color-scheme: light }
 :root[data-theme="dark"] { color-scheme: dark }
 :root:has(dialog[open]) { overflow: hidden }
 * { box-sizing: border-box }
+.oros-layout :is([id], :focus) { scroll-margin-top: var(--anchor-offset) }
 body { margin: 0; overflow-wrap: anywhere }
 a { color: var(--accent); text-underline-offset: .2em }
 a:hover { text-decoration-thickness: 2px }
@@ -213,7 +214,7 @@ main {
 }
 h1, h2, h3 { color: var(--ink); text-wrap: balance; font-weight: 660; letter-spacing: -.028em }
 h1 { margin: 0 calc(-1 * var(--gutter)) 1.5rem; padding: 0 var(--gutter) 2rem; font-size: 2.7rem; line-height: 1.12; border-bottom: 1px solid var(--line) }
-main p { text-wrap: pretty }
+main p, main li { text-wrap: pretty }
 main h2 { font-size: 1.88rem; line-height: 1.24; margin: 2.25rem 0 1rem }
 main h3 { font-size: 1.35rem; margin: 2rem 0 .75rem }
 .heading-anchor { display: inline-grid; vertical-align: middle; width: 1.7rem; height: 1.7rem; place-items: center; text-decoration: none }
@@ -268,6 +269,9 @@ th { background: var(--chrome) }
   .oros-layout { grid-template-columns: var(--rail) minmax(0,1fr) }
   .oros-pages { grid-row: 1 / span 3 }
   .oros-outline { position: static; grid-column: 2; max-height: none; padding: .45rem var(--gutter); border-bottom: 1px solid var(--line) }
+  :root:has(.oros-outline.enhanced) { --anchor-offset: 8rem }
+  .oros-outline.enhanced { position: sticky; z-index: 1; background: var(--paper); max-height: calc(100dvh - 5rem) }
+  .oros-outline summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
   main { padding-top: 1.8rem; border: 0 }
 }
 @media (max-width: 50rem) {
@@ -278,6 +282,7 @@ th { background: var(--chrome) }
 
   .oros-layout { display: block }
   .oros-pages, .oros-outline { position: static; min-height: 0; height: auto; max-height: none; padding: 0 1rem; border: 0; border-bottom: 1px solid var(--line) }
+  td:first-child > code:only-child { white-space: nowrap }
   .oros-pages nav, .oros-outline nav { padding-bottom: .75rem }
   summary { font-size: .9rem }
   main { padding: 1.8rem 1rem 0 }

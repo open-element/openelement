@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { checkBase } from './pages.js';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -24,7 +25,7 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
   const options = existsSync(config) ? (await import(pathToFileURL(config))).default : {};
   const { metadata, defaultInput, globParent } = await import('./core.js');
   const { input = defaultInput, output = 'dist', base = '/' } = options;
-  if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
+  checkBase(base);
   if (command === 'manual') {
     const { writeManual } = await import('./manual.js');
     const manifest = JSON.parse(await readFile('package.json', 'utf8'));

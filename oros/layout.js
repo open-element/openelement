@@ -2,7 +2,7 @@ import { escapeHtml as text, escapeAttr as attr } from '@openelement/element/htm
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { checkOutput, emit } from './pages.js';
+import { checkBase, checkOutput, emit } from './pages.js';
 import { siteLocale } from './locale.js';
 import { searchFiles } from './search.js';
 
@@ -33,7 +33,12 @@ function render(page, index, options, locale) {
     : '';
   const alternates = translations
     .filter((item) => item.lang !== lang)
-    .map((item) => link({ ...item, title: language(item.lang) }, ` hreflang="${attr(item.lang)}"`))
+    .map((item) =>
+      link(
+        { ...item, title: language(item.lang) },
+        ` hreflang="${attr(item.lang)}" data-sections="${item.outline.map(({ id }) => encodeURIComponent(id)).join(' ')}"`,
+      ),
+    )
     .join('');
   const topics = local
     .map((item) => link(item, item.href === href ? ' aria-current="page"' : ''))
@@ -76,7 +81,7 @@ ${contents ? `<details class="oros-outline"><summary>${toc}</summary><nav aria-l
 
 export async function writeSite(articles, options) {
   const { output, base = '/', origin, assets, search, stylesheet } = options;
-  if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
+  checkBase(base);
   if (origin && (!/^https?:\/\//.test(origin) || new URL(origin).origin !== origin))
     throw Error('Oros: expected a site origin without a path');
   if (
