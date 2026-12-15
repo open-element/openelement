@@ -127,7 +127,9 @@ export interface ComponentBodyHost {
   expression(node: ts.Node, mode: EvaluationMode): FunctionExpressionRef | null;
   /** Lower a JSX branch value (`JSX` or nullish) onto model nodes. */
   branch(node: ts.Node): readonly FunctionModelNode[];
-  branchLocals(statement: ts.VariableStatement): readonly FunctionModelBranchLocal[];
+  branchLocals(
+    statement: ts.VariableStatement | ts.FunctionDeclaration,
+  ): readonly FunctionModelBranchLocal[];
   mutableBranchLocal(
     statement: ts.VariableStatement,
     assignments: readonly ts.ExpressionStatement[],
@@ -196,16 +198,16 @@ function buildGuardSequence(
     next: ts.Statement | undefined;
     locals: FunctionModelBranchLocal[];
   }> = [];
-  let locals: FunctionModelBranchLocal[] = [];
+  // A block helper is visible in every arm, including guards before its declaration.
+  let locals: FunctionModelBranchLocal[] = block
+    ? statements
+        .filter(ts.isFunctionDeclaration)
+        .flatMap((statement) => host.branchLocals(statement))
+    : [];
   let finalReturn: ts.ReturnStatement | null = null;
   for (let index = 0; index < statements.length; index += 1) {
     const statement = statements[index]!;
-    if (
-      block === undefined &&
-      ts.isFunctionDeclaration(statement) &&
-      host.setupStatement(statement)
-    )
-      continue;
+    if (ts.isFunctionDeclaration(statement) && (block || host.setupStatement(statement))) continue;
     if (finalReturn !== null) {
       host.fail(
         statement,
@@ -247,9 +249,7 @@ function buildGuardSequence(
       continue;
     }
     if (ts.isIfStatement(statement) || ts.isSwitchStatement(statement)) {
-      const next = statements
-        .slice(index + 1)
-        .find((child) => block !== undefined || !ts.isFunctionDeclaration(child));
+      const next = statements.slice(index + 1).find((child) => !ts.isFunctionDeclaration(child));
       guards.push({ statement, next, locals });
       locals = [];
       continue;

@@ -52,7 +52,10 @@ function guardBody(componentName: string): string {
     '}) {\n' +
     '  const label = props.label;\n' +
     '  const clicks = signal(0);\n' +
-    '  if (props.denied) return <p id="denied" class="denied">denied:{label}:{clicks.value}</p>;\n' +
+    '  if (props.denied) {\n' +
+    '    function display(value: string) { if (value) return value; return "anonymous"; }\n' +
+    '    return <p id="denied" class="denied">denied:{display(label)}:{clicks.value}</p>;\n' +
+    '  }\n' +
     '  if (props.empty) return <p id="empty" class="empty">none</p>;\n' +
     '  return (\n' +
     '    <ul id="rows">\n' +

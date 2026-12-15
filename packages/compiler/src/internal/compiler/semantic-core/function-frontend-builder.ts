@@ -90,6 +90,7 @@ export class FunctionFrontendBuilder {
   declare buildContextProvider: LifecycleMethods['buildContextProvider'];
   declare useContextIntrinsicImport: LifecycleMethods['useContextIntrinsicImport'];
   declare buildContextConsumer: LifecycleMethods['buildContextConsumer'];
+  declare buildLocalHelper: DeclarationMethods['buildLocalHelper'];
   declare buildDeclaration: DeclarationMethods['buildDeclaration'];
   declare useHostIntrinsicImport: DeclarationMethods['useHostIntrinsicImport'];
   declare buildHostAccess: DeclarationMethods['buildHostAccess'];
@@ -471,7 +472,10 @@ export class FunctionFrontendBuilder {
     return defaults.size === 0 ? null : defaults;
   }
 
-  buildBranchLocals(statement: ts.VariableStatement): readonly FunctionModelBranchLocal[] {
+  buildBranchLocals(
+    statement: ts.VariableStatement | ts.FunctionDeclaration,
+  ): readonly FunctionModelBranchLocal[] {
+    if (ts.isFunctionDeclaration(statement)) return this.buildLocalHelper(statement);
     const locals: FunctionModelBranchLocal[] = [];
     if (!(statement.declarationList.flags & ts.NodeFlags.Const)) {
       this.fail(statement, CODES.statement, 'a guarded local must be a const declaration');

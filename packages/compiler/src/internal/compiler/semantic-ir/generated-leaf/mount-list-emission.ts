@@ -1,4 +1,5 @@
 /** Emit keyed/unkeyed list entries and their in-place reconciliation. */
+import { emitLocal } from './setup-emission.ts';
 import { appendSinkToArray, type SinkEntry } from './mount-sink.ts';
 
 import {
@@ -271,7 +272,7 @@ function emitListEntryPreparation(
       const localDeps = dependencyNames(state, record, propDriven);
       if (localDeps === null) return null;
       dependencies.push(...localDeps);
-      pushParts(state, [`const ${name} = (`, { record }, ');'], local.span);
+      emitLocal(state, name, record, local.span);
     }
     const values = locals.map(({ binding }) => binding.name).join(', ');
     if (node.key === null) {

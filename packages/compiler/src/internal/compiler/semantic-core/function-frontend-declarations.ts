@@ -12,13 +12,44 @@
  */
 
 import ts from 'typescript';
+import { REACTIVE_KINDS } from './scope-resolution-contract.ts';
 import { localComponentChoice } from './component-choice.ts';
 import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
 import { lifecycleIntrinsicImport } from './function-frontend-support.ts';
-import type { FunctionModelResource } from './function-model.ts';
+import type { FunctionModelBranchLocal, FunctionModelResource } from './function-model.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
 export const declarationMethods = {
+  buildLocalHelper(
+    this: FunctionFrontendBuilder,
+    statement: ts.FunctionDeclaration,
+  ): readonly FunctionModelBranchLocal[] {
+    const binding = statement.name && this.resolved.resolveIdentifier(statement.name);
+    if (
+      !binding ||
+      !statement.body ||
+      statement.asteriskToken ||
+      ts.getModifiers(statement)?.length
+    ) {
+      this.fail(statement, CODES.statement, 'expected a synchronous local function with a body');
+      return [];
+    }
+    const initializer = this.expression(statement, 'setup');
+    if (!initializer) return [];
+    const captured = this.registry
+      .get(initializer.id)!
+      .reads.find((read) => REACTIVE_KINDS.has(read.value));
+    if (captured) {
+      this.fail(
+        statement,
+        CODES.statement,
+        `pass the reactive value of '${captured.name}' as an argument so the call site tracks updates`,
+      );
+      return [];
+    }
+    return [{ binding: binding.id, initializer, span: spanOf(this.sourceFile, statement) }];
+  },
+
   buildDeclaration(
     this: FunctionFrontendBuilder,
     declaration: ts.VariableDeclaration,

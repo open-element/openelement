@@ -46,6 +46,17 @@ describe('M08 list — Chromium claim, update and dispose', () => {
       }`,
     },
     {
+      name: 'hoisted local helper with early return and index capture',
+      mapper: `{
+        const position = ordinal();
+        function ordinal(): number {
+          if (index === 0) return 1;
+          return index + 1;
+        }
+        return <li key={item.id}><b>{item.label}</b><i>{position}</i><span>{item.label + ':' + ordinal()}</span></li>;
+      }`,
+    },
+    {
       name: 'block local named activate',
       mapper: `{
         const activate = item.label;

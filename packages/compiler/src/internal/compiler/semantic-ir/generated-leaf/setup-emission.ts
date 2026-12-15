@@ -77,15 +77,22 @@ export function emitUnretainedSetup(
   return scoped;
 }
 
+/** Keep declarations hoisted even when an earlier local calls the function. */
+export function emitLocal(
+  state: EmitState,
+  name: string,
+  record: LoweredExpressionRecord,
+  span: SpanLike,
+  mutable = false,
+): void {
+  if (record.declarationForm === 'function') pushParts(state, [{ record }], span);
+  else pushParts(state, [`${mutable ? 'let' : 'const'} ${name} = (`, { record }, ');'], span);
+}
+
 export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
   if (local.kind === 'local') {
     if (local.record === null) return;
-    if (local.record.declarationForm === 'function') {
-      pushParts(state, [{ record: local.record }], local.span);
-      return;
-    }
-    const keyword = local.mutable === true ? 'let' : 'const';
-    pushParts(state, [`${keyword} ${local.name} = (`, { record: local.record }, ');'], local.span);
+    emitLocal(state, local.name, local.record, local.span, local.mutable);
     return;
   }
   if (local.kind === 'signal' || local.kind === 'computed') {

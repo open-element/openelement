@@ -1,3 +1,4 @@
+import { emitLocal } from './setup-emission.ts';
 import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 /**
  * The dynamic SSR node walk.
@@ -316,7 +317,7 @@ export function emitDynamicSsrNodes(
       for (const local of entryLocals) {
         const record = recordFor(state, local.initializer, records);
         if (record !== null && declareReads(state, record)) {
-          pushParts(state, [`const ${local.binding.name} = (`, { record }, ');'], local.span);
+          emitLocal(state, local.binding.name, record, local.span);
         }
       }
       const tokenVar = nextName(state, 'eachToken');
