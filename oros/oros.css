@@ -203,6 +203,7 @@ th { background: var(--chrome) }
 @media (max-width: 50rem) {
   header { padding-inline: 1rem; gap: .15rem }
   header pagefind-modal-trigger { width: 44px; margin: 0 }
+  header pagefind-modal-trigger :is(.pf-trigger-text, .pf-trigger-shortcut) { display: none !important }
 
   .oros-layout { display: block }
   .oros-pages, .oros-outline { position: static; min-height: 0; height: auto; max-height: none; padding: 0 1rem; border: 0; border-bottom: 1px solid var(--line) }

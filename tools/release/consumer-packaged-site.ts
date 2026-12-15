@@ -140,6 +140,13 @@ async function verifyDocumentation(output: string) {
         const trigger = desktop.locator('pagefind-modal-trigger button');
         const background = (element: Element) => getComputedStyle(element).backgroundColor;
         const light = await trigger.evaluate(background);
+        for (const width of [801, 800, 390, 320, 1280]) {
+          await desktop.setViewportSize({ width, height: 740 });
+          assert.equal(await trigger.locator('.pf-trigger-text').isVisible(), width > 800);
+          assert.ok(await trigger.evaluate((button) => button.scrollWidth <= button.clientWidth));
+          await desktop.locator('[data-theme-toggle]').click();
+          await desktop.locator('[data-theme-toggle]').click();
+        }
         await desktop.locator('[data-theme-toggle]').click();
         const dark = await desktop.locator('html').evaluate(background);
         assert.notEqual(light, dark);
