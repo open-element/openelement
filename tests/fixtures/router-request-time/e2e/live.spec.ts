@@ -31,7 +31,7 @@ async function waitForPageClaim(page: Page, tag: string): Promise<void> {
 
 // SSR exposes a usable native form before either the idle page or the
 // enhancement module is ready. A native POST cannot prove morph behavior.
-async function openEnhancedPage(page: Page, path: '/form' | '/boom'): Promise<void> {
+async function openEnhancedPage(page: Page, path: '/form' | '/boom' | '/regions'): Promise<void> {
   await page.addInitScript(() =>
     document.addEventListener(
       'open:enhance-ready',
@@ -40,7 +40,7 @@ async function openEnhancedPage(page: Page, path: '/form' | '/boom'): Promise<vo
   );
   await page.goto(path);
   await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
-  await waitForPageClaim(page, path === '/boom' ? 'boom-page' : 'form-page');
+  await waitForPageClaim(page, path.slice(1) + '-page');
 }
 
 test.describe('request-time rendering', () => {
@@ -55,15 +55,15 @@ test.describe('request-time rendering', () => {
     await expect(count).toHaveText('2');
   });
 
-  test('GET / serves the prerendered static page', async ({ page, request }) => {
-    const response = await request.get('/');
+  test('GET / serves the prerendered static page', async ({ page }) => {
+    const response = await page.goto('/');
+    if (!response) throw new Error('Expected the prerendered document');
     expect(response.ok()).toBe(true);
     expect(response.headers()['cache-control']).toBe('no-cache');
     const artifact = await readFile(new URL('../dist-public/index.html', import.meta.url), 'utf8');
     expect(await response.text()).toBe(artifact);
     expect(response.headers()['x-oe-channel']).toBeUndefined();
 
-    await page.goto('/');
     await expect(page.locator('#home-marker')).toHaveText('request-time fixture home');
   });
 });
@@ -422,15 +422,21 @@ test.describe('morph continuity hardening (ADR-0121, 0.42.0-alpha.5)', () => {
   });
 
   test('a missing region target falls back to a full navigation (#553)', async ({ page }) => {
-    await page.goto('/regions');
-    await page.evaluate(() => {
-      (window as unknown as { __stillHere: number }).__stillHere = 1;
-    });
-    await page.click('#missing');
-    // Navigation wipes the JS context; a morph would have kept it.
-    await page.waitForFunction(
-      () => (window as never as { __stillHere?: number }).__stillHere === undefined,
-    );
+    await openEnhancedPage(page, '/regions');
+    const [post, document] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === 'POST'),
+      page.waitForResponse(
+        (response) =>
+          response.request().isNavigationRequest() && response.frame() === page.mainFrame(),
+      ),
+      page.waitForEvent('load'),
+      page.click('#missing'),
+    ]);
+    expect(post.status()).toBe(422);
+    expect(post.request().isNavigationRequest()).toBe(false);
+    expect(document.request().method()).toBe('GET');
+    expect(document.status()).toBe(200);
+    expect(document.url()).toBe(post.url());
     await expect(page.locator('#banner')).toHaveText('echo=');
   });
 

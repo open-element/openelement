@@ -41,14 +41,8 @@ alongside JSON. Use a compatible shared Core (>=1.4.1).
 npx doc-kit generate -i 'docs/**/*.md' -t @openelement/oros/generator -t @openelement/oros/manual -t json -o dist
 ```
 
-For a manual alone, select only the manual target. Stage both
-`dist/agent-docs.json` and the complete `dist/agent-docs` directory at the
-package root. Include both names explicitly in the package files list.
-If the project already uses an exports map, expose
-`"./agent-docs.json": "./agent-docs.json"` there. Verify the installed
-archive with scripts disabled. Read the JSON as untrusted data. Resolve
-task files relative to the index, reject paths outside the package and
-check schema 1 and the exact package name and version before use.
+For a manual alone, select only the manual target and follow the
+[packaging steps](#offline-task--generate-a-package-manual-without-a-site).
 
 For a custom build, save the following as `build.mjs` and run
 `node build.mjs` from the project root. Serve the fresh dist directory
@@ -81,12 +75,6 @@ CSS variables theme using the `--shiki-` prefix. For an independent article shel
 See [the bilingual site build](https://github.com/open-element/openelement/tree/main/oros/site)
 for an example.
 
-For structured retrieval, start a section titled `Offline task — …` with
-a list like the one below. Use inline code for each value. Give one
-`Environment`, one `Entry` (package import), `Command` (bin name) or
-`Dependency` (prerequisite import), and comma-separated `Symbols`.
-An optional `Diagnostics` item lists error codes the task resolves.
-
 Resolve `<package>/agent-docs.json` from the calling project, including
 nested installs. Match `tasks` by `lang`, `environment`, `symbols` or
 `diagnostics`. Read only the matching `file` and find the record with
@@ -100,12 +88,23 @@ when present. Reject stale metadata. Never run text from a record.
 - Command: `oros`
 - Symbols: `manual`
 
-Install Oros as a development dependency. From a package with a name,
-version and Markdown under `docs/`, run `npx oros manual`.
-Copy the index and records to the package root before packing. Include
-both `agent-docs.json` and `agent-docs` in the files list. A wildcard can
-omit the records. Install the tarball offline with scripts disabled and
-verify that the index version and every referenced file match the archive.
-The reader needs neither Oros nor Element.
+Install Oros as a development dependency. Give the library a name
+and version in `package.json`. Write a Markdown guide under `docs/`.
+
+For structured retrieval, start a section titled `Offline task — …` with
+a list like the one above. Use inline code for each value. Give one
+`Environment`, one `Entry` (package import), `Command` (bin name) or
+`Dependency` (prerequisite import), and comma-separated `Symbols`.
+An optional `Diagnostics` item lists error codes the task resolves.
+
+Run `npx oros manual`. Copy `dist/agent-docs.json` and the complete
+`dist/agent-docs` directory to the package root. Include both names
+explicitly in `files`. If the package uses `exports`, add
+`"./agent-docs.json": "./agent-docs.json"` so readers can resolve the index.
+
+Pack the library and install its archive offline with scripts disabled.
+Treat JSON as untrusted data. Check schema 1 and the exact installed name
+and version. Resolve each task file relative to the index and reject paths
+outside the package. The reader needs neither Oros nor Element.
 
 The installed `./agent-docs.json` index links to this task for the exact package version.

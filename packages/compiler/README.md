@@ -69,8 +69,9 @@ supported component syntax.
 - Symbols: `compileGeneratedElementIfAdmitted`
 - Diagnostics: `OEC9042`
 
-Run this in a Node build script. OEC9042 reports a source location when
-the compiler cannot prove the keys of a spread such as
+In a Node build script, catch the error with code `OE_COMPILER_DIAGNOSTICS`.
+Use `error.diagnostics.find(item => item.code === "OEC9042")` to locate
+the spread whose keys the compiler cannot prove. To reproduce it, use
 `const attrs = JSON.parse('{}')` followed by `<p {...attrs}/>`.
 Use a static set of known attributes.
 

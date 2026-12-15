@@ -1077,3 +1077,54 @@ navigation before comparing the repeat visit. This adds three lines
 to the code inventory. The example manifests add three net JSON lines.
 The candidate override values remain a separate place to audit on
 tooling upgrades. Requalify the combined SHA after these changes.
+
+### Independent installed readers on 40c7f6c70
+
+Three readers used only offline installs of the seven archives with
+scripts disabled, Node 26.15.0, npm 11.16.0, Vite 8.1.6, Playwright
+1.59.1 and TypeScript 6.0.3. The indexes report framework Alpha19
+and Oros 0.1.0. Use a fresh directory, install all seven local archives
+with npm install --offline --ignore-scripts, and run each trial from
+its own child directory. No Hono package was present. These are staged
+archives, not a post-publication trial.
+
+| Reader | README bytes | Index + matched record bytes | Executed result |
+| --- | --- | --- | --- |
+| Element and UI | 13688 | 5828 | Chromium 147 retained readable text, upgraded, copied and selected local constructors |
+| Router | 12259 | 2741 | POST 200, HEAD 405, Allow POST, null body, missing route 404 |
+| Compiler | 4716 | 1992 | Unsafe spread reported OEC9042 at source, fixed code generated |
+| Protocol | 6149 | 4028 | Strict NodeNext diagnostic import passed |
+| Create and Oros | 13249 | 2904 | Two starter pages built and a separate installed library returned 12 after correcting its import |
+
+Each count compares full installed README.md with agent-docs.json plus
+the JSON file named by its task. The first reader also inspected the
+9,395-byte UI CEM and used two subclasses from one build. The third
+reader added 2,805 package manifest bytes and authored both sides of
+the named import exercise. The starter needed its own installed dev
+dependencies, including Tailwind's Vite plugin. The cache was populated.
+Do not infer cold offline installation or universal discovery success.
+
+Repacking Protocol in a temporary directory with a simulated later
+version first failed the stale index check. Regenerating through
+stageManual let two consumers resolve their own installed diagnostic
+imports and one upgrade in place. Removing diagnostics, substituting
+a stale version, unknown schema, path escapes or malformed records
+failed verification. The nested install test covers changing entry names.
+
+The readers found two stale caret statements in Create and missing
+lookup details in Compiler and Oros. Move setup and export guidance
+into the indexed section, correct the range and distinguish the thrown
+error code from its diagnostics. Repeat with fresh archive hashes.
+The code inventory is 423,549 lines. The 422,433 existing lines after
+the shared charge are 155 below Alpha19 and 47 below pre-project main.
+
+[Full CI on 40c7f6c70](https://github.com/open-element/openelement/actions/runs/49511335289/job/152426657767)
+failed in Firefox. A separate HTTP client disconnected during the static
+GET. The diagnostic run timed out setting a window property in a different
+test. Assert the actual browser response against the static file, cache
+policy and rendered marker. For a missing region, observe enhancement
+readiness, a non-navigation 422 POST, a main document GET to the same URL,
+status 200 and the new load event. The two revised tests passed 18 cases
+across three engines and three runs without retries. The six additional
+test lines bring gross and adjusted counts to 423,555 and 422,439.
+Re-run full gates on this new revision. The prior results are diagnostic.

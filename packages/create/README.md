@@ -65,9 +65,6 @@ Non-interactive runs (CI, packed consumers) behave identically.
 npx @openelement/create my-app --no-install --no-git -t showcase
 ```
 
-The starter writes caret ranges for the OpenElement packages based on the
-scaffold's release.
-
 The canonical install command is exported from `@openelement/create/install-command` (one builder, every documented copy derives from it).
 
 ## The bootstrap is a plain npm invocation; the generated project is Node
@@ -106,9 +103,7 @@ builds the starter against the checkout’s packages.
 
 ## What It Creates
 
-- `package.json` - starter dependencies (`@openelement/*` with caret ranges
-  over the generated-from release)
-  and the lifecycle scripts
+- `package.json` - starter dependencies and lifecycle scripts
   (`dev`/`fmt`/`lint`/`typecheck`/`test`/`build`/`start`; `dev`, `build` and
   `start` run the router's `oe` bin, `fmt`/`lint` run `oxfmt`/`oxlint`)
 - `tsconfig.json` - the type-check surface for `npm run typecheck`: JSX authoring
@@ -154,8 +149,10 @@ MIT
 - Command: `create-openelement`
 - Symbols: `--no-install`
 
-Use Node and npm in an empty parent directory. With this package installed,
-run `npm exec --offline -- create-openelement my-app`. The scaffolder installs
+The generated `@openelement/*` dependencies use `>=` with the scaffolder’s
+release as the minimum version. Use Node and npm in an empty parent directory.
+With this package installed, run
+`npm exec --offline -- create-openelement my-app`. The scaffolder installs
 project dependencies, so a fresh dependency cache requires network access.
 Use `--no-install` to scaffold offline and install from a populated cache
 before building. If the destination exists, choose an unused directory. In the generated
