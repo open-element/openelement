@@ -4,7 +4,7 @@ Project scaffolding CLI for openElement applications.
 
 Docs and guides: <https://openelement.org>.
 
-Use `npm create @openelement@latest` to run the latest published starter.
+The default command currently runs `@openelement/create@1.0.0-alpha.20`.
 Check the current tags with `npm view @openelement/create dist-tags`.
 
 `@openelement/create` defaults to the showcase starter with a static-first landing page with two islands, a static
