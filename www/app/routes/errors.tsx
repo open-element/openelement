@@ -1,5 +1,6 @@
 /** The diagnostics registry projects the generated compiler and runtime code lists. */
-import { escapeHtml, trustedHtml, type TrustedHtml } from '@openelement/element';
+import { trustedHtml, type TrustedHtml } from '@openelement/element';
+import { renderDiagnostics } from '@openelement/oros/reference';
 import { definePage } from '@openelement/router';
 import { recoveryFor, recoveryGuides } from '#site-ui/error-recovery.ts';
 import { siteHead } from '#site-ui/head.ts';
@@ -78,76 +79,82 @@ const content = {
   },
 } as const;
 
-interface RuntimeCheck {
-  id: string;
-  nextStep: string;
-  guideHref: string;
-  guideLabel: string;
-}
-
-function compilerLocations(occurrences: readonly { path: string; line: number }[]): string {
-  const byFile = new Map<string, number[]>();
-  for (const { path, line } of occurrences) {
-    const lines = byFile.get(path);
-    if (lines) lines.push(line);
-    else byFile.set(path, [line]);
-  }
-  return Array.from(byFile, ([path, lines]) => `${path}:${lines.join(', ')}`).join('\n');
-}
-
-function renderRuntimeCodes(locale: SiteLocale): TrustedHtml {
+function diagnosticSections(locale: SiteLocale) {
   const copy = content[locale];
-  const checks = new Map<string, RuntimeCheck>();
-  const link = (href: string, label: string) =>
-    `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
-  const rows = errorCodes.runtime.map((record) => {
-    const help = recoveryFor(record.value, record.family, locale);
-    const description = help.meaning || record.summary.replaceAll('`', '');
-    const sourceSummary = locale === 'zh' && !help.meaning;
-    const guideHref = siteHref(help.guide.href, locale);
-    const guideLabel = help.guide.label;
-    const checkId = help.fallbackStage && `runtime-check-${help.fallbackStage}`;
-    if (checkId && !checks.has(checkId)) {
-      checks.set(checkId, { id: checkId, nextStep: help.nextStep, guideHref, guideLabel });
-    }
-    const message = description
-      ? sourceSummary
-        ? `<p lang="en"><b lang="zh">${escapeHtml(copy.sourceSummaryLabel)}</b> ${escapeHtml(description)}</p>`
-        : `<p>${escapeHtml(description)}</p>`
-      : '';
-    const recovery = checkId
-      ? link(`#${checkId}`, guideLabel)
-      : `<dl><dt>${escapeHtml(copy.nextStepLabel)}</dt><dd><p>${escapeHtml(help.nextStep)}</p>${link(guideHref, guideLabel)}</dd></dl>`;
-    const declarationHref = `https://github.com/open-element/openelement/blob/main/${record.path}#L${record.line}`;
-    const declaration =
-      record.family === 'DirectFrameworkError'
-        ? escapeHtml(copy.declarationLabel)
-        : `<code>${escapeHtml(`${record.family}.${record.name}`)}</code>`;
-    return (
-      `<article tabindex="-1" id="${escapeHtml(record.value)}">` +
-      `<h3>${link(`#${record.value}`, record.value)}</h3>${message}${recovery}` +
-      `<a href="${escapeHtml(declarationHref)}">${declaration}</a></article>`
+  function recovery(code: string, family: string) {
+    const { meaning, nextStep, guide, fallbackStage } = recoveryFor(code, family, locale);
+    const source = locale === 'zh' && !meaning;
+    return {
+      meaning,
+      source,
+      fallbackStage,
+      guidance: {
+        nextStep,
+        guide: { label: guide.label, href: siteHref(guide.href, locale) },
+        messageLang: source ? 'en' : undefined,
+      },
+    };
+  }
+  const diagnostics = errorCodes.diagnostics.map((record) => {
+    // TypeScript supplies the original message. The catalog only has the expression.
+    const parser = record.occurrences.some(
+      (site) =>
+        site.path.includes('/semantic-core/') &&
+        site.message === 'ts.flattenDiagnosticMessageText(…)',
     );
+    const { meaning, source, guidance } = recovery(record.code, 'compiler');
+    const variants = parser ? '' : record.messages.join('\n');
+    return {
+      code: record.code,
+      message: meaning || record.summary,
+      messageLabel: source ? copy.sourceSummaryLabel : copy.messageLabel,
+      family: record.code.startsWith(compilerGrammarPrefix) ? copy.grammarLabel : '',
+      ...guidance,
+      details: {
+        label: variants ? copy.detailsLabel : copy.sourceDetailsLabel,
+        variants,
+        lang: 'en',
+        locationsLabel: copy.locationsLabel,
+        locations: record.occurrences,
+      },
+    };
   });
-  const commonChecks = Array.from(
-    checks.values(),
-    (check) =>
-      `<div id="${escapeHtml(check.id)}" tabindex="-1" class="mt-4 scroll-mt-[calc(var(--nav-height)+1rem)]">` +
-      `<dt class="font-semibold">${escapeHtml(check.guideLabel)}</dt>` +
-      `<dd class="max-w-[68ch] text-muted-foreground"><p>${escapeHtml(check.nextStep)}</p>` +
-      `<a class="text-primary underline underline-offset-4" href="${escapeHtml(check.guideHref)}">${escapeHtml(check.guideLabel)}</a></dd></div>`,
-  );
-  // Like the API registry, the compiled page consumes one SSR fragment. The
-  // runtime rows can then share checks without emitting empty list fields.
-  return trustedHtml(
-    `<h2 id="runtime-codes-heading" class="m-0 text-2xl font-bold">${escapeHtml(copy.runtimeTitle)}</h2>` +
-      `<p class="mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground">${escapeHtml(copy.runtimeHelp)}</p>` +
-      rows.join('') +
-      `<p class="mt-4 text-sm"><a class="text-primary underline underline-offset-4" href="#error-lookup">${escapeHtml(copy.lookupAgain)}</a></p>` +
-      `<section aria-labelledby="runtime-checks-heading" class="mt-8">` +
-      `<h3 id="runtime-checks-heading" class="text-xl font-bold">${escapeHtml(copy.commonChecks)}</h3>` +
-      `<dl class="text-sm">${commonChecks.join('')}</dl></section>`,
-  );
+  const runtime = errorCodes.runtime.map((record) => {
+    const { meaning, source, guidance, fallbackStage } = recovery(record.value, record.family);
+    const named = record.family !== 'DirectFrameworkError';
+    return {
+      code: record.value,
+      message: meaning || record.summary.replaceAll('`', ''),
+      sourceLabel: source ? { lang: locale, label: copy.sourceSummaryLabel } : undefined,
+      checkId: fallbackStage && `runtime-check-${fallbackStage}`,
+      ...guidance,
+      declaration: {
+        href: `https://github.com/open-element/openelement/blob/main/${record.path}#L${record.line}`,
+        code: named,
+        label: named ? `${record.family}.${record.name}` : copy.declarationLabel,
+      },
+    };
+  });
+  return {
+    compilerHtml: trustedHtml(
+      renderDiagnostics(diagnostics, {
+        heading: {
+          id: 'compiler-codes-heading',
+          title: copy.compilerTitle,
+          help: copy.compilerHelp,
+        },
+        nextStepLabel: copy.nextStepLabel,
+      }),
+    ),
+    runtimeHtml: trustedHtml(
+      renderDiagnostics(runtime, {
+        heading: { id: 'runtime-codes-heading', title: copy.runtimeTitle, help: copy.runtimeHelp },
+        nextStepLabel: copy.nextStepLabel,
+        back: { href: '#error-lookup', label: copy.lookupAgain },
+        checks: { id: 'runtime-checks-heading', title: copy.commonChecks },
+      }),
+    ),
+  };
 }
 
 export function PageErrors(props: {
@@ -157,30 +164,13 @@ export function PageErrors(props: {
   lookupLabel: string;
   lookupSubmit: string;
   lookupExample: string;
-  compilerTitle: string;
-  compilerHelp: string;
+  compilerHtml: TrustedHtml;
   internalTitle: string;
   internalCompiler: string;
   internalFollowup: string;
   handlingHref: string;
   handlingLink: string;
   runtimeHtml: TrustedHtml;
-  diagnostics: Array<{
-    code: string;
-    anchor: string;
-    message: string;
-    variants: string;
-    sites: string;
-    family: string;
-    messageLabel: string;
-    messageLang?: 'en';
-    nextStep: string;
-    nextStepLabel: string;
-    guideHref: string;
-    guideLabel: string;
-    detailsLabel: string;
-    locationsLabel: string;
-  }>;
 }) {
   return (
     <div class='page-errors text-foreground' data-registry='errors' data-pagefind-body>
@@ -204,39 +194,9 @@ export function PageErrors(props: {
           id='error-codes'
           class='mb-12 scroll-mt-[calc(var(--nav-height)+1rem)]'
           aria-labelledby='compiler-codes-heading'
-        >
-          <h2 id='compiler-codes-heading' class='m-0 text-2xl font-bold'>
-            {props.compilerTitle}
-          </h2>
-          <p class='mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground'>{props.compilerHelp}</p>
-          {props.diagnostics.map((code) => (
-            <article id={code.code} tabindex='-1' key={code.code}>
-              <h3>
-                <a href={code.anchor}>{code.code}</a>
-              </h3>
-              <p class='error-family'>{code.family}</p>
-              <dl>
-                <dt>{code.messageLabel}</dt>
-                <dd lang={code.messageLang}>{code.message}</dd>
-              </dl>
-              <dl>
-                <dt>{code.nextStepLabel}</dt>
-                <dd>
-                  <p>{code.nextStep}</p>
-                  <a href={code.guideHref}>{code.guideLabel}</a>
-                </dd>
-              </dl>
-              <details>
-                <summary>{code.detailsLabel}</summary>
-                <p lang='en'>{code.variants}</p>
-                <dl>
-                  <dt>{code.locationsLabel}</dt>
-                  <dd>{code.sites}</dd>
-                </dl>
-              </details>
-            </article>
-          ))}
-        </section>
+          innerHTML={props.compilerHtml}
+          trustedHtml
+        ></section>
         <section
           id='runtime-codes'
           class='scroll-mt-[calc(var(--nav-height)+1rem)]'
@@ -295,36 +255,7 @@ export default definePage(PageErrors, {
           depth: '3',
         },
       ],
-      diagnostics: errorCodes.diagnostics.map((record) => {
-        // The parser passes through a TypeScript message specific to the input.
-        // Generated source excerpts for this code are expressions, not messages.
-        const fromTypeScriptParser = record.occurrences.some(
-          (site) =>
-            site.path.includes('/semantic-core/') &&
-            site.message === 'ts.flattenDiagnosticMessageText(…)',
-        );
-        const help = recoveryFor(record.code, 'compiler', resolved);
-        const variants = fromTypeScriptParser ? '' : record.messages.join('\n');
-        return {
-          code: record.code,
-          anchor: `#${record.code}`,
-          message: help.meaning || record.summary,
-          messageLabel: help.meaning
-            ? copy.messageLabel
-            : copy.sourceSummaryLabel || copy.messageLabel,
-          messageLang: resolved === 'zh' && !help.meaning ? ('en' as const) : undefined,
-          nextStep: help.nextStep,
-          nextStepLabel: copy.nextStepLabel,
-          guideHref: siteHref(help.guide.href, resolved),
-          guideLabel: help.guide.label,
-          detailsLabel: variants ? copy.detailsLabel : copy.sourceDetailsLabel,
-          locationsLabel: copy.locationsLabel,
-          variants,
-          sites: compilerLocations(record.occurrences),
-          family: record.code.startsWith(compilerGrammarPrefix) ? copy.grammarLabel : '',
-        };
-      }),
-      runtimeHtml: renderRuntimeCodes(resolved),
+      ...diagnosticSections(resolved),
       handlingHref: siteHref(recoveryGuides.envelope[resolved].href, resolved),
       handlingLink: recoveryGuides.envelope[resolved].label,
       locale: resolved,

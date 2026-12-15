@@ -104,6 +104,14 @@ Done.
     join(author, 'build.mjs'),
     `
     import {buildSite} from '@openelement/oros/generator';
+    import {renderApiReference, renderDiagnostics} from '@openelement/oros/reference';
+    import assert from 'node:assert/strict';
+    const api = renderApiReference([{id:'tiny', name:'tiny', subpaths:[{label:'root', exports:[
+      {anchor:'api-tiny-read',name:'read',signature:'read(): string',summary:'Read a value.'}
+    ]}]}]);
+    assert.ok(api.includes('id="api-tiny-read"') && api.includes('Read a value.'), api);
+    const diagnostic = renderDiagnostics([{code:'T001',message:'Read failed.',nextStep:'Check the path.',guide:{href:'/help',label:'Help'}}]);
+    assert.ok(diagnostic.includes('Check the path.') && diagnostic.includes('href="/help"'), diagnostic);
     await buildSite({output: 'preview', search: true, base: '/library/', language: path => path.endsWith('.zh') ? 'zh' : 'en'});
   `,
   );

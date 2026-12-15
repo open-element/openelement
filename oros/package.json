@@ -6,12 +6,15 @@
   "type": "module",
   "exports": {
     "./generator": "./generator.mjs",
+    "./reference": "./reference.mjs",
     "./manual": "./manual.mjs",
     "./agent-docs.json": "./agent-docs.json"
   },
   "files": [
     "generator.mjs",
     "generator.d.mts",
+    "reference.mjs",
+    "reference.d.mts",
     "manual.mjs",
     "pages.mjs",
     "search.mjs",

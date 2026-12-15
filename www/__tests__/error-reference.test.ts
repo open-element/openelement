@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
+import { renderDiagnostics } from '@openelement/oros/reference';
 import { errorCodes } from '../app/data/_generated-error-codes.ts';
 import {
   compilerRecovery,
@@ -60,3 +61,19 @@ test('the artifact consumed by /errors is current and two generations agree', as
   expect(renderErrorCodesModule(first)).toBe(renderErrorCodesModule(second));
   expect(onDisk).toBe(renderErrorCodesModule(first));
 }, 15_000);
+
+test('diagnostics reject unsafe recovery URLs and conflicting advice on a shared anchor', () => {
+  const record = {
+    code: 'E1',
+    message: 'failed',
+    nextStep: 'retry',
+    checkId: 'common',
+    guide: { label: 'Help', href: '/guide/' },
+  };
+  expect(() =>
+    renderDiagnostics([{ ...record, guide: { label: 'Help', href: 'java\nscript:alert(1)' } }]),
+  ).toThrow(/URL/);
+  expect(() => renderDiagnostics([record, { ...record, code: 'E2', nextStep: 'stop' }])).toThrow(
+    /conflicting/,
+  );
+});

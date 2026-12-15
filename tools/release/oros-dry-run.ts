@@ -34,7 +34,7 @@ export async function dryRunOros(root: string) {
   };
   verifyManual(read);
   const { exports } = JSON.parse(read('package.json')!);
-  for (const key of ['./generator', './manual']) {
+  for (const key of ['./generator', './manual', './reference']) {
     if (typeof exports[key] !== 'string' || !read(exports[key].slice(2))) {
       throw new Error(`Oros archive is missing ${key}`);
     }
