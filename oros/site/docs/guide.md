@@ -1,82 +1,70 @@
 ---
-title: Site guide
+title: Pages and navigation
 lang: en
 order: 2
 translationKey: guide
 ---
 
-# A bilingual site with search
+# Add a page to the sidebar
 
-Give a reader who switches languages the same page in translation. Then add a header and a search index without making navigation depend on JavaScript.
+Each document becomes a page. Give it a title and a position in the sidebar, then link to it from the home page. You can follow this example in the [starter](./index.md).
 
-## Start from the example
+## Create a page
 
-For a new project without a `docs` directory, install Oros and run
-`npx oros init`. It creates English and Chinese pages, an API example
-and one `oros.config.mjs`. Existing files stay untouched.
+Save this as `docs/reset.md`. The starter already has three pages, so use `order: 4` to put this one last.
 
-Run `npx oros dev` to edit Markdown. If a link breaks, correct the target
-and save again. The preview reloads after a successful build. Set
-`base` in the configuration to your deployment directory, such as
-`/library/`. Restart dev after changing the config.
-
-```sh
-npx oros build
-npx oros preview
-```
-
-Preview serves your last build. Stop it with Ctrl+C. The remaining
-instructions show how to configure an existing project.
-
-## Pair the pages
-
-Start with the [first site](./index.md). Replace the front matter above the first heading of `docs/index.md`.
-
-```yaml
+```md
 ---
-title: Counter
+title: Reset
 lang: en
-order: 1
-translationKey: counter
+order: 4
+translationKey: reset
 ---
+
+# Reset the counter
+
+## Start at zero
+
+Call `count(0)` to begin a new sequence at 1.
 ```
 
-Create `docs/zh/index.md` with a translated title and body. Change `lang` to `zh`, keeping the same `translationKey` and numeric `order`. Use a different key for each new topic. Link to sibling files with relative paths like `[Reset](./reset.md)` once you have written both pages.
+The file path determines the URL. At the site root, `docs/reset.md` becomes `/reset.html`. You can change the sidebar title without changing the link.
 
-## Add a theme
+## Link to a section
 
-Put a stylesheet at `public/theme.css`. For a custom build, create `build.mjs` in your library root and change the origin to your own host. Oros includes the search indexer.
+Add a sentence to `docs/index.md`.
 
-```js
-import { buildSite } from '@openelement/oros/generator';
-
-function header({ lang }) {
-  return lang === 'zh' ? '计数器' : 'Counter';
-}
-
-await buildSite({
-  base: '/',
-  search: true,
-  title: 'Counter',
-  origin: 'https://docs.example.org',
-  assets: 'public',
-  stylesheet: '/theme.css',
-  header,
-});
+```md
+Want to start again? [Start at zero](./reset.md#start-at-zero).
 ```
 
-Oros copies the contents of `public/` into the output. Keep private files out of that directory. The header callback returns trusted HTML. Use fixed strings or escape any data you insert.
+Use the source filename in Markdown. Oros rewrites the link to the output page. If the build reports a missing section, check the target heading and copy its anchor from the rendered page. A renamed heading can change that anchor.
 
-## Verify the build
+## Add a translation
 
-Run `node build.mjs` against a fresh output directory. Serve `dist` over HTTP. Visit the English page, switch to Chinese and follow the link back. Check these paths independently.
+Save this as `docs/zh/reset.md`. Both files use the same `translationKey`. That’s how the language switcher knows to keep you on the reset page.
 
-- With JavaScript off, read both pages and follow heading links.
-- With JavaScript on, search for a term from the current language. Open the matching page.
-- If search returns nothing, check the HTML language and inspect `dist/pagefind/pagefind-entry.json` for the language and page count.
+```md
+---
+title: 重置
+lang: zh
+order: 4
+translationKey: reset
+---
 
-If Router writes more pages after Oros runs, leave `search` off and call [indexSite](./reference.md) once after the final HTML is in place.
+# 重置计数器
 
-## Local archive
+## 从零开始
 
-Follow [the preview steps](./index.md#install-the-preview) to produce `{{OROS_ARCHIVE}}`. The same archive can [generate an offline manual](./manual.md#generate-the-records).
+调用 `count(0)`，新一轮计数从 1 开始。
+```
+
+Open **Reset**, switch to Chinese and follow the link back to English. The sidebar follows the page language. Each new topic needs its own key.
+
+## Choose a file format
+
+- Use `.md` for headings, links, lists and fenced code. Put HTML examples in code fences.
+- Use `.mdoc` for Markdoc tags that you map to elements in the configuration.
+- Use `.mdx` for JavaScript expressions and imported components. Only enable it for trusted authors and modules. The build runs their code.
+
+Try the [MDX and Markdoc examples](./reference.md#mdx-and-markdoc), or [enable search and style the site](./customize.md).

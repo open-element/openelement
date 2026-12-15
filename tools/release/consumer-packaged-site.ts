@@ -42,7 +42,7 @@ async function verifyDocumentation(output: string) {
         await input.fill('npm pack');
         await input.press('Enter');
         await page.waitForURL('**/zh/manual.html#*');
-        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#验证安装包');
+        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#验证归档文件');
         await page.keyboard.press('Control+k');
         await input.fill('missing');
         await input.press('Escape');
@@ -51,7 +51,7 @@ async function verifyDocumentation(output: string) {
         await input.fill('安装');
         await input.press('Enter');
         await page.waitForURL('**/zh/#*');
-        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#安装预览版');
+        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#在已有项目中安装-oros');
         await page.evaluate(() => {
           Object.defineProperty(navigator, 'clipboard', {
             value: {
@@ -62,7 +62,7 @@ async function verifyDocumentation(output: string) {
         await page.locator('.oros-copy').first().click();
         assert.equal(
           await page.evaluate(() => window.getSelection()?.toString()),
-          'node oros/stage.js .',
+          'npm create @openelement@latest my-docs -- --template oros\ncd my-docs\nnpm run dev',
         );
         await page.goto(server.origin + '/zh/reference.html#buildsite');
         const toc = page.locator('.oros-outline');

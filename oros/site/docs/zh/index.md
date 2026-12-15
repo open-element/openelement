@@ -5,85 +5,15 @@ order: 1
 translationKey: index
 ---
 
-# 用 Oros 构建第一个文档站
+# 搭建第一个文档站
 
-准备好 Node.js 24.2 或更高版本和 pnpm。从 openElement 源码构建预览版后，在自己的项目里安装一个压缩包，就能把 Markdown 文件生成网页。
+Oros 将 Markdown 文件转换成静态网站。你正在读的这一页也是用 Oros 构建的。跟着下面的步骤，你会改好首页，在浏览器里看到变化，再生成可以直接部署的 HTML。
 
-## 安装预览版
+准备好 Node.js 24.2 或更高版本和 npm。根据你是否已有项目，选择下面一种方式。
 
-下载 [Alpha20 源码](https://github.com/open-element/openelement/tree/codex/alpha20-integration)。在仓库根目录按[开发环境说明](https://github.com/open-element/openelement/blob/codex/alpha20-integration/CONTRIBUTING.md)准备 Node.js 和 pnpm，运行 `pnpm install --frozen-lockfile`，再打包。
+## 新建文档站
 
-```sh
-node oros/stage.js .
-```
-
-将生成的 `{{OROS_ARCHIVE}}` 复制到含 `package.json` 的项目目录。在该目录安装并核对命令行帮助。
-
-```sh
-npm install -D ./{{OROS_ARCHIVE}}
-npx oros --help
-```
-
-确认帮助里列出了 `build` 和 `preview`。
-
-## 选择输出目录
-
-Oros 默认将站点写入 `dist`。如果你的库已经在用这个目录，请保留原有文件。在 `package.json` 旁新建 `oros.config.mjs` 并写入以下配置。已有配置时，只需添加 `output` 字段。
-
-```js
-export default { output: 'docs-dist' };
-```
-
-请为站点选一个专用的空目录。采用上面的配置后，下文中的 `dist` 都要换成 `docs-dist`。
-
-## 写一个页面
-
-新建 `docs/index.md`。为每页写一个标题，使用相对路径链接到其他 Markdown 文件。构建时 Oros 会检查这些链接与标题锚点。
-
-```md
----
-lang: zh
----
-
-# 计数器
-
-调用 `count(2)` 得到 `3`。
-
-## 重置
-
-再次传入起始值即可重新计数。
-```
-
-请把 HTML 示例放在围栏代码块中。组件用法见 [MDX 与 Markdoc](./reference.md#mdx-与-markdoc)。
-
-## 构建并检查
-
-在库的根目录运行以下命令。
-
-```sh
-npx oros build
-npx oros preview
-```
-
-在浏览器中打开终端显示的本地地址，访问 `/index.html`。在本页目录里找到**重置**，禁用 JavaScript 后刷新，展开**本页目录**，确认链接仍能跳转。在 `dist/articles.json` 里核对标题、语言与章节 ID。如果采用了上面的独立目录配置，请查看 `docs-dist/articles.json`。
-
-按 `Ctrl+C` 停止预览。下一步可以[添加搜索和第二种语言](./guide.md)，或查阅[公开 API](./reference.md)。
-
-## 发布到 npm 后
-
-### 为已有库添加文档
-
-Oros 0.1.0 发布到 npm 后，在已有库的根目录安装这一个开发依赖。
-
-```sh
-npm install -D @openelement/oros
-```
-
-接下来[选择输出目录](#选择输出目录)，再写第一页。只想随库发布文档？可以单独生成[离线手册](./manual.md)。
-
-### 新建文档站
-
-Alpha20 脚手架与 Oros 0.1.0 均发布到 npm 后，可用以下命令创建项目。
+在存放项目的目录里运行以下命令。
 
 ```sh
 npm create @openelement@latest my-docs -- --template oros
@@ -91,4 +21,47 @@ cd my-docs
 npm run dev
 ```
 
-编辑 `docs/index.md` 并保存，浏览器会自动刷新。运行 `npm run build` 和 `npm run preview` 检查静态站点。模板已经包含 Oros，可以直接[添加搜索](./guide.md)。
+打开终端显示的本地地址。模板已经配好了中英文页面、搜索和 API 示例。切换到中文，接着[修改首页](#修改首页)。
+
+## 在已有项目中安装 Oros
+
+进入 `package.json` 所在目录，运行下面的命令就能安装 Oros。它是项目唯一需要的文档开发依赖。
+
+```sh
+npm install -D @openelement/oros
+```
+
+如果还没有文档，运行 `npx oros init` 生成示例页面和配置。如果已有 `docs/` 目录，跳过初始化，直接使用自己的文件。确保 `docs/index.md` 包含一个一级标题。
+
+如果项目已经把代码输出到 `dist/`，请在首次构建前用 `oros.config.mjs` 为文档指定单独的目录。
+
+```js
+export default { output: 'docs-dist' };
+```
+
+运行 `npx oros dev` 启动开发服务器。
+
+## 修改首页
+
+使用双语模板时，打开 `docs/zh/index.md`。如果你只有一个首页，就打开 `docs/index.md`。在一级标题下面加上这段内容。
+
+```md
+## 试试计数器
+
+从 2 开始。调用 `count(2)`，你会得到 3。
+```
+
+保存后浏览器会自动刷新。你可以在本页目录中看到「试试计数器」。点它，再复制地址栏中的链接，就能把读者直接带到这一节。
+
+## 预览生产版本
+
+按 Ctrl+C 停止开发服务器，在项目根目录运行以下命令。
+
+```sh
+npx oros build
+npx oros preview
+```
+
+打开终端显示的网址。预览服务器读取的是 `dist/` 或你指定的输出目录。修改内容后，重新构建才能在预览里看到变化。
+
+接下来可以[添加页面](./guide.md)、[部署文档站](./deploy.md)，也可以[随 npm 包交付离线手册](./manual.md)。
