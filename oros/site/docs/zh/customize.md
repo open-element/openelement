@@ -20,7 +20,7 @@ export default {
 
 ## 检查搜索索引
 
-按 Ctrl+K 或点击搜索按钮，输入当前语言的短语，选择结果就能跳到对应小节。
+在 macOS 上按 ⌘K，其他系统按 Ctrl+K，或点击搜索按钮，输入当前语言的短语，选择结果就能跳到对应小节。
 
 Oros 用 Pagefind 在本地生成索引。上线时，记得把整个 `pagefind/` 目录和 HTML 一起上传。搜不到某一页时，先看文档的 `lang` 字段，再打开输出目录里的 `pagefind/pagefind-entry.json`，检查各语言的页数。关闭 JavaScript 后，读者仍能通过侧栏和链接浏览文档。
 

@@ -40,6 +40,18 @@ Open the preview at the configured path. Follow a link from the sidebar and refr
 
 For an existing project use `npx oros build` and the directory named by `output`. Upload its contents to the public path. For example, `dist/index.html` should be served at `/library/index.html`.
 
+## Serve the site under a subdirectory
+
+Suppose your main site publishes `public/` at the domain root and your docs live in a separate project. Copy the **contents** of the docs build into the main site’s `public/library/`. Keep the file layout intact and leave out the enclosing `dist` directory.
+
+| File in the docs project | Public path |
+| --- | --- |
+| `dist/index.html` | `/library/` |
+| `dist/guide.html` | `/library/guide.html` |
+| `dist/pagefind/pagefind-entry.json` | `/library/pagefind/pagefind-entry.json` |
+
+Open the second URL directly in a new tab. You should see the starter’s **Preview the site** page. If you see your main site’s home page, check for a catch-all rewrite. Serve existing static files before applying the fallback route.
+
 ## Check the sitemap
 
 Open `/library/sitemap.xml` on your domain. Each translation gets its own URL. Compare a URL with the page’s canonical link. You can inspect [this site’s sitemap](https://oros.openelement.org/sitemap.xml) for an example.

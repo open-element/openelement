@@ -40,6 +40,18 @@ npx oros preview
 
 已有项目可以使用 `npx oros build` 和 `output` 指定的目录。把目录里的内容上传到公开路径。在这个例子中，`dist/index.html` 应当能通过 `/library/index.html` 访问。
 
+## 把站点放到子目录
+
+假设主站已经把 `public/` 发布到域名根目录，文档项目就在主站旁边。把构建产物复制到主站的 `public/library/`，保留文件之间的相对位置。不要把整个 `dist` 文件夹再套进去。
+
+| 文档项目里的文件 | 读者访问的路径 |
+| --- | --- |
+| `dist/index.html` | `/library/` |
+| `dist/zh/guide.html` | `/library/zh/guide.html` |
+| `dist/pagefind/pagefind-entry.json` | `/library/pagefind/pagefind-entry.json` |
+
+在新标签页直接打开第二个地址，应该能看到中文的「预览站点」。如果显示主站首页，检查主站是否把所有请求都重写到了首页。让服务器优先返回已存在的静态文件，再处理主站的兜底路由。
+
 ## 检查站点地图
 
 打开域名下的 `/library/sitemap.xml`，每篇译文都应该有自己的网址。任选一条，核对它是否与页面的规范链接一致。可以对照[本站的站点地图](https://oros.openelement.org/sitemap.xml)。

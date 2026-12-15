@@ -61,6 +61,12 @@ Call `count(0)` to begin a new sequence at 1.
 
 打开「重置」，切换到英文，你会看到 **Reset**。再切回中文，侧栏也会随之更新。添加其他主题时，记得为每个主题取一个新键名。
 
+## 从侧栏切换页面
+
+打开首页，依次点击「重置」和浏览器的后退按钮。在支持 Navigation API 和 URLPattern 的浏览器里，OpenElement Router 会保留侧栏，只更新同一语言下的文章、目录和页面信息。切换语言时会重新加载整页。
+
+复制「重置」的地址，在新标签页里打开。即使关闭 JavaScript，你仍能读到完整的文章。Doc Kit Core 在构建时读取文档信息，OpenElement 用 TSX 组件渲染页面，每篇文档都有自己的 HTML 文件。
+
 ## 选择文件格式
 
 - 用 `.md` 写标题、链接、列表和代码示例。展示 HTML 时，把它放在代码块里。

@@ -20,7 +20,7 @@ Restart the dev server after changing the configuration. To test the production 
 
 ## Check the index
 
-Press Ctrl+K or use the search button. Search for a phrase in the current language. Select a result to jump to its heading.
+Press ⌘K on macOS or Ctrl+K elsewhere, or use the search button. Search for a phrase in the current language. Select a result to jump to its heading.
 
 Oros uses Pagefind to build the index locally. Upload the whole `pagefind/` directory with the HTML. If a page is missing, check its `lang` field and the language counts in `pagefind/pagefind-entry.json` under your output directory. With JavaScript disabled, the sidebar and links still work.
 

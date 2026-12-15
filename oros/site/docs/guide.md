@@ -61,6 +61,12 @@ translationKey: reset
 
 Open **Reset**, switch to Chinese and follow the link back to English. The sidebar follows the page language. Each new topic needs its own key.
 
+## Navigate between pages
+
+From the home page, choose **Reset**, then use your browser’s Back button. In browsers with the Navigation API and URLPattern, OpenElement Router keeps the sidebar in place and updates the article, outline and page metadata. Switching languages loads a new document.
+
+Open the link to **Reset** in a new tab. The full article is available even with JavaScript disabled. At build time Doc Kit Core reads the document metadata and OpenElement renders the TSX layout into a separate HTML file for each page.
+
 ## Choose a file format
 
 - Use `.md` for headings, links, lists and fenced code. Put HTML examples in code fences.
