@@ -77,6 +77,17 @@ try {
   );
   console.log('PASS packaged-ui boundary — no dependency resolves into the repository');
 
+  const uiDir = join(tmp, 'node_modules', '@openelement', 'ui');
+  const cem = JSON.parse(readFileSync(join(uiDir, 'custom-elements.json'), 'utf8'));
+  const entries = cem.modules.flatMap((module: { declarations: unknown[] }) => module.declarations);
+  const block = entries.find((entry: { tagName: string }) => entry.tagName === 'open-code-block');
+  if (
+    entries.length !== 6 ||
+    !block?.members.some((member: { name: string }) => member.name === 'copyLabel') ||
+    block.attributes?.some((attr: { name: string }) => attr.name === 'copyLabel')
+  ) {
+    throw new Error('Expected six UI entries and property-only copyLabel');
+  }
   writeFileSync(
     join(tmp, 'main.ts'),
     `import {
@@ -87,6 +98,15 @@ import OpenDropdown from '@openelement/ui/open-dropdown';
 import { createLogger, type Logger, type ReadonlySignal } from '@openelement/element';
 import type { JSX } from '@openelement/element/jsx-runtime';
 
+${entries
+  .map(
+    ({ name, tagName }: { name: string; tagName: string }) =>
+      `import { ${name} } from '@openelement/ui/${tagName}';
+customElements.define('${tagName}', ${name});`,
+  )
+  .join('\n')}
+new OpenCodeBlockElement().copyLabel = 'Copy code';
+new OpenDropdownElement().anchorName = '--menu';
 const log: Logger = createLogger('consumer');
 log.info('ui consumer booted');
 
@@ -112,7 +132,7 @@ if (manifest.packageName !== '@openelement/ui') throw new Error('unexpected UI m
     formatJson({
       compilerOptions: {
         strict: true,
-        skipLibCheck: true,
+        skipLibCheck: false,
         noEmit: true,
         module: 'NodeNext',
         moduleResolution: 'NodeNext',
@@ -134,7 +154,6 @@ if (manifest.packageName !== '@openelement/ui') throw new Error('unexpected UI m
     'PASS packaged-ui types — fresh TypeScript consumer typechecks against the packed UI declarations',
   );
 
-  const uiDir = join(tmp, 'node_modules', '@openelement', 'ui');
   const pkgJson = JSON.parse(readFileSync(join(uiDir, 'package.json'), 'utf8'));
   const problems: string[] = [];
   const entryPaths: string[] = [];

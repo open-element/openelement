@@ -104,6 +104,7 @@ export interface GeneratedElementFacts {
   readonly ssrHostExport: string | undefined;
   /** Authored JSDoc summary paragraph; `''` when the module has none. */
   readonly description: string;
+  readonly propertyOnly: readonly { name: string; type: string; default: string }[];
   readonly attributes: readonly OpenElementAttribute[];
   readonly slots: readonly OpenElementSlot[];
   readonly cssParts: readonly OpenElementCssPart[];
@@ -447,9 +448,17 @@ export function readGeneratedElementFacts(input: GeneratedElementInput): Generat
   if ('diagnostics' in identity) return { kind: 'refused', diagnostics: identity.diagnostics };
 
   const names = collectSlotAndPartNames(root);
+  const propertyOnly = [];
   const attributes: OpenElementAttribute[] = [];
   for (const property of admission.properties) {
-    if (property.attribute === null) continue; // property-only channel: no attribute
+    if (property.attribute === null) {
+      propertyOnly.push({
+        name: property.name,
+        type: property.type,
+        default: String(property.default ?? ''),
+      });
+      continue;
+    }
     const attribute: OpenElementAttribute = {
       name: property.attribute,
       type: property.type,
@@ -491,6 +500,7 @@ export function readGeneratedElementFacts(input: GeneratedElementInput): Generat
       styles: admission.styles,
       ssrHostExport: emitted.ssrHostExport ?? undefined,
       description: readAuthoredSummary(parsed.sourceFile, defaultExport.node),
+      propertyOnly,
       attributes,
       slots: names.slots.map((name) => ({ name })),
       cssParts: names.cssParts.map((name) => ({ name })),

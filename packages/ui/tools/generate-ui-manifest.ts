@@ -793,6 +793,7 @@ export function buildGeneratedElementDeclaration(
     tagName: facts.tag,
     className: facts.className,
     ...(facts.description === '' ? {} : { description: facts.description }),
+    ...(facts.propertyOnly.length ? { propertyOnly: [...facts.propertyOnly] } : {}),
     ...(facts.attributes.length ? { attributes: [...facts.attributes] } : {}),
     ...(options.events?.length ? { events: [...options.events] } : {}),
     ...(facts.slots.length ? { slots: [...facts.slots] } : {}),

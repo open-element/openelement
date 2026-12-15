@@ -21,10 +21,28 @@ npm install @openelement/ui
 | ----------------- | ------------------- | ---------------------------------------------------------------- |
 | `OpenButton`      | `open-button`       | Button component.                                                |
 | `OpenInput`       | `open-input`        | Input component.                                                 |
-| `OpenCodeBlock`   | `open-code-block`   | Code block with copy behavior; highlighting is the host's build-time step (authored function component; the element class is build-emitted, not exported). |
-| `OpenThemeToggle` | `open-theme-toggle` | Theme switch island (authored function component; the element class is build-emitted, not exported). |
+| `OpenCodeBlock`   | `open-code-block`   | Code block with copy behavior; highlighting is the host's build-time step. |
+| `OpenThemeToggle` | `open-theme-toggle` | Theme switch island. |
 | `OpenDialog`      | `open-dialog`       | Modal/non-modal dialog.                                          |
 | `OpenDropdown`    | `open-dropdown`     | Popover-first dropdown.                                          |
+
+## Native registration in the Alpha20 candidate
+
+Each packed component subpath offers the named constructor listed in
+`custom-elements.json`. Importing it leaves registration to the application.
+The default export remains the authored component.
+
+```ts
+import { OpenCodeBlockElement } from '@openelement/ui/open-code-block';
+
+customElements.define('open-code-block', OpenCodeBlockElement);
+const block = new OpenCodeBlockElement();
+block.copyLabel = 'Copy code';
+```
+
+Set `copyLabel` as a property. It has no HTML attribute. For isolation,
+define the constructor on the native registry associated with your shadow
+root. Leave the readable code in place if the browser lacks scoped registries.
 
 ## Layering contract
 

@@ -246,6 +246,13 @@
       "tagName": "open-code-block",
       "className": "OpenCodeBlockElement",
       "description": "Code block with a copy button.",
+      "propertyOnly": [
+        {
+          "name": "copyLabel",
+          "type": "string",
+          "default": "Copy"
+        }
+      ],
       "slots": [
         {
           "name": ""
@@ -361,6 +368,13 @@
       "tagName": "open-dropdown",
       "className": "OpenDropdownElement",
       "description": "Popover-API dropdown with CSS Anchor Positioning placement.",
+      "propertyOnly": [
+        {
+          "name": "anchorName",
+          "type": "string",
+          "default": ""
+        }
+      ],
       "slots": [
         {
           "name": ""
