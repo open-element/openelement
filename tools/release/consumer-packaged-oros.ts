@@ -191,6 +191,8 @@ Done.
     { cwd: reader },
   );
   for (const [source, reason] of [
+    ['<h2 id="a" id=b>Duplicate</h2>', /raw HTML/],
+    ['[Unsafe](javascript:alert%281%29)', /unsupported URL/],
     ['[Broken](missing.md?x=1#part)', /unknown target/],
     ['![Lost][icon]\n\n[icon]: ./icon.png', /inline image URL/],
     ['---\npath: /next\n---\n# Other', /conflicting document identity/],

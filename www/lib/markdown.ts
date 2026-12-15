@@ -1,5 +1,5 @@
 /**
- * site markdown pipeline — marked + build-time syntax highlighting.
+ * site markdown pipeline — Oros + build-time syntax highlighting.
  *
  * The ONE renderer for every authored Markdown surface (guide, architecture,
  * guide and architecture collections). Code fences are compiled to
@@ -23,7 +23,9 @@
  * same theme variables, one grammar table.
  */
 
-import { Marked, type Tokens } from 'marked';
+import { buildArticles } from '@openelement/oros/generator';
+import { readingChromeStrings } from '../app/site-ui/chrome-strings.ts';
+import { slugifyHeadingId } from '../app/site-ui/article-body.ts';
 import { normalizeSiteHref } from '../app/site-ui/site-url.ts';
 import {
   createCssVariablesTheme,
@@ -120,7 +122,7 @@ const FENCE_LANG_ALIASES: Readonly<Record<string, string>> = {
   css: 'css',
 };
 
-/** Fence languages that are deliberately unhighlighted (marked's plain path). */
+/** Fence languages that are deliberately unhighlighted. */
 const PLAIN_FENCE_LANGS = new Set(['', 'text', 'txt', 'plain', 'plaintext', 'none']);
 
 let highlighterPromise: Promise<Highlighter> | undefined;
@@ -135,44 +137,6 @@ function loadSiteHighlighter(): Promise<Highlighter> {
 
 function normalizeFenceLang(lang: string | undefined): string {
   return (lang ?? '').trim().toLowerCase().split(/\s+/)[0] ?? '';
-}
-
-let markedPromise: Promise<Marked> | undefined;
-
-/**
- * The site's marked instance, ready once the highlighter has loaded. marked's
- * block renderers are strictly synchronous (Parser.parse concatenates
- * strings), so the async engine load happens HERE, before any parse — after
- * which codeToHtml is synchronous and every fence renders in one pass.
- */
-function loadSiteMarkdown(): Promise<Marked> {
-  return (markedPromise ??= loadSiteHighlighter().then(
-    (highlighter) =>
-      new Marked({
-        renderer: {
-          code: (token: Tokens.Code): string | false => renderFence(token, highlighter),
-          // Site-internal links in authored Markdown reach the document in the
-          // outward canonical form (D-02). Returning false keeps marked's own
-          // link serializer (escaping, title, autolinks); mutating the token
-          // first makes that fallback render the normalized target.
-          link: (token: Tokens.Link): string | false => {
-            const normalized = normalizeSiteHref(token.href);
-            if (normalized !== token.href) token.href = normalized;
-            return false;
-          },
-        },
-      }),
-  ));
-}
-
-function renderFence(token: Tokens.Code, highlighter: Highlighter): string | false {
-  const fence = normalizeFenceLang(token.lang);
-  if (PLAIN_FENCE_LANGS.has(fence)) {
-    // Let marked's origin renderer emit its own plain <pre><code> (correct
-    // escaping, no token spans to maintain).
-    return false;
-  }
-  return highlightFenceSource(token.text, fence, highlighter);
 }
 
 function highlightFenceSource(source: string, fence: string, highlighter: Highlighter): string {
@@ -196,7 +160,7 @@ function highlightFenceSource(source: string, fence: string, highlighter: Highli
  * markdown pipeline (the home/contributing page code blocks): same Shiki
  * instance, same `--shiki-*` theme variables, same fail-closed language
  * policy as the fences — never a second highlighter (P6). Pass a language
- * from FENCE_LANG_ALIASES or a plain-text alias to get marked's unhighlighted
+ * from FENCE_LANG_ALIASES or a plain-text alias for the unhighlighted
  * shape; anything else throws, exactly like an unknown fence.
  */
 export async function highlightSiteCode(source: string, lang: string): Promise<string> {
@@ -211,8 +175,25 @@ export async function highlightSiteCode(source: string, lang: string): Promise<s
   return highlightFenceSource(source, fence, highlighter);
 }
 
-/** Render authored Markdown to the site's static article HTML. */
-export async function renderSiteMarkdown(source: string): Promise<string> {
-  const siteMarkdown = await loadSiteMarkdown();
-  return siteMarkdown.parse(source) as string;
+export async function renderSiteArticles(
+  input: string[],
+  transformText: (value: string) => string,
+) {
+  const highlighter = await loadSiteHighlighter();
+  const articles = await buildArticles(input, {
+    reservedIds: ['start', 'page-outline'],
+    headingId: slugifyHeadingId,
+    language: (path) => (path.endsWith('.zh') ? 'zh' : 'en'),
+    sectionAnchor: (lang) => readingChromeStrings(lang).sectionAnchor,
+    normalizeHref: normalizeSiteHref,
+    transformText,
+    highlight(source, lang, fallback) {
+      const fence = normalizeFenceLang(lang);
+      const html = PLAIN_FENCE_LANGS.has(fence)
+        ? fallback
+        : highlightFenceSource(source, fence, highlighter);
+      return `<open-code-block>${html}</open-code-block>`;
+    },
+  });
+  return new Map(articles.map((article) => [article.path, article]));
 }

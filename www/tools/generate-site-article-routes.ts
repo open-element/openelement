@@ -118,7 +118,7 @@ async function collectRoutes(): Promise<ArticleRoute[]> {
     const entries = await loadCollectionData(collection, {
       ...options,
       contentDir: join(siteRoot, options.contentDir),
-      markdown: (content: string) => content,
+      metadataOnly: true,
     });
     routes.push(...routeSetFor(collection, entries));
   }

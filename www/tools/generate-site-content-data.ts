@@ -15,7 +15,7 @@
  *
  * `--check` regenerates in memory and fails on drift.
  */
-import { loadCollectionData, writeCollectionDataModule } from '../lib/content.ts';
+import { loadCollectionData, renderArticles, writeCollectionDataModule } from '../lib/content.ts';
 import { highlightSiteCode } from '../lib/markdown.ts';
 import { quickstartCommandCount } from '../lib/quickstart.ts';
 import { parseNpmTagObservation } from '../lib/npm-tag-observation.ts';
@@ -70,6 +70,7 @@ pnpm exec vp run check`,
 } as const;
 
 const outputs = new Map<string, string>();
+const articles = await renderArticles(join(siteRoot, 'content/docs'));
 for (const name of ['guide', 'architecture'] as const) {
   const options = {
     ...articleCollections[name],
@@ -78,7 +79,7 @@ for (const name of ['guide', 'architecture'] as const) {
   // The loader resolves the site's computed placeholders ({{INSTALL_COMMAND}}
   // among them, #1414) before rendering, so the emitted module already carries
   // the create CLI's canonical string.
-  const entries = await loadCollectionData(name, options);
+  const entries = await loadCollectionData(name, options, articles);
   const output = writeCollectionDataModule(name, entries, options);
   outputs.set(join(siteRoot, `app/data/_generated-${name}-data.ts`), output);
 }

@@ -199,7 +199,7 @@ test('configuration keeps the middleware-use anchor target', async () => {
   const security = pages.find((p) => p.slug === 'security' && p.locale === 'en');
   expect(en).toEqual(expect.anything());
   expect(security).toEqual(expect.anything());
-  expect(en.html).toContain('<h2>middleware.use</h2>');
+  expect(en.html).toContain('<h2 id="middleware-use">middleware.use<a');
   expect(security.html).toContain('/guide/configuration/#middleware-use');
 });
 

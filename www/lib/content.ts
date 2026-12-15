@@ -15,7 +15,8 @@
 
 import { HOME_COUNTER_FIGURE_PLACEHOLDERS } from '../app/data/home-measurements.ts';
 import matter from 'gray-matter';
-import { marked } from 'marked';
+import type { Article } from '@openelement/oros/generator';
+import { relative, dirname } from 'node:path';
 import { createInstallCommand } from '@openelement/create/install-command';
 import { quickstartCommandCount } from './quickstart.ts';
 import { readFile, readdir } from 'node:fs/promises';
@@ -64,8 +65,7 @@ export interface CollectionOptions {
   contentDir: string;
   basePath?: string;
   schema?: CollectionSchema;
-  /** Custom Markdown renderer for first-party collection content (see trust note below). */
-  markdown?: (content: string) => string | Promise<string>;
+  metadataOnly?: boolean;
 }
 
 /** One loaded collection entry: slug, validated frontmatter and rendered HTML. */
@@ -75,6 +75,7 @@ export interface CollectionEntry {
   frontmatter: Record<string, unknown>;
   content: string;
   html: string;
+  outline: Article['outline'];
 }
 
 /** Trust boundary for collection HTML.
@@ -242,11 +243,24 @@ function resolveContentPlaceholders(text: string): string {
   return resolved;
 }
 
+// The two collections share one Core session. Metadata-only tools skip Shiki.
+export async function renderArticles(root: string) {
+  const { renderSiteArticles } = await import('./markdown.ts');
+  return renderSiteArticles(
+    [relative(process.cwd(), root).replaceAll('\\', '/') + '/**/*.md'],
+    resolveContentPlaceholders,
+  );
+}
+
 /** Load a content collection from disk: parse frontmatter, validate the schema, render Markdown. */
 export async function loadCollectionData(
   name: string,
   options: CollectionOptions,
+  rendered?: Map<string, Article>,
 ): Promise<CollectionEntry[]> {
+  const articles = options.metadataOnly
+    ? undefined
+    : (rendered ?? (await renderArticles(dirname(options.contentDir))));
   let fileNames: string[];
   try {
     fileNames = [];
@@ -273,9 +287,15 @@ export async function loadCollectionData(
       parsed.data as Record<string, unknown>,
       { collection: name, fileName, filePath, slug: initialSlug },
     );
-    const renderedMarkdown = options.markdown
-      ? await options.markdown(parsed.content)
-      : await marked(parsed.content, { async: true });
+    const article = articles?.get('/' + name + '/' + initialSlug);
+    if (
+      !options.metadataOnly &&
+      (!article ||
+        article.lang !== result.frontmatter.locale ||
+        article.title !== result.frontmatter.title)
+    ) {
+      throw Error('Oros article metadata mismatch: ' + filePath);
+    }
     entries.push({
       slug: result.slug ?? initialSlug,
       ...(typeof result.frontmatter.locale === 'string'
@@ -283,7 +303,8 @@ export async function loadCollectionData(
         : {}),
       frontmatter: result.frontmatter,
       content: parsed.content,
-      html: trustCollectionHtml(renderedMarkdown),
+      html: trustCollectionHtml(article?.html ?? ''),
+      outline: article?.outline ?? [],
     });
   }
   return entries;
@@ -315,6 +336,7 @@ export function writeCollectionDataModule(
     '  };',
     '  content: string;',
     '  html: string;',
+    '  outline: {id: string; label: string; level: 2 | 3}[];',
     '}',
     '',
     `export const pages: GeneratedCollectionEntry[] = ${JSON.stringify(entries, null, 2)};`,

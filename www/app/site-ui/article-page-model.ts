@@ -1,7 +1,6 @@
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import type { PageHead } from '@openelement/router';
 import { ARTICLE_COLLECTION_ROUTES } from '../../lib/article-collection-routes.ts';
-import { prepareArticle } from './article-body.ts';
 import { siteHead } from './head.ts';
 import { contentLocale } from './locale.ts';
 import { siteHref } from './site-url.ts';
@@ -114,21 +113,9 @@ export function projectArticlePage(
     };
   }
 
-  const article = prepareArticle(
-    // Version wording derives from release-state truth (data/version.ts):
-    // stamps read "repository baseline" until the source line is published
-    // to @alpha for every package, then rewrite themselves on the next build.
-    // {{INSTALL_COMMAND}} is already resolved: the content generator
-    // interpolates the create CLI's canonical string into the generated
-    // collection data (#1414), so no copy of the flags exists to go stale.
-    page.html
-      .replaceAll('{{OPENELEMENT_VERSION}}', sourceLineAppliesLabel(locale))
-      .replaceAll('{{SOURCE_LINE_NOTE}}', sourceLineNote(locale)),
-    locale,
-    // The reading shell owns <span id="start"> (open-reading-shell.tsx):
-    // keep the allocator from handing that id to a "Start" heading.
-    ['start'],
-  );
+  const articleHtml = page.html
+    .replaceAll('{{OPENELEMENT_VERSION}}', sourceLineAppliesLabel(locale))
+    .replaceAll('{{SOURCE_LINE_NOTE}}', sourceLineNote(locale));
   const ordered = data.pages
     .filter((candidate) => candidate.locale === 'en')
     .sort((a, b) => a.frontmatter.order - b.frontmatter.order);
@@ -170,13 +157,13 @@ export function projectArticlePage(
       previous: navigationItem(previous),
       next: navigationItem(next),
     },
-    railItems: article.outline.map((item) => ({
+    railItems: page.outline.map((item) => ({
       id: item.id,
       href: `#${item.id}`,
       label: item.label,
       depth: String(item.level ?? 2),
     })),
-    articleHtml: article.html,
+    articleHtml,
   };
 }
 
@@ -223,7 +210,7 @@ export function projectArticleView(
     navigation: model.navigation,
     railItems: model.railItems,
     locale: contentLocale(localeInput ?? 'en'),
-    // The body is a `prepareArticle` product of THIS request, never a value that
+    // The body is an Oros projection of THIS request, never a value that
     // crossed a process boundary, so branding it here keeps the server-component
     // lane's trusted-HTML contract satisfied without engaging ADR-0182's
     // crossing exclusion.

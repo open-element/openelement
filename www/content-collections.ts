@@ -1,7 +1,6 @@
 import { ARTICLE_COLLECTION_ROUTES } from './lib/article-collection-routes.ts';
 import type { ArticleCollectionName } from './lib/article-collection-routes.ts';
 import type { CollectionOptions, CollectionSchema } from './lib/content.ts';
-import { renderSiteMarkdown } from './lib/markdown.ts';
 import { SITE_DEFAULT_LOCALE } from './site-config.ts';
 
 /**
@@ -47,12 +46,10 @@ export const articleCollections = {
     contentDir: 'content/docs/guide',
     basePath: ARTICLE_COLLECTION_ROUTES.guide.basePath,
     schema: articleSchema('Guide'),
-    markdown: renderSiteMarkdown,
   },
   architecture: {
     contentDir: 'content/docs/architecture',
     basePath: ARTICLE_COLLECTION_ROUTES.architecture.basePath,
     schema: articleSchema('Principles'),
-    markdown: renderSiteMarkdown,
   },
 } satisfies Record<ArticleCollectionName, CollectionOptions>;

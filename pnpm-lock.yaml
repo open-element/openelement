@@ -591,9 +591,6 @@ importers:
       gray-matter:
         specifier: ^4.0.3
         version: 4.0.3
-      marked:
-        specifier: ^15.0.0
-        version: 15.0.12
       vite:
         specifier: 8.1.6
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
@@ -601,9 +598,15 @@ importers:
       '@axe-core/playwright':
         specifier: 4.13.0
         version: 4.13.0(playwright-core@1.59.1)
+      '@doc-kit/core':
+        specifier: 1.4.1
+        version: 1.4.1
       '@floating-ui/dom':
         specifier: 1.8.0
         version: 1.8.0
+      '@openelement/oros':
+        specifier: workspace:*
+        version: link:../oros
       '@playwright/test':
         specifier: 1.59.1
         version: 1.59.1
@@ -3956,39 +3959,56 @@ snapshots:
       '@modelcontextprotocol/core': 2.3.1
       zod: 4.6.6
 
-  '@napi-rs/nice-android-arm-eabi@1.1.1': {}
+  '@napi-rs/nice-android-arm-eabi@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-android-arm64@1.1.1': {}
+  '@napi-rs/nice-android-arm64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-darwin-arm64@1.1.1': {}
+  '@napi-rs/nice-darwin-arm64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-darwin-x64@1.1.1': {}
+  '@napi-rs/nice-darwin-x64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-freebsd-x64@1.1.1': {}
+  '@napi-rs/nice-freebsd-x64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-arm-gnueabihf@1.1.1': {}
+  '@napi-rs/nice-linux-arm-gnueabihf@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-arm64-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-arm64-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-arm64-musl@1.1.1': {}
+  '@napi-rs/nice-linux-arm64-musl@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-ppc64-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-ppc64-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-riscv64-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-riscv64-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-s390x-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-s390x-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-x64-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-x64-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-x64-musl@1.1.1': {}
+  '@napi-rs/nice-linux-x64-musl@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-openharmony-arm64@1.1.1': {}
+  '@napi-rs/nice-openharmony-arm64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-win32-arm64-msvc@1.1.1': {}
+  '@napi-rs/nice-win32-arm64-msvc@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-win32-ia32-msvc@1.1.1': {}
+  '@napi-rs/nice-win32-ia32-msvc@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-win32-x64-msvc@1.1.1': {}
+  '@napi-rs/nice-win32-x64-msvc@1.1.1':
+    optional: true
 
   '@napi-rs/nice@1.1.1':
     optionalDependencies:
@@ -4009,6 +4029,7 @@ snapshots:
       '@napi-rs/nice-win32-arm64-msvc': 1.1.1
       '@napi-rs/nice-win32-ia32-msvc': 1.1.1
       '@napi-rs/nice-win32-x64-msvc': 1.1.1
+    optional: true
 
   '@napi-rs/wasm-runtime@1.2.4(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)':
     dependencies:

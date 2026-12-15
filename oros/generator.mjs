@@ -7,10 +7,7 @@ import { defaultSchema, sanitize } from 'hast-util-sanitize';
 import { toHtml } from 'hast-util-to-html';
 import { pages, emit } from './pages.mjs';
 
-function article(
-  { path, lang, title, blocks },
-  { sectionAnchor, normalizeHref, highlight, transformText } = {},
-) {
+function article({ path, lang, title, blocks }, { sectionAnchor, normalizeHref, highlight } = {}) {
   const outline = [];
   // Footnote definitions can occur in a different section from the reference.
   const children = [];
@@ -27,11 +24,6 @@ function article(
     }
     children.push(...body.children);
   }
-  if (transformText)
-    visit({ type: 'root', children }, (node) => {
-      if (['text', 'code', 'inlineCode'].includes(node.type))
-        node.value = transformText(node.value);
-    });
   const tree = sanitize(toHast({ type: 'root', children }, { clobberPrefix: '' }));
   const anchors = new Set(headings);
   // Sanitization prefixes IDs and ARIA references but leaves fragment URLs alone.

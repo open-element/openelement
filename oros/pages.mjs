@@ -6,7 +6,7 @@ import { visit } from 'unist-util-visit';
 export function pages(
   entries,
   extension = '.html',
-  { reservedIds = [], headingId, language } = {},
+  { reservedIds = [], headingId, language, transformText } = {},
 ) {
   if (!entries?.length) throw Error('Oros: expected Doc Kit Core ^1.4.1 metadata');
   const result = [...Map.groupBy(entries, (entry) => entry.path)]
@@ -47,26 +47,55 @@ export function pages(
               `${path}${node.position ? ':' + node.position.start.line : ''}: raw HTML is unsupported`,
             );
         });
-        const text = toString(heading);
+        const clone = (children) => {
+          const tree = structuredClone({ type: 'root', children });
+          visit(tree, 'typeAnnotation', (node, index, parent) => {
+            // Keep Core's resolved links in both targets. Restore the delimiters
+            // for plain text and template markers such as {{VERSION}}.
+            const text = (value) => ({ type: 'text', value });
+            const parts = [];
+            let cursor = 0;
+            for (const { start, end, href } of node.data?.links ?? []) {
+              parts.push(text(node.value.slice(cursor, start)), {
+                type: 'link',
+                url: href,
+                children: [text(node.value.slice(start, end))],
+              });
+              cursor = end;
+            }
+            parts.push(text(node.value.slice(cursor)));
+            parts[0].value = '{' + parts[0].value;
+            parts.at(-1).value += '}';
+            parent.children.splice(index, 1, ...parts);
+            return index + parts.length;
+          });
+          if (transformText)
+            visit(tree, (node) => {
+              if (['text', 'code', 'inlineCode'].includes(node.type))
+                node.value = transformText(node.value);
+            });
+          return tree;
+        };
+        const titleTree = clone(heading.children);
+        const text = toString(titleTree);
         const slug = headingId?.(text, new Set(anchors)) ?? heading.data.slug;
         if (typeof slug !== 'string' || /[\s#]/.test(slug))
           throw Error(path + ': invalid heading ID');
         if (slug && anchors.has(slug)) throw Error(`${path}: duplicate #${slug}`);
         anchors.add(slug);
-        const body = (children) => structuredClone({ type: 'root', children });
         if (index > 0)
           blocks.push({
             text: title,
             slug: '',
             depth: 0,
-            body: body(content.children.slice(0, index)),
+            body: clone(content.children.slice(0, index)),
           });
         blocks.push({
           text,
           slug,
           depth: heading.depth,
-          inline: structuredClone(heading.children),
-          body: body(content.children.slice(index + 1)),
+          inline: titleTree.children,
+          body: clone(content.children.slice(index + 1)),
         });
       }
       return { path, lang, title, blocks };

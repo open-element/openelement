@@ -174,7 +174,7 @@ async function collectContentNav(): Promise<Map<string, ContentNavMeta>> {
     const entries = await loadCollectionData(name, {
       ...collection,
       contentDir: join(siteRoot, collection.contentDir),
-      markdown: (content: string) => content,
+      metadataOnly: true,
     });
     for (const entry of entries) {
       // The collection overview article owns the collection root URL: the

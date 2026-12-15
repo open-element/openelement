@@ -2843,7 +2843,7 @@ open-page-rail {
 }
 
 /* Hover/focus anchor: a real same-page link appended by the build pipeline
-   (article-body.ts); the "#" glyph lives in ::after so screen readers hear
+   (Oros); the "#" glyph lives in ::after so screen readers hear
    the bare title. Pseudo-element subject — no utility can address it. */
 .article-content .heading-anchor {
   margin-inline-start: calc(var(--spacing) * 2);
@@ -2871,7 +2871,7 @@ open-page-rail {
 }
 
 /* A table is its own horizontal scroll container, so it is focusable
-   (tabindex added by article-body.ts); paint the site focus ring. */
+   (tabindex added by Oros); paint the site focus ring. */
 .article-content table:focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
