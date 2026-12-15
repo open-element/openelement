@@ -60,3 +60,42 @@ They establish remaining work and carry no release verdict.
 
 The full browser, no-script, accessibility, performance, app, release and
 independent combined-review matrices remain outstanding.
+
+## Combined boundary checks, 2026-12-15
+
+Local checkout f0702e4a0e7e7fd4e3278e138157f2eea6db7687 was clean before
+and after the following sequence. The compiler suite created a transient
+test directory during the run. Same tools as above, with
+`NODE_OPTIONS=--max-old-space-size=6144` and `npm_config_prefer_offline=true`.
+
+1. `pnpm exec vp run --no-cache check` and `pnpm exec vp run --no-cache generate:all`
+   passed seven checks and nine generators.
+2. `pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release TASK`
+   passed in order for `pack:dry-run`, `consumer:packaged-ui`,
+   `consumer:packaged-oros` and `consumer:packaged-router`. UI archive SHA-256
+   `b1997827fc96c4d6682201e6097af6bb2f59bf6343c49faf9c1d7132b1e06120`.
+   The UI consumer checked all six typed constructors and 39 declaration
+   modules. Chromium 147.0.7727.15 and WebKit 26.4 preserved scoped DSD
+   identity. WebKit needed explicit upgrade after late definition. Firefox
+   148.0.2 retained readable fallback. All three passed no-script selection,
+   copy success/denial with simulated clipboard, reconnect and Router dev
+   signal checks. No React or scoped Router proof yet.
+3. `pnpm exec vp run --no-cache site:build` passed on the existing website.
+   Oros is still an external generator trial. No official adoption claimed.
+
+Advisory runs on earlier or intermediate trees passed 2,282 Router, 622
+Element and 2,152 compiler tests. Review exposed a parameter-default scope
+collision and a direct let-spread regression. Both have regression tests.
+Core metadata lost reference-image definitions, now diagnosed. Check source
+inventory before migration.
+
+The UI manifest no longer scans retired class/decorator sources (ADR-0173).
+The compiler supplies the six declarations. Both artifact checks held with
+identical output. Six class-only tests retired with the observed-attribute,
+slot/part regex and synthetic description paths. Generated JSX slot/part
+deduplication and parse-count tests remain, and a legacy module now fails.
+The UI suite passed 100 tests after retirement. Total code is 422,665 lines
+in 2,044 files (238,964 tests, 183,701 other, 17,128,228 bytes), +185 vs
+main. The Oros workspace added 98 installed packages in this environment.
+The independent release procedure, manuals, website and remaining product
+work must be included in the next assessment.
