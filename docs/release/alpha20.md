@@ -1814,3 +1814,42 @@ website matched all 66 workspace pages for routes, canonicals, alternates
 and IDs. Two local packs had identical SHA-512 digests. The patch before
 this note adds 433 net lines including tests and the lockfile. Requalify
 the merged commit before the independent Oros release.
+
+### Reader-site integration at a774f41f2
+
+The [Alpha20 framework release](https://github.com/open-element/openelement/actions/runs/49614465056)
+completed including the macOS consumer. PR 1909 fixed the npm archive path.
+PR 1911 owns the Oros package changes. PR 1910 includes those changes for
+testing and adds the bilingual site. Merge the package first. The documentation
+preview is separate from production. It does not establish an npm publication.
+
+The archive built 14 pages outside the workspace. Chromium, Firefox and
+WebKit exercised same-document history, narrow search controls, both color
+schemes, no results and recovery after a blocked Pagefind metadata request.
+The tests restore the network and use the visible reload action before
+searching again. The site provides that advice and action while Pagefind
+owns the search dialog and results. The installed framework website matched
+all 66 workspace pages. A separate starter using the deployment guide's
+configuration produced six pages, two search languages and a sitemap under
+the configured public URL prefix.
+
+The first two independent reader reviews scored different snapshots 30/40
+and 29/40. The latter included a network failure. The changes since then
+add the slow-search recovery action, distinguish continuation lines in the
+mobile command example and separate contributor material. Simulated phone
+viewports do not establish physical mobile device support.
+
+The plan's Git blob inventory at a774f41f2 has 2,089 files, 238,307 test
+lines, 185,763 other lines and 17,189,470 bytes. The gross 424,070 lines
+include 2,817 under oros/. Existing paths therefore total 421,253 lines,
+1,335 below Alpha19 and 1,227 below pre-project main. Do not reuse the
+earlier 1,121-line adjustment after the renderer migration. Charging all
+shared modules listed above, including reference-view.tsx and starter.js,
+now adds 1,377 lines. That conservative test gives 422,630, **42 above
+Alpha19** and 150 above pre-project main. It charges new work within the
+shared modules too. The stricter reduction claim remains unproven.
+
+Still required for Oros are owner approval for PR 1911, green checks,
+qualification and rehearsal on merged main, protected release approval,
+registry installation and the production site deployment. Reconcile PR 1910
+with the merged package before its final checks.
