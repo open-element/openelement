@@ -88,21 +88,38 @@ async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
     ),
   );
   await run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], tmp);
+  const manifest = JSON.parse(
+    await readFile(join(tmp, 'node_modules/@openelement/router/package.json'), 'utf8'),
+  );
+  if (
+    manifest.peerDependencies?.hono !== router?.importValues.hono ||
+    !manifest.peerDependenciesMeta?.hono?.optional
+  ) {
+    throw new Error('Packed optional Hono peer differs from Router source');
+  }
   if (hono) {
     await writeFile(
       join(tmp, 'adapter.ts'),
       `import { createHonoAdapter } from '@openelement/router/hono';
 import { createRouteMiddleware } from '@openelement/router/http';
+let cancelled = 0;
 const route = createRouteMiddleware([{ path: '/base/item', handlers: {
   POST: request => request.formData().then(data => new Response(String(data.get('name')))),
-} }]);
+ } }], {
+  methodNotAllowed: (_, allow) => new Response(new ReadableStream({ cancel() { cancelled++; } }),
+    { status: 405, headers: { Allow: allow.join(', ') } }),
+});
+const direct = await route(new Request('https://example.org/base/item', { method: 'HEAD' }),
+  () => Promise.reject(new Error('miss')));
+if (direct.status !== 405 || direct.body || cancelled !== 1) throw new Error('direct HEAD cleanup');
+cancelled = 0;
 const app = await createHonoAdapter((request, env) =>
   route(request, () => Promise.resolve(new Response(String(env?.host)))));
 const send = (path: string, init?: RequestInit) =>
   app.fetch(new Request('https://example.org/base/' + path, init), { host: 'bound' });
 if (await (await send('other')).text() !== 'bound') throw new Error('missing binding');
 const head = await send('item', { method: 'HEAD' });
-if (head.status !== 405 || head.headers.get('allow') !== 'POST' || head.body) throw new Error('HEAD mismatch');
+if (cancelled !== 1 || head.status !== 405 || head.headers.get('allow') !== 'POST' || head.body) throw new Error('HEAD mismatch');
 const post = await send('item', { method: 'POST', body: new URLSearchParams({ name: 'ok' }) });
 if (await post.text() !== 'ok') throw new Error('POST mismatch');
 `,
@@ -142,7 +159,7 @@ const match = table.resolve(new URL('https://example.test/items/42?view=full'), 
 if (match.kind !== 'match' || match.params.id !== '42' || match.searchParams.get('view') !== 'full') throw new Error('route resolution failed');
 const method = table.resolve(new URL('https://example.test/items/42'), '', 'POST');
 if (method.kind !== 'method-not-allowed' || method.allow.join(',') !== 'GET,HEAD') throw new Error('method semantics failed');
-const routeMiddleware = createRouteMiddleware([{ path: '/items/:id', handlers: { GET: (_request, context) => Response.json({ id: context.params.id }) } }]);
+const routeMiddleware = createRouteMiddleware([{ path: '/items/:id', handlers: { GET: (request, context) => Response.json({ id: context.params.id, aborted: request.signal.aborted }) } }]);
 const hostNext = () => Promise.resolve(new Response('host fallthrough', { status: 404 }));
 const ok = await routeMiddleware(new Request('https://example.test/items/7'), hostNext);
 if (ok.status !== 200 || (await ok.json()).id !== '7') throw new Error('HTTP route failed');
@@ -151,7 +168,7 @@ if (wrong.status !== 405 || wrong.headers.get('allow') !== 'GET, HEAD') throw ne
 const controller = new AbortController();
 const aborted = new Request('https://example.test/items/7', { signal: controller.signal });
 controller.abort();
-if (!aborted.signal.aborted) throw new Error('cancellation cleanup failed');
+if (!(await (await routeMiddleware(aborted, hostNext)).json()).aborted) throw new Error('cancellation cleanup failed');
 const { createHonoAdapter } = await import('@openelement/router/hono');
 try {
   await createHonoAdapter(hostNext);
