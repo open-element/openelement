@@ -15,6 +15,7 @@
  * channel (#923) and is proven separately against /no-such-page.
  */
 import { type APIRequestContext, expect, test } from '@playwright/test';
+import { gotoEnhanceReady } from './enhance-ready.ts';
 
 /** Current store action-invocation counter, read off a dynamic page's header. */
 async function actionCount(request: APIRequestContext): Promise<number> {
@@ -160,37 +161,41 @@ test.describe('native validation ordering (JS on)', () => {
 test.describe('back/forward after an enhanced submit', () => {
   test('Back reloads /notes/new, Forward reloads the detail page', async ({ page }, info) => {
     const title = `History note ${info.project.name}`;
-    await page.goto('/notes/new');
+    // Track document identity across the morph and both history traversals.
+    // Restoring either earlier window from the back-forward cache is not a reload.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, '__historyDocument', { value: crypto.randomUUID() });
+    });
+    const documentId = () => page.evaluate(() => Reflect.get(window, '__historyDocument'));
+    await gotoEnhanceReady(page, '/notes/new');
+    const original = await documentId();
+    expect(original).toBeTruthy();
     await page.fill('#title', title);
     await page.fill('#body', 'Created for the history walk.');
-    await page.click('#submit');
+    const [post] = await Promise.all([
+      page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/notes/new')),
+      page.click('#submit'),
+    ]);
+    expect(post.headers()['x-openelement-action']).toBe('enhance');
     await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
     await expect(page.locator('#note-title')).toHaveText(title);
+    expect(await documentId()).toBe(original);
 
-    // Back returns to the pre-submit URL; the popstate guard reloads so the
-    // displayed content always matches the address bar (ADR-0121 §10). The
-    // window marker proves the reload completed (fresh JS context) before the
-    // next history step — without it a same-tick goForward races the
-    // in-flight reload in Firefox and is coalesced away (#578 shape).
-    await page.evaluate(() => {
-      (window as unknown as { __preBack: number }).__preBack = 1;
-    });
-    await page.goBack();
-    await page.waitForURL(/\/notes\/new$/);
-    await page.waitForFunction(
-      () => (window as never as { __preBack?: number }).__preBack === undefined,
-    );
+    // The address changes before popstate triggers a reload (ADR-0121 §10).
+    // Subscribe before traversing: polling the outgoing window can stall in WebKit.
+    await Promise.all([page.waitForEvent('load'), page.goBack()]);
+    await expect(page).toHaveURL(/\/notes\/new$/);
+    const back = await documentId();
+    expect(back).toBeTruthy();
+    expect(back).not.toBe(original);
     await expect(page.locator('h1')).toHaveText('new note');
     await expect(page.locator('#error')).toHaveCount(0);
 
-    await page.evaluate(() => {
-      (window as unknown as { __preForward: number }).__preForward = 1;
-    });
-    await page.goForward();
-    await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
-    await page.waitForFunction(
-      () => (window as never as { __preForward?: number }).__preForward === undefined,
-    );
+    await Promise.all([page.waitForEvent('load'), page.goForward()]);
+    await expect(page).toHaveURL(/\/notes\/note-\d+\?created=1$/);
+    const forward = await documentId();
+    expect(forward).toBeTruthy();
+    expect([original, back]).not.toContain(forward);
     await expect(page.locator('#note-title')).toHaveText(title);
     await expect(page.locator('#flash-created')).toHaveText('created=1');
   });

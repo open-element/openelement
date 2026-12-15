@@ -138,18 +138,29 @@ async function verifyBrowser(
     if (noDiscovery) assert.equal(initialDocuments, 1, 'explicit optimization restarted the page');
 
     assert.ok(requests.some((url) => new URL(url).pathname === '/app/model.ts'));
-    await host.evaluate((element) => {
-      const output = element.shadowRoot!.querySelector('output')!;
-      const parent = element.parentNode!;
-      const quantity: { value: number } = Reflect.get(window, 'packedProbeQuantity');
-      element.remove();
-      quantity.value = 4;
-      if (output.textContent !== '75') throw new Error('disconnected output still subscribed');
-      parent.appendChild(element);
-      if (element.shadowRoot!.querySelector('output') !== output) {
-        throw new Error('reconnection replaced the existing output node');
-      }
-    });
+    // Resolve and mutate in one main-world task. Firefox can stall adopting
+    // a locator's element handle even after resolving the visible host.
+    await page.waitForFunction(
+      () => {
+        const hosts = document.querySelectorAll('dev-signal');
+        if (hosts.length > 1) throw new Error('multiple dev-signal hosts');
+        const element = hosts.item(0);
+        const output = element?.shadowRoot?.querySelector('output');
+        if (!element?.matches(':defined') || output?.textContent !== '75') return false;
+        const parent = element.parentNode!;
+        const quantity: { value: number } = Reflect.get(window, 'packedProbeQuantity');
+        element.remove();
+        quantity.value = 4;
+        if (output.textContent !== '75') throw new Error('disconnected output still subscribed');
+        parent.appendChild(element);
+        if (element.shadowRoot!.querySelector('output') !== output) {
+          throw new Error('reconnection replaced the existing output node');
+        }
+        return true;
+      },
+      undefined,
+      { timeout: 30_000, polling: 50 },
+    );
     await expect(output).toHaveText('100');
     await page.close();
 
