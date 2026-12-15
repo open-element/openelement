@@ -6,9 +6,8 @@ import { tarballPath } from '../lib/npm-tarball.ts';
 import { readPackage } from '../lib/package-graph.ts';
 import { OROS_DIR, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { parseLineVersion, prereleaseChannel } from '../lib/version.ts';
-import { parseTarGz } from '../repo/tarball-inspect.ts';
 import { verifyManual } from './pack-surface-scan.ts';
-import { alreadyPublished, readPackedCandidate } from './publish-npm-candidate.ts';
+import { alreadyPublished, readPackedArchive } from './publish-npm-candidate.ts';
 
 export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
   const dir = join(root, OROS_DIR);
@@ -34,13 +33,8 @@ export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
   }
   execFileSync(process.execPath, [join(dir, 'stage.js')], { cwd: root });
   const archive = tarballPath(pkg);
-  const candidate = await readPackedCandidate(pkg);
+  const { candidate, read } = await readPackedArchive(pkg);
   const { integrity } = candidate;
-  const entries = await parseTarGz(await readFile(archive));
-  const read = (file: string) => {
-    const entry = entries.find((item) => item.path === 'package/' + file);
-    return entry && new TextDecoder().decode(entry.data);
-  };
   verifyManual(read);
   const { exports, repository, publishConfig } = JSON.parse(read('package.json')!);
   if (
