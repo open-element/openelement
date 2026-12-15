@@ -1,6 +1,6 @@
 {
   "name": "@openelement/protocol",
-  "version": "1.0.0-alpha.19",
+  "version": "1.0.0-alpha.20",
   "type": "module",
   "license": "MIT",
   "exports": {

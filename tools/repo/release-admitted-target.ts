@@ -16,7 +16,7 @@
  */
 
 /** The admitted active release train (tag spelling, `v`-prefixed). */
-export const ADMITTED_ACTIVE_TARGET = 'v1.0.0-alpha.19';
+export const ADMITTED_ACTIVE_TARGET = 'v1.0.0-alpha.20';
 
 /** The admitted train's version, without the `v` tag prefix. */
 export const ADMITTED_ACTIVE_VERSION = ADMITTED_ACTIVE_TARGET.slice(1);
