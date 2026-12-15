@@ -141,12 +141,13 @@ function attachRoot(
   host: HTMLElement,
   mode: 'open' | 'closed',
   delegatesFocus: boolean,
+  customElementRegistry = host.customElementRegistry,
 ): ShadowRoot {
   try {
     return host.attachShadow({
       mode,
       delegatesFocus,
-      customElementRegistry: host.customElementRegistry,
+      customElementRegistry,
     });
   } catch (error) {
     return fail(
@@ -282,6 +283,33 @@ export function resolveGeneratedOpenRoot(
 ): { readonly kind: 'open'; readonly root: ShadowRoot; readonly created: boolean } {
   assertDeclarativeRootAdopted(host, 'open');
   const existing = host.shadowRoot;
+  const local = (
+    host.constructor as { __oeScopedElements?: Record<string, CustomElementConstructor> }
+  ).__oeScopedElements;
+  if (local) {
+    const registry = new CustomElementRegistry();
+    for (const [tag, ctor] of Object.entries(local)) {
+      try {
+        registry.define(tag, ctor);
+      } catch (error) {
+        fail(
+          SHELL_ROOT_OPTION_MISMATCH,
+          explain && `invalid scoped definition for <${tag}> in <${host.localName}>`,
+          error as Error,
+        );
+      }
+    }
+    if (existing === null) {
+      return {
+        kind: 'open',
+        root: attachRoot(host, 'open', delegatesFocus, registry),
+        created: true,
+      };
+    }
+    if (existing.customElementRegistry !== null)
+      fail(SHELL_ROOT_OPTION_MISMATCH, explain && 'scoped owner needs a deferred declarative root');
+    registry.initialize(existing);
+  }
   return existing === null
     ? { kind: 'open', root: attachRoot(host, 'open', delegatesFocus), created: true }
     : { kind: 'open', root: existing, created: false };

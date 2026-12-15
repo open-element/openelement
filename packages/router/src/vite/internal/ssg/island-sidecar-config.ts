@@ -28,6 +28,7 @@ export type StaticIslandConfig = Pick<
   | 'media'
   | 'styles'
   | 'root'
+  | 'scopedElements'
   | 'delegatesFocus'
   | 'formAssociated'
   | 'properties'
@@ -36,6 +37,40 @@ export type StaticIslandConfig = Pick<
   | 'exportNames'
   | 'tag'
 >;
+
+// Keep the imported binding identity, without executing DOM-only modules on the server.
+function scopedImports(raw: ts.Expression, file: ts.SourceFile) {
+  if (!ts.isObjectLiteralExpression(raw) || raw.properties.length === 0)
+    throw staticOpenElementError('scopedElements must be a non-empty object');
+  const imports = new Map<string, { modulePath: string; exportName: string }>();
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
+    const clause = statement.importClause;
+    if (!clause || clause.isTypeOnly) continue;
+    const modulePath = statement.moduleSpecifier.text;
+    if (clause.name) imports.set(clause.name.text, { modulePath, exportName: 'default' });
+    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+      for (const item of clause.namedBindings.elements) {
+        if (!item.isTypeOnly)
+          imports.set(item.name.text, {
+            modulePath,
+            exportName: (item.propertyName ?? item.name).text,
+          });
+      }
+    }
+  }
+  const result: NonNullable<StaticIslandConfig['scopedElements']> = {};
+  for (const [tag, value] of staticEntries(raw)) {
+    const binding = ts.isIdentifier(value) && imports.get(value.text);
+    if (!binding || !isValidTagName(tag) || Object.hasOwn(result, tag))
+      throw staticOpenElementError(
+        `scopedElements requires a unique custom name and imported constructor for "${tag}"`,
+      );
+    result[tag] = binding;
+  }
+  return result;
+}
 
 function parseStaticIslandConfig(
   objectLiteral: ts.ObjectLiteralExpression,
@@ -62,6 +97,7 @@ function parseStaticIslandConfig(
         'media',
         'styles',
         'root',
+        'scopedElements',
         'delegatesFocus',
         'formAssociated',
         'properties',
@@ -139,6 +175,8 @@ function parseStaticIslandConfig(
       meta.properties = parseStaticPropertyTable(sourceFile, raw, 'openElement.properties');
     } else if (key === 'tags' || key === 'tagNames') {
       meta[key] = parseStaticStringArray(raw, `openElement.${key}`);
+    } else if (key === 'scopedElements') {
+      meta.scopedElements = scopedImports(raw, sourceFile);
     } else if (key === 'tag') {
       // The explicit authored identity (a page-local component's only tag
       // source). Static literal, screened by `isValidTagName` — the SAME
@@ -161,6 +199,12 @@ function parseStaticIslandConfig(
     }
   }
 
+  if (
+    meta.scopedElements &&
+    (meta.root !== 'shadow' || meta.tags || meta.tagNames || meta.exportNames)
+  ) {
+    throw staticOpenElementError('scopedElements requires one owner with root: "shadow"');
+  }
   const deliveryTags =
     meta.tags === undefined && meta.tagNames === undefined
       ? undefined

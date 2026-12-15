@@ -94,6 +94,10 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
           (el.getRootNode() as ShadowRoot | Document).customElementRegistry);
     const ctor = registry?.get(el.localName);
     if (!ctor || el instanceof ctor) return;
+    const local = (el.getRootNode?.() as ShadowRoot | undefined)?.customElementRegistry?.get(
+      el.localName,
+    );
+    if (local && el instanceof local) return;
     const parent = el.parentNode;
     if (!parent) return;
     const next = el.nextSibling;

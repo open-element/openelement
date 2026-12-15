@@ -86,6 +86,8 @@ export interface IslandConfig {
    * server rendering is enabled, both shadow modes use Declarative Shadow DOM.
    */
   root?: 'light' | 'shadow' | 'closed';
+  /** Imported, registration-free constructors local to this shadow island. */
+  scopedElements?: Readonly<Record<string, CustomElementConstructor>>;
   /**
    * Delegate focus to this island's shadow root (`shadowrootdelegatesfocus`
    * in the DSD template, `attachShadow({ delegatesFocus: true })` for a
@@ -145,6 +147,7 @@ const ISLAND_CONFIG_FIELDS = new Set([
   'media',
   'styles',
   'root',
+  'scopedElements',
   'delegatesFocus',
   'formAssociated',
   'properties',
@@ -161,7 +164,7 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
       IslandErrorCode.DESCRIPTOR_SHAPE,
       `${ERROR_PREFIX} defineIslandConfig() requires an object descriptor. ` +
         'Write export const openElement = defineIslandConfig({ ssr, dsd, hydrate, media, ' +
-        'styles, root, delegatesFocus, formAssociated, properties, tags, tagNames, ' +
+        'styles, root, scopedElements, delegatesFocus, formAssociated, properties, tags, tagNames, ' +
         'exportNames }).',
     );
   }
@@ -170,7 +173,7 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
       throw authoringError(
         IslandErrorCode.DESCRIPTOR_SHAPE,
         `${ERROR_PREFIX} defineIslandConfig() does not accept "${key}". ` +
-          'Use only ssr, dsd, hydrate, media, styles, root, delegatesFocus, formAssociated, ' +
+          'Use only ssr, dsd, hydrate, media, styles, root, scopedElements, delegatesFocus, formAssociated, ' +
           'properties, tags, tagNames, and exportNames. ' +
           `Remove "${key}" from the descriptor.`,
       );
@@ -290,6 +293,26 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
       `${ERROR_PREFIX} defineIslandConfig() tags and tagNames must agree. ` +
         'The two fields are positionally paired — make them identical arrays, or declare only one.',
     );
+  }
+  if (config.scopedElements !== undefined) {
+    const local = config.scopedElements;
+    if (
+      config.root !== 'shadow' ||
+      tags ||
+      tagNames ||
+      config.exportNames ||
+      !local ||
+      typeof local !== 'object' ||
+      !Object.keys(local).length ||
+      Object.entries(local).some(
+        ([name, ctor]) => !isValidTagName(name) || typeof ctor !== 'function',
+      )
+    ) {
+      throw authoringError(
+        IslandErrorCode.TAGS,
+        'scopedElements requires a single shadow owner and a map of custom element names to imported constructors',
+      );
+    }
   }
   const deliveryTags = tags ?? tagNames;
   const exportNames = config.exportNames;

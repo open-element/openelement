@@ -72,6 +72,7 @@ export interface GenerateElementModuleOptions {
    * the pair at class creation time.
    */
   readonly delegatesFocus?: boolean;
+  readonly scoped?: true;
   /**
    * The `formAssociated` fact the lane read from the authored sidecar. True
    * writes the descriptor row and lets the shell install the native static and

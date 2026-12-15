@@ -93,6 +93,7 @@ export type LocalIslandPropertyDefault =
 
 /** Local island metadata indexed by tag name. */
 export interface LocalIslandMeta {
+  scopedElements?: import('./delivery.ts').ScopedElements;
   tagName: string;
   filePath: string;
   ssr?: boolean;
@@ -386,7 +387,14 @@ export async function scanIslandMeta(
             root: islandConfig.root,
           });
 
+    if (islandConfig.scopedElements && generatedElementHost.kind !== 'producer') {
+      throw buildError(
+        IslandErrorCode.TAGS,
+        `${filePath}: scopedElements requires a generated shadow owner`,
+      );
+    }
     meta[tagName] = {
+      ...(islandConfig.scopedElements ? { scopedElements: islandConfig.scopedElements } : {}),
       tagName,
       filePath,
       generatedElementHost,

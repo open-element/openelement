@@ -513,12 +513,12 @@ export function generateElementModule(
           `  return ${names.ssrHostImport}({`,
           `    tag: ${JSON.stringify(site.tag)},`,
           `    root: ${JSON.stringify(hostWrapper.root)},`,
-          `    dsd: { ${delegatesFocus ? 'delegatesFocus: true, ' : ''}customElementRegistry: nestedHost?.scoped },`,
+          `    dsd: { ${delegatesFocus ? 'delegatesFocus: true, ' : ''}customElementRegistry: ${options.scoped ? 'true' : 'nestedHost?.scoped'} },`,
           `    content: ${rootName}__ssr(${
             propertyEmission.usesPropsResolver
               ? `${names.propsResolver}(${names.descriptor}, ${names.hostPropsVar})`
               : names.hostPropsVar
-          }, ${NESTED_HOST_RECORD_ARG}),`,
+          }, ${options.scoped ? 'undefined' : NESTED_HOST_RECORD_ARG}),`,
           '    ...(lightChildren === undefined ? {} : { lightChildren }),',
           propertyEmission.emitsHostAttributeSeed
             ? `    ...(attributes === undefined && ${HOST_ATTRIBUTES_VAR} === undefined ? {} : { attributes: ${HOST_ATTRIBUTES_VAR} === undefined ? attributes : ${HOST_ATTRIBUTES_VAR} }),`

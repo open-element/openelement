@@ -106,9 +106,13 @@ function nestedHostOwnership(element: Element): NestedHostOwnership {
           (typeof customElements === 'undefined' ? undefined : customElements))
         : element.customElementRegistry;
     if (!registry) return 'unknown';
-    const constructor = registry.get(element.localName) as
-      | { readonly __oeTag?: unknown }
-      | undefined;
+    // Chromium can report the global registry on a reconnected child
+    // even though its scoped root and upgraded constructor are unchanged.
+    const rootRegistry = (element.getRootNode?.() as ShadowRoot | undefined)?.customElementRegistry;
+    const local = rootRegistry && rootRegistry !== registry && rootRegistry.get(element.localName);
+    const constructor = (
+      local && element instanceof local ? local : registry.get(element.localName)
+    ) as { readonly __oeTag?: unknown } | undefined;
     if (constructor === undefined) return 'unknown';
     return typeof constructor.__oeTag === 'string' && constructor.__oeTag !== ''
       ? 'framework'

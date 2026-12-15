@@ -8,7 +8,7 @@
  * module paths, hydration strategies and ssr/dsd coercion identically.
  */
 
-import { resolve } from 'pathe';
+import { dirname, resolve } from 'pathe';
 
 import type { HydrationStrategy } from '../../framework.ts';
 import type { IslandDecl } from '@openelement/protocol/ssg';
@@ -22,6 +22,7 @@ import {
 import type { ClientIslandDeliveryEntry, IslandDeliveryStrategy } from './delivery.ts';
 
 type ScannedIslandMeta = Partial<IslandDecl> & {
+  scopedElements?: ClientIslandDeliveryEntry['scopedElements'];
   hydrate?: IslandDeliveryStrategy;
   media?: string;
   tags?: readonly string[];
@@ -63,16 +64,25 @@ export function buildClientIslandEntries(options: {
       // the ONE source, and its verdict is the identity owner's ONE predicate —
       // never a second kind list here (see ownsGeneratedLaneKind).
       const generatedLane = ownsGeneratedLaneKind(readGeneratedElementHost(meta)?.kind);
+      const owner = resolve(root, islandsDir, islandFiles[i] || tagName + '.ts');
+      const scopedElements =
+        meta?.scopedElements &&
+        Object.fromEntries(
+          Object.entries(meta.scopedElements).map(([name, binding]) => [
+            name,
+            {
+              ...binding,
+              modulePath: binding.modulePath.startsWith('.')
+                ? fsPathToModuleSpecifier(resolve(dirname(owner), binding.modulePath), root)
+                : binding.modulePath,
+            },
+          ]),
+        );
       return {
+        ...(scopedElements ? { scopedElements } : {}),
         tagName,
         // The Vite specifier omits the installation directory for local files.
-        modulePath: fsPathToModuleSpecifier(
-          resolve(
-            root,
-            islandFiles[i] ? `${islandsDir}/${islandFiles[i]}` : `${islandsDir}/${tagName}.ts`,
-          ),
-          root,
-        ),
+        modulePath: fsPathToModuleSpecifier(owner, root),
         isPackage: false,
         strategy,
         ...(generatedLane ? { generatedLane: true as const } : {}),

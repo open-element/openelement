@@ -59,4 +59,5 @@ annotation.
 - [ADR-0194-oros.md](./ADR-0194-oros.md)
 - [ADR-0195-ui-constructors.md](./ADR-0195-ui-constructors.md)
 - [ADR-0196-installed-manual.md](./ADR-0196-installed-manual.md)
+- [ADR-0197-scoped-owners.md](./ADR-0197-scoped-owners.md)
 - [ADR-0198-static-finalizer.md](./ADR-0198-static-finalizer.md)

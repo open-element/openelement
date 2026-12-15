@@ -340,6 +340,7 @@ function compileGeneratedElement(
     allowDirectDriver: admission.propsParameter === null,
     // Omit absent policy settings so the shell applies its defaults.
     ...(admission.root === undefined ? {} : { root: admission.root }),
+    ...(admission.scoped ? { scoped: true } : {}),
     ...(admission.delegatesFocus ? { delegatesFocus: true } : {}),
     ...(admission.formAssociated ? { formAssociated: true } : {}),
     ...(admission.properties.length === 0 ? {} : { properties: admission.properties }),

@@ -17,7 +17,13 @@ export function visitHosts(
     const all = scope.querySelectorAll('*');
     for (let i = 0; i < all.length; i++) {
       const shadow = all[i].shadowRoot;
-      if (shadow && walk(shadow)) return true;
+      if (
+        shadow &&
+        (shadow.customElementRegistry === undefined ||
+          shadow.customElementRegistry === shadow.ownerDocument.defaultView?.customElements) &&
+        walk(shadow)
+      )
+        return true;
     }
     return false;
   }

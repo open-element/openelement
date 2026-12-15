@@ -25,7 +25,11 @@ export {
 } from '../../../internal/island-media.ts';
 
 /** One capability module may deliver several native custom elements. */
+export type ScopedElements = Record<string, { modulePath: string; exportName: string }>;
+
 export interface ClientIslandDeliveryEntry extends ClientIslandEntry {
+  scopedElements?: ScopedElements;
+  scopeOwners?: readonly string[];
   /** A media query required when `strategy` is `media`. */
   media?: string;
   /** Optional one-to-many element names served by this module. */
