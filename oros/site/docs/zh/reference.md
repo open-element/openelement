@@ -21,6 +21,7 @@ translationKey: reference
 | `title` | 页面布局共用的站点名称。 |
 | `origin` | 用于生成规范链接的站点源地址，需包含协议。 |
 | `assets` | 静态资源目录，其中的文件会复制到输出目录。 |
+| `theme` | 本地 CSS 文件，Vite 和 Tailwind 会将它与默认主题一起编译。 |
 | `stylesheet` | 页面加载的样式表 URL。 |
 | `header` | 接收 `lang`、`title` 和 `href` 并返回 HTML 的可信函数。 |
 | `search` | 设为 `true` 时，使用 Pagefind 为输出内容建立索引。 |

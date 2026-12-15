@@ -17,7 +17,7 @@ try {
   const packed = resolve(tmp, archive);
   const { compile } = await import('../../oros/compile.js');
   await writeFile(join(tmp, 'header.js'), await compile('site/header'));
-  for (const file of ['build.js', 'docs', 'public'])
+  for (const file of ['build.js', 'docs', 'public', 'theme.css'])
     await cp(join(source, file), join(tmp, file), { recursive: true });
   await writeFile(join(tmp, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   execFileSync(
@@ -37,6 +37,9 @@ try {
   }
   execFileSync(process.execPath, ['build.js'], { cwd: tmp, stdio: 'inherit' });
   const dist = join(tmp, 'dist');
+  const css = await readFile(join(dist, 'oros.css'), 'utf8');
+  assert.match(css, /\.identity[,{]/);
+  assert.doesNotMatch(css, /@(?:apply|theme|reference|import)\b/);
   const pages: { lang: string; href: string; outline: { id: string }[] }[] = JSON.parse(
     await readFile(join(dist, 'articles.json'), 'utf8'),
   );

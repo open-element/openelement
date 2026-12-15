@@ -113,6 +113,38 @@ function render(page, index, options, locale) {
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
 }
 
+// Keep Vite in memory so the same ownership checks protect every emitted file.
+async function buildTheme({ base = '/', theme }) {
+  const [{ build }, { default: tailwind }] = await Promise.all([
+    import('vite'),
+    import('@tailwindcss/vite'),
+  ]);
+  const entry = join(import.meta.dirname, 'oros.css');
+  const input = theme ? { base: entry, theme } : { base: entry };
+  const { output } = await build({
+    base,
+    configFile: false,
+    publicDir: false,
+    envDir: false,
+    logLevel: 'error',
+    plugins: [tailwind()],
+    resolve: { alias: { 'oros-theme': entry } },
+    build: {
+      write: false,
+      cssTarget: 'esnext',
+      assetsInlineLimit: () => true,
+      rolldownOptions: { input, output: { assetFileNames: '[name][extname]' } },
+    },
+  });
+  return Object.keys(input)
+    .map((name) => {
+      const css = output.find((file) => file.type === 'asset' && file.fileName === name + '.css');
+      if (!css) throw Error('Oros: Vite produced no CSS for ' + name);
+      return css.source;
+    })
+    .join('\n');
+}
+
 export async function writeSite(articles, options) {
   const { output, base = '/', origin, assets, search, stylesheet, scripts = [] } = options;
   checkBase(base);
@@ -189,10 +221,7 @@ export async function writeSite(articles, options) {
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
   files.set('oros.js', await asset('dist/oros.js'));
-  files.set(
-    'oros.css',
-    Buffer.concat(await Promise.all([asset('oros.css'), asset('highlight.css')])),
-  );
+  files.set('oros.css', await buildTheme(options));
   const pendingScripts = new Set(scripts);
   if (assets) {
     for (const entry of await readdir(assets, { recursive: true, withFileTypes: true })) {

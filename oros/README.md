@@ -60,6 +60,25 @@ With Router, add `watchContent(paths, rebuild)` from
 `@openelement/oros/vite` alongside `openElement()` in the Vite plugins.
 The async rebuild callback generates the host's content modules on edits.
 
+## Customize the default theme
+
+Oros includes Vite and Tailwind CSS. Set `theme: './theme.css'` in
+`oros.config.mjs` and create that file next to the config. Vite compiles
+it after the default styles into `oros.css`. Reference the built-in tokens
+to use Tailwind utilities without installing a plugin or adding a Vite config.
+
+```css
+@reference "oros-theme";
+
+:root { --accent: light-dark(#3444cc, #a8b2ff) }
+article h2 { @apply text-accent tracking-tight }
+```
+
+Use `stylesheet` for an existing CSS URL that needs no processing.
+Dev watches the theme entry. Restart after editing imported CSS files.
+
+## Use Doc Kit
+
 If your project already uses the Doc Kit CLI, you can add both targets
 alongside JSON. Use a compatible shared Core (>=1.4.1).
 

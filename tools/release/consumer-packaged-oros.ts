@@ -99,6 +99,9 @@ Done.
   );
   assert.throws(() => cli('init'));
   cli('build');
+  const css = await readFile(join(starter, 'dist/oros.css'), 'utf8');
+  assert.match(css, /position:sticky/);
+  assert.doesNotMatch(css, /@(?:apply|theme|reference|import)\b/);
   const first = await readFile(join(starter, 'dist/index.html'), 'utf8');
   assert.ok(
     first.includes('href="/library/zh/index.html"') && first.includes('src="/library/oros.js"'),

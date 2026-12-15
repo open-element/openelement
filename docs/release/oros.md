@@ -89,3 +89,19 @@ require a new version. Never rerun the framework release for an Oros failure.
 Record the run, SHA, digest and Oros notes under a separate Git release
 such as `oros-v<version>` when authorized. The workflow cannot create Git
 tags, move existing npm channels independently or deploy the website.
+
+## Architecture and consumer checks
+
+Doc Kit Core supplies metadata. Element renders the TSX shell and API pages
+as HTML. Router enhances compatible chapter links after the page loads.
+Pagefind indexes the generated pages and supplies its search UI.
+Vite bundles the Router client at package time. At site build time Vite and
+the Tailwind plugin compile the default theme and optional site CSS in memory.
+Oros checks file ownership before writing output. Only the static files ship
+to readers. The CLI uses Vite for dev and preview.
+
+Use the same archive in both consumer tests. The Oros site calls `buildSite`
+with its own theme. The openElement site keeps its Router and Vite application
+and consumes Oros articles, API references and search. Run
+`node tools/release/consumer-packaged-site.ts` after packing the framework
+and Oros candidates. Repeat with `--registry-oros` after publishing.

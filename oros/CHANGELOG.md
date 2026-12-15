@@ -8,7 +8,8 @@ share article rendering, navigation, heading IDs and the machine index.
 One install provides init, dev, build, preview and manual commands.
 Element renders the TSX layout and reference pages. Router enhances chapter
 links in supported browsers. Search uses Pagefind's Component UI.
-The Vite plugin watches content on an existing Router development server.
+Vite serves development and preview, and compiles the default Tailwind theme
+with an optional local CSS entry. The Vite plugin watches content on an existing Router development server.
 The reference target renders structured API and diagnostic records.
 
 Requires Node.js 24.2 or later for generation. The HTML target uses Element.
