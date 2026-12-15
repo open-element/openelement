@@ -9,6 +9,8 @@ import { readPackedCandidate } from './publish-npm-candidate.ts';
 import { dryRunOros } from './oros-dry-run.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { OROS_DIR } from '../lib/release-roster.ts';
+import { descriptorSteps, SITE_OUTPUT } from '../repo/gate-descriptors.ts';
+import { parseGateStep } from '../repo/gate.ts';
 import { findTags } from '../lib/built-html.ts';
 import { repoRoot, runConsumer } from './consumer-packaged-process.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
@@ -139,13 +141,11 @@ try {
   await run(root, 'npm', 'install', '--ignore-scripts', '--no-audit', '--no-fund');
   for (const generator of ['content-data', 'article-routes', 'nav'])
     await run(root, process.execPath, 'www/tools/generate-site-' + generator + '.ts');
-  for (const task of [
-    'build:router:framework',
-    'emit:reading-font-preloads',
-    'pagefind',
-    'emit:sitemap',
-  ])
+  for (const step of descriptorSteps(SITE_OUTPUT)) {
+    const { pkg: owner, task } = parseGateStep(step);
+    assert.equal(owner, pkg.name);
     await run(site, 'npm', 'run', task);
+  }
   console.log(await run(site, 'npm', 'exec', '--offline', '--', 'oe', 'publish', '--check'));
   const actual = await inventory(join(site, 'dist-public'));
   assert.deepEqual(actual, await inventory(join(source, 'dist-public')));

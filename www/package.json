@@ -7,8 +7,9 @@
     "#site-ui/*": "./app/site-ui/*"
   },
   "scripts": {
-    "build": "node ../tools/repo/gate.ts @openelement/tools-repo#generate:all @openelement/www#build:router @openelement/www#pagefind @openelement/www#emit:sitemap",
-    "build:router": "node ../tools/repo/gate.ts @openelement/www#build:router:framework @openelement/www#emit:reading-font-preloads",
+    "build": "node ../tools/repo/gate.ts @openelement/tools-repo#generate:all @openelement/www#build:output",
+    "build:output": "node ../tools/repo/gate.ts --descriptor site-output",
+    "build:router": "node ../tools/repo/gate.ts --descriptor site-output --phase router",
     "build:router:framework": "oe build --publish-partial",
     "emit:reading-font-preloads": "node tools/emit-reading-font-preloads.ts",
     "test": "vitest run --root .. --project www",

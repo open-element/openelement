@@ -14,8 +14,9 @@ export async function syncModules(task: string, outputs: Map<string, string>) {
   const check = process.argv.includes('--check');
   const changed = [];
   for (const [path, content] of outputs) {
-    if ((await readIfPresent(path)) === content) continue;
-    changed.push(path);
+    const existing = await readIfPresent(path);
+    if (existing === content) continue;
+    changed.push(`${path} is ${existing === undefined ? 'missing' : 'stale'}`);
     if (!check) await writeFile(path, content);
   }
   if (check && changed.length)
@@ -23,4 +24,5 @@ export async function syncModules(task: string, outputs: Map<string, string>) {
       `site ${task} drift: regenerate with pnpm --filter @openelement/www run generate:${task}\n${changed.join('\n')}`,
     );
   console.log(`Site ${task}: ${outputs.size} checked, ${changed.length} updated.`);
+  return changed.length;
 }

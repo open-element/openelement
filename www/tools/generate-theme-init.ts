@@ -25,8 +25,8 @@
  * BEFORE `generate:all` in a gate (a trailing check would compare bytes the
  * generator just wrote).
  */
-import { readFile, writeFile } from 'node:fs/promises';
-import process from 'node:process';
+import { syncModules } from './lib/generated-files.ts';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import ts from 'typescript';
@@ -282,33 +282,10 @@ export async function renderThemeInit(root: string): Promise<string> {
   return generated;
 }
 
-async function main(): Promise<void> {
-  const check = process.argv.slice(2).includes('--check');
+if (import.meta.main) {
   const generated = await renderThemeInit(repoRoot);
-  const outFile = `${repoRoot}/${THEME_INIT_ARTIFACT}`;
-
-  if (!check) {
-    await writeFile(outFile, generated);
+  const path = `${repoRoot}/${THEME_INIT_ARTIFACT}`;
+  if (await syncModules('theme-init', new Map([[path, generated]]))) {
     console.log(`theme-init written: ${generated.length} bytes.`);
-    return;
   }
-
-  let current = '';
-  try {
-    current = await readFile(outFile, 'utf8');
-  } catch {
-    // Missing output is drift; fall through to the mismatch path.
-  }
-  if (current !== generated) {
-    console.error(
-      'theme-init drift: regenerate with ' +
-        '`vp run --no-cache --fail-if-no-match --filter @openelement/www generate:theme-init`.',
-    );
-    process.exit(1);
-  }
-  console.log('theme-init check passed.');
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  await main();
 }

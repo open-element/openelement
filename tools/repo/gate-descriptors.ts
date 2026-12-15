@@ -266,8 +266,25 @@ const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor =
   ],
 });
 
+// Installed consumers have their own generator inputs but seal the same site.
+export const SITE_OUTPUT = {
+  name: 'site-output',
+  summary: 'Build the Router site, index its pages and seal the public output.',
+  phases: [
+    {
+      name: 'router',
+      steps: [
+        '@openelement/www#build:router:framework',
+        '@openelement/www#emit:reading-font-preloads',
+      ],
+    },
+    { name: 'seal', steps: ['@openelement/www#pagefind', '@openelement/www#emit:sitemap'] },
+  ],
+} as const satisfies GateDescriptor;
+
 /** Every descriptor the coordinator can run, keyed by its CLI name. */
 export const GATE_DESCRIPTORS: Readonly<Record<string, GateDescriptor>> = {
+  [SITE_OUTPUT.name]: SITE_OUTPUT,
   release: RELEASE,
   source: SOURCE,
   verify: VERIFY,

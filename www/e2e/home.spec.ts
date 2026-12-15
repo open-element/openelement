@@ -1,4 +1,4 @@
-import { AxeBuilder } from '@axe-core/playwright';
+import { expectAccessible } from './axe.ts';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
@@ -195,8 +195,7 @@ for (const locale of locales) {
     await expect(
       page.locator('.home-editor').getByRole('button', { name: locale.sourceCopyName }),
     ).toBeVisible();
-    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-    expect(violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)])).toEqual([]);
+    await expectAccessible(page, locale.path);
   });
 }
 

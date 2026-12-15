@@ -8,7 +8,7 @@ export async function expectAccessible(page: Page, subject: string, selector?: s
   const report = violations.map(({ id, impact, nodes, help }) => ({
     id,
     impact,
-    nodes: nodes.slice(0, 4).map((node) => node.target.join(' ')),
+    nodes: nodes.map((node) => node.target),
     help,
   }));
   expect(
