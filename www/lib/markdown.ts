@@ -23,6 +23,7 @@
  * same theme variables, one grammar table.
  */
 
+import { articleIdentity } from '../content-collections.ts';
 import { buildArticles } from '@openelement/oros/generator';
 import { readingChromeStrings } from '../app/site-ui/chrome-strings.ts';
 import { slugifyHeadingId } from '../app/site-ui/article-body.ts';
@@ -183,7 +184,7 @@ export async function renderSiteArticles(
   const articles = await buildArticles(input, {
     reservedIds: ['start', 'page-outline'],
     headingId: slugifyHeadingId,
-    language: (path) => (path.endsWith('.zh') ? 'zh' : 'en'),
+    language: (path) => articleIdentity(path).locale,
     sectionAnchor: (lang) => readingChromeStrings(lang).sectionAnchor,
     normalizeHref: normalizeSiteHref,
     transformText,

@@ -15,13 +15,12 @@
  *
  * `--check` regenerates in memory and fails on drift.
  */
-import { loadCollectionData, renderArticles, writeCollectionDataModule } from '../lib/content.ts';
+import { loadCollections, writeCollectionDataModule } from '../lib/content.ts';
 import { highlightSiteCode } from '../lib/markdown.ts';
 import { quickstartCommandCount } from '../lib/quickstart.ts';
 import { parseNpmTagObservation } from '../lib/npm-tag-observation.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { articleCollections } from '../content-collections.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 
@@ -70,17 +69,9 @@ pnpm exec vp run check`,
 } as const;
 
 const outputs = new Map<string, string>();
-const articles = await renderArticles(join(siteRoot, 'content/docs'));
-for (const name of ['guide', 'architecture'] as const) {
-  const options = {
-    ...articleCollections[name],
-    contentDir: join(siteRoot, articleCollections[name].contentDir),
-  };
-  // The loader resolves the site's computed placeholders ({{INSTALL_COMMAND}}
-  // among them, #1414) before rendering, so the emitted module already carries
-  // the create CLI's canonical string.
-  const entries = await loadCollectionData(name, options, articles);
-  const output = writeCollectionDataModule(name, entries, options);
+const articles = await loadCollections(join(siteRoot, 'content/docs'));
+for (const [name, entries] of Object.entries(articles)) {
+  const output = writeCollectionDataModule(name, entries);
   outputs.set(join(siteRoot, `app/data/_generated-${name}-data.ts`), output);
 }
 

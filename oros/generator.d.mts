@@ -10,6 +10,7 @@ export interface ArticleOptions {
 }
 export interface Article {
   path: string;
+  metadata: Readonly<Record<string, unknown>>;
   title: string;
   lang: string;
   outline: { id: string; label: string; level: 2 | 3 }[];

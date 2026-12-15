@@ -1,154 +1,17 @@
-/**
- * site content collection pipeline.
- *
- * The site's article collections used to be served by the adapter's Vite
- * content plugin. That adapter dissolved into the packages (ADR-0148), and the
- * site only ever needed the build-time half of it: parse frontmatter, validate
- * it against a declarative schema, render Markdown, and emit a typed
- * data module. That build-time half lives here.
- *
- * The schema shape is unchanged from the adapter so `content-collections.ts`
- * stays a pure declaration, and the emitted module keeps the same exported
- * surface (`pages`, `getPage`, `GeneratedCollectionEntry`) that the site's
- * routes and tests consume.
- */
-
 import { HOME_COUNTER_FIGURE_PLACEHOLDERS } from '../app/data/home-measurements.ts';
-import matter from 'gray-matter';
-import type { Article } from '@openelement/oros/generator';
-import { relative, dirname } from 'node:path';
+import {
+  articleCollections,
+  projectArticle,
+  type CollectionEntry,
+} from '../content-collections.ts';
+import type { ArticleCollectionName } from './article-collection-routes.ts';
+import { renderSiteArticles } from './markdown.ts';
+import { relative, join } from 'node:path';
 import { createInstallCommand } from '@openelement/create/install-command';
 import { quickstartCommandCount } from './quickstart.ts';
-import { readFile, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-
-/** Primitive frontmatter field types supported by content collections. */
-export type CollectionFieldType = 'string' | 'number' | 'boolean' | 'string[]';
-
-/** Declarative definition of one frontmatter field (type, required, default). */
-export interface CollectionFieldDefinition {
-  type: CollectionFieldType;
-  required?: boolean;
-  default?: unknown;
-}
-
-/** Context handed to a collection schema's `transform` hook. */
-export interface CollectionSchemaContext {
-  collection: string;
-  fileName: string;
-  filePath: string;
-  slug: string;
-}
-
-/** The slug/frontmatter result a collection schema `transform` returns. */
-export interface CollectionSchemaResult {
-  slug?: string;
-  frontmatter: Record<string, unknown>;
-}
-
-/**
- * Declarative fields keep generated modules typed. `transform` covers values
- * derived from filenames (for example the site's locale suffix) without making
- * that convention part of the schema engine.
- */
-export interface CollectionSchema {
-  fields: Record<string, CollectionFieldType | CollectionFieldDefinition>;
-  transform?: (
-    frontmatter: Record<string, unknown>,
-    context: CollectionSchemaContext,
-  ) => CollectionSchemaResult;
-}
-
-/** Configuration of one content collection (directory, base path, schema). */
-export interface CollectionOptions {
-  contentDir: string;
-  basePath?: string;
-  schema?: CollectionSchema;
-  metadataOnly?: boolean;
-}
-
-/** One loaded collection entry: slug, validated frontmatter and rendered HTML. */
-export interface CollectionEntry {
-  slug: string;
-  locale?: string;
-  frontmatter: Record<string, unknown>;
-  content: string;
-  html: string;
-  outline: Article['outline'];
-}
-
-/** Trust boundary for collection HTML.
- *
- * Collection sources are first-party repository files (`www/content/**`); the
- * rendered Markdown is emitted as-is at the same trust level as `trustedHtml`.
- * Do NOT point a collection at untrusted input (user uploads, CMS output,
- * third-party HTML) without sanitizing that data at your own system boundary
- * before it reaches the collection loader: this module provides no HTML
- * sanitizer.
- */
-export function trustCollectionHtml(html: string): string {
-  return html;
-}
-
-function definition(
-  value: CollectionFieldType | CollectionFieldDefinition,
-): CollectionFieldDefinition {
-  return typeof value === 'string' ? { type: value } : value;
-}
-
-function matchesType(value: unknown, type: CollectionFieldType): boolean {
-  if (type === 'string[]') {
-    return Array.isArray(value) && value.every((item) => typeof item === 'string');
-  }
-  if (type === 'string') return typeof value === 'string';
-  if (type === 'number') return typeof value === 'number';
-  return typeof value === 'boolean';
-}
-
-export function validateCollectionFrontmatter(
-  schema: CollectionSchema | undefined,
-  input: Record<string, unknown>,
-  context: CollectionSchemaContext,
-): CollectionSchemaResult {
-  if (!schema) return { frontmatter: input };
-
-  const frontmatter: Record<string, unknown> = {};
-  for (const [name, rawDefinition] of Object.entries(schema.fields)) {
-    const field = definition(rawDefinition);
-    let value = input[name];
-    if (value === undefined && field.default !== undefined) value = field.default;
-    if (value === undefined) {
-      if (field.required) {
-        throw new Error(
-          `[content:${context.collection}] ${context.fileName}: frontmatter.${name} is required`,
-        );
-      }
-      continue;
-    }
-    // YAML parsers commonly materialize unquoted ISO dates as Date objects;
-    // collection schemas expose stable JSON/string data to generated modules.
-    if (field.type === 'string' && value instanceof Date) {
-      value = value.toISOString().split('T')[0];
-    }
-    if (!matchesType(value, field.type)) {
-      throw new Error(
-        `[content:${context.collection}] ${context.fileName}: frontmatter.${name} must be ${field.type}`,
-      );
-    }
-    frontmatter[name] = value;
-  }
-  return schema.transform?.(frontmatter, context) ?? { frontmatter };
-}
-
-export function collectionFieldTypeScript(value: CollectionFieldType | CollectionFieldDefinition): {
-  type: string;
-  optional: boolean;
-} {
-  const field = definition(value);
-  const type = field.type === 'string[]' ? 'string[]' : field.type;
-  return { type, optional: !field.required && field.default === undefined };
-}
 
 /**
  * Resolve the site's computed-placeholder set in authored Markdown.
@@ -243,102 +106,36 @@ function resolveContentPlaceholders(text: string): string {
   return resolved;
 }
 
-// The two collections share one Core session. Metadata-only tools skip Shiki.
-export async function renderArticles(root: string) {
-  const { renderSiteArticles } = await import('./markdown.ts');
-  return renderSiteArticles(
+/** Read once per generation. Reject missing documents and unexpected nested paths. */
+export async function loadCollections(root: string) {
+  const articles = await renderSiteArticles(
     [relative(process.cwd(), root).replaceAll('\\', '/') + '/**/*.md'],
     resolveContentPlaceholders,
   );
+  const collections = {} as Record<ArticleCollectionName, CollectionEntry[]>;
+  for (const name of Object.keys(articleCollections) as ArticleCollectionName[]) {
+    const files = await readdir(join(root, name));
+    collections[name] = files
+      .filter((file) => /\.mdx?$/.test(file))
+      .sort()
+      .map((file) => {
+        const stem = file.replace(/\.md$/, '');
+        const path = '/' + name + '/' + stem;
+        const article = articles.get(path);
+        if (!article) throw Error('Missing Oros article: ' + path);
+        articles.delete(path);
+        return projectArticle(name, article, stem);
+      });
+  }
+  if (articles.size) throw Error('Unmapped Oros articles: ' + [...articles.keys()].join(', '));
+  return collections;
 }
 
-/** Load a content collection from disk: parse frontmatter, validate the schema, render Markdown. */
-export async function loadCollectionData(
-  name: string,
-  options: CollectionOptions,
-  rendered?: Map<string, Article>,
-): Promise<CollectionEntry[]> {
-  const articles = options.metadataOnly
-    ? undefined
-    : (rendered ?? (await renderArticles(dirname(options.contentDir))));
-  let fileNames: string[];
-  try {
-    fileNames = [];
-    for (const entry of await readdir(options.contentDir, { withFileTypes: true })) {
-      if (entry.isFile()) fileNames.push(entry.name);
-    }
-  } catch {
-    return [];
-  }
-  fileNames.sort();
-
-  const entries: CollectionEntry[] = [];
-  for (const fileName of fileNames) {
-    if (!fileName.endsWith('.md') && !fileName.endsWith('.mdx')) continue;
-    const filePath = `${options.contentDir}/${fileName}`;
-    const source = await readFile(filePath, 'utf8');
-    const parsed = matter(source);
-    // Resolve before rendering so both the stored `content` and the rendered
-    // `html` carry the same computed text.
-    parsed.content = resolveContentPlaceholders(parsed.content);
-    const initialSlug = fileName.replace(/\.mdx?$/, '');
-    const result = validateCollectionFrontmatter(
-      options.schema,
-      parsed.data as Record<string, unknown>,
-      { collection: name, fileName, filePath, slug: initialSlug },
-    );
-    const article = articles?.get('/' + name + '/' + initialSlug);
-    if (
-      !options.metadataOnly &&
-      (!article ||
-        article.lang !== result.frontmatter.locale ||
-        article.title !== result.frontmatter.title)
-    ) {
-      throw Error('Oros article metadata mismatch: ' + filePath);
-    }
-    entries.push({
-      slug: result.slug ?? initialSlug,
-      ...(typeof result.frontmatter.locale === 'string'
-        ? { locale: result.frontmatter.locale }
-        : {}),
-      frontmatter: result.frontmatter,
-      content: parsed.content,
-      html: trustCollectionHtml(article?.html ?? ''),
-      outline: article?.outline ?? [],
-    });
-  }
-  return entries;
-}
-
-/** Serialize loaded collection entries into the generated typed data module source. */
-export function writeCollectionDataModule(
-  name: string,
-  entries: CollectionEntry[],
-  options: CollectionOptions,
-): string {
-  const fields = options.schema
-    ? Object.entries(options.schema.fields).map(([fieldName, raw]) => {
-        const field = collectionFieldTypeScript(raw);
-        return `    ${JSON.stringify(fieldName)}${field.optional ? '?' : ''}: ${field.type};`;
-      })
-    : ['    [key: string]: unknown;'];
-  const localeField = options.schema?.fields.locale;
-  const locale = localeField ? collectionFieldTypeScript(localeField) : null;
-  const localeDeclaration =
-    locale?.type === 'string' && !locale.optional ? '  locale: string;' : '  locale?: string;';
+export function writeCollectionDataModule(name: string, entries: CollectionEntry[]): string {
   return [
     `// Auto-generated by tools/generate-site-content-data.ts from collection:${name} - do not edit`,
-    'export interface GeneratedCollectionEntry {',
-    '  slug: string;',
-    localeDeclaration,
-    '  frontmatter: {',
-    ...fields,
-    '  };',
-    '  content: string;',
-    '  html: string;',
-    '  outline: {id: string; label: string; level: 2 | 3}[];',
-    '}',
-    '',
+    "import type { CollectionEntry as GeneratedCollectionEntry } from '../../content-collections.ts';",
+    'export type { GeneratedCollectionEntry };',
     `export const pages: GeneratedCollectionEntry[] = ${JSON.stringify(entries, null, 2)};`,
     '',
     'export function getPage(slug: string, locale?: string): GeneratedCollectionEntry | undefined {',

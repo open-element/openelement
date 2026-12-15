@@ -32,7 +32,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
-import { loadCollectionData } from '../lib/content.ts';
+import { collectionData } from '../app/data/articles.ts';
 import { fileToRoutePath } from '../lib/route-path.ts';
 import { articleCollections } from '../content-collections.ts';
 
@@ -166,16 +166,12 @@ interface NavItem {
  * page's own frontmatter. Markdown rendering is skipped (only frontmatter is
  * consumed here).
  */
-async function collectContentNav(): Promise<Map<string, ContentNavMeta>> {
+function collectContentNav(): Map<string, ContentNavMeta> {
   const nav = new Map<string, ContentNavMeta>();
   const labelsZh = new Map<string, string>();
   for (const name of ['guide', 'architecture'] as const) {
     const collection = articleCollections[name];
-    const entries = await loadCollectionData(name, {
-      ...collection,
-      contentDir: join(siteRoot, collection.contentDir),
-      metadataOnly: true,
-    });
+    const entries = collectionData[name].pages;
     for (const entry of entries) {
       // The collection overview article owns the collection root URL: the
       // article-route generator emits `index.tsx` when the slug equals the
@@ -286,7 +282,7 @@ export const headerNav: HeaderNavLink[] = ${JSON.stringify(headerNav, null, 2)};
 `;
 }
 
-const contentNav = await collectContentNav();
+const contentNav = collectContentNav();
 const { routes, sections } = await collect(contentNav);
 
 const missingCanonicalPaths = Object.values(SECTION_PATHS)

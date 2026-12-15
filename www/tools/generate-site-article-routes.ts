@@ -3,7 +3,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
-import { loadCollectionData } from '../lib/content.ts';
+import { collectionData } from '../app/data/articles.ts';
 import { articleCollections } from '../content-collections.ts';
 
 type ArticleCollection = keyof typeof articleCollections;
@@ -111,15 +111,10 @@ export function routeSetFor(
  * rendering is skipped (only frontmatter and locale-suffixed slugs are read),
  * like the nav generator does.
  */
-async function collectRoutes(): Promise<ArticleRoute[]> {
+function collectRoutes(): ArticleRoute[] {
   const routes: ArticleRoute[] = [];
   for (const collection of collectionNames) {
-    const options = articleCollections[collection];
-    const entries = await loadCollectionData(collection, {
-      ...options,
-      contentDir: join(siteRoot, options.contentDir),
-      metadataOnly: true,
-    });
+    const entries = collectionData[collection].pages;
     routes.push(...routeSetFor(collection, entries));
   }
   return routes.sort(
@@ -256,7 +251,7 @@ async function readIfPresent(path: string): Promise<string | undefined> {
  * write to the tree.
  */
 async function main(): Promise<void> {
-  const routes = await collectRoutes();
+  const routes = collectRoutes();
   const expected = new Map(planFiles(routes).map((file) => [file.rel, file.content]));
 
   /** Generated files already on disk for routes that no longer have content. */

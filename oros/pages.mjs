@@ -98,7 +98,14 @@ export function pages(
           body: clone(content.children.slice(index + 1)),
         });
       }
-      return { path, lang, title, blocks };
+      const { title: authoredTitle, lede, section, order, navLabel, locale } = first;
+      return {
+        path,
+        lang,
+        title,
+        blocks,
+        metadata: { title: authoredTitle, lede, section, order, navLabel, locale },
+      };
     });
   const routes = new Map(result.map((page) => [page.path + '.html', page.blocks]));
   for (const { path, blocks } of result) {

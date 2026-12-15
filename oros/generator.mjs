@@ -7,7 +7,10 @@ import { defaultSchema, sanitize } from 'hast-util-sanitize';
 import { toHtml } from 'hast-util-to-html';
 import { pages, emit } from './pages.mjs';
 
-function article({ path, lang, title, blocks }, { sectionAnchor, normalizeHref, highlight } = {}) {
+function article(
+  { path, lang, title, blocks, metadata },
+  { sectionAnchor, normalizeHref, highlight } = {},
+) {
   const outline = [];
   // Footnote definitions can occur in a different section from the reference.
   const children = [];
@@ -70,6 +73,7 @@ function article({ path, lang, title, blocks }, { sectionAnchor, normalizeHref, 
     lang,
     title,
     outline,
+    metadata,
     html: toHtml(tree, { allowDangerousHtml: Boolean(highlight) }),
     hasHeading: blocks.some(({ depth }) => depth === 1),
   };

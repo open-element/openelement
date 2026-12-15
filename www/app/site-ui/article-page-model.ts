@@ -5,11 +5,7 @@ import { siteHead } from './head.ts';
 import { contentLocale } from './locale.ts';
 import { siteHref } from './site-url.ts';
 import type { ReadingMetadata } from './page-contract.ts';
-import { getPage as getGuidePage, pages as guidePages } from '../data/_generated-guide-data.ts';
-import {
-  getPage as getArchitecturePage,
-  pages as architecturePages,
-} from '../data/_generated-architecture-data.ts';
+import { collectionData } from '../data/articles.ts';
 import { contentMeta } from '../data/_generated-content-meta.ts';
 import { sourceLineAppliesLabel, sourceLineNote, sourceLineStamp } from '../data/version.ts';
 
@@ -42,11 +38,6 @@ const collectionShell = {
     ...ARTICLE_COLLECTION_ROUTES.architecture,
   },
 } as const;
-
-const collectionData = {
-  guide: { pages: guidePages, getPage: getGuidePage },
-  architecture: { pages: architecturePages, getPage: getArchitecturePage },
-};
 
 /**
  * The route path serving an article: the collection overview article lives at

@@ -58,10 +58,6 @@ export const GENERATOR_DEPENDENCIES: readonly GeneratorDependency[] = [
     },
   },
   {
-    // The Site's content loader resolves `{{UI_COMPONENT_COUNT}}` from the ui
-    // manifest at module evaluation (www/lib/content.ts CONTENT_PLACEHOLDERS);
-    // all three content generators import that loader, so all three read the
-    // manifest before writing their outputs.
     task: 'www#generate:content',
     reads: {
       'packages/ui#generate:ui-manifest': ['packages/ui/src/generated-manifest.json'],
@@ -70,17 +66,14 @@ export const GENERATOR_DEPENDENCIES: readonly GeneratorDependency[] = [
   {
     task: 'www#generate:article-routes',
     reads: {
-      'packages/ui#generate:ui-manifest': ['packages/ui/src/generated-manifest.json'],
+      'www#generate:content': ['_generated-guide-data.ts', '_generated-architecture-data.ts'],
     },
   },
   {
-    // nav reads the generated article route modules under `app/routes` (the
-    // article-routes generator writes them) and, through the same content
-    // loader, the ui manifest.
     task: 'www#generate:nav',
     reads: {
       'www#generate:article-routes': ['app/routes'],
-      'packages/ui#generate:ui-manifest': ['packages/ui/src/generated-manifest.json'],
+      'www#generate:content': ['_generated-guide-data.ts', '_generated-architecture-data.ts'],
     },
   },
 ];
