@@ -11,9 +11,7 @@
  * script itself keeps is the --port/--dir CLI contract, the findPort retry
  * the Playwright webServer needs, and the orphan self-reaping below.
  *
- * Pure node:* entry: runs on a bare Node >= 24 (type stripping — no
- * transpile step, no permission flags; the process only reads the served
- * tree), so the fresh-clone Site E2E lane needs no deno binary.
+ * Uses Node 24+ type stripping and only reads the served tree.
  *
  * Usage:
  *   node www/e2e/static-server.ts --port 4174 --dir www/dist

@@ -36,7 +36,7 @@ test('esm gate flags CJS syntax, tracked extensions, and require conditions', ()
 test('esm gate exempts marked scanners only', () => {
   const scanner = `// esm-boundary:scanner\nconst re = /\\bmodule\\.exports\\b/;\n`;
   expect(scanCjsSyntax([{ path: 'tools/check-package-artifacts.ts', text: scanner }])).toEqual([]);
-  expect(firstCodeLine('#!/usr/bin/env -S deno run\n\n// esm-boundary:scanner\n')).toEqual(
-    '// esm-boundary:scanner',
-  );
+  expect(
+    firstCodeLine('#!/usr/bin/env -S node --enable-source-maps\n\n// esm-boundary:scanner\n'),
+  ).toEqual('// esm-boundary:scanner');
 });

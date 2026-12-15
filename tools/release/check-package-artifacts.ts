@@ -3,8 +3,8 @@
 /**
  * Release gate: verify packed npm artifacts stay ESM-only and keep host APIs
  * out of the runtime-face packages — protocol/element/compiler/router/ui bar
- * Node APIs AND the retired host's API surface, the node-hosted create CLI
- * bars the retired host's API surface only, and every packed module is
+ * Node APIs AND non-Node host APIs, the node-hosted create CLI
+ * bars non-Node host APIs only, and every packed module is
  * checked for CJS syntax, undeclared imports, and non-npm registry inputs.
  */
 

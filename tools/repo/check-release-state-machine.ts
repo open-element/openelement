@@ -181,7 +181,6 @@ async function workspaceVersions(): Promise<Map<string, string>> {
       const manifest = JSON.parse(await readFile(`packages/${entry.name}/package.json`, 'utf8'));
       if (manifest.name && manifest.version) versions.set(manifest.name, manifest.version);
     } catch (error) {
-      // node:fs signals "path does not exist" with ENOENT (Deno: NotFound).
       if ((error as { code?: string }).code !== 'ENOENT') throw error;
     }
   }

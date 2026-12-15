@@ -6,22 +6,22 @@
 
 ## Context
 
-The Alpha baseline rule is Web Standards first, then Deno/`@std/*`, then a
-mature third party, and first-party generic infrastructure only with a proven
-need. (Amended 2026-10-04: the Deno/`@std/*` tier is retired with the
-Deno-free alpha8 baseline — ADR-0161 and its 2026-10-03 amendment; the
-shipped tree carries no `@std/*` import — so the dependency hierarchy is Web
-Standards first, then a mature third party.) Three first-party pieces failed that test, and three ended experiments
+The Alpha baseline prioritizes Web Standards, then mature third-party
+packages. First-party generic infrastructure requires a proven need.
+The 2026-10-04 amendment removed the intermediate standard library tier
+for alpha8, following the 2026-10-03 amendment to ADR-0161.
+
+Three first-party pieces failed that test, and three ended experiments
 had no remaining consumer. 1.0 Alpha is a fresh baseline: no compatibility
 layers, no superseded implementations, no migration guide beyond the one-line
 new-baseline statement.
 
 ## Decision
 
-1. **Native `URLPattern` only.** All Alpha targets (Deno 2.9, Node 24,
-   current Chromium/Firefox/WebKit) ship the Web Standard `URLPattern`; the
-   `urlpattern-polyfill` fallback is deleted from the route core, its tests,
-   and the import map. A missing implementation fails closed with a locatable
+1. **Native `URLPattern` only.** The targets listed in the 2026-10-13
+   addendum ship the Web Standard `URLPattern`. We removed the
+   `urlpattern-polyfill` fallback from the route core, tests and import map.
+   A missing implementation fails closed with a locatable
    `TypeError`. The product-semantic `URLPatternList` (priority/identity)
    stays: it is OpenElement routing semantics, not a platform gap-fill.
 2. **`@std/jsonc` owns JSONC.** The `jsonc-parser` npm dependency is replaced
@@ -60,9 +60,8 @@ new-baseline statement.
 
 Items 2 and 3 above are superseded. The `@std/jsonc` / `@std/media-types`
 choice forced an `npm:@jsr/*` bridge into shipped Router tooling and the packed
-tarball, which the Alpha dependency rule (Web Standards, then Deno/`@std`,
-then mature third party; no bridge in shipped output) does not justify. The
-config reader now uses the mature zero-dependency `jsonc-parser` npm package
+tarball. The Alpha dependency rule excludes such bridges from shipped
+output. The config reader switched to the `jsonc-parser` npm package
 (`packages/router/src/vite/internal/jsonc.ts`, since removed with the
 config-reader rework) and static serving uses `mime`
 (`packages/router/src/vite/internal/static-serve.ts`). The contracts those
@@ -76,9 +75,9 @@ Item 3 above kept a derived MIME table inside the generated
 `dist/server/serve.mjs`. Follow-up convergence deletes that second
 production server entirely: the build emits only the portable
 `fetch(Request) -> Response` entry (`dist/server/index.js`), local preview
-is served by the start CLI from TypeScript source (`Deno.serve` over the
-shared fetch handler in `static-serve.ts`), and production deploys go
-through the Nitro mount. GET/POST/loader/action/static/cache/404/error
+uses the start CLI with the shared fetch handler in `static-serve.ts`,
+and production deploys go through the Nitro mount.
+GET/POST/loader/action/static/cache/404/error
 coverage moves to the start-CLI and Nitro proof legs; no MIME table,
 request dispatch, or server file is generated anymore.
 
@@ -118,22 +117,12 @@ snapshot is regenerated. First consumer: the product site emits `BlogPosting`
 on blog dispatches and `WebSite` + `Organization` on the front page, from site
 truth only (no invented logo, `sameAs`, or social profiles).
 
-## Addendum (2026-10-13): two Deno-era statements no longer describe current behaviour
+## Addendum (2026-10-13) on runtime targets and local preview
 
-The historical body above is left unchanged. A later retirement overtook two
-of its statements: the product no longer carries Deno-specific support (the
-Deno/`@std/*` tier retired with the Deno-free baseline — ADR-0161 and its
-2026-10-03 amendment), and it ships a first-party Node HTTP bridge
-(`packages/router/src/internal/node-http.ts`, `fetch(Request) -> Response` on
-`node:http`) instead.
+The 2026-10-03 amendment to ADR-0161 changed the baseline in two places.
 
-1. §1 names "Deno 2.9" among the live Alpha targets carrying native
-   `URLPattern`. Deno is not a shipped target anymore: the supported target is
-   Node.js 24 plus the current Chromium/Firefox/WebKit engines. The native-
-   `URLPattern`-only decision and its fail-closed `TypeError` stand on that
-   baseline unchanged.
-2. The 2026-09-13 addendum records local preview as "served by the start CLI
-   from TypeScript source (`Deno.serve` over the shared fetch handler in
-   `static-serve.ts`)". That sentence describes the retired host. Local preview
-   is served by the start CLI through the first-party Node HTTP bridge above;
-   production deploys still go through the Nitro mount.
+1. The native `URLPattern` decision and its fail-closed `TypeError` apply
+   to Node.js 24 and current Chromium, Firefox and WebKit.
+2. The start CLI now serves local preview through the Node HTTP bridge
+   in `packages/router/src/internal/node-http.ts`. It adapts `node:http`
+   to the shared fetch handler. Production retains the Nitro mount.

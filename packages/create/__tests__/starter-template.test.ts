@@ -26,7 +26,7 @@ import {
   HONO_STARTER_PIN,
   TAILWIND_STARTER_PIN,
 } from '../src/version.ts';
-import { packageDir } from './cli-fixture.ts';
+import { assertNodeManifests, packageDir } from './cli-fixture.ts';
 
 function readTemplate(path: string): string {
   const logicalPath = join(packageDir, 'templates', path);
@@ -589,7 +589,6 @@ test('starter app/head.tsx is the structural head convention (alpha.4)', () => {
   expect(source.includes('<meta '), source).toBeFalsy();
   expect(source.includes('<link '), source).toBeFalsy();
   // No host APIs: the module is a build artifact, not a runtime read.
-  expect(source.includes('Deno.'), source).toBeFalsy();
   expect(source.includes('readFileSync'), source).toBeFalsy();
   // The head-resolution story stays aligned with actual behavior (alpha.14):
   // a route's title/description update only <title> and the meta description,
@@ -643,10 +642,6 @@ test('embedded CLI version matches its package manifest', () => {
 
 test('create README documents the versionless canonical install and registry-truth pins', () => {
   const readme = readFileSync(join(packageDir, 'README.md'), 'utf8');
-  // The documented bootstrap is a plain Node runner invoking the create
-  // package (npm create via the @scope alias / npm exec / npx / pnpm dlx —
-  // owner rulings 2026-10-03 and 2026-10-05; the `deno run` bootstrap is
-  // retired with the Deno consumer surface).
   const installs = [
     ...readme.matchAll(
       /(?:(?:npm exec|npx|pnpm dlx)[^\n`]*@openelement\/create|npm create @openelement)(@([^\s`]+))?/g,
@@ -760,13 +755,9 @@ test('generated starter carries no non-npm registry reference', async () => {
   expect(/@jsr\//.test(serialized), 'starter must not use @jsr scopes').toBeFalsy();
 });
 
-test('generated starter is a Node project: no deno.json, manager-neutral lifecycle', async () => {
+test('generated Node starter has a manager-neutral lifecycle', async () => {
   const templates = await buildTemplates(resolveVersions(), 'sample-app');
-  // B5 (ADR-0161): the Deno-native starter manifest is gone; the scaffold is
-  // a plain Node project. alpha.15: the lifecycle is plain scripts any manager
-  // can run (`oe dev` through the router bin), not a manager-specific wrapper.
-  expect('deno.json' in templates).toBeFalsy();
-  expect('tsconfig.json' in templates).toBeTruthy();
+  assertNodeManifests(Object.keys(templates));
   const pkg = JSON.parse(templates['package.json']);
   expect(pkg.scripts.dev).toEqual('oe dev');
   expect(pkg.scripts.typecheck).toEqual('tsc --noEmit');
@@ -782,10 +773,6 @@ test('generated starter floats the OpenElement dependencies from the current min
 
 test('starter pins the Vite tree directly, aligned with the router', async () => {
   const raw = JSON.parse(readTemplate('package.json.tmpl'));
-  expect(
-    '@deno/vite-plugin' in raw.devDependencies,
-    'starter must not depend on @deno/vite-plugin',
-  ).toBeFalsy();
   // The direct-pin form (alpha.15): `vite` is a plain devDependency at the
   // exact version the router itself resolves (its own `vite` dependency), so
   // a single Vite copy is guaranteed by the pin plus the router's aligned

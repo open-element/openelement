@@ -1,4 +1,4 @@
-// Nitro/jiti loads this module under Node. Keep it free of Deno and non-relative imports.
+// Nitro/jiti loads this module under Node. Keep imports relative.
 export const NITRO_COMPATIBILITY_DATE = '2026-08-31';
 
 /**

@@ -4,7 +4,7 @@
 - Date: 2026-11-14
 - Owner authorization: 2026-11-14 session ruling — all recommendations accepted, with
   four binding constraints (no alias in the production path, single source of truth,
-  no JSR/Deno, full compliance with `docs/architecture/design-principles.md` P1–P8).
+  no JSR or second runtime requirement (ADR-0161), full compliance with `docs/architecture/design-principles.md` P1–P8).
   This ADR is the first written carrier of that ruling.
 - Related: ADR-0173, ADR-0174, ADR-0175, ADR-0137, ADR-0177
 

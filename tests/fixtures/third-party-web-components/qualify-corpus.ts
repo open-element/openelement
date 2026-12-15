@@ -17,9 +17,7 @@ export const repoRoot = dirname(dirname(dirname(dirname(fileURLToPath(import.met
 export const fixtureDir = dirname(fileURLToPath(import.meta.url));
 export const PROJECT_NAME = 'third-party-web-components-app';
 
-// Plain package.json ranges for the scaffolded app's dependencies (the
-// import-map prefix shapes of the Deno era are gone: the bare package pin
-// covers every subpath).
+// Each package range covers all its subpaths.
 export const THIRD_PARTY_IMPORTS = {
   lit: '3.3.3',
   '@shoelace-style/shoelace': '2.20.1',

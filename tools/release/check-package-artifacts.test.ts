@@ -101,34 +101,38 @@ test('package artifacts: rejects CJS and host APIs in runtime-free packages', as
   expect(messages.includes('Node process global')).toBeTruthy();
 });
 
-test('package artifacts: bars Node APIs and the retired host API in packed ui modules', async () => {
+test('package artifacts: bars Node APIs and non-Node host APIs in packed ui modules', async () => {
   const { messages } = await scanFixture('@openelement/ui', {
     'src/open-button.js': `
         import process from 'node:process';
         export const cwd = process.cwd();
-        export const read = Deno.readTextFile;
+        export const read = Host.readTextFile;
       `,
   });
   expect(messages.includes('node:* import')).toBeTruthy();
   expect(messages.includes('Node process global')).toBeTruthy();
-  expect(messages.includes('retired host API')).toBeTruthy();
+  expect(messages.includes('non-Node host API')).toBeTruthy();
 });
 
-test('package artifacts: create CLI is node-hosted, so it bars the retired host API', async () => {
-  // The create CLI runs on node:*, so its packed artifact bars the retired
-  // host's API surface only (the runtime-free trio bars the Node surface as
-  // well).
+test('package artifacts: create CLI is node-hosted, so it bars non-Node host APIs', async () => {
   const { messages } = await scanFixture('@openelement/create', {
     'src/cli.js': `
         import { join } from 'node:path';
         export const cwd = process.cwd();
-        export const target = Deno.cwd();
+        export const target = Host.cwd();
         console.log(join(cwd, target));
       `,
   });
   expect(!messages.includes('node:* import')).toBeTruthy();
   expect(!messages.includes('Node process global')).toBeTruthy();
-  expect(messages.includes('retired host API')).toBeTruthy();
+  expect(messages.includes('non-Node host API')).toBeTruthy();
+});
+
+test('package artifacts: the Node CLI must run without Bun globals', async () => {
+  const { messages } = await scanFixture('@openelement/create', {
+    'src/cli.js': 'export const input = Bun.file("input");',
+  });
+  expect(messages).toContain('non-Node host API');
 });
 
 test('package artifacts: allows documented host API escape hatches', async () => {

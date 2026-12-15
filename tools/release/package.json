@@ -3,7 +3,6 @@
   "private": true,
   "version": "1.0.0-alpha.19",
   "type": "module",
-  "//": "The release toolchain is node-hosted end to end (owner ruling 2026-10-03): scripts enter through node with type stripping, no Deno host required.",
   "scripts": {
     "pack": "node ../repo/run-in.ts --root ../.. -- node tools/release/publish-npm.ts pack",
     "pack:dry-run": "node ../repo/run-in.ts --root ../.. -- node tools/release/publish-npm.ts pack:dry-run",

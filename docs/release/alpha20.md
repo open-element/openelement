@@ -749,7 +749,7 @@ handler directly also lost the request context. c07083f2f documents
 the explicit three-argument bridge and exercises middleware, bindings
 and execution context on a generated route. Four files passed 53 tests.
 Earlier packed runtime trials at 72654dd5a covered Hono 5.0.0 and
-5.0.3, Node 24.18.0 and Deno 2.9.7, including a Deno client disconnect.
+5.0.3 on Node 24.18.0. A separate host covered client disconnects.
 Repeat against fresh declarations.
 
 Oros search now shows text excerpts with marked matches. The bilingual
@@ -1391,8 +1391,8 @@ this checkpoint. Retain the failures and qualify the revised commit.
   900-second observation window. It used staged project tarballs over
   loopback and public dependencies. The 360-second trials above remain
   timeouts. All seven archive hashes and manual manifests matched.
-- Node 24.18.0 and Deno 2.9.7 passed 312 host observations without Hono,
-  with 5.0.0 and with 5.0.3. Five Deno disconnects each cancelled once.
+- Two hosts including Node 24.18.0 passed 312 observations without Hono,
+  with 5.0.0 and with 5.0.3. Five disconnects each cancelled once.
   Strict declarations, Vite dev and the documented context bridge passed.
   External TSX consumers passed fresh creation, claim, Router and built
   HTML with and without scripts on three engines. Sparse props failed
@@ -1608,7 +1608,7 @@ Firefox and WebKit the separate reader matrix completed 108 checks and
 34 axe scans without errors. Physical devices were not tested.
 
 The external Router harness compared 36 cases without Hono and 60 each
-with 5.0.0 and 5.0.3 on both Node and Deno. The TSX harness covered
+with 5.0.0 and 5.0.3 on two hosts. The TSX harness covered
 fresh mount, direct claim and Router claim on three engines. A sparse
 JSON seed still failed with OEIR_LEAF_UNSEEDABLE_PROPERTY. The local
 cold npm create exercise exceeded 900 seconds. The registry fetch for
@@ -1677,3 +1677,25 @@ with zero markers and scripts. Static component HTML stayed at 17,631
 (618 gzip). The unified ten-component JS sample grew 191 gzip bytes.
 The six-component UI sample added 394 JS and 300 CSS gzip bytes. These
 are fixture measurements. The next compiler archive needs its own run.
+
+### Bun consumer check after 18794ae17
+
+The owner requested Bun for the second server runtime. Keep Node 24.2+
+as the consumer floor and Node with pnpm for repository tasks. The Bun
+exercise runs the generated fetch entry and Hono bridge from packed npm
+dependencies. It adds no consumer dependency or alternate build pipeline.
+
+At 18794ae17, Node 24.18.0 and Bun 1.4.5 each passed 36 cases without
+Hono, 60 with 5.0.0 and 60 with 5.0.3. Bun.serve on loopback exercised
+the generated entry in all three installs and the Hono bridge in both
+peer installs. All five client disconnects aborted the request and cancelled
+the body once. The same harness checked HEAD, Allow, two Set-Cookie headers,
+redirects, query and form values, error status and request context.
+Check fresh archives again after the runtime cleanup.
+
+At that revision the separate SaaS checkout at 2d4c70d32 passed both
+distributions, 12 role cases and 24 browser routes per distribution,
+plus disposable PostgreSQL policy and storage checks. The Oros reader
+matrix passed 108 checks and 34 axe scans. An empty-cache create retry on
+the preceding candidate passed in 24m 42s with staged packages. The first
+900-second timeout remains recorded. Public registry verification is open.

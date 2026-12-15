@@ -65,9 +65,8 @@ test('build root: a pnpm workspace marker anchors nested modules', async () => {
 
 test('build root: no pnpm-workspace.yaml marker means absent — the legal silence', async () => {
   await withTree((tree) => {
-    // A deno.json — even a workspace-shaped one — is not the anchor: the
-    // supported consumer surface is Node/pnpm.
-    tree.write('deno.json', JSON.stringify({ workspace: ['./packages/element'] }));
+    // Only the pnpm marker anchors a build, even in a package workspace.
+    tree.write('package.json', JSON.stringify({ workspaces: ['./packages/element'] }));
     tree.write('app/islands/island.tsx', 'export default () => {};\n');
     expect(findBuildWorkspaceRoot(tree.path('app/islands'))).toEqual({ status: 'absent' });
     expect(findBuildWorkspaceRoot(tree.root)).toEqual({ status: 'absent' });

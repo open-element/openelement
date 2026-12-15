@@ -31,7 +31,7 @@ function getNumberArg(flag: string, fallback: number): number {
   return value;
 }
 
-// Issue #1278 (deno-test era): the coverage subprocess repeatedly died by
+// Issue #1278: the coverage subprocess repeatedly died by
 // native crash (observed exit 139 = SIGSEGV, rolldown/workerd class) with no
 // test assertion failure. Signal-terminated processes surface as exit code
 // 128 + signal number; only those are retryable. Any exit code below the

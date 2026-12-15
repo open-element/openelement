@@ -203,11 +203,8 @@ export async function packPackage(
     // Per-package pack summary in the evidence contract format: the
     // candidate evidence recorder parses exactly this line out of the
     // publish:npm:dry-run log and requires one per package
-    // (tools/repo/candidate-evidence-record.ts). Both zero fields are
-    // genuinely zero here — errors and unexpectedWarnings throw above —
-    // and knownUpstreamPrivateWarnings is 0 because the deno-pack
-    // known-upstream classifier retired with the A1 swap (vp warnings all
-    // fail closed). unresolvedExternals trails as log-only context.
+    // (tools/repo/candidate-evidence-record.ts). Errors and warnings fail
+    // closed above. unresolvedExternals is diagnostic only.
     console.log(
       `[npm] ${pkg.name}: pack diagnostics ` +
         `errors=0 unexpectedWarnings=0 knownUpstreamPrivateWarnings=0 ` +

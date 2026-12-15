@@ -162,8 +162,7 @@ test('getting-started leads with copyable commands', async () => {
   // default dist-tag `latest`, the 1.0 line), the same invariant the
   // install-command gate compares on (www/tools/generate-install-command.ts)
   // through the builder's own string (www/lib/content.ts): runner and flags
-  // are the docs' choice, the package is the CLI's — the retired Deno
-  // `npm:`-specifier spelling stays retired (ADR-0161). Since #1552 the fence
+  // are the docs' choice, the package is the CLI's (ADR-0161). Since #1552 the fence
   // is a build-time Shiki token block, not a plain pre>code shell; Shiki
   // splits the command into styled spans, so the exact string is asserted on
   // the rendered code after removing only Shiki spans.

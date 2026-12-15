@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
+import ts from 'typescript';
 import { expect, test } from 'vitest';
 import { createInstallCommand } from '../src/install-command.ts';
 import { detectPackageManager, devCommand } from '../src/pm.ts';
@@ -18,6 +20,7 @@ import { inPlaceProjectName, validateProjectName } from '../src/template-builder
 import { CREATE_VERSION } from '../src/version.ts';
 import {
   assertCleanError,
+  assertNodeManifests,
   directInvocationEnv,
   packageDir,
   runCreateExpectingFailure,
@@ -45,12 +48,17 @@ test('source CLI generates the showcase starter with git init and the boxed hand
     if (gitAvailable) {
       expect(existsSync(join(appDir, '.git')), 'default run must git init').toBeTruthy();
     }
-    // B5 (ADR-0161): the scaffold is a Node project — package.json manifest,
-    // generated tsconfig, no Deno config anywhere.
-    expect(existsSync(join(appDir, 'deno.json'))).toBeFalsy();
+    assertNodeManifests(readdirSync(appDir));
+    // The generated head must resolve without any ambient host globals.
+    const head = ts.createProgram([join(appDir, 'app/head.tsx')], {
+      lib: ['lib.esnext.d.ts'],
+      types: [],
+      target: ts.ScriptTarget.ESNext,
+      noEmit: true,
+    });
+    expect(head.getSemanticDiagnostics().map((d) => d.messageText)).toEqual([]);
     const manifest = JSON.parse(readFileSync(join(appDir, 'package.json'), 'utf8'));
     expect(JSON.stringify(manifest).includes('${v.')).toBeFalsy();
-    expect(existsSync(join(appDir, 'tsconfig.json'))).toBeTruthy();
     // The showcase surfaces are on disk: about page, ping route, both islands,
     // and no retired surface.
     expect(existsSync(join(appDir, 'app', 'routes', 'about.tsx'))).toBeTruthy();
@@ -61,10 +69,7 @@ test('source CLI generates the showcase starter with git init and the boxed hand
     expect(existsSync(join(appDir, 'app', 'routes', 'contact.tsx'))).toBeFalsy();
     expect(existsSync(join(appDir, 'app', 'styles', 'theme.css'))).toBeTruthy();
     expect(existsSync(join(appDir, 'README.md'))).toBeTruthy();
-    // The auto-registered layout and the manager-neutral surface: no
-    // workspace file, no `packageManager` pin, no manager-specific specifier
-    // anywhere on disk (scaffold product assertions — the same surface the
-    // starter-smoke gate drives).
+    // The overrides ship without pinning a package manager.
     expect(existsSync(join(appDir, 'app', 'layout.tsx'))).toBeTruthy();
     expect(readFileSync(join(appDir, 'pnpm-workspace.yaml'), 'utf8')).toContain('overrides:\n');
     expect('packageManager' in manifest).toBeFalsy();
@@ -583,13 +588,7 @@ test.skipIf(!pnpmAvailable)(
       expect(readFileSync(join(tmpRoot, 'sample-app', 'pnpm-workspace.yaml'), 'utf8')).toContain(
         'overrides:\n',
       );
-      // No non-npm registry reference may ship in packed scaffolds, not just
-      // workspace runs.
-      // B5 (ADR-0161): the packed scaffold is a Node project — the
-      // manifest and tsconfig ship, no Deno config does.
-      expect(existsSync(join(tmpRoot, 'sample-app', 'package.json'))).toBeTruthy();
-      expect(existsSync(join(tmpRoot, 'sample-app', 'tsconfig.json'))).toBeTruthy();
-      expect(existsSync(join(tmpRoot, 'sample-app', 'deno.json'))).toBeFalsy();
+      assertNodeManifests(readdirSync(join(tmpRoot, 'sample-app')));
       expect(existsSync(join(tmpRoot, 'sample-app', '.npmrc'))).toBeFalsy();
     } finally {
       rmSync(tmpRoot, { recursive: true });

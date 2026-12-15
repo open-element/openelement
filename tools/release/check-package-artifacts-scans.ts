@@ -19,7 +19,7 @@ import {
   HOST_TOOLING_PATH_ALLOWLIST,
   NODE_FREE_PACKAGES,
   PUBLISH_SURFACE_EXTENSIONS,
-  RETIRED_HOST_PATTERNS,
+  NON_NODE_HOST_PATTERNS,
   RUNTIME_EXTENSIONS,
   RUNTIME_FREE_PACKAGES,
   RUNTIME_SURFACE_PATHS,
@@ -276,11 +276,11 @@ function pushPackageJsonViolations(
  * confirmed host tooling scans with no host patterns, and everything else
  * stays fail-closed strict. No retained package skips all host patterns outside
  * the router host-tooling allowlist below: create's packed CLI bars the
- * retired host API only.
+ * non-Node host API only.
  */
 function hostPatternsFor(packageName: string, relative: string) {
   if (!RUNTIME_FREE_PACKAGES.has(packageName)) {
-    return NODE_FREE_PACKAGES.has(packageName) ? RETIRED_HOST_PATTERNS : [];
+    return NODE_FREE_PACKAGES.has(packageName) ? NON_NODE_HOST_PATTERNS : [];
   }
   if (RUNTIME_SURFACE_PATHS[packageName]?.test(relative)) return HOST_PATTERNS;
   return HOST_TOOLING_PATH_ALLOWLIST[packageName]?.test(relative) ? [] : HOST_PATTERNS;

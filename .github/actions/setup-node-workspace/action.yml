@@ -4,8 +4,7 @@ description: Install the Node toolchain and pnpm, restore the pnpm store, and ma
 runs:
   using: composite
   steps:
-    # v4.4.0 — resolves the toolchain from .node-version (the repo's single
-    # toolchain pin since the B4 CI swap retired .dvmrc with the Deno host).
+    # v4.4.0 resolves the toolchain from .node-version.
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
       with:
         node-version-file: .node-version
