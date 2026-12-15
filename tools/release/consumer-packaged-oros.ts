@@ -244,7 +244,7 @@ export const count = 4
   }
   // An existing Doc Kit project can also compose the targets with JSON.
   npm(author, 'install', '-D', '@doc-kit/cli@1.1.3', '@doc-kit/core@1.4.1');
-  const generate = () =>
+  const generate = (output = 'dist') =>
     execFileSync(
       process.execPath,
       [
@@ -259,7 +259,7 @@ export const count = 4
         '-t',
         'json',
         '-o',
-        'dist',
+        output,
       ],
       { cwd: author, stdio: 'pipe', encoding: 'utf8' },
     );
@@ -412,19 +412,22 @@ export const count = 4
   }
   await writeFile(join(author, 'docs/bad.md'), '# New');
   await writeFile(join(author, 'docs/ſ.md'), '# Long s');
-  const existing = join(author, 'dist/S.html');
+  // A failing generator can interrupt the other Doc Kit targets mid-write.
+  // Give each conflict its own output so partial manual records cannot mask it.
+  for (const dir of ['unicode', 'alias', 'custom']) await mkdir(join(author, dir));
+  const existing = join(author, 'unicode/S.html');
   await writeFile(existing, 'original');
-  assert.throws(generate, { stdout: /conflicting output names/ });
+  assert.throws(() => generate('unicode'), { stdout: /conflicting output names/ });
   assert.equal(await readFile(existing, 'utf8'), 'original');
   await rm(join(author, 'docs/ſ.md'));
-  const alias = join(author, 'dist/BAD.html');
+  const alias = join(author, 'alias/BAD.html');
   await writeFile(alias, 'untouched');
-  assert.throws(generate, { stdout: /conflicting output names/ });
+  assert.throws(() => generate('alias'), { stdout: /conflicting output names/ });
   assert.equal(await readFile(alias, 'utf8'), 'untouched');
   await rm(alias);
-  await writeFile(join(author, 'dist/bad.html'), 'custom');
-  assert.throws(generate, { stdout: /conflicting output/ });
-  assert.equal(await readFile(join(author, 'dist/bad.html'), 'utf8'), 'custom');
+  await writeFile(join(author, 'custom/bad.html'), 'custom');
+  assert.throws(() => generate('custom'), { stdout: /conflicting output/ });
+  assert.equal(await readFile(join(author, 'custom/bad.html'), 'utf8'), 'custom');
   console.log(`Oros: ${archive} generated translated HTML and an offline manual for ${library}`);
 } finally {
   await rm(root, { recursive: true, force: true });

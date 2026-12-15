@@ -5,7 +5,7 @@ order: 1
 translationKey: start
 ---
 
-# Build your first documentation site
+# Get started with your first documentation site
 
 Oros turns Markdown into a static website. This guide uses the same tools that built the page you’re reading. You’ll edit a page, see it reload and preview the HTML you can deploy.
 

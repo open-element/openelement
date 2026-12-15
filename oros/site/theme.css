@@ -45,6 +45,8 @@ header [hreflang]::before { content: ""; @apply h-5; border-inline-start: 1px so
   header [hreflang] { @apply gap-1 text-sm }
 }
 /* The Pagefind dialog owns search state and the input. */
+.search-grouping { @apply hidden mx-4 my-2 text-muted text-sm }
+pagefind-modal-body:has(.pf-result-link) .search-grouping { @apply block }
 .search-help { @apply hidden my-3 mx-4 text-body text-sm }
 pagefind-modal-body:has(.pf-summary:not(:empty)):has(.pf-results[aria-busy="false"]:empty) .search-help { display: block }
 pagefind-modal-body:has(.pf-results[aria-busy="false"]) .search-slow,

@@ -45,11 +45,13 @@ export function SearchHelp(p: {
   empty: string;
   slow: string;
   retry: string;
+  grouping: string;
   trouble: string;
   connection: string;
 }) {
   return (
     <template id='search-help'>
+      <p class='search-grouping'>{p.grouping}</p>
       <div class='search-help'>
         <div class='search-empty'>
           <span role='status'>{p.empty}</span>
@@ -76,6 +78,9 @@ export function header({ lang }: { lang: string }) {
       empty: zh
         ? '试试更短的关键词，或切换到英文文档。'
         : 'Try fewer words or switch to the Chinese docs.',
+      grouping: zh
+        ? '按页面计数，匹配的小节列在各页下方。'
+        : 'Results count pages. Matching sections appear under each page.',
       trouble: zh ? '已知的页面也搜不到？' : 'Missing a page you know exists?',
       connection: zh
         ? '网络中断时，索引可能没有加载完整。请检查连接后重试。'

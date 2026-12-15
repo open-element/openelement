@@ -177,7 +177,16 @@ async function verifyDocumentation(output: string) {
         assert.notEqual(light, dark);
         assert.equal(await trigger.evaluate(background), dark);
         await trigger.click();
+        await desktop.getByRole('searchbox').fill('package');
+        await desktop.locator('.search-grouping').waitFor();
+        assert.equal(
+          await desktop.locator('.pf-result-link').first().getAttribute('href'),
+          '/manual.html',
+        );
         await desktop.getByRole('searchbox').fill('Oros');
+        await desktop.waitForFunction(() =>
+          document.querySelector('.pf-summary')?.textContent?.includes('Oros'),
+        );
         await desktop.locator('pagefind-results a[href="/reference.html"]').first().waitFor();
         assert.equal(
           await desktop
@@ -186,7 +195,10 @@ async function verifyDocumentation(output: string) {
           0,
         );
         await desktop.getByRole('searchbox').fill('indexSite');
-        await desktop.locator('pagefind-results a').first().waitFor();
+        await desktop
+          .locator('pagefind-results a[href="/reference.html#indexsite"]')
+          .first()
+          .waitFor();
         assert.equal(await desktop.locator('dialog[open]').evaluate(background), dark);
         assert.equal(await desktop.locator('.pf-result-card').first().evaluate(background), dark);
         await desktop.keyboard.press('Escape');

@@ -5,7 +5,7 @@ order: 5
 translationKey: manual
 ---
 
-# Ship an offline manual
+# Ship an offline manual with your npm package
 
 A reader with version 2.3.4 of your library should find instructions for 2.3.4, even without a network connection. Put the task index and the records it points to in the same tarball as your code.
 

@@ -41,6 +41,7 @@
         );
       });
       results.append(document.querySelector('#search-help').content.cloneNode(true));
+      results.querySelector('pagefind-summary').after(results.querySelector('.search-grouping'));
       for (const button of results.querySelectorAll('.search-help button'))
         button.onclick = () => location.reload();
     }
