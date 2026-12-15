@@ -28,7 +28,9 @@ function separateAdjacentText(html) {
   for (const match of html.matchAll(tag)) {
     appendText(html.slice(cursor, match.index));
     const raw = match[0];
-    output += raw;
+    // The page title is already a result. Omit its duplicate sub-result in
+    // the indexing copy only, keeping every published heading ID intact.
+    output += raw.replace(/^<h1 id="[^"]*"/, '<h1');
     const name = match[1].toLowerCase();
     const closing = raw.startsWith('</');
     const selfClosing = /\/>$/.test(raw);

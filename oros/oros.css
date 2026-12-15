@@ -172,7 +172,7 @@ th { @apply bg-chrome }
   .oros-outline { @apply static col-start-2 max-h-none py-2 px-(--gutter); border-bottom: 1px solid var(--line) }
   :root:has(.oros-outline.enhanced) { --anchor-offset: --spacing(32) }
   .oros-outline.enhanced { @apply sticky z-1 bg-paper; max-height: calc(100dvh - --spacing(20)) }
-  .oros-outline summary { @apply truncate }
+  .oros-outline summary, .oros-pages summary { @apply truncate }
   main { @apply pt-7 border-0 }
 }
 @media (max-width: 50rem) {
