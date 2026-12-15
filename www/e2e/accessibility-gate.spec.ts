@@ -9,7 +9,7 @@
  * nodes are listed per route with the reason the page layer cannot own them,
  * so an exclusion is a reviewed decision, not a shrug.
  */
-import { AxeBuilder } from '@axe-core/playwright';
+import { expectAccessible } from './axe.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { observeWithTimeoutClassification } from './helpers.ts';
 
@@ -60,34 +60,16 @@ test.describe('Accessibility gate (axe)', () => {
         }
       });
 
-      const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']);
-      const { violations } = await observeWithTimeoutClassification(
-        { phase: 'axe-gate', url: route },
-        () => builder.analyze(),
+      await observeWithTimeoutClassification({ phase: 'axe-gate', url: route }, () =>
+        expectAccessible(page, route),
       );
-
-      const report = violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        nodes: violation.nodes.slice(0, 4).map((node) => node.target.join(' ')),
-        help: violation.help,
-      }));
-      expect(
-        violations,
-        `axe found WCAG A/AA violations on ${route}:\n${JSON.stringify(report, null, 1)}`,
-      ).toEqual([]);
     });
   }
 
   test('the zh article template passes the same scan', async ({ page }) => {
     await page.goto('/zh/guide/getting-started/');
     await page.waitForLoadState('networkidle');
-    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-    const report = violations.map((violation) => ({
-      id: violation.id,
-      nodes: violation.nodes.slice(0, 4).map((node) => node.target.join(' ')),
-    }));
-    expect(violations, JSON.stringify(report, null, 1)).toEqual([]);
+    await expectAccessible(page, page.url());
   });
 
   test('axe scan meets WCAG 2.1 A+AA on the open search dialog with rendered results (light and dark)', async ({
@@ -120,21 +102,7 @@ test.describe('Accessibility gate (axe)', () => {
 
       // Scoped to the island: the page behind the modal scrim is not this
       // scan's subject, the open dialog is.
-      const { violations } = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa'])
-        .include('open-search')
-        .analyze();
-
-      const report = violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        nodes: violation.nodes.slice(0, 4).map((node) => node.target.join(' ')),
-        help: violation.help,
-      }));
-      expect(
-        violations,
-        `axe found WCAG A/AA violations on the open search dialog (${theme} theme):\n${JSON.stringify(report, null, 1)}`,
-      ).toEqual([]);
+      await expectAccessible(page, `the open search dialog (${theme} theme)`, 'open-search');
     }
   });
 });

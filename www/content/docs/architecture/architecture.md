@@ -205,7 +205,7 @@ Measured on 2026-12-14 from the same site build. The table shows the raw and gzi
 | `island-open-source-toggle` | 5,768 | 2,036 |
 | `island-open-theme-toggle` | 10,416 | 3,188 |
 | `open-search-combobox` | 108,628 | 35,662 |
-| `client.js` | 4,055 | 1,984 |
+| `client.js` | 4,132 | 1,999 |
 
 The counter row and both homepages use the same measurement, taken on {{HOME_COUNTER_DATE}} with `gzip -9 -c "$file"`. Passing the filename includes it in the gzip header. Home displays the same byte counts rounded to one decimal kB.
 

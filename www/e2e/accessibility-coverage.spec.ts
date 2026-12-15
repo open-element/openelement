@@ -13,7 +13,7 @@
  * date the list was chosen). All representative pages are scanned at their
  * loaded state.
  */
-import { AxeBuilder } from '@axe-core/playwright';
+import { expectAccessible } from './axe.ts';
 import { expect, test } from '@playwright/test';
 
 /** One route per template plus the zh pages the resident gate never scanned. */
@@ -58,19 +58,7 @@ test.describe('Accessibility coverage sweep (axe)', () => {
     test(`axe meets WCAG 2.1 A+AA on ${route}`, async ({ page }) => {
       await page.goto(route);
       await page.waitForLoadState('networkidle');
-      const { violations } = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa'])
-        .analyze();
-      const report = violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        nodes: violation.nodes.slice(0, 4).map((node) => node.target.join(' ')),
-        help: violation.help,
-      }));
-      expect(
-        violations,
-        `axe found WCAG A/AA violations on ${route}:\n${JSON.stringify(report, null, 1)}`,
-      ).toEqual([]);
+      await expectAccessible(page, route);
     });
   }
 

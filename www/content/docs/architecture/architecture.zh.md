@@ -204,7 +204,7 @@ find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $
 | `island-open-source-toggle` | 5,768 | 2,036 |
 | `island-open-theme-toggle` | 10,416 | 3,188 |
 | `open-search-combobox` | 108,628 | 35,662 |
-| `client.js` | 4,055 | 1,984 |
+| `client.js` | 4,132 | 1,999 |
 
 计数器行与中英文首页采用同一份测量数据，采于 {{HOME_COUNTER_DATE}}，使用 `gzip -9 -c "$file"`。传入文件名时，它会写入 gzip 文件头。首页将同一字节数换算成十进制 kB，保留一位小数。
 
