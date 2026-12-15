@@ -98,10 +98,14 @@ type NestedHostOwnership = 'framework' | 'foreign' | 'unknown';
 function nestedHostOwnership(element: Element): NestedHostOwnership {
   if (element.hasAttribute(DATA_OE_LIGHT)) return 'framework';
   try {
+    // A deferred declarative root has a null registry until initialize().
+    // Only browsers without the API should consult the document registry.
     const registry =
-      element.ownerDocument?.defaultView?.customElements ??
-      (typeof customElements === 'undefined' ? undefined : customElements);
-    if (registry === undefined) return 'unknown';
+      element.customElementRegistry === undefined
+        ? (element.ownerDocument?.defaultView?.customElements ??
+          (typeof customElements === 'undefined' ? undefined : customElements))
+        : element.customElementRegistry;
+    if (!registry) return 'unknown';
     const constructor = registry.get(element.localName) as
       | { readonly __oeTag?: unknown }
       | undefined;

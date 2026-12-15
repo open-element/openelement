@@ -134,7 +134,11 @@ function attachRoot(
   delegatesFocus: boolean,
 ): ShadowRoot {
   try {
-    return host.attachShadow({ mode, delegatesFocus });
+    return host.attachShadow({
+      mode,
+      delegatesFocus,
+      customElementRegistry: host.customElementRegistry,
+    });
   } catch (error) {
     return fail(
       SHELL_ATTACH_SHADOW_FAILED,
