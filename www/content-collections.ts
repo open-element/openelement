@@ -14,12 +14,16 @@ export function articleIdentity(path: string) {
   return { slug: localized?.[1] ?? path, locale: localized?.[2] ?? SITE_DEFAULT_LOCALE };
 }
 
-export function projectArticle(name: ArticleCollectionName, article: Article, stem: string) {
+export function projectArticle(
+  name: ArticleCollectionName | 'blog',
+  article: Article,
+  stem: string,
+) {
   const { slug, locale } = articleIdentity(stem);
   const {
     title,
     order,
-    section = articleCollections[name].section,
+    section = name === 'blog' ? 'Blog' : articleCollections[name].section,
     lede,
     navLabel,
   } = article.metadata;

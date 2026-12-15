@@ -112,15 +112,16 @@ export async function loadCollections(root: string) {
     [relative(process.cwd(), root).replaceAll('\\', '/') + '/**/*.md'],
     resolveContentPlaceholders,
   );
-  const collections = {} as Record<ArticleCollectionName, CollectionEntry[]>;
-  for (const name of Object.keys(articleCollections) as ArticleCollectionName[]) {
-    const files = await readdir(join(root, name));
+  const collections = {} as Record<ArticleCollectionName | 'blog', CollectionEntry[]>;
+  for (const name of [...Object.keys(articleCollections), 'blog'] as (keyof typeof collections)[]) {
+    const directory = name === 'blog' ? name : 'docs/' + name;
+    const files = await readdir(join(root, directory));
     collections[name] = files
       .filter((file) => /\.mdx?$/.test(file))
       .sort()
       .map((file) => {
         const stem = file.replace(/\.md$/, '');
-        const path = '/' + name + '/' + stem;
+        const path = '/' + directory + '/' + stem;
         const article = articles.get(path);
         if (!article) throw Error('Missing Oros article: ' + path);
         articles.delete(path);

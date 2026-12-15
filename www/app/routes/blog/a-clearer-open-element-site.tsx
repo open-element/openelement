@@ -1,3 +1,4 @@
+import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import { definePage } from '@openelement/router';
 import { blogCopy, blogPath, formatBlogDate, siteUpdate } from '../../data/blog.ts';
 import { siteHead } from '#site-ui/head.ts';
@@ -7,24 +8,12 @@ import { siteHref } from '#site-ui/site-url.ts';
 export function BlogSiteUpdatePage(props: {
   title: string;
   summary: string;
-  docsTitle: string;
-  docsCopy: string;
-  docsLink: string;
-  lookupTitle: string;
-  referenceCopy: string;
-  referenceLink: string;
-  errorsCopy: string;
-  errorsLink: string;
-  themeTitle: string;
-  themeCopy: string;
+  body: TrustedHtml;
   blogLabel: string;
   backToBlog: string;
   blogHref: string;
   published: string;
   publishedLabel: string;
-  docsHref: string;
-  referenceHref: string;
-  errorsHref: string;
 }) {
   return (
     <article
@@ -52,39 +41,11 @@ export function BlogSiteUpdatePage(props: {
           {props.publishedLabel}
         </time>
       </header>
-      <div class='article-content mt-6'>
-        <h2>{props.docsTitle}</h2>
-        <p>{props.docsCopy}</p>
-        <p>
-          <a
-            href={props.docsHref}
-            class='inline-flex min-h-8 items-center max-sm:min-h-11 any-pointer-coarse:min-h-11'
-          >
-            {props.docsLink}
-          </a>
-        </p>
-        <h2>{props.lookupTitle}</h2>
-        <p>{props.referenceCopy}</p>
-        <p>
-          <a
-            href={props.referenceHref}
-            class='inline-flex min-h-8 items-center max-sm:min-h-11 any-pointer-coarse:min-h-11'
-          >
-            {props.referenceLink}
-          </a>
-        </p>
-        <p>{props.errorsCopy}</p>
-        <p>
-          <a
-            href={props.errorsHref}
-            class='inline-flex min-h-8 items-center max-sm:min-h-11 any-pointer-coarse:min-h-11'
-          >
-            {props.errorsLink}
-          </a>
-        </p>
-        <h2>{props.themeTitle}</h2>
-        <p>{props.themeCopy}</p>
-      </div>
+      <div
+        class='article-content mt-6 [&_p>a]:inline-flex [&_p>a]:min-h-8 max-sm:[&_p>a]:min-h-11 any-pointer-coarse:[&_p>a]:min-h-11'
+        innerHTML={props.body}
+        trustedHtml
+      />
       <footer class='mt-8 border-t border-(--site-hairline) pt-4' data-pagefind-ignore>
         <a
           href={props.blogHref}
@@ -110,15 +71,14 @@ export default definePage(BlogSiteUpdatePage, {
   props({ locale }) {
     const language = contentLocale(locale ?? 'en');
     return {
-      ...siteUpdate[language],
+      title: siteUpdate[language].title,
+      summary: siteUpdate[language].summary,
+      body: trustedHtml(siteUpdate[language].html),
       blogLabel: blogCopy[language].title,
       backToBlog: language === 'zh' ? '返回博客' : 'Back to Blog',
       blogHref: siteHref(blogPath, language),
       published: siteUpdate.published,
       publishedLabel: formatBlogDate(siteUpdate.published, language),
-      docsHref: siteHref('/docs', language),
-      referenceHref: siteHref('/reference', language),
-      errorsHref: siteHref('/errors', language),
     };
   },
 });

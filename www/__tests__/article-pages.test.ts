@@ -14,7 +14,7 @@ import { readdir, readFile } from 'node:fs/promises';
 
 type ArticleCollection = keyof typeof articleCollections;
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
-const rendered = await loadCollections(siteRoot + 'content/docs');
+const rendered = await loadCollections(siteRoot + 'content');
 const loadContentPages = (collection: ArticleCollection) => rendered[collection];
 const collections = Object.keys(articleCollections) as ArticleCollection[];
 const tableGenerator = 'www/tools/generate-site-article-routes.ts';

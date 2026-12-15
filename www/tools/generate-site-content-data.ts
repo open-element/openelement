@@ -69,7 +69,7 @@ pnpm exec vp run check`,
 } as const;
 
 const outputs = new Map<string, string>();
-const articles = await loadCollections(join(siteRoot, 'content/docs'));
+const articles = await loadCollections(join(siteRoot, 'content'));
 for (const [name, entries] of Object.entries(articles)) {
   const output = writeCollectionDataModule(name, entries);
   outputs.set(join(siteRoot, `app/data/_generated-${name}-data.ts`), output);
