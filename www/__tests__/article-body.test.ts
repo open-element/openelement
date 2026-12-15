@@ -25,6 +25,7 @@ test('Oros derives the outline from Markdown before highlighting and serializati
     const literals = [
       '<script>const tpl = "<h2 id=foo>Fake</h2>";</script>',
       '<style>.a { content: "<p id=foo></p>" }</style>',
+      '<SCRIPT>example()</SCRIPT><StYlE>body { color: red }</StYlE>',
       '<pre><h2>Fake</h2></pre>',
       '<p id=foo id="foo" id=\'foo\'>',
       '<p data-note="x id=foo">',
@@ -58,7 +59,7 @@ test('Oros derives the outline from Markdown before highlighting and serializati
     expect(html).toContain('href="#getting-started-now"');
     expect(html).toContain('<open-code-block><pre tabindex="0">');
     expect(html).toContain('<table tabindex="0">');
-    expect(html).not.toMatch(/<script|<style|<h2[^>]*id=[^>]*id=/);
+    expect(html).not.toMatch(/<script|<style|<h2[^>]*id=[^>]*id=/i);
     expect(articles.get('/guide.zh')!.html).toContain('href="#开始"');
   } finally {
     await rm(root, { recursive: true });

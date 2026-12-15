@@ -20,7 +20,14 @@ import {
   findTags,
   findTagsNamed,
   hasAttribute,
+  highlightedCodeText,
 } from './built-html.ts';
+
+test('highlighted commands preserve text across nested spans and reject other elements', () => {
+  const code = '<code><span title="a > b"><span>npm</span> install</span>\nnext</code>';
+  expect(highlightedCodeText(code)).toBe('npm install\nnext');
+  expect(() => highlightedCodeText('<SCRIPT>npm install</SCRIPT>')).toThrow();
+});
 
 const repoRoot = join(import.meta.dirname!, '..', '..');
 

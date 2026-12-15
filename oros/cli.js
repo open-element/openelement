@@ -73,13 +73,15 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
       } catch (error) {
         console.error(error.message);
         await mkdir(target, { recursive: true });
-        if (!existsSync(home)) {
+        try {
           await writeFile(
             home,
             '<!doctype html><title>Oros</title><p>Build failed. Check the terminal and save your changes to retry.</p>',
             { flag: 'wx' },
           );
           placeholder = true;
+        } catch (writeError) {
+          if (writeError.code !== 'EEXIST') throw writeError;
         }
       }
       const close = async () => {

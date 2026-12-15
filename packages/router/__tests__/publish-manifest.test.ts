@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { publicOutputDir } from '../src/vite/internal/paths.ts';
 import {
   checkPackagedPublicFiles,
   checkPublishOutput,
@@ -28,6 +29,12 @@ import {
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   return { ...fs, copyFileSync: vi.fn(fs.copyFileSync), readFileSync: vi.fn(fs.readFileSync) };
+});
+
+test('public output trims only trailing directory separators', () => {
+  const path = 'root' + '/'.repeat(100_000) + 'dist';
+  expect(publicOutputDir(path + '/\\/')).toBe(path + '-public');
+  expect(publicOutputDir('dist')).toBe('dist-public');
 });
 
 let scratch: string;

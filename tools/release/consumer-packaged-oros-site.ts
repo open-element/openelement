@@ -4,7 +4,7 @@ import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { findElements, findTags } from '../lib/built-html.ts';
+import { findElements, findTags, highlightedCodeText } from '../lib/built-html.ts';
 
 const root = resolve(import.meta.dirname, '../..');
 const source = join(root, 'oros/site');
@@ -55,7 +55,7 @@ try {
       assert.ok(html.includes(`<code>${basename(packed)}</code>`), href);
     if (/\/(index|manual)\.html$/.test(href)) {
       const commands = findElements(html, 'pre').flatMap(({ content }) =>
-        content.replace(/<[^>]+>/g, '').split('\n'),
+        highlightedCodeText(content).split('\n'),
       );
       if (href.endsWith('/index.html')) {
         assert.deepEqual(commands.slice(0, 3), [
