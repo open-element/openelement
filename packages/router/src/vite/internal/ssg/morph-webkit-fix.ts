@@ -28,7 +28,7 @@ interface WebkitFixDeps {
 }
 
 export interface MorphWebkitFix {
-  instantiateDsd: (node: Node, created?: ShadowRoot[]) => void;
+  instantiateDsd: (node: Node, created?: ShadowRoot[], parent?: Node | null) => void;
   repairShadowUpgrades: (roots: ShadowRoot[]) => void;
   /**
    * Re-run the upgrade repair over a whole document (light DOM and every
@@ -41,7 +41,7 @@ export interface MorphWebkitFix {
 export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
   const win = deps.win;
 
-  function instantiateDsd(node: Node, created?: ShadowRoot[]): void {
+  function instantiateDsd(node: Node, created?: ShadowRoot[], parent?: Node | null): void {
     // #579: DSD is only instantiated by the HTML parser; a DOMParser-parsed
     // node inserted into the live tree keeps an inert <template> child and
     // the island would render client-initial content instead of the server's.
@@ -69,6 +69,10 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
       if (created) created.push(root);
       instantiateDsd(root, created);
     }
+    // WebKit otherwise uses the global definition on adoption into an
+    // existing scoped tree, including insertions under ordinary elements.
+    const registry = (parent as Element | ShadowRoot | null)?.customElementRegistry;
+    if (registry && registry !== win.customElements) registry.initialize(node);
   }
 
   /**
@@ -80,8 +84,15 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
    * filtered out by the instanceof check.
    */
   function repairElement(el: Element): void {
-    const ctor =
-      el.localName.indexOf('-') !== -1 ? win.customElements.get(el.localName) : undefined;
+    if (!el.localName.includes('-')) return;
+    // WebKit can leave the element's registry null even on a global
+    // shadow tree (#604). A deferred root, by contrast, is itself null.
+    const registry =
+      el.customElementRegistry === undefined
+        ? win.customElements
+        : (el.customElementRegistry ??
+          (el.getRootNode() as ShadowRoot | Document).customElementRegistry);
+    const ctor = registry?.get(el.localName);
     if (!ctor || el instanceof ctor) return;
     const parent = el.parentNode;
     if (!parent) return;

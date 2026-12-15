@@ -94,6 +94,11 @@ interface InternalRenderToStringOptions extends Omit<
   RenderToStringOptions,
   'projectedChildren' | 'hostChildren'
 > {
+  /** One registry for the whole composition, including paired producers and their assets. */
+  registry?: {
+    get(tag: string): unknown;
+    styleLinks?: ReadonlyMap<string, readonly string[] | null>;
+  };
   hostAttrs?: readonly (readonly [string, unknown])[];
   projectedChildren?: ReadonlyMap<string, string>;
   /** Caller authored a child list that may project after a later update. */
@@ -165,7 +170,7 @@ function expandNestedHostInner(
   nestedStyleSink: NestedStyleLinkSink,
   styleDestination: NestedStyleDestination,
 ): string | undefined {
-  const nestedGenerated = registeredGeneratedHostRenderer(request.tag);
+  const nestedGenerated = registeredGeneratedHostRenderer(request.tag, options.registry);
   if (nestedGenerated !== undefined) {
     // A generated SHADOW host declares its own links inside its own template and
     // lifts nothing; only a producer with no `styleLinks` slot (a LIGHT root, which
@@ -175,13 +180,14 @@ function expandNestedHostInner(
     // takes no `styleLinks` slot.
     const liftsIntoEnclosingTemplate = nestedGenerated.length < 5;
     if (liftsIntoEnclosingTemplate) {
-      nestedStyleSink.add(requestTimeIslandStyleLinks(request.tag));
+      nestedStyleSink.add(requestTimeIslandStyleLinks(request.tag, options.registry));
     }
     // RECURSION (P-6): the child's own content is expanded by the SAME factory, so
     // a generated shadow host nested inside another keeps its inner components —
     // otherwise the gap would simply move one level down. A lifted LIGHT child's
     // own content lands in the SAME enclosing template, so it keeps the sink.
     return renderRegisteredGeneratedHost(
+      options.registry,
       request.tag,
       nestedGenerated,
       undefined,
@@ -195,9 +201,9 @@ function expandNestedHostInner(
       ),
     );
   }
-  const nestedClass = (
-    typeof customElements === 'undefined' ? undefined : customElements.get(request.tag)
-  ) as GeneratedSsrConstructor | undefined;
+  const nestedClass = (options.registry ?? globalThis.customElements)?.get(request.tag) as
+    | GeneratedSsrConstructor
+    | undefined;
   if (nestedClass === undefined) return undefined;
   if (typeof nestedClass.__ssr !== 'function') failMissingRenderer(nestedClass, request.tag);
 
@@ -212,6 +218,7 @@ function expandNestedHostInner(
   return renderToStringAtDepth(
     request.tag,
     {
+      registry: options.registry,
       componentClass: nestedClass,
       props: {},
       hostAttrs: request.attributes,
@@ -239,6 +246,7 @@ function expandNestedHostInner(
  * A non-string result is a malformed emitted artifact and fails closed too.
  */
 function renderRegisteredGeneratedHost(
+  registry: InternalRenderToStringOptions['registry'],
   tag: string,
   hostRenderer: RegisteredGeneratedHostRenderer,
   props: Readonly<Record<string, unknown>> | undefined,
@@ -252,7 +260,7 @@ function renderRegisteredGeneratedHost(
    */
   nestedHost?: unknown,
 ): string {
-  const islandStyleLinks = requestTimeIslandStyleLinks(tag);
+  const islandStyleLinks = requestTimeIslandStyleLinks(tag, registry);
   if (islandStyleLinks === null) {
     throw new OpenElementError(
       `[openElement] admitted generated host <${tag}> declares ` +
@@ -303,7 +311,7 @@ function renderToStringAtDepth(
 ): string {
   if (depth > MAX_COMPOSITION_DEPTH) throw compositionDepthError();
   if (typeof input === 'string') {
-    const rootGeneratedHostRenderer = registeredGeneratedHostRenderer(input);
+    const rootGeneratedHostRenderer = registeredGeneratedHostRenderer(input, options.registry);
     if (rootGeneratedHostRenderer !== undefined) {
       // A nested host can supply light children and attributes. A page root
       // leaves both absent so the producer receives its normal root inputs.
@@ -312,6 +320,7 @@ function renderToStringAtDepth(
           ? undefined
           : normalizeHostAttributePairs(options.hostAttrs);
       return renderRegisteredGeneratedHost(
+        options.registry,
         input,
         rootGeneratedHostRenderer,
         options.props,
@@ -323,9 +332,7 @@ function renderToStringAtDepth(
   }
   const resolvedClass = (options.componentClass ??
     (typeof input === 'string'
-      ? typeof customElements !== 'undefined'
-        ? customElements.get(input)
-        : undefined
+      ? (options.registry ?? globalThis.customElements)?.get(input)
       : input)) as GeneratedSsrConstructor | undefined;
   if (!resolvedClass) {
     throw new OpenElementError(
@@ -346,7 +353,7 @@ function renderToStringAtDepth(
     );
   }
 
-  const declaredLightSheets = requestTimeIslandStyleLinks(resolvedTag);
+  const declaredLightSheets = requestTimeIslandStyleLinks(resolvedTag, options.registry);
   if (declaredLightSheets === null) {
     throw new OpenElementError(
       `[openElement] admitted generated light host <${resolvedTag}> declares IslandConfig.styles, ` +

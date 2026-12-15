@@ -15,7 +15,7 @@
 
 import { markEnhancedNavigation } from './enhanced-history.ts';
 import type { IslandLifecycle } from './island-lifecycle.ts';
-import type { MorphAlign } from './morph-align.ts';
+import { regionRoot, type MorphAlign } from './morph-align.ts';
 
 interface FormEnhanceDeps {
   log: { warn: (...args: unknown[]) => void };
@@ -137,13 +137,18 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
 
   // --- Submit interception ------------------------------------------------
 
+  let hasScopedRoots = false;
+
   function scanSubmitRoots(root: Document | ShadowRoot): void {
+    if (root === doc) hasScopedRoots = false;
     // Submit may not cross a shadow boundary. EventTarget deduplicates the
     // same listener on rescans, so we need no registry retaining detached roots.
     const all = root.querySelectorAll('*');
     for (let i = 0; i < all.length; i++) {
       const shadow = all[i].shadowRoot;
       if (shadow) {
+        const registry = shadow.customElementRegistry;
+        if (registry !== undefined && registry !== win.customElements) hasScopedRoots = true;
         shadow.addEventListener('submit', onSubmit);
         scanSubmitRoots(shadow);
       }
@@ -175,6 +180,26 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
     if (new URL(tuple.action).origin !== win.location.origin) return;
     if (tuple.method !== 'POST') return;
     if (tuple.enctype === 'text/plain') return;
+    const regionName =
+      (submitter && submitter.getAttribute('data-open-region-target')) ||
+      form.getAttribute('data-open-region-target');
+    // A full morph cannot safely adopt a deferred registry. Submit natively
+    // before a POST so the parser can preserve both the root and any 422 echo.
+    if (form.customElementRegistry === null) return;
+    if (form.getRootNode && !regionRoot(form.getRootNode())) return;
+    if (hasScopedRoots) {
+      const region = regionName
+        ? (form.getRootNode() as ParentNode).querySelector(
+            '[data-open-region="' + win.CSS.escape(regionName) + '"]',
+          )
+        : form.closest('[data-open-region]');
+      if (
+        !region ||
+        region.shadowRoot ||
+        Array.from(region.querySelectorAll('*')).some((el) => el.shadowRoot)
+      )
+        return;
+    }
     event.preventDefault();
     // #564: a second submit on the SAME form while one is in flight is ignored.
     // #599: sequence is per-form so a concurrent submit on another form cannot
@@ -225,9 +250,6 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
       body = params.toString();
       headers['content-type'] = 'application/x-www-form-urlencoded';
     }
-    const regionName =
-      (submitter && submitter.getAttribute('data-open-region-target')) ||
-      form.getAttribute('data-open-region-target');
     win
       .fetch(tuple.action, {
         method: 'POST',

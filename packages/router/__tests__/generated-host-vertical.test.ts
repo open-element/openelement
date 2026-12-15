@@ -39,6 +39,8 @@ import {
   SSR_REGISTRY_GENERATED_HOSTS,
   SSR_REGISTRY_STUB_MARKER,
 } from '@openelement/protocol/registry-markers';
+import { createWinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
+import { createGeneratedApp } from '../src/vite/internal/server-runtime/app.ts';
 import { installSsrRegistryGuard } from '../src/vite/internal/server-runtime/security.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -107,12 +109,10 @@ interface StubRegistryContext {
   readonly guard: ReturnType<typeof installSsrRegistryGuard>;
 }
 
-async function withStubRegistry<T>(
-  run: (context: StubRegistryContext) => T | Promise<T>,
-): Promise<T> {
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'customElements');
+function stubRegistry() {
   const elements = new Map<string, unknown>();
-  const registry: Record<string, unknown> = {
+  const registry = {
+    [SSR_REGISTRY_STUB_MARKER]: true,
     define(name: string, ctor: unknown) {
       elements.set(name, ctor);
     },
@@ -120,7 +120,14 @@ async function withStubRegistry<T>(
       return elements.get(name);
     },
   };
-  registry[SSR_REGISTRY_STUB_MARKER] = true;
+  return { elements, registry };
+}
+
+async function withStubRegistry<T>(
+  run: (context: StubRegistryContext) => T | Promise<T>,
+): Promise<T> {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'customElements');
+  const { elements, registry } = stubRegistry();
   Object.defineProperty(globalThis, 'customElements', { configurable: true, value: registry });
   try {
     const guard = installSsrRegistryGuard();
@@ -357,4 +364,70 @@ test('a foreign (entry-unowned) registration conflict pairs neither half', async
     if (original) Object.defineProperty(globalThis, 'customElements', original);
     else delete (globalThis as Record<string, unknown>).customElements;
   }
+});
+
+test('injected SSR registries isolate same-tag generated hosts, styles and dev re-evaluation', async () => {
+  const page = await loadGeneratedHost(realPageSource());
+  const card = (label: string) =>
+    loadGeneratedHost({
+      moduleId: ISLAND_FILE,
+      tag: HOST_TAG,
+      source: `import {defineIslandConfig} from '@openelement/router';
+      export const openElement = defineIslandConfig({root:'shadow', ssr:true});
+      export default function Card(){return <p>${label}</p>}`,
+    });
+  const [first, second, updated] = await Promise.all(['First', 'Second', 'Updated'].map(card));
+  await withStubRegistry(async ({ guard }) => {
+    guard.registerIsland(PAGE_TAG, class {}, () => 'global page');
+    guard.registerIsland(HOST_TAG, class {}, () => 'global host');
+    const scopedApp = (host: typeof first, href: string, readOnly = false) => {
+      const customElements = Object.assign(stubRegistry().registry, {
+        styleLinks: new Map([[HOST_TAG, [href]]]),
+      });
+      const app = createGeneratedApp({
+        islands: {},
+        layoutPlan: { default: false, layouts: {} },
+        locales: [],
+        navSections: [],
+        headerNav: [],
+        defaultLocale: 'en',
+        devClientScriptSrc: null,
+        pageHandlerPaths: [],
+        pageRuntime: {
+          mode: 'native',
+          customElements: readOnly ? new Map() : customElements,
+          ssrRenderableTags: [HOST_TAG],
+          trustedHtml: (html) => ({ html }),
+          escapeHtml: String,
+          renderToString,
+        },
+      });
+      app.registerSsrIsland(PAGE_TAG, page.ctor, page.producer);
+      app.registerSsrIsland(HOST_TAG, host.ctor, host.producer);
+      return app;
+    };
+    expect(() => scopedApp(first, '/a.css', true)).toThrow('read-only SSR registry');
+    const server = createWinterCgApp();
+    const a = scopedApp(first, '/a.css');
+    const b = scopedApp(second, '/b.css');
+    server.route(async (request) => {
+      const scope = new URL(request.url).pathname === '/a' ? a : b;
+      await Promise.resolve();
+      return new Response(scope.ssr!(PAGE_TAG));
+    });
+    const [left, before] = await Promise.all(
+      ['/a', '/b'].map(async (path) => (await server.request(path)).text()),
+    );
+    expect(left).toContain('<p>First</p>');
+    expect(left).toContain('/a.css');
+    expect(before).toContain('/b.css');
+    expect(before).toContain('<p>Second</p>');
+    a.registerSsrIsland(HOST_TAG, updated.ctor, updated.producer);
+    const after = a.ssr!(PAGE_TAG);
+    expect(after).toContain('<p>Updated</p>');
+    expect(after).toContain('/a.css');
+    expect(after).not.toContain('/b.css');
+    expect(b.ssr!(PAGE_TAG)).toBe(before);
+    expect(renderToString(PAGE_TAG)).toBe('global page');
+  });
 });

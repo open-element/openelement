@@ -73,7 +73,7 @@ function writeEntry(directory: string): string {
       `import { createIslandLifecycle } from ${JSON.stringify(join(ssgSource, 'island-lifecycle.ts'))};`,
       `import { createMorphFocusRestore } from ${JSON.stringify(join(ssgSource, 'morph-focus-restore.ts'))};`,
       `import { createMorphScrollRestore } from ${JSON.stringify(join(ssgSource, 'morph-scroll-restore.ts'))};`,
-      'export { createMorphAlign, createMorphWebkitFix };',
+      `export { createEnhanceClient } from ${JSON.stringify(join(ssgSource, 'enhance-client.ts'))};`,
       '',
       '// The real product composition: `enhance-client.ts` wires the same',
       '// factories with the same dependencies. `webkit` is returned so the test',
@@ -146,6 +146,7 @@ interface MorphApi {
 
 interface MorphScope extends Window {
   readonly __oeMorph: {
+    readonly createEnhanceClient: typeof import('../src/vite/internal/ssg/enhance-client.ts').createEnhanceClient;
     readonly createBrowserMorph: (win: Window, doc: Document, tags: string[]) => MorphApi;
   };
 }
@@ -186,6 +187,103 @@ for (const engine of ENGINES) {
       await page.setContent(html);
       return page;
     }
+
+    test('scoped DSD preserves local upgrades and input through repeated morphs and repair', async () => {
+      const section = (id: string) =>
+        `<section id="${id}"><template shadowrootmode="open" shadowrootcustomelementregistry>` +
+        `<form data-open-region="card"><x-sample>${id}</x-sample><input></form></template></section>`;
+      const html = section('First') + section('Second');
+      const page = await freshPage(html);
+      try {
+        await page.addScriptTag({ path: morph.file });
+        const facts = await page.evaluate((html) => {
+          const client = (window as unknown as MorphScope).__oeMorph.createBrowserMorph(
+            window,
+            document,
+            [],
+          );
+          const root = document.getElementById('Second')!.shadowRoot!;
+          const first = root.querySelector('x-sample')!;
+          const echo = html.replace('>Second<', '>Error 422<');
+          const update = () => {
+            if (
+              !client.morph.morphDocument(echo, root.querySelector('form'), 'card') ||
+              first.textContent !== 'Error 422'
+            )
+              throw Error('wrong region');
+          };
+          (window as unknown as MorphScope).__oeMorph.createEnhanceClient({
+            win: window,
+            doc: document,
+            tags: [],
+            log: console,
+            actionHeader: 'test',
+            observeVisible() {},
+          });
+          const assertNative = (form: HTMLFormElement) => {
+            form.method = 'post';
+            form.setAttribute('data-open-enhance', '');
+            if (!form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true })))
+              throw Error('unsafe morph should keep the native POST');
+          };
+          root.host.removeAttribute('id');
+          assertNative(root.querySelector('form')!);
+          root.host.id = 'Second';
+          if (root.customElementRegistry === undefined) {
+            update();
+            return first.textContent;
+          }
+          if (client.morph.morphDocument(html, null, null))
+            throw Error('deferred root was morphed');
+          const form = document.body.appendChild(document.createElement('form'));
+          assertNative(form);
+          document.body.setAttribute('data-open-region', 'outer');
+          assertNative(form);
+          let globals = 0,
+            connects = 0;
+          customElements.define(
+            'x-sample',
+            class extends HTMLElement {
+              connectedCallback() {
+                globals++;
+              }
+            },
+          );
+          client.webkit.repairUpgrades(document);
+          const registry = new CustomElementRegistry();
+          registry.initialize(root);
+          class Local extends HTMLElement {
+            connectedCallback() {
+              connects++;
+            }
+          }
+          registry.define('x-sample', Local);
+          registry.upgrade(root);
+          const input = root.querySelector('input')!;
+          input.value = 'typed';
+          client.webkit.repairUpgrades(document);
+          update();
+          const next = echo.replaceAll('</form>', '<div><x-sample>Added</x-sample></div></form>');
+          if (!client.morph.morphDocument(next, root.querySelector('form'), 'card'))
+            throw Error('region rejected');
+          client.webkit.repairUpgrades(document);
+          return [
+            globals,
+            connects,
+            first === root.querySelector('x-sample'),
+            first instanceof Local,
+            root.querySelector('div x-sample') instanceof Local,
+            root.querySelector('input') === input,
+            input.value,
+          ];
+        }, html);
+        expect(facts).toEqual(
+          engine.name === 'firefox' ? 'Error 422' : [0, 2, true, true, true, true, 'typed'],
+        );
+      } finally {
+        await page.close();
+      }
+    });
 
     test('morph insert: defined custom-element host with already-defined nested DSD element upgrades (s7)', async () => {
       const page = await freshPage(

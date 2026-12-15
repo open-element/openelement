@@ -73,12 +73,11 @@ export type RegisteredGeneratedHostRenderer = (
  */
 export function registeredGeneratedHostRenderer(
   tag: string,
+  registry: object | undefined = globalThis.customElements,
 ): RegisteredGeneratedHostRenderer | undefined {
-  const registry =
-    typeof customElements === 'undefined'
-      ? undefined
-      : (customElements as unknown as Record<string, unknown>);
-  const rawTable = registry === undefined ? undefined : registry[SSR_REGISTRY_GENERATED_HOSTS];
+  const rawTable = (registry as Record<string, unknown> | undefined)?.[
+    SSR_REGISTRY_GENERATED_HOSTS
+  ];
   if (rawTable === undefined) return undefined;
   if (!(rawTable instanceof Map)) {
     throw new OpenElementError(
