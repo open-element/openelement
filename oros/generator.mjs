@@ -2,12 +2,12 @@ import { indexSite } from './search.mjs';
 export { indexSite };
 import createGenerator from '@doc-kit/core';
 import getConfig, { setConfig } from '@doc-kit/core/utils/configuration/index.mjs';
-import { escapeHtml, escapeAttr } from '@openelement/element/html';
+import { writeSite } from './layout.mjs';
 import { toHast } from 'mdast-util-to-hast';
 import { visit } from 'unist-util-visit';
 import { defaultSchema, sanitize } from 'hast-util-sanitize';
 import { toHtml } from 'hast-util-to-html';
-import { pages, emit } from './pages.mjs';
+import { pages } from './pages.mjs';
 
 function article(
   { path, lang, title, blocks, metadata },
@@ -87,60 +87,21 @@ export async function buildArticles(input, options = {}) {
   return pages(entries, '.html', options).map((page) => article(page, options));
 }
 
-function documentHtml({ lang, title, html, hasHeading }, navigation = '') {
-  const h1 = hasHeading ? '' : `<h1>${escapeHtml(title)}</h1>`;
-  return `<!doctype html><html lang="${escapeAttr(lang)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>${navigation}<main data-pagefind-body>${h1}${html}</main></html>`;
+function siteOptions(options) {
+  return { ...options, reservedIds: ['oros-content', ...(options.reservedIds ?? [])] };
 }
 
-function render(page) {
-  return documentHtml(article(page));
-}
-
-export async function buildSite({
-  input = ['docs/**/*.md'],
-  output = 'dist',
-  base = '/',
-  search = false,
-  ...options
-} = {}) {
-  if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
-  const articles = await buildArticles(input, options);
-  const index = articles.map(({ path, title, lang, outline }) => ({
-    href: base + path.slice(1) + '.html',
-    title,
-    lang,
-    outline,
-  }));
-  const navigation =
-    '<nav>' +
-    index
-      .map(
-        ({ href, title, lang }) =>
-          `<a lang="${escapeAttr(lang)}" href="${escapeAttr(href)}">${escapeHtml(title)}</a>`,
-      )
-      .join(' ') +
-    '</nav>';
-  await Promise.all(
-    articles.map((page) =>
-      emit(output, page.path.slice(1) + '.html', documentHtml(page, navigation)),
-    ),
-  );
-  await emit(output, 'articles.json', JSON.stringify(index));
-  if (search) await indexSite(output, base);
-  return index;
+export async function buildSite({ input = ['docs/**/*.md'], output = 'dist', ...options } = {}) {
+  const articles = await buildArticles(input, siteOptions(options));
+  return (await writeSite(articles, { output, ...options })).index;
 }
 
 export default {
   name: 'oros-html',
   dependsOn: '@doc-kit/core/metadata',
-  generate(entries) {
-    const { output } = getConfig('oros-html');
-    return Promise.all(
-      pages(entries).map(async (page) => {
-        const html = render(page);
-        await emit(output, page.path.slice(1) + '.html', html);
-        return html;
-      }),
-    );
+  async generate(entries) {
+    const options = siteOptions(getConfig('oros-html'));
+    const articles = pages(entries, '.html', options).map((page) => article(page, options));
+    return (await writeSite(articles, options)).html;
   },
 };

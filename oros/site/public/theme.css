@@ -1,0 +1,219 @@
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/instrument-serif.woff2") format("woff2");
+  font-display: swap;
+}
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fcfdfc, #102124);
+  --ink: light-dark(#123034, #e4f2f1);
+  --quiet: light-dark(#486368, #b0c7c9);
+  --link: light-dark(#006a61, #80e0d0);
+  --line: light-dark(#cbdad8, #40595c);
+  --wash: light-dark(#e9f2ef, #1d3538);
+  --gutter: clamp(1rem, 4vw, 4rem);
+  --display: "Instrument Serif", Georgia, serif;
+  background: var(--paper);
+  color: var(--ink);
+  font: 100%/1.6 system-ui, sans-serif;
+  accent-color: var(--link);
+  caret-color: var(--link);
+  scrollbar-color: var(--quiet) var(--paper);
+}
+* { box-sizing: border-box }
+body { margin: 0; overflow-wrap: anywhere }
+::selection { background: #b8f4dc; color: #103234 }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px }
+a { color: var(--link); text-underline-offset: .2em }
+a:hover { text-decoration-thickness: 2px }
+.skip {
+  position: absolute;
+  z-index: 1;
+  inset: .6rem auto auto var(--gutter);
+  background: var(--paper);
+  padding: .6rem 1rem;
+}
+.skip:not(:focus) { transform: translateY(-160%) }
+
+header { background: #09363c; color: #edfffa; --link: #88eed9 }
+.mast, .oros-layout {
+  width: min(100% - 2 * var(--gutter), 83rem);
+  margin-inline: auto;
+}
+.mast, .mast a { display: flex; align-items: center; gap: .55rem }
+.mast { min-height: 5rem; font-size: .9rem }
+.mast a { color: inherit; text-decoration: none; min-height: 44px }
+.mast a:hover { text-decoration: underline }
+.mast .brand { font: 2.65rem/1 var(--display) }
+.mast .publisher { color: #bbdeda; margin-top: .55rem }
+.mast .source { margin-left: auto; gap: .35rem }
+.source svg { transition: transform 160ms cubic-bezier(.16,1,.3,1) }
+@media (prefers-reduced-motion: no-preference) {
+  .source:hover svg { transform: translate(2px,-2px) }
+}
+
+.oros-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem,1fr) minmax(0,43rem) minmax(12rem,1fr);
+  align-items: start;
+  gap: 2rem clamp(2rem,5vw,5rem);
+  margin-block: clamp(2rem,5vw,4.5rem) 5rem;
+}
+.oros-pages, .oros-outline {
+  font-size: .94rem;
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: .5rem;
+  margin: 0 -.5rem;
+}
+.oros-layout h2, h3 { line-height: 1.3; text-wrap: balance }
+.oros-layout :is(nav,aside) h2 { margin: 0 0 .65rem; font-size: 1rem }
+nav a {
+  display: block;
+  padding-block: .56rem;
+  color: var(--quiet);
+  text-decoration: none;
+}
+nav a:hover { color: var(--link); text-decoration: underline }
+.oros-pages > a { padding-inline: .8rem }
+.oros-pages [aria-current] {
+  color: var(--link);
+  background: linear-gradient(225deg, transparent 10px, var(--wash) 10px);
+  font-weight: 680;
+}
+.oros-pages > a[hreflang] {
+  margin-top: 1rem;
+  padding-left: 0;
+  border-top: 1px solid var(--line);
+  color: var(--link);
+  text-decoration: underline;
+}
+.oros-outline a { padding-block: .4rem; line-height: 1.45 }
+.oros-outline [data-depth="3"] { padding-left: 1rem }
+.oros-neighbors {
+  grid-column: 2;
+  display: flex;
+  gap: 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.oros-neighbors a { color: var(--link); font-weight: 600 }
+[rel="next"] { margin-left: auto; text-align: right }
+form { margin-bottom: 2rem }
+input {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  padding: .6rem;
+  margin-top: .45rem;
+  border: 1px solid var(--quiet);
+  border-radius: .35rem;
+}
+::placeholder { color: var(--quiet); opacity: 1 }
+form ul { list-style: none; margin: 0; padding: 0 }
+form li { border-bottom: 1px solid var(--line) }
+form [role="status"]:not(:empty) { margin-top: .75rem; color: var(--quiet) }
+form li a { color: var(--link); text-decoration: underline }
+
+main { min-width: 0; line-height: 1.77 }
+main:lang(zh) { line-height: 1.9 }
+h1 {
+  margin: 0;
+  font: clamp(3rem,5.4vw,4.6rem)/1.04 var(--display);
+  text-wrap: balance;
+}
+h1:lang(zh) { font: 650 clamp(2rem,3.35vw,3rem)/1.28 system-ui }
+h1 + p { color: var(--quiet); font-size: 1.165rem; line-height: 1.68 }
+main h2 { margin: 2.35em 0 .65em; font-size: 1.52rem; letter-spacing: -.025em }
+h3 { margin: 1.8em 0 .6em; font-size: 1.16rem }
+:target { scroll-margin-top: 2rem }
+:is(h2,h3):target { color: var(--link) }
+.heading-anchor { display: inline-block; width: 1em; margin-left: .28em; color: var(--link) }
+.heading-anchor::after {
+  content: "";
+  display: block;
+  height: .76em;
+  background: currentColor;
+  mask: url("/mark.svg") center / contain no-repeat;
+}
+:is(h2,h3):not(:hover,:focus-within,:target) .heading-anchor { opacity: .5 }
+main :is(ol,ul) { padding-left: 1.45rem }
+main li { margin: .5rem 0 }
+::marker { color: var(--link); font-weight: 600 }
+code { font: .9em/1.65 ui-monospace, Menlo, Consolas, monospace }
+:not(pre) > code {
+  padding: .12em .26em;
+  border-radius: .22em;
+  background: var(--wash);
+}
+pre, table {
+  max-width: 100%;
+  display: block;
+  overflow: auto;
+  margin-block: 1.35rem;
+  font-size: 1rem;
+  tab-size: 2;
+}
+pre { background: var(--wash); padding: 1.25rem; border-radius: .42rem }
+.oros-copy {
+  display: block;
+  margin: 1.3rem 0 0 auto;
+  color: #c5eee5;
+  font: 600 .88rem/1.6 system-ui;
+  border: 1px solid transparent;
+  background: #24292e;
+  border-radius: .42rem .42rem 0 0;
+  padding: .44rem .9rem;
+  cursor: pointer;
+}
+.oros-copy:hover { background: #165650; text-decoration: underline }
+.oros-copy:focus-visible { outline-color: #91ebe0; outline-offset: -4px }
+.oros-copy + pre { margin-top: 0; border-top-right-radius: 0 }
+.shiki { color-scheme: dark; scrollbar-color: #a6babc #24292e }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums }
+th, td { text-align: start; padding: .72rem; border-bottom: 1px solid var(--line) }
+th { background: var(--wash) }
+
+@media (max-width: 68rem) {
+  .oros-layout { grid-template-columns: minmax(12rem,1fr) minmax(0,43rem) }
+  .oros-outline { position: static; grid-column: 2; max-height: none; border-top: 1px solid var(--line); padding-top: 1.25rem }
+}
+@media (max-width: 50rem) {
+  .oros-layout { display: block; max-width: 43rem; margin-top: 1rem }
+  .oros-pages {
+    position: static;
+    max-height: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .2rem;
+    margin: 0 0 2rem;
+    padding: .5rem 0 1rem;
+    overflow: visible;
+    border-bottom: 1px solid var(--line);
+  }
+  .oros-pages h2 { display: none }
+  .oros-pages > a { padding-inline: .5rem }
+  .oros-pages > a[hreflang] { border: 0; margin: 0; padding-left: .5rem }
+  form { flex: 1 0 100%; margin-bottom: .5rem }
+  form label { display: flex; align-items: center; gap: .7rem }
+  input { flex: 1; min-width: 0; margin: 0 }
+  .oros-outline { margin: 2rem 0; padding-inline: 0 }
+}
+@media (max-width: 28rem) {
+  .mast { min-height: 4rem; font-size: .82rem }
+  .mast .brand { font-size: 2rem; gap: .25rem }
+  .mast img { width: 28px; height: 28px }
+  .mast .publisher { margin-top: .35rem }
+  pre { padding: .95rem; font-size: .95rem; white-space: pre-wrap }
+}
+@media print {
+  :root { color-scheme: light }
+  .oros-layout { display: block; width: 100%; margin: 0 }
+  header, nav, aside, .oros-copy, .heading-anchor { display: none }
+  pre { white-space: pre-wrap }
+}

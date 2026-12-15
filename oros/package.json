@@ -17,6 +17,9 @@
   },
   "files": [
     "generator.mjs",
+    "layout.mjs",
+    "oros.js",
+    "oros.css",
     "generator.d.mts",
     "reference.mjs",
     "reference.d.mts",

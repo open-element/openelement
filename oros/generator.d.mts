@@ -24,8 +24,14 @@ export function buildSite(
     output?: string;
     base?: string;
     search?: boolean;
+    title?: string;
+    origin?: string;
+    assets?: string;
+    stylesheet?: string;
+    /** Trusted build code returning the contents of the site header. */
+    header?: (page: { lang: string; title: string; href: string }) => string;
   },
-): Promise<(Pick<Article, 'title' | 'lang' | 'outline'> & { href: string })[]>;
+): Promise<(Pick<Article, 'title' | 'lang' | 'outline'> & { href: string; group: string })[]>;
 declare const generator: {
   name: string;
   dependsOn: string;

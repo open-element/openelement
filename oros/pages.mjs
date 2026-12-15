@@ -98,13 +98,21 @@ export function pages(
           body: clone(content.children.slice(index + 1)),
         });
       }
-      const { title: authoredTitle, lede, section, order, navLabel, locale } = first;
+      const {
+        title: authoredTitle,
+        lede,
+        section,
+        order,
+        navLabel,
+        locale,
+        translationKey,
+      } = first;
       return {
         path,
         lang,
         title,
         blocks,
-        metadata: { title: authoredTitle, lede, section, order, navLabel, locale },
+        metadata: { title: authoredTitle, lede, section, order, navLabel, locale, translationKey },
       };
     });
   const routes = new Map(result.map((page) => [page.path + '.html', page.blocks]));
