@@ -45,7 +45,7 @@ test.skipIf(process.platform === 'win32')(
     const cwd = mkdtempSync(join(tmpdir(), 'oros-approval-'));
     try {
       mkdirSync(join(cwd, 'candidate'));
-      const archive = 'candidate/openelement-oros-1.2.3.tgz';
+      const archive = './candidate/openelement-oros-1.2.3.tgz';
       writeFileSync(join(cwd, archive), 'qualified');
       const env = {
         OPERATION: 'publish',
