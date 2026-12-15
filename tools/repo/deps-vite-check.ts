@@ -3,7 +3,7 @@
  *
  * The repository runs exactly one Vite major (8): workspace development and
  * the root lockfile pin a single patch, publishable packages declare a
- * caret peer range, and no legacy path may reappear:
+ * minimum peer range, and no legacy path may reappear:
  *
  * - no Vite 7 (or any non-8 major) in any tracked manifest or the pnpm lock
  * - no `rolldown-vite` transitional specifier
@@ -28,7 +28,7 @@ import process from 'node:process';
 /** The ONE vite version the router and every generated project resolve; main()
  * verifies the router manifest against it before checking the template. */
 export const VITE_DEV_PIN = '8.1.6';
-export const VITE_PEER_RANGE = 'npm:vite@^8.0.0';
+export const VITE_PEER_RANGE = 'npm:vite@>=8.0.0';
 
 const MANIFEST_GLOB_ROOTS = [
   'package.json',
@@ -66,7 +66,7 @@ export interface ViteCheckOptions {
   routerVitePin?: string;
 }
 
-const NPM_VERSION_RE = /^npm:([^@]+)@(\^|~)?(\d+)\.(\d+)\.(\d+)(-[\w.]+)?$/;
+const NPM_VERSION_RE = /^npm:([^@]+)@(\^|~|>=)?(\d+)\.(\d+)\.(\d+)(-[\w.]+)?$/;
 
 export function parseNpmSpecifier(
   value: string,
@@ -136,7 +136,7 @@ function viteSpecifierViolations(
   if (slot === 'peerDependencies' && value !== VITE_PEER_RANGE) {
     out.push({
       where: `${path} ${slot}.${key}`,
-      message: `vite peer must be the caret range '${VITE_PEER_RANGE}', found '${value}'`,
+      message: `vite peer must be the minimum range '${VITE_PEER_RANGE}', found '${value}'`,
     });
   }
   return out;
@@ -183,7 +183,7 @@ export function checkLockfileVite(specifiers: Record<string, string>): ViteViola
   const violations: ViteViolation[] = [];
   const seen = new Set<string>();
   for (const key of Object.keys(specifiers)) {
-    const match = key.match(/^npm:vite@(\^|~)?(\d+)\.(\d+)\.(\d+)/);
+    const match = key.match(/^npm:vite@(\^|~|>=)?(\d+)\.(\d+)\.(\d+)/);
     if (!match) continue;
     if (Number(match[2]) !== 8) {
       violations.push({ where: `pnpm-lock.yaml ${key}`, message: 'lockfile vite major must be 8' });

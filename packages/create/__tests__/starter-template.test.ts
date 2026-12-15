@@ -772,15 +772,12 @@ test('generated starter is a Node project: no deno.json, manager-neutral lifecyc
   expect(pkg.scripts.typecheck).toEqual('tsc --noEmit');
 });
 
-test('generated starter floats the OpenElement dependencies on the caret release line', async () => {
+test('generated starter floats the OpenElement dependencies from the current minimum', async () => {
   const versions = resolveVersions();
   const pkg = JSON.parse((await buildTemplates(versions, 'sample-app'))['package.json']);
-  // Owner ruling 2026-10-09: the scaffold rides the 1.0 line with caret
-  // ranges, so `pnpm update` picks up later prereleases of the line. The
-  // exact version is still the generated LOWER BOUND — the range must name
-  // the release the scaffold was generated from, never an older one.
-  expect(pkg.dependencies['@openelement/router']).toEqual(`^${versions.router}`);
-  expect(pkg.dependencies['@openelement/element']).toEqual(`^${versions.element}`);
+  // The release that produced the scaffold is its minimum.
+  expect(pkg.dependencies['@openelement/router']).toEqual(`>=${versions.router}`);
+  expect(pkg.dependencies['@openelement/element']).toEqual(`>=${versions.element}`);
 });
 
 test('starter pins the Vite tree directly, aligned with the router', async () => {

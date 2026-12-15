@@ -105,14 +105,10 @@ export async function qualifyPackedStarterManifest(
     ...manifest.dependencies,
     ...manifest.devDependencies,
   } as Record<string, string>;
-  // Owner ruling 2026-10-09: the scaffold rides the 1.0 line with caret
-  // ranges, so the generated range must name the current release as its
-  // LOWER BOUND (`^<version>`) — a bare exact pin or an older floor would
-  // freeze adopters out of the line. This assertion runs before the rewire
-  // below turns the specifiers into file: URLs.
+  // The release that produced the scaffold is its minimum.
   const expectedPins: Record<string, string> = {
-    '@openelement/router': `^${PACKAGE_VERSION}`,
-    '@openelement/element': `^${PACKAGE_VERSION}`,
+    '@openelement/router': `>=${PACKAGE_VERSION}`,
+    '@openelement/element': `>=${PACKAGE_VERSION}`,
   };
   for (const [name, expected] of Object.entries(expectedPins)) {
     if (manifest.dependencies[name] !== expected) {

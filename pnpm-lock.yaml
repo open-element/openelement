@@ -232,34 +232,34 @@ importers:
   oros:
     dependencies:
       '@doc-kit/core':
-        specifier: ^1.4.1
+        specifier: '>=1.4.1'
         version: 1.4.1
       '@openelement/element':
-        specifier: ^1.0.0-alpha.19
+        specifier: '>=1.0.0-alpha.19'
         version: 1.0.0-alpha.19
       hast-util-sanitize:
-        specifier: ^5.0.2
+        specifier: '>=5.0.2'
         version: 5.0.2
       hast-util-to-html:
-        specifier: ^9.0.5
+        specifier: '>=9.0.5'
         version: 9.0.5
       mdast-util-gfm:
-        specifier: ^3.1.0
+        specifier: '>=3.1.0'
         version: 3.1.0
       mdast-util-to-hast:
-        specifier: ^13.2.0
+        specifier: '>=13.2.0'
         version: 13.2.1
       mdast-util-to-markdown:
-        specifier: ^2.2.0
+        specifier: '>=2.2.0'
         version: 2.2.6
       mdast-util-to-string:
-        specifier: ^4.0.0
+        specifier: '>=4.0.0'
         version: 4.0.0
       pagefind:
-        specifier: ^1.5.2
+        specifier: '>=1.5.2'
         version: 1.5.2
       unist-util-visit:
-        specifier: ^5.0.0
+        specifier: '>=5.0.0'
         version: 5.1.0
 
   packages/compiler:
@@ -277,7 +277,7 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
       vite:
-        specifier: ^8.0.0
+        specifier: '>=8.0.0'
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
     devDependencies:
       '@jridgewell/trace-mapping':

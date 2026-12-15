@@ -122,7 +122,7 @@ Nitro 将 Worker 模块写入 `.output/server/index.mjs`，将校验过的静态
 
 ### 开发服务器依赖
 
-可选的 Router 开发服务器使用开发依赖 `@hono/vite-dev-server@^0.25.3` 和 `hono@>=5.0.0`。脚手架包含以下配置。
+可选的 Router 开发服务器使用开发依赖 `@hono/vite-dev-server@>=0.25.3` 和 `hono@>=5.0.0`。脚手架包含以下配置。
 
 npm 与 Bun 1.4+ 读取根目录 `package.json` 中的嵌套 `overrides`。合并以下配置，再运行 `npm install` 或 `bun install`。
 

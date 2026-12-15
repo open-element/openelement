@@ -21,10 +21,12 @@ function npm(cwd: string, ...args: string[]) {
 try {
   await mkdir(join(author, 'docs/zh'), { recursive: true });
   await mkdir(reader);
-  const archive = execFileSync(process.execPath, [join(product, 'stage.mjs'), root], {
-    cwd: resolve(product, '..'),
-    encoding: 'utf8',
-  }).trim();
+  const archive =
+    process.env.OROS_ARCHIVE ??
+    execFileSync(process.execPath, [join(product, 'stage.mjs'), root], {
+      cwd: resolve(product, '..'),
+      encoding: 'utf8',
+    }).trim();
   const manifest = {
     name: 'acme-counter',
     version: '2.3.4',
@@ -38,7 +40,7 @@ try {
     author,
     'install',
     '-D',
-    join(root, archive),
+    resolve(root, archive),
     '@doc-kit/cli@1.1.3',
     'pagefind@1.5.2',
     '@doc-kit/core@1.4.1',

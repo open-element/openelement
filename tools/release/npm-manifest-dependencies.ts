@@ -205,7 +205,7 @@ export function parseNpmSpec(
     return null;
   }
   const name = match[1];
-  const version = match[2]?.replace(/^\^/, '');
+  const version = match[2]?.replace(/^(?:\^|>=)/, '');
   if (!version) {
     throw new Error(`npm dependency '${name}' (${label}) has no version; add an explicit version.`);
   }
@@ -214,20 +214,6 @@ export function parseNpmSpec(
   // projection uses, so the message names the offending half.
   assertNpmOnly(name, version, label);
   return { name, version };
-}
-
-/**
- * Published dependency range for an external npm dep. The OE-maintained
- * matching fork is consumed as an exact qualified version only (#1324 —
- * consumers must not float past the qualified artifact); every other
- * external dep keeps its explicit minimum or the default caret policy.
- */
-export function publishRange(spec: { name: string; version: string }): string {
-  if (spec.name === '@openelement/url-pattern-list' || spec.name === 'typescript') {
-    if (spec.version.startsWith('>=')) throw Error(`[npm] ${spec.name} requires an exact version`);
-    return spec.version;
-  }
-  return spec.version.startsWith('>=') ? spec.version : `^${spec.version}`;
 }
 
 export function deriveDependencies(
@@ -246,7 +232,7 @@ export function deriveDependencies(
   // dependencies from the source scan alone (verified against the published
   // 1.0.0-alpha.7 manifests). Workspace members are resolved internally; the
   // maintained url-pattern-list fork shares the @openelement scope but is
-  // published outside the workspace, so it lands here exactly (#1324).
+  // published outside the workspace, so the external resolution set owns its minimum.
   for (const text of io.readSrcFiles(pkg.dir)) {
     for (const { value } of extractStaticModuleSpecifiers(text)) {
       sourceSpecifiers.add(value);
@@ -259,7 +245,7 @@ export function deriveDependencies(
       const base = slashIdx === -1 ? specifier : prefix + rest.slice(0, slashIdx);
       if (base === pkg.name) continue;
       const depPkg = byName.get(base);
-      if (depPkg) deps[base] = depPkg.version;
+      if (depPkg) deps[base] = `>=${depPkg.version}`;
     }
   }
 
@@ -290,9 +276,11 @@ function dependencyKey(key: string, spec: { name: string }): string {
 }
 
 function dependencyRange(key: string, spec: { name: string; version: string }): string {
-  return !key.includes(':') && key !== spec.name
-    ? `npm:${spec.name}@${publishRange(spec)}`
-    : publishRange(spec);
+  // The JS compiler API no longer ships in typescript@7. Microsoft's
+  // compatibility package provides it alongside an application's own tsc.
+  if (spec.name === 'typescript') return 'npm:@typescript/typescript6@>=6.0.2';
+  const range = `>=${spec.version}`;
+  return !key.includes(':') && key !== spec.name ? `npm:${spec.name}@${range}` : range;
 }
 
 export function deriveAllDependencies(

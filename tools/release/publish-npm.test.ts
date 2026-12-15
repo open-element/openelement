@@ -91,10 +91,10 @@ test('deriveDependencies includes an external npm dependency with a version', ()
     readSrcFiles: () => [`import { x } from 'react'; import { Hono } from 'hono';`],
   };
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ react: '^18.2.0', hono: '>=5.0.0' });
+  expect(deps).toEqual({ react: '>=18.2.0', hono: '>=5.0.0' });
 });
 
-test('deriveDependencies pins the maintained matching fork exactly (#1324)', () => {
+test('deriveDependencies derives the matching fork minimum', () => {
   const localIo: DeriveDepsIo = {
     ...io,
     readRootJson: () => ({
@@ -105,19 +105,18 @@ test('deriveDependencies pins the maintained matching fork exactly (#1324)', () 
     readSrcFiles: () => [`import { match } from '@openelement/url-pattern-list';`],
   };
   const deps = deriveDependencies(pkg('@openelement/router', '0.44.0'), [], localIo);
-  // Exact, never a caret range: consumers must not float past the qualified artifact.
-  expect(deps).toEqual({ '@openelement/url-pattern-list': '0.6.0' });
+  expect(deps).toEqual({ '@openelement/url-pattern-list': '>=0.6.0' });
 });
 
-test('exact-only dependencies reject open minima', () => {
-  for (const name of ['@openelement/url-pattern-list', 'typescript']) {
-    expect(() =>
+test('already open minima are not prefixed twice', () => {
+  for (const name of ['@openelement/url-pattern-list', 'hono']) {
+    expect(
       deriveDependencies(pkg('@openelement/router', '1.0.0'), [], {
         ...io,
         readRootJson: () => ({ imports: { [name]: `npm:${name}@>=1.0.0` } }),
         readSrcFiles: () => [`import '${name}';`],
       }),
-    ).toThrow('requires an exact version');
+    ).toEqual({ [name]: '>=1.0.0' });
   }
 });
 
@@ -131,7 +130,7 @@ test('deriveDependencies skips declared-but-unused externals', () => {
   };
   const all = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.2.3')];
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), all, localIo);
-  expect(deps).toEqual({ '@openelement/router': '1.2.3' });
+  expect(deps).toEqual({ '@openelement/router': '>=1.2.3' });
 });
 
 /** The message a throwing call produces; the test asserts on its precise form. */
@@ -216,7 +215,7 @@ test('deriveDependencies resolves an internal workspace dependency from source',
   };
   const all = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.2.3')];
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), all, localIo);
-  expect(deps).toEqual({ '@openelement/router': '1.2.3' });
+  expect(deps).toEqual({ '@openelement/router': '>=1.2.3' });
 });
 
 test('deriveDependencies materializes a root-mapped npm dependency used by source', () => {
@@ -226,17 +225,17 @@ test('deriveDependencies materializes a root-mapped npm dependency used by sourc
     readSrcFiles: () => [`import { y } from 'react';`],
   };
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ react: '^18.2.0' });
+  expect(deps).toEqual({ react: '>=18.2.0' });
 });
 
-test('deriveDependencies keeps direct root-mapped TypeScript 6 exact', () => {
+test('deriveDependencies uses the JavaScript compiler API alongside native tsc', () => {
   const localIo: DeriveDepsIo = {
     ...io,
     readRootJson: () => ({ imports: { typescript: 'npm:typescript@6.0.3' } }),
     readSrcFiles: () => [`import ts from 'typescript';`],
   };
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ typescript: '6.0.3' });
+  expect(deps).toEqual({ typescript: 'npm:@typescript/typescript6@>=6.0.2' });
 });
 
 test('deriveDependencies throws when a root-mapped npm dependency has no version', () => {
@@ -288,8 +287,8 @@ test('deriveAllDependencies reads root imports once for the full package graph',
   const packages = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.0.0')];
   const dependencies = deriveAllDependencies(packages, localIo);
   expect(rootReads).toEqual(1);
-  expect(dependencies.get('@openelement/element')).toEqual({ react: '^18.2.0' });
-  expect(dependencies.get('@openelement/router')).toEqual({ react: '^18.2.0' });
+  expect(dependencies.get('@openelement/element')).toEqual({ react: '>=18.2.0' });
+  expect(dependencies.get('@openelement/router')).toEqual({ react: '>=18.2.0' });
 });
 test('findRawTypeScriptPayload flags sources but keeps declarations and templates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pack-raw-typescript-'));

@@ -61,7 +61,7 @@ function devServerLoadError(cause: unknown): OpenElementError {
       AdapterErrorCode.HONO_DEV_SERVER_MISSING,
       'openElement dev mode requires @hono/vite-dev-server (an optional peer of ' +
         '@openelement/router). Install it into your app to use `oe dev`: add ' +
-        '"@hono/vite-dev-server": "^0.25.3" to the package.json dependencies ' +
+        '"@hono/vite-dev-server": ">=0.25.3" to the package.json dependencies ' +
         '(`npm install --save-dev @hono/vite-dev-server` does the same).',
       { cause: errorCause(cause) },
     );

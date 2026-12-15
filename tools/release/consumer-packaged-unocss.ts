@@ -136,7 +136,7 @@ async function main(): Promise<void> {
             // never touch it), so the dev-exercising consumer pins it
             // explicitly — the same contract the app harnesses and the create
             // starter declare.
-            '@hono/vite-dev-server': '^0.25.3',
+            '@hono/vite-dev-server': '>=0.25.3',
             hono: '>=5.0.0',
           },
           engines: { node: '>=24.2' },

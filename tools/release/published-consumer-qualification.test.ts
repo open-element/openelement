@@ -510,6 +510,7 @@ test('a tagged create template qualifies its rendered starter independently of t
     const release = await releaseLineStarterContract('v' + version, repo);
     expect(release).toEqual({
       ...releaseLine(VITE_DEV_PIN),
+      frameworkRange: '>=',
       source: `${releaseTag(version)}:packages/create/templates/package.json.tmpl`,
     });
     const starter = await buildTemplates(resolveVersions(), 'test-app');

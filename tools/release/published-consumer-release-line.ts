@@ -22,6 +22,7 @@ import { normalizeVersion } from './published-consumer-gate.ts';
 const repoRoot = resolve(import.meta.dirname!, '../..');
 
 export interface ReleaseLineStarterContract {
+  readonly frameworkRange?: '>=';
   readonly pin: string;
   readonly source: string;
   readonly devServer: {
@@ -38,6 +39,7 @@ const VERSION_SOURCE = 'packages/create/src/version.ts';
 export const DEV_SERVER_PACKAGE = '@hono/vite-dev-server';
 
 interface StarterManifest {
+  dependencies?: Record<string, string>;
   packageManager?: string;
   devDependencies?: Record<string, string>;
   overrides?: Record<string, unknown>;
@@ -160,6 +162,9 @@ export async function releaseLineStarterContract(
   return {
     pin,
     source: record,
+    ...(manifest.dependencies?.['@openelement/router']?.startsWith('>=')
+      ? { frameworkRange: '>=' as const }
+      : {}),
     devServer: readTaggedDevServer(versionSource.stdout, versionRecord),
   };
 }
