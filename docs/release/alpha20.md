@@ -99,3 +99,35 @@ in 2,044 files (238,964 tests, 183,701 other, 17,128,228 bytes), +185 vs
 main. The Oros workspace added 98 installed packages in this environment.
 The independent release procedure, manuals, website and remaining product
 work must be included in the next assessment.
+
+### Through f4748822d · intermediate evidence
+
+- 014e3dd6d passed the focused private mount checks (50 tests) and
+  typechecks. Router transitions and concurrent scoped SSR remain open.
+- 2ad5034e3 stages README tasks through Core before archive hashing. The six
+  framework tarballs passed pack surface and artifact checks including
+  publint and ATTW. Oros packed independently. After warming the npm cache,
+  a fresh npm ci --offline --ignore-scripts installed all seven. Each
+  agent-docs.json resolved to the installed identity and public imports.
+  Index plus records ranged from 857 to 1,469 bytes per package. HTTP,
+  Protocol and compiler recovery samples worked. Create scaffolded offline.
+  Installing the demo dependencies allowed network before its two-page build.
+  Blind retrieval, multiple installed versions and broader tasks remain open.
+- 2e3fbe630 exercised installed UI in React 19.3.1 and Vite 8.1.6 on
+  Chromium with simulated clipboard. Two writes, denial, keyed reconnect
+  and module exclusion passed. Three engines passed the plain consumer.
+- a737aeeda replaces inline diagrams with one static decorative asset.
+  The six-row table remains readable. Provenance, theme and mobile
+  Chromium no-script fixture checks passed.
+- The packed Oros consumer tested a component reference edit, CLI with
+  JSON and manual, and a standalone preview including both official
+  theming guides. The final declaration and README edits require a repack.
+  A separate source probe compared Oros outlines using the site's slug
+  allocator to clean main HTML. All 466 H2/H3 IDs across 46 articles
+  existed. Default slugs would change 69. Next integrate this policy,
+  rerun production and verify route, search, accessibility and size parity.
+  Full starter, independent release and official migration remain open.
+
+Inventory at f4748822d is 423,156 lines across 2,047 files (239,044 tests,
+184,112 other, 17,146,852 bytes), **+676 vs main**. Neither the reductions
+nor combined acceptance have been demonstrated. No publication.
