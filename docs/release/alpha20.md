@@ -131,3 +131,49 @@ work must be included in the next assessment.
 Inventory at f4748822d is 423,156 lines across 2,047 files (239,044 tests,
 184,112 other, 17,146,852 bytes), **+676 vs main**. Neither the reductions
 nor combined acceptance have been demonstrated. No publication.
+
+### Through e325ea0f0 · article integration and release rehearsal
+
+- cb4e4257d passed 2,157 compiler tests and typecheck. Alpha19 rejected
+  ordinary local functions inside a guard or list callback. Explicit
+  arguments now work across mount, claim, update and disposal. Review
+  reproduced stale implicit prop and signal captures. They now fail with
+  spans and parameter advice. Nested split scope collisions also fail closed.
+- 8325f2a4b and 88e5fea9b moved the 46 guide and architecture documents to
+  Oros. The prior HTML scanner, Marked renderer and fallback are gone.
+  The old arbitrary HTML attribute tests belonged to that retired scanner.
+  Raw input is rejected before serialization. Fenced adversarial attributes,
+  reserved IDs, repeated headings, inline formatting, focus and unsafe URL
+  checks now exercise the Markdown boundary instead. An initial build lost
+  template braces to type annotations. Restoring delimiters fixed the
+  counter and release text. Review also caught stale build state and labels
+  computed before text substitution. Use one session per generation.
+- On the intermediate production output all 466 heading labels and IDs,
+  688 article link destinations and row counts in 34 tables matched main.
+  Four of 250 code blocks retained one extra authored blank line in the
+  two compiled-grammar guides. Total gzip HTML was 1,151,668 bytes across
+  66 pages vs 1,152,554 on main. This includes unrelated chunk hash changes.
+  In www run Playwright with e2e/playwright.config.ts and --retries=0.
+  Public routes, i18n-locale, search and accessibility passed 321 tests
+  on the configured projects with two workers. Chromium performance-budget
+  passed five with one worker. The website suite passed 352 tests after
+  sharing a single Core call per test fixture to avoid a timeout.
+- 83734e93e rehearsed an isolated Oros patch and a coincident framework
+  version offline. Missing notes fail. The framework rehearsal left Oros
+  untouched. 19 focused checks passed. No publication or hosted workflow.
+- e325ea0f0 removes gray-matter and the unused generic schema writer after
+  comparing every frontmatter field in all 46 files with Core. Routes and
+  navigation now read the generated articles. The generator dependency
+  tests caught a transitive import back to the UI manifest. Splitting
+  schema types from build inputs resolved it. 19 graph tests, site types,
+  seven root checks, nine generators, production build and link check passed
+  on the working tree with concurrent scoped changes. Repeat browser and
+  packaged gates on the final revision.
+
+Count at e325ea0f0 is 422,668 lines (238,983 tests and 183,685 other,
+116,744 non-test package source), 2,050 files and 17,125,840 bytes.
+Still **188 lines above main**, excluding pending scoped changes. Component
+reference, diagnostics, blog, starter and search ownership, scope isolation,
+release automation, frozen archive qualification and maintenance and
+complexity evidence remain open. Firefox global conflicts and preserving
+422 feedback during scoped morphs require special attention.
