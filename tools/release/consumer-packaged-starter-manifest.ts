@@ -13,12 +13,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
+import { consumerDevPeers } from './consumer-packaged-tarballs.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
-import {
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-  TAILWIND_STARTER_PIN,
-} from '../../packages/create/src/version.ts';
+import { TAILWIND_STARTER_PIN } from '../../packages/create/src/version.ts';
 import {
   installPackedStarterDependencies,
   readPackedStarterManifest,
@@ -55,10 +52,7 @@ export async function qualifyPackedStarterManifest(
         Object.keys(manifest.dependencies).sort().join('\n'),
     );
   }
-  for (const [name, expected] of Object.entries({
-    '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN,
-    hono: HONO_STARTER_PIN,
-  })) {
+  for (const [name, expected] of Object.entries(consumerDevPeers)) {
     if (manifest.devDependencies[name] !== expected) {
       throw new Error(
         `Packed starter is missing the dev-server peer as a devDependency: ` +

@@ -135,6 +135,53 @@ test('package artifacts: the Node CLI must run without Bun globals', async () =>
   expect(messages).toContain('non-Node host API');
 });
 
+test('package artifacts: report unresolved host globals at the point of use', async () => {
+  const { violations } = await scanFixture('@openelement/element', {
+    'index.js': [
+      'export const mode = Host.env.get("MODE");',
+      'export const read = OtherHost.readFile("input");',
+      'export const env = Host?.env;',
+    ].join('\n'),
+  });
+  expect(violations.filter((v) => v.message === 'non-Node host API').map((v) => v.line)).toEqual([
+    1, 2, 3,
+  ]);
+});
+
+test('package artifacts: aliases and global lookups still depend on the host', async () => {
+  const { violations } = await scanFixture('@openelement/create', {
+    'index.js': [
+      'const runtime = Bun;',
+      'const {file} = Bun;',
+      'const api = globalThis.Bun;',
+      'const fs = globalThis["Bun"];',
+      'const { Bun: host } = globalThis;',
+      'export const runtimeMap = { Bun };',
+      '// @ts-ignore',
+      'Host.env.get("MODE");',
+    ].join('\n'),
+  });
+  expect(violations.map((v) => v.line)).toEqual([1, 2, 3, 4, 5, 6, 8]);
+});
+
+test('package artifacts: allow local bindings, standard APIs and text naming a host', async () => {
+  const { messages } = await scanFixture('@openelement/create', {
+    'src/cli.js': `
+      import { EventEmitter as LocalEmitter } from "node:events";
+      const enabled = typeof FEATURE_FLAG === "boolean" && FEATURE_FLAG;
+      const flags = [globalThis.FEATURE_FLAG, globalThis["FEATURE_FLAG"]];
+      class Local { static serve() { return "Bun"; } }
+      export const read = (Host) => Host.readTextFile("Example.serve");
+      export const name = Local.serve();
+      export const value = (obj) => obj.Bun ?? obj["Bun"];
+      export const config = { Bun: "optional" };
+      export const custom = (Bun) => ({ Bun });
+      export const url = URL.canParse(name);
+    `,
+  });
+  expect(messages).toEqual([]);
+});
+
 test('package artifacts: allows documented host API escape hatches', async () => {
   const result = await scanFixture('@openelement/router', {
     'README.md': 'router',

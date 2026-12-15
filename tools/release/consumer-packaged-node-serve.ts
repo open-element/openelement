@@ -27,6 +27,7 @@ import { formatJson } from '@openelement/element/build-utils';
 import {
   DEV_SERVER_DEPENDENCY_OVERRIDES,
   DEV_SERVER_STARTER_PIN,
+  HONO_STARTER_PIN,
 } from '../../packages/create/src/version.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import { NITRO_VERSION } from './nitro-compatibility.ts';
@@ -88,7 +89,7 @@ try {
       dependencies: {
         ...packedFileSpecs(tarballs),
         vite: VITE_DEV_PIN,
-        hono: '>=5.0.0',
+        hono: HONO_STARTER_PIN,
         nitro: NITRO_VERSION,
       },
       devDependencies,

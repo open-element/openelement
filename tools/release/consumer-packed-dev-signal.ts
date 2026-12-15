@@ -13,18 +13,19 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { chromium, expect, firefox, webkit, type Browser, type Page } from '@playwright/test';
-import {
-  DEV_SERVER_DEPENDENCY_OVERRIDES,
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-} from '../../packages/create/src/version.ts';
+import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   assertInstalledDevServerOverrides,
   runProcess,
 } from './consumer-packaged-process.ts';
-import { resolvePackedAppTarballs, type PackedAppTarball } from './consumer-packaged-tarballs.ts';
+import {
+  consumerDevPeers,
+  packedFileSpecs,
+  resolvePackedAppTarballs,
+  type PackedAppTarball,
+} from './consumer-packaged-tarballs.ts';
 
 const files = {
   'tsconfig.json': JSON.stringify({
@@ -233,9 +234,7 @@ async function verifyVite(
   const initialRoot = process.cwd();
   const root = await mkdtemp(join(tmpdir(), 'oe-packed-dev-signal-'));
   try {
-    const dependencies = Object.fromEntries(
-      tarballs.map(({ name, path }) => [name, `file:${path}`]),
-    );
+    const dependencies = packedFileSpecs(tarballs);
     await writeFile(
       join(root, 'package.json'),
       JSON.stringify({
@@ -244,8 +243,7 @@ async function verifyVite(
         dependencies: {
           ...dependencies,
           vite,
-          hono: HONO_STARTER_PIN,
-          '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN,
+          ...consumerDevPeers,
         },
         overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
       }),

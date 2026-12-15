@@ -80,6 +80,11 @@ export function entryPrograms(paths: Record<string, string[]>) {
     strict: true,
     target: ts.ScriptTarget.ESNext,
   };
+  const host = declarationHost(options);
+  return (entry: string) => ts.createProgram([entry], options, host);
+}
+
+export function declarationHost(options: ts.CompilerOptions) {
   const host = ts.createCompilerHost(options);
   const load = host.getSourceFile;
   const declarations = new Map<string, ts.SourceFile>();
@@ -90,7 +95,7 @@ export function entryPrograms(paths: Record<string, string[]>) {
     if (file?.isDeclarationFile) declarations.set(name, file);
     return file;
   };
-  return (entry: string) => ts.createProgram([entry], options, host);
+  return host;
 }
 
 /** Spell computed keys as authored. TypeScript internal symbol IDs depend on traversal order. */

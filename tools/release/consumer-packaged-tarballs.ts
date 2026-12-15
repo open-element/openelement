@@ -4,6 +4,7 @@
  * harness (tools/release/consumer-packaged-shared.ts).
  */
 
+import { DEV_SERVER_STARTER_PIN, HONO_STARTER_PIN } from '../../packages/create/src/version.ts';
 import { stat } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
@@ -134,6 +135,12 @@ export async function resolvePackedAppTarballs(
 export function packedFileSpecs(tarballs: readonly PackedAppTarball[]): Record<string, string> {
   return Object.fromEntries(tarballs.map(({ name, path }) => [name, `file:${path}`]));
 }
+
+// Install both optional peers in consumers that actually run the Vite dev server.
+export const consumerDevPeers = {
+  '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN,
+  hono: HONO_STARTER_PIN,
+} as const;
 
 /** Lifecycle scripts for the isolated native app and its installed Router. */
 export function consumerScripts(): Record<string, string> {

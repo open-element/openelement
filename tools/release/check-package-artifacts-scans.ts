@@ -1,10 +1,11 @@
 /**
  * Packed-artifact scanners: publish-surface and template-script violations, the custom-elements manifest rules, the per-file runtime scan under its host policy, scanExtractedPackage and the CSS export subpath helper.
  */
+import ts from 'typescript';
 import { join } from 'node:path';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { stripComments } from '../lib/text.ts';
-import { extractStaticModuleSpecifiers } from '../lib/typescript-ast.ts';
+import { declarationHost, extractStaticModuleSpecifiers } from '../lib/typescript-ast.ts';
 import {
   findNonNpmRegistryInput,
   findNonNpmRegistrySpecifier,
@@ -15,11 +16,10 @@ import {
   EXCLUSIVE_CONTRACT_PAIRS,
   FORBIDDEN_LEGACY_PATHS,
   FORBIDDEN_LEGACY_SOURCE_PATTERNS,
-  HOST_PATTERNS,
+  NODE_PATTERNS,
   HOST_TOOLING_PATH_ALLOWLIST,
   NODE_FREE_PACKAGES,
   PUBLISH_SURFACE_EXTENSIONS,
-  NON_NODE_HOST_PATTERNS,
   RUNTIME_EXTENSIONS,
   RUNTIME_FREE_PACKAGES,
   RUNTIME_SURFACE_PATHS,
@@ -271,19 +271,47 @@ function pushPackageJsonViolations(
   return { packageJson, declared };
 }
 
-/**
- * Runtime-free packages: the request-time runtime face always scans strict,
- * confirmed host tooling scans with no host patterns, and everything else
- * stays fail-closed strict. No retained package skips all host patterns outside
- * the router host-tooling allowlist below: create's packed CLI bars the
- * non-Node host API only.
- */
-function hostPatternsFor(packageName: string, relative: string) {
-  if (!RUNTIME_FREE_PACKAGES.has(packageName)) {
-    return NODE_FREE_PACKAGES.has(packageName) ? NON_NODE_HOST_PATTERNS : [];
-  }
-  if (RUNTIME_SURFACE_PATHS[packageName]?.test(relative)) return HOST_PATTERNS;
-  return HOST_TOOLING_PATH_ALLOWLIST[packageName]?.test(relative) ? [] : HOST_PATTERNS;
+// Check each module in isolation. Ambient types from the workspace or another
+// package must not turn an unbound host global into a valid reference.
+const options: ts.CompilerOptions = {
+  allowJs: true,
+  checkJs: true,
+  noImplicitAny: true,
+  skipLibCheck: true,
+  noResolve: true,
+  types: [],
+  target: ts.ScriptTarget.ESNext,
+  lib: ['lib.esnext.d.ts', 'lib.dom.d.ts'],
+};
+const host = declarationHost(options);
+export function unresolvedHostLines(text: string): number[] {
+  // Source-level suppression comments cannot waive a package boundary.
+  const file = ts.createSourceFile(
+    'consumer.mjs',
+    text.replaceAll('@ts-', ' ts-'),
+    ts.ScriptTarget.ESNext,
+  );
+  const program = ts.createProgram([file.fileName], options, {
+    ...host,
+    getSourceFile: (name, ...args) =>
+      name === file.fileName ? file : host.getSourceFile(name, ...args),
+  });
+  return program.getSemanticDiagnostics(file).flatMap(({ code, start, length, messageText }) => {
+    if (start === undefined || !length) return [];
+    // Unresolved names, shorthand properties, and missing properties on the global object.
+    const unbound = [2304, 2552, 2868, 18004].includes(code);
+    const global =
+      [2339, 7017, 7053].includes(code) &&
+      ts.flattenDiagnosticMessageText(messageText, ' ').includes('typeof globalThis');
+    if (!unbound && !global) return [];
+    const reference = text.slice(start, start + length);
+    // Apply the same rule to literal global lookups and direct names. Preserve
+    // compile-time flags such as OE_DOCUMENT_CLIENT_BUILD.
+    const name =
+      code === 7053 ? /^globalThis\[\s*['"`](\w+)['"`]\s*\]$/.exec(reference)?.[1] : reference;
+    if (!name || !/^[A-Z].*[a-z]/.test(name)) return [];
+    return [file.getLineAndCharacterOfPosition(start).line + 1];
+  });
 }
 
 function scanRuntimeFile(
@@ -298,9 +326,16 @@ function scanRuntimeFile(
   }
 
   const firstCodeLine = text.split('\n').find((l) => l.trim() !== '') ?? '';
-  const patterns = firstCodeLine.trim().startsWith('// retired-host-api-free:ignore')
-    ? CJS_PATTERNS
-    : [...CJS_PATTERNS, ...hostPatternsFor(packageName, relative)];
+  const strict =
+    RUNTIME_FREE_PACKAGES.has(packageName) &&
+    (RUNTIME_SURFACE_PATHS[packageName]?.test(relative) ||
+      !HOST_TOOLING_PATH_ALLOWLIST[packageName]?.test(relative));
+  const exempt = firstCodeLine.trim().startsWith('// retired-host-api-free:ignore');
+  if (!exempt && (strict || NODE_FREE_PACKAGES.has(packageName))) {
+    for (const line of unresolvedHostLines(text))
+      violations.push({ path, line, message: 'non-Node host API' });
+  }
+  const patterns = strict && !exempt ? [...CJS_PATTERNS, ...NODE_PATTERNS] : CJS_PATTERNS;
   const lines = stripComments(text).split('\n');
   for (let index = 0; index < lines.length; index++) {
     for (const [pattern, message] of patterns) {

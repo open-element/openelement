@@ -56,7 +56,7 @@ test('source CLI generates the showcase starter with git init and the boxed hand
       target: ts.ScriptTarget.ESNext,
       noEmit: true,
     });
-    expect(head.getSemanticDiagnostics().map((d) => d.messageText)).toEqual([]);
+    expect(ts.getPreEmitDiagnostics(head).map((d) => d.messageText)).toEqual([]);
     const manifest = JSON.parse(readFileSync(join(appDir, 'package.json'), 'utf8'));
     expect(JSON.stringify(manifest).includes('${v.')).toBeFalsy();
     // The showcase surfaces are on disk: about page, ping route, both islands,

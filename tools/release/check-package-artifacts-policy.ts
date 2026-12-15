@@ -112,19 +112,13 @@ export const CJS_PATTERNS: Array<[RegExp, string]> = [
   [/\b__filename\b/, 'CommonJS __filename'],
 ];
 
-const NODE_PATTERNS: Array<[RegExp, string]> = [
+export const NODE_PATTERNS: Array<[RegExp, string]> = [
   [/(?:^|['"])node:[^'"]+/, 'node:* import'],
   [/\bprocess\b/, 'Node process global'],
   [/\bBuffer\b/, 'Node Buffer global'],
   [/\bsetImmediate\b/, 'Node setImmediate global'],
   [/\bclearImmediate\b/, 'Node clearImmediate global'],
 ];
-
-export const NON_NODE_HOST_PATTERNS: Array<[RegExp, string]> = [
-  [/\bBun\b|\b[A-Z]\w*\.(?:cwd|readTextFile|writeTextFile|serve)\b/, 'non-Node host API'],
-];
-
-export const HOST_PATTERNS: Array<[RegExp, string]> = [...NODE_PATTERNS, ...NON_NODE_HOST_PATTERNS];
 
 // #1273: dead v0.43 renderer/binding/hydration residue must not silently
 // reappear in PUBLISHED artifacts (the packages ship src/**, so a removed

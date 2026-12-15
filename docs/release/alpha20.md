@@ -1699,3 +1699,61 @@ plus disposable PostgreSQL policy and storage checks. The Oros reader
 matrix passed 108 checks and 34 axe scans. An empty-cache create retry on
 the preceding candidate passed in 24m 42s with staged packages. The first
 900-second timeout remains recorded. Public registry verification is open.
+
+### 2026-12-16 · Independent review of 9f4071774
+
+At 9f4071774 the seven staged archives and offline readers passed. Both
+server hosts repeated the 36/60/60 Router matrix and all five Bun disconnects
+passed. The three browser engines covered standalone Vite, TSX fresh mount,
+claim, Router and production HTML with and without scripts. Published and
+staged Order Editor and staged Quote passed dev and start. Oros built eight
+pages with registry dependencies, and passed 108 reader checks and 34 axe scans.
+
+Both installs of SaaS 2d4c70d32 passed 270 tests. The Alpha19 Firefox
+control initially timed out after five seconds waiting for the Notes realtime
+subscription. The unchanged role, browser and disposable PostgreSQL checks
+passed on replay. Two more Firefox passes on each distribution completed
+eight routes each. The first timeout remains unexplained. The original
+local verify and offline install exhausted disk space. After cleanup the
+readers passed and the verify retry reached 6,428 passed and two skipped
+unit tests. [Full CI](https://github.com/open-element/openelement/actions/runs/49581293086)
+completed 12 of 13 jobs successfully. No hosted macOS runner acquired
+the thirteenth job. No full qualification is claimed.
+
+Independent maintenance review identified two more additions since Alpha19.
+Published starter qualification selects the dependency prefix from the tag,
+including historical caret templates. The React consumer in the packed UI
+browser suite owns its dependency versions and production interop check.
+The shared packedFileSpecs mapping replaces duplicate file URL generation
+in the app, starter, Node serve, UI and pnpm override harnesses. Count
+this once, separately from freshness and extraction. The shared consumer
+tests and installed projects check those edges. This brings the previous
+sample to 48 retired and at least 48 added.
+
+Follow-up changes use the same file mapping for Vite signal and UnoCSS
+consumers. The starter version module owns Hono and dev-server ranges for
+the native, UnoCSS, signal and serve consumers. The separate Router floor
+probe still installs exactly 5.0.0 and checks the published manifest.
+Count the retirement of duplicate dev peer inputs once, pending review.
+Include the cost of tracking TypeScript diagnostic categories in the packed
+boundary check. Keep the overall maintenance assessment open.
+
+The first boundary rule missed unresolved host reads and rejected local
+classes and ordinary strings. Tests reproduced both errors. The replacement
+checks JavaScript against standard libraries in isolation. Regressions cover
+aliases, destructuring, global lookups, imports and compiler flags. Starter
+head checks include file and syntax diagnostics. Repeat qualification on the
+combined candidate before promotion.
+
+Independent replay confirmed the host and missing-entry fixes. The computed
+feature flag case failed first and now has the same result as a dotted
+lookup. Six files passed 102 tests including the packed CLI. All six
+prepacked artifacts passed the updated scanner. Native passed nine cells,
+UnoCSS passed three engines and the Vite dev signal harness passed.
+All nine generators and seven repository checks passed locally.
+
+The follow-up adds 47 test lines and 31 other counted lines. The 2,084
+files contain 423,583 lines and 17,175,869 bytes. Subtract 2,436 Oros lines
+and restore 1,121 shared lines for 422,268, down 320 against Alpha19 and
+212 against main. The six packages retain 116,809 production lines.
+Recheck the archive hashes and rerun the combined gates on the next SHA.

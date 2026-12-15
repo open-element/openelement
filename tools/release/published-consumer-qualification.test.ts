@@ -1,4 +1,4 @@
-import { NON_NODE_HOST_PATTERNS } from './check-package-artifacts-policy.ts';
+import { unresolvedHostLines } from './check-package-artifacts-scans.ts';
 import { releaseTag } from './release-tag.ts';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -326,7 +326,7 @@ test('published Node smoke sources use the cross-release public runtime surface'
     'node smoke covers the router core',
   ).toBeTruthy();
   for (const source of [NODE_ELEMENT_SMOKE_SOURCE, NODE_RUNTIME_SMOKE_SOURCE]) {
-    for (const [pattern] of NON_NODE_HOST_PATTERNS) expect(source).not.toMatch(pattern);
+    expect(unresolvedHostLines(source)).toEqual([]);
     expect(
       source.includes("from '@openelement/element'"),
       'node smoke covers Element',
