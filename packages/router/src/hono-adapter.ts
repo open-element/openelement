@@ -45,7 +45,7 @@ function honoLoadError(cause: unknown): OpenElementError {
     return serveError(
       AdapterErrorCode.HONO_MISSING,
       'The @openelement/router Hono adapter requires hono (an optional peer of ' +
-        '@openelement/router). Install it into your app: add "hono": "^4.13.16" to the ' +
+        '@openelement/router). Install it into your app: add "hono": "^4.13.16 || ^5.0.0" to the ' +
         'package.json dependencies.',
       { cause: errorCause(cause) },
     );
@@ -79,7 +79,7 @@ function honoLoadError(cause: unknown): OpenElementError {
  * Both keep the original failure — including a hostile, unprintable thrown
  * value — as `cause`; the message only ever carries the safe description.
  */
-export async function createHonoAdapter(handler: WinterCgHandler): Promise<object> {
+export async function createHonoAdapter(handler: WinterCgHandler): Promise<import('hono').Hono> {
   let hono: typeof import('hono').Hono;
   try {
     ({ Hono: hono } = await import('hono'));

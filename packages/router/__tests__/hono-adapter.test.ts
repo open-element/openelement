@@ -10,18 +10,13 @@ import { expect, test } from 'vitest';
 import { createHonoAdapter } from '../src/hono-adapter.ts';
 import type { WinterCgHandler } from '../src/hono-adapter.ts';
 
-/** The Hono app shape the adapter returns, narrowed for the dispatch calls. */
-type HonoApp = {
-  fetch: (request: Request, env?: unknown, executionCtx?: unknown) => Promise<Response>;
-};
-
 test('the adapter mounts the handler for every method and delegates the raw request', async () => {
   const seen: Array<{ method: string; url: string; env: Record<string, unknown> }> = [];
   const handler: WinterCgHandler = (request, env) => {
     seen.push({ method: request.method, url: request.url, env: env ?? {} });
     return Promise.resolve(new Response('delegated', { status: 201 }));
   };
-  const app = (await createHonoAdapter(handler)) as HonoApp;
+  const app = await createHonoAdapter(handler);
 
   const got = await app.fetch(new Request('https://app.test/api/hello'));
   expect(got.status).toEqual(201);
@@ -44,7 +39,7 @@ test('the adapter threads the host env binding and a missing execution context a
     seenPlatform = platform;
     return Promise.resolve(new Response('ok'));
   };
-  const app = (await createHonoAdapter(handler)) as HonoApp;
+  const app = await createHonoAdapter(handler);
 
   await app.fetch(new Request('https://app.test/'), { DEPLOY: '1' });
   expect(seenEnv).toEqual({ DEPLOY: '1' });

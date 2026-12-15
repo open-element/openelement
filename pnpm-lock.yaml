@@ -288,7 +288,7 @@ importers:
     dependencies:
       '@hono/vite-dev-server':
         specifier: ^0.25.3
-        version: 0.25.3(hono@4.13.16)
+        version: 0.25.3(hono@5.0.0)
       '@openelement/compiler':
         specifier: workspace:*
         version: link:../compiler
@@ -333,8 +333,8 @@ importers:
         specifier: 26.5.0
         version: 26.5.0
       hono:
-        specifier: 4.13.16
-        version: 4.13.16
+        specifier: 5.0.0
+        version: 5.0.0
       open-props:
         specifier: 1.7.23
         version: 1.7.23
@@ -2338,6 +2338,10 @@ packages:
     resolution: {integrity: sha512-AOLOEhvrV+iH92xXCnFr/5+3KjPKcI3xP63XJtX5spAnkznPdHijlIsUTpi7/9EhWqrTCekw5c5zh1K+YsVw7A==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.0:
+    resolution: {integrity: sha512-+EP4+PFiq78pifh+iQKBQFkavoP37i+ZAPaV1cVdU+fpBRe25Sp1M2pwZb01Ixt5d3GL5Hndtv9V9pGHgw7hxw==}
+    engines: {node: '>=22.12.0'}
+
   html-void-elements@3.0.0:
     resolution: {integrity: sha512-bEqo66MRXsUGxWHV5IP0PUiAWwoEjba4VCzg0LjFJBpchPaTfyfCKTG6bc5F8ucKec3q5y6qOdGyYTSBEvhCrg==}
 
@@ -3390,10 +3394,14 @@ snapshots:
     dependencies:
       hono: 4.13.16
 
-  '@hono/vite-dev-server@0.25.3(hono@4.13.16)':
+  '@hono/node-server@2.1.6(hono@5.0.0)':
     dependencies:
-      '@hono/node-server': 2.1.6(hono@4.13.16)
-      hono: 4.13.16
+      hono: 5.0.0
+
+  '@hono/vite-dev-server@0.25.3(hono@5.0.0)':
+    dependencies:
+      '@hono/node-server': 2.1.6(hono@5.0.0)
+      hono: 5.0.0
       minimatch: 11.0.8
 
   '@iconify/types@2.0.0': {}
@@ -4723,6 +4731,8 @@ snapshots:
       '@types/hast': 3.0.5
 
   hono@4.13.16: {}
+
+  hono@5.0.0: {}
 
   html-void-elements@3.0.0: {}
 

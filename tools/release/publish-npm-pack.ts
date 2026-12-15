@@ -27,12 +27,8 @@ import {
   hashFileTree,
   packageBinArchivePaths,
 } from './npm-manifest.ts';
-import {
-  applyPackageJsonOverrides,
-  assertNpmOnly,
-  parseNpmSpec,
-  publishRange,
-} from './npm-manifest-dependencies.ts';
+import { validRange } from 'semver';
+import { applyPackageJsonOverrides, assertNpmOnly } from './npm-manifest-dependencies.ts';
 import {
   findAbsoluteFileUrlPayload,
   findRawTypeScriptPayload,
@@ -96,22 +92,14 @@ export async function packPackage(
     }
     applyPackageJsonOverrides(pkg, pkgJson);
     for (const [name, value] of Object.entries(sourceManifest.peerDependencies ?? {})) {
-      // The shared npm-only policy validates the peer PAIR (name and range)
-      // before the parser sees the synthesized specifier, so a peer whose
-      // name or range carries a non-npm spelling reports that half instead
-      // of a generic parse failure.
+      // Peer ranges belong to the host contract. Rebuilding them from a
+      // dependency version loses alternatives such as Hono 4 || 5.
       assertNpmOnly(name, value, `${pkg.name} peerDependencies`);
-      // Plain package.json ranges; validated and normalized through the
-      // same parser the published derivation uses.
-      const parsed = parseNpmSpec(`npm:${name}@${value}`, `${pkg.name} peer dependency`);
-      if (!parsed) {
+      if (!value.trim() || !validRange(value)) {
         throw new Error(`Invalid npm peer dependency ${name}=${value}`);
       }
-      pkgJson.peerDependencies = {
-        ...pkgJson.peerDependencies,
-        [name]: publishRange(parsed),
-      };
     }
+    pkgJson.peerDependencies = { ...pkgJson.peerDependencies, ...sourceManifest.peerDependencies };
     pkgJson.peerDependenciesMeta = {
       ...pkgJson.peerDependenciesMeta,
       ...sourceManifest.peerDependenciesMeta,

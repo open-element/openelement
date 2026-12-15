@@ -55,3 +55,4 @@ annotation.
 - [ADR-0190-generated-component-capabilities.md](./ADR-0190-generated-component-capabilities.md) — AMENDED: consolidated owner-approved package islands, experience-edition capabilities, JSON property seeds, and fallback and recovery
 - [ADR-0191-package-manifest-conditions.md](./ADR-0191-package-manifest-conditions.md)
 - [ADR-0192-design-review.md](./ADR-0192-design-review.md)
+- [ADR-0193-hono-peer.md](./ADR-0193-hono-peer.md)

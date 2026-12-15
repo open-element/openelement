@@ -1098,10 +1098,10 @@
           ]
         },
         "./hono": {
-          "publicShapeSha256": "80944204e8b4a3a7e78d6ee2a5b1ae7876e2a7d7d0c0a8261d7e29117e07c1fe",
+          "publicShapeSha256": "c48fa8a333371cd9bb85a9257499158e4a4024dcd5355a8b2c4ab872bbf2601e",
           "publicSymbols": [
             "WinterCgHandler=type:{call:(request:Request,env:union(Record<string, unknown>|undefined),platform:unknown)=>Promise<Response>}",
-            "createHonoAdapter=value:{call:(handler:{call:(request:Request,env:union(Record<string, unknown>|undefined),platform:unknown)=>Promise<Response>})=>Promise<object>}"
+            "createHonoAdapter=value:{call:(handler:{call:(request:Request,env:union(Record<string, unknown>|undefined),platform:unknown)=>Promise<Response>})=>Promise<Hono<BlankEnv, BlankSchema, \"/\">>}"
           ]
         },
         "./http": {
