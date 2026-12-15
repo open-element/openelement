@@ -60,6 +60,13 @@ With Router, add `watchContent(paths, rebuild)` from
 `@openelement/oros/vite` alongside `openElement()` in the Vite plugins.
 The async rebuild callback generates the host's content modules on edits.
 
+## Give the site a home page
+
+Set `layout: home` in the front matter of `docs/index.md` to hide the
+sidebar, outline and adjacent chapter links. Use Markdown links in the
+page body to lead readers to a guide. Without this field the index keeps
+the same layout as other chapters.
+
 ## Customize the default theme
 
 Oros includes Vite and Tailwind CSS. Set `theme: './theme.css'` in

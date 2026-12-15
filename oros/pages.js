@@ -123,6 +123,7 @@ export function pages(
         lede,
         section,
         order,
+        layout,
         navLabel,
         locale,
         translationKey,
@@ -134,7 +135,16 @@ export function pages(
         blocks,
         rendered,
         anchors,
-        metadata: { title: authoredTitle, lede, section, order, navLabel, locale, translationKey },
+        metadata: {
+          title: authoredTitle,
+          lede,
+          section,
+          order,
+          layout,
+          navLabel,
+          locale,
+          translationKey,
+        },
       };
     });
   const routes = new Map(result.map((page) => [page.path + '.html', page.anchors]));

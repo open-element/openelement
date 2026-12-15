@@ -25,6 +25,7 @@ function render(page, index, options, locale) {
   const { title, lang, href, outline, html, hasHeading, group } = page;
   const { title: brand, header, origin, base, stylesheet, search } = options;
   const { t, dir, client } = locale;
+  const home = page.metadata.layout === 'home';
   const local = index.filter((item) => item.lang === lang);
   const position = local.findIndex((item) => item.href === href);
   const translations = index.filter((item) => item.group === group);
@@ -78,7 +79,7 @@ function render(page, index, options, locale) {
             current: item.href === href ? 'page' : undefined,
           })),
         }),
-        outline.length
+        !home && outline.length
           ? Outline({
               toc: t('toc'),
               outline: outline.map((item) => ({
@@ -87,14 +88,19 @@ function render(page, index, options, locale) {
               })),
             })
           : '',
-        Article({ content: trustedHtml((hasHeading ? '' : Heading({ title })) + html) }),
-        Neighbors({
-          neighbors: t('neighbors'),
-          adjacent: [-1, 1].flatMap((offset) => {
-            const item = local[position + offset];
-            return item ? [{ ...item, rel: offset < 0 ? 'prev' : 'next' }] : [];
-          }),
+        Article({
+          layout: home ? 'oros-home' : undefined,
+          content: trustedHtml((hasHeading ? '' : Heading({ title })) + html),
         }),
+        home
+          ? ''
+          : Neighbors({
+              neighbors: t('neighbors'),
+              adjacent: [-1, 1].flatMap((offset) => {
+                const item = local[position + offset];
+                return item ? [{ ...item, rel: offset < 0 ? 'prev' : 'next' }] : [];
+              }),
+            }),
       ].join(''),
     ),
   });

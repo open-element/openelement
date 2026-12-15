@@ -110,8 +110,15 @@ Done.
   await readFile(join(starter, 'dist/pagefind/pagefind-entry.json'));
   const searchDir = join(starter, 'dist/pagefind');
   await writeFile(join(searchDir, 'custom.txt'), 'keep');
+  const landing = join(starter, 'docs/index.md');
+  const original = await readFile(landing, 'utf8');
+  await writeFile(landing, original.replace('---', '---\nlayout: home'));
   await writeFile(config, 'export default {search:false};');
   cli('build');
+  const home = await readFile(join(starter, 'dist/index.html'), 'utf8');
+  assert.match(home, /class="oros-home"/);
+  assert.doesNotMatch(home, /class="oros-(neighbors|outline)"/);
+  await writeFile(landing, original);
   await assert.rejects(readFile(join(searchDir, 'pagefind-entry.json')), { code: 'ENOENT' });
   assert.equal(await readFile(join(searchDir, 'custom.txt'), 'utf8'), 'keep');
   await mkdir(join(starter, 'assets'));

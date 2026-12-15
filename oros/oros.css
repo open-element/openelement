@@ -203,6 +203,17 @@ th { @apply bg-chrome }
 @media (prefers-reduced-motion: no-preference) {
   button, nav a { @apply transition-colors }
 }
+/* Keep chapter links available to Router while the home page is active. */
+.oros-layout:has(> .oros-home) { @apply block }
+.oros-layout:has(> .oros-home) > .oros-pages { @apply hidden }
+.oros-home { @apply max-w-6xl mx-auto px-6 py-16 border-0 }
+.oros-home h1 { @apply m-0 p-0 border-0 text-5xl leading-tight }
+.oros-home > p:first-of-type { @apply text-xl text-muted max-w-2xl }
+@media (max-width: 50rem) {
+  .oros-home { @apply px-5 py-10 }
+  .oros-home h1 { @apply text-4xl }
+}
+
 @media print {
   :root, :root[data-theme] { color-scheme: light }
   .oros-layout { @apply block }
