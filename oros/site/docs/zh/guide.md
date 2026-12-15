@@ -1,76 +1,76 @@
 ---
-title: 站点指南
+title: 页面与导航
 lang: zh
 order: 2
 translationKey: guide
 ---
 
-# 为双语站点添加搜索
+# 在侧栏加一页文档
 
-让读者切换语言后仍能读到同一篇文档，再添加页头和搜索索引。即使 JavaScript 不可用，页面之间也应该能正常跳转。
+每个文档文件都会生成一个页面。接下来我们给[示例站点](./start.md)加一页「重置」，把它放在侧栏末尾，再从首页直接链接到其中一节。
 
-## 从示例开始
+## 新建页面
 
-如果新项目还没有 `docs` 目录，安装 Oros 后运行 `npx oros init`。它会生成中英文页面、API 示例和一份 `oros.config.mjs`，保留已有文件。
+把以下内容保存为 `docs/zh/reset.md`。模板已经有三页，设置 `order: 4` 就能把它排在第四位。
 
-运行 `npx oros dev` 后编辑 Markdown。如果链接有误，修正后再次保存，构建成功后页面会自动刷新。把配置中的 `base` 设为部署目录，例如 `/library/`。修改配置后重启开发服务器。
+```md
+---
+title: 重置
+lang: zh
+order: 4
+translationKey: reset
+---
 
-```sh
-npx oros build
-npx oros preview
+# 重置计数器
+
+## 从零开始
+
+调用 `count(0)`，新一轮计数从 1 开始。
 ```
 
-预览使用最近一次构建的产物。按 Ctrl+C 停止。下面介绍如何在已有项目中配置双语文档。
+文件路径决定页面地址。站点部署在根目录时，`docs/zh/reset.md` 对应 `/zh/reset.html`。只改侧栏标题，原来的链接仍然有效。
 
-## 配对译文
+## 链接到小节
 
-接着[第一个站点](./index.md)的示例，将 `docs/index.md` 首个标题之前的元数据替换为以下内容，并把正文改为英文。
+在 `docs/zh/index.md` 里加上一句话。
 
-```yaml
+```md
+想重新计数？试试[从零开始](./reset.md#从零开始)。
+```
+
+写链接时使用源文件名，Oros 会把它转换成目标页面的地址。如果构建提示找不到小节，先检查标题是否改过。你也可以在目标页面复制小节链接，核对其中的锚点。
+
+## 配对英文译文
+
+把下面的内容保存为 `docs/reset.md`。两个文件共用同一个 `translationKey`，读者切换语言时就能留在当前主题。
+
+```md
 ---
-title: Counter
+title: Reset
 lang: en
-order: 1
-translationKey: counter
+order: 4
+translationKey: reset
 ---
+
+# Reset the counter
+
+## Start at zero
+
+Call `count(0)` to begin a new sequence at 1.
 ```
 
-新建 `docs/zh/index.md`，翻译标题和正文。把 `lang` 改为 `zh`，保留原有的 `translationKey` 和数字 `order`。每个新主题使用独立的键。写好两篇文章后，可以用 `[重置](./reset.md)` 这样的相对路径链接同目录下的页面。
+打开「重置」，切换到英文，你会看到 **Reset**。再切回中文，侧栏也会随之更新。添加其他主题时，记得为每个主题取一个新键名。
 
-## 设置主题
+## 从侧栏切换页面
 
-把样式表放在 `public/theme.css`，在库的根目录新建 `build.mjs`。将示例中的 `origin` 改成自己的站点地址。Oros 已包含搜索索引工具。
+打开首页，依次点击「重置」和浏览器的后退按钮。在支持 Navigation API 和 URLPattern 的浏览器里，OpenElement Router 会保留侧栏，只更新同一语言下的文章、目录和页面信息。切换语言时会重新加载整页。
 
-```js
-import { buildSite } from '@openelement/oros/generator';
+复制「重置」的地址，在新标签页里打开。即使关闭 JavaScript，你仍能读到完整的文章。Doc Kit Core 在构建时读取文档信息，OpenElement 用 TSX 组件渲染页面，每篇文档都有自己的 HTML 文件。
 
-function header({ lang }) {
-  return lang === 'zh' ? '计数器' : 'Counter';
-}
+## 选择文件格式
 
-await buildSite({
-  base: '/',
-  search: true,
-  title: 'Counter',
-  origin: 'https://docs.example.org',
-  assets: 'public',
-  stylesheet: '/theme.css',
-  header,
-});
-```
+- 用 `.md` 写标题、链接、列表和代码示例。展示 HTML 时，把它放在代码块里。
+- 用 `.mdoc` 写 Markdoc 标签，在配置里指定标签对应的 HTML 元素。
+- 用 `.mdx` 写 JavaScript 表达式或导入组件。构建过程会执行代码，只在信任作者和所有导入模块时启用。
 
-Oros 会把 `public/` 中的文件复制到输出目录。请把私密文件放在其他地方。页头回调返回的 HTML 会直接写入页面。使用固定字符串，或先转义插入的数据。
-
-## 检查构建结果
-
-从空输出目录开始运行 `node build.mjs`，再通过 HTTP 提供 `dist` 下的文件。打开英文页，切换到中文，然后点链接返回英文页。分别检查以下场景。
-
-- 关闭 JavaScript，阅读两种语言的页面并跳转到各节标题。
-- 开启 JavaScript，搜索当前语言中的词语，打开匹配的页面。
-- 如果搜索没有结果，检查 HTML 的语言声明，并核对 `dist/pagefind/pagefind-entry.json` 里的语言与页数。
-
-如果 Router 在 Oros 完成后还会生成页面，请关闭 `search`，等所有 HTML 都写入后再调用一次 [indexSite](./reference.md)。
-
-## 本地安装包
-
-按[预览版步骤](./index.md#安装预览版)生成 `{{OROS_ARCHIVE}}`。同一个包也可以用来[生成离线手册](./manual.md#生成记录)。
+接着可以试试 [MDX 和 Markdoc 示例](./reference.md)，或[配置搜索和主题](./customize.md)。

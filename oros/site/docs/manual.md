@@ -1,15 +1,15 @@
 ---
 title: Offline manuals
 lang: en
-order: 4
+order: 5
 translationKey: manual
 ---
 
-# Ship an offline manual
+# Ship an offline manual with your npm package
 
 A reader with version 2.3.4 of your library should find instructions for 2.3.4, even without a network connection. Put the task index and the records it points to in the same tarball as your code.
 
-Already generated a manual? [Test the archive](#test-the-archive).
+Already generated a manual? [Test your npm package](#test-your-npm-package).
 
 ## Describe a task
 
@@ -33,19 +33,7 @@ Give one environment and one of `Entry` for a package import, `Command` for a bi
 
 ## Generate the records
 
-Install Oros in a package with a name and version. Start with an empty `dist` directory.
-
-Once Oros 0.1.0 is on npm, install it as your only documentation dependency.
-
-```sh
-npm install -D @openelement/oros
-```
-
-For an unpublished preview, [build the local archive](./index.md#install-the-preview), copy it to the project directory and use this command instead.
-
-```sh
-npm install -D ./{{OROS_ARCHIVE}}
-```
+Follow [Get started](./start.md) to add Oros to a package with a name and version. You can generate the manual without building a website. These steps use the default output directory, `dist/`.
 
 Prepare `package.json` before generating the index. Oros records the version and public entry points it reads at that time. If you use `files`, append `agent-docs.json` and `agent-docs` to the existing list.
 
@@ -65,7 +53,7 @@ npx oros manual
 
 Copy `dist/agent-docs.json` to `./agent-docs.json` and the entire `dist/agent-docs/` tree to `./agent-docs/`.
 
-## Test the archive
+## Test your npm package
 
 Run `npm pack` and check the file list for the index and every referenced JSON file. In a fresh consumer with dependencies available offline, install the archive using `npm install --offline --ignore-scripts ./acme-counter-2.3.4.tgz`. Substitute the actual archive path.
 

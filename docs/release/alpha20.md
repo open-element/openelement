@@ -1814,3 +1814,87 @@ website matched all 66 workspace pages for routes, canonicals, alternates
 and IDs. Two local packs had identical SHA-512 digests. The patch before
 this note adds 433 net lines including tests and the lockfile. Requalify
 the merged commit before the independent Oros release.
+
+### Reader-site integration at a774f41f2
+
+The [Alpha20 framework release](https://github.com/open-element/openelement/actions/runs/49614465056)
+completed including the macOS consumer. PR 1909 fixed the npm archive path.
+PR 1911 owns the Oros package changes. PR 1910 includes those changes for
+testing and adds the bilingual site. Merge the package first. The documentation
+preview is separate from production. It does not establish an npm publication.
+
+The archive built 14 pages outside the workspace. Chromium, Firefox and
+WebKit exercised same-document history, narrow search controls, both color
+schemes, no results and recovery after a blocked Pagefind metadata request.
+The tests restore the network and use the visible reload action before
+searching again. The site provides that advice and action while Pagefind
+owns the search dialog and results. The installed framework website matched
+all 66 workspace pages. A separate starter using the deployment guide's
+configuration produced six pages, two search languages and a sitemap under
+the configured public URL prefix.
+
+The first two independent reader reviews scored different snapshots 30/40
+and 29/40. The latter included a network failure. The changes since then
+add the slow-search recovery action, distinguish continuation lines in the
+mobile command example and separate contributor material. Simulated phone
+viewports do not establish physical mobile device support.
+
+The plan's Git blob inventory at a774f41f2 has 2,089 files, 238,307 test
+lines, 185,763 other lines and 17,189,470 bytes. The gross 424,070 lines
+include 2,817 under oros/. Existing paths therefore total 421,253 lines,
+1,335 below Alpha19 and 1,227 below pre-project main. Do not reuse the
+earlier 1,121-line adjustment after the renderer migration. Charging all
+shared modules listed above, including reference-view.tsx and starter.js,
+now adds 1,377 lines. That conservative test gives 422,630, **42 above
+Alpha19** and 150 above pre-project main. It charges new work within the
+shared modules too. The stricter reduction claim remains unproven.
+
+Still required for Oros are owner approval for PR 1911, green checks,
+qualification and rehearsal on merged main, protected release approval,
+registry installation and the production site deployment. Reconcile PR 1910
+with the merged package before its final checks.
+
+### Oros homepage and build stack
+
+The package branch at `c94139d3c` adds a Markdown `layout: home` option.
+The bilingual site now has 16 pages. The root pages introduce Oros and
+link to the getting-started guides at `/start.html` and `/zh/start.html`.
+The archive built both locales outside the workspace. The Vite and Tailwind
+consumer boundaries are documented in [the release guide](oros.md).
+A concurrent Doc Kit rehearsal exposed a race between file scans and temporary
+volume probes. The package serializes those checks within one process.
+The external library, offline manual and 32 concurrent probe checks passed.
+Registry installation and production deployment still depend on publication.
+
+### Oros release candidate on main 41751257c
+
+PR #1911 passed CodeQL, lint, pack, test and E2E. The squash commit and
+reviewed 066d42728 share Git tree d4f77ae7f6cf3dbba3d78b15c6e35b80dad4d406.
+The [GitHub rehearsal](https://github.com/open-element/openelement/actions/runs/49647898472)
+produced artifact 16931153096. Its archive matches the locally tested
+0.1.0 package byte for byte.
+
+```text
+sha512-WuQKXij+Qd8HFHProGck+Gb3nJDCS3Ypu0OxjH1SABQaE61wyDxrHCjt5fvMBhCAENyeuexjTprqAPSHbUO5+w==
+```
+
+The reader site at cdb6ecb92 changes no package sources. Its clean archive
+consumer built 16 bilingual pages. Chromium, Firefox and WebKit passed
+search, keyboard focus, same-document chapter navigation, no-script links
+and restoration of a query after reconnecting. The installed framework site
+matched 66 pages and verified 294 public files. The independent Impeccable
+review scored the tested flows 40/40 after a first-search network failure
+was reproduced and fixed. Four browser views had no runtime findings.
+The static detector separately flagged 31 palette, 9 Pagefind type-size
+and 2 font choices. This score does not cover the release gates.
+
+The plan inventory at cdb6ecb92 counts 2,089 files, 238,307 test lines,
+186,050 other lines and 17,201,430 bytes. Subtracting the 3,005 Oros lines
+from 424,357 leaves 421,352, down 1,236 from Alpha19 and 1,128 from
+pre-project main. Adding back all 1,406 shared lines gives 422,758,
+170 above Alpha19. The owner requested the product exclusion and deferred
+further structural work. Do not claim a gross or shared-inclusive reduction.
+
+Next verify the main push and full qualification on 41751257c, protected
+publication, provenance, signature audit and both registry consumers before
+merging the reader site. The rehearsal alone does not establish publication.

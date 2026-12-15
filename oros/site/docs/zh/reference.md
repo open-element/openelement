@@ -1,7 +1,7 @@
 ---
 title: API 参考
 lang: zh
-order: 3
+order: 6
 translationKey: reference
 ---
 
@@ -23,23 +23,12 @@ translationKey: reference
 | `assets` | 静态资源目录，其中的文件会复制到输出目录。 |
 | `theme` | 本地 CSS 文件，Vite 和 Tailwind 会将它与默认主题一起编译。 |
 | `stylesheet` | 页面加载的样式表 URL。 |
+| `scripts` | 按顺序加载的本地脚本路径数组，例如 `['/library/theme.js']`。把文件放在资源目录里，路径要包含 `base`。 |
 | `header` | 接收 `lang`、`title` 和 `href` 并返回 HTML 的可信函数。 |
+| `alignedSections` | 译文章节顺序相同时可设为 `true`。切换语言时优先匹配相同 ID，目录等长时再按位置匹配。 |
 | `search` | 设为 `true` 时，使用 Pagefind 为输出内容建立索引。 |
 
-完整配置见[站点指南](./guide.md)。
-
-### 发布站点地图
-
-假设文档部署在 `https://docs.example.com/library/`，在 `oros.config.mjs` 中配置以下两个字段，然后运行 `npx oros build`。
-
-```js
-export default {
-  origin: 'https://docs.example.com',
-  base: '/library/',
-};
-```
-
-`origin` 只写协议和域名，末尾不要加斜杠。使用默认输出目录时，将 `dist/` 里的内容部署到 `/library/`。打开 `https://docs.example.com/library/sitemap.xml`，核对每个地址是否与页面的规范链接一致。原文与译文各占一条记录，语言切换链接写在页面 HTML 中。本地构建时省略 `origin` 即可跳过站点地图。
+参考[搜索与主题](./customize.md)中的完整配置。设置 `origin` 后还会生成[站点地图](./deploy.md)。
 
 ### 语言与阅读方向
 

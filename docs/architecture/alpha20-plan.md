@@ -599,14 +599,26 @@ A library can ship its manual without building a site, installing React or
 running a web server. Its downstream users need no Oros or Core dependency
 to read the files.
 
-Ship an installable docs product for library authors. Proposed distribution
-is one optional package `@openelement/oros` with an exported `/generator`
-target and a proposed `/manual` generator subpath. Use **Oros by openElement** on first mention to distinguish it
+Ship an installable docs product for library authors. The Alpha20 distribution
+uses `@openelement/oros` with `/generator` and `/manual` targets.
+Use **Oros by openElement** on first mention to distinguish it
 from unrelated projects. Keep development in this workspace. Verify npm
 publishing access, package exports, peer resolution, versioning, release
 admission and brand conflicts before publishing. Keep both core packages
 independently installable. Ship one generator and one rendering implementation
 to all three consumers.
+
+Follow [Starlight's starter experience](https://starlight.astro.build/getting-started/).
+One scaffold command creates a project with its dependencies and configuration.
+The reader can edit Markdown and run the generated dev, build and preview
+scripts without assembling the stack. Verify that journey in a clean directory.
+
+Direct dependencies follow the code that consumes them. The current starter
+calls only Oros, so it declares Oros. A host that imports Element or Router
+directly declares those packages and controls their upgrades. An existing
+Doc Kit project can retain its own Core installation and add the Oros targets.
+Keep shared features with their existing owners. Package count is an outcome
+of those boundaries and can change as consumer needs evolve.
 
 | Consumer | Proposed experience | Required output |
 | --- | --- | --- |

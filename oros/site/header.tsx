@@ -41,10 +41,65 @@ export function Actions(p: { theme: string; source: string }) {
   );
 }
 
+export function SearchHelp(p: {
+  empty: string;
+  slow: string;
+  retry: string;
+  failure: string;
+  resume: string;
+  grouping: string;
+  trouble: string;
+  connection: string;
+}) {
+  return (
+    <template id='search-help'>
+      <p class='search-grouping'>{p.grouping}</p>
+      <div class='search-failure' role='alert'>
+        {p.failure}
+        <button type='button'>{p.resume}</button>
+      </div>
+      <div class='search-help'>
+        <div class='search-empty'>
+          <span role='status'>{p.empty}</span>
+          <details>
+            <summary>{p.trouble}</summary>
+            {p.connection}
+            <button type='button'>{p.retry}</button>
+          </details>
+        </div>
+        <div class='search-slow'>
+          <span role='status'>{p.slow}</span>
+          <button type='button'>{p.retry}</button>
+        </div>
+      </div>
+    </template>
+  );
+}
+
 export function header({ lang }: { lang: string }) {
   const zh = lang === 'zh';
   return (
     Identity({ home: zh ? '/zh/' : '/' }) +
+    SearchHelp({
+      empty: zh
+        ? '试试更短的关键词，或切换到英文文档。'
+        : 'Try fewer words or switch to the Chinese docs.',
+      failure: zh
+        ? '搜索加载失败。请检查网络连接后重试。'
+        : 'Search could not load. Check your connection and try again.',
+      resume: zh ? '重新搜索' : 'Retry search',
+      grouping: zh
+        ? '按页面计数，匹配的小节列在各页下方。'
+        : 'Results count pages. Matching sections appear under each page.',
+      trouble: zh ? '已知的页面也搜不到？' : 'Missing a page you know exists?',
+      connection: zh
+        ? '网络中断时，索引可能没有加载完整。请检查连接后重试。'
+        : 'A network interruption may have stopped the index loading. Check your connection and try again.',
+      slow: zh
+        ? '搜索仍未完成。检查网络后刷新页面，或关闭搜索，从目录继续阅读。'
+        : 'Still searching? Check your connection and reload, or close search to browse the sidebar.',
+      retry: zh ? '刷新页面' : 'Reload page',
+    }) +
     Actions({
       theme: zh ? '切换主题' : 'Switch theme',
       source: zh ? '在 GitHub 查看 Oros 源码' : 'Oros source on GitHub',

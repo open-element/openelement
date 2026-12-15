@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 480 400" fill="none">
+  <defs>
+    <linearGradient id="cover" x2="1" y2="1">
+      <stop stop-color="#767aff"/><stop offset="1" stop-color="#3634bd"/>
+    </linearGradient>
+    <linearGradient id="spine">
+      <stop stop-color="#282895"/><stop offset=".4" stop-color="#6163ef"/><stop offset="1" stop-color="#4744ca"/>
+    </linearGradient>
+    <pattern id="pages" width="8" height="4" patternUnits="userSpaceOnUse">
+      <rect width="8" height="4" fill="#f1f1ff"/><path d="M0 0H8" stroke="#b6b7dd"/>
+    </pattern>
+    <filter id="blur" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
+    <path id="star" d="M0-17Q1 0 15 0Q1 1 0 17Q-1 1-15 0Q-1-1 0-17Z"/>
+  </defs>
+  <ellipse cx="244" cy="366" rx="125" ry="10" fill="#444198" opacity=".22" filter="url(#blur)"/>
+  <g transform="translate(96 106) rotate(-14) skewX(12)">
+    <path d="M4 20Q4 5 20 5H210V283Q210 291 202 291H20Q4 291 4 274Z" fill="#22206f"/>
+    <path d="M20 254H202V284H20C-1 284-1 254 20 254Z" fill="url(#pages)"/>
+    <path d="M145 264H174L185 322L168 311L155 324Z" fill="#fda854"/>
+    <path d="M20 0H205Q213 0 213 8V248Q213 256 205 256H20Q4 256 4 272V16Q4 0 20 0" fill="url(#cover)"/>
+    <path d="M26 0H20Q4 0 4 16V272Q4 256 20 256H26Z" fill="url(#spine)"/>
+    <path d="M29 0V256M45 0V256" stroke="#303291" stroke-opacity=".45"/>
+    <path d="M30 1V255M46 1V255M56 14H198V242H56" stroke="#bcbfff" stroke-opacity=".65"/>
+    <g transform="translate(81 74) scale(2.7)">
+      <path fill="#fff" fill-rule="evenodd" d="M16 2A14 14 0 1 0 30 16Z M14 11A7 7 0 0 1 14 25A7 7 0 0 1 14 11Z"/>
+    </g>
+    <path d="M94 187H154M107 195H141" stroke="#c5c9ff" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <use xlink:href="#star" x="75" y="178" fill="#8689ff"/>
+  <use xlink:href="#star" x="368" y="68" fill="#fda854"/>
+  <use xlink:href="#star" transform="translate(393 92) scale(.55)" fill="#818cf8"/>
+</svg>

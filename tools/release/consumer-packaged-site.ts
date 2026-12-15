@@ -55,6 +55,27 @@ async function verifyDocumentation(output: string) {
             'https://oros.openelement.org' + path,
           );
         };
+        await page.evaluate(() =>
+          document.querySelector<HTMLAnchorElement>('header a.brand')!.focus(),
+        );
+        await page.keyboard.press('Enter');
+        await sameDocument('/zh/index.html');
+        assert.ok(
+          await page.evaluate(() => !document.querySelector('.oros-pages')!.checkVisibility()),
+        );
+        await page.evaluate(() =>
+          document.querySelector<HTMLAnchorElement>('main a[href="./start.html"]')!.focus(),
+        );
+        await page.keyboard.press('Enter');
+        await sameDocument('/zh/start.html');
+        await page.evaluate(() => history.go(-2));
+        await sameDocument('/zh/guide.html');
+        assert.match(
+          await page.evaluate(
+            () => document.querySelector('.oros-pages summary')!.textContent ?? '',
+          ),
+          /页面与导航/,
+        );
         await page.locator('.oros-pages summary').click();
         await page.locator('.oros-pages a[href="/zh/manual.html"]').click({ noWaitAfter: true });
         await sameDocument('/zh/manual.html');
@@ -74,9 +95,9 @@ async function verifyDocumentation(output: string) {
         await page.locator('pagefind-results a').first().waitFor();
         await input.press('ArrowDown');
         assert.ok(await page.locator('pagefind-results a:focus').count());
-        await result('验证安装包').press('Enter', { noWaitAfter: true });
+        await result('验证归档文件').press('Enter', { noWaitAfter: true });
         await sameDocument('/zh/manual.html');
-        assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#验证安装包');
+        assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#验证归档文件');
         // Locator auto-wait can wait for a document load after an intercepted
         // WebKit navigation. Observe the actual focus and drive the keyboard.
         const search = async (query: string) => {
@@ -86,8 +107,10 @@ async function verifyDocumentation(output: string) {
           await page.keyboard.insertText(query);
         };
         await search('missing');
-        await page.waitForFunction(() =>
-          document.querySelector('pagefind-summary')?.textContent?.includes('missing'),
+        await page.waitForFunction(
+          () =>
+            document.querySelector('.search-empty')?.checkVisibility() &&
+            document.querySelector('pagefind-summary')?.textContent?.includes('missing'),
         );
         await page.keyboard.press('Escape');
         await page.waitForFunction(() =>
@@ -97,13 +120,16 @@ async function verifyDocumentation(output: string) {
         await page.waitForFunction(() => {
           const section = [
             ...document.querySelectorAll<HTMLAnchorElement>('pagefind-results a'),
-          ].find((item) => item.textContent?.includes('安装预览版'));
+          ].find((item) => item.textContent?.includes('在已有项目中安装 Oros'));
           section?.focus();
           return section && document.activeElement === section;
         });
         await page.keyboard.press('Enter');
-        await sameDocument('/zh/index.html');
-        assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#安装预览版');
+        await sameDocument('/zh/start.html');
+        assert.equal(
+          await page.evaluate(() => decodeURIComponent(location.hash)),
+          '#在已有项目中安装-oros',
+        );
         await page.evaluate(() => {
           Object.defineProperty(navigator, 'clipboard', {
             value: {
@@ -114,8 +140,10 @@ async function verifyDocumentation(output: string) {
         await page.evaluate(() => document.querySelector<HTMLButtonElement>('.oros-copy')!.click());
         assert.equal(
           await page.evaluate(() => window.getSelection()?.toString()),
-          'node oros/stage.js .',
+          'npm create @openelement@latest my-docs -- --template oros\ncd my-docs\nnpm run dev',
         );
+        await page.goto(server.origin + '/zh/start.html#' + encodeURIComponent('修改首页'));
+        await page.locator('header a[hreflang="en"][href$="#edit-the-home-page"]').waitFor();
         await page.goto(server.origin + '/zh/reference.html#buildsite');
         const toc = page.locator('.oros-outline');
         await toc.locator('summary').click();
@@ -149,8 +177,28 @@ async function verifyDocumentation(output: string) {
         assert.notEqual(light, dark);
         assert.equal(await trigger.evaluate(background), dark);
         await trigger.click();
+        await desktop.getByRole('searchbox').fill('package');
+        await desktop.locator('.search-grouping').waitFor();
+        assert.equal(
+          await desktop.locator('.pf-result-link').first().getAttribute('href'),
+          '/manual.html',
+        );
+        await desktop.getByRole('searchbox').fill('Oros');
+        await desktop.waitForFunction(() =>
+          document.querySelector('.pf-summary')?.textContent?.includes('Oros'),
+        );
+        await desktop.locator('pagefind-results a[href="/reference.html"]').first().waitFor();
+        assert.equal(
+          await desktop
+            .locator('pagefind-results a[href="/reference.html#oros-api-reference"]')
+            .count(),
+          0,
+        );
         await desktop.getByRole('searchbox').fill('indexSite');
-        await desktop.locator('pagefind-results a').first().waitFor();
+        await desktop
+          .locator('pagefind-results a[href="/reference.html#indexsite"]')
+          .first()
+          .waitFor();
         assert.equal(await desktop.locator('dialog[open]').evaluate(background), dark);
         assert.equal(await desktop.locator('.pf-result-card').first().evaluate(background), dark);
         await desktop.keyboard.press('Escape');
@@ -164,9 +212,58 @@ async function verifyDocumentation(output: string) {
             document.querySelector('.oros-pages a[aria-current="page"]')?.getAttribute('href') ===
               '/guide.html' && scrollY === 0,
         );
+        for (const resource of ['**/pagefind-entry.json*', '**/*.pf_index']) {
+          const offline = await browser.newPage({ viewport: { width: 390, height: 780 } });
+          offline.setDefaultTimeout(8000);
+          await offline.route(resource, (request) => request.abort());
+          await offline.goto(server.origin + '/zh/index.html');
+          await offline.locator('pagefind-modal-trigger button').click();
+          await offline.getByRole('searchbox').fill('部署');
+          const reload = offline.getByRole('button', { name: '刷新页面' });
+          if (resource.endsWith('pf_index')) {
+            await offline.locator('.search-empty summary').click();
+          }
+          await reload.waitFor();
+          const help = offline.locator('.search-help');
+          assert.match(
+            await help.innerText(),
+            resource.endsWith('pf_index') ? /索引可能没有加载完整/ : /搜索仍未完成/,
+          );
+          await offline.unrouteAll();
+          await Promise.all([offline.waitForEvent('load'), reload.click()]);
+          await offline.locator('pagefind-modal-trigger button').click();
+          await offline.getByRole('searchbox').fill('部署');
+          await offline.locator('pagefind-results a[href="/zh/deploy.html"]').first().waitFor();
+          await offline.close();
+        }
+        const disconnected = await browser.newPage({ viewport: { width: 390, height: 780 } });
+        disconnected.setDefaultTimeout(8000);
+        await disconnected.goto(server.origin + '/zh/');
+        await disconnected.context().setOffline(true);
+        await disconnected.locator('.pf-trigger-btn').click();
+        await disconnected.getByRole('searchbox').fill('npm 包');
+        const retry = disconnected.getByRole('button', { name: '重新搜索' });
+        await retry.waitFor();
+        assert.doesNotMatch(
+          await disconnected.locator('dialog').innerText(),
+          /Pagefind Error|Bundle path|更短的关键词/,
+        );
+        await disconnected.context().setOffline(false);
+        await Promise.all([disconnected.waitForEvent('load'), retry.click()]);
+        await disconnected.locator('.pf-result-link[href="/zh/manual.html"]').waitFor();
+        assert.equal(await disconnected.getByRole('searchbox').inputValue(), 'npm 包');
+        assert.equal(
+          await disconnected.locator('.pf-result-link').first().getAttribute('href'),
+          '/zh/manual.html',
+        );
+        await disconnected.close();
         const plain = await browser.newPage({ javaScriptEnabled: false });
         await plain.goto(server.origin);
         assert.equal(await plain.locator('pagefind-modal-trigger button').isVisible(), false);
+        assert.ok(await plain.locator('.oros-home').isVisible());
+        assert.ok(await plain.locator('.oros-pages').isHidden());
+        await plain.locator('main a[href="./start.html"]').click();
+        await plain.waitForURL('**/start.html');
         await plain.locator('.oros-pages a[href="/guide.html"]').click();
         await plain.waitForURL('**/guide.html');
         assert.ok(await plain.locator('main pre').first().isVisible());

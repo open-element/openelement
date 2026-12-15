@@ -200,12 +200,18 @@ test('the Oros quickstarts use the same npm template and handoff', () => {
   for (const file of [
     'packages/create/README.md',
     'oros/README.md',
-    'oros/site/docs/index.md',
-    'oros/site/docs/zh/index.md',
+    'oros/site/docs/start.md',
+    'oros/site/docs/zh/start.md',
   ]) {
     const text = readFileSync(join(repoRoot, file), 'utf8');
     expect(fencedBlocks(text), file).toContain(
       [OROS_COMMAND, 'cd my-docs', devCommand('npm'), ''].join('\n'),
     );
+  }
+});
+
+test('both Oros home pages link directly to their local quickstart', () => {
+  for (const file of ['oros/site/docs/index.md', 'oros/site/docs/zh/index.md']) {
+    expect(readFileSync(join(repoRoot, file), 'utf8'), file).toContain('](./start.md)');
   }
 });
