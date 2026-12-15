@@ -12,7 +12,7 @@ const author = join(root, 'library');
 const reader = join(root, 'reader');
 const product = resolve(import.meta.dirname, '../..', OROS_DIR);
 function npm(cwd: string, ...args: string[]) {
-  return execFileSync('npm', [...args, '--ignore-scripts', '--no-audit', '--no-fund'], {
+  return execFileSync('npm', ['--ignore-scripts', '--no-audit', '--no-fund', ...args], {
     cwd,
     encoding: 'utf8',
   }).trim();
@@ -21,6 +21,8 @@ function npm(cwd: string, ...args: string[]) {
 try {
   await mkdir(join(author, 'docs/zh'), { recursive: true });
   await mkdir(reader);
+  await mkdir(join(author, 'public'));
+  await writeFile(join(author, 'public/old.txt'), 'first');
   const archive =
     process.env.OROS_ARCHIVE ??
     execFileSync(process.execPath, [join(product, 'stage.mjs'), root], {
@@ -36,16 +38,9 @@ try {
   };
   await writeFile(join(author, 'package.json'), JSON.stringify(manifest));
   await writeFile(join(author, 'index.js'), 'export const count = n => n + 1;');
-  npm(
-    author,
-    'install',
-    '-D',
-    resolve(root, archive),
-    '@doc-kit/cli@1.1.3',
-    'pagefind@1.5.2',
-    '@doc-kit/core@1.4.1',
-    '@openelement/element@1.0.0-alpha.19',
-  );
+  npm(author, 'install', '-D', resolve(root, archive));
+  const installed = JSON.parse(await readFile(join(author, 'package.json'), 'utf8'));
+  assert.deepEqual(Object.keys(installed.devDependencies), ['@openelement/oros']);
   verifyManual((path) =>
     readFileSync(join(author, 'node_modules/@openelement/oros', path), 'utf8'),
   );
@@ -61,6 +56,7 @@ lang: ${lang}
 # ${title}
 
 [Next](${dir ? '../' : './'}next.md)
+[Root](/next.md?view=all)
 [Details](${dir ? '../' : './'}more.guide.md?format=full#details)
 
 ## Show
@@ -78,6 +74,12 @@ Done.
   }
   await writeFile(join(author, 'docs/next.md'), 'Headingless page.');
   await writeFile(join(author, 'docs/more.guide.md'), 'Intro[^1].\n\n## Details\n\n[^1]: Context.');
+  for (const command of ['build', 'manual'])
+    npm(author, 'exec', '--offline', '--', 'oros', command);
+  await readFile(join(author, 'dist/start.html'));
+  await readFile(join(author, 'dist/agent-docs/start.json'));
+  // An existing Doc Kit project can also compose the targets with JSON.
+  npm(author, 'install', '-D', '@doc-kit/cli@1.1.3', '@doc-kit/core@1.4.1');
   const generate = () =>
     execFileSync(
       process.execPath,
@@ -114,7 +116,7 @@ Done.
     assert.ok(api.includes('id="api-tiny-read"') && api.includes('Read a value.'), api);
     const diagnostic = renderDiagnostics([{code:'T001',message:'Read failed.',nextStep:'Check the path.',guide:{href:'/help',label:'Help'}}]);
     assert.ok(diagnostic.includes('Check the path.') && diagnostic.includes('href="/help"'), diagnostic);
-    await buildSite({output: 'preview', search: true, base: '/library/', language: path => path.endsWith('.zh') ? 'zh' : 'en'});
+    await buildSite({output: 'preview', assets:'public', search: true, base: '/library/', language: path => path.endsWith('.zh') ? 'zh' : 'en'});
   `,
   );
   for (const label of ['Count', 'Current count']) {
@@ -165,10 +167,29 @@ Done.
     'lang="zh"',
     '欢迎',
     'href="../next.html"',
+    'href="../next.html?view=all"',
     'href="../more.guide.html?format=full#details"',
     'id="show-1"',
   ])
     assert.ok(html.includes(value), value);
+  await rename(join(author, 'docs/counter.md'), join(author, 'docs/renamed.md'));
+  await rename(join(author, 'public/old.txt'), join(author, 'public/current.txt'));
+  await writeFile(join(author, 'dist/agent-docs/keep.json'), '{}');
+  await writeFile(join(author, 'preview/keep.html'), 'custom');
+  generate();
+  execFileSync(process.execPath, ['build.mjs'], { cwd: author });
+  for (const file of [
+    'dist/counter.html',
+    'dist/agent-docs/counter.json',
+    'preview/old.txt',
+    'preview/counter.html',
+  ])
+    await assert.rejects(readFile(join(author, file)), { code: 'ENOENT' });
+  assert.equal(await readFile(join(author, 'dist/agent-docs/keep.json'), 'utf8'), '{}');
+  await rm(join(author, 'dist/agent-docs/keep.json'));
+  assert.equal(await readFile(join(author, 'preview/keep.html'), 'utf8'), 'custom');
+  assert.equal(await readFile(join(author, 'preview/current.txt'), 'utf8'), 'first');
+  await readFile(join(author, 'dist/agent-docs/renamed.json'));
   for (const file of ['agent-docs', 'agent-docs.json'])
     await rename(join(author, 'dist', file), join(author, file));
   const library = npm(author, 'pack', '--silent');
@@ -206,6 +227,8 @@ Done.
     { cwd: reader },
   );
   for (const [source, reason] of [
+    ['## Offline task — Invalid\n\n- Symbols: `count`', /exactly one of/],
+    ['# One\n\n# Two', /multiple level-one headings/],
     ['<h2 id="a" id=b>Duplicate</h2>', /raw HTML/],
     ['[Unsafe](javascript:alert%281%29)', /unsupported URL/],
     ['[Broken](missing.md?x=1#part)', /unknown target/],
@@ -215,6 +238,10 @@ Done.
     await writeFile(join(author, 'docs/bad.md'), source);
     assert.throws(generate, { stdout: reason });
   }
+  await writeFile(join(author, 'docs/bad.md'), '# New');
+  await writeFile(join(author, 'dist/bad.html'), 'custom');
+  assert.throws(generate, { stdout: /conflicting output/ });
+  assert.equal(await readFile(join(author, 'dist/bad.html'), 'utf8'), 'custom');
   console.log(`Oros: ${archive} generated translated HTML and an offline manual for ${library}`);
 } finally {
   await rm(root, { recursive: true, force: true });

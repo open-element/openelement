@@ -6,7 +6,9 @@ header, h1, h2 { line-height: 1.2; text-wrap: balance; }
 header { font-size: 1.4rem; font-weight: 650; }
 .oros-layout { display: grid; gap: 2rem; grid-template-columns: 14rem minmax(0, 70ch) 12rem; }
 nav a { display: block; padding-block: .3rem; }
-nav h2, aside h2 { font-size: 1rem; }
+.oros-outline { grid-column: 3; grid-row: 1; }
+summary { cursor: pointer; }
+nav h2, summary { font-size: 1rem; }
 [aria-current] { font-weight: 700; }
 .oros-neighbors { grid-column: 2; display: flex; justify-content: space-between; }
 [rel=next] { margin-inline-start: auto; }

@@ -18,8 +18,40 @@ if (navigator.clipboard?.writeText) {
       clearTimeout(timer);
       timer = setTimeout(() => (button.textContent = label), 2500);
     };
-    code.parentElement.before(button);
+    const pre = code.parentElement;
+    const example = document.createElement('div');
+    example.className = 'oros-example';
+    pre.replaceWith(example);
+    example.append(button, pre);
   }
+}
+
+const outline = document.querySelector('.oros-outline');
+if (outline) {
+  const wide = matchMedia('(min-width: 70.001rem)');
+  const links = Array.from(outline.querySelectorAll('a'));
+  const headings = links.map((link) =>
+    document.getElementById(decodeURIComponent(link.hash.slice(1))),
+  );
+  let active;
+  const markSection = () => {
+    const end = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    const current = end
+      ? links.at(-1)
+      : links[headings.findLastIndex((heading) => heading?.getBoundingClientRect().top <= 100)];
+    if (current === active) return;
+    active?.removeAttribute('aria-current');
+    current?.setAttribute('aria-current', 'location');
+    active = current;
+  };
+  const adapt = () => {
+    outline.open = wide.matches;
+    markSection();
+  };
+  adapt();
+  wide.addEventListener('change', adapt);
+  window.addEventListener('scroll', markSection, { passive: true });
+  window.addEventListener('load', markSection);
 }
 
 const form = document.querySelector('.oros-pages form');
@@ -42,17 +74,38 @@ if (form) {
       const { results } = await engine.search(query);
       const pages = await Promise.all(results.slice(0, 8).map((hit) => hit.data()));
       if (id !== request) return;
-      status.textContent = pages.length
+      const phrase = query.toLowerCase().replace(/\s+/g, ' ');
+      const exact = (excerpt) =>
+        excerpt
+          ?.replace(/<\/?mark>/g, '')
+          .toLowerCase()
+          .includes(phrase) ?? false;
+      const hits = pages
+        .flatMap((page) =>
+          page.sub_results?.length
+            ? page.sub_results.map((section) => ({
+                url: section.url,
+                exact: exact(section.excerpt),
+                title:
+                  section.title === page.meta.title
+                    ? section.title
+                    : [page.meta.title, section.title].filter(Boolean).join(' · '),
+              }))
+            : [{ url: page.url, title: page.meta.title, exact: exact(page.excerpt) }],
+        )
+        .sort((a, b) => Number(b.exact) - Number(a.exact))
+        .slice(0, 8);
+      status.textContent = hits.length
         ? zh
-          ? `显示 ${pages.length} 项`
-          : `Showing ${pages.length} results`
+          ? `显示 ${hits.length} 项`
+          : `Showing ${hits.length} results`
         : zh
-          ? '未找到结果，请换个词。'
-          : 'No results. Try another term.';
-      for (const page of pages) {
+          ? '未找到中文结果。请缩短关键词或切换语言。'
+          : 'No results in this language. Try fewer words or switch languages.';
+      for (const page of hits) {
         const link = document.createElement('a');
         link.href = page.url;
-        link.textContent = page.meta.title ?? page.url;
+        link.textContent = page.title || page.url;
         const row = document.createElement('li');
         row.append(link);
         list.append(row);

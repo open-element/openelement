@@ -26,7 +26,7 @@ Create `docs/zh/index.md` with a translated title and body. Change `lang` to `zh
 
 ## Add a theme
 
-Put a stylesheet at `public/theme.css` and install the optional indexer with `npm install -D pagefind@1.5.2`. Replace `build.mjs` with this example, changing the origin to your own host.
+Put a stylesheet at `public/theme.css`. For a custom build, create `build.mjs` in your library root and change the origin to your own host. Oros includes the search indexer.
 
 ```js
 import { buildSite } from '@openelement/oros/generator';
@@ -57,3 +57,13 @@ Run `node build.mjs` against a fresh output directory. Serve `dist` over HTTP. V
 - If search returns nothing, check the HTML language and inspect `dist/pagefind/pagefind-entry.json` for the language and page count.
 
 If Router writes more pages after Oros runs, leave `search` off and call [indexSite](./reference.md) once after the final HTML is in place.
+
+## Local archive
+
+From an openElement checkout with dependencies installed, run this at the repository root.
+
+```sh
+node oros/stage.mjs .
+```
+
+Copy `openelement-oros-0.1.0.tgz` from the repository root to your library. Return to the library directory and run the install command for [a site](./index.md#install-the-build-tools) or [an offline manual](./manual.md#generate-the-records).

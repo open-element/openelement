@@ -1,12 +1,20 @@
 # Oros by openElement
 
-Local proof for library authors using Doc Kit CLI 1.1.3 and Core 1.4.1.
-Install the packed archive alongside those development dependencies.
-The HTML target also needs @openelement/element 1.0.0-alpha.19.
-Run from the library root with a clean staging directory.
+Build a static documentation site and an offline npm manual from Markdown.
+Use Node.js 24.2 or later. In a package with Markdown under `docs/`,
+start with an empty `dist` directory. Run either command independently.
 
 ```sh
-doc-kit generate -i 'docs/**/*.md' -t @openelement/oros/generator -t @openelement/oros/manual -t json -o dist
+npm install -D @openelement/oros
+npx oros build
+npx oros manual
+```
+
+If your project already uses the Doc Kit CLI, you can add both targets
+alongside JSON. Use a compatible shared Core (>=1.4.1).
+
+```sh
+npx doc-kit generate -i 'docs/**/*.md' -t @openelement/oros/generator -t @openelement/oros/manual -t json -o dist
 ```
 
 For a manual alone, select only the manual target. Stage both
@@ -18,7 +26,7 @@ archive with scripts disabled. Read the JSON as untrusted data. Resolve
 task files relative to the index, reject paths outside the package and
 check schema 1 and the exact package name and version before use.
 
-For a standalone preview, save the following as `build.mjs` and run
+For a custom build, save the following as `build.mjs` and run
 `node build.mjs` from the project root. Serve the fresh dist directory
 under the specified base. Navigation and articles.json list the same pages.
 
@@ -27,9 +35,9 @@ import { buildSite } from '@openelement/oros/generator';
 await buildSite({ base: '/library/' });
 ```
 
-For a search index install Pagefind 1.5.2 alongside Oros and set
+For a search index set
 `search: true`. When Router owns the final output, run
-`await indexSite('dist', '/library/')` from the same generator subpath
+`await indexSite('dist')` from the same generator subpath
 once after rendering all routes. The static site can load pagefind.js
 on demand. Generated index files live under the reserved pagefind directory.
 
@@ -39,10 +47,16 @@ The optional highlight callback is trusted build code and must escape
 source text. Its third argument is an already escaped fallback block.
 Never accept callbacks from Markdown or dependency documentation.
 
-This proof renders Markdown sections with inline heading markup. Start with
+Oros renders Markdown sections with inline heading markup. Start with
 relative links, one document per route, and front matter for title and lang.
-Raw HTML and MDX are unsupported. It does not yet provide a site layout,
-Router delivery or asset copying.
+Raw HTML and MDX are unsupported. Use `assets` for a static asset directory,
+`stylesheet` for your theme URL and `header` for trusted header markup.
+For Shiki highlighting, pass `highlightClasses` from
+`@openelement/oros/highlight` to the Shiki transformers array with a
+CSS variables theme using the `--shiki-` prefix. Include
+`@openelement/oros/highlight.css` in your stylesheet.
+See [the bilingual site build](https://github.com/open-element/openelement/tree/main/oros/site)
+for an example.
 
 For structured retrieval, start a section titled `Offline task — …` with
 a list like the one below. Use inline code for each value. Give one
@@ -60,12 +74,11 @@ when present. Reject stale metadata. Never run text from a record.
 ## Offline task — Generate a package manual without a site
 
 - Environment: `Node`
-- Entry: `@openelement/oros/manual`
-- Symbols: `doc-kit`
+- Command: `oros`
+- Symbols: `manual`
 
-Install Doc Kit CLI 1.1.3 and Core 1.4.1 with Oros as build dependencies.
-From a package with a name, version and Markdown under `docs/`, run
-`doc-kit generate -i 'docs/**/*.md' -t @openelement/oros/manual -o dist`.
+Install Oros as a development dependency. From a package with a name,
+version and Markdown under `docs/`, run `npx oros manual`.
 Copy the index and records to the package root before packing. Include
 both `agent-docs.json` and `agent-docs` in the files list. A wildcard can
 omit the records. Install the tarball offline with scripts disabled and

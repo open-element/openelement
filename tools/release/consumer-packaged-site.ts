@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { readPackedCandidate } from './publish-npm-candidate.ts';
 import { dryRunOros } from './oros-dry-run.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { OROS_DIR } from '../lib/release-roster.ts';
@@ -42,7 +43,24 @@ async function inventory(dir: string) {
 }
 
 try {
-  const oros = tarballPath({ ...(await dryRunOros(repoRoot)), dir: join(repoRoot, OROS_DIR) });
+  const candidate = await dryRunOros(repoRoot);
+  const registry = process.argv.includes('--registry-oros');
+  const orosPackage = { ...candidate, dir: registry ? root : join(repoRoot, OROS_DIR) };
+  if (registry) {
+    const spec = orosPackage.name + '@' + orosPackage.version;
+    await run(
+      root,
+      'npm',
+      'pack',
+      spec,
+      '--prefer-online',
+      '--ignore-scripts',
+      '--registry=https://registry.npmjs.org/',
+    );
+    assert.equal((await readPackedCandidate(orosPackage)).integrity, candidate.integrity, spec);
+    console.log('Verified npm archive for both sites', spec, candidate.integrity);
+  }
+  const oros = tarballPath(orosPackage);
   const built = await runConsumer(
     process.execPath,
     ['tools/release/consumer-packaged-oros-site.ts'],

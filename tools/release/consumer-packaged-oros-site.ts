@@ -25,11 +25,9 @@ try {
       '--no-fund',
       '--no-audit',
       packed,
-      '@doc-kit/core@1.4.1',
-      '@openelement/element@1.0.0-alpha.19',
-      '@fontsource/instrument-serif@5.3.0',
+      '@fontsource-variable/inter@5.3.0',
+      '@fontsource-variable/jetbrains-mono@5.3.0',
       'shiki@4.6.1',
-      'pagefind@1.5.2',
     ],
     { cwd: tmp, stdio: 'inherit' },
   );

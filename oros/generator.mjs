@@ -1,7 +1,6 @@
 import { indexSite } from './search.mjs';
 export { indexSite };
-import createGenerator from '@doc-kit/core';
-import getConfig, { setConfig } from '@doc-kit/core/utils/configuration/index.mjs';
+import { metadata, getConfig } from './core.mjs';
 import { writeSite } from './layout.mjs';
 import { toHast } from 'mdast-util-to-hast';
 import { visit } from 'unist-util-visit';
@@ -19,7 +18,7 @@ function article(
   const headings = [];
   for (const { text, slug, depth, body, inline } of blocks) {
     if (depth) {
-      headings.push(slug);
+      headings.push({ slug, text });
       if (depth === 2 || depth === 3) outline.push({ id: slug, label: text, level: depth });
       children.push({
         type: 'heading',
@@ -30,7 +29,7 @@ function article(
     children.push(...body.children);
   }
   const tree = sanitize(toHast({ type: 'root', children }, { clobberPrefix: '' }));
-  const anchors = new Set(headings);
+  const anchors = new Set(headings.map(({ slug }) => slug));
   // Sanitization prefixes IDs and ARIA references but leaves fragment URLs alone.
   visit(tree, 'element', ({ properties: props }) => {
     if (props.id && anchors.has(props.id)) throw Error(`Oros: duplicate #${props.id}`);
@@ -40,7 +39,7 @@ function article(
   let index = 0;
   for (const node of tree.children) {
     if (/^h[1-6]$/.test(node.tagName)) {
-      const slug = headings[index++];
+      const { slug, text } = headings[index++];
       if (slug) node.properties.id = slug;
       if (slug && sectionAnchor && /^h[23]$/.test(node.tagName))
         node.children.push({
@@ -49,7 +48,7 @@ function article(
           properties: {
             className: ['heading-anchor'],
             href: '#' + slug,
-            ariaLabel: sectionAnchor(lang),
+            ariaLabel: sectionAnchor(lang, text),
           },
           children: [],
         });
@@ -82,8 +81,7 @@ function article(
 }
 
 export async function buildArticles(input, options = {}) {
-  const config = await setConfig({ input, target: ['@doc-kit/core/metadata'], threads: 1 });
-  const [entries] = await createGenerator().runGenerators(config);
+  const entries = await metadata(input);
   return pages(entries, '.html', options).map((page) => article(page, options));
 }
 

@@ -46,13 +46,13 @@ Each article also includes `metadata`, `title`, `lang`, `html` and `hasHeading`.
 
 ### Article options
 
-Both builders accept `language(path)`, `headingId(label, usedIds)`, `sectionAnchor(language)`, `normalizeHref(href)` and `transformText(text)`. The text transform also sees inline code and code blocks.
+Both builders accept `language(path)`, `headingId(label, usedIds)`, `sectionAnchor(language, heading)`, `normalizeHref(href)` and `transformText(text)`. The text transform also sees inline code and code blocks.
 
 A `highlight(code, language, escapedBlock)` callback can return highlighted HTML. Escape source text. For unknown languages return the third argument unchanged. Treat callbacks as executable build code and keep them out of contributed documents.
 
 ## indexSite
 
-If a host writes the final pages, install Pagefind and call `await indexSite('dist', '/library/')` from the generator subpath. Pass the same URL base used to serve the files. The returned object maps languages to `hash`, `wasm` and `page_count`. Reserve the `pagefind/` directory for index files.
+If a host writes the final pages, call `await indexSite('dist')` from the generator subpath. Pagefind reads the base URL from its script location. The returned object maps languages to `hash`, `wasm` and `page_count`. Reserve the `pagefind/` directory for index files.
 
 ## Reference renderers
 

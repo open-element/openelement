@@ -218,3 +218,31 @@ and 485 below main. Search and rendering moved into Oros and blog copy
 moved to Markdown. Do not attribute those moves to eliminated maintenance.
 Whole-system maintenance and complexity, independent review, installed-site
 parity and final qualification remain open.
+
+## Integration checkpoint through 150525db0
+
+- bbc3fb149 and f1ac70fb7 delivered structured task indexes and shared
+  API and diagnostic rendering. All 872 API, 18 compiler and 223 runtime
+  heading IDs matched in each language. API fragments gained 691 and 718
+  gzip bytes. Whole-page changes also include new entries and summaries.
+- c575346a5 removed private website imports. An external build installed
+  seven archives, emitted 66 HTML pages and checked 294 files. 27c4625c1
+  adds scoped shadow islands. Firefox fallback preserves server markup.
+- b631b9b3c and c69243116 reduced generated glue and repeated scans.
+  Six archives needed 876 file reads instead of 2,252 in the probe.
+  The same 73 diagnostics were reported on mutated fixtures.
+- fb338e8fc and 63b501ade implement open minimum ranges including internal
+  published dependencies. Three mixed installations passed with simulated
+  later providers. TypeScript 7 lacks createSourceFile, so the compiler
+  API uses the TypeScript 6 distribution alias. Oxc syntax parsing alone
+  cannot replace Program and TypeChecker. A 98-input boundary probe found
+  no classification differences and no speedup over preProcessFile.
+- af8df043f and 150525db0 added eight bilingual self-hosted pages and a
+  guarded independent OIDC workflow. npm authentication and first release
+  remain outstanding. The first local design critique scored 33/40.
+- At 150525db0 the 2,065 files total 423,765 lines (239,543 test, 184,222
+  other, 116,850 non-test package source, 17,177,321 bytes). Excluding
+  1,306 Oros lines leaves 422,459, down 129 from Alpha19 and 21 from main.
+  Recheck after site integration. Shared code moved into Oros counts as
+  relocation. Full verification, real applications, independent review
+  and whole-system complexity and maintenance evidence remain open.

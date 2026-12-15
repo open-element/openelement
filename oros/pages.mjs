@@ -1,6 +1,6 @@
 import { toString } from 'mdast-util-to-string';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, posix, resolve } from 'node:path';
 import { visit } from 'unist-util-visit';
 
 export function pages(
@@ -76,6 +76,8 @@ export function pages(
             });
           return tree;
         };
+        if (heading.depth === 1 && blocks.some((block) => block.depth === 1))
+          throw Error(path + ': multiple level-one headings');
         const titleTree = clone(heading.children);
         const text = toString(titleTree);
         const slug = headingId?.(text, new Set(anchors)) ?? heading.data.slug;
@@ -135,6 +137,10 @@ export function pages(
         ) {
           throw Error(path + ': unknown target ' + node.url);
         }
+        if (node.url.startsWith('/')) {
+          const local = posix.relative(posix.dirname(path), route);
+          node.url = (local.startsWith('../') ? local : './' + local) + target.search + target.hash;
+        }
         node.url = node.url.replace(/^([^?#]*)\.(?:md|html)(?=[?#]|$)/, '$1' + extension);
       });
     }
@@ -142,9 +148,29 @@ export function pages(
   return result;
 }
 
+// Only follow the user-selected parent. Never traverse links in the output tree.
+export async function checkOutput(output) {
+  if (!output) throw Error('Oros requires an output directory');
+  await mkdir(output, { recursive: true });
+  const root = resolve(output);
+  if ((await lstat(root)).isSymbolicLink()) throw Error('Oros: linked output directory');
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isFile() && !entry.isDirectory())
+      throw Error('Oros: unsupported output entry ' + entry.name);
+  }
+  return entries;
+}
+
 export async function emit(output, file, content) {
   if (!output) throw new Error('Oros requires an output directory');
   const name = join(output, file);
   await mkdir(dirname(name), { recursive: true });
-  await writeFile(name, content);
+  const temporary = name + '.' + crypto.randomUUID();
+  await writeFile(temporary, content, { flag: 'wx' });
+  try {
+    await rename(temporary, name);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }

@@ -1,7 +1,8 @@
 import { escapeHtml as text, escapeAttr as attr } from '@openelement/element/html';
-import { cp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { hash } from 'node:crypto';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { emit } from './pages.mjs';
+import { checkOutput, emit } from './pages.mjs';
 import { indexSite } from './search.mjs';
 
 const marker = '<!doctype html><!-- Oros -->';
@@ -55,8 +56,8 @@ function render(page, index, options) {
 <div class="oros-layout"><nav class="oros-pages" aria-label="${pages}">
 ${search ? `<form role="search" hidden><label>${find}<input type="search" autocomplete="off"></label><div role="status"></div><ul></ul></form>` : ''}
 <h2>${pages}</h2>${topics}${alternates}</nav>
+${contents ? `<details class="oros-outline"><summary>${toc}</summary><nav aria-label="${toc}">${contents}</nav></details>` : ''}
 <main id="oros-content" tabindex="-1" data-pagefind-body>${hasHeading ? '' : '<h1>' + text(title) + '</h1>'}${html}</main>
-${contents ? `<aside class="oros-outline"><h2>${toc}</h2><nav aria-label="${toc}">${contents}</nav></aside>` : ''}
 <nav class="oros-neighbors" aria-label="${zh ? '相邻页面' : 'Adjacent pages'}">${neighbor(-1, 'prev')}${neighbor(1, 'next')}</nav>
 </div></body></html>`;
 }
@@ -106,7 +107,11 @@ export async function writeSite(articles, options) {
   const files = new Map(
     pages.map((page) => [page.path.slice(1) + '.html', render(page, index, { ...options, base })]),
   );
-  await mkdir(output, { recursive: true });
+  const state = '.oros-files.json';
+  const html = [...files.values()];
+  files.set('articles.json', JSON.stringify(index));
+  for (const name of stylesheet ? ['oros.js'] : ['oros.js', 'oros.css'])
+    files.set(name, await readFile(new URL(name, import.meta.url)));
   if (assets) {
     for (const entry of await readdir(assets, { recursive: true, withFileTypes: true })) {
       if (entry.isDirectory()) continue;
@@ -115,25 +120,39 @@ export async function writeSite(articles, options) {
       if (
         !entry.isFile() ||
         files.has(name) ||
-        /^(?:articles\.json$|oros\.(?:js|css)$|pagefind\/)/.test(name)
+        name === state ||
+        /^(?:oros\.css$|pagefind(?:\/|$)|agent-docs(?:\/|\.json$))/.test(name) ||
+        name.split('/').includes('..')
       )
         throw Error('Oros: conflicting asset ' + name);
-      await emit(output, name, await readFile(source));
+      files.set(name, await readFile(source));
     }
   }
-  for (const entry of await readdir(output, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.html')) continue;
+
+  // Inspect actual output paths. A state file can never supply a deletion path.
+  const entries = await checkOutput(output);
+  const previous = entries.some(
+    (entry) => relative(output, join(entry.parentPath, entry.name)) === state,
+  )
+    ? new Map(JSON.parse(await readFile(join(output, state), 'utf8')))
+    : new Map();
+  const stale = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
     const file = join(entry.parentPath, entry.name);
-    if (
-      !files.has(relative(output, file).replaceAll('\\', '/')) &&
-      (await readFile(file, 'utf8')).startsWith(marker)
-    )
-      await rm(file);
+    const key = relative(output, file).replaceAll('\\', '/');
+    if (!files.has(key) && !previous.has(key)) continue;
+    if (previous.get(key) !== hash('sha256', await readFile(file)))
+      throw Error('Oros: conflicting output ' + key);
+    if (!files.has(key)) stale.push(file);
   }
-  for (const name of stylesheet ? ['oros.js'] : ['oros.js', 'oros.css'])
-    await cp(new URL(name, import.meta.url), join(output, name));
-  await Promise.all([...files].map(([name, html]) => emit(output, name, html)));
-  await emit(output, 'articles.json', JSON.stringify(index));
-  if (search) await indexSite(output, base);
-  return { index, html: [...files.values()] };
+  const next = [];
+  for (const [name, data] of files) {
+    await emit(output, name, data);
+    next.push([name, hash('sha256', data)]);
+  }
+  for (const file of stale) await rm(file);
+  await emit(output, state, JSON.stringify(next));
+  if (search) await indexSite(output);
+  return { index, html };
 }

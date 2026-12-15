@@ -2,7 +2,7 @@ export interface ArticleOptions {
   reservedIds?: readonly string[];
   headingId?: (label: string, usedIds: Set<string>) => string;
   language?: (path: string) => string;
-  sectionAnchor?: (language: string) => string;
+  sectionAnchor?: (language: string, heading: string) => string;
   normalizeHref?: (href: string) => string;
   /** Trusted build code. Escape all interpolated content before returning HTML. */
   highlight?: (code: string, language: string, escapedBlock: string) => string;
@@ -40,5 +40,4 @@ declare const generator: {
 export default generator;
 export function indexSite(
   root: string,
-  base?: string,
 ): Promise<Record<string, { hash: string; wasm: string | null; page_count: number }>>;

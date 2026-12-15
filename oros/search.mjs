@@ -1,6 +1,6 @@
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { emit } from './pages.mjs';
+import { checkOutput, emit } from './pages.mjs';
 
 const PRESERVE_TEXT_TAGS = new Set(['code', 'pre', 'script', 'style', 'textarea']);
 
@@ -50,13 +50,13 @@ const ui = /^pagefind-(?:(?:modular|component)-)?ui\.(?:css|js)$/;
 const stale =
   /^(?:fragment\/[^/]+\.pf_fragment|index\/[^/]+\.pf_index|pagefind\.[^/]+\.pf_meta|wasm\.[^/]+\.pagefind)$/;
 
-export async function indexSite(root, base = '/') {
+export async function indexSite(root) {
   const { createIndex, close } = await import('pagefind');
   const { index, errors } = await createIndex();
   try {
     if (!index) throw Error('Pagefind: ' + errors.join(', '));
     const output = join(root, 'pagefind');
-    const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
+    const paths = (await checkOutput(root))
       .filter((entry) => entry.isFile() && entry.name.endsWith('.html'))
       .map((entry) => join(entry.parentPath, entry.name))
       .sort();
@@ -65,7 +65,8 @@ export async function indexSite(root, base = '/') {
       const sourcePath = relative(root, path).replaceAll('\\', '/');
       const html = await readFile(path, 'utf8');
       const content = separateAdjacentText(html.replace(/<\/?template[^>]*>/g, ''));
-      const result = await index.addHTMLFile({ sourcePath: base.slice(1) + sourcePath, content });
+      // Pagefind derives the deployment base from its script URL in the browser.
+      const result = await index.addHTMLFile({ sourcePath, content });
       if (result.errors.length) throw Error(path + ': ' + result.errors.join(', '));
     }
     // getFiles resolves complete bytes. No staging tree or copy-completion polling.

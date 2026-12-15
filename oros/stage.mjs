@@ -1,5 +1,4 @@
-import createGenerator from '@doc-kit/core';
-import { setConfig } from '@doc-kit/core/utils/configuration/index.mjs';
+import { metadata } from './core.mjs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -9,12 +8,7 @@ import { writeManual } from './manual.mjs';
 // One Core run per packaging process. Keep configuration local to this build.
 let input;
 async function sections() {
-  const config = await setConfig({
-    input: [import.meta.main ? 'oros/README.md' : 'packages/*/README.md'],
-    target: ['@doc-kit/core/metadata'],
-    threads: 1,
-  });
-  const [entries] = await createGenerator().runGenerators(config);
+  const entries = await metadata([import.meta.main ? 'oros/README.md' : 'packages/*/README.md']);
   return entries.filter((entry) => entry.heading?.data?.text?.startsWith('Offline task — '));
 }
 

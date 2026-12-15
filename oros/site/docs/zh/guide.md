@@ -26,7 +26,7 @@ translationKey: counter
 
 ## 设置主题
 
-把样式表放在 `public/theme.css`，运行 `npm install -D pagefind@1.5.2` 安装可选的索引工具。将 `build.mjs` 替换为以下内容，并把 `origin` 改成你自己的站点地址。
+把样式表放在 `public/theme.css`，在库的根目录新建 `build.mjs`。将示例中的 `origin` 改成自己的站点地址。Oros 已包含搜索索引工具。
 
 ```js
 import { buildSite } from '@openelement/oros/generator';
@@ -57,3 +57,13 @@ Oros 会把 `public/` 中的文件复制到输出目录。请把私密文件放�
 - 如果搜索没有结果，检查 HTML 的语言声明，并核对 `dist/pagefind/pagefind-entry.json` 里的语言与页数。
 
 如果 Router 在 Oros 完成后还会生成页面，请关闭 `search`，等所有 HTML 都写入后再调用一次 [indexSite](./reference.md)。
+
+## 本地安装包
+
+在已安装依赖的 openElement 仓库根目录运行以下命令。
+
+```sh
+node oros/stage.mjs .
+```
+
+把仓库根目录生成的 `openelement-oros-0.1.0.tgz` 复制到你的库目录。回到库目录后，按[快速开始](./index.md#安装构建工具)或[手册](./manual.md#生成记录)中的命令安装。

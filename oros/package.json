@@ -1,6 +1,10 @@
 {
   "name": "@openelement/oros",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0",
+  "homepage": "https://oros.openelement.org/",
+  "engines": {
+    "node": ">=24.2"
+  },
   "description": "Oros by openElement — Doc Kit HTML and offline package manual targets",
   "repository": {
     "type": "git",
@@ -12,12 +16,18 @@
   "exports": {
     "./generator": "./generator.mjs",
     "./reference": "./reference.mjs",
+    "./highlight": "./highlight.mjs",
+    "./highlight.css": "./highlight.css",
     "./manual": "./manual.mjs",
     "./agent-docs.json": "./agent-docs.json"
   },
   "files": [
+    "CHANGELOG.md",
     "generator.mjs",
     "layout.mjs",
+    "highlight.mjs",
+    "highlight.d.mts",
+    "highlight.css",
     "oros.js",
     "oros.css",
     "generator.d.mts",
@@ -27,26 +37,32 @@
     "pages.mjs",
     "search.mjs",
     "agent-docs",
-    "agent-docs.json"
+    "agent-docs.json",
+    "cli.mjs",
+    "core.mjs"
   ],
   "peerDependencies": {
-    "pagefind": ">=1.5.2",
-    "@doc-kit/core": ">=1.4.1",
-    "@openelement/element": ">=1.0.0-alpha.19"
+    "shiki": ">=4.5.0",
+    "@doc-kit/core": ">=1.4.1"
   },
   "peerDependenciesMeta": {
-    "pagefind": {"optional": true},
-    "@openelement/element": {
+    "shiki": {
       "optional": true
     }
   },
   "dependencies": {
+    "@openelement/element": ">=1.0.0-alpha.19",
     "hast-util-sanitize": ">=5.0.2",
     "hast-util-to-html": ">=9.0.5",
     "mdast-util-gfm": ">=3.1.0",
     "mdast-util-to-hast": ">=13.2.0",
-    "mdast-util-to-string": ">=4.0.0",
     "mdast-util-to-markdown": ">=2.2.0",
+    "mdast-util-to-string": ">=4.0.0",
+    "pagefind": ">=1.5.2",
+    "semver": ">=7.8.5",
     "unist-util-visit": ">=5.0.0"
+  },
+  "bin": {
+    "oros": "./cli.mjs"
   }
 }

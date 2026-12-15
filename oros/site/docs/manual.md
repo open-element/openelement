@@ -9,6 +9,8 @@ translationKey: manual
 
 A reader with version 2.3.4 of your library should find instructions for 2.3.4, even without a network connection. Put the task index and the records it points to in the same tarball as your code.
 
+Already generated a manual? [Test the archive](#test-the-archive).
+
 ## Describe a task
 
 In `docs/counter.md`, start a section with the exact prefix `Offline task — `. Place a list immediately below the heading. Use inline code for the values. Replace the example package and symbol with your own public entry point and export. Set `lang` explicitly so a reader can filter tasks by language.
@@ -31,12 +33,13 @@ Give one environment and one of `Entry` for a package import, `Command` for a bi
 
 ## Generate the records
 
-From a package with a name and version, install the local archive and Doc Kit. This target runs without Element. Use an empty staging directory.
+Install Oros in a package with a name and version. Use an empty `dist` directory. This command builds only the manual.
+
+For this preview, [build the local archive](./guide.md#local-archive) and copy it into your library.
 
 ```sh
-npm install -D ./oros.tgz @doc-kit/cli@1.1.3 @doc-kit/core@1.4.1
-npx doc-kit generate -i 'docs/**/*.md' \
-  -t @openelement/oros/manual -o dist
+npm install -D ./openelement-oros-0.1.0.tgz
+npx oros manual
 ```
 
 Copy `dist/agent-docs.json` and the entire `dist/agent-docs/` directory to your package root. Add both names explicitly to the package’s `files` list. If you use an exports map, merge this entry into it alongside your existing exports.

@@ -9,6 +9,8 @@ translationKey: manual
 
 安装了 2.3.4 版的读者，即使断网也应该能查到 2.3.4 版的使用说明。把任务索引及其引用的记录文件与库代码打进同一个安装包即可。
 
+已生成手册？可以直接[验证安装包](#验证安装包)。
+
 ## 描述任务
 
 在 `docs/counter.md` 中用固定前缀 `Offline task — ` 开始一节。标题后紧跟列表，用行内代码书写各字段值。把示例中的包名和符号换成你的公开入口与导出。请显式指定 `lang`，方便读者按语言筛选任务。
@@ -31,12 +33,13 @@ lang: zh
 
 ## 生成记录
 
-在声明了名称和版本的包目录中安装本地归档与 Doc Kit。手册目标无需 Element。请用空目录暂存输出。
+在声明了名称和版本的包目录中安装 Oros。使用空的 `dist` 目录暂存手册，无需构建网站。
+
+预览版请先[生成本地安装包](./guide.md#本地安装包)，将它复制到你的库目录。
 
 ```sh
-npm install -D ./oros.tgz @doc-kit/cli@1.1.3 @doc-kit/core@1.4.1
-npx doc-kit generate -i 'docs/**/*.md' \
-  -t @openelement/oros/manual -o dist
+npm install -D ./openelement-oros-0.1.0.tgz
+npx oros manual
 ```
 
 把 `dist/agent-docs.json` 和整个 `dist/agent-docs/` 目录复制到包根目录。在 `files` 列表中分别写出这两个名称。如果使用了导出映射，请保留原来的导出，并合入以下条目。
