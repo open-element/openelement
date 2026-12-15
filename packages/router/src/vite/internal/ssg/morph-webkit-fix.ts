@@ -56,9 +56,10 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
     // tree), so each freshly attached shadow root is scanned again. Every
     // created root is collected for repairShadowUpgrades().
     if (node.nodeType !== 1 && node.nodeType !== 11) return;
-    const templates = (node as ParentNode).querySelectorAll('template[shadowrootmode]');
-    for (let i = 0; i < templates.length; i++) {
-      const template = templates[i] as HTMLTemplateElement;
+    const templates = (node as ParentNode).querySelectorAll<HTMLTemplateElement>(
+      'template[shadowrootmode]',
+    );
+    for (const template of templates) {
       const host = template.parentNode as HTMLElement | null;
       if (!host || host.shadowRoot) continue;
       const root = host.attachShadow({
@@ -106,9 +107,9 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
   }
 
   function repairShadowUpgrades(roots: ShadowRoot[]): void {
-    for (let i = 0; i < roots.length; i++) {
-      const all = roots[i].querySelectorAll('*');
-      for (let j = 0; j < all.length; j++) repairElement(all[j]);
+    for (const root of roots) {
+      const all = root.querySelectorAll('*');
+      for (const el of all) repairElement(el);
     }
   }
 
@@ -119,8 +120,7 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
     // included, and re-inserts every still-unupgraded custom element.
     const visit = (scope: ParentNode): void => {
       const all = scope.querySelectorAll('*');
-      for (let i = 0; i < all.length; i++) {
-        const el = all[i] as HTMLElement;
+      for (const el of all) {
         repairElement(el);
         if (el.shadowRoot) visit(el.shadowRoot);
       }

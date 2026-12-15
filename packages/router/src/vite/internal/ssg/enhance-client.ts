@@ -71,27 +71,21 @@ export interface EnhanceClient {
 }
 
 export function createEnhanceClient(deps: EnhanceClientDeps): EnhanceClient {
-  const webkit = createMorphWebkitFix({ win: deps.win });
-  const islands = createIslandLifecycle({ observeVisible: deps.observeVisible });
-  const focus = createMorphFocusRestore({ doc: deps.doc });
-  const scroll = createMorphScrollRestore({ win: deps.win });
+  const webkit = createMorphWebkitFix(deps);
+  const islands = createIslandLifecycle(deps);
+  const focus = createMorphFocusRestore(deps);
+  const scroll = createMorphScrollRestore(deps);
   const align = createMorphAlign({
-    log: deps.log,
-    win: deps.win,
-    doc: deps.doc,
-    tags: deps.tags,
-    webkit: webkit,
-    islands: islands,
-    focus: focus,
-    scroll: scroll,
+    ...deps,
+    webkit,
+    islands,
+    focus,
+    scroll,
   });
   const form = createFormEnhance({
-    log: deps.log,
-    win: deps.win,
-    doc: deps.doc,
-    actionHeader: deps.actionHeader,
+    ...deps,
     morph: align,
-    islands: islands,
+    islands,
   });
   return { scanSubmitRoots: form.scanSubmitRoots, repairUpgrades: webkit.repairUpgrades };
 }

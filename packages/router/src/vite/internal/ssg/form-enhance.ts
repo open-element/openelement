@@ -144,8 +144,8 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
     // Submit may not cross a shadow boundary. EventTarget deduplicates the
     // same listener on rescans, so we need no registry retaining detached roots.
     const all = root.querySelectorAll('*');
-    for (let i = 0; i < all.length; i++) {
-      const shadow = all[i].shadowRoot;
+    for (const el of all) {
+      const shadow = el.shadowRoot;
       if (shadow) {
         const registry = shadow.customElementRegistry;
         if (registry !== undefined && registry !== win.customElements) hasScopedRoots = true;

@@ -56,11 +56,11 @@ export function createMorphFocusRestore(deps: FocusRestoreDeps): MorphFocusResto
     // Live-tree counterpart of findDeep: descends into attached shadow roots
     // (the incoming side descends into templates instead).
     const all = root.querySelectorAll('*');
-    for (let i = 0; i < all.length; i++) {
-      if (all[i].id === id) return all[i];
+    for (const el of all) {
+      if (el.id === id) return el;
     }
-    for (let j = 0; j < all.length; j++) {
-      const shadow = (all[j] as HTMLElement).shadowRoot;
+    for (const el of all) {
+      const shadow = el.shadowRoot;
       if (shadow) {
         const found = findByIdDeep(shadow, id);
         if (found) return found;

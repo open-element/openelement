@@ -7,7 +7,7 @@
 
 import { GENERATED_PROP_SEED } from '@openelement/protocol/part-program';
 import { PAGE_ROOT_ATTRIBUTE } from '../page-root-marker.ts';
-import type { IslandLifecycle } from './island-lifecycle.ts';
+import { isShadowRootTemplate, isProjected, type IslandLifecycle } from './island-lifecycle.ts';
 import type { MorphFocusRestore } from './morph-focus-restore.ts';
 import type { MorphScrollRestore } from './morph-scroll-restore.ts';
 import type { MorphWebkitFix } from './morph-webkit-fix.ts';
@@ -107,15 +107,14 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
       // Writing it back would resurrect a value the claim already took, so the
       // morph neither adds nor removes it.
       name === CONSUMED_TRANSPORT_ATTRIBUTE ||
-      (skip !== undefined && skip[name] === 1) ||
-      (control !== undefined && control[name] === 1 && controlDirty(oldEl, name));
+      skip?.[name] === 1 ||
+      (control?.[name] === 1 && controlDirty(oldEl, name));
     for (let i = oldEl.attributes.length - 1; i >= 0; i--) {
       const name = oldEl.attributes[i].name;
       if (skipAttr(name)) continue;
       if (!newEl.hasAttribute(name)) oldEl.removeAttribute(name);
     }
-    for (let j = 0; j < newEl.attributes.length; j++) {
-      const attr = newEl.attributes[j];
+    for (const attr of newEl.attributes) {
       if (skipAttr(attr.name)) continue;
       if (oldEl.getAttribute(attr.name) !== attr.value) {
         oldEl.setAttribute(attr.name, attr.value);
@@ -123,27 +122,17 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     }
   }
 
-  function isShadowRootTemplate(n: Node): boolean {
-    return (
-      n.nodeType === 1 &&
-      (n as Element).tagName === 'TEMPLATE' &&
-      (n as Element).hasAttribute('shadowrootmode')
-    );
-  }
-
   function shadowTemplate(el: Element): HTMLTemplateElement | null {
-    for (let i = 0; i < el.childNodes.length; i++) {
-      const n = el.childNodes[i] as Element;
+    for (const n of el.childNodes) {
       if (isShadowRootTemplate(n)) {
-        return n as unknown as HTMLTemplateElement;
+        return n as HTMLTemplateElement;
       }
     }
     return null;
   }
 
   function containsSlot(node: Node): boolean {
-    for (let i = 0; i < node.childNodes.length; i++) {
-      const child = node.childNodes[i];
+    for (const child of node.childNodes) {
       if (child.nodeType === 1 && (child as Element).tagName === 'SLOT') return true;
       if (containsSlot(child)) return true;
     }
@@ -151,12 +140,7 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
   }
 
   function hasProjectedLightContent(el: Element): boolean {
-    for (let i = 0; i < el.childNodes.length; i++) {
-      const child = el.childNodes[i];
-      if (isShadowRootTemplate(child)) continue;
-      if (child.nodeType === 3 && (child as Text).data.trim() === '') continue;
-      return true;
-    }
+    for (const child of el.childNodes) if (isProjected(child)) return true;
     return false;
   }
 
@@ -297,8 +281,8 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     const direct = root.querySelector(selector);
     if (direct) return direct;
     const templates = root.querySelectorAll('template[shadowrootmode]');
-    for (let i = 0; i < templates.length; i++) {
-      const found = findDeep((templates[i] as HTMLTemplateElement).content, selector);
+    for (const template of templates) {
+      const found = findDeep((template as HTMLTemplateElement).content, selector);
       if (found) return found;
     }
     return null;
