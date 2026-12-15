@@ -36,7 +36,12 @@ function isTestPath(path: string): boolean {
 
 function isSourcePath(path: string): boolean {
   if (/^packages\/[^/]+\/src\//.test(path)) return true;
-  return path.startsWith('apps/') || path.startsWith('tools/') || path.startsWith('www/tools/');
+  return (
+    path.startsWith('oros/') ||
+    path.startsWith('apps/') ||
+    path.startsWith('tools/') ||
+    path.startsWith('www/tools/')
+  );
 }
 
 /** Check test paths before source roots so tests under tools/ use the test ceiling. */

@@ -14,7 +14,7 @@ lines in the working tree. A final newline adds no extra line.
 
 | Category | Covered paths | Ceiling |
 | --- | --- | --- |
-| Handwritten source | `packages/<pkg>/src/`, `apps/`, `tools/`, `www/tools/` — `.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.jsx`/`.mjs`/`.cjs` | 600 lines |
+| Handwritten source | `packages/<pkg>/src/`, `apps/`, `oros/`, `tools/`, `www/tools/` — `.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.jsx`/`.mjs`/`.cjs` | 600 lines |
 | Tests | Files with the code extensions above that match `*.test.*` or `*.spec.*`, reside under `__tests__/`, or belong to the `tests/` tree | 1000 lines |
 
 Classify eligible tests before source code.

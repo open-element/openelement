@@ -177,3 +177,44 @@ reference, diagnostics, blog, starter and search ownership, scope isolation,
 release automation, frozen archive qualification and maintenance and
 complexity evidence remain open. Firefox global conflicts and preserving
 422 feedback during scoped morphs require special attention.
+
+### Through 800315976 · scoped claims, search and Hono minimum
+
+- 01bace7d8 and 39a8b6b43 route registry and renderer lookups through the
+  owning host and initialize deferred declarative shadow trees before claim.
+  Review identified ambiguous hosts and stale validation feedback during
+  region morphs. The corrections passed 123 and 78 focused checks respectively,
+  including three-engine probes. Native shadow owner authoring and unsupported
+  browser conflicts still need combined evidence.
+- 734f209bc shares tarball resolution across four consumers (14 checks).
+  12bb05e52 unifies emit-state initialization while retaining fresh mutable
+  state per phase. All 37 emitted fixtures including maps matched (966,884
+  bytes), 248 tests and typecheck passed.
+- 07d71881d indexes final HTML via Pagefind's in-memory API. Real bilingual
+  fragment tests replace polling and staging implementation assertions.
+  345 site tests and 75 search browser checks passed. 5f51c28e8 moved
+  both blog locales to the shared collection. Production build, types and
+  15 blog browser checks passed. The isolated Pagefind install initially
+  missed its optional native binary offline. Warm that dependency explicitly.
+- Full verification on 39a8b6b43 stopped at four failures (6,374 passed,
+  two skipped). Starter Hono metadata, packed constructor declarations and
+  stale shim evidence were corrected. 85 focused checks passed. A subsequent
+  packed run passed 66 ABI cases and starter and browser probes but mixed
+  the old dual peer archives with new Router assertions. Discard that result
+  for qualification.
+- The owner selected Hono >=5.0.0 for all direct dependencies, superseding
+  the earlier dual range and bc0a50dd1. c00f1ae61 and 800315976 implement
+  the minimum including npm manifest derivation. Old tagged-source fixtures
+  still exercise historical contracts. Repacked on 800315976 and passed
+  Router without Hono, exact 5.0.0 and open minimum installs, dev signal,
+  UI and Oros consumers. Release stamps remain unchanged.
+
+The owner clarified the line target in c00f1ae61. Count the existing product
+scope against Alpha19, reporting the new Oros product separately. At
+800315976 the gross total is 422,515 lines across 2,051 files (239,171
+test, 183,344 other, 116,678 non-test package source, 17,122,933 bytes).
+Oros contributes 520 lines. The remaining 421,995 are 593 below Alpha19
+and 485 below main. Search and rendering moved into Oros and blog copy
+moved to Markdown. Do not attribute those moves to eliminated maintenance.
+Whole-system maintenance and complexity, independent review, installed-site
+parity and final qualification remain open.
