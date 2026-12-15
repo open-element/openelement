@@ -660,19 +660,18 @@ test.describe('round-2 morph client fixes (0.42.0-alpha.6)', () => {
 
 test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
   test('a focused input keeps focus across a 422 morph (#603)', async ({ page }) => {
-    await page.goto('/form');
-    await page.locator('#message').click();
-    // Enter submits implicitly WITHOUT moving focus to a button.
+    await openEnhancedPage(page, '/form');
+    const field = page.locator('input#message');
+    await field.click();
+    await expect(field).toBeFocused();
+    // Enter submits implicitly without moving focus to a button.
+    const post = page.waitForResponse((response) => response.request().method() === 'POST');
     await page.keyboard.press('Enter');
+    const response = await post;
+    expect(response.status()).toBe(422);
+    expect(response.request().isNavigationRequest()).toBe(false);
     await expect(page.locator('#error')).toHaveText('message is required');
-    const activeId = await page.evaluate(() => {
-      let active = document.activeElement;
-      while (active && active.shadowRoot && active.shadowRoot.activeElement) {
-        active = active.shadowRoot.activeElement;
-      }
-      return active ? active.id : null;
-    });
-    expect(activeId).toBe('message');
+    await expect(field).toBeFocused();
   });
 
   test('focus is restored by id when the focused control is replaced (#603)', async ({
@@ -691,29 +690,18 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
       if (route.request().method() !== 'POST') return route.continue();
       await route.fulfill({ status: 200, contentType: 'text/html', body: swapped });
     });
-    await page.goto('/form');
-    await page.locator('#message').click();
+    await openEnhancedPage(page, '/form');
+    const field = page.locator('input#message');
+    await field.click();
+    await expect(field).toBeFocused();
     await page.keyboard.type('draft');
     await page.keyboard.press('Enter');
     // The morph replaced the input with the textarea (async fetch round trip).
-    await expect(page.locator('textarea#message')).toBeAttached();
-    // Focus followed the id to the replacement control.
-    const active = await page.evaluate(() => {
-      let el = document.activeElement;
-      while (el && el.shadowRoot && el.shadowRoot.activeElement) {
-        el = el.shadowRoot.activeElement;
-      }
-      return el ? { id: el.id, tag: el.tagName } : null;
-    });
-    expect(active).toEqual({ id: 'message', tag: 'TEXTAREA' });
+    const replacement = page.locator('form-page textarea#message');
+    await expect(replacement).toBeAttached();
+    await expect(replacement).toBeFocused();
     // The text selection (caret at end of 'draft') was restored too.
-    const caret = await page.evaluate(() => {
-      const el = document
-        .querySelector('form-page')!
-        .shadowRoot!.querySelector('#message') as HTMLTextAreaElement;
-      return el.selectionStart;
-    });
-    expect(caret).toBe(5);
+    await expect(replacement).toHaveJSProperty('selectionStart', 5);
   });
 
   test('user-touched form controls keep their live state across a morph (#603)', async ({
