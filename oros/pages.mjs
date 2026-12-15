@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { visit } from 'unist-util-visit';
 
 export function pages(entries, extension = '.html') {
@@ -16,19 +16,27 @@ export function pages(entries, extension = '.html') {
       if (typeof title !== 'string' || typeof lang !== 'string')
         throw Error(`${path}: invalid title or language`);
       const anchors = new Set();
-      const blocks = sections.map(({ heading, content, mdx }) => {
+      const blocks = [];
+      for (const { heading, content, mdx, api, basename: stem } of sections) {
+        if (api !== first.api || stem !== basename(path))
+          throw Error(`${path}: conflicting document identity`);
+        const index = content?.children?.findIndex((node) => node.type === 'heading') ?? -1;
         if (
           !Number.isInteger(heading?.depth) ||
           heading.depth < 1 ||
           heading.depth > 6 ||
           mdx ||
           content?.type !== 'root' ||
-          content.children[0]?.type !== 'heading'
+          heading.type !== 'heading' ||
+          index < 0 ||
+          content.children[index].data?.slug !== heading.data?.slug ||
+          (index > 0 && blocks.length)
         ) {
           throw Error(`${path}: expected Markdown sections from Doc Kit Core ^1.4.1`);
         }
-        const body = structuredClone({ type: 'root', children: content.children.slice(1) });
-        visit(body, (node) => {
+        visit(content, (node) => {
+          if (node.type === 'imageReference')
+            throw Error(`${path}: Core metadata omits image definitions; use an inline image URL`);
           if (node.type === 'html')
             throw Error(
               `${path}${node.position ? ':' + node.position.start.line : ''}: raw HTML is unsupported`,
@@ -37,8 +45,21 @@ export function pages(entries, extension = '.html') {
         const { text, slug } = heading.data;
         if (slug && anchors.has(slug)) throw Error(`${path}: duplicate #${slug}`);
         anchors.add(slug);
-        return { text, slug, depth: heading.depth, body };
-      });
+        const body = (children) => structuredClone({ type: 'root', children });
+        if (index > 0)
+          blocks.push({
+            text: title,
+            slug: '',
+            depth: 0,
+            body: body(content.children.slice(0, index)),
+          });
+        blocks.push({
+          text,
+          slug,
+          depth: heading.depth,
+          body: body(content.children.slice(index + 1)),
+        });
+      }
       return { path, lang, title, blocks };
     });
   const routes = new Map(result.map((page) => [page.path + '.html', page.blocks]));
@@ -49,8 +70,10 @@ export function pages(entries, extension = '.html') {
         const target = new URL(node.url, 'https://oros.invalid' + path + '.html');
         if (!['http:', 'https:', 'mailto:'].includes(target.protocol))
           throw Error(path + ': unsupported URL ' + node.url);
-        if (target.origin !== 'https://oros.invalid' || !target.pathname.endsWith('.html')) return;
-        const destination = routes.get(decodeURIComponent(target.pathname));
+        if (target.origin !== 'https://oros.invalid') return;
+        const route = decodeURIComponent(target.pathname).replace(/\.md$/, '.html');
+        if (!route.endsWith('.html')) return;
+        const destination = routes.get(route);
         if (
           !destination ||
           (target.hash &&
@@ -58,7 +81,7 @@ export function pages(entries, extension = '.html') {
         ) {
           throw Error(path + ': unknown target ' + node.url);
         }
-        node.url = node.url.replace(/\.html(?=[?#]|$)/, extension);
+        node.url = node.url.replace(/^([^?#]*)\.(?:md|html)(?=[?#]|$)/, '$1' + extension);
       });
     }
   }

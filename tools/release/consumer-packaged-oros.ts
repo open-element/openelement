@@ -50,6 +50,7 @@ lang: ${lang}
 # ${title}
 
 [Next](${dir ? '../' : './'}next.md)
+[Details](${dir ? '../' : './'}more.guide.md?format=full#details)
 
 ## Show
 
@@ -65,26 +66,40 @@ Done.
     );
   }
   await writeFile(join(author, 'docs/next.md'), 'Headingless page.');
-  execFileSync(
-    process.execPath,
-    [
-      'node_modules/@doc-kit/cli/bin/cli.mjs',
-      'generate',
-      '-i',
-      'docs/**/*.md',
-      '-t',
-      '@openelement/oros/generator',
-      '-t',
-      '@openelement/oros/manual',
-      '-t',
-      'json',
-      '-o',
-      'dist',
-    ],
-    { cwd: author },
-  );
+  await writeFile(join(author, 'docs/more.guide.md'), 'Intro[^1].\n\n## Details\n\n[^1]: Context.');
+  const generate = () =>
+    execFileSync(
+      process.execPath,
+      [
+        'node_modules/@doc-kit/cli/bin/cli.mjs',
+        'generate',
+        '-i',
+        'docs/**/*.md',
+        '-t',
+        '@openelement/oros/generator',
+        '-t',
+        '@openelement/oros/manual',
+        '-t',
+        'json',
+        '-o',
+        'dist',
+      ],
+      { cwd: author, stdio: 'pipe', encoding: 'utf8' },
+    );
+  generate();
+  const more = await readFile(join(author, 'dist/more.guide.html'), 'utf8');
+  assert.match(more, /Intro[\s\S]*id="details"[\s\S]*Context/);
+  for (const id of ['user-content-fn-1', 'user-content-fnref-1']) {
+    assert.ok(more.includes(`href="#${id}"`) && more.includes(`id="${id}"`), id);
+  }
   const html = await readFile(join(author, 'dist/zh/start.html'), 'utf8');
-  for (const value of ['lang="zh"', '欢迎', 'href="../next.html"', 'id="show-1"'])
+  for (const value of [
+    'lang="zh"',
+    '欢迎',
+    'href="../next.html"',
+    'href="../more.guide.html?format=full#details"',
+    'id="show-1"',
+  ])
     assert.ok(html.includes(value), value);
   for (const file of ['agent-docs', 'agent-docs.json'])
     await rename(join(author, 'dist', file), join(author, file));
@@ -100,11 +115,19 @@ Done.
     import { readFileSync } from 'node:fs';
     import assert from 'node:assert/strict';
     const url = import.meta.resolve('acme-counter/agent-docs.json');
-    const read = file => JSON.parse(readFileSync(new URL(file, url)));
+    const read = file => {
+      const target = new URL(file, url);
+      assert.ok(target.href.startsWith(new URL('./', url).href));
+      return JSON.parse(readFileSync(target));
+    };
     const index = read(url);
     assert.equal(index.version, '2.3.4');
     assert.equal(index.name, 'acme-counter');
     const page = read(index.tasks.find(t => t.lang === 'en' && t.file.endsWith('/start.json')).file);
+    assert.ok(page[0].markdown.includes('./more.guide.json?format=full#details'));
+    const details = read('agent-docs/more.guide.json');
+    assert.match(details[0].markdown, /Intro/);
+    assert.equal(details[1].anchor, 'details');
     assert.equal(page[2].anchor, 'show-1');
     assert.match(page[1].markdown, /import [{] count [}] from 'acme-counter'/);
     assert.equal((await import(index.name)).count(2), 3);
@@ -114,6 +137,14 @@ Done.
     ],
     { cwd: reader },
   );
+  for (const [source, reason] of [
+    ['[Broken](missing.md?x=1#part)', /unknown target/],
+    ['![Lost][icon]\n\n[icon]: ./icon.png', /inline image URL/],
+    ['---\npath: /next\n---\n# Other', /conflicting document identity/],
+  ] as const) {
+    await writeFile(join(author, 'docs/bad.md'), source);
+    assert.throws(generate, { stdout: reason });
+  }
   console.log(`Oros: ${archive} generated translated HTML and an offline manual for ${library}`);
 } finally {
   await rm(root, { recursive: true, force: true });
