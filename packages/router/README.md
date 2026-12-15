@@ -242,6 +242,10 @@ MIT
 
 ## Offline task — Diagnose a Fetch method mismatch
 
+- Environment: `Fetch`
+- Entry: `@openelement/router/http`
+- Symbols: `createRouteMiddleware`
+
 Use a host with Request and Response. No Hono installation is needed.
 
 ```js

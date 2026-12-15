@@ -45,6 +45,10 @@ each other.
 
 ## Offline task — Typecheck a diagnostic report
 
+- Environment: `TypeScript`
+- Entry: `@openelement/protocol/diagnostics`
+- Symbols: `diagnosticReport`, `DiagnosticReport`
+
 Use a TypeScript ESM project with strict checking. Import the diagnostics
 subpath directly. An empty diagnostic list produces a successful report.
 

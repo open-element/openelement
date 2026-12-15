@@ -64,6 +64,11 @@ supported component syntax.
 
 ## Offline task — Repair an unsupported attribute spread
 
+- Environment: `Node`
+- Entry: `@openelement/compiler`
+- Symbols: `compileGeneratedElementIfAdmitted`
+- Diagnostics: `OEC9042`
+
 Run this in a Node build script. OEC9042 reports a source location when
 the compiler cannot prove the keys of a spread such as
 `const attrs = JSON.parse('{}')` followed by `<p {...attrs}/>`.

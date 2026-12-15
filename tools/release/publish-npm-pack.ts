@@ -26,6 +26,7 @@ import {
   assertOnlyApprovedManifestChanges,
   hashFileTree,
   packageBinArchivePaths,
+  packedMetadata,
 } from './npm-manifest.ts';
 import { validRange } from 'semver';
 import { applyPackageJsonOverrides, assertNpmOnly } from './npm-manifest-dependencies.ts';
@@ -73,7 +74,7 @@ export async function packPackage(
     });
     await writePackedGeneratedElements(pkg, pkgRoot);
     const { stageManual } = await import(new URL('../../oros/stage.mjs', import.meta.url).href);
-    await stageManual(pkgRoot, manifest);
+    await stageManual(pkgRoot, { ...manifest, ...packedMetadata(pkg.name) });
     const pkgJsonPath = `${pkgRoot}/package.json`;
     const rawManifest = await hashFileTree(archiveRoot);
     const rawPackageJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as Record<string, unknown>;

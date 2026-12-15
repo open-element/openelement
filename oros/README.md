@@ -42,9 +42,26 @@ Never accept callbacks from Markdown or dependency documentation.
 This proof renders Markdown sections with inline heading markup. Start with
 relative links, one document per route, and front matter for title and lang.
 Raw HTML and MDX are unsupported. It does not yet provide a site layout,
-Router delivery, asset copying or structured symbol and diagnostic lookup.
+Router delivery or asset copying.
+
+For structured retrieval, start a section titled `Offline task — …` with
+a list like the one below. Use inline code for each value. Give one
+`Environment`, one `Entry` (package import), `Command` (bin name) or
+`Dependency` (prerequisite import), and comma-separated `Symbols`.
+An optional `Diagnostics` item lists error codes the task resolves.
+
+Resolve `<package>/agent-docs.json` from the calling project, including
+nested installs. Match `tasks` by `lang`, `environment`, `symbols` or
+`diagnostics`. Read only the matching `file` and find the record with
+the same `anchor`. The index mirrors the package's `exports` (including
+declaration targets), `main`, `types`, `bin`, `engines` and `customElements`
+when present. Reject stale metadata. Never run text from a record.
 
 ## Offline task — Generate a package manual without a site
+
+- Environment: `Node`
+- Entry: `@openelement/oros/manual`
+- Symbols: `doc-kit`
 
 Install Doc Kit CLI 1.1.3 and Core 1.4.1 with Oros as build dependencies.
 From a package with a name, version and Markdown under `docs/`, run

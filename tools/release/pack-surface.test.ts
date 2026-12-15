@@ -429,20 +429,45 @@ test('pack surface: sideEffects globs accept Windows path separators', () => {
 test('manual discovery rejects removed exports, stale versions and escaping task paths', () => {
   const key = './agent-docs.json';
   const pkg = manifest(undefined, { exports: { '.': {}, [key]: key } });
-  const task = { file: 'agent-docs/start.json', title: 'Start', lang: 'en' };
-  const index = { schema: 1, name: pkg.name, version: pkg.version, imports: ['.'], tasks: [task] };
+  const task = {
+    file: 'agent-docs/start.json',
+    title: 'Start',
+    lang: 'en',
+    anchor: 'start',
+    environment: 'Browser',
+    entry: pkg.name,
+    symbols: ['signal'],
+  };
+  const index = {
+    schema: 1,
+    name: pkg.name,
+    version: pkg.version,
+    exports: pkg.exports,
+    engines: pkg.engines,
+    tasks: [task],
+  };
   const check = (change: object) => {
     const files = new Map([
       ['package.json', JSON.stringify(pkg)],
       ['agent-docs.json', JSON.stringify({ ...index, ...change })],
-      [task.file, JSON.stringify([{ title: 'Start', markdown: 'Example' }])],
+      [task.file, JSON.stringify([{ title: 'Start', anchor: 'start', markdown: 'Example' }])],
     ]);
     verifyManual((path) => files.get(path));
   };
   check({});
   expect(() => check({ version: '9.9.9' })).toThrow('identity');
   expect(() => check({ schema: 2 })).toThrow('schema');
-  expect(() => check({ imports: ['.', './removed'] })).toThrow('exports');
+  expect(() => check({ exports: { '.': {}, './removed': './old.js', [key]: key } })).toThrow(
+    'exports',
+  );
+  expect(() => check({ exports: { '.': { types: './old.d.ts' }, [key]: key } })).toThrow('exports');
+  expect(() => check({ tasks: [{ ...task, anchor: 'stale' }] })).toThrow('records');
+  for (const field of [
+    { entry: '@openelement/element/removed' },
+    { symbols: [null] },
+    { diagnostics: 'OEC9042' },
+  ])
+    expect(() => check({ tasks: [{ ...task, ...field }] })).toThrow('task');
   for (const file of ['agent-docs/../test.json', '/test.json', 'agent-docs/%2f.json'])
     expect(() => check({ tasks: [{ ...task, file }] })).toThrow('path');
 });

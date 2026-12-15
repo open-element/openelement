@@ -138,6 +138,10 @@ MIT
 
 ## Offline task — Set a code block copy label
 
+- Environment: `Browser`
+- Entry: `@openelement/ui/open-code-block`
+- Symbols: `OpenCodeBlockElement`, `copyLabel`
+
 Start with readable HTML such as
 `<open-code-block><pre><code>sample</code></pre></open-code-block>`.
 Use a browser module with the package imports resolved.

@@ -150,10 +150,15 @@ MIT
 
 ## Offline task — Build a starter
 
+- Environment: `Node`
+- Command: `create-openelement`
+- Symbols: `--no-install`
+
 Use Node and npm in an empty parent directory. With this package installed,
 run `npm exec --offline -- create-openelement my-app`. The scaffolder installs
 project dependencies, so a fresh dependency cache requires network access.
-If the destination exists, choose an unused directory. In the generated
+Use `--no-install` to scaffold offline and install from a populated cache
+before building. If the destination exists, choose an unused directory. In the generated
 directory run `npm run build` and verify that the output includes the home
 page. Check the requirements in the installed README before retrying.
 

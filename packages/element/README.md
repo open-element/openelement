@@ -100,6 +100,10 @@ MIT
 
 ## Offline task — Register a prebuilt element in a browser
 
+- Environment: `Browser`
+- Dependency: `@openelement/ui/open-code-block`
+- Symbols: `CustomElementRegistry`, `customElements.define`, `attachShadow`
+
 Import the constructor from the component library. For example, with the
 matching UI package installed, use the following module.
 
