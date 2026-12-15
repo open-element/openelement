@@ -35,7 +35,7 @@ import {
   screenStaticAttribute,
 } from './attribute-screening.ts';
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
-import { CODES, spanOf } from './component-body-grammar.ts';
+import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import { propsParameterKeys } from './props-parameter.ts';
 
@@ -271,49 +271,60 @@ function expandSpread(
         'typed props record or a component-local object literal binding',
     );
   }
-  const objectLiteral = localObjectLiteral(host, binding.declarationSpan.start);
-  if (objectLiteral === null) {
+  const keys = localSpreadKeys(host, argument);
+  if (!keys) {
     return refuse(
       argument,
-      `the spread source '${argument.text}' has no statically determinable key set: declare it ` +
-        'as a component-setup `const <name> = { key: value, … }` object literal with static ' +
-        'property names',
+      `the spread source '${argument.text}' has no statically determinable key set: use a setup ` +
+        'const with static property names and the same keys in each conditional arm ' +
+        '(no methods, accessors, computed names or nested spreads)',
     );
-  }
-  const keys: string[] = [];
-  for (const member of objectLiteral.properties) {
-    const name = staticObjectKey(member);
-    if (name === null) {
-      return refuse(
-        member,
-        'a spread object literal may contain only static property names (no computed names, ' +
-          'methods, getters/setters or nested spreads)',
-      );
-    }
-    keys.push(name);
   }
   return { expression: argument, keys, node: property };
 }
 
-/** The `const <name> = { … }` declaration a spread source binding came from. */
-function localObjectLiteral(
-  host: JsxAttributeHost,
-  declarationStart: number,
-): ts.ObjectLiteralExpression | null {
+/**
+ * Prove only keys. JavaScript evaluates the chosen object once in setup.
+ * Distinct shapes cannot be merged: an absent key would incorrectly erase
+ * an earlier explicit attribute. Follow binding identities, never names.
+ */
+function localSpreadKeys(host: JsxAttributeHost, source: ts.Identifier): string[] | undefined {
   const body = host.componentNode?.body;
-  if (body === undefined || !ts.isBlock(body)) return null;
+  if (!body || !ts.isBlock(body)) return;
+  const locals = new Map<number, string[]>();
+  function keys(expression: ts.Expression): string[] | undefined {
+    const value = unwrap(expression);
+    if (ts.isIdentifier(value)) {
+      const binding = host.resolved.resolveIdentifier(value);
+      return binding && locals.get(binding.declarationSpan.start);
+    }
+    if (ts.isConditionalExpression(value)) {
+      const left = keys(value.whenTrue);
+      const right = keys(value.whenFalse);
+      return left &&
+        right &&
+        left.length === right.length &&
+        left.every((key, i) => key === right[i])
+        ? left
+        : undefined;
+    }
+    if (!ts.isObjectLiteralExpression(value)) return;
+    const names = value.properties.map(staticObjectKey);
+    if (names.every((key) => key !== null)) return names;
+  }
   for (const statement of body.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
+    if (
+      !ts.isVariableStatement(statement) ||
+      !(statement.declarationList.flags & ts.NodeFlags.Const)
+    )
+      continue;
     for (const declaration of statement.declarationList.declarations) {
-      if (!ts.isIdentifier(declaration.name)) continue;
-      if (declaration.name.getStart(host.sourceFile) !== declarationStart) continue;
-      return declaration.initializer !== undefined &&
-        ts.isObjectLiteralExpression(declaration.initializer)
-        ? declaration.initializer
-        : null;
+      if (!ts.isIdentifier(declaration.name) || !declaration.initializer) continue;
+      const names = keys(declaration.initializer);
+      if (names) locals.set(declaration.name.getStart(host.sourceFile), names);
     }
   }
-  return null;
+  return keys(source);
 }
 
 /** The static property name of one object-literal member, or null. */

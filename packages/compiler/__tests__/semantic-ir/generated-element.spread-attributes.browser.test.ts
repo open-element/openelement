@@ -32,12 +32,14 @@ export default function Spread(props: {
   value: string;
 }) {
   const clicks = signal(0);
-  const local = { 'data-tone': props.tone, 'data-removed': props.required ? 'on' : null };
+  const active = { 'data-tone': props.tone, 'data-removed': 'on', title: 'active' };
+  const selected = props.required ? active : { 'data-tone': props.tone, 'data-removed': null, title: 'idle' };
+  const local = selected;
   const classes = { class: ['spread', props.tone] };
   const handlers = { onClick: () => { clicks.value += 1; } };
   return (
     <div>
-      <input id="spread" {...props} data-extra {...local} {...classes} />
+      <input id="spread" {...props} data-extra {...local} title="final" {...classes} />
       <button id="event" {...handlers}>{clicks.value}</button>
       <input id="after" {...props} name="fixed" />
       <input id="before" name="fixed" {...props} />
@@ -100,6 +102,7 @@ test.each(['mount', 'claim'] as const)(
               required: input.getAttribute('required'),
               tone: input.getAttribute('tone'),
               extra: input.getAttribute('data-extra'),
+              title: input.title,
               localTone: input.getAttribute('data-tone'),
               localRequired: input.getAttribute('data-removed'),
               className: input.getAttribute('class'),
@@ -135,6 +138,7 @@ test.each(['mount', 'claim'] as const)(
       required: '',
       tone: 'warm',
       extra: 'true',
+      title: 'final',
       localTone: 'warm',
       localRequired: 'on',
       className: 'spread warm',

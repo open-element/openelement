@@ -194,6 +194,12 @@ describe('JSX spread — keys that are not statically provable (recipe lane)', (
       message: 'no type annotation',
     },
     {
+      label: 'conditional with absent key',
+      source:
+        'export function C(props: {on: boolean}) { const a = props.on ? { title: "on" } : {}; return <input title="base" {...a} />; }',
+      message: 'same keys',
+    },
+    {
       label: 'imported object source',
       source:
         "import { sharedAttrs } from './attrs.ts';\n" +

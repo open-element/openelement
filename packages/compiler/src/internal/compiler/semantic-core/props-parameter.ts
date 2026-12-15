@@ -85,6 +85,7 @@ export type PropsParameterShape =
     }
   | {
       readonly kind: 'snapshot';
+      readonly computed: boolean;
       readonly pattern: ts.ObjectBindingPattern;
       /**
        * EVERY identifier the pattern binds, in authored (written) order: the
@@ -110,24 +111,12 @@ export type PropsParameterShape =
 
 interface PatternWalk {
   readonly bindings: PropsParameterBinding[];
-  /**
-   * True when any element (at any depth) forces the whole parameter to be an
-   * ordinary setup snapshot on its own: a rest element, or a default on an
-   * element whose NAME is not a plain identifier.
-   */
-  snapshot: boolean;
-  /**
-   * True when any element (at any depth) carries a default value or is a rest
-   * element. A FLAT parameter with this flag still lowers live (A19-01); it
-   * only demotes the parameter when `nested` is set too.
-   */
-  defaulted: boolean;
-  /**
-   * True when any element (at any depth) binds a NESTED object pattern. The
-   * live per-read lowering is sound for a nested pattern on its own; combined
-   * with `defaulted` the whole parameter becomes a setup snapshot.
-   */
+  /** Rest always snapshots. Nested paths snapshot only alongside a default. */
+  rest: boolean;
   nested: boolean;
+  defaulted: boolean;
+  /** Nested expressions need type erasure and lexical dependency tracking. */
+  computed: boolean;
 }
 
 interface PatternRefusal {
@@ -143,19 +132,9 @@ function walkPattern(
 ): PatternRefusal | null {
   for (const element of pattern.elements) {
     if (element.dotDotDotToken !== undefined) {
-      walk.snapshot = true;
-      walk.defaulted = true;
-      if (ts.isIdentifier(element.name) && element.name.text.startsWith(RESERVED_BINDING_PREFIX)) {
-        return { node: element.name, message: RESERVED_BINDING_REFUSAL };
-      }
-      // A rest element binds a REAL identifier the native destructure creates, so
-      // it is a pattern leaf like any other and the model must carry it. Its
-      // props-record path is the enclosing one (the remaining members of that
-      // object); a snapshot parameter never lowers onto the props record, so the
-      // path is inert here.
-      if (ts.isIdentifier(element.name)) {
-        walk.bindings.push({ name: element.name.text, node: element.name, path });
-      }
+      walk.rest = true;
+      const failure = walkBindingName(element.name, walk, path);
+      if (failure) return failure;
       continue;
     }
     const member = propsBindingPropertyName(element);
@@ -166,16 +145,17 @@ function walkPattern(
       };
     }
     if (element.initializer !== undefined) {
-      if (staticDefaultLiteral(element.initializer) === null) {
+      const computed = staticDefaultLiteral(element.initializer) === null;
+      if (computed && path.length === 0) {
         return {
           node: element.initializer,
           message:
-            'a default value in the props parameter must be a static string, number or boolean ' +
+            'a top-level default value in the props parameter must be a static string, number or boolean ' +
             'literal; a computed default value is not carried by the generated props contract',
         };
       }
+      walk.computed ||= computed;
       walk.defaulted = true;
-      if (!ts.isIdentifier(element.name)) walk.snapshot = true;
     }
     const failure = walkBindingName(element.name, walk, [...path, member], element.initializer);
     if (failure !== null) return failure;
@@ -244,7 +224,13 @@ export function classifyPropsParameter(
     };
   }
   const pattern = parameter.name;
-  const walk: PatternWalk = { bindings: [], snapshot: false, defaulted: false, nested: false };
+  const walk: PatternWalk = {
+    bindings: [],
+    computed: false,
+    rest: false,
+    defaulted: false,
+    nested: false,
+  };
   const failure = walkPattern(pattern, walk, []);
   if (failure !== null) {
     return {
@@ -254,11 +240,11 @@ export function classifyPropsParameter(
       refusal: 'pattern-variant',
     };
   }
-  if (walk.snapshot || (walk.defaulted && walk.nested)) {
+  if (walk.rest || (walk.defaulted && walk.nested)) {
     // The emitter preserves the native pattern verbatim, so the model carries
     // EVERY leaf the walk recorded — nested identifiers and rest names included,
     // each with its own node — never only the top-level element names.
-    return { kind: 'snapshot', pattern, bindings: walk.bindings };
+    return { kind: 'snapshot', pattern, computed: walk.computed, bindings: walk.bindings };
   }
   return { kind: 'destructured', record: PROPS_RECORD_NAME, pattern, bindings: walk.bindings };
 }

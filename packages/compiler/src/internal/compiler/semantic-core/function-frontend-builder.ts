@@ -258,6 +258,12 @@ export class FunctionFrontendBuilder {
       this.currentPropsMemberDefaults = this.resolvePropsMemberDefaults(propsParameter.bindings);
     }
 
+    let snapshot: FunctionExpressionRef | undefined;
+    if (propsParameter.kind === 'snapshot' && propsParameter.computed) {
+      const ref = this.expression(propsParameter.pattern, 'setup');
+      if (!ref) return null;
+      snapshot = ref;
+    }
     const resources: FunctionModelResource[] = [];
     const conditions: FunctionExpressionRef[] = [];
     let conditionBindings: SetupConditionBindings | undefined;
@@ -322,7 +328,10 @@ export class FunctionFrontendBuilder {
       propsParam,
       ...(propsParameter.kind === 'snapshot' && {
         propsPattern: {
-          source: propsParameter.pattern.getText(this.sourceFile),
+          ...(snapshot && { expression: snapshot }),
+          source: snapshot
+            ? this.registry.get(snapshot.id)!.lowered
+            : propsParameter.pattern.getText(this.sourceFile),
           // EVERY leaf the admitted pattern binds, in written order, each with
           // its OWN identifier span — the classifier's walk already recorded the
           // nested leaves and rest names, so the model never re-derives the

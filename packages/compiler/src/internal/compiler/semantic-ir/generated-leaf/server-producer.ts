@@ -343,7 +343,7 @@ export function emitDynamicSsrFunction(
   state.crossModuleChildren = crossModuleChildren;
   if (elementRootBinding) state.elementRootBinding = true;
   if (!assertTextBoundaryContext(state, component.roots)) return failedSsr(state);
-  collectPropsPatternLocals(state, component);
+  collectPropsPatternLocals(state, component, records);
   emitPropsPattern(state);
   const usesContext = componentUsesContextIntrinsic(component);
   // `16b-CTX` SERVER side: the render's owner scope is a PARAMETER of this

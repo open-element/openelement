@@ -356,7 +356,9 @@ function printWithAnchors(
   namespace: string,
 ): PrintedWithAnchors {
   {
-    const hint = ts.isStatement(markedTree.root) ? ts.EmitHint.Unspecified : ts.EmitHint.Expression;
+    const hint = ts.isExpression(markedTree.root)
+      ? ts.EmitHint.Expression
+      : ts.EmitHint.Unspecified;
     const markedText = sharedPrinter.printNode(hint, markedTree.root, sourceFile);
     const expected = new Set(markedTree.marked.map((entry) => entry.id));
     const scan = scanLoweringMarkers(markedText, namespace, expected);
