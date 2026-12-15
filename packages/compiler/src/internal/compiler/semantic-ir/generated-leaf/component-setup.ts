@@ -374,7 +374,13 @@ export function finishSetup(
   }
   const setupReturn =
     recordFields.length === 0 ? '  return {};' : `  return { ${recordFields.join(', ')} };`;
-  const setupLines = [...setupPrologue, ...setupState.lines, setupReturn, '}', ''];
+  const setupLines = [
+    ...setupPrologue,
+    ...setupState.lines,
+    setupReturn,
+    component.propsPattern?.expression ? '}}' : '}',
+    '',
+  ];
   const setupShift = fragmentLineCount(setupPrologue);
   const setupSegments = setupState.segments.map((segment) => ({
     ...segment,

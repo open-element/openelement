@@ -271,7 +271,7 @@ function expandSpread(
         'typed props record or a component-local object literal binding',
     );
   }
-  const keys = localSpreadKeys(host, argument);
+  const keys = localSpreadKeys(host, binding.declarationSpan.start);
   if (!keys) {
     return refuse(
       argument,
@@ -288,7 +288,7 @@ function expandSpread(
  * Distinct shapes cannot be merged: an absent key would incorrectly erase
  * an earlier explicit attribute. Follow binding identities, never names.
  */
-function localSpreadKeys(host: JsxAttributeHost, source: ts.Identifier): string[] | undefined {
+function localSpreadKeys(host: JsxAttributeHost, start: number): string[] | undefined {
   const body = host.componentNode?.body;
   if (!body || !ts.isBlock(body)) return;
   const locals = new Map<number, string[]>();
@@ -313,18 +313,18 @@ function localSpreadKeys(host: JsxAttributeHost, source: ts.Identifier): string[
     if (names.every((key) => key !== null)) return names;
   }
   for (const statement of body.statements) {
-    if (
-      !ts.isVariableStatement(statement) ||
-      !(statement.declarationList.flags & ts.NodeFlags.Const)
-    )
-      continue;
+    if (!ts.isVariableStatement(statement)) continue;
+    const immutable = statement.declarationList.flags & ts.NodeFlags.Const;
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || !declaration.initializer) continue;
+      if (!immutable && !ts.isObjectLiteralExpression(declaration.initializer)) continue;
       const names = keys(declaration.initializer);
-      if (names) locals.set(declaration.name.getStart(host.sourceFile), names);
+      const position = declaration.name.getStart(host.sourceFile);
+      if (position === start) return names;
+      if (immutable && names) locals.set(position, names);
     }
   }
-  return keys(source);
+  return undefined;
 }
 
 /** The static property name of one object-literal member, or null. */

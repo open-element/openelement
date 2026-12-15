@@ -413,12 +413,13 @@ export function emitComponent(
     );
   }
   push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
+  let scoped = false;
   if (rootSetup && aliasesSetupRecord) {
     emitSetupAlias(state, localLines, ROOT_SETUP_HOST_PROPERTY);
   } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
     emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
   } else {
-    emitUnretainedSetup(state, localLines, conditions);
+    scoped = emitUnretainedSetup(state, localLines, conditions);
   }
   emitJoinTransaction(state);
   // One read of the children recipe per mount (M06b2a): every projection site
@@ -459,6 +460,7 @@ export function emitComponent(
   if (state.retainBody)
     push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
   push(state, `return ${INTERNAL_PREFIX}nodes;`);
+  if (scoped) push(state, '}');
 
   return assembleComponent({
     file,

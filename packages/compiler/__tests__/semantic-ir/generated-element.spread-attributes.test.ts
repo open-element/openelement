@@ -50,6 +50,14 @@ function occurrences(haystack: string, needle: string): number {
 
 // The browser vertical drives successful spreads through mount and claim.
 describe('JSX spread — generated write count', () => {
+  test('retains Alpha19 direct object spreads on a let binding', () => {
+    compileElement(
+      sidecar('page-spread', "name: { default: '' }") +
+        'export default function Page(props: { name: string }) { let attrs = { title: props.name }; return <p {...attrs}/>; }',
+      'page-spread',
+    );
+  });
+
   test('left-to-right override keeps exactly one writer per DOM name', () => {
     const source =
       sidecar('page-spread-override', SPREAD_PROPERTIES) +

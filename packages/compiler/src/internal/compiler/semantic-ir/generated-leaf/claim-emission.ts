@@ -279,12 +279,13 @@ export function emitClaimFunction(
   const rootAdoptedVar = useShared ? null : nextName(state, 'adopted');
   // Both cursor paths consume the same setup. Aliasing the retained record
   // prevents a second evaluation of authored setup effects during claim.
+  let scoped = false;
   if (rootSetup && aliasesSetupRecord) {
     emitSetupAlias(state, localLines, ROOT_SETUP_HOST_PROPERTY);
   } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
     emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
   } else {
-    emitUnretainedSetup(state, localLines, conditions);
+    scoped = emitUnretainedSetup(state, localLines, conditions);
   }
   emitJoinTransaction(state);
   if (!useShared) push(state, `const ${rootAdoptedVar} = [];`);
@@ -404,6 +405,7 @@ export function emitClaimFunction(
       push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
     push(state, `return ${rootAdoptedVar};`);
   }
+  if (scoped) push(state, '}');
 
   const prologue: string[] = [
     `function ${component.name}${CLAIM_SUFFIX}(${MOUNT_SCOPE}, ${MOUNT_PROPS}, ${MOUNT_HOST}, ${CLAIM_PARENT}) {`,

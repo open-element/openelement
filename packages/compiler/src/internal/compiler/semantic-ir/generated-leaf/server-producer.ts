@@ -344,7 +344,7 @@ export function emitDynamicSsrFunction(
   if (elementRootBinding) state.elementRootBinding = true;
   if (!assertTextBoundaryContext(state, component.roots)) return failedSsr(state);
   collectPropsPatternLocals(state, component, records);
-  emitPropsPattern(state);
+  const scoped = emitPropsPattern(state);
   const usesContext = componentUsesContextIntrinsic(component);
   // `16b-CTX` SERVER side: the render's owner scope is a PARAMETER of this
   // producer call (or a fresh scope created here for the module root). It is
@@ -492,6 +492,7 @@ export function emitDynamicSsrFunction(
     return state.diagnostics.length > 0 ? failedSsr(state) : null;
   }
   push(state, `return ${outVar}.join("");`);
+  if (scoped) push(state, '}');
   if (state.diagnostics.length > 0) return failedSsr(state);
 
   // A composition body is reachable from two call sites (the exported wrapper

@@ -211,7 +211,9 @@ const BROWSER_SOURCE =
   "  properties: { a: { attribute: false, default: { b: 'seed-b' } }, c: {} },\n" +
   '});\n' +
   "function NestedSnapshot({ a: { b: title, label = format(title as string), ...rest }, c = 'fallback' }: { a: { b: string; label?: string; suffix?: string }; c?: string }) {\n" +
-  '  return <p id="probe">{title}:{label}:{rest.suffix}:{c}</p>;\n' +
+  // Body declarations do not shadow imports referenced by default parameters.
+  "  const format = 'probe';\n" +
+  '  return <p id={format}>{title}:{label}:{rest.suffix}:{c}</p>;\n' +
   '}\n' +
   'export default NestedSnapshot;\n';
 

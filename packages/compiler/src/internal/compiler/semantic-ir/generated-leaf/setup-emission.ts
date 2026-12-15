@@ -19,11 +19,17 @@ import {
   type SetupLocal,
 } from './instance-emission.ts';
 
-export function emitPropsPattern(state: EmitState): void {
+export function emitPropsPattern(state: EmitState): boolean {
   const pattern = state.component.propsPattern;
   if (pattern !== undefined) {
     push(state, `const ${pattern.source} = ${MOUNT_PROPS};`, pattern.span);
+    // Parameter defaults see the enclosing scope, never the function body's locals.
+    if (pattern.expression) {
+      push(state, '{');
+      return true;
+    }
   }
+  return false;
 }
 
 export interface SetupCondition {
@@ -62,12 +68,13 @@ export function emitUnretainedSetup(
   state: EmitState,
   locals: readonly SetupLocal[],
   conditions: readonly SetupCondition[],
-): void {
-  emitPropsPattern(state);
+): boolean {
+  const scoped = emitPropsPattern(state);
   for (const local of withSetupConditions(locals, conditions)) {
     if (local.kind === 'setup-condition') emitSetupCondition(state, local);
     else emitSetupBinding(state, local);
   }
+  return scoped;
 }
 
 export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
