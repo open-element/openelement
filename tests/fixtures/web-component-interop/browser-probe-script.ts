@@ -9,86 +9,26 @@
  * and its argument only — never an import or module-scope binding.
  */
 import type {
-  GeneratedHostConfig,
-  GeneratedSsrHostConfig,
-  InteropFramework,
+  BrowserComponentEvidence,
+  BrowserFreshComponentEvidence,
+  GeneratedHostComponentEvidence,
+  InteropComponent,
+  InteropCorpus,
   InteropPlacement,
 } from './corpus-schema.ts';
 
-/** The serializable input `browser-verify.ts` assembles from the corpus. */
-export interface BrowserProbeInput {
-  components: Array<{
-    framework: InteropFramework;
-    tag: string;
-    property: string;
-    attribute: string;
-    event: string;
-    slotText: string;
-    cssPart: string;
-    ids: Record<InteropPlacement, string>;
-    placements: InteropPlacement[];
-  }>;
-  generatedHost: GeneratedHostConfig;
-  generatedSsrHost: GeneratedSsrHostConfig;
-}
+export type BrowserProbeInput = Pick<
+  InteropCorpus,
+  'components' | 'generatedHost' | 'generatedSsrHost'
+>;
 
 export async function runBrowserProbeScript(input: BrowserProbeInput) {
-  type Placement = 'child' | 'application-dependency';
-  type ComponentInput = {
-    framework: string;
-    tag: string;
-    property: string;
-    attribute: string;
-    event: string;
-    slotText: string;
-    cssPart: string;
-    ids: Record<Placement, string>;
-    placements: Placement[];
-  };
-  type GeneratedHostInput = {
-    tag: string;
-    id: string;
-    lightCaptionId: string;
-    captionSlotName: string;
-    controlId: string;
-    controlPart: string;
-    hitsStateKey: string;
-    ids: Record<string, string>;
-  };
-  type GeneratedHostFramework = 'native' | 'lit' | 'fast' | 'stencil';
-  type GeneratedHostComponentResult = {
-    id: string;
-    tag: string;
-    framework: GeneratedHostFramework;
-    upgraded: boolean;
-    propertyAttribute: boolean;
-    event: boolean;
-    slot: boolean;
-    cssPart: boolean;
-    root: boolean;
-    upgradeOrder: boolean;
-    identityPreserved: boolean;
-    liveStatePreserved: boolean;
-    eventReachedDocument: boolean;
-    propertyValue?: string | boolean;
-    attributeValue?: string | null;
-    assignedSlotNodes?: number;
-  };
   type UpgradeEntry = { phase: string; tag: string; id: string };
-  type GeneratedSsrHostInput = {
-    tag: string;
-    id: string;
-    title: string;
-    note: string;
-    lightChildSlot: string;
-    lightChildText: string;
-    styleClass: string;
-    styleColor: string;
-    styleDelivery: { authored: number; sharedComponentSheets: number };
-  };
-  const componentInput = input.components as ComponentInput[];
-  const generatedHostInput = input.generatedHost as GeneratedHostInput;
-  const generatedSsrHostInput = input.generatedSsrHost as GeneratedSsrHostInput;
+  const {
+    components: componentInput,
+    generatedHost: generatedHostInput,
+    generatedSsrHost: generatedSsrHostInput,
+  } = input;
 
   const findTag = (root: Document | ShadowRoot, tag: string): HTMLElement | null => {
     const direct = root.querySelector(tag);
@@ -126,132 +66,112 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
     }
   ).__interopState;
   const upgradeOrder = state?.upgradeOrder ?? [];
-  const results: Array<{
-    id: string;
-    tag: string;
-    placement: Placement;
-    upgraded: boolean;
-    propertyAttribute: boolean;
-    event: boolean;
-    slot: boolean;
-    cssPart: boolean;
-    root: boolean;
-    upgradeOrder: boolean;
-    identityPreserved: boolean;
-    liveStatePreserved: boolean;
-    propertyValue?: string | boolean;
-    attributeValue?: string | null;
-    assignedSlotNodes?: number;
-  }> = [];
+  // All placements use the same seven probes. Only a fresh instance
+  // receives its id after construction, so its constructor is matched by tag
+  // within the slice recorded since createElement.
+  async function probe(
+    component: InteropComponent,
+    element: HTMLElement,
+    id: string,
+    placement: InteropPlacement | 'generated-host' | 'fresh',
+    {
+      upgradeStart,
+      onDocumentEvent,
+    }: { upgradeStart?: number; onDocumentEvent?: (event: Event) => void } = {},
+  ): Promise<BrowserFreshComponentEvidence> {
+    const { tag, property, attribute } = component;
+    let propertyValue: string | boolean;
+    let attributeValue: string | null;
+    let propertyAttribute: boolean;
+    if (property === 'disabled') {
+      element.setAttribute(attribute, '');
+      await Promise.resolve();
+      propertyValue = Reflect.get(element, property) === true;
+      attributeValue = element.getAttribute(attribute);
+      propertyAttribute = propertyValue && element.hasAttribute(attribute);
+      element.removeAttribute(attribute);
+    } else {
+      const value = `${placement}-${component.framework}-property`;
+      (element as HTMLElement & Record<string, unknown>)[property] = value;
+      const updateComplete = Reflect.get(element, 'updateComplete');
+      if (updateComplete) await updateComplete;
+      propertyValue = String(Reflect.get(element, property));
+      attributeValue = element.getAttribute(attribute);
+      propertyAttribute = attributeValue === value && propertyValue === value;
+    }
 
+    const shadow = element.shadowRoot;
+    const assigned = Array.from(shadow?.querySelectorAll('slot') ?? []).flatMap((slot) =>
+      slot.assignedNodes({ flatten: true }),
+    );
+    const slot = assigned.some((node) => node.textContent?.includes(component.slotText));
+    const parts = Array.from(shadow?.querySelectorAll<HTMLElement>('[part]') ?? []);
+    const cssPart = parts.some((part) =>
+      (part.getAttribute('part') ?? '').split(/\s+/).includes(component.cssPart),
+    );
+    let event = false;
+    element.addEventListener(component.event, () => (event = true), { once: true });
+    if (onDocumentEvent) document.addEventListener(component.event, onDocumentEvent);
+    parts[0]?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (component.event === 'click' && !event) element.click();
+    if (placement === 'generated-host') await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const entries =
+      upgradeStart === undefined
+        ? upgradeOrder.filter((entry) => entry.id === id)
+        : upgradeOrder.slice(upgradeStart);
+    const constructorIndex = entries.findIndex(
+      (entry) => entry.phase === 'constructor' && (upgradeStart === undefined || entry.tag === tag),
+    );
+    const connectedIndex = entries.findIndex(
+      (entry) => entry.phase === 'connected' && entry.id === id,
+    );
+    return {
+      id,
+      tag,
+      upgraded: customElements.get(tag) !== undefined && element.constructor !== HTMLElement,
+      propertyAttribute,
+      event,
+      slot,
+      cssPart,
+      root: !!shadow,
+      upgradeOrder: constructorIndex >= 0 && connectedIndex > constructorIndex,
+      propertyValue,
+      attributeValue,
+      assignedSlotNodes: assigned.length,
+    };
+  }
+
+  const missing = {
+    upgraded: false,
+    propertyAttribute: false,
+    event: false,
+    slot: false,
+    cssPart: false,
+    root: false,
+    upgradeOrder: false,
+    identityPreserved: false,
+    liveStatePreserved: false,
+  };
+  const results: BrowserComponentEvidence[] = [];
   for (const component of componentInput) {
     for (const placement of component.placements) {
       const id = component.ids[placement];
-      const element = fixtureRoot.querySelector(`#${id}`) as HTMLElement | null;
+      const element = fixtureRoot.querySelector<HTMLElement>(`#${id}`);
       if (!element) {
-        results.push({
-          id,
-          tag: component.tag,
-          placement,
-          upgraded: false,
-          propertyAttribute: false,
-          event: false,
-          slot: false,
-          cssPart: false,
-          root: false,
-          upgradeOrder: false,
-          identityPreserved: false,
-          liveStatePreserved: false,
-        });
+        results.push({ id, tag: component.tag, placement, ...missing });
         continue;
       }
-      const shadow = element.shadowRoot;
-      let propertyAttribute = false;
-      let propertyValue: string | boolean;
-      let attributeValue: string | null;
-      if (component.property === 'disabled') {
-        element.setAttribute(component.attribute, '');
-        await Promise.resolve();
-        propertyValue =
-          (element as HTMLElement & Record<string, unknown>)[component.property] === true
-            ? true
-            : false;
-        attributeValue = element.getAttribute(component.attribute);
-        propertyAttribute = propertyValue === true && element.hasAttribute(component.attribute);
-        element.removeAttribute(component.attribute);
-      } else {
-        const value = `${placement}-${component.framework}-property`;
-        (element as HTMLElement & Record<string, unknown>)[component.property] = value;
-        const updateComplete = (element as HTMLElement & { updateComplete?: Promise<unknown> })
-          .updateComplete;
-        if (updateComplete) await updateComplete;
-        propertyValue = String(
-          (element as HTMLElement & Record<string, unknown>)[component.property],
-        );
-        attributeValue = element.getAttribute(component.attribute);
-        propertyAttribute =
-          element.getAttribute(component.attribute) === value && propertyValue === value;
-      }
-
-      const slots = Array.from(shadow?.querySelectorAll('slot') ?? []) as HTMLSlotElement[];
-      const assignedSlotNodes = slots.reduce(
-        (count, slot) => count + slot.assignedNodes({ flatten: true }).length,
-        0,
-      );
-      const slotWorks = slots.some((slot) =>
-        slot
-          .assignedNodes({ flatten: true })
-          .some((node) => node.textContent?.includes(component.slotText) === true),
-      );
-      const partWorks =
-        !!shadow &&
-        Array.from(shadow.querySelectorAll('[part]')).some((part) =>
-          (part.getAttribute('part') ?? '').split(/\s+/).includes(component.cssPart),
-        );
-      let eventObserved = false;
-      element.addEventListener(component.event, () => (eventObserved = true));
-      const control = shadow?.querySelector('[part]') as HTMLElement | null;
-      control?.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (component.event === 'click' && !eventObserved) element.click();
-      const entries = upgradeOrder.filter((entry) => entry.id === id);
-      const constructorIndex = entries.findIndex((entry) => entry.phase === 'constructor');
-      const connectedIndex = entries.findIndex((entry) => entry.phase === 'connected');
       results.push({
-        id,
-        tag: component.tag,
+        ...(await probe(component, element, id, placement)),
         placement,
-        upgraded:
-          customElements.get(component.tag) !== undefined && element.constructor !== HTMLElement,
-        propertyAttribute,
-        event: eventObserved,
-        slot: slotWorks,
-        cssPart: partWorks,
-        root: !!shadow,
-        upgradeOrder: constructorIndex >= 0 && connectedIndex > constructorIndex,
         identityPreserved: state?.existingIdentity?.[id] === true,
         liveStatePreserved: state?.existingLiveState?.[id] === true,
-        propertyValue,
-        attributeValue,
-        assignedSlotNodes,
       });
     }
   }
-  type FreshResult = {
-    id: string;
-    tag: string;
-    upgraded: boolean;
-    propertyAttribute: boolean;
-    event: boolean;
-    slot: boolean;
-    cssPart: boolean;
-    root: boolean;
-    upgradeOrder: boolean;
-    propertyValue?: string | boolean;
-    attributeValue?: string | null;
-    assignedSlotNodes?: number;
-  };
-  const fresh: FreshResult[] = [];
+  const fresh: BrowserFreshComponentEvidence[] = [];
   const freshRoot = fixtureRoot.querySelector('#fresh-probes') as HTMLElement | null;
   if (freshRoot) {
     for (const component of componentInput) {
@@ -262,77 +182,7 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
       element.textContent = component.slotText;
       freshRoot.appendChild(element);
 
-      let propertyAttribute = false;
-      let propertyValue: string | boolean;
-      let attributeValue: string | null;
-      if (component.property === 'disabled') {
-        element.setAttribute(component.attribute, '');
-        await Promise.resolve();
-        propertyValue =
-          (element as HTMLElement & Record<string, unknown>)[component.property] === true
-            ? true
-            : false;
-        attributeValue = element.getAttribute(component.attribute);
-        propertyAttribute = propertyValue === true && element.hasAttribute(component.attribute);
-        element.removeAttribute(component.attribute);
-      } else {
-        const value = `fresh-${component.framework}-property`;
-        (element as HTMLElement & Record<string, unknown>)[component.property] = value;
-        const updateComplete = (element as HTMLElement & { updateComplete?: Promise<unknown> })
-          .updateComplete;
-        if (updateComplete) await updateComplete;
-        propertyValue = String(
-          (element as HTMLElement & Record<string, unknown>)[component.property],
-        );
-        attributeValue = element.getAttribute(component.attribute);
-        propertyAttribute =
-          element.getAttribute(component.attribute) === value && propertyValue === value;
-      }
-
-      const shadow = element.shadowRoot;
-      const slots = Array.from(shadow?.querySelectorAll('slot') ?? []) as HTMLSlotElement[];
-      const assignedSlotNodes = slots.reduce(
-        (count, slot) => count + slot.assignedNodes({ flatten: true }).length,
-        0,
-      );
-      const slotWorks = slots.some((slot) =>
-        slot
-          .assignedNodes({ flatten: true })
-          .some((node) => node.textContent?.includes(component.slotText) === true),
-      );
-      const partWorks =
-        !!shadow &&
-        Array.from(shadow.querySelectorAll('[part]')).some((part) =>
-          (part.getAttribute('part') ?? '').split(/\s+/).includes(component.cssPart),
-        );
-      let eventObserved = false;
-      element.addEventListener(component.event, () => (eventObserved = true));
-      const control = shadow?.querySelector('[part]') as HTMLElement | null;
-      control?.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (component.event === 'click' && !eventObserved) element.click();
-      const entries = upgradeOrder.slice(upgradeStart);
-      const constructorIndex = entries.findIndex(
-        (entry) => entry.phase === 'constructor' && entry.tag === component.tag,
-      );
-      const connectedIndex = entries.findIndex(
-        (entry) => entry.phase === 'connected' && entry.id === id,
-      );
-      fresh.push({
-        id,
-        tag: component.tag,
-        upgraded:
-          customElements.get(component.tag) !== undefined && element.constructor !== HTMLElement,
-        propertyAttribute,
-        event: eventObserved,
-        slot: slotWorks,
-        cssPart: partWorks,
-        root: !!shadow,
-        upgradeOrder: constructorIndex >= 0 && connectedIndex > constructorIndex,
-        propertyValue,
-        attributeValue,
-        assignedSlotNodes,
-      });
+      fresh.push(await probe(component, element, id, 'fresh', { upgradeStart }));
     }
   }
   const dependencyRoot = fixtureRoot.querySelector('#application-dependencies');
@@ -421,7 +271,7 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
     (path) => path.host && path.root && path.control,
   );
 
-  const generatedComponents: GeneratedHostComponentResult[] = [];
+  const generatedComponents: GeneratedHostComponentEvidence[] = [];
   for (const component of componentInput) {
     const id = generatedHostInput.ids[component.framework] ?? '';
     const element = generatedHostElement
@@ -431,67 +281,13 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
       generatedComponents.push({
         id,
         tag: component.tag,
-        framework: component.framework as GeneratedHostFramework,
-        upgraded: false,
-        propertyAttribute: false,
-        event: false,
-        slot: false,
-        cssPart: false,
-        root: false,
-        upgradeOrder: false,
-        identityPreserved: false,
-        liveStatePreserved: false,
+        framework: component.framework,
+        ...missing,
         eventReachedDocument: false,
       });
       continue;
     }
 
-    let propertyAttribute = false;
-    let propertyValue: string | boolean;
-    let attributeValue: string | null;
-    if (component.property === 'disabled') {
-      element.setAttribute(component.attribute, '');
-      await Promise.resolve();
-      propertyValue =
-        (element as HTMLElement & Record<string, unknown>)[component.property] === true
-          ? true
-          : false;
-      attributeValue = element.getAttribute(component.attribute);
-      propertyAttribute = propertyValue === true && element.hasAttribute(component.attribute);
-      element.removeAttribute(component.attribute);
-    } else {
-      const value = `generated-host-${component.framework}-property`;
-      (element as HTMLElement & Record<string, unknown>)[component.property] = value;
-      const updateComplete = (element as HTMLElement & { updateComplete?: Promise<unknown> })
-        .updateComplete;
-      if (updateComplete) await updateComplete;
-      propertyValue = String(
-        (element as HTMLElement & Record<string, unknown>)[component.property],
-      );
-      attributeValue = element.getAttribute(component.attribute);
-      propertyAttribute =
-        element.getAttribute(component.attribute) === value && propertyValue === value;
-    }
-
-    const shadow = element.shadowRoot;
-    const slots = Array.from(shadow?.querySelectorAll('slot') ?? []) as HTMLSlotElement[];
-    const assignedSlotNodes = slots.reduce(
-      (count, slot) => count + slot.assignedNodes({ flatten: true }).length,
-      0,
-    );
-    const slotWorks = slots.some((slot) =>
-      slot
-        .assignedNodes({ flatten: true })
-        .some((node) => node.textContent?.includes(component.slotText) === true),
-    );
-    const partWorks =
-      !!shadow &&
-      Array.from(shadow.querySelectorAll('[part]')).some((part) =>
-        (part.getAttribute('part') ?? '').split(/\s+/).includes(component.cssPart),
-      );
-
-    let eventObserved = false;
-    element.addEventListener(component.event, () => (eventObserved = true));
     const eventReachedDocumentPaths: boolean[] = [];
     const onDocumentEvent = (event: Event): void => {
       if (event.composedPath().includes(element)) {
@@ -500,38 +296,19 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
         );
       }
     };
-    const componentControl = shadow?.querySelector('[part]') as HTMLElement | null;
-    document.addEventListener(component.event, onDocumentEvent);
-    componentControl?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    if (component.event === 'click' && !eventObserved) element.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    document.removeEventListener(component.event, onDocumentEvent);
-    const eventReachedDocument =
-      eventReachedDocumentPaths.length > 0 && eventReachedDocumentPaths.every(Boolean);
-
-    const entries = upgradeOrder.filter((entry) => entry.id === id);
-    const constructorIndex = entries.findIndex((entry) => entry.phase === 'constructor');
-    const connectedIndex = entries.findIndex((entry) => entry.phase === 'connected');
-    generatedComponents.push({
-      id,
-      tag: component.tag,
-      framework: component.framework as GeneratedHostFramework,
-      upgraded:
-        customElements.get(component.tag) !== undefined && element.constructor !== HTMLElement,
-      propertyAttribute,
-      event: eventObserved,
-      slot: slotWorks,
-      cssPart: partWorks,
-      root: !!shadow,
-      upgradeOrder: constructorIndex >= 0 && connectedIndex > constructorIndex,
-      identityPreserved: state?.generatedExistingIdentity?.[id] === true,
-      liveStatePreserved: state?.generatedExistingLiveState?.[id] === true,
-      eventReachedDocument,
-      propertyValue,
-      attributeValue,
-      assignedSlotNodes,
-    });
+    try {
+      const evidence = await probe(component, element, id, 'generated-host', { onDocumentEvent });
+      generatedComponents.push({
+        ...evidence,
+        framework: component.framework,
+        identityPreserved: state?.generatedExistingIdentity?.[id] === true,
+        liveStatePreserved: state?.generatedExistingLiveState?.[id] === true,
+        eventReachedDocument:
+          eventReachedDocumentPaths.length > 0 && eventReachedDocumentPaths.every(Boolean),
+      });
+    } finally {
+      document.removeEventListener(component.event, onDocumentEvent);
+    }
   }
 
   // M11 new-host claim: compare the pre-definition DSD snapshot with the

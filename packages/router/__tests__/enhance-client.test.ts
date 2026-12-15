@@ -48,6 +48,18 @@ class FakeFormElement {
   }
 }
 
+function enhancedForm(
+  method: 'post' | 'get' | 'dialog',
+  { action, enctype }: { action?: string; enctype?: string } = {},
+) {
+  const form = new FakeFormElement();
+  form.setAttribute('method', method);
+  if (enctype !== undefined) form.setAttribute('enctype', enctype);
+  form.setAttribute('data-open-enhance', '');
+  if (action !== undefined) form.setAttribute('action', action);
+  return form;
+}
+
 class FakeSubmitter {
   attrs = new Map<string, string>();
   formAction = 'https://fixture.local/should-not-win-without-attr';
@@ -206,10 +218,7 @@ function submitEvent(
 
 test('H1/#576: formaction attribute wins over the form action', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('post', { action: '/form' });
   const submitter = new FakeSubmitter();
   submitter.attrs.set('formaction', '/ping?/pong');
   submitter.attrs.set('name', 'intent');
@@ -230,10 +239,7 @@ test('H1/#576: formaction attribute wins over the form action', async () => {
 
 test('H1/#576: the form action attribute is used when no formaction exists', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('post', { action: '/form' });
   // A submitter WITHOUT formaction: pre-fix the formAction IDL (always the
   // document URL) shadowed the form action and posted to the page URL.
   const submitter = new FakeSubmitter();
@@ -245,10 +251,7 @@ test('H1/#576: the form action attribute is used when no formaction exists', asy
 
 test('H1/#598: the action ATTRIBUTE is resolved, never the form.action IDL', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/elsewhere');
+  const form = enhancedForm('post', { action: '/elsewhere' });
   // Simulate the name="action" trap: the IDL would return this element, so a
   // correct implementation posts to the attribute value instead.
   (form as unknown as Record<string, unknown>).action = { tagName: 'INPUT' };
@@ -260,9 +263,7 @@ test('H1/#598: the action ATTRIBUTE is resolved, never the form.action IDL', asy
 
 test('no action attribute posts to the current URL', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
+  const form = enhancedForm('post');
   fireSubmit(form);
   await Promise.resolve();
   expect(fetches.length).toEqual(1);
@@ -271,9 +272,7 @@ test('no action attribute posts to the current URL', async () => {
 
 test('GET forms and non-enhanced forms are never intercepted', () => {
   const { fetches, fireSubmit } = makeHarness();
-  const get = new FakeFormElement();
-  get.setAttribute('method', 'get');
-  get.setAttribute('data-open-enhance', '');
+  const get = enhancedForm('get');
   const plain = new FakeFormElement();
   plain.setAttribute('method', 'post');
   const notAForm = { hasAttribute: () => true, getAttribute: () => 'post' };
@@ -289,10 +288,7 @@ test('#974: an empty 200 text/html response navigates instead of morphing to bla
     responseType: 'text/html',
     responseHtml: '   ',
   });
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('post', { action: '/form' });
   fireSubmit(form);
   // Let the fetch + morph decision chain settle.
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -304,9 +300,7 @@ test('#974: an empty 200 text/html response navigates instead of morphing to bla
 
 test('#564: a second submit while one in flight is ignored', async () => {
   const { fetches, fireSubmit } = makeHarness({ responseStatus: 500 });
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
+  const form = enhancedForm('post');
   fireSubmit(form);
   fireSubmit(form); // in flight: ignored
   expect(fetches.length).toEqual(1);
@@ -336,14 +330,8 @@ test('#599: concurrent submits on different forms never drop a response (per-for
         });
       }),
   });
-  const formA = new FakeFormElement();
-  formA.setAttribute('method', 'post');
-  formA.setAttribute('data-open-enhance', '');
-  formA.setAttribute('action', '/form-a');
-  const formB = new FakeFormElement();
-  formB.setAttribute('method', 'post');
-  formB.setAttribute('data-open-enhance', '');
-  formB.setAttribute('action', '/form-b');
+  const formA = enhancedForm('post', { action: '/form-a' });
+  const formB = enhancedForm('post', { action: '/form-b' });
 
   fireSubmit(formA);
   fireSubmit(formB);
@@ -372,10 +360,7 @@ test('#599: concurrent submits on different forms never drop a response (per-for
 
 test('tuple: submitter formmethod=get on a POST form is never intercepted', () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('post', { action: '/form' });
   const submitter = new FakeSubmitter();
   submitter.attrs.set('formmethod', 'get');
   const event = fireSubmit(form, submitter);
@@ -385,10 +370,7 @@ test('tuple: submitter formmethod=get on a POST form is never intercepted', () =
 
 test('tuple: submitter formmethod=post on a GET form IS enhanced as POST', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'get');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('get', { action: '/form' });
   form.controls = [{ name: 'q', value: 'hello world' }];
   const submitter = new FakeSubmitter();
   submitter.attrs.set('formmethod', 'post');
@@ -402,9 +384,7 @@ test('tuple: submitter formmethod=post on a GET form IS enhanced as POST', async
 
 test('tuple: invalid/unknown formmethod falls back to GET and is never intercepted', () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
+  const form = enhancedForm('post');
   const submitter = new FakeSubmitter();
   submitter.attrs.set('formmethod', 'bogus');
   const event = fireSubmit(form, submitter);
@@ -414,9 +394,7 @@ test('tuple: invalid/unknown formmethod falls back to GET and is never intercept
 
 test('tuple: method=dialog is never intercepted (native dialog close)', () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'dialog');
-  form.setAttribute('data-open-enhance', '');
+  const form = enhancedForm('dialog');
   const event = fireSubmit(form);
   expect(fetches.length).toEqual(0);
   expect(event.prevented).toEqual(false);
@@ -424,11 +402,7 @@ test('tuple: method=dialog is never intercepted (native dialog close)', () => {
 
 test('tuple: multipart enctype passes FormData through untouched (no hand-set boundary)', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('enctype', 'multipart/form-data');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('post', { action: '/form', enctype: 'multipart/form-data' });
   fireSubmit(form);
   await Promise.resolve();
   expect(fetches.length).toEqual(1);
@@ -439,11 +413,7 @@ test('tuple: multipart enctype passes FormData through untouched (no hand-set bo
 test('tuple: submitter formenctype wins over the form enctype, both directions', async () => {
   const { fetches, fireSubmit } = makeHarness();
   // form multipart + submitter urlencoded -> urlencoded serialization.
-  const formA = new FakeFormElement();
-  formA.setAttribute('method', 'post');
-  formA.setAttribute('enctype', 'multipart/form-data');
-  formA.setAttribute('data-open-enhance', '');
-  formA.setAttribute('action', '/a');
+  const formA = enhancedForm('post', { action: '/a', enctype: 'multipart/form-data' });
   formA.controls = [{ name: 'x', value: '1' }];
   const subA = new FakeSubmitter();
   subA.attrs.set('formenctype', 'application/x-www-form-urlencoded');
@@ -452,10 +422,7 @@ test('tuple: submitter formenctype wins over the form enctype, both directions',
   expect(fetches[0].init.body).toEqual('x=1');
   expect(fetches[0].init.headers['content-type']).toEqual('application/x-www-form-urlencoded');
   // form urlencoded + submitter multipart -> FormData passthrough.
-  const formB = new FakeFormElement();
-  formB.setAttribute('method', 'post');
-  formB.setAttribute('data-open-enhance', '');
-  formB.setAttribute('action', '/b');
+  const formB = enhancedForm('post', { action: '/b' });
   const subB = new FakeSubmitter();
   subB.attrs.set('formenctype', 'multipart/form-data');
   fireSubmit(formB, subB);
@@ -465,10 +432,7 @@ test('tuple: submitter formenctype wins over the form enctype, both directions',
 
 test('tuple: text/plain is never intercepted (explicit native fallback)', () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('enctype', 'text/plain');
-  form.setAttribute('data-open-enhance', '');
+  const form = enhancedForm('post', { enctype: 'text/plain' });
   const event = fireSubmit(form);
   expect(fetches.length).toEqual(0);
   expect(event.prevented).toEqual(false);
@@ -476,10 +440,7 @@ test('tuple: text/plain is never intercepted (explicit native fallback)', () => 
 
 test('tuple: submitter formtarget=_blank keeps browser behavior; formtarget=_self intercepts', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('post', { action: '/form' });
   const blank = new FakeSubmitter();
   blank.attrs.set('formtarget', '_blank');
   const blankEvent = fireSubmit(form, blank);
@@ -494,10 +455,7 @@ test('tuple: submitter formtarget=_blank keeps browser behavior; formtarget=_sel
 
 test('tuple: a cross-origin action keeps native submission', () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', 'https://other.example/sink');
+  const form = enhancedForm('post', { action: 'https://other.example/sink' });
   const event = fireSubmit(form);
   expect(fetches.length).toEqual(0);
   expect(event.prevented).toEqual(false);
@@ -517,10 +475,7 @@ test('normalizeNewlinesForUrlencoded: the platform urlencoded newline rule', () 
 
 test('tuple: urlencoded bodies normalize newlines in names AND values (native parity)', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('post', { action: '/form' });
   // A textarea-style multi-line value and a multi-line field NAME: the native
   // urlencoded serializer converts every lone CR/LF to CRLF before
   // percent-encoding, so the wire carries %0D%0A, never a bare %0A or %0D.
@@ -538,10 +493,7 @@ test('tuple: urlencoded bodies normalize newlines in names AND values (native pa
 
 test('tuple: newline normalization never reorders repeated fields', async () => {
   const { fetches, fireSubmit } = makeHarness();
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
-  form.setAttribute('action', '/form');
+  const form = enhancedForm('post', { action: '/form' });
   form.controls = [
     { name: 'tag', value: 'one\ntwo' },
     { name: 'title', value: 'middle' },
@@ -599,9 +551,7 @@ test('late form failures cannot navigate after the submitting page exits', async
   const { win, fireSubmit, navigations } = makeHarness({
     fetchFn: () => new Promise((resolve) => (finish = resolve)),
   });
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
+  const form = enhancedForm('post');
   fireSubmit(form);
   win.location.href = 'https://fixture.local/new-page';
   finish({
@@ -619,9 +569,7 @@ test('fragment changes retain the pending form result', async () => {
   const { win, fireSubmit, navigations } = makeHarness({
     fetchFn: () => new Promise((resolve) => (finish = resolve)),
   });
-  const form = new FakeFormElement();
-  form.setAttribute('method', 'post');
-  form.setAttribute('data-open-enhance', '');
+  const form = enhancedForm('post');
   fireSubmit(form);
   win.location.href += '#details';
   finish({
