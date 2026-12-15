@@ -129,7 +129,9 @@ if (dialog) {
     if (!query) return showTopics();
     status.textContent = zh ? '搜索中…' : 'Searching…';
     try {
-      const engine = await import('./pagefind/pagefind.js');
+      // An unindexed development build has no Pagefind module.
+      const modulePath = './pagefind/pagefind.js';
+      const engine = await import(/* @vite-ignore */ modulePath);
       const { results } = await engine.search(query);
       const pages = await Promise.all(results.slice(0, 8).map((hit) => hit.data()));
       if (id !== request) return;

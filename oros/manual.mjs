@@ -58,7 +58,7 @@ async function existing(output, file) {
 }
 
 async function staleFiles(output, name, files) {
-  await checkOutput(output);
+  await checkOutput(output, [indexFile, ...files.keys()]);
   const previous = await existing(output, indexFile);
   if (
     previous !== undefined &&

@@ -73,7 +73,9 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
           env: { ...process.env, OROS_DEV_OUTPUT: target },
         });
       };
-      const paths = ['docs', ...(options.assets ? [options.assets] : [])];
+      const { default: globParent } = await import('glob-parent');
+      const paths = input.map((pattern) => globParent(pattern));
+      if (options.assets) paths.push(options.assets);
       const server = await createServer({
         ...shared,
         root,

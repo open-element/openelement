@@ -1,6 +1,6 @@
 import { toString } from 'mdast-util-to-string';
 import { lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, posix, resolve } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve } from 'node:path';
 import { visit } from 'unist-util-visit';
 
 export function pages(
@@ -137,7 +137,7 @@ export function pages(
         ) {
           throw Error(path + ': unknown target ' + node.url);
         }
-        if (node.url.startsWith('/')) {
+        if (node.url && !node.url.startsWith('#') && !node.url.startsWith('?')) {
           const local = posix.relative(posix.dirname(path), route);
           node.url = (local.startsWith('../') ? local : './' + local) + target.search + target.hash;
         }
@@ -149,13 +149,27 @@ export function pages(
 }
 
 // Only follow the user-selected parent. Never traverse links in the output tree.
-export async function checkOutput(output) {
+export async function checkOutput(output, targets = []) {
   if (!output) throw Error('Oros requires an output directory');
   await mkdir(output, { recursive: true });
   const root = resolve(output);
   if ((await lstat(root)).isSymbolicLink()) throw Error('Oros: linked output directory');
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  // Detect aliases before writes or stale-file removal on insensitive volumes.
+  const spelling = new Map();
+  const claim = (name) => {
+    const key = name.normalize('NFC').toLowerCase();
+    if (spelling.has(key) && spelling.get(key) !== name)
+      throw Error(`Oros: conflicting output names ${spelling.get(key)} and ${name}`);
+    spelling.set(key, name);
+  };
+  for (const target of targets) {
+    if (target.split('/').some((part) => !part || part === '.' || part === '..'))
+      throw Error('Oros: invalid output path ' + target);
+    for (let name = target; name !== '.'; name = posix.dirname(name)) claim(name);
+  }
   for (const entry of entries) {
+    claim(relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
     if (!entry.isFile() && !entry.isDirectory())
       throw Error('Oros: unsupported output entry ' + entry.name);
   }

@@ -3,7 +3,7 @@ import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { checkOutput, emit } from './pages.mjs';
-import { indexSite } from './search.mjs';
+import { searchFiles } from './search.mjs';
 
 const marker = '<!doctype html><!-- Oros -->';
 const language = (lang) => new Intl.DisplayNames([lang], { type: 'language' }).of(lang);
@@ -120,6 +120,10 @@ export async function writeSite(articles, options) {
   );
   const state = '.oros-files.json';
   const html = [...files.values()];
+  if (search) {
+    const index = await searchFiles(files.keys(), (name) => files.get(name));
+    for (const [name, data] of index.files) files.set('pagefind/' + name, data);
+  }
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
   files.set('oros.js', await asset('oros.js'));
@@ -145,7 +149,7 @@ export async function writeSite(articles, options) {
   }
 
   // Inspect actual output paths. A state file can never supply a deletion path.
-  const entries = await checkOutput(output);
+  const entries = await checkOutput(output, [...files.keys(), state, 'pagefind']);
   const previous = entries.some(
     (entry) => relative(output, join(entry.parentPath, entry.name)) === state,
   )
@@ -168,6 +172,5 @@ export async function writeSite(articles, options) {
   }
   for (const file of stale) await rm(file);
   await emit(output, state, JSON.stringify(next));
-  if (search) await indexSite(output);
   return { index, html };
 }

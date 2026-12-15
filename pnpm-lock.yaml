@@ -237,6 +237,9 @@ importers:
       '@openelement/element':
         specifier: '>=1.0.0-alpha.19'
         version: 1.0.0-alpha.19
+      glob-parent:
+        specifier: '>=5.1.2'
+        version: 5.1.2
       hast-util-sanitize:
         specifier: '>=5.0.2'
         version: 5.0.2

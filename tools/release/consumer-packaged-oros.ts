@@ -1,3 +1,5 @@
+import { setTimeout as pause } from 'node:timers/promises';
+import { startConsumerProcess } from './consumer-process-tree.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { verifyManual } from './pack-surface-scan.ts';
@@ -57,6 +59,7 @@ lang: ${lang}
 
 [Next](${dir ? '../' : './'}next.md)
 [Root](/next.md?view=all)
+[Clamped](../../next.md?mode=full)
 [Details](${dir ? '../' : './'}more.guide.md?format=full#details)
 
 ## Show
@@ -85,7 +88,7 @@ Done.
     execFileSync(
       process.execPath,
       [join(author, 'node_modules/@openelement/oros/cli.mjs'), command],
-      { cwd: starter, stdio: 'pipe' },
+      { cwd: starter, stdio: 'pipe', encoding: 'utf8' },
     );
   cli('init');
   const config = join(starter, 'oros.config.mjs');
@@ -98,6 +101,48 @@ Done.
   );
   assert.ok((await readFile(join(starter, 'dist/api.html'), 'utf8')).includes('class="shiki'));
   await readFile(join(starter, 'dist/pagefind/pagefind-entry.json'));
+  const searchDir = join(starter, 'dist/pagefind');
+  await writeFile(join(searchDir, 'custom.txt'), 'keep');
+  await writeFile(config, 'export default {search:false};');
+  cli('build');
+  await assert.rejects(readFile(join(searchDir, 'pagefind-entry.json')), { code: 'ENOENT' });
+  assert.equal(await readFile(join(searchDir, 'custom.txt'), 'utf8'), 'keep');
+  const intro = join(starter, 'docs/index.md');
+  await rename(intro, join(starter, 'docs/INDEX.md'));
+  assert.throws(() => cli('build'), { stderr: /conflicting output names/ });
+  await readFile(join(starter, 'dist/index.html'));
+  await rename(join(starter, 'docs/INDEX.md'), intro);
+  await rename(join(starter, 'docs'), join(starter, 'guide'));
+  await writeFile(config, "export default {input:['guide/**/*.md'],base:'/lib/',search:false};");
+  {
+    await using dev = await startConsumerProcess(
+      process.execPath,
+      [join(author, 'node_modules/@openelement/oros/cli.mjs'), 'dev'],
+      { cwd: starter },
+    );
+    const until = async (ready: () => boolean | Promise<boolean>) => {
+      const deadline = Date.now() + 30000;
+      while (dev.exit === undefined && Date.now() < deadline) {
+        if (await ready()) return;
+        await pause(150);
+      }
+      assert.fail(dev.output());
+    };
+    const url = () => /Oros dev (http:\/\/\S+)/.exec(dev.output())?.[1];
+    await until(() => !!url());
+    const base = url()!;
+    assert.equal((await fetch(base + 'oros.js')).status, 200);
+    const extra = join(starter, 'guide/more.md');
+    const has = async (text: string) => (await (await fetch(base)).text()).includes(text);
+    await writeFile(extra, '# Another');
+    await until(() => has('Another'));
+    await writeFile(extra, '# Another\n\n<bad>');
+    await until(() => dev.output().includes('Command failed'));
+    await writeFile(extra, '# Recovered');
+    await until(() => has('Recovered'));
+    await rm(extra);
+    await until(async () => !(await has('Recovered')) && (await has('Counter')));
+  }
   // An existing Doc Kit project can also compose the targets with JSON.
   npm(author, 'install', '-D', '@doc-kit/cli@1.1.3', '@doc-kit/core@1.4.1');
   const generate = () =>
@@ -188,6 +233,7 @@ Done.
     '欢迎',
     'href="../next.html"',
     'href="../next.html?view=all"',
+    'href="../next.html?mode=full"',
     'href="../more.guide.html?format=full#details"',
     'id="show-1"',
   ])
@@ -259,6 +305,11 @@ Done.
     assert.throws(generate, { stdout: reason });
   }
   await writeFile(join(author, 'docs/bad.md'), '# New');
+  const alias = join(author, 'dist/BAD.html');
+  await writeFile(alias, 'untouched');
+  assert.throws(generate, { stdout: /conflicting output names/ });
+  assert.equal(await readFile(alias, 'utf8'), 'untouched');
+  await rm(alias);
   await writeFile(join(author, 'dist/bad.html'), 'custom');
   assert.throws(generate, { stdout: /conflicting output/ });
   assert.equal(await readFile(join(author, 'dist/bad.html'), 'utf8'), 'custom');

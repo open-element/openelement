@@ -51,25 +51,39 @@ const stale =
   /^(?:fragment\/[^/]+\.pf_fragment|index\/[^/]+\.pf_index|pagefind\.[^/]+\.pf_meta|wasm\.[^/]+\.pagefind)$/;
 
 export async function indexSite(root, base = '/') {
+  const output = join(root, 'pagefind');
+  const paths = (await checkOutput(root))
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.html'))
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort();
+  if (!paths.length) throw Error('Pagefind: no HTML pages');
+  const { files, languages } = await searchFiles(
+    paths.map((path) => relative(root, path).replaceAll('\\', '/')),
+    (name) => readFile(join(root, name), 'utf8'),
+    base,
+  );
+  await checkOutput(output, files.keys());
+  for (const [name, data] of files) await emit(output, name, data);
+  for (const path of await readdir(output, { recursive: true })) {
+    const key = path.replaceAll('\\', '/');
+    if (ui.test(key) || (stale.test(key) && !files.has(key))) await rm(join(output, path));
+  }
+  return languages;
+}
+
+export async function searchFiles(paths, read, base = '/') {
   if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
   const { createIndex, close } = await import('pagefind');
   const { index, errors } = await createIndex();
   try {
     if (!index) throw Error('Pagefind: ' + errors.join(', '));
-    const output = join(root, 'pagefind');
-    const paths = (await checkOutput(root))
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.html'))
-      .map((entry) => join(entry.parentPath, entry.name))
-      .sort();
-    if (!paths.length) throw Error('Pagefind: no HTML pages');
-    for (const path of paths) {
-      const sourcePath = relative(root, path).replaceAll('\\', '/');
-      const html = await readFile(path, 'utf8');
+    for (const sourcePath of paths) {
+      const html = await read(sourcePath);
       const content = separateAdjacentText(html.replace(/<\/?template[^>]*>/g, ''));
       // A separately hosted index can name a content prefix. Co-located sites
       // leave it empty because Pagefind already infers it from the script URL.
       const result = await index.addHTMLFile({ sourcePath: base.slice(1) + sourcePath, content });
-      if (result.errors.length) throw Error(path + ': ' + result.errors.join(', '));
+      if (result.errors.length) throw Error(sourcePath + ': ' + result.errors.join(', '));
     }
     // getFiles resolves complete bytes. No staging tree or copy-completion polling.
     const result = await index.getFiles();
@@ -90,13 +104,8 @@ export async function indexSite(root, base = '/') {
     for (const [name, data] of files) {
       if (!data.length || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(name) || name.split('/').includes('..'))
         throw Error('Pagefind: invalid file ' + name);
-      await emit(output, name, data);
     }
-    for (const path of await readdir(output, { recursive: true })) {
-      const key = path.replaceAll('\\', '/');
-      if (ui.test(key) || (stale.test(key) && !files.has(key))) await rm(join(output, path));
-    }
-    return entry.languages;
+    return { files, languages: entry.languages };
   } finally {
     await index?.deleteIndex();
     await close();
