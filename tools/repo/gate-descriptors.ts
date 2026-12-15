@@ -251,6 +251,7 @@ const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor =
         '@openelement/tools-release#consumer:packaged-router',
         '@openelement/tools-release#consumer:packaged-element',
         '@openelement/tools-release#consumer:packaged-ui',
+        '@openelement/tools-release#consumer:mixed-versions',
         '@openelement/tools-release#consumer:packaged-oros',
         '@openelement/tools-release#consumer:packaged-unocss',
       ],
