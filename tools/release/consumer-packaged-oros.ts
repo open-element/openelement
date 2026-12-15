@@ -107,6 +107,13 @@ Done.
   cli('build');
   await assert.rejects(readFile(join(searchDir, 'pagefind-entry.json')), { code: 'ENOENT' });
   assert.equal(await readFile(join(searchDir, 'custom.txt'), 'utf8'), 'keep');
+  await mkdir(join(starter, 'assets'));
+  await writeFile(join(starter, 'assets/ẞ.html'), 'Authored');
+  await writeFile(join(starter, 'docs/ß.md'), '# Guide');
+  await writeFile(config, "export default {assets:'assets',search:false};");
+  assert.throws(() => cli('build'), { stderr: /conflicting output names/ });
+  await assert.rejects(readFile(join(starter, 'dist/ß.html')), { code: 'ENOENT' });
+  await rm(join(starter, 'docs/ß.md'));
   const intro = join(starter, 'docs/index.md');
   await rename(intro, join(starter, 'docs/INDEX.md'));
   assert.throws(() => cli('build'), { stderr: /conflicting output names/ });

@@ -1,5 +1,5 @@
 import { toString } from 'mdast-util-to-string';
-import { lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative, resolve } from 'node:path';
 import { visit } from 'unist-util-visit';
 
@@ -159,7 +159,7 @@ export async function checkOutput(output, targets = []) {
   const spelling = new Map();
   const pending = new Set();
   const claim = (name) => {
-    const key = name.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
+    const key = name.normalize('NFC').toLowerCase().toUpperCase().normalize('NFC');
     if (spelling.has(key) && spelling.get(key) !== name)
       throw Error(`Oros: conflicting output names ${spelling.get(key)} and ${name}`);
     spelling.set(key, name);
@@ -188,6 +188,25 @@ export async function checkOutput(output, targets = []) {
       throw error;
     }
     throw Error('Oros: conflicting output names for ' + name);
+  }
+  // Names absent from the destination can alias each other too. Test new
+  // Unicode spellings together on this volume, before exposing any output.
+  if ([...pending].some((name) => /[^\u0020-\u007e]/u.test(name))) {
+    const probe = await mkdtemp(join(root, '.oros-probe-'));
+    try {
+      for (const name of [...pending].sort()) {
+        const path = join(probe, name);
+        await mkdir(dirname(path), { recursive: true });
+        try {
+          await mkdir(path);
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+          throw Error('Oros: conflicting output names for ' + name);
+        }
+      }
+    } finally {
+      await rm(probe, { recursive: true });
+    }
   }
   return entries;
 }

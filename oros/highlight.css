@@ -39,4 +39,3 @@
 :where(:root) .shiki .shiki-underline { text-decoration: underline; }
 :where(:root) .shiki .shiki-strike { text-decoration: line-through; }
 :where(:root) .shiki .shiki-underline-strike { text-decoration: underline line-through; }
-
