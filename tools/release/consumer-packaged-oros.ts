@@ -94,7 +94,52 @@ Done.
       ],
       { cwd: author, stdio: 'pipe', encoding: 'utf8' },
     );
-  generate();
+  const guide = resolve(product, '../www/content/docs/guide');
+  for (const suffix of ['', '.zh']) {
+    const file = 'recipe-theming' + suffix + '.md';
+    await writeFile(join(author, 'docs', file), await readFile(join(guide, file)));
+  }
+  await writeFile(
+    join(author, 'build.mjs'),
+    `
+    import {buildSite} from '@openelement/oros/generator';
+    await buildSite({output: 'preview', base: '/library/', language: path => path.endsWith('.zh') ? 'zh' : 'en'});
+  `,
+  );
+  for (const label of ['Count', 'Current count']) {
+    await writeFile(
+      join(author, 'docs/counter.md'),
+      '# Counter\n\n## `value`\n\n' + label + '\n\n```html\n<acme-counter></acme-counter>\n```',
+    );
+    generate();
+    execFileSync(process.execPath, ['build.mjs'], { cwd: author });
+    for (const output of ['dist', 'preview']) {
+      const html = await readFile(join(author, output, 'counter.html'), 'utf8');
+      assert.ok(
+        html.includes(label) &&
+          html.includes('<code>value</code>') &&
+          html.includes('&#x3C;acme-counter>'),
+        html,
+      );
+      const guideHtml = await readFile(join(author, output, 'recipe-theming.zh.html'), 'utf8');
+      assert.ok(
+        guideHtml.includes('id="token-先行"') && guideHtml.includes('用 token 换主题'),
+        guideHtml,
+      );
+    }
+    const index = JSON.parse(await readFile(join(author, 'preview/articles.json'), 'utf8'));
+    assert.ok(
+      index.some(
+        (item: { href: string; lang: string }) =>
+          item.href === '/library/recipe-theming.zh.html' && item.lang === 'zh',
+      ),
+    );
+    const reference = JSON.parse(
+      await readFile(join(author, 'dist/agent-docs/counter.json'), 'utf8'),
+    );
+    assert.equal(reference[1].anchor, 'value');
+    assert.ok(reference[1].markdown.includes(label));
+  }
   const more = await readFile(join(author, 'dist/more.guide.html'), 'utf8');
   assert.match(more, /Intro[\s\S]*id="details"[\s\S]*Context/);
   for (const id of ['user-content-fn-1', 'user-content-fnref-1']) {

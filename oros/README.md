@@ -18,7 +18,22 @@ archive with scripts disabled. Read the JSON as untrusted data. Resolve
 task files relative to the index, reject paths outside the package and
 check schema 1 and the exact package name and version before use.
 
-This proof renders Markdown sections with plain text headings. Start with
+For a standalone preview, save the following as `build.mjs` and run
+`node build.mjs` from the project root. Serve the fresh dist directory
+under the specified base. Navigation and articles.json list the same pages.
+
+```js
+import { buildSite } from '@openelement/oros/generator';
+await buildSite({ base: '/library/' });
+```
+
+For a custom shell use `buildArticles(['docs/**/*.md'], options)` once
+per build process. Reserve layout IDs before allocating heading IDs.
+The optional highlight callback is trusted build code and must escape
+source text. Its third argument is an already escaped fallback block.
+Never accept callbacks from Markdown or dependency documentation.
+
+This proof renders Markdown sections with inline heading markup. Start with
 relative links, one document per route, and front matter for title and lang.
 Raw HTML and MDX are unsupported. It does not yet provide a site layout,
 Router delivery, asset copying or structured symbol and diagnostic lookup.

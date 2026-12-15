@@ -1,8 +1,13 @@
+import { toString } from 'mdast-util-to-string';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { visit } from 'unist-util-visit';
 
-export function pages(entries, extension = '.html') {
+export function pages(
+  entries,
+  extension = '.html',
+  { reservedIds = [], headingId, language } = {},
+) {
   if (!entries?.length) throw Error('Oros: expected Doc Kit Core ^1.4.1 metadata');
   const result = [...Map.groupBy(entries, (entry) => entry.path)]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -12,10 +17,10 @@ export function pages(entries, extension = '.html') {
         throw Error(`Oros: unsupported document path ${path}`);
       }
       const title = first.title || first.heading?.data?.text || first.basename;
-      const lang = first.lang || 'en';
+      const lang = first.lang || language?.(path) || 'en';
       if (typeof title !== 'string' || typeof lang !== 'string')
         throw Error(`${path}: invalid title or language`);
-      const anchors = new Set();
+      const anchors = new Set(reservedIds);
       const blocks = [];
       for (const { heading, content, mdx, api, basename: stem } of sections) {
         if (api !== first.api || stem !== basename(path))
@@ -42,7 +47,10 @@ export function pages(entries, extension = '.html') {
               `${path}${node.position ? ':' + node.position.start.line : ''}: raw HTML is unsupported`,
             );
         });
-        const { text, slug } = heading.data;
+        const text = toString(heading);
+        const slug = headingId?.(text, new Set(anchors)) ?? heading.data.slug;
+        if (typeof slug !== 'string' || /[\s#]/.test(slug))
+          throw Error(path + ': invalid heading ID');
         if (slug && anchors.has(slug)) throw Error(`${path}: duplicate #${slug}`);
         anchors.add(slug);
         const body = (children) => structuredClone({ type: 'root', children });
@@ -57,6 +65,7 @@ export function pages(entries, extension = '.html') {
           text,
           slug,
           depth: heading.depth,
+          inline: structuredClone(heading.children),
           body: body(content.children.slice(index + 1)),
         });
       }
@@ -64,8 +73,8 @@ export function pages(entries, extension = '.html') {
     });
   const routes = new Map(result.map((page) => [page.path + '.html', page.blocks]));
   for (const { path, blocks } of result) {
-    for (const { body } of blocks) {
-      visit(body, (node) => {
+    for (const { body, inline = [] } of blocks) {
+      visit({ type: 'root', children: [...inline, ...body.children] }, (node) => {
         if (!['link', 'definition', 'image'].includes(node.type)) return;
         const target = new URL(node.url, 'https://oros.invalid' + path + '.html');
         if (!['http:', 'https:', 'mailto:'].includes(target.protocol))
@@ -77,6 +86,7 @@ export function pages(entries, extension = '.html') {
         if (
           !destination ||
           (target.hash &&
+            !reservedIds.includes(decodeURIComponent(target.hash.slice(1))) &&
             !destination.some((block) => block.slug === decodeURIComponent(target.hash.slice(1))))
         ) {
           throw Error(path + ': unknown target ' + node.url);
