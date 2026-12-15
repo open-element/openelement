@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { createInstallCommand } from '@openelement/create/install-command';
-import { loadCollectionData } from '../lib/content.ts';
+import { loadCollectionData, renderArticles } from '../lib/content.ts';
 import { fileURLToPath } from 'node:url';
 import { articleCollections } from '../content-collections.ts';
 import { projectArticlePage } from '../app/site-ui/article-page-model.ts';
@@ -29,12 +29,17 @@ type ArticleContentPage = {
 };
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
 type ContentPages = Promise<readonly ArticleContentPage[]>;
+const rendered = await renderArticles(siteRoot + 'content/docs');
 const pagesByCollection: Partial<Record<ArticleCollection, ContentPages>> = {};
 const loadContentPages = (collection: ArticleCollection) =>
-  (pagesByCollection[collection] ??= loadCollectionData(collection, {
-    ...articleCollections[collection],
-    contentDir: `${siteRoot}/${articleCollections[collection].contentDir}`,
-  }) as ContentPages);
+  (pagesByCollection[collection] ??= loadCollectionData(
+    collection,
+    {
+      ...articleCollections[collection],
+      contentDir: `${siteRoot}/${articleCollections[collection].contentDir}`,
+    },
+    rendered,
+  ) as ContentPages);
 const collections = Object.keys(articleCollections) as ArticleCollection[];
 const tableGenerator = 'www/tools/generate-site-article-routes.ts';
 
