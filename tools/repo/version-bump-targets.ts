@@ -5,7 +5,7 @@ import { parse } from 'semver';
 import { join } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 import fastGlob from 'fast-glob';
-import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import { OROS_DIR, RETAINED_PACKAGE_NAMES, resolvePackageNames } from '../lib/release-roster.ts';
 import { readWorkspaceGlobs } from './workspace-tasks.ts';
 
 /** The version a package.json declares, or null when absent/invalid. */
@@ -35,20 +35,7 @@ export const PACKAGE_CONFIGS: readonly string[] = Object.freeze(
 /** Resolve a `--packages` name list to PACKAGE_CONFIGS paths (T7 per-package mode). */
 export function resolvePackageSubset(names: readonly string[]): string[] {
   const byShort = new Map(PACKAGE_CONFIGS.map((path) => [path.split('/')[1], path] as const));
-  const resolved: string[] = [];
-  for (const raw of names) {
-    const name = raw.trim();
-    const path = byShort.get(name.replace(/^@openelement\//, ''));
-    if (!path) {
-      throw new Error(
-        `unknown package "${name}" (expected ${[...byShort.keys()].join(', ')}, ` +
-          'optionally @openelement/-scoped)',
-      );
-    }
-    if (!resolved.includes(path)) resolved.push(path);
-  }
-  if (resolved.length === 0) throw new Error('--packages needs at least one package name');
-  return resolved;
+  return [...resolvePackageNames(names, byShort, ', optionally @openelement/-scoped')];
 }
 
 /** The embedded create-CLI version anchor. */
@@ -164,7 +151,7 @@ export async function workspaceMemberConfigPaths(root: string): Promise<string[]
     // no root manifest — nothing to stamp at the workspace root
   }
   for (const member of matched) {
-    if (excluded.has(member)) continue;
+    if (excluded.has(member) || member === OROS_DIR) continue;
     const path = `${member.replace(/\/+$/, '')}/package.json`;
     if (RELEASE_LINE_CONFIGS.has(path)) continue; // point 1-4 already owns it
     try {

@@ -11,7 +11,7 @@ import {
 
 const FRAMEWORK_PACKAGES = ['@openelement/router', '@openelement/element'] as const;
 
-/** Prove the published caret ranges first, then qualify the requested versions. */
+/** Prove the tagged ranges first, then qualify the requested versions. */
 export async function preparePublishedStarter(
   starter: string,
   context: string,
@@ -25,9 +25,10 @@ export async function preparePublishedStarter(
   };
   for (const name of FRAMEWORK_PACKAGES) {
     const actual = manifest.dependencies?.[name];
-    if (actual !== `^${version}`) {
+    const expected = (release.frameworkRange ?? '^') + version;
+    if (actual !== expected) {
       throw new Error(
-        `${context} dependency ${name}=${actual ?? '<missing>'}, expected ^${version}`,
+        `${context} dependency ${name}=${actual ?? '<missing>'}, expected ${expected}`,
       );
     }
     manifest.dependencies[name] = version;

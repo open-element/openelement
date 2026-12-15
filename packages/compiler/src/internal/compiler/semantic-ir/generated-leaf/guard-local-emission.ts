@@ -1,3 +1,4 @@
+import { emitLocal } from './setup-emission.ts';
 import type { FunctionModelBranchLocal } from '../../semantic-core/function-frontend.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
@@ -53,9 +54,26 @@ export function withGuardLocals<T>(
         continue;
       }
       const record = recordFor(state, local.initializer, records);
+      // A nested guard splits the authored block into distinct generated scopes.
+      // Do not accidentally capture a same-named outer local across that split.
+      const late =
+        record?.declarationForm === 'function' &&
+        record.reads.find(
+          ({ binding }) =>
+            binding.scope.path === local.binding.scope.path &&
+            !state.guardLocals?.has(bindingKey(binding)),
+        );
+      if (late) {
+        diag(
+          state,
+          'OEIR_LEAF_INVALID_BINDING',
+          `move '${late.name}' before the guard so '${name}' can capture it`,
+          late.span,
+        );
+        continue;
+      }
       if (record !== null && declareReads(state, record)) {
-        const keyword = local.assignments === undefined ? 'const' : 'let';
-        pushParts(state, [`${keyword} ${name} = (`, { record }, ');'], local.span);
+        emitLocal(state, name, record, local.span, local.assignments !== undefined);
         for (const assignment of local.assignments ?? []) {
           const write = recordFor(state, assignment, records);
           if (write !== null && declareReads(state, write)) {

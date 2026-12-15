@@ -319,6 +319,44 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
     "a: { default: false }, b: { default: false }, label: { default: '' }",
   );
 
+  test.each([
+    [
+      'function title() { return props.label; }',
+      'if (props.a) { HELPER return <p>{title()}</p>; } return null;',
+    ],
+    [
+      'function title() { return count.value; }',
+      'return <ul>{[1].map(item => { HELPER return <li>{title()}</li>; })}</ul>;',
+    ],
+  ])('diagnoses hidden reactive reads in %s', (helper, body) => {
+    const source =
+      guardPrefix +
+      `
+      import {signal} from '@openelement/element';
+      export default function P(props: {a:boolean; b:boolean; label:string}) {
+        const count = signal(0);
+        ${body.replace('HELPER', helper)}
+      }`;
+    expectRefusal(source, 'OEC9041', helper, 'pass the reactive value');
+  });
+
+  test('a helper cannot silently capture an outer binding across a split guard', () => {
+    const source =
+      guardPrefix +
+      `
+      export default function P(props: {a:boolean; b:boolean; label:string}) {
+        const label = "outer";
+        if (props.a) {
+          if (props.b) return null;
+          const label = props.label;
+          function display() { return label; }
+          return <p>{display()}</p>;
+        }
+        return <p>{label}</p>;
+      }`;
+    expect(() => compileElement(source, 'page-refusals')).toThrow("move 'label' before the guard");
+  });
+
   test('a guard then-branch with a side effect is refused at the block span', () => {
     const source =
       guardPrefix +

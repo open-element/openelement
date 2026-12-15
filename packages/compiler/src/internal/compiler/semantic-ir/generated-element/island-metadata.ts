@@ -61,6 +61,7 @@ export interface IslandMetadataFacts {
    */
   readonly clientOnly: boolean;
   readonly delegatesFocus: boolean;
+  readonly scoped?: true;
   /**
    * The sidecar declares a `styles` key (M09-2e / #1803). Presence, not the
    * list: the router's island scan owns the specifier admission. The compiler
@@ -154,6 +155,7 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
   let seenDelegatesFocus = false;
   let delegatesFocus = false;
   let delegatesFocusSpan: ts.Node | null = null;
+  let scoped = false;
   let declaresStyles = false;
   let styles: readonly string[] = [];
   let seenFormAssociated = false;
@@ -189,6 +191,7 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         ),
       };
     }
+    if (name === 'scopedElements') scoped = true;
     if (name === 'root') {
       if (seenRoot) {
         return {
@@ -463,6 +466,7 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
       // an absent key stay the SSR case.
       clientOnly: ssrExplicit === false || hydrateOnly,
       delegatesFocus,
+      ...(scoped ? { scoped: true } : {}),
       formAssociated,
       declaresStyles,
       styles,

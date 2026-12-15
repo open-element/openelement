@@ -125,64 +125,60 @@ async function claimFailure(
   html: string,
   bindings: Record<string, unknown>,
 ): Promise<ClaimFailure> {
-  const page = await newPage(FIXTURE);
-  try {
-    return (await page.evaluate(
-      ({ serverHtml, componentName, initialBindings }) => {
-        const globals = window as unknown as PageGlobals;
-        const runtime = globals.__oeRuntime;
-        const factories = globals.__oeModule;
+  await using page = await newPage(FIXTURE);
+  return (await page.evaluate(
+    ({ serverHtml, componentName, initialBindings }) => {
+      const globals = window as unknown as PageGlobals;
+      const runtime = globals.__oeRuntime;
+      const factories = globals.__oeModule;
 
-        document.body.innerHTML = '<div id="host"></div>';
-        const host = document.getElementById('host') as HTMLElement;
-        host.innerHTML = serverHtml;
+      document.body.innerHTML = '<div id="host"></div>';
+      const host = document.getElementById('host') as HTMLElement;
+      host.innerHTML = serverHtml;
 
-        const liveBindings: Record<string, PageSignal<unknown>> = {};
-        for (const [name, value] of Object.entries(initialBindings)) {
-          liveBindings[name] = runtime.signal(value);
-        }
+      const liveBindings: Record<string, PageSignal<unknown>> = {};
+      for (const [name, value] of Object.entries(initialBindings)) {
+        liveBindings[name] = runtime.signal(value);
+      }
 
-        const createRecipe = factories[`create${componentName}Recipe`];
-        if (createRecipe === undefined) throw new Error(`missing create${componentName}Recipe`);
-        const scope = new runtime.LifetimeScope();
-        const recipe = createRecipe(scope, {
-          props: {},
-          bindings: liveBindings,
-          propsChanged: runtime.signal(0),
-        });
+      const createRecipe = factories[`create${componentName}Recipe`];
+      if (createRecipe === undefined) throw new Error(`missing create${componentName}Recipe`);
+      const scope = new runtime.LifetimeScope();
+      const recipe = createRecipe(scope, {
+        props: {},
+        bindings: liveBindings,
+        propsChanged: runtime.signal(0),
+      });
 
-        let message: string | null = null;
-        let code: string | null = null;
-        let name: string | null = null;
-        let phase: string | null = null;
-        let severity: string | null = null;
-        let recoverable: boolean | null = null;
-        let hasFile = false;
-        try {
-          runtime.claimRecipe(scope, recipe, host);
-        } catch (caught) {
-          const error = caught as Error & {
-            readonly code?: unknown;
-            readonly phase?: unknown;
-            readonly severity?: unknown;
-            readonly recoverable?: unknown;
-          };
-          message = error.message;
-          code = typeof error.code === 'string' ? error.code : null;
-          name = error.name;
-          phase = typeof error.phase === 'string' ? error.phase : null;
-          severity = typeof error.severity === 'string' ? error.severity : null;
-          recoverable = typeof error.recoverable === 'boolean' ? error.recoverable : null;
-          hasFile = 'file' in error;
-        }
-        scope.dispose(false);
-        return { message, code, name, phase, severity, recoverable, hasFile };
-      },
-      { serverHtml: html, componentName: component, initialBindings: bindings },
-    )) as ClaimFailure;
-  } finally {
-    await page.close();
-  }
+      let message: string | null = null;
+      let code: string | null = null;
+      let name: string | null = null;
+      let phase: string | null = null;
+      let severity: string | null = null;
+      let recoverable: boolean | null = null;
+      let hasFile = false;
+      try {
+        runtime.claimRecipe(scope, recipe, host);
+      } catch (caught) {
+        const error = caught as Error & {
+          readonly code?: unknown;
+          readonly phase?: unknown;
+          readonly severity?: unknown;
+          readonly recoverable?: unknown;
+        };
+        message = error.message;
+        code = typeof error.code === 'string' ? error.code : null;
+        name = error.name;
+        phase = typeof error.phase === 'string' ? error.phase : null;
+        severity = typeof error.severity === 'string' ? error.severity : null;
+        recoverable = typeof error.recoverable === 'boolean' ? error.recoverable : null;
+        hasFile = 'file' in error;
+      }
+      scope.dispose(false);
+      return { message, code, name, phase, severity, recoverable, hasFile };
+    },
+    { serverHtml: html, componentName: component, initialBindings: bindings },
+  )) as ClaimFailure;
 }
 
 function expectAuthored(result: ClaimFailure, detail: string, position: Position): void {

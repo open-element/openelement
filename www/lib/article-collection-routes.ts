@@ -13,7 +13,7 @@
  *
  * They cannot share a module with the collection loader — `www/lib/content.ts`
  * and `www/content-collections.ts` pull Node-only dependencies (filesystem,
- * gray-matter, Shiki) that a page bundle must never contain — so the URL map
+ * Oros, Shiki) that a page bundle must never contain — so the URL map
  * lives here, dependency-free.
  *
  * `basePath` is the prefix of every article URL in the collection and must

@@ -211,7 +211,13 @@ const VERIFY = {
       steps: descriptorSteps(SOURCE).filter((step) => !COVERED_BEFORE_SOURCE.has(step)),
     },
     { name: 'workers', steps: ['@openelement/fixture-router-nitro#proof:workers'] },
-    { name: 'packed', steps: ['@openelement/tools-release#gate:packed'] },
+    {
+      name: 'packed',
+      steps: [
+        '@openelement/tools-release#gate:packed',
+        '@openelement/tools-release#consumer:packaged-site',
+      ],
+    },
   ],
 } as const satisfies GateDescriptor;
 
@@ -245,6 +251,8 @@ const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor =
         '@openelement/tools-release#consumer:packaged-router',
         '@openelement/tools-release#consumer:packaged-element',
         '@openelement/tools-release#consumer:packaged-ui',
+        '@openelement/tools-release#consumer:mixed-versions',
+        '@openelement/tools-release#consumer:packaged-oros',
         '@openelement/tools-release#consumer:packaged-unocss',
       ],
     },
@@ -258,8 +266,25 @@ const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor =
   ],
 });
 
+// Installed consumers have their own generator inputs but seal the same site.
+export const SITE_OUTPUT = {
+  name: 'site-output',
+  summary: 'Build the Router site, index its pages and seal the public output.',
+  phases: [
+    {
+      name: 'router',
+      steps: [
+        '@openelement/www#build:router:framework',
+        '@openelement/www#emit:reading-font-preloads',
+      ],
+    },
+    { name: 'seal', steps: ['@openelement/www#pagefind', '@openelement/www#emit:sitemap'] },
+  ],
+} as const satisfies GateDescriptor;
+
 /** Every descriptor the coordinator can run, keyed by its CLI name. */
 export const GATE_DESCRIPTORS: Readonly<Record<string, GateDescriptor>> = {
+  [SITE_OUTPUT.name]: SITE_OUTPUT,
   release: RELEASE,
   source: SOURCE,
   verify: VERIFY,

@@ -1,5 +1,6 @@
 import { win32 } from 'node:path';
 import { expect, test } from 'vitest';
+import { renderApiReference } from '@openelement/oros/reference';
 import { apiReference } from '../app/data/_generated-api-reference.ts';
 import { englishExportOverrides } from '../app/data/api-reference-en.ts';
 import { apiReferencePreview, apiReferenceSourceKey } from '../app/data/api-reference-previews.ts';
@@ -81,4 +82,26 @@ test('the reference distinguishes file configuration from the Vite plugin and pl
   expect(config.renderer).toBe('"native"');
   expect(plugin.renderer).toBe(config.renderer);
   expect(options('api-router-server-runtime-createRequestScope')).toEqual({});
+});
+
+test('the reference escapes authored text and preserves a unique fragment for every re-export', () => {
+  const item = { name: 'read', summary: '<script>unsafe()</script>', preview: 'read<T>()' };
+  const render = (anchor: string) =>
+    renderApiReference([
+      {
+        id: 'reader',
+        name: 'reader',
+        subpaths: [
+          { label: 'root', exports: [{ ...item, anchor: 'read' }] },
+          { label: './client', exports: [{ ...item, anchor }] },
+        ],
+      },
+    ]);
+  const html = render('read-client');
+  expect(html).toContain('id="read-client"');
+  expect(html).toContain('href="#read"');
+  expect(html.match(/&lt;script/g)).toHaveLength(1);
+  expect(html).not.toContain('<script>');
+  expect(() => render('read')).toThrow(/duplicate/);
+  expect(() => render('bad" onclick="')).toThrow(/invalid/);
 });

@@ -211,39 +211,35 @@ describe('M08 input SSR → parse → pre-claim user edit → claim (Chromium LO
   });
 
   test('claim preserves live value/focus/selection and the default seed with 0 mutations', async () => {
-    const page = await newPage(FIELD_FIXTURE);
-    try {
-      const result = await runClaim(page, FIELD_HTML, EXPECTED_FIELD_HTML, true);
-      expect(result.error).toBeNull();
-      expect(result.mutations).toEqual([]);
-      expect(result.sameInput).toBe(true);
-      expect(result.sameSection).toBe(true);
-      expect(result.focused).toBe(true);
-      expect(result.selection).toEqual({ start: 2, end: 6, direction: 'forward' });
-      // The live property is the user's, not the server seed.
-      expect(result.value).toBe('typed by user');
-      // The attribute/default seed stays the server value; the claim did not
-      // copy the user's live input into it to fake a user-input seed.
-      expect(result.defaultValue).toBe('hello');
-      expect(result.valueAttribute).toBe('hello');
-      expect(result.attributeOrder).toEqual(['id', 'value', 'data-kind', 'data-tone', 'required']);
-      expect(result.attributeValues).toMatchObject({
-        id: 'field',
-        value: 'hello',
-        'data-kind': 'seed',
-        'data-tone': 'warm',
-        required: '',
-      });
-      expect(result.text).toBe('x');
-      expect(result.textAfterUpdate).toBe('next');
-      // An unrelated dynamic-text update does not clobber the user's input.
-      expect(result.valueAfterUpdate).toBe('typed by user');
-      expect(result.selectionAfterUpdate).toEqual({ start: 2, end: 6, direction: 'forward' });
-      expect(result.focusedAfterUpdate).toBe(true);
-      expect(result.domAfterDispose).toBe(true);
-    } finally {
-      await page.close();
-    }
+    await using page = await newPage(FIELD_FIXTURE);
+    const result = await runClaim(page, FIELD_HTML, EXPECTED_FIELD_HTML, true);
+    expect(result.error).toBeNull();
+    expect(result.mutations).toEqual([]);
+    expect(result.sameInput).toBe(true);
+    expect(result.sameSection).toBe(true);
+    expect(result.focused).toBe(true);
+    expect(result.selection).toEqual({ start: 2, end: 6, direction: 'forward' });
+    // The live property is the user's, not the server seed.
+    expect(result.value).toBe('typed by user');
+    // The attribute/default seed stays the server value; the claim did not
+    // copy the user's live input into it to fake a user-input seed.
+    expect(result.defaultValue).toBe('hello');
+    expect(result.valueAttribute).toBe('hello');
+    expect(result.attributeOrder).toEqual(['id', 'value', 'data-kind', 'data-tone', 'required']);
+    expect(result.attributeValues).toMatchObject({
+      id: 'field',
+      value: 'hello',
+      'data-kind': 'seed',
+      'data-tone': 'warm',
+      required: '',
+    });
+    expect(result.text).toBe('x');
+    expect(result.textAfterUpdate).toBe('next');
+    // An unrelated dynamic-text update does not clobber the user's input.
+    expect(result.valueAfterUpdate).toBe('typed by user');
+    expect(result.selectionAfterUpdate).toEqual({ start: 2, end: 6, direction: 'forward' });
+    expect(result.focusedAfterUpdate).toBe(true);
+    expect(result.domAfterDispose).toBe(true);
   });
 
   test('a reordered static attribute seed fails closed and keeps the user edit', async () => {
@@ -252,24 +248,20 @@ describe('M08 input SSR → parse → pre-claim user edit → claim (Chromium LO
       '<input value="hello" id="field"',
     );
     expect(reordered).not.toBe(EXPECTED_FIELD_HTML);
-    const page = await newPage(FIELD_FIXTURE);
-    try {
-      const result = await runClaim(page, reordered, EXPECTED_FIELD_HTML, true);
-      expect(result.error).toContain('OEIR_LEAF_CLAIM_MISMATCH');
-      expect(result.error).toContain('out of order');
-      expect(result.mutations).toEqual([]);
-      expect(result.sameInput).toBe(true);
-      expect(result.value).toBe('typed by user');
-      expect(result.defaultValue).toBe('hello');
-      expect(result.focused).toBe(true);
-      expect(result.selection).toEqual({ start: 2, end: 6, direction: 'forward' });
-      expect(result.text).toBe('x');
-      expect(result.textAfterUpdate).toBe('x');
-      expect(result.valueAfterUpdate).toBe('typed by user');
-      expect(result.domAfterDispose).toBe(true);
-    } finally {
-      await page.close();
-    }
+    await using page = await newPage(FIELD_FIXTURE);
+    const result = await runClaim(page, reordered, EXPECTED_FIELD_HTML, true);
+    expect(result.error).toContain('OEIR_LEAF_CLAIM_MISMATCH');
+    expect(result.error).toContain('out of order');
+    expect(result.mutations).toEqual([]);
+    expect(result.sameInput).toBe(true);
+    expect(result.value).toBe('typed by user');
+    expect(result.defaultValue).toBe('hello');
+    expect(result.focused).toBe(true);
+    expect(result.selection).toEqual({ start: 2, end: 6, direction: 'forward' });
+    expect(result.text).toBe('x');
+    expect(result.textAfterUpdate).toBe('x');
+    expect(result.valueAfterUpdate).toBe('typed by user');
+    expect(result.domAfterDispose).toBe(true);
   });
 
   test.each([
@@ -286,74 +278,70 @@ describe('M08 input SSR → parse → pre-claim user edit → claim (Chromium LO
   ])(
     'bound input with SSR $seed, edit $edit, and initial model $initial',
     async ({ seed, edit, initial, claimedValue }) => {
-      const page = await newPage(FIELD_FIXTURE);
-      try {
-        const html = ssr(FIELD_FIXTURE.loaded, 'PropertyField')({ value: seed, label: 'initial' });
-        const result = await page.evaluate(
-          ({ html, edit, initial }) => {
-            const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
-              __oeRuntime: Pick<typeof compiledRuntime, 'claimRecipe'> & {
-                LifetimeScope: new () => LifetimeScope;
-                signal: typeof nodeSignal;
-              };
-              __oeModule: {
-                createPropertyFieldRecipe(
-                  owner: LifetimeScope,
-                  hostRecord: {
-                    props: { value: string; label: string };
-                    propsChanged: ReturnType<typeof nodeSignal<number>>;
-                  },
-                ): Parameters<typeof compiledRuntime.claimRecipe>[1];
-              };
+      await using page = await newPage(FIELD_FIXTURE);
+      const html = ssr(FIELD_FIXTURE.loaded, 'PropertyField')({ value: seed, label: 'initial' });
+      const result = await page.evaluate(
+        ({ html, edit, initial }) => {
+          const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+            __oeRuntime: Pick<typeof compiledRuntime, 'claimRecipe'> & {
+              LifetimeScope: new () => LifetimeScope;
+              signal: typeof nodeSignal;
             };
-            const host = document.createElement('div');
-            host.innerHTML = html;
-            document.body.append(host);
-            const form = host.querySelector('form')!;
-            const field = form.querySelector('input')!;
-            const label = form.querySelector('output')!;
-            if (edit !== null) field.value = edit;
+            __oeModule: {
+              createPropertyFieldRecipe(
+                owner: LifetimeScope,
+                hostRecord: {
+                  props: { value: string; label: string };
+                  propsChanged: ReturnType<typeof nodeSignal<number>>;
+                },
+              ): Parameters<typeof compiledRuntime.claimRecipe>[1];
+            };
+          };
+          const host = document.createElement('div');
+          host.innerHTML = html;
+          document.body.append(host);
+          const form = host.querySelector('form')!;
+          const field = form.querySelector('input')!;
+          const label = form.querySelector('output')!;
+          if (edit !== null) field.value = edit;
 
-            const props = { value: initial, label: 'initial' };
-            const propsChanged = runtime.signal(0);
-            const scope = new runtime.LifetimeScope();
-            const claimed = runtime.claimRecipe(
-              scope,
-              factories.createPropertyFieldRecipe(scope, { props, propsChanged }),
-              host,
-            );
-            const afterClaim = {
-              sameNode: host.querySelector('input') === field,
-              value: field.value,
-              defaultValue: field.defaultValue,
-            };
-            props.label = 'changed label';
-            propsChanged.value++;
-            const afterUnrelatedUpdate = { value: field.value, label: label.textContent };
-            props.value = 'bound update';
-            propsChanged.value++;
-            const afterBoundUpdate = { value: field.value, defaultValue: field.defaultValue };
-            form.reset();
-            const afterReset = field.value;
-            claimed.dispose(false);
-            return { afterClaim, afterUnrelatedUpdate, afterBoundUpdate, afterReset };
-          },
-          { html, edit, initial },
-        );
-        expect(result.afterClaim).toEqual({
-          sameNode: true,
-          value: claimedValue,
-          defaultValue: seed,
-        });
-        expect(result.afterUnrelatedUpdate).toEqual({
-          value: claimedValue,
-          label: 'changed label',
-        });
-        expect(result.afterBoundUpdate).toEqual({ value: 'bound update', defaultValue: seed });
-        expect(result.afterReset).toBe(seed);
-      } finally {
-        await page.close();
-      }
+          const props = { value: initial, label: 'initial' };
+          const propsChanged = runtime.signal(0);
+          const scope = new runtime.LifetimeScope();
+          const claimed = runtime.claimRecipe(
+            scope,
+            factories.createPropertyFieldRecipe(scope, { props, propsChanged }),
+            host,
+          );
+          const afterClaim = {
+            sameNode: host.querySelector('input') === field,
+            value: field.value,
+            defaultValue: field.defaultValue,
+          };
+          props.label = 'changed label';
+          propsChanged.value++;
+          const afterUnrelatedUpdate = { value: field.value, label: label.textContent };
+          props.value = 'bound update';
+          propsChanged.value++;
+          const afterBoundUpdate = { value: field.value, defaultValue: field.defaultValue };
+          form.reset();
+          const afterReset = field.value;
+          claimed.dispose(false);
+          return { afterClaim, afterUnrelatedUpdate, afterBoundUpdate, afterReset };
+        },
+        { html, edit, initial },
+      );
+      expect(result.afterClaim).toEqual({
+        sameNode: true,
+        value: claimedValue,
+        defaultValue: seed,
+      });
+      expect(result.afterUnrelatedUpdate).toEqual({
+        value: claimedValue,
+        label: 'changed label',
+      });
+      expect(result.afterBoundUpdate).toEqual({ value: 'bound update', defaultValue: seed });
+      expect(result.afterReset).toBe(seed);
     },
   );
 });

@@ -254,7 +254,12 @@ function buildClassDeclaration(
               },
             }
           : {}),
-        members: [],
+        members: (declaration.propertyOnly ?? []).map(({ name, type, default: value }) => ({
+          kind: 'field',
+          name,
+          type: { text: type },
+          default: JSON.stringify(value),
+        })),
         ...(attributes.length > 0 ? { attributes } : {}),
         ...(events.length > 0 ? { events } : {}),
         ...(slots.length > 0 ? { slots } : {}),

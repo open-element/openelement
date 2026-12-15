@@ -1,9 +1,10 @@
 /** Derive article page modules and their test inventory from localized content. */
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readIfPresent } from './lib/generated-files.ts';
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
-import { loadCollectionData } from '../lib/content.ts';
+import { collectionData } from '../app/data/articles.ts';
 import { articleCollections } from '../content-collections.ts';
 
 type ArticleCollection = keyof typeof articleCollections;
@@ -111,15 +112,10 @@ export function routeSetFor(
  * rendering is skipped (only frontmatter and locale-suffixed slugs are read),
  * like the nav generator does.
  */
-async function collectRoutes(): Promise<ArticleRoute[]> {
+function collectRoutes(): ArticleRoute[] {
   const routes: ArticleRoute[] = [];
   for (const collection of collectionNames) {
-    const options = articleCollections[collection];
-    const entries = await loadCollectionData(collection, {
-      ...options,
-      contentDir: join(siteRoot, options.contentDir),
-      markdown: (content: string) => content,
-    });
+    const entries = collectionData[collection].pages;
     routes.push(...routeSetFor(collection, entries));
   }
   return routes.sort(
@@ -146,17 +142,7 @@ import {
 import { ArticleRouteView } from '../../site-ui/article-route-view.tsx';
 
 export function ${pageComponentName}(props: ArticleViewProps) {
-  return (
-    <ArticleRouteView
-      articleHidden={props.articleHidden}
-      metadata={props.metadata}
-      navigation={props.navigation}
-      railItems={props.railItems}
-      locale={props.locale}
-      articleHtml={props.articleHtml}
-      notFoundRows={props.notFoundRows}
-    />
-  );
+  return <ArticleRouteView {...props} />;
 }
 
 export default definePage(${pageComponentName}, {
@@ -242,21 +228,13 @@ export function managedDirectories(): Map<string, number> {
   return dirs;
 }
 
-async function readIfPresent(path: string): Promise<string | undefined> {
-  try {
-    return await readFile(path, 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Write or check every planned artifact. Only runs as the entry module: the
  * file also exports its pure rules for tests, and importing them must never
  * write to the tree.
  */
 async function main(): Promise<void> {
-  const routes = await collectRoutes();
+  const routes = collectRoutes();
   const expected = new Map(planFiles(routes).map((file) => [file.rel, file.content]));
 
   /** Generated files already on disk for routes that no longer have content. */
@@ -325,15 +303,15 @@ async function main(): Promise<void> {
     }
     console.log(`article routes check passed (${routes.length} article(s)).`);
   } else {
-    for (const [rel, content] of expected) {
+    for (const rel of drift) {
       const path = join(siteRoot, rel);
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, content);
+      await writeFile(path, expected.get(rel)!);
     }
     for (const rel of stale) await rm(join(siteRoot, rel));
     console.log(
-      `article routes written: ${routes.length} article(s) -> ${routes.length} route module(s) ` +
-        `and the route table${stale.length > 0 ? `; ${stale.length} stale file(s) removed` : ''}.`,
+      `article routes checked: ${routes.length} article(s) -> ${routes.length} route module(s) ` +
+        `and the route table, ${drift.length} updated${stale.length > 0 ? `; ${stale.length} stale file(s) removed` : ''}.`,
     );
   }
 }

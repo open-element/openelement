@@ -1,5 +1,6 @@
 /** WWW supported API reference page. */
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
+import { renderApiReference } from '@openelement/oros/reference';
 import { definePage } from '@openelement/router';
 import { siteHead } from '#site-ui/head.ts';
 import { normalizeSiteHref, siteHref } from '#site-ui/site-url.ts';
@@ -70,6 +71,8 @@ export interface ApiElementItem {
   module: string;
   /** Locale label shown only for manifest status 'experimental'; else empty. */
   status: string;
+  properties: string;
+  propertiesLabel: string;
   attributes: string;
   events: string;
   slots: string;
@@ -235,154 +238,76 @@ const exportTags: Record<string, string> = {
 
 // Render all records at build time. Native fragments still target every import
 // inside its package's scrolling pane when JavaScript is unavailable.
-function renderReferenceGroupsHtml(
-  locale: Locale,
-  requiredLabel: string,
-  optionalLabel: string,
-): string {
-  const unit = locale === 'zh' ? '个导出' : 'exports';
-  const regionLabel = locale === 'zh' ? '导出列表' : 'export list';
-  const continueLabel = locale === 'zh' ? '继续向下阅读' : 'Continue reading';
-  const topLabel = locale === 'zh' ? '回到列表开头' : 'Back to list top';
-  const browseLabel = locale === 'zh' ? '随页面滚动此列表' : 'Scroll this list with the page';
-  const sourceLabel = locale === 'zh' ? '英文源码说明' : 'Source notes';
-  const optionsLabel = locale === 'zh' ? '参数选项和源码位置' : 'Options and source location';
-  const rootLabel = locale === 'zh' ? '顶层导出' : 'root export';
-  const scopeHint =
-    locale === 'zh' ? '↑ ↓ 选择 · Tab 查看 · Esc 返回' : '↑ ↓ Select · Tab inspect · Esc return';
-  const escapeText = (value: string): string =>
-    value.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
-  const escapeAttribute = (value: string): string => escapeText(value).replaceAll('"', '&quot;');
-  const formActionsHref = siteHref(
-    locale === 'zh'
-      ? '/guide/routing-and-data#表单-action'
-      : '/guide/routing-and-data#form-actions',
-    locale,
-  );
-  const inlineLink = (href: string, label: string) =>
-    `<a class="underline" href="${escapeAttribute(href)}">${escapeText(label)}</a>`;
-  const summaryHtml = (summary: string) =>
-    escapeText(summary)
-      .replaceAll('"Form actions" section', inlineLink(formActionsHref, '"Form actions" section'))
-      .replaceAll(
-        'see ProblemDetails.',
-        `see ${inlineLink('#api-protocol-root-ProblemDetails', 'ProblemDetails')}.`,
-      )
-      .replaceAll(
-        'See `ActionResult` for',
-        `See ${inlineLink('#api-protocol-root-ActionResult', 'ActionResult')} for`,
-      );
-  const optionLine = (
-    options: readonly {
-      name: string;
-      type: string;
-      required: boolean;
-      description: string;
-    }[],
-  ): string =>
-    options
-      .map((option) => {
-        const marker = option.required ? requiredLabel : optionalLabel;
-        const description = escapeText(option.description);
-        const sourceNote =
-          description && (locale === 'zh' ? `<span lang="en">${description}</span>` : description);
-        const signature = `${escapeText(option.name)}${option.required ? '' : '?'}: ${escapeText(option.type)}`;
-        return `${signature} (${marker})${sourceNote ? ` — ${sourceNote}` : ''}`;
-      })
-      .join('; ');
-  // Keep every import searchable, but share notes for identical declarations
-  // across all re-exports, including those from another package.
-  const documentedExports = new Map<string, { anchor: string; pkg: string; entry: string }>();
-  const groups = apiReference.packages
-    .map((pkg) => {
-      const rows = pkg.subpaths
-        .flatMap((subpath) =>
-          subpath.exports.map((exported) => {
-            const { anchor, ...declaration } = exported;
-            const preview = apiReferencePreview(exported, locale);
-            const functionLink =
-              exported.anchor === 'api-router-root-definePage'
-                ? ' ' +
-                  inlineLink(
-                    `https://github.com/open-element/openelement/blob/main/${exported.source.path}#L${exported.source.line}`,
-                    locale === 'zh' ? '查看重载声明' : 'View overload declarations',
-                  )
-                : '';
-            const sourceLocation = `<span class="ref-source">${escapeText(exported.source.path)}:${exported.source.line}</span>`;
-            const hasNotes = !!exported.summary && preview !== exported.summary;
-            let details = sourceLocation;
-            if (hasNotes || exported.options.length > 0) {
-              const key = JSON.stringify(declaration);
-              const documented = documentedExports.get(key);
-              if (documented) {
-                const entry =
-                  documented.pkg === pkg.name
-                    ? documented.entry
-                    : `${documented.pkg} · ${documented.entry}`;
-                const label =
-                  locale === 'zh' ? `完整说明（${entry}）` : `Full reference (${entry})`;
-                details = `<a class="ref-detail-toggle inline-flex items-center underline" href="#${escapeAttribute(documented.anchor)}" data-pagefind-ignore>${escapeText(label)}</a>`;
-              } else {
-                documentedExports.set(key, {
-                  anchor,
-                  pkg: pkg.name,
-                  entry: subpath.label === 'root' ? rootLabel : subpath.label,
-                });
-                const options = optionLine(exported.options);
-                details =
-                  `<details class="ref-detail"><summary class="ref-detail-toggle" data-pagefind-ignore>${hasNotes ? sourceLabel : optionsLabel}</summary>` +
-                  (hasNotes
-                    ? `<p class="ref-summary" lang="en">${summaryHtml(exported.summary)}</p>`
-                    : '') +
-                  (options ? `<p class="ref-options">${options}</p>` : '') +
-                  `${sourceLocation}</details>`;
+function renderReferenceGroupsHtml(locale: Locale): string {
+  const zh = locale === 'zh';
+  const { requiredLabel, optionalLabel } = content[locale];
+  const packages = apiReference.packages.map(({ id, name, subpaths }) => ({
+    id,
+    name,
+    subpaths: subpaths.map(({ label, exports }) => ({
+      label,
+      exports: exports.map((item) => ({
+        ...item,
+        preview: apiReferencePreview(item, locale),
+        tags: [item.kind, item.stability]
+          .filter(Boolean)
+          .map((tag) => (zh ? (exportTags[tag] ?? tag) : tag))
+          .join(' · '),
+        link:
+          item.anchor === 'api-router-root-definePage'
+            ? {
+                href: `https://github.com/open-element/openelement/blob/main/${item.source.path}#L${item.source.line}`,
+                label: zh ? '查看重载声明' : 'View overload declarations',
               }
-            }
-            const tags = [exported.kind, exported.stability]
-              .filter(Boolean)
-              .map((tag) => (locale === 'zh' ? (exportTags[tag] ?? tag) : tag))
-              .join(' · ');
-            return (
-              `<li class="ref-row" id="${escapeAttribute(exported.anchor)}" tabindex="-1">` +
-              `<div>` +
-              `<span class="ref-name">${escapeText(exported.name)}</span>` +
-              (tags === '' ? '' : `<span class="ref-tags">${escapeText(tags)}</span>`) +
-              `</div>` +
-              `<span class="ref-container">${escapeText(pkg.name)} · ${escapeText(subpath.label)}</span>` +
-              (preview ? `<p class="ref-summary">${summaryHtml(preview)}${functionLink}</p>` : '') +
-              (exported.signature === exported.name
-                ? ''
-                : `<pre class="ref-sig" tabindex="-1"><code>${escapeText(exported.signature)}</code></pre>`) +
-              details +
-              `</li>`
-            );
-          }),
+            : undefined,
+      })),
+    })),
+  }));
+  return renderApiReference(packages, {
+    requiredLabel,
+    optionalLabel,
+    sourceLang: 'en',
+    lang: locale,
+    ...(zh && {
+      unit: '个导出',
+      regionLabel: '导出列表',
+      sourceLabel: '英文源码说明',
+      optionsLabel: '参数选项和源码位置',
+      rootLabel: '顶层导出',
+      fullReference: (entry) => `完整说明（${entry}）`,
+    }),
+    controls: {
+      hintId: 'export-keyboard-hint',
+      browse: zh ? '随页面滚动此列表' : 'Scroll this list with the page',
+      more: zh ? '继续向下阅读' : 'Continue reading',
+      top: zh ? '回到列表开头' : 'Back to list top',
+      hint: zh ? '↑ ↓ 选择 · Tab 查看 · Esc 返回' : '↑ ↓ Select · Tab inspect · Esc return',
+      buttonClass:
+        'min-h-11 w-full cursor-pointer px-4 text-start text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+      hintClass:
+        'm-0 flex flex-wrap justify-between gap-x-2 gap-y-1 px-4 pb-3 text-xs text-muted-foreground',
+    },
+    inline: (value) =>
+      value
+        .split(
+          /("Form actions" section|(?<=see )ProblemDetails(?=\.)|(?<=See )`ActionResult`(?= for))/,
         )
-        .join('');
-      const count = pkg.subpaths.reduce((total, subpath) => total + subpath.exports.length, 0);
-      const packageHeading = escapeText(pkg.name).replace('/', '/<wbr>');
-      return (
-        `<section class="ref-group" aria-labelledby="ref-${pkg.id}-title" data-ref-package="${escapeAttribute(pkg.name)}">` +
-        `<div class="ref-group-head">` +
-        `<h3 class="ref-group-title" id="ref-${pkg.id}-title">${packageHeading}</h3>` +
-        `<span class="ref-group-count">${count} ${unit}</span>` +
-        `</div>` +
-        `<button type="button" class="ref-browse min-h-11 w-full cursor-pointer px-4 text-start text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" ` +
-        `data-ref-browse aria-controls="ref-${pkg.id}-exports" aria-describedby="ref-${pkg.id}-title" aria-pressed="false" hidden>${browseLabel}</button>` +
-        `<div id="ref-${pkg.id}-exports" class="ref-group-scroll" role="region" tabindex="0" ` +
-        `aria-label="${escapeAttribute(pkg.name)} — ${regionLabel}" aria-describedby="export-keyboard-hint">` +
-        `<ul role="list" class="ref-list">${rows}</ul>` +
-        `</div>` +
-        `<div class="border-t border-border bg-muted" data-ref-controls hidden>` +
-        `<button type="button" class="min-h-11 w-full cursor-pointer px-4 text-start text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" ` +
-        `aria-controls="ref-${pkg.id}-exports" data-ref-continue data-ref-more="${continueLabel}" data-ref-top="${topLabel}">${continueLabel}</button>` +
-        `<p class="m-0 flex flex-wrap justify-between gap-x-2 gap-y-1 px-4 pb-3 text-xs text-muted-foreground"><span>${scopeHint}</span><span data-ref-position></span></p>` +
-        `</div>` +
-        `</section>`
-      );
-    })
-    .join('');
-  return groups;
+        .map((label) => {
+          if (label === '"Form actions" section')
+            return {
+              label,
+              href: siteHref(
+                zh ? '/guide/routing-and-data#表单-action' : '/guide/routing-and-data#form-actions',
+                locale,
+              ),
+            };
+          if (label === 'ProblemDetails')
+            return { label, href: '#api-protocol-root-ProblemDetails' };
+          if (label === '`ActionResult`')
+            return { label: 'ActionResult', href: '#api-protocol-root-ActionResult' };
+          return label;
+        }),
+  });
 }
 
 interface GeneratedElementDetail {
@@ -440,7 +365,8 @@ function detailLine(details: readonly GeneratedElementDetail[]): string {
     .map((detail) => {
       const name = detail.name === '' ? '(default)' : (detail.name ?? '');
       const type = typeof detail.type === 'string' && detail.type !== '' ? `: ${detail.type}` : '';
-      const fallback = typeof detail.default === 'string' ? ` = ${detail.default}` : '';
+      const initial = detail.type === 'string' ? JSON.stringify(detail.default) : detail.default;
+      const fallback = typeof initial === 'string' ? ` = ${initial}` : '';
       const description =
         typeof detail.description === 'string' && detail.description !== ''
           ? ` — ${brandProse(detail.description)}`
@@ -451,13 +377,7 @@ function detailLine(details: readonly GeneratedElementDetail[]): string {
 }
 
 /** Per-element detail rows from the generated compiler-manifest records. */
-function projectElementEntries(labels: {
-  attributes: string;
-  events: string;
-  slots: string;
-  parts: string;
-  experimental: string;
-}): ApiElementItem[] {
+function projectElementEntries(labels: (typeof content)[Locale]): ApiElementItem[] {
   return apiReference.elements.map((element) => ({
     key: element.anchor,
     anchor: element.anchor,
@@ -467,15 +387,17 @@ function projectElementEntries(labels: {
     layer: element.layer,
     hydrate: element.hydrate,
     module: element.module,
-    status: element.status === 'experimental' ? labels.experimental : '',
+    status: element.status === 'experimental' ? labels.experimentalLabel : '',
+    properties: detailLine(element.propertyOnly),
+    propertiesLabel: element.propertyOnly.length ? labels.propertiesLabel : '',
     attributes: detailLine(element.attributes),
     events: detailLine(element.events),
     slots: detailLine(element.slots),
     cssParts: detailLine(element.cssParts),
-    attributesLabel: labels.attributes,
-    eventsLabel: labels.events,
-    slotsLabel: labels.slots,
-    partsLabel: labels.parts,
+    attributesLabel: element.attributes.length ? labels.attributesLabel : '',
+    eventsLabel: element.events.length ? labels.eventsLabel : '',
+    slotsLabel: element.slots.length ? labels.slotsLabel : '',
+    partsLabel: element.cssParts.length ? labels.partsLabel : '',
   }));
 }
 
@@ -513,8 +435,10 @@ const content = {
     changelogLabel: 'See published versions in the changelog',
     s4Index: '05 / element reference',
     s4Title: 'Custom elements',
-    s4Copy: 'Check the attributes, events, slots and CSS parts of each @openelement/ui element.',
-    attributesLabel: 'Attributes',
+    s4Copy:
+      'Check the attributes, properties, events, slots and CSS parts of each @openelement/ui element.',
+    attributesLabel: 'HTML attributes',
+    propertiesLabel: 'JS-only properties',
     eventsLabel: 'Events',
     slotsLabel: 'Slots',
     partsLabel: 'CSS parts',
@@ -565,7 +489,8 @@ const content = {
     s4Index: '05 / 元素参考',
     s4Title: '自定义元素',
     s4Copy: '查看 @openelement/ui 各组件的属性、事件、插槽和 CSS parts。',
-    attributesLabel: '属性',
+    attributesLabel: 'HTML 属性',
+    propertiesLabel: '仅限 JS 的属性',
     eventsLabel: '事件',
     slotsLabel: '插槽',
     partsLabel: 'CSS parts',
@@ -771,6 +696,10 @@ export function ReferencePage(props: {
                     {element.attributes}
                   </span>
                   <span>
+                    <b>{element.propertiesLabel}</b>
+                    {element.properties}
+                  </span>
+                  <span>
                     <b>{element.eventsLabel}</b>
                     {element.events}
                   </span>
@@ -848,9 +777,7 @@ export default definePage(ReferencePage, {
       s3Copy: t.s3Copy,
       changelogLabel: t.changelogLabel,
       changelogHref: siteHref('/changelog', resolved),
-      exportsHtml: trustedHtml(
-        renderReferenceGroupsHtml(resolved, t.requiredLabel, t.optionalLabel),
-      ),
+      exportsHtml: trustedHtml(renderReferenceGroupsHtml(resolved)),
       s5Index: t.s5Index,
       s5Title: t.s5Title,
       s5Copy: t.s5Copy,
@@ -861,13 +788,7 @@ export default definePage(ReferencePage, {
       s4Index: t.s4Index,
       s4Title: t.s4Title,
       s4Copy: t.s4Copy,
-      elementEntries: projectElementEntries({
-        attributes: t.attributesLabel,
-        events: t.eventsLabel,
-        slots: t.slotsLabel,
-        parts: t.partsLabel,
-        experimental: t.experimentalLabel,
-      }),
+      elementEntries: projectElementEntries(t),
       locale: resolved,
     };
   },

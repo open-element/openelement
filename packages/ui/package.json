@@ -1,6 +1,6 @@
 {
   "name": "@openelement/ui",
-  "version": "1.0.0-alpha.19",
+  "version": "1.0.0-alpha.20",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -11,6 +11,7 @@
     "./open-theme-toggle": "./src/open-theme-toggle.tsx",
     "./open-dialog": "./src/open-dialog.tsx",
     "./open-dropdown": "./src/open-dropdown.tsx",
+    "./theme": "./src/theme-contract.ts",
     "./theme.css": "./src/theme.css"
   },
   "files": [

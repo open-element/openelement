@@ -90,6 +90,7 @@ export class FunctionFrontendBuilder {
   declare buildContextProvider: LifecycleMethods['buildContextProvider'];
   declare useContextIntrinsicImport: LifecycleMethods['useContextIntrinsicImport'];
   declare buildContextConsumer: LifecycleMethods['buildContextConsumer'];
+  declare buildLocalHelper: DeclarationMethods['buildLocalHelper'];
   declare buildDeclaration: DeclarationMethods['buildDeclaration'];
   declare useHostIntrinsicImport: DeclarationMethods['useHostIntrinsicImport'];
   declare buildHostAccess: DeclarationMethods['buildHostAccess'];
@@ -258,6 +259,12 @@ export class FunctionFrontendBuilder {
       this.currentPropsMemberDefaults = this.resolvePropsMemberDefaults(propsParameter.bindings);
     }
 
+    let snapshot: FunctionExpressionRef | undefined;
+    if (propsParameter.kind === 'snapshot' && propsParameter.computed) {
+      const ref = this.expression(propsParameter.pattern, 'setup');
+      if (!ref) return null;
+      snapshot = ref;
+    }
     const resources: FunctionModelResource[] = [];
     const conditions: FunctionExpressionRef[] = [];
     let conditionBindings: SetupConditionBindings | undefined;
@@ -322,7 +329,10 @@ export class FunctionFrontendBuilder {
       propsParam,
       ...(propsParameter.kind === 'snapshot' && {
         propsPattern: {
-          source: propsParameter.pattern.getText(this.sourceFile),
+          ...(snapshot && { expression: snapshot }),
+          source: snapshot
+            ? this.registry.get(snapshot.id)!.lowered
+            : propsParameter.pattern.getText(this.sourceFile),
           // EVERY leaf the admitted pattern binds, in written order, each with
           // its OWN identifier span — the classifier's walk already recorded the
           // nested leaves and rest names, so the model never re-derives the
@@ -462,7 +472,10 @@ export class FunctionFrontendBuilder {
     return defaults.size === 0 ? null : defaults;
   }
 
-  buildBranchLocals(statement: ts.VariableStatement): readonly FunctionModelBranchLocal[] {
+  buildBranchLocals(
+    statement: ts.VariableStatement | ts.FunctionDeclaration,
+  ): readonly FunctionModelBranchLocal[] {
+    if (ts.isFunctionDeclaration(statement)) return this.buildLocalHelper(statement);
     const locals: FunctionModelBranchLocal[] = [];
     if (!(statement.declarationList.flags & ts.NodeFlags.Const)) {
       this.fail(statement, CODES.statement, 'a guarded local must be a const declaration');

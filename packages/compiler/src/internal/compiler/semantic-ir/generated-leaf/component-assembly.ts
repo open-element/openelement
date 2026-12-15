@@ -28,6 +28,7 @@ import {
   type ExpressionPlacement,
   type RetentionPlan,
   fragmentLineCount,
+  shiftGeneratedLines,
   moduleUsesErrorBoundary,
 } from './emission.ts';
 import {
@@ -173,6 +174,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
   // root component of a retained module changes bytes; every other factory keeps
   // today's literal exactly.
   const forwardedInstance = state.retainBody ? `, instance: ${INTERNAL_PREFIX}host.instance` : '';
+  const registry = state.emission.registryField;
   // Env-form callbacks read the owning element from the host record. The shell
   // attaches it; this literal carries it into the mount/claim host the replay
   // prologues read. Guests: modules without the env form keep today's bytes.
@@ -233,7 +235,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
       `  const ${INTERNAL_PREFIX}propsChanged = ${INTERNAL_PREFIX}host.propsChanged; if (${INTERNAL_PREFIX}propsChanged === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: propsChanged");`,
     );
     factoryLines.push(
-      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: [${INTERNAL_PREFIX}propsChanged], propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor${forwardedInstance}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
+      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: [${INTERNAL_PREFIX}propsChanged], propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor${forwardedInstance}${registry}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
     );
   } else {
     const forwardedPropSelector =
@@ -241,7 +243,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
         ? `, propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor`
         : '';
     factoryLines.push(
-      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: []${forwardedPropSelector}${forwardedInstance}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
+      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: []${forwardedPropSelector}${forwardedInstance}${registry}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
     );
   }
   const recipeFields = [
@@ -307,33 +309,15 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     hasSsr: ssr !== null,
     segments: [
       ...setupSegments,
-      ...state.segments.map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + shift,
-      })),
-      ...(claim?.segments ?? []).map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + claimShift,
-      })),
-      ...(ssr?.segments ?? []).map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + ssrShift,
-      })),
+      ...shiftGeneratedLines(state.segments, shift),
+      ...shiftGeneratedLines(claim?.segments ?? [], claimShift),
+      ...shiftGeneratedLines(ssr?.segments ?? [], ssrShift),
     ],
     placements: [
       ...setupPlacements,
-      ...state.placements.map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + shift,
-      })),
-      ...(claim?.placements ?? []).map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + claimShift,
-      })),
-      ...(ssr?.placements ?? []).map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + ssrShift,
-      })),
+      ...shiftGeneratedLines(state.placements, shift),
+      ...shiftGeneratedLines(claim?.placements ?? [], claimShift),
+      ...shiftGeneratedLines(ssr?.placements ?? [], ssrShift),
     ],
   };
 }

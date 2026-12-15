@@ -63,7 +63,11 @@ import {
   consumerPnpmOverridesYaml,
   runConsumer,
 } from './consumer-packaged-shared.ts';
-import { resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
+import {
+  consumerDevPeers,
+  packedFileSpecs,
+  resolvePackedAppTarballs,
+} from './consumer-packaged-tarballs.ts';
 import { withServer } from './consumer-packaged-server.ts';
 
 import {
@@ -98,10 +102,10 @@ async function main(): Promise<void> {
     await mkdir(join(app, 'app', 'routes'), { recursive: true });
     await mkdir(join(app, 'app', 'styles'), { recursive: true });
 
+    const specs = packedFileSpecs(tarballs);
     const fileRef = (name: string): string => {
-      const tarball = tarballs.find((candidate) => candidate.name === name);
-      if (!tarball) throw new Error(`Missing packed UnoCSS dependency: ${name}`);
-      return `file:${tarball.path}`;
+      if (!specs[name]) throw new Error(`Missing packed UnoCSS dependency: ${name}`);
+      return specs[name];
     };
 
     await writeFile(
@@ -131,13 +135,7 @@ async function main(): Promise<void> {
           },
           devDependencies: {
             '@playwright/test': loadRootDevPin('@playwright/test'),
-            // The dev leg's peer: @hono/vite-dev-server is an OPTIONAL peer of
-            // the packed router that only `vite dev` loads (build and start
-            // never touch it), so the dev-exercising consumer pins it
-            // explicitly — the same contract the app harnesses and the create
-            // starter declare.
-            '@hono/vite-dev-server': '^0.25.3',
-            hono: '4.13.16',
+            ...consumerDevPeers,
           },
           engines: { node: '>=24.2' },
           packageManager: 'pnpm@12.8.1',

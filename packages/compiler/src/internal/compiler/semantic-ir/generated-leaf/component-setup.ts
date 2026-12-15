@@ -20,6 +20,7 @@ import {
   type ExpressionPlacement,
   declareReads,
   fragmentLineCount,
+  shiftGeneratedLines,
   isPropsRead,
   push,
   pushParts,
@@ -154,8 +155,8 @@ export function planRootSetup(inputs: ComponentSetupInputs): RootSetupPlan {
   // that references a name it never declares.
   // ADR-0183 D-4: `rootBindingResources`/`rootBindingNames` were computed above
   // (the hook gate consumes them too); the setup-local check below reuses them.
-  const setupReadsHostBinding = [...localLines, ...inputs.conditions].some((line) =>
-    (line.record?.reads ?? []).some(
+  const readsHost = (record?: LoweredExpressionRecord | null) =>
+    (record?.reads ?? []).some(
       (read) =>
         !rootBindingNames.has(read.name) &&
         !rootBindingNames.has(read.binding.name) &&
@@ -163,8 +164,10 @@ export function planRootSetup(inputs: ComponentSetupInputs): RootSetupPlan {
           state.hostBindings.has(read.binding.name) ||
           state.requiredBindings.has(read.name) ||
           state.requiredBindings.has(read.binding.name)),
-    ),
-  );
+    );
+  const setupReadsHostBinding =
+    readsHost(inputs.records.get(component.propsPattern?.expression?.id ?? '')) ||
+    [...localLines, ...inputs.conditions].some((line) => readsHost(line.record));
   // `16b-CTX`: a provider is element-lifetime setup work exactly like a hook, so
   // it forces the retained factory on the component that owns it.
   const providersOnRoot =
@@ -372,16 +375,16 @@ export function finishSetup(
   }
   const setupReturn =
     recordFields.length === 0 ? '  return {};' : `  return { ${recordFields.join(', ')} };`;
-  const setupLines = [...setupPrologue, ...setupState.lines, setupReturn, '}', ''];
+  const setupLines = [
+    ...setupPrologue,
+    ...setupState.lines,
+    setupReturn,
+    component.propsPattern?.expression ? '}}' : '}',
+    '',
+  ];
   const setupShift = fragmentLineCount(setupPrologue);
-  const setupSegments = setupState.segments.map((segment) => ({
-    ...segment,
-    generatedLine: segment.generatedLine + setupShift,
-  }));
-  const setupPlacements = setupState.placements.map((placement) => ({
-    ...placement,
-    generatedLine: placement.generatedLine + setupShift,
-  }));
+  const setupSegments = shiftGeneratedLines(setupState.segments, setupShift);
+  const setupPlacements = shiftGeneratedLines(setupState.placements, setupShift);
   return {
     diagnostics: setupState.diagnostics,
     lines: setupLines,

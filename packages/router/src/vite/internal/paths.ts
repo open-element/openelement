@@ -20,7 +20,9 @@ export function ssgViewTransitionStyleHash(path: string): string | undefined {
 
 /** The public deployment snapshot is a sibling of the build workspace. */
 export function publicOutputDir(outDir: string): string {
-  return `${outDir.replace(/[\\/]+$/, '')}-public`;
+  let end = outDir.length;
+  while (end > 0 && (outDir[end - 1] === '/' || outDir[end - 1] === '\\')) end--;
+  return `${outDir.slice(0, end)}-public`;
 }
 
 /** openElement metadata directory name (build artifacts). */

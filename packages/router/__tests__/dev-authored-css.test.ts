@@ -727,11 +727,13 @@ test('light and shadow CSS edits update the same base deployment in every engine
     page: Page;
     documentSheets: number;
     shadowSheets: number;
-    timeOrigin: number;
   }> = [];
   const contexts: BrowserContext[] = [];
   const cardCss = readFileSync(CARD_CSS_PATH, 'utf8');
   const lightCss = readFileSync(LIGHT_CARD_CSS_PATH, 'utf8');
+  // A rounded performance.timeOrigin can drift within a single document.
+  const sameDocument = () =>
+    (window as Window & { __devCssDocument?: Document }).__devCssDocument === document;
   try {
     for (const [name, engine] of ENGINE_FACTORIES) {
       const browser = await browserFor(name, engine);
@@ -746,9 +748,8 @@ test('light and shadow CSS edits update the same base deployment in every engine
         );
         if (authoredSheet === undefined) throw new Error('missing adopted authored sheet');
         // Keep the object in its own realm so the post-edit check compares identity.
-        (window as unknown as { __devCssSheet: CSSStyleSheet }).__devCssSheet = authoredSheet;
+        Object.assign(window, { __devCssDocument: document, __devCssSheet: authoredSheet });
         return {
-          timeOrigin: performance.timeOrigin,
           shadowPadding: getComputedStyle(card!.shadowRoot!.querySelector('.card')!).paddingLeft,
           lightMargin: getComputedStyle(document.querySelector('.light-card')!).marginTop,
           pagePadding: getComputedStyle(document.getElementById('dev-css-page')!).paddingTop,
@@ -759,7 +760,6 @@ test('light and shadow CSS edits update the same base deployment in every engine
         page,
         documentSheets: before.documentSheets,
         shadowSheets: before.shadowSheets,
-        timeOrigin: styles.timeOrigin,
       });
       expect(before.shadowColor).toBe('rgb(11, 22, 33)');
       expect(before.lightColor).toBe('rgb(0, 0, 200)');
@@ -789,7 +789,7 @@ test('light and shadow CSS edits update the same base deployment in every engine
       lightCss.replace('rgb(0, 0, 200)', 'rgb(7, 70, 70)'),
       'utf8',
     );
-    for (const { name, page, documentSheets, timeOrigin } of sessions) {
+    for (const { name, page, documentSheets } of sessions) {
       await page.waitForFunction(
         () => {
           const section = document.querySelector('.light-card');
@@ -803,13 +803,11 @@ test('light and shadow CSS edits update the same base deployment in every engine
       expect(afterLight.documentSheets, `${name}: the light edit preserves the sheet count`).toBe(
         documentSheets,
       );
-      expect(await page.evaluate(() => performance.timeOrigin), `${name}: light edit`).toBe(
-        timeOrigin,
-      );
+      expect(await page.evaluate(sameDocument), `${name}: light edit`).toBe(true);
     }
 
     writeFileSync(CARD_CSS_PATH, cardCss.replace('rgb(11, 22, 33)', 'rgb(77, 88, 99)'), 'utf8');
-    for (const { name, page, shadowSheets, timeOrigin } of sessions) {
+    for (const { name, page, shadowSheets } of sessions) {
       await page.waitForFunction(
         () => {
           const article = document
@@ -848,11 +846,11 @@ test('light and shadow CSS edits update the same base deployment in every engine
       ).not.toContain('rgb(77, 88, 99)');
       expect(divergence.liveText, 'the live copy carries the edit').toContain('rgb(77, 88, 99)');
       expect(
-        await page.evaluate(() => performance.timeOrigin),
+        await page.evaluate(sameDocument),
         `no page reload happened (payloads: ${JSON.stringify(
           handle.hotPayloads.map((payload) => payload.type),
         )})`,
-      ).toEqual(timeOrigin);
+      ).toBe(true);
       expect(after.runtimeNodes, name + ': ' + 'the update created no node').toEqual(0);
       expect(after.shadowSheets, `${name}: the shadow edit preserves the sheet count`).toBe(
         shadowSheets,

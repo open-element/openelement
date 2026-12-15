@@ -26,13 +26,10 @@ import {
   assertOnlyApprovedManifestChanges,
   hashFileTree,
   packageBinArchivePaths,
+  packedMetadata,
 } from './npm-manifest.ts';
-import {
-  applyPackageJsonOverrides,
-  assertNpmOnly,
-  parseNpmSpec,
-  publishRange,
-} from './npm-manifest-dependencies.ts';
+import { validRange } from 'semver';
+import { applyPackageJsonOverrides, assertNpmOnly } from './npm-manifest-dependencies.ts';
 import {
   findAbsoluteFileUrlPayload,
   findRawTypeScriptPayload,
@@ -63,22 +60,29 @@ export async function packPackage(
     // preserves the published exports shape (types+import+default over src/*.js).
     const pkgRoot = `${archiveRoot}/package`;
     mkdirSync(pkgRoot, { recursive: true });
+    const manifest = synthesizedPackedManifest(pkg);
+    Object.assign(manifest.exports as object, { './agent-docs.json': './agent-docs.json' });
     assembleVpPackageTree({
       pkg,
       sourceDir: pkg.dir,
       distDir,
       outDir: pkgRoot,
-      manifest: synthesizedPackedManifest(pkg),
+      manifest,
       notIgnored: await notIgnoredFiles(pkg.dir),
       publishInclude: sourceManifest.publish?.include ?? [],
       publishExclude: sourceManifest.publish?.exclude ?? [],
     });
     await writePackedGeneratedElements(pkg, pkgRoot);
+    const { stageManual } = await import(new URL('../../oros/stage.js', import.meta.url).href);
+    await stageManual(pkgRoot, { ...manifest, ...packedMetadata(pkg.name) });
     const pkgJsonPath = `${pkgRoot}/package.json`;
     const rawManifest = await hashFileTree(archiveRoot);
     const rawPackageJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as Record<string, unknown>;
     const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
-    const rawPayload = findRawTypeScriptPayload(pkgRoot);
+    const files = Object.keys(rawManifest)
+      .filter((path) => path.startsWith('package/'))
+      .map((path) => path.slice('package/'.length));
+    const rawPayload = findRawTypeScriptPayload(files);
     if (rawPayload.length > 0) {
       throw new Error(
         `[npm] ${pkg.name}: raw TypeScript in tarball (fix publish input, never silently strip):\n${rawPayload.join(
@@ -86,7 +90,7 @@ export async function packPackage(
         )}`,
       );
     }
-    const absoluteUrls = findAbsoluteFileUrlPayload(pkgRoot);
+    const absoluteUrls = findAbsoluteFileUrlPayload(pkgRoot, files);
     if (absoluteUrls.length > 0) {
       throw new Error(
         `[npm] ${pkg.name}: packed modules embed absolute file:// URLs (failing closed):\n${absoluteUrls.join(
@@ -96,22 +100,14 @@ export async function packPackage(
     }
     applyPackageJsonOverrides(pkg, pkgJson);
     for (const [name, value] of Object.entries(sourceManifest.peerDependencies ?? {})) {
-      // The shared npm-only policy validates the peer PAIR (name and range)
-      // before the parser sees the synthesized specifier, so a peer whose
-      // name or range carries a non-npm spelling reports that half instead
-      // of a generic parse failure.
+      // Peer ranges belong to the host contract. Rebuilding them from a
+      // dependency version can turn an open minimum into a major-version cap.
       assertNpmOnly(name, value, `${pkg.name} peerDependencies`);
-      // Plain package.json ranges; validated and normalized through the
-      // same parser the published derivation uses.
-      const parsed = parseNpmSpec(`npm:${name}@${value}`, `${pkg.name} peer dependency`);
-      if (!parsed) {
+      if (!value.trim() || !validRange(value)) {
         throw new Error(`Invalid npm peer dependency ${name}=${value}`);
       }
-      pkgJson.peerDependencies = {
-        ...pkgJson.peerDependencies,
-        [name]: publishRange(parsed),
-      };
     }
+    pkgJson.peerDependencies = { ...pkgJson.peerDependencies, ...sourceManifest.peerDependencies };
     pkgJson.peerDependenciesMeta = {
       ...pkgJson.peerDependenciesMeta,
       ...sourceManifest.peerDependenciesMeta,
@@ -153,6 +149,10 @@ export async function packPackage(
     const typeRoots: string[] = [];
     let publicDeclarations = 0;
     for (const [subpath, conditions] of Object.entries(packedExports)) {
+      if (subpath === './agent-docs.json' && conditions === subpath) {
+        await stat(join(pkgRoot, subpath));
+        continue;
+      }
       const types = (conditions as { types?: unknown } | null)?.types;
       if (typeof types !== 'string' || !types.startsWith('./')) {
         const defaultTarget = (conditions as { default?: unknown } | null)?.default;
@@ -203,11 +203,8 @@ export async function packPackage(
     // Per-package pack summary in the evidence contract format: the
     // candidate evidence recorder parses exactly this line out of the
     // publish:npm:dry-run log and requires one per package
-    // (tools/repo/candidate-evidence-record.ts). Both zero fields are
-    // genuinely zero here — errors and unexpectedWarnings throw above —
-    // and knownUpstreamPrivateWarnings is 0 because the deno-pack
-    // known-upstream classifier retired with the A1 swap (vp warnings all
-    // fail closed). unresolvedExternals trails as log-only context.
+    // (tools/repo/candidate-evidence-record.ts). Errors and warnings fail
+    // closed above. unresolvedExternals is diagnostic only.
     console.log(
       `[npm] ${pkg.name}: pack diagnostics ` +
         `errors=0 unexpectedWarnings=0 knownUpstreamPrivateWarnings=0 ` +

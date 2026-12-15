@@ -28,7 +28,7 @@ interface WebkitFixDeps {
 }
 
 export interface MorphWebkitFix {
-  instantiateDsd: (node: Node, created?: ShadowRoot[]) => void;
+  instantiateDsd: (node: Node, created?: ShadowRoot[], parent?: Node | null) => void;
   repairShadowUpgrades: (roots: ShadowRoot[]) => void;
   /**
    * Re-run the upgrade repair over a whole document (light DOM and every
@@ -41,7 +41,7 @@ export interface MorphWebkitFix {
 export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
   const win = deps.win;
 
-  function instantiateDsd(node: Node, created?: ShadowRoot[]): void {
+  function instantiateDsd(node: Node, created?: ShadowRoot[], parent?: Node | null): void {
     // #579: DSD is only instantiated by the HTML parser; a DOMParser-parsed
     // node inserted into the live tree keeps an inert <template> child and
     // the island would render client-initial content instead of the server's.
@@ -56,19 +56,42 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
     // tree), so each freshly attached shadow root is scanned again. Every
     // created root is collected for repairShadowUpgrades().
     if (node.nodeType !== 1 && node.nodeType !== 11) return;
-    const templates = (node as ParentNode).querySelectorAll('template[shadowrootmode]');
-    for (let i = 0; i < templates.length; i++) {
-      const template = templates[i] as HTMLTemplateElement;
+    const templates = (node as ParentNode).querySelectorAll<HTMLTemplateElement>(
+      'template[shadowrootmode]',
+    );
+    for (const template of templates) {
       const host = template.parentNode as HTMLElement | null;
       if (!host || host.shadowRoot) continue;
+      // Adopting a deferred root loses its registry in WebKit. Import only
+      // its children through a temporary clonable root in the inert document.
+      // The actual host must stay detached and its root stays non-clonable.
+      const deferred =
+        template.hasAttribute('shadowrootcustomelementregistry') &&
+        host.customElementRegistry !== undefined;
       const root = host.attachShadow({
         mode: template.getAttribute('shadowrootmode') as ShadowRootMode,
+        ...(deferred
+          ? {
+              customElementRegistry: null,
+              delegatesFocus: template.hasAttribute('shadowrootdelegatesfocus'),
+            }
+          : {}),
       });
-      root.appendChild(template.content);
+      if (deferred) {
+        const holder = template.content.ownerDocument.createElement('div');
+        holder
+          .attachShadow({ mode: 'open', customElementRegistry: null, clonable: true })
+          .appendChild(template.content);
+        root.appendChild(win.document.importNode(holder, true).shadowRoot!);
+      } else root.appendChild(template.content);
       template.remove();
       if (created) created.push(root);
       instantiateDsd(root, created);
     }
+    // WebKit otherwise uses the global definition on adoption into an
+    // existing scoped tree, including insertions under ordinary elements.
+    const registry = (parent as Element | ShadowRoot | null)?.customElementRegistry;
+    if (registry && registry !== win.customElements) registry.initialize(node);
   }
 
   /**
@@ -80,9 +103,20 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
    * filtered out by the instanceof check.
    */
   function repairElement(el: Element): void {
-    const ctor =
-      el.localName.indexOf('-') !== -1 ? win.customElements.get(el.localName) : undefined;
+    if (!el.localName.includes('-')) return;
+    // WebKit can leave the element's registry null even on a global
+    // shadow tree (#604). A deferred root, by contrast, is itself null.
+    const registry =
+      el.customElementRegistry === undefined
+        ? win.customElements
+        : (el.customElementRegistry ??
+          (el.getRootNode() as ShadowRoot | Document).customElementRegistry);
+    const ctor = registry?.get(el.localName);
     if (!ctor || el instanceof ctor) return;
+    const local = (el.getRootNode?.() as ShadowRoot | undefined)?.customElementRegistry?.get(
+      el.localName,
+    );
+    if (local && el instanceof local) return;
     const parent = el.parentNode;
     if (!parent) return;
     const next = el.nextSibling;
@@ -91,9 +125,9 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
   }
 
   function repairShadowUpgrades(roots: ShadowRoot[]): void {
-    for (let i = 0; i < roots.length; i++) {
-      const all = roots[i].querySelectorAll('*');
-      for (let j = 0; j < all.length; j++) repairElement(all[j]);
+    for (const root of roots) {
+      const all = root.querySelectorAll('*');
+      for (const el of all) repairElement(el);
     }
   }
 
@@ -104,8 +138,7 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
     // included, and re-inserts every still-unupgraded custom element.
     const visit = (scope: ParentNode): void => {
       const all = scope.querySelectorAll('*');
-      for (let i = 0; i < all.length; i++) {
-        const el = all[i] as HTMLElement;
+      for (const el of all) {
         repairElement(el);
         if (el.shadowRoot) visit(el.shadowRoot);
       }

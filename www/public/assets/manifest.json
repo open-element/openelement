@@ -50,6 +50,15 @@
       "source": "OpenElement project brand assets (repository history)",
       "license": "MIT",
       "sha256": "7799208d46abebb96774293b9af9c5aa1315f39e0fd253728d104480895623b3"
+    },
+    {
+      "path": "package-graph.svg",
+      "kind": "first-party",
+      "name": "OpenElement",
+      "role": "Decorative package graph for the bilingual architecture overview",
+      "source": "OpenElement architecture overview (repository history)",
+      "license": "MIT",
+      "sha256": "c216ace3dd53b05140889c645c6155ceac0570c7a07f24a0ef75ede7d6c33405"
     }
   ]
 }

@@ -1,6 +1,6 @@
 # Contributing to OpenElement
 
-Read the [code of conduct](./CODE_OF_CONDUCT.md). Report vulnerabilities privately using the [security policy](./SECURITY.md).
+Start with the [developer guide](./DEVELOPER.md). Read the [code of conduct](./CODE_OF_CONDUCT.md). Report vulnerabilities privately using the [security policy](./SECURITY.md).
 
 ## Development
 

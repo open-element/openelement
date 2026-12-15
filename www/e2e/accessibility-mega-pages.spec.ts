@@ -21,8 +21,8 @@
  * Split out of accessibility-coverage.spec.ts so `testIgnore` can target this
  * file per engine: Playwright scopes ignores to files, not to individual tests.
  */
-import { AxeBuilder } from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expectAccessible } from './axe.ts';
+import { test } from '@playwright/test';
 import { observeWithTimeoutClassification } from './helpers.ts';
 
 /** The generated mega-pages, in both locales. */
@@ -38,23 +38,10 @@ test.describe('Mega-page accessibility (axe)', () => {
       await page.goto(route);
       // A ceiling that expires during the load or the scan is an engine/probe
       // timeout for this route, not an assertion failure (FR-05C).
-      const { violations } = await observeWithTimeoutClassification(
-        { phase: 'axe-mega-page', url: route },
-        async () => {
-          await page.waitForLoadState('networkidle');
-          return new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-        },
-      );
-      const report = violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        nodes: violation.nodes.slice(0, 4).map((node) => node.target.join(' ')),
-        help: violation.help,
-      }));
-      expect(
-        violations,
-        `axe found WCAG A/AA violations on ${route}:\n${JSON.stringify(report, null, 1)}`,
-      ).toEqual([]);
+      await observeWithTimeoutClassification({ phase: 'axe-mega-page', url: route }, async () => {
+        await page.waitForLoadState('networkidle');
+        return expectAccessible(page, route);
+      });
     });
   }
 });

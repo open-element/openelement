@@ -29,7 +29,6 @@ import {
   type SlotAnchors,
   normalizeTextRuns,
   textSlotOrdinals,
-  componentProjectsChildren,
   referencedRecipeIds,
   assertTextBoundaryContext,
   treeHasComposition,
@@ -52,6 +51,7 @@ import {
   SSR_SUFFIX,
   MOUNT_PROPS,
   fragmentLineCount,
+  shiftGeneratedLines,
 } from './emission.ts';
 import {
   emitPropsPattern,
@@ -68,8 +68,7 @@ import {
   emitContextProviders,
   SSR_CONTEXT_PARAM,
 } from './instance-emission.ts';
-import type { SsrEmission } from './server-state.ts';
-import { failedSsr, ssrEmitState } from './server-state.ts';
+import { createEmitState, failedSsr, type SsrEmission } from './component-state.ts';
 import { emitDynamicSsrNodes } from './server-walk.ts';
 import { emitDynamicSsrElement } from './server-element.ts';
 import { type SsrNodeHandlers, type SsrNodeWalk } from './server-walk-contract.ts';
@@ -329,22 +328,14 @@ export function emitDynamicSsrFunction(
   ssrPropsSource: string | null = null,
 ): SsrEmission | null {
   const propsName = component.propsParam;
-  const projectsChildren = componentProjectsChildren(component);
   const composition = treeHasComposition(component.roots);
-  const state = ssrEmitState(
-    component,
-    file,
-    propsName,
-    componentByName,
-    emission,
-    projectsChildren,
-    helpers,
-  );
+  const state = createEmitState(component, file, componentByName, emission, helpers, 'ssr');
+  const projectsChildren = state.ssrChildrenRenderVar !== null;
   state.crossModuleChildren = crossModuleChildren;
   if (elementRootBinding) state.elementRootBinding = true;
   if (!assertTextBoundaryContext(state, component.roots)) return failedSsr(state);
-  collectPropsPatternLocals(state, component);
-  emitPropsPattern(state);
+  collectPropsPatternLocals(state, component, records);
+  const scoped = emitPropsPattern(state);
   const usesContext = componentUsesContextIntrinsic(component);
   // `16b-CTX` SERVER side: the render's owner scope is a PARAMETER of this
   // producer call (or a fresh scope created here for the module root). It is
@@ -492,6 +483,7 @@ export function emitDynamicSsrFunction(
     return state.diagnostics.length > 0 ? failedSsr(state) : null;
   }
   push(state, `return ${outVar}.join("");`);
+  if (scoped) push(state, '}');
   if (state.diagnostics.length > 0) return failedSsr(state);
 
   // A composition body is reachable from two call sites (the exported wrapper
@@ -539,13 +531,7 @@ export function emitDynamicSsrFunction(
   return {
     lines: [...prologue, ...state.lines, '}', ...wrapper],
     diagnostics: [],
-    segments: state.segments.map((segment) => ({
-      ...segment,
-      generatedLine: segment.generatedLine + shift,
-    })),
-    placements: state.placements.map((placement) => ({
-      ...placement,
-      generatedLine: placement.generatedLine + shift,
-    })),
+    segments: shiftGeneratedLines(state.segments, shift),
+    placements: shiftGeneratedLines(state.placements, shift),
   };
 }

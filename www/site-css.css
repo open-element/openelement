@@ -1,3 +1,5 @@
+@import "@openelement/oros/highlight.css";
+
 /*
  * Document-level site styles. The document-only chrome sheet is linked before
  * the Tailwind entry; the role remaps below remain last in the entry so they
@@ -188,74 +190,11 @@ html {
     padding-top: calc(44px + 1rem);
   }
 }
-/* Build-time syntax highlighting palette (www/lib/markdown.ts, issue #1552).
-   Token classes read these aliases, which flip with the document theme.
-   Light values are the
-   bundled github-light palette; dark values are the bundled github-dark
-   palette except the lighter comment gray #7d8590. The code surface stays
-   site-owned: the theme's background and
-   foreground alias --surface-code / --surface-code-foreground, which the
-   site-wide remap points at --site-code / --site-code-foreground. The home
-   hero sample is compiled by the same highlighter and reads the same table,
-   so both palettes serve every surface. The minimum contrast is 4.62:1
-   on light code and 5.02:1 on dark code. */
-:root {
-  --shiki-background: var(--surface-code);
-  --shiki-foreground: var(--surface-code-foreground);
-  --shiki-token-comment: #57606a;
-  --shiki-token-punctuation: #24292e;
-  --shiki-token-constant: #005cc5;
-  --shiki-token-string: #032f62;
-  --shiki-token-string-expression: #032f62;
-  --shiki-token-keyword: #cb2431;
-  --shiki-token-function: #6f42c1;
-  --shiki-token-parameter: #9a4d00;
-  --shiki-token-link: #032f62;
-  --shiki-token-inserted: #1a7f37;
-  --shiki-token-deleted: #b31d28;
-  --shiki-token-changed: #9a4d00;
-}
-:root[data-theme='dark'] {
-  --shiki-background: var(--surface-code);
-  --shiki-foreground: var(--surface-code-foreground);
-  --shiki-token-comment: #7d8590;
-  --shiki-token-punctuation: #e1e4e8;
-  --shiki-token-constant: #79b8ff;
-  --shiki-token-string: #9ecbff;
-  --shiki-token-string-expression: #9ecbff;
-  --shiki-token-keyword: #f97583;
-  --shiki-token-function: #b392f0;
-  --shiki-token-parameter: #ffab70;
-  --shiki-token-link: #9ecbff;
-  --shiki-token-inserted: #aff5b1;
-  --shiki-token-deleted: #ffb1b1;
-  --shiki-token-changed: #ffab70;
-}
-
-/* Shiki's focusable blocks keep their palette over plain pre rules, including
-   the home sample's transparent fallback. */
-:where(:root) pre.shiki.css-variables[tabindex] {
-  background-color: var(--shiki-background);
-  color: var(--shiki-foreground);
-}
-
-:where(:root) .shiki .hc-c { color: var(--shiki-token-comment); }
-:where(:root) .shiki .hc-p { color: var(--shiki-token-punctuation); }
-:where(:root) .shiki .hc-n { color: var(--shiki-token-constant); }
-:where(:root) .shiki .hc-s { color: var(--shiki-token-string); }
-:where(:root) .shiki .hc-x { color: var(--shiki-token-string-expression); }
-:where(:root) .shiki .hc-k { color: var(--shiki-token-keyword); }
-:where(:root) .shiki .hc-f { color: var(--shiki-token-function); }
-:where(:root) .shiki .hc-a { color: var(--shiki-token-parameter); }
-:where(:root) .shiki .hc-l { color: var(--shiki-token-link); }
-:where(:root) .shiki .hc-i { color: var(--shiki-token-inserted); }
-:where(:root) .shiki .hc-d { color: var(--shiki-token-deleted); }
-:where(:root) .shiki .hc-m { color: var(--shiki-token-changed); }
-:where(:root) .shiki .shiki-italic { font-style: italic; }
-:where(:root) .shiki .shiki-bold { font-weight: bold; }
-:where(:root) .shiki .shiki-underline { text-decoration: underline; }
-:where(:root) .shiki .shiki-strike { text-decoration: line-through; }
-:where(:root) .shiki .shiki-underline-strike { text-decoration: underline line-through; }
+/* Shiki's light-dark() tokens resolve on their declaration element, including
+   when the CSS optimizer lowers them to inherited custom properties. */
+:root { color-scheme: light dark; }
+:root[data-theme='dark'] { color-scheme: dark; }
+:root[data-theme='light'] { color-scheme: light; }
 
 /* Site-wide keyboard-focus baseline (light DOM). Every island that renders
    light roots — the layout shell, the search island — and every bare document

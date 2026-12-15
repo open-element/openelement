@@ -32,3 +32,27 @@ export const PUBLISHED_PACKAGE_NAMES: readonly string[] = Object.freeze(
 
 /** How many packages the retained release line carries. */
 export const PACKAGE_COUNT: number = RETAINED_PACKAGE_NAMES.length;
+
+/** Independently versioned documentation product outside the framework train. */
+export const OROS_DIR = 'oros';
+
+/** Resolve --packages in request order. Publishing then applies dependency order. */
+export function resolvePackageNames<T>(
+  names: readonly string[],
+  byShort: ReadonlyMap<string, T>,
+  hint = '',
+): Set<T> {
+  const selected = new Set<T>();
+  for (const raw of names) {
+    const name = raw.trim();
+    const value = byShort.get(name.replace(/^@openelement\//, ''));
+    if (value === undefined) {
+      throw new Error(
+        `unknown package "${name}" (expected ${[...byShort.keys()].join(', ')}${hint})`,
+      );
+    }
+    selected.add(value);
+  }
+  if (!selected.size) throw new Error('--packages needs at least one package name');
+  return selected;
+}

@@ -15,25 +15,10 @@
  * anchors render. This spec pins all three states plus Escape/backdrop focus
  * return, so a regression fails CI instead of shipping.
  */
-import { AxeBuilder } from '@axe-core/playwright';
+import { expectAccessible } from './axe.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const RESULTS = '#open-search-results';
-
-function scanDialog(page: Page) {
-  // Scoped to the island: the page behind the modal scrim is not this
-  // spec's subject (the resident gate's home exclusions live there).
-  return new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).include('open-search').analyze();
-}
-
-function violationReport(violations: Awaited<ReturnType<typeof scanDialog>>['violations']) {
-  return violations.map((violation) => ({
-    id: violation.id,
-    impact: violation.impact,
-    help: violation.help,
-    nodes: violation.nodes.slice(0, 4).map((node) => node.target.join(' ')),
-  }));
-}
 
 async function openDialog(page: Page): Promise<Locator> {
   await page.goto('/');
@@ -59,11 +44,7 @@ test.describe('open-search dialog — a11y for every content state', () => {
     await expect(results).not.toHaveAttribute('role', 'listbox');
     await expect(results).toContainText('Type at least 2 characters to search');
     await expect(results.locator('[role="option"]')).toHaveCount(0);
-    const { violations } = await scanDialog(page);
-    expect(
-      violations,
-      `axe found WCAG A/AA violations on the idle search dialog:\n${JSON.stringify(violationReport(violations), null, 1)}`,
-    ).toEqual([]);
+    await expectAccessible(page, 'the idle search dialog', 'open-search');
   });
 
   test('no-results state has no listbox without options', async ({ page }) => {
@@ -76,11 +57,7 @@ test.describe('open-search dialog — a11y for every content state', () => {
     });
     await expect(page.locator(RESULTS)).not.toHaveAttribute('role', 'listbox');
     await expect(page.locator(RESULTS).locator('[role="option"]')).toHaveCount(0);
-    const { violations } = await scanDialog(page);
-    expect(
-      violations,
-      `axe found WCAG A/AA violations on the no-results search dialog:\n${JSON.stringify(violationReport(violations), null, 1)}`,
-    ).toEqual([]);
+    await expectAccessible(page, 'the no-results search dialog', 'open-search');
   });
 
   test('rendered-results state exposes machine options and stays clean', async ({ page }) => {
@@ -91,11 +68,7 @@ test.describe('open-search dialog — a11y for every content state', () => {
     const firstResult = listbox.getByRole('option').first();
     await expect(firstResult).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(RESULTS)).toHaveAttribute('role', 'listbox');
-    const { violations } = await scanDialog(page);
-    expect(
-      violations,
-      `axe found WCAG A/AA violations on the results search dialog:\n${JSON.stringify(violationReport(violations), null, 1)}`,
-    ).toEqual([]);
+    await expectAccessible(page, 'the results search dialog', 'open-search');
   });
 
   test('Escape returns focus to the Search trigger', async ({ page }) => {

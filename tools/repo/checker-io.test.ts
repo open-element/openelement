@@ -1,5 +1,6 @@
+import { fileURLToPath } from 'node:url';
 import { expect, test, vi } from 'vitest';
-import { emitMachinePayload, emitSummary, reportPathArg } from './checker-io.ts';
+import { checkerRootArg, emitMachinePayload, emitSummary, reportPathArg } from './checker-io.ts';
 
 /** Capture the real process's stdout writes for the duration of one call. */
 function captureStdout(run: () => void): string[] {
@@ -38,4 +39,10 @@ test('reportPathArg parses both spellings and fails closed on a missing value', 
   expect(reportPathArg(['--report=out.txt', 'a.json'])).toBe('out.txt');
   expect(() => reportPathArg(['--report'])).toThrow(/--report requires a file path/);
   expect(() => reportPathArg(['--report='])).toThrow(/--report requires a file path/);
+});
+
+test('checker roots preserve the first inline value and default to the repository', () => {
+  expect(checkerRootArg(['--other', '--root=./a=b', '--root=second'])).toBe('./a=b');
+  expect(checkerRootArg(['--root='])).toBe('');
+  expect(checkerRootArg([])).toBe(fileURLToPath(new URL('../..', import.meta.url)));
 });

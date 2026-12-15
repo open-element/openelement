@@ -21,10 +21,28 @@ npm install @openelement/ui
 | ----------------- | ------------------- | ---------------------------------------------------------------- |
 | `OpenButton`      | `open-button`       | Button component.                                                |
 | `OpenInput`       | `open-input`        | Input component.                                                 |
-| `OpenCodeBlock`   | `open-code-block`   | Code block with copy behavior; highlighting is the host's build-time step (authored function component; the element class is build-emitted, not exported). |
-| `OpenThemeToggle` | `open-theme-toggle` | Theme switch island (authored function component; the element class is build-emitted, not exported). |
+| `OpenCodeBlock`   | `open-code-block`   | Code block with copy behavior; highlighting is the host's build-time step. |
+| `OpenThemeToggle` | `open-theme-toggle` | Theme switch island. |
 | `OpenDialog`      | `open-dialog`       | Modal/non-modal dialog.                                          |
 | `OpenDropdown`    | `open-dropdown`     | Popover-first dropdown.                                          |
+
+## Native registration in the Alpha20 candidate
+
+Each packed component subpath offers the named constructor listed in
+`custom-elements.json`. Importing it leaves registration to the application.
+The default export remains the authored component.
+
+```ts
+import { OpenCodeBlockElement } from '@openelement/ui/open-code-block';
+
+customElements.define('open-code-block', OpenCodeBlockElement);
+const block = new OpenCodeBlockElement();
+block.copyLabel = 'Copy code';
+```
+
+Set `copyLabel` as a property. It has no HTML attribute. For isolation,
+define the constructor on the native registry associated with your shadow
+root. Leave the readable code in place if the browser lacks scoped registries.
 
 ## Layering contract
 
@@ -110,6 +128,7 @@ manifest; the per-component JSDoc is the source of truth for those.
 @openelement/ui/open-theme-toggle
 @openelement/ui/open-dialog
 @openelement/ui/open-dropdown
+@openelement/ui/theme                  (theme preference, storage and document helpers without component registration)
 @openelement/ui/theme.css              (the @theme role source; compiled through the router Tailwind entry)
 @openelement/ui/manifest               (generated WC package manifest; node-safe leaf)
 ```
@@ -117,3 +136,25 @@ manifest; the per-component JSDoc is the source of truth for those.
 ## License
 
 MIT
+
+## Offline task — Set a code block copy label
+
+- Environment: `Browser`
+- Entry: `@openelement/ui/open-code-block`
+- Symbols: `OpenCodeBlockElement`, `copyLabel`
+
+Start with readable HTML such as
+`<open-code-block><pre><code>sample</code></pre></open-code-block>`.
+Use a browser module with the package imports resolved.
+
+```js
+import { OpenCodeBlockElement } from '@openelement/ui/open-code-block';
+customElements.define('open-code-block', OpenCodeBlockElement);
+const block = document.querySelector('open-code-block');
+block.copyLabel = 'Copy sample';
+```
+
+Check the copy button and verify the code remains selectable. Setting a
+`copyLabel` attribute has no effect. See the property in `custom-elements.json`.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

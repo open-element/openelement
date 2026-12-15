@@ -63,6 +63,7 @@ export {
   type SpanLike,
   diag,
   fragmentLineCount,
+  shiftGeneratedLines,
   nextName,
   originArgs,
   push,

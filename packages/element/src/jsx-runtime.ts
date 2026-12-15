@@ -14,15 +14,7 @@
  * does not survive the packaged declaration emit the consumer:packaged gate
  * checks.
  */
-import { FacadeErrorCode, OpenElementError } from './internal/core/errors.ts';
-
-function jsxOutsideCompiler(): never {
-  throw new OpenElementError(
-    '[openElement] JSX executed outside the compiler pipeline. ' +
-      'Compile this module with the OpenElement Vite plugin.',
-    { code: FacadeErrorCode.JSX_OUTSIDE_COMPILER, phase: 'build' },
-  );
-}
+import { jsxOutsideCompiler } from './internal/core/compile-lifecycle.ts';
 
 /** Typechecking-only factory; fails closed when executed at runtime. */
 export function jsx(_type: unknown, _props: unknown): JSX.Element {

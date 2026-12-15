@@ -3,21 +3,13 @@
  *
  * The #152 product-router positioning, restored: Hono is an OPTIONAL HTTP
  * adapter, not the generated entry's composition engine. The generated
- * server entry speaks only the dialect-free WinterCG shape
- * `(request, env?, platform?) => Promise<Response>`; this module is the one
- * opt-in seam for consumers that mount their server inside a Hono app
- * (a Hono `route()` mount, `@hono/node-server` hosting, an existing Hono
- * middleware tree). `hono` is an optional peer: importing this module is
- * the only thing that resolves it, and a consumer that never opts in never
- * needs it installed.
- *
- * The adapter is intentionally thin — P1: Hono's own `app.fetch` IS the
- * WinterCG shape, so mounting is a per-request delegation, not a dialect
- * translation. The generated entry's default export and its
- * `openElementHandler` both satisfy {@linkcode WinterCgHandler} directly.
+ * server entry exposes a composed handler with a single context object.
+ * Pass it through the explicit context bridge shown below. Browser and
+ * non-Hono consumers do not load the optional peer.
  */
 
 import type { OpenElementError } from '@openelement/protocol/errors';
+import { disposeHeadResponse } from './internal/router/http-middleware.ts';
 import {
   AdapterErrorCode,
   describeError,
@@ -26,7 +18,7 @@ import {
   serveError,
 } from './internal/error-codes.ts';
 
-/** The WinterCG request handler the generated entries export. */
+/** The three-argument Fetch handler accepted by the Hono adapter. */
 export type WinterCgHandler = (
   request: Request,
   env?: Record<string, unknown>,
@@ -45,7 +37,7 @@ function honoLoadError(cause: unknown): OpenElementError {
     return serveError(
       AdapterErrorCode.HONO_MISSING,
       'The @openelement/router Hono adapter requires hono (an optional peer of ' +
-        '@openelement/router). Install it into your app: add "hono": "^4.13.16" to the ' +
+        '@openelement/router). Install it into your app: add "hono": ">=5.0.0" to the ' +
         'package.json dependencies.',
       { cause: errorCause(cause) },
     );
@@ -62,14 +54,16 @@ function honoLoadError(cause: unknown): OpenElementError {
 /**
  * Wraps a WinterCG handler in a Hono app: every method and path delegates
  * to the handler with the host's env binding and — when the host runtime
- * provides one — its execution context. The generated entry's
- * `openElementRuntimeAdapter` and default export plug in unmodified:
+ * provides one — its execution context. Use the generated entry's named
+ * handler to include `middleware.use`. It takes one context object as its
+ * second argument. The default export is an app object.
  *
  * ```ts
  * import { createHonoAdapter } from '@openelement/router/hono';
- * import openElement from './dist/server/entry.js';
- * const app = await createHonoAdapter(openElement);
- * export default app;
+ * import { openElementHandler } from './dist/server/entry.js';
+ * export default await createHonoAdapter((request, env, platform) =>
+ *   openElementHandler(request, { env, platform }),
+ * );
  * ```
  *
  * @throws a classifiable `OpenElementError`. A missing optional `hono` peer
@@ -79,7 +73,7 @@ function honoLoadError(cause: unknown): OpenElementError {
  * Both keep the original failure — including a hostile, unprintable thrown
  * value — as `cause`; the message only ever carries the safe description.
  */
-export async function createHonoAdapter(handler: WinterCgHandler): Promise<object> {
+export async function createHonoAdapter(handler: WinterCgHandler): Promise<import('hono').Hono> {
   let hono: typeof import('hono').Hono;
   try {
     ({ Hono: hono } = await import('hono'));
@@ -87,14 +81,21 @@ export async function createHonoAdapter(handler: WinterCgHandler): Promise<objec
     throw honoLoadError(cause);
   }
   const app = new hono();
-  app.all('*', (c) => {
+  app.all('*', async (c) => {
     let executionContext: unknown;
     try {
       executionContext = c.executionCtx;
     } catch {
       executionContext = undefined;
     }
-    return handler(c.req.raw, (c.env ?? {}) as Record<string, unknown>, executionContext);
+    const request = c.req.raw;
+    const response = await handler(
+      request,
+      (c.env ?? {}) as Record<string, unknown>,
+      executionContext,
+    );
+    // Hono drops the body without cancelling it. Generated handlers already return a null body.
+    return request.method === 'HEAD' && response.body ? disposeHeadResponse(response) : response;
   });
   return app;
 }

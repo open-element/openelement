@@ -6,6 +6,7 @@
  * are their own modules so this one holds orchestration and assertions only.
  */
 import { launchQualifyBrowser } from '../../lib/qualify-harness/drive-chromium.ts';
+import { probeScopedRegistry } from './scoped-registry.ts';
 import { installGeneratedHostCapture } from './browser-host-capture.ts';
 import { runBrowserProbeScript } from './browser-probe-script.ts';
 import { GENERATED_HOST_CLIENT_ONLY_REASON } from './corpus-schema.ts';
@@ -21,6 +22,7 @@ export async function verifyBrowser(
     const page = await session.browser.newPage();
     session.watchPageErrors(page);
     const pageErrors = session.pageErrors;
+    const scopedRegistry = await probeScopedRegistry(page, corpus.application.scopedTag);
     // M11 new-host claim: snapshot the parser-adopted DSD shadow root BEFORE the
     // generated island client entry defines/upgrades the host. This is the one
     // pre-definition window the claim assertion can compare against.
@@ -62,16 +64,7 @@ export async function verifyBrowser(
     // for both facts with a bounded, fail-closed timeout: a missing define or
     // shadow root must report the generated host boundary, never silently skip
     // the M09-3 probes.
-    const generatedHostInput = {
-      tag: corpus.generatedHost.tag,
-      id: corpus.generatedHost.id,
-      lightCaptionId: corpus.generatedHost.lightCaptionId,
-      captionSlotName: corpus.generatedHost.captionSlotName,
-      controlId: corpus.generatedHost.controlId,
-      controlPart: corpus.generatedHost.controlPart,
-      hitsStateKey: corpus.generatedHost.hitsStateKey,
-      ids: corpus.generatedHost.ids,
-    };
+    const { components, generatedHost, generatedSsrHost } = corpus;
     try {
       await page.waitForFunction(
         (tag) => {
@@ -90,7 +83,7 @@ export async function verifyBrowser(
           const host = find(document);
           return host !== null && host.shadowRoot !== null;
         },
-        generatedHostInput.tag,
+        generatedHost.tag,
         { timeout: 20_000 },
       );
     } catch (error) {
@@ -98,41 +91,18 @@ export async function verifyBrowser(
       // of a bare timeout: a generated island that never defines, or defines
       // without a mounted shadow root, must be named here.
       throw new Error(
-        `${browserName}: generated host <${generatedHostInput.tag}> did not define a mounted ` +
+        `${browserName}: generated host <${generatedHost.tag}> did not define a mounted ` +
           `shadow root within the bounded wait (client-only island, admission reason ` +
           `${JSON.stringify(GENERATED_HOST_CLIENT_ONLY_REASON)}; entry-level DSD SSR is M11 wiring): ` +
           (error instanceof Error ? error.message : String(error)),
       );
     }
 
-    const components = corpus.components.map((component) => ({
-      framework: component.framework,
-      tag: component.tag,
-      property: component.property,
-      attribute: component.attribute,
-      event: component.event,
-      slotText: component.slotText,
-      cssPart: component.cssPart,
-      ids: component.ids,
-      placements: component.placements,
-    }));
-    const generatedSsrHostInput = {
-      tag: corpus.generatedSsrHost.tag,
-      id: corpus.generatedSsrHost.id,
-      title: corpus.generatedSsrHost.title,
-      note: corpus.generatedSsrHost.note,
-      lightChildSlot: corpus.generatedSsrHost.lightChildSlot,
-      lightChildText: corpus.generatedSsrHost.lightChildText,
-      styleClass: corpus.generatedSsrHost.styleClass,
-      styleColor: corpus.generatedSsrHost.styleColor,
-      styleDelivery: corpus.generatedSsrHost.styleDelivery,
-    };
-    const evaluateInput = {
+    const observed = await page.evaluate(runBrowserProbeScript, {
       components,
-      generatedHost: generatedHostInput,
-      generatedSsrHost: generatedSsrHostInput,
-    };
-    const observed = await page.evaluate(runBrowserProbeScript, evaluateInput);
+      generatedHost,
+      generatedSsrHost,
+    });
 
     if (pageErrors.length > 0) {
       throw new Error(`${browserName}: browser errors: ${pageErrors.join(' | ')}`);
@@ -235,7 +205,7 @@ export async function verifyBrowser(
     }
     if (!ssrHostClaim.styleApplied) {
       ssrHostFailures.push(
-        `the declared stylesheet did not apply from the DSD link (class ${generatedSsrHostInput.styleClass})`,
+        `the declared stylesheet did not apply from the DSD link (class ${generatedSsrHost.styleClass})`,
       );
     }
     if (!ssrHostClaim.styleSurvivedClaim) {
@@ -357,6 +327,7 @@ export async function verifyBrowser(
     return {
       browser: browserName,
       browserVersion: await session.browser.version(),
+      scopedRegistry,
       childHost: observed.childHost,
       components: observed.components,
       fresh: observed.fresh,

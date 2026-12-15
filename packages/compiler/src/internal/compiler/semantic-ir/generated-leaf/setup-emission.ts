@@ -19,11 +19,17 @@ import {
   type SetupLocal,
 } from './instance-emission.ts';
 
-export function emitPropsPattern(state: EmitState): void {
+export function emitPropsPattern(state: EmitState): boolean {
   const pattern = state.component.propsPattern;
   if (pattern !== undefined) {
     push(state, `const ${pattern.source} = ${MOUNT_PROPS};`, pattern.span);
+    // Parameter defaults see the enclosing scope, never the function body's locals.
+    if (pattern.expression) {
+      push(state, '{');
+      return true;
+    }
   }
+  return false;
 }
 
 export interface SetupCondition {
@@ -62,23 +68,31 @@ export function emitUnretainedSetup(
   state: EmitState,
   locals: readonly SetupLocal[],
   conditions: readonly SetupCondition[],
-): void {
-  emitPropsPattern(state);
+): boolean {
+  const scoped = emitPropsPattern(state);
   for (const local of withSetupConditions(locals, conditions)) {
     if (local.kind === 'setup-condition') emitSetupCondition(state, local);
     else emitSetupBinding(state, local);
   }
+  return scoped;
+}
+
+/** Keep declarations hoisted even when an earlier local calls the function. */
+export function emitLocal(
+  state: EmitState,
+  name: string,
+  record: LoweredExpressionRecord,
+  span: SpanLike,
+  mutable = false,
+): void {
+  if (record.declarationForm === 'function') pushParts(state, [{ record }], span);
+  else pushParts(state, [`${mutable ? 'let' : 'const'} ${name} = (`, { record }, ');'], span);
 }
 
 export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
   if (local.kind === 'local') {
     if (local.record === null) return;
-    if (local.record.declarationForm === 'function') {
-      pushParts(state, [{ record: local.record }], local.span);
-      return;
-    }
-    const keyword = local.mutable === true ? 'let' : 'const';
-    pushParts(state, [`${keyword} ${local.name} = (`, { record: local.record }, ');'], local.span);
+    emitLocal(state, local.name, local.record, local.span, local.mutable);
     return;
   }
   if (local.kind === 'signal' || local.kind === 'computed') {

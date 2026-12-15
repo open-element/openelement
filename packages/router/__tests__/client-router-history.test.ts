@@ -46,19 +46,23 @@ test('stream frames retire only after a guarded router navigation owns intent', 
   }
 });
 
-test('a browser-driven navigation runs the guard and restores the previous entry when blocked', async () => {
-  const browser = installFakeBrowser('/public');
+function guardedNavigation(
+  mode: 'history' | 'hash',
+  path: '/protected' | '/a',
+  decision: 'allow' | 'block',
+) {
+  const browser = installFakeBrowser(mode === 'hash' ? '#/public' : '/public');
   const events: string[] = [];
   const router = createRouter({
-    mode: 'history',
+    mode,
     routes: [
       { path: '/public', tagName: 'public-page' },
       {
-        path: '/protected',
-        tagName: 'protected-page',
+        path,
+        tagName: path === '/a' ? 'a-page' : 'protected-page',
         guard: () => {
           events.push('guard');
-          return Promise.resolve(false);
+          return Promise.resolve(decision === 'allow');
         },
       },
     ],
@@ -66,6 +70,11 @@ test('a browser-driven navigation runs the guard and restores the previous entry
       events.push('change');
     },
   });
+  return { browser, router, events };
+}
+
+test('a browser-driven navigation runs the guard and restores the previous entry when blocked', async () => {
+  const { browser, router, events } = guardedNavigation('history', '/protected', 'block');
   try {
     // The browser itself moved the history pointer onto /protected.
     browser.jumpTo('/protected');
@@ -85,25 +94,7 @@ test('a browser-driven navigation runs the guard and restores the previous entry
 });
 
 test('a browser-driven navigation commits the landed route when the guard allows it', async () => {
-  const browser = installFakeBrowser('/public');
-  const events: string[] = [];
-  const router = createRouter({
-    mode: 'history',
-    routes: [
-      { path: '/public', tagName: 'public-page' },
-      {
-        path: '/protected',
-        tagName: 'protected-page',
-        guard: () => {
-          events.push('guard');
-          return Promise.resolve(true);
-        },
-      },
-    ],
-    onChange: () => {
-      events.push('change');
-    },
-  });
+  const { browser, router, events } = guardedNavigation('history', '/protected', 'allow');
   try {
     browser.jumpTo('/protected');
     await flushBrowserNavigation();
@@ -209,25 +200,7 @@ test('a burst of browser-driven navigate events landing on the same URL is dedup
   // Hash mode: every fragment-carried route event is a route navigation, so a
   // duplicate landing reaches the navigation state machine's dedup key (a
   // history-mode duplicate is already filtered by the fragment-only rule).
-  const browser = installFakeBrowser('#/public');
-  const events: string[] = [];
-  const router = createRouter({
-    mode: 'hash',
-    routes: [
-      { path: '/public', tagName: 'public-page' },
-      {
-        path: '/protected',
-        tagName: 'protected-page',
-        guard: () => {
-          events.push('guard');
-          return Promise.resolve(true);
-        },
-      },
-    ],
-    onChange: () => {
-      events.push('change');
-    },
-  });
+  const { browser, router, events } = guardedNavigation('hash', '/protected', 'allow');
   try {
     browser.jumpTo('#/protected');
     await flushBrowserNavigation();
@@ -244,25 +217,7 @@ test('a burst of browser-driven navigate events landing on the same URL is dedup
 });
 
 test('hash mode runs the guard and restores the previous hash entry when blocked', async () => {
-  const browser = installFakeBrowser('#/public');
-  const events: string[] = [];
-  const router = createRouter({
-    mode: 'hash',
-    routes: [
-      { path: '/public', tagName: 'public-page' },
-      {
-        path: '/protected',
-        tagName: 'protected-page',
-        guard: () => {
-          events.push('guard');
-          return Promise.resolve(false);
-        },
-      },
-    ],
-    onChange: () => {
-      events.push('change');
-    },
-  });
+  const { browser, router, events } = guardedNavigation('hash', '/protected', 'block');
   try {
     browser.jumpTo('#/protected');
     await flushBrowserNavigation();
@@ -285,25 +240,7 @@ test('hash mode: a same-origin link to another document is a real navigation, no
   // intercept them, run a guard or fire onChange: the destination document
   // owns its own route.
   for (const destination of ['/other', '/other#/a']) {
-    const browser = installFakeBrowser('#/public');
-    const events: string[] = [];
-    const router = createRouter({
-      mode: 'hash',
-      routes: [
-        { path: '/public', tagName: 'public-page' },
-        {
-          path: '/a',
-          tagName: 'a-page',
-          guard: () => {
-            events.push('guard');
-            return Promise.resolve(true);
-          },
-        },
-      ],
-      onChange: () => {
-        events.push('change');
-      },
-    });
+    const { browser, router, events } = guardedNavigation('hash', '/a', 'allow');
     try {
       const event = browser.jumpTo(destination);
       await flushBrowserNavigation();
@@ -324,25 +261,7 @@ test('hash mode: a same-document fragment route is still intercepted', async () 
   // Contrast row for F-1: the destination-document check must not weaken
   // same-document route commits — a fragment-carried route in THIS document
   // is intercepted and runs its guard.
-  const browser = installFakeBrowser('#/public');
-  const events: string[] = [];
-  const router = createRouter({
-    mode: 'hash',
-    routes: [
-      { path: '/public', tagName: 'public-page' },
-      {
-        path: '/a',
-        tagName: 'a-page',
-        guard: () => {
-          events.push('guard');
-          return Promise.resolve(true);
-        },
-      },
-    ],
-    onChange: () => {
-      events.push('change');
-    },
-  });
+  const { browser, router, events } = guardedNavigation('hash', '/a', 'allow');
   try {
     const event = browser.jumpTo('#/a');
     await flushBrowserNavigation();

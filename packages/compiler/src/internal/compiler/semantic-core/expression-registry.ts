@@ -326,6 +326,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       !nativeDeclaration &&
       !ts.isExpression(node) &&
       !isJsxNode(node) &&
+      !(mode === 'setup' && ts.isObjectBindingPattern(node)) &&
       !(lowerOptions.setupCondition === true && mode === 'setup' && ts.isIfStatement(node)) &&
       !(lowerOptions.asyncEvent === true && mode === 'setup' && ts.isFunctionDeclaration(node))
     ) {

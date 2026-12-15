@@ -149,6 +149,8 @@ test('registry drift: an unreachable registry fails the release gate by default'
   expect(result.verifiedPackages).toEqual(2);
   expect(result.unverifiedPackages).toEqual(1);
   expect(isOfflineFailure(offline.message)).toEqual(true);
+  expect(isOfflineFailure('request to https://registry.npmjs.org failed')).toBe(true);
+  expect(isOfflineFailure('error connecting to api.github.com')).toBe(false);
 
   const strict = driftVerdict(result, { allowOffline: false });
   expect(strict.status).toEqual('fail');

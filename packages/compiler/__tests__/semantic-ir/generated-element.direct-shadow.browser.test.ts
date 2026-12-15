@@ -231,43 +231,39 @@ test.each(['mount', 'claim'] as const)(
   'reentrant disposal during %s preserves rollback and retry',
   async (mode) => {
     for (const variant of [reentrantDirect, reentrantRecipe]) {
-      const page = await browser.newPage();
-      try {
-        await page.addScriptTag({ path: variant.file });
-        const evidence = await page.evaluate((path) => {
-          const { Reentrant, reentrantSsr } = window.__oeDirect;
-          const errors: string[] = [];
-          window.addEventListener('error', (event) => {
-            errors.push(event.error.message);
-            event.preventDefault();
-          });
-          const frame = document.createElement('div');
-          frame.setHTMLUnsafe(path === 'claim' ? reentrantSsr() : '<oe-reentrant></oe-reentrant>');
-          const host = frame.firstElementChild!;
-          const borrowed = host.shadowRoot?.querySelector('#retry');
-          customElements.define('oe-reentrant', Reentrant);
-          document.body.append(frame);
-          const afterFailure = host.shadowRoot!.querySelector('#retry')?.textContent ?? null;
-          frame.remove();
-          document.body.append(frame);
-          const restored = host.shadowRoot!.querySelector('#retry') as HTMLElement;
-          restored.click();
-          return {
-            errors,
-            afterFailure,
-            afterRetry: restored.textContent,
-            preservedBorrowedNode: path === 'claim' ? restored === borrowed : null,
-          };
-        }, mode);
-        expect(evidence).toEqual({
-          errors: ['reentered during projection'],
-          afterFailure: mode === 'claim' ? '0' : null,
-          afterRetry: '1',
-          preservedBorrowedNode: mode === 'claim' ? true : null,
+      await using page = await browser.newPage();
+      await page.addScriptTag({ path: variant.file });
+      const evidence = await page.evaluate((path) => {
+        const { Reentrant, reentrantSsr } = window.__oeDirect;
+        const errors: string[] = [];
+        window.addEventListener('error', (event) => {
+          errors.push(event.error.message);
+          event.preventDefault();
         });
-      } finally {
-        await page.close();
-      }
+        const frame = document.createElement('div');
+        frame.setHTMLUnsafe(path === 'claim' ? reentrantSsr() : '<oe-reentrant></oe-reentrant>');
+        const host = frame.firstElementChild!;
+        const borrowed = host.shadowRoot?.querySelector('#retry');
+        customElements.define('oe-reentrant', Reentrant);
+        document.body.append(frame);
+        const afterFailure = host.shadowRoot!.querySelector('#retry')?.textContent ?? null;
+        frame.remove();
+        document.body.append(frame);
+        const restored = host.shadowRoot!.querySelector('#retry') as HTMLElement;
+        restored.click();
+        return {
+          errors,
+          afterFailure,
+          afterRetry: restored.textContent,
+          preservedBorrowedNode: path === 'claim' ? restored === borrowed : null,
+        };
+      }, mode);
+      expect(evidence).toEqual({
+        errors: ['reentered during projection'],
+        afterFailure: mode === 'claim' ? '0' : null,
+        afterRetry: '1',
+        preservedBorrowedNode: mode === 'claim' ? true : null,
+      });
     }
   },
 );
@@ -306,131 +302,123 @@ export default function WithEnv() {
 });
 
 test('a direct counter and generic property host claim and replay from the same capture owner', async () => {
-  const page = await browser.newPage();
-  try {
-    await page.route('https://oe-direct.test/**', (route) => route.fulfill({ body: '' }));
-    await page.goto('https://oe-direct.test/');
-    await page.addScriptTag({ path: mixed.file });
-    const result = await page.evaluate(() => {
-      const { Counter, Generic, counterSsr, genericSsr, installCapture } = window.__oeDirect;
-      const owner = new window.__oeDirect.Owner();
-      const namedRecipe = window.__oeDirect.counterRecipe(owner, { bindings: {}, props: {} });
-      const recipeAbi =
-        namedRecipe.definitionOwner === owner &&
-        Object.isFrozen(namedRecipe) &&
-        typeof namedRecipe.mount === 'function' &&
-        typeof namedRecipe.claim === 'function';
-      owner.dispose();
+  await using page = await browser.newPage();
+  await page.route('https://oe-direct.test/**', (route) => route.fulfill({ body: '' }));
+  await page.goto('https://oe-direct.test/');
+  await page.addScriptTag({ path: mixed.file });
+  const result = await page.evaluate(() => {
+    const { Counter, Generic, counterSsr, genericSsr, installCapture } = window.__oeDirect;
+    const owner = new window.__oeDirect.Owner();
+    const namedRecipe = window.__oeDirect.counterRecipe(owner, { bindings: {}, props: {} });
+    const recipeAbi =
+      namedRecipe.definitionOwner === owner &&
+      Object.isFrozen(namedRecipe) &&
+      typeof namedRecipe.mount === 'function' &&
+      typeof namedRecipe.claim === 'function';
+    owner.dispose();
 
-      installCapture(document, ['my-counter', 'oe-mixed-generic']);
-      const frame = document.createElement('div');
-      frame.setHTMLUnsafe(
-        counterSsr(
-          undefined,
-          undefined,
-          [['data-oe-prop-seed', 'older malformed transport']],
-          ['/counter.css'],
-        ) + genericSsr(),
-      );
-      document.body.append(frame);
-      const counter = frame.querySelector('my-counter')!;
-      const generic = frame.querySelector('oe-mixed-generic')!;
-      const count = counter.shadowRoot!.querySelector('#count')!;
-      const button = generic.shadowRoot!.querySelector('#generic') as HTMLElement;
-      const increment = counter.shadowRoot!.querySelectorAll('button')[1]!;
-      increment.click();
-      button.click();
-      customElements.define('my-counter', Counter);
-      const counterOnly = { count: count.textContent, generic: button.textContent };
-      customElements.define('oe-mixed-generic', Generic);
-      const both = { count: count.textContent, generic: button.textContent };
-      generic.setAttribute('label', 'converted');
-      const changed = button.textContent;
-      frame.remove();
-      document.body.append(frame);
-      return {
-        recipeAbi,
-        counterOnly,
-        both,
-        changed,
-        retained:
-          count === counter.shadowRoot!.querySelector('#count') &&
-          button === generic.shadowRoot!.querySelector('#generic'),
-        afterReconnect: [count.textContent, button.textContent],
-        seed: counter.getAttribute('data-oe-prop-seed'),
-      };
-    });
-    expect(result).toEqual({
-      recipeAbi: true,
-      counterOnly: { count: '1', generic: 'default:0' },
-      both: { count: '1', generic: 'default:1' },
-      changed: 'converted:1',
-      retained: true,
-      afterReconnect: ['1', 'converted:1'],
-      seed: 'older malformed transport',
-    });
-  } finally {
-    await page.close();
-  }
+    installCapture(document, ['my-counter', 'oe-mixed-generic']);
+    const frame = document.createElement('div');
+    frame.setHTMLUnsafe(
+      counterSsr(
+        undefined,
+        undefined,
+        [['data-oe-prop-seed', 'older malformed transport']],
+        ['/counter.css'],
+      ) + genericSsr(),
+    );
+    document.body.append(frame);
+    const counter = frame.querySelector('my-counter')!;
+    const generic = frame.querySelector('oe-mixed-generic')!;
+    const count = counter.shadowRoot!.querySelector('#count')!;
+    const button = generic.shadowRoot!.querySelector('#generic') as HTMLElement;
+    const increment = counter.shadowRoot!.querySelectorAll('button')[1]!;
+    increment.click();
+    button.click();
+    customElements.define('my-counter', Counter);
+    const counterOnly = { count: count.textContent, generic: button.textContent };
+    customElements.define('oe-mixed-generic', Generic);
+    const both = { count: count.textContent, generic: button.textContent };
+    generic.setAttribute('label', 'converted');
+    const changed = button.textContent;
+    frame.remove();
+    document.body.append(frame);
+    return {
+      recipeAbi,
+      counterOnly,
+      both,
+      changed,
+      retained:
+        count === counter.shadowRoot!.querySelector('#count') &&
+        button === generic.shadowRoot!.querySelector('#generic'),
+      afterReconnect: [count.textContent, button.textContent],
+      seed: counter.getAttribute('data-oe-prop-seed'),
+    };
+  });
+  expect(result).toEqual({
+    recipeAbi: true,
+    counterOnly: { count: '1', generic: 'default:0' },
+    both: { count: '1', generic: 'default:1' },
+    changed: 'converted:1',
+    retained: true,
+    afterReconnect: ['1', 'converted:1'],
+    seed: 'older malformed transport',
+  });
 });
 
 test.each(['before', 'after'] as const)(
   'capture installed %s activation skips live targets but replays a nested pending host',
   async (captureOrder) => {
-    const page = await browser.newPage();
-    try {
-      await page.route('https://oe-direct.test/**', (route) => route.fulfill({ body: '' }));
-      await page.goto('https://oe-direct.test/');
-      await page.addScriptTag({ path: mixed.file });
-      const result = await page.evaluate((timing) => {
-        const { Counter, Generic, counterSsr, genericSsr, installCapture } = window.__oeDirect;
-        const frame = document.createElement('main');
-        frame.setHTMLUnsafe(counterSsr(undefined, undefined, [], ['/counter.css']) + genericSsr());
-        document.body.append(frame);
-        const counter = frame.querySelector('my-counter')!;
-        const generic = frame.querySelector('oe-mixed-generic')!;
-        const [live, delayed] = timing === 'before' ? [generic, counter] : [counter, generic];
-        const install = () => installCapture(document, ['my-counter', 'oe-mixed-generic']);
-        if (timing === 'before') install();
-        const define = (host: Element) => {
-          customElements.define(host.localName, host === counter ? Counter : Generic);
-        };
-        define(live);
-        if (timing === 'after') install();
-        live.shadowRoot!.append(delayed);
+    await using page = await browser.newPage();
+    await page.route('https://oe-direct.test/**', (route) => route.fulfill({ body: '' }));
+    await page.goto('https://oe-direct.test/');
+    await page.addScriptTag({ path: mixed.file });
+    const result = await page.evaluate((timing) => {
+      const { Counter, Generic, counterSsr, genericSsr, installCapture } = window.__oeDirect;
+      const frame = document.createElement('main');
+      frame.setHTMLUnsafe(counterSsr(undefined, undefined, [], ['/counter.css']) + genericSsr());
+      document.body.append(frame);
+      const counter = frame.querySelector('my-counter')!;
+      const generic = frame.querySelector('oe-mixed-generic')!;
+      const [live, delayed] = timing === 'before' ? [generic, counter] : [counter, generic];
+      const install = () => installCapture(document, ['my-counter', 'oe-mixed-generic']);
+      if (timing === 'before') install();
+      const define = (host: Element) => {
+        customElements.define(host.localName, host === counter ? Counter : Generic);
+      };
+      define(live);
+      if (timing === 'after') install();
+      live.shadowRoot!.append(delayed);
 
-        // Keep every target attached so the detached-target sweep cannot free
-        // a slot. No unsettled island is on the path of these 64 clicks.
-        for (let index = 0; index < 64; index++) {
-          const button = document.createElement('button');
-          live.shadowRoot!.append(button);
-          button.click();
-        }
+      // Keep every target attached so the detached-target sweep cannot free
+      // a slot. No unsettled island is on the path of these 64 clicks.
+      for (let index = 0; index < 64; index++) {
+        const button = document.createElement('button');
+        live.shadowRoot!.append(button);
+        button.click();
+      }
 
-        const delayedRoot = delayed.shadowRoot!;
-        const button = delayedRoot.querySelectorAll('button')[delayed === counter ? 1 : 0]!;
-        const readCount = () =>
-          delayedRoot.querySelector(delayed === counter ? '#count' : '#generic')!.textContent;
-        button.click();
-        const before = readCount();
-        define(delayed);
-        const after = readCount();
-        frame.append(delayed);
-        const reconnected = readCount();
-        button.click();
-        return { before, after, reconnected, next: readCount() };
-      }, captureOrder);
-      const count = (value: number) =>
-        captureOrder === 'before' ? String(value) : `default:${value}`;
-      expect(result).toEqual({
-        before: count(0),
-        after: count(1),
-        reconnected: count(1),
-        next: count(2),
-      });
-    } finally {
-      await page.close();
-    }
+      const delayedRoot = delayed.shadowRoot!;
+      const button = delayedRoot.querySelectorAll('button')[delayed === counter ? 1 : 0]!;
+      const readCount = () =>
+        delayedRoot.querySelector(delayed === counter ? '#count' : '#generic')!.textContent;
+      button.click();
+      const before = readCount();
+      define(delayed);
+      const after = readCount();
+      frame.append(delayed);
+      const reconnected = readCount();
+      button.click();
+      return { before, after, reconnected, next: readCount() };
+    }, captureOrder);
+    const count = (value: number) =>
+      captureOrder === 'before' ? String(value) : `default:${value}`;
+    expect(result).toEqual({
+      before: count(0),
+      after: count(1),
+      reconnected: count(1),
+      next: count(2),
+    });
   },
 );
 
@@ -443,200 +431,183 @@ test('production direct shadow claims linked CSS without bundling stylesheet ado
     "export { default as Counter } from './client.js';",
   ]);
   expect(client.code).not.toContain('adoptedStyleSheets');
-  const page = await browser.newPage();
-  try {
-    await page.route('https://oe-direct.test/counter.css', (route) =>
-      route.fulfill({ contentType: 'text/css', body: '#count {color: rgb(17, 24, 38)}' }),
+  await using page = await browser.newPage();
+  await page.route('https://oe-direct.test/counter.css', (route) =>
+    route.fulfill({ contentType: 'text/css', body: '#count {color: rgb(17, 24, 38)}' }),
+  );
+  await page.addScriptTag({ path: direct.file });
+  await page.evaluate(() => {
+    document.body.setHTMLUnsafe(
+      window.__oeDirect.counterSsr(
+        undefined,
+        undefined,
+        [],
+        ['https://oe-direct.test/counter.css'],
+      ),
     );
-    await page.addScriptTag({ path: direct.file });
-    await page.evaluate(() => {
-      document.body.setHTMLUnsafe(
-        window.__oeDirect.counterSsr(
-          undefined,
-          undefined,
-          [],
-          ['https://oe-direct.test/counter.css'],
-        ),
-      );
-    });
-    await page.waitForFunction(
-      () => !!document.querySelector('my-counter')?.shadowRoot?.querySelector('link')?.sheet,
-    );
-    await page.addScriptTag({ path: client.file });
-    expect(
-      await page.evaluate(async () => {
-        const host = document.querySelector('my-counter')!;
-        const root = host.shadowRoot!;
-        const link = root.querySelector('link');
-        const button = root.querySelector<HTMLButtonElement>('#increment')!;
-        customElements.define('my-counter', window.__oeDirect.Counter);
-        button.click();
-        host.remove();
-        document.body.append(host);
-        document.documentElement.dataset.theme = 'dark';
-        await Promise.resolve();
-        return [
-          !!link && link === root.querySelector('link'),
-          button === root.querySelector('#increment'),
-          root.querySelector('#count')!.textContent,
-          host.getAttribute('data-theme'),
-        ];
-      }),
-    ).toEqual([true, true, '1', 'dark']);
-    await page.waitForFunction(
-      () =>
-        getComputedStyle(document.querySelector('my-counter')!.shadowRoot!.querySelector('#count')!)
-          .color === 'rgb(17, 24, 38)',
-    );
-  } finally {
-    await page.close();
-  }
+  });
+  await page.waitForFunction(
+    () => !!document.querySelector('my-counter')?.shadowRoot?.querySelector('link')?.sheet,
+  );
+  await page.addScriptTag({ path: client.file });
+  expect(
+    await page.evaluate(async () => {
+      const host = document.querySelector('my-counter')!;
+      const root = host.shadowRoot!;
+      const link = root.querySelector('link');
+      const button = root.querySelector<HTMLButtonElement>('#increment')!;
+      customElements.define('my-counter', window.__oeDirect.Counter);
+      button.click();
+      host.remove();
+      document.body.append(host);
+      document.documentElement.dataset.theme = 'dark';
+      await Promise.resolve();
+      return [
+        !!link && link === root.querySelector('link'),
+        button === root.querySelector('#increment'),
+        root.querySelector('#count')!.textContent,
+        host.getAttribute('data-theme'),
+      ];
+    }),
+  ).toEqual([true, true, '1', 'dark']);
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.querySelector('my-counter')!.shadowRoot!.querySelector('#count')!)
+        .color === 'rgb(17, 24, 38)',
+  );
 });
 
 test('styleless direct hosts allocate no style scope and still follow theme changes', async () => {
-  const page = await browser.newPage();
-  try {
-    await page.addScriptTag({ path: direct.file });
-    const result = await page.evaluate(async () => {
-      const { Counter, Timer, counterSsr } = window.__oeDirect;
-      const counts = () =>
-        (window as unknown as { __oeStyleScopeAllocations?: number }).__oeStyleScopeAllocations ??
-        0;
-      document.documentElement.dataset.theme = 'light';
-      const frame = document.createElement('div');
-      frame.setHTMLUnsafe(counterSsr(undefined, undefined, [], ['/counter.css']));
-      customElements.define('my-counter', Counter);
-      document.body.append(frame);
-      const host = frame.firstElementChild!;
-      const mounted = [counts(), host.getAttribute('data-theme')];
-      document.documentElement.dataset.theme = 'dark';
-      await Promise.resolve();
-      const themed = host.getAttribute('data-theme');
-      frame.remove();
-      const live = new CSSStyleSheet();
-      live.replaceSync('#count { color: rgb(1, 2, 3) }');
-      (Counter as unknown as { __oeDevLiveStyles: CSSStyleSheet[] }).__oeDevLiveStyles = [live];
-      document.body.append(frame);
-      const reconnected = [counts(), host.shadowRoot!.adoptedStyleSheets.length];
-      frame.remove();
-      const disconnected = host.shadowRoot!.adoptedStyleSheets.length;
-      customElements.define('live-timer', Timer);
-      const timer = document.createElement('live-timer');
-      document.body.append(timer);
-      const clientOnly = [counts(), timer.shadowRoot!.adoptedStyleSheets.length];
-      timer.remove();
-      const timerDisconnected = timer.shadowRoot!.adoptedStyleSheets.length;
-      return { mounted, themed, reconnected, disconnected, clientOnly, timerDisconnected };
-    });
-    expect(result).toEqual({
-      mounted: [0, 'light'],
-      themed: 'dark',
-      reconnected: [1, 1],
-      disconnected: 0,
-      clientOnly: [2, 1],
-      timerDisconnected: 0,
-    });
-  } finally {
-    await page.close();
-  }
+  await using page = await browser.newPage();
+  await page.addScriptTag({ path: direct.file });
+  const result = await page.evaluate(async () => {
+    const { Counter, Timer, counterSsr } = window.__oeDirect;
+    const counts = () =>
+      (window as unknown as { __oeStyleScopeAllocations?: number }).__oeStyleScopeAllocations ?? 0;
+    document.documentElement.dataset.theme = 'light';
+    const frame = document.createElement('div');
+    frame.setHTMLUnsafe(counterSsr(undefined, undefined, [], ['/counter.css']));
+    customElements.define('my-counter', Counter);
+    document.body.append(frame);
+    const host = frame.firstElementChild!;
+    const mounted = [counts(), host.getAttribute('data-theme')];
+    document.documentElement.dataset.theme = 'dark';
+    await Promise.resolve();
+    const themed = host.getAttribute('data-theme');
+    frame.remove();
+    const live = new CSSStyleSheet();
+    live.replaceSync('#count { color: rgb(1, 2, 3) }');
+    (Counter as unknown as { __oeDevLiveStyles: CSSStyleSheet[] }).__oeDevLiveStyles = [live];
+    document.body.append(frame);
+    const reconnected = [counts(), host.shadowRoot!.adoptedStyleSheets.length];
+    frame.remove();
+    const disconnected = host.shadowRoot!.adoptedStyleSheets.length;
+    customElements.define('live-timer', Timer);
+    const timer = document.createElement('live-timer');
+    document.body.append(timer);
+    const clientOnly = [counts(), timer.shadowRoot!.adoptedStyleSheets.length];
+    timer.remove();
+    const timerDisconnected = timer.shadowRoot!.adoptedStyleSheets.length;
+    return { mounted, themed, reconnected, disconnected, clientOnly, timerDisconnected };
+  });
+  expect(result).toEqual({
+    mounted: [0, 'light'],
+    themed: 'dark',
+    reconnected: [1, 1],
+    disconnected: 0,
+    clientOnly: [2, 1],
+    timerDisconnected: 0,
+  });
 });
 
 test('the client-only timer retains its nodes and one interval through reconnect', async () => {
-  const page = await browser.newPage();
-  try {
-    await page.addScriptTag({ path: direct.file });
-    const result = await page.evaluate(() => {
-      const { Timer } = window.__oeDirect;
-      let starts = 0;
-      let stops = 0;
-      const timers: Window = window;
-      const set = timers.setInterval.bind(timers);
-      const clear = timers.clearInterval.bind(timers);
-      timers.setInterval = (handler, timeout, ...args) => {
-        starts++;
-        return set(handler, timeout, ...args);
-      };
-      timers.clearInterval = (id) => {
-        stops++;
-        clear(id);
-      };
-      customElements.define('live-timer', Timer);
-      const host = document.createElement('live-timer');
-      document.body.append(host);
-      const shadow = host.shadowRoot!;
-      const first = shadow.querySelector('#elapsed')!;
-      const color = getComputedStyle(first).color;
-      const before = [starts, stops, shadow.adoptedStyleSheets.length];
-      host.remove();
-      const disconnected = [starts, stops, shadow.adoptedStyleSheets.length];
-      document.body.append(host);
-      const after = [starts, stops, shadow.adoptedStyleSheets.length];
-      return {
-        before,
-        disconnected,
-        after,
-        retained: first === shadow.querySelector('#elapsed'),
-        color,
-      };
-    });
-    expect(result).toEqual({
-      before: [1, 0, 1],
-      disconnected: [1, 1, 0],
-      after: [2, 1, 1],
-      retained: true,
-      color: 'rgb(7, 8, 9)',
-    });
-  } finally {
-    await page.close();
-  }
+  await using page = await browser.newPage();
+  await page.addScriptTag({ path: direct.file });
+  const result = await page.evaluate(() => {
+    const { Timer } = window.__oeDirect;
+    let starts = 0;
+    let stops = 0;
+    const timers: Window = window;
+    const set = timers.setInterval.bind(timers);
+    const clear = timers.clearInterval.bind(timers);
+    timers.setInterval = (handler, timeout, ...args) => {
+      starts++;
+      return set(handler, timeout, ...args);
+    };
+    timers.clearInterval = (id) => {
+      stops++;
+      clear(id);
+    };
+    customElements.define('live-timer', Timer);
+    const host = document.createElement('live-timer');
+    document.body.append(host);
+    const shadow = host.shadowRoot!;
+    const first = shadow.querySelector('#elapsed')!;
+    const color = getComputedStyle(first).color;
+    const before = [starts, stops, shadow.adoptedStyleSheets.length];
+    host.remove();
+    const disconnected = [starts, stops, shadow.adoptedStyleSheets.length];
+    document.body.append(host);
+    const after = [starts, stops, shadow.adoptedStyleSheets.length];
+    return {
+      before,
+      disconnected,
+      after,
+      retained: first === shadow.querySelector('#elapsed'),
+      color,
+    };
+  });
+  expect(result).toEqual({
+    before: [1, 0, 1],
+    disconnected: [1, 1, 0],
+    after: [2, 1, 1],
+    retained: true,
+    color: 'rgb(7, 8, 9)',
+  });
 });
 
 test('a malformed native static claim marker fails with no shadow-region writes and can retry', async () => {
-  const page = await browser.newPage();
-  try {
-    await page.addScriptTag({ path: direct.file });
-    const result = await page.evaluate(() => {
-      const { Counter, counterSsr } = window.__oeDirect;
-      const frame = document.createElement('div');
-      frame.setHTMLUnsafe(counterSsr(undefined, undefined, [], ['/counter.css']));
-      const host = frame.firstElementChild!;
-      const root = host.shadowRoot!;
-      const node = root.querySelector('#count')!;
-      node.id = 'broken';
-      const errors: string[] = [];
-      window.addEventListener('error', (event) => {
-        errors.push(event.error?.code ?? event.message);
-        event.preventDefault();
-      });
-      const observer = new MutationObserver(() => {});
-      observer.observe(root, {
-        subtree: true,
-        attributes: true,
-        childList: true,
-        characterData: true,
-      });
-      customElements.define('my-counter', Counter);
-      document.body.append(frame);
-      const writes = observer.takeRecords().length;
-      observer.disconnect();
-      frame.remove();
-      node.id = 'count';
-      document.body.append(frame);
-      root.querySelectorAll('button')[1]!.click();
-      return {
-        errors,
-        writes,
-        retained: node === root.querySelector('#count'),
-        count: node.textContent,
-      };
+  await using page = await browser.newPage();
+  await page.addScriptTag({ path: direct.file });
+  const result = await page.evaluate(() => {
+    const { Counter, counterSsr } = window.__oeDirect;
+    const frame = document.createElement('div');
+    frame.setHTMLUnsafe(counterSsr(undefined, undefined, [], ['/counter.css']));
+    const host = frame.firstElementChild!;
+    const root = host.shadowRoot!;
+    const node = root.querySelector('#count')!;
+    node.id = 'broken';
+    const errors: string[] = [];
+    window.addEventListener('error', (event) => {
+      errors.push(event.error?.code ?? event.message);
+      event.preventDefault();
     });
-    expect(result).toEqual({
-      errors: ['OEIR_LEAF_CLAIM_MISMATCH'],
-      writes: 0,
-      retained: true,
-      count: '1',
+    const observer = new MutationObserver(() => {});
+    observer.observe(root, {
+      subtree: true,
+      attributes: true,
+      childList: true,
+      characterData: true,
     });
-  } finally {
-    await page.close();
-  }
+    customElements.define('my-counter', Counter);
+    document.body.append(frame);
+    const writes = observer.takeRecords().length;
+    observer.disconnect();
+    frame.remove();
+    node.id = 'count';
+    document.body.append(frame);
+    root.querySelectorAll('button')[1]!.click();
+    return {
+      errors,
+      writes,
+      retained: node === root.querySelector('#count'),
+      count: node.textContent,
+    };
+  });
+  expect(result).toEqual({
+    errors: ['OEIR_LEAF_CLAIM_MISMATCH'],
+    writes: 0,
+    retained: true,
+    count: '1',
+  });
 });

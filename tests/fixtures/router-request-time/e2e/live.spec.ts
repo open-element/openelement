@@ -31,7 +31,7 @@ async function waitForPageClaim(page: Page, tag: string): Promise<void> {
 
 // SSR exposes a usable native form before either the idle page or the
 // enhancement module is ready. A native POST cannot prove morph behavior.
-async function openEnhancedPage(page: Page, path: '/form' | '/boom'): Promise<void> {
+async function openEnhancedPage(page: Page, path: '/form' | '/boom' | '/regions'): Promise<void> {
   await page.addInitScript(() =>
     document.addEventListener(
       'open:enhance-ready',
@@ -40,7 +40,7 @@ async function openEnhancedPage(page: Page, path: '/form' | '/boom'): Promise<vo
   );
   await page.goto(path);
   await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
-  await waitForPageClaim(page, path === '/boom' ? 'boom-page' : 'form-page');
+  await waitForPageClaim(page, path.slice(1) + '-page');
 }
 
 test.describe('request-time rendering', () => {
@@ -55,15 +55,15 @@ test.describe('request-time rendering', () => {
     await expect(count).toHaveText('2');
   });
 
-  test('GET / serves the prerendered static page', async ({ page, request }) => {
-    const response = await request.get('/');
+  test('GET / serves the prerendered static page', async ({ page }) => {
+    const response = await page.goto('/');
+    if (!response) throw new Error('Expected the prerendered document');
     expect(response.ok()).toBe(true);
     expect(response.headers()['cache-control']).toBe('no-cache');
     const artifact = await readFile(new URL('../dist-public/index.html', import.meta.url), 'utf8');
     expect(await response.text()).toBe(artifact);
     expect(response.headers()['x-oe-channel']).toBeUndefined();
 
-    await page.goto('/');
     await expect(page.locator('#home-marker')).toHaveText('request-time fixture home');
   });
 });
@@ -422,15 +422,21 @@ test.describe('morph continuity hardening (ADR-0121, 0.42.0-alpha.5)', () => {
   });
 
   test('a missing region target falls back to a full navigation (#553)', async ({ page }) => {
-    await page.goto('/regions');
-    await page.evaluate(() => {
-      (window as unknown as { __stillHere: number }).__stillHere = 1;
-    });
-    await page.click('#missing');
-    // Navigation wipes the JS context; a morph would have kept it.
-    await page.waitForFunction(
-      () => (window as never as { __stillHere?: number }).__stillHere === undefined,
-    );
+    await openEnhancedPage(page, '/regions');
+    const [post, document] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === 'POST'),
+      page.waitForResponse(
+        (response) =>
+          response.request().isNavigationRequest() && response.frame() === page.mainFrame(),
+      ),
+      page.waitForEvent('load'),
+      page.click('#missing'),
+    ]);
+    expect(post.status()).toBe(422);
+    expect(post.request().isNavigationRequest()).toBe(false);
+    expect(document.request().method()).toBe('GET');
+    expect(document.status()).toBe(200);
+    expect(document.url()).toBe(post.url());
     await expect(page.locator('#banner')).toHaveText('echo=');
   });
 
@@ -660,19 +666,18 @@ test.describe('round-2 morph client fixes (0.42.0-alpha.6)', () => {
 
 test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
   test('a focused input keeps focus across a 422 morph (#603)', async ({ page }) => {
-    await page.goto('/form');
-    await page.locator('#message').click();
-    // Enter submits implicitly WITHOUT moving focus to a button.
+    await openEnhancedPage(page, '/form');
+    const field = page.locator('input#message');
+    await field.click();
+    await expect(field).toBeFocused();
+    // Enter submits implicitly without moving focus to a button.
+    const post = page.waitForResponse((response) => response.request().method() === 'POST');
     await page.keyboard.press('Enter');
+    const response = await post;
+    expect(response.status()).toBe(422);
+    expect(response.request().isNavigationRequest()).toBe(false);
     await expect(page.locator('#error')).toHaveText('message is required');
-    const activeId = await page.evaluate(() => {
-      let active = document.activeElement;
-      while (active && active.shadowRoot && active.shadowRoot.activeElement) {
-        active = active.shadowRoot.activeElement;
-      }
-      return active ? active.id : null;
-    });
-    expect(activeId).toBe('message');
+    await expect(field).toBeFocused();
   });
 
   test('focus is restored by id when the focused control is replaced (#603)', async ({
@@ -691,29 +696,18 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
       if (route.request().method() !== 'POST') return route.continue();
       await route.fulfill({ status: 200, contentType: 'text/html', body: swapped });
     });
-    await page.goto('/form');
-    await page.locator('#message').click();
+    await openEnhancedPage(page, '/form');
+    const field = page.locator('input#message');
+    await field.click();
+    await expect(field).toBeFocused();
     await page.keyboard.type('draft');
     await page.keyboard.press('Enter');
     // The morph replaced the input with the textarea (async fetch round trip).
-    await expect(page.locator('textarea#message')).toBeAttached();
-    // Focus followed the id to the replacement control.
-    const active = await page.evaluate(() => {
-      let el = document.activeElement;
-      while (el && el.shadowRoot && el.shadowRoot.activeElement) {
-        el = el.shadowRoot.activeElement;
-      }
-      return el ? { id: el.id, tag: el.tagName } : null;
-    });
-    expect(active).toEqual({ id: 'message', tag: 'TEXTAREA' });
+    const replacement = page.locator('form-page textarea#message');
+    await expect(replacement).toBeAttached();
+    await expect(replacement).toBeFocused();
     // The text selection (caret at end of 'draft') was restored too.
-    const caret = await page.evaluate(() => {
-      const el = document
-        .querySelector('form-page')!
-        .shadowRoot!.querySelector('#message') as HTMLTextAreaElement;
-      return el.selectionStart;
-    });
-    expect(caret).toBe(5);
+    await expect(replacement).toHaveJSProperty('selectionStart', 5);
   });
 
   test('user-touched form controls keep their live state across a morph (#603)', async ({

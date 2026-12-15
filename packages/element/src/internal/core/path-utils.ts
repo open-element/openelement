@@ -3,7 +3,7 @@
  *
  * These helpers are framework-agnostic string operations used by the app model
  * and SSG drivers. They intentionally avoid `node:path` so they stay safe in
- * browser, edge, and Deno-desktop runtimes.
+ * browsers and edge runtimes.
  *
  * @module ./path-utils.ts
  */

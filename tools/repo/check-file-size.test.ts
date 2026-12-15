@@ -19,15 +19,15 @@ test('countLines counts physical lines and does not add one for the trailing new
 });
 
 describe('path classification', () => {
-  test('the three categories are recognized by their policy roots', () => {
+  test('both categories are recognized by their policy roots', () => {
     expect(classifyPath('packages/compiler/src/internal/a.ts')).toBe('source');
+    expect(classifyPath('oros/generator.mjs')).toBe('source');
     expect(classifyPath('apps/example/app/a.ts')).toBe('source');
     expect(classifyPath('tools/repo/check-a.ts')).toBe('source');
     expect(classifyPath('www/tools/generate-a.ts')).toBe('source');
     expect(classifyPath('tools/repo/check-a.test.ts')).toBe('test');
     expect(classifyPath('packages/router/__tests__/a.test.ts')).toBe('test');
     expect(classifyPath('tests/fixtures/abi-package/run-stock-consumer.ts')).toBe('test');
-    expect(classifyPath('docs/architecture/a.md')).toBe('docs');
   });
 
   test('files outside the policy roots are not scanned', () => {
@@ -36,7 +36,16 @@ describe('path classification', () => {
     expect(classifyPath('benchmarks/micro/a.ts')).toBeUndefined();
     expect(classifyPath('tools/repo/package.json')).toBeUndefined();
     expect(classifyPath('README.md')).toBeUndefined();
-    expect(classifyPath('docs/architecture/a.zh.md')).toBe('docs');
+  });
+
+  test.each([
+    'docs/architecture/alpha20-plan.md',
+    'docs/architecture/a.zh.md',
+    'docs/adr/decision.md',
+    'www/content/blog/article.md',
+    'www/content/blog/article.mdx',
+  ])('leaves long-form content outside the line ceilings for %s', (path) => {
+    expect(classifyPath(path)).toBeUndefined();
   });
 });
 
@@ -51,7 +60,6 @@ test('only the two generated prefixes exclude otherwise eligible tests', () => {
 test.each([
   ['packages/compiler/src/a.ts', 'source', 600],
   ['tests/a.ts', 'test', 1000],
-  ['docs/adr/decision.md', 'docs', 500],
 ] as const)('enforces the exact ceiling for %s', (path, category, lines) => {
   expect(evaluateFileSizes([{ path, category, lines }])).toEqual([]);
   expect(evaluateFileSizes([{ path, category, lines: lines + 1 }])).toEqual([
@@ -66,12 +74,13 @@ test('an empty scan fails closed', () => {
 test('reports violations, largest files first and generated paths', () => {
   const files: ScannedFile[] = [
     { path: 'tools/a.ts', lines: 20, category: 'source' },
-    { path: 'docs/a.md', lines: 501, category: 'docs' },
+    { path: 'tests/a.ts', lines: 1001, category: 'test' },
   ];
   const report = renderReport(files, evaluateFileSizes(files));
   expect(report).toContain('Scanned 2 file(s), 1 violation(s).');
-  expect(report).toContain('FAIL file-size/over-threshold: docs/a.md');
-  expect(report).toContain('| 501 | 500 | `docs/a.md` |\n| 20 | 600 | `tools/a.ts` |');
+  expect(report).toContain('Ceilings: source 600, test 1000.');
+  expect(report).toContain('FAIL file-size/over-threshold: tests/a.ts');
+  expect(report).toContain('| 1001 | 1000 | `tests/a.ts` |\n| 20 | 600 | `tools/a.ts` |');
   expect(report).toContain('`www/app/data/_generated-`');
   expect(report).toContain('`packages/element/__wtr__/generated/`');
 });

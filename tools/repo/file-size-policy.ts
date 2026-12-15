@@ -2,10 +2,9 @@
 export const THRESHOLDS: Readonly<Record<FileCategory, number>> = {
   source: 600,
   test: 1000,
-  docs: 500,
 };
 
-export type FileCategory = 'source' | 'test' | 'docs';
+export type FileCategory = 'source' | 'test';
 
 /** Code extensions the source/test ceilings apply to. */
 const CODE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -37,17 +36,16 @@ function isTestPath(path: string): boolean {
 
 function isSourcePath(path: string): boolean {
   if (/^packages\/[^/]+\/src\//.test(path)) return true;
-  return path.startsWith('apps/') || path.startsWith('tools/') || path.startsWith('www/tools/');
+  return (
+    path.startsWith('oros/') ||
+    path.startsWith('apps/') ||
+    path.startsWith('tools/') ||
+    path.startsWith('www/tools/')
+  );
 }
 
-/**
- * The category a repository path falls under, or undefined when the policy
- * does not cover it. Category order is deliberate: docs first (a docs page is
- * never code), then the test spellings (a test under `tools/` gets the test
- * ceiling, not the source one), then the source roots.
- */
+/** Check test paths before source roots so tests under tools/ use the test ceiling. */
 export function classifyPath(path: string): FileCategory | undefined {
-  if (path.startsWith('docs/') && path.endsWith('.md')) return 'docs';
   if (generatedPrefixes.some((prefix) => path.startsWith(prefix))) return undefined;
   if (!CODE_EXTENSION.test(path)) return undefined;
   if (isTestPath(path)) return 'test';

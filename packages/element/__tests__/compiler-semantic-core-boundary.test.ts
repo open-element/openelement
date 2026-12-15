@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test } from 'vitest';
 import ts from 'typescript';
 
@@ -160,6 +160,18 @@ test('ADR-0148 semantic core imports stay bundler-neutral and inside the core', 
   // The allowed outside modules must stay neutral: no runtime, Vite, or Node
   // capability may ride into the semantic core. The lowering records share
   // the import-free HTML void-element tags.
+  // Type-check against ECMAScript alone, without ambient browser or server APIs.
+  const program = ts.createProgram(
+    [PROTOCOL_PROGRAM, ...PROTOCOL_BASE.map(({ url }) => url)].map((url) => fileURLToPath(url)),
+    {
+      types: [],
+      lib: ['lib.esnext.d.ts'],
+      target: ts.ScriptTarget.ESNext,
+      noEmit: true,
+      allowImportingTsExtensions: true,
+    },
+  );
+  expect(program.getSemanticDiagnostics().map((d) => d.messageText)).toEqual([]);
   const protocolSource = await readFile(PROTOCOL_PROGRAM, 'utf8');
   expect(
     moduleSpecifiers(protocolSource, PROTOCOL_PROGRAM),
@@ -176,7 +188,7 @@ test('ADR-0148 semantic core imports stay bundler-neutral and inside the core', 
     )),
   ] as const) {
     expect(
-      !/PluginContext|moduleGraph|hotUpdate|devServer|Deno\./.test(source),
+      !/PluginContext|moduleGraph|hotUpdate|devServer/.test(source),
       `${label} must not accept integration or host state`,
     ).toBeTruthy();
   }

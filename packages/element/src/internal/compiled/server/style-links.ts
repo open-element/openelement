@@ -58,8 +58,11 @@ let islandStyleSheetUrls: ReadonlyMap<string, readonly string[] | null> = new Ma
  * when the island declares none. `null` means "declared, carrier unavailable"
  * and must be surfaced as a failure, never treated as no styles.
  */
-export function requestTimeIslandStyleLinks(tag: string): readonly string[] | null | undefined {
-  return islandStyleSheetUrls.get(tag);
+export function requestTimeIslandStyleLinks(
+  tag: string,
+  scope?: { styleLinks?: ReadonlyMap<string, readonly string[] | null> },
+): readonly string[] | null | undefined {
+  return scope ? scope.styleLinks?.get(tag) : islandStyleSheetUrls.get(tag);
 }
 
 /** The component stylesheet URLs this process declares, possibly empty. */

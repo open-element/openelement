@@ -1,139 +1,75 @@
-/**
- * Unit coverage for the pagefind build's UI-suite filter (#1555). The
- * pagefind service copies three UI bundles the core runtime never fetches;
- * build-pagefind.ts removes them after the write. These tests pin the
- * removal list, the idempotent pass-through, and the copy-phase wait's
- * retirement behavior (a pagefind that stops emitting the suites must not
- * fail the build).
- */
 import { expect, test } from 'vitest';
-
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { indexSite } from '@openelement/oros/generator';
 
-import {
-  PAGEFIND_UI_SUITE_FILES,
-  removeUiSuites,
-  separateAdjacentText,
-  sortEntryLanguages,
-  waitForUiCopy,
-} from '../build-pagefind.ts';
-
-function makeOutputDir(): Promise<string> {
-  return mkdtemp(join(tmpdir(), 'pagefind-filter-'));
-}
-
-async function touch(dir: string, name: string, bytes = 16): Promise<void> {
-  await writeFile(join(dir, name), new Uint8Array(bytes));
-}
-
-test('separateAdjacentText joins minified block text without touching code', () => {
-  const separated = separateAdjacentText(
-    '<h2>Hydration</h2><p>when an island</p><span>IslandTransformOptions</span><span class="tags">interface</span><pre><code><span>const</span><span> x</span></code></pre>',
-  );
-  expect(separated).toContain('<h2>Hydration</h2><p> when an island');
-  expect(separated).toContain('IslandTransformOptions</span><span class="tags"> interface');
-  // Shiki's per-token spans are the index's code text; splitting them would
-  // break identifier searches, so the preserved regions stay byte-identical.
-  expect(separated).toContain('<pre><code><span>const</span><span> x</span></code></pre>');
-});
-
-test('separateAdjacentText does not insert spaces between Chinese characters', () => {
-  const separated = separateAdjacentText('<p>默认</p><p>服务端</p>');
-  // The block boundary is still separated by the source tags; the point is
-  // that no Latin-style space is invented between the CJK runs.
-  expect(separated).toEqual('<p>默认</p><p>服务端</p>');
-});
-
-test('removeUiSuites deletes exactly the UI suites and keeps the runtime artifacts', async () => {
-  const dir = await makeOutputDir();
+test('Pagefind indexes light and shadow prose under the base, without chrome or UI suites', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oros-index-'));
+  const output = join(root, 'pagefind');
+  const entry = join(output, 'pagefind-entry.json');
+  const fragments = join(output, 'fragment');
   try {
-    for (const name of PAGEFIND_UI_SUITE_FILES) await touch(dir, name);
-    const kept = [
+    await expect(indexSite(root)).rejects.toThrow('no HTML');
+    await mkdir(output);
+    await writeFile(join(output, 'custom.txt'), 'keep');
+    for (const variant of ['ui', 'modular-ui', 'component-ui']) {
+      for (const ext of ['js', 'css'])
+        await writeFile(join(output, `pagefind-${variant}.${ext}`), '');
+    }
+    await writeFile(
+      join(root, 'index.html'),
+      '<html lang="en"><body><nav>IgnoreMe</nav><main data-pagefind-body><template shadowrootmode="open"><h2>Hydration</h2><p>when an island</p><span>IslandTransformOptions</span><span class="tags">interface</span><pre><code><span>camel</span><span>Case</span></code></pre></template></main></body></html>',
+    );
+    await writeFile(
+      join(root, 'zh.html'),
+      '<html lang="zh"><body><main data-pagefind-body><span>默认</span><span>服务端</span></main></body></html>',
+    );
+    const languages = await indexSite(root, '/docs/');
+    expect(Object.keys(languages)).toEqual(['en', 'zh']);
+    expect(languages.en.page_count).toBe(1);
+    expect(languages.zh.page_count).toBe(1);
+    const files = await readdir(output);
+    expect(files.filter((file) => file.match(/-ui\.(js|css)$/))).toEqual([]);
+    for (const name of [
+      'custom.txt',
       'pagefind.js',
       'pagefind-worker.js',
-      'pagefind-entry.json',
       'pagefind-highlight.js',
       'wasm.en.pagefind',
-      'pagefind.en_abc.pf_meta',
-    ];
-    for (const name of kept) await touch(dir, name);
-
-    await removeUiSuites(dir);
-
-    const remaining = new Set(await readdir(dir));
-    for (const name of PAGEFIND_UI_SUITE_FILES) {
-      expect(remaining.has(name), `${name} must be removed`).toEqual(false);
-    }
-    for (const name of kept) {
-      expect(remaining.has(name), `${name} must be kept`).toEqual(true);
-    }
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('removeUiSuites is idempotent on an output that has no suites', async () => {
-  const dir = await makeOutputDir();
-  try {
-    await touch(dir, 'pagefind.js');
-    await removeUiSuites(dir);
-    await removeUiSuites(dir);
-    expect(await readdir(dir)).toEqual(['pagefind.js']);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('the published Pagefind entry keeps every field with a stable language order', async () => {
-  const dir = await makeOutputDir();
-  try {
-    const path = join(dir, 'pagefind-entry.json');
-    const en = { hash: 'en_fixture', wasm: 'en', page_count: 2 };
-    const zh = { hash: 'zh_fixture', wasm: null, page_count: 1 };
-    const entry = { version: '1.5.2', languages: { en, zh }, include_characters: ['_'] };
-    const expected = JSON.stringify(entry);
-    for (const languages of [
-      { zh, en },
-      { en, zh },
+      'pagefind.' + languages.en.hash + '.pf_meta',
     ]) {
-      await writeFile(path, JSON.stringify({ ...entry, languages }));
-      await sortEntryLanguages(dir);
-      expect(await readFile(path, 'utf8')).toBe(expected);
+      expect((await readFile(join(output, name))).length).toBeGreaterThan(0);
     }
+    const original = await readFile(entry, 'utf8');
+    expect(JSON.parse(original)).toMatchObject({
+      languages,
+      version: expect.any(String),
+      include_characters: expect.any(Array),
+    });
+    const readFragments = async () =>
+      Promise.all(
+        (await readdir(fragments)).map(async (name) => {
+          const raw = gunzipSync(await readFile(join(fragments, name))).toString();
+          return JSON.parse(raw.slice(raw.indexOf('{'))) as { url: string; content: string };
+        }),
+      );
+    const pages = await readFragments();
+    const english = pages.find((p) => p.url === '/docs/')!.content;
+    expect(english).toContain('Hydration. when an island');
+    expect(english).toContain('IslandTransformOptions interface');
+    expect(english).toContain('camelCase');
+    expect(english).not.toContain('IgnoreMe');
+    expect(
+      pages.find((p) => p.url === '/docs/zh.html')!.content.replaceAll('\u200b', ''),
+    ).toContain('默认服务端');
+    await indexSite(root, '/docs/');
+    expect(await readFile(entry, 'utf8')).toBe(original);
+    await rm(join(root, 'zh.html'));
+    expect(Object.keys(await indexSite(root, '/docs/'))).toEqual(['en']);
+    expect((await readFragments()).map((p) => p.url)).toEqual(['/docs/']);
   } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('waitForUiCopy returns once the copy anchor has landed with content', async () => {
-  const dir = await makeOutputDir();
-  try {
-    await touch(dir, 'pagefind-component-ui.js');
-    await expect(waitForUiCopy(dir, { attempts: 2, intervalMs: 1 })).resolves.toBeUndefined();
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('waitForUiCopy passes through when pagefind stops emitting the suites (#1555 retirement)', async () => {
-  const dir = await makeOutputDir();
-  try {
-    await expect(waitForUiCopy(dir, { attempts: 2, intervalMs: 1 })).resolves.toBeUndefined();
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('waitForUiCopy still fails closed on the 0-byte copy race', async () => {
-  const dir = await makeOutputDir();
-  try {
-    await touch(dir, 'pagefind-component-ui.js', 0);
-    await expect(waitForUiCopy(dir, { attempts: 2, intervalMs: 1 })).rejects.toThrow(
-      'UI bundle copy did not complete',
-    );
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(root, { recursive: true });
   }
 });

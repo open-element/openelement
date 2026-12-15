@@ -7,8 +7,7 @@ Docs and guides: <https://openelement.org>.
 The default command currently runs `@openelement/create@1.0.0-alpha.19`.
 Check the current tags with `npm view @openelement/create dist-tags`.
 
-`@openelement/create` generates a new openElement project from ONE template —
-the showcase starter: a static-first landing page with two islands, a static
+`@openelement/create` defaults to the showcase starter with a static-first landing page with two islands, a static
 About page, an `/api/ping` server route, and a Tailwind design-token sheet.
 Its lifecycle scripts are plain Node commands and the manifest has no
 `packageManager` pin. The starter pins the optional dev server’s transitive dependencies in root
@@ -34,11 +33,28 @@ server, run `npm run build` and `npm start`, then open the production URL.
 The build writes an uploadable public directory at `dist-public/` and a
 request-time server at `dist/server/`. [Deployment](https://openelement.org/guide/deployment/)
 
-Optional flags
+### Create a documentation site
+
+The Oros template requires the Alpha20 generator and Oros 0.1.0 or later.
+Once both packages are available on npm, run
+
+```bash
+npm create @openelement@latest my-docs -- --template oros
+cd my-docs
+npm run dev
+```
+
+Omit the project name to use `my-docs`, or replace it with your own name.
+The project includes an English and Chinese guide, an API example and search.
+In the new project, edit `./docs/index.md` and save to see the page reload. Run `npm run build`
+and `npm run preview` to check the static site, or `npm run manual` to
+generate an offline index. The only direct dependency is `@openelement/oros`.
+
+### Optional flags
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-t, --template <name>` | `showcase` | the template to scaffold (the only value; names it explicitly) |
+| `-t, --template <name>` | `showcase` | `showcase` for apps or `oros` for documentation sites |
 | `--install` / `--no-install` | install | dependency installation after scaffolding; a skipped install is taught in the handoff box (the detected manager's `<pm> install`, or `npm install`) |
 | `--start` | off | start the dev server after a successful install |
 | `--git` / `--no-git` | git init | initialize a git repository, skipped with a note when the target already lives inside one (requires the scaffold's `.gitignore`) |
@@ -57,16 +73,11 @@ deleting a directory it did not create. An in-place scaffold writes the
 manifest name from the directory's own name (lowercased into the npm
 package-name grammar).
 
-The template is fixed — one template, `showcase`. `-t` names it explicitly, and
-without `-t` the CLI scaffolds it directly: no prompt on a TTY either.
-Non-interactive runs (CI, packed consumers) behave identically.
+Both templates run without prompts, including on a TTY.
 
 ```bash
 npx @openelement/create my-app --no-install --no-git -t showcase
 ```
-
-The starter writes caret ranges for the OpenElement packages based on the
-scaffold's release.
 
 The canonical install command is exported from `@openelement/create/install-command` (one builder, every documented copy derives from it).
 
@@ -97,18 +108,16 @@ builds the starter against the checkout’s packages.
   install command instead of scaffolding a project it cannot run.
 - **Generated project:** Node.js 24.2+ (the floor the packed `@openelement/*`
   engines declare and CI exercises) and any one of npm, pnpm, yarn, or bun for
-  the lifecycle scripts. The generated dev-server settings target npm, pnpm 12,
+  the lifecycle scripts. The showcase dev-server settings target npm, pnpm 12,
   Yarn 4 and Bun 1.4+.
   The scaffold ships a `.node-version` pinning 24.18.0, the development line
   this repository pins at its root.
 - **git (optional):** `git init` runs by default and skips silently when git
   is not on PATH.
 
-## What It Creates
+## What the showcase template creates
 
-- `package.json` - starter dependencies (`@openelement/*` with caret ranges
-  over the generated-from release)
-  and the lifecycle scripts
+- `package.json` - starter dependencies and lifecycle scripts
   (`dev`/`fmt`/`lint`/`typecheck`/`test`/`build`/`start`; `dev`, `build` and
   `start` run the router's `oe` bin, `fmt`/`lint` run `oxfmt`/`oxlint`)
 - `tsconfig.json` - the type-check surface for `npm run typecheck`: JSX authoring
@@ -147,3 +156,21 @@ published workspace packages when a project needs them.
 ## License
 
 MIT
+
+## Offline task — Build a starter
+
+- Environment: `Node`
+- Command: `create-openelement`
+- Symbols: `--no-install`
+
+The showcase starter’s `@openelement/*` dependencies use `>=` with the scaffolder’s
+release as the minimum version. Use Node and npm in an empty parent directory.
+With this package installed, run
+`npm exec --offline -- create-openelement my-app`. The scaffolder installs
+project dependencies, so a fresh dependency cache requires network access.
+Use `--no-install` to scaffold offline and install from a populated cache
+before building. If the destination exists, choose an unused directory. In the generated
+directory run `npm run build` and verify that the output includes the home
+page. Check the requirements in the installed README before retrying.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

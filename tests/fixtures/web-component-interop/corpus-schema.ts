@@ -58,6 +58,7 @@ export interface InteropComponent {
 
 export interface InteropApplication {
   route: string;
+  scopedTag: string;
   fixtureTag: string;
   childHostTag: string;
   childHostId: string;
@@ -192,24 +193,6 @@ export interface SsrEvidence {
   generatedSsrHost: GeneratedSsrHostSsrEvidence;
 }
 
-export interface BrowserComponentEvidence {
-  id: string;
-  tag: string;
-  placement: InteropPlacement;
-  upgraded: boolean;
-  propertyAttribute: boolean;
-  event: boolean;
-  slot: boolean;
-  cssPart: boolean;
-  root: boolean;
-  upgradeOrder: boolean;
-  identityPreserved: boolean;
-  liveStatePreserved: boolean;
-  propertyValue?: string | boolean;
-  attributeValue?: string | null;
-  assignedSlotNodes?: number;
-}
-
 export interface BrowserFreshComponentEvidence {
   id: string;
   tag: string;
@@ -225,29 +208,24 @@ export interface BrowserFreshComponentEvidence {
   assignedSlotNodes?: number;
 }
 
+export interface BrowserComponentEvidence extends BrowserFreshComponentEvidence {
+  placement: InteropPlacement;
+  identityPreserved: boolean;
+  liveStatePreserved: boolean;
+}
+
 /**
  * One foreign probe rendered as the generated host's light child. The seven
  * probes are the same contract as the two canonical placements; the extra
  * `eventReachedDocument` fact proves the probe's own composed event crosses the
  * generated host boundary to the document without any host-dispatched event.
  */
-export interface GeneratedHostComponentEvidence {
-  id: string;
-  tag: string;
+export interface GeneratedHostComponentEvidence extends Omit<
+  BrowserComponentEvidence,
+  'placement'
+> {
   framework: InteropFramework;
-  upgraded: boolean;
-  propertyAttribute: boolean;
-  event: boolean;
-  slot: boolean;
-  cssPart: boolean;
-  root: boolean;
-  upgradeOrder: boolean;
-  identityPreserved: boolean;
-  liveStatePreserved: boolean;
   eventReachedDocument: boolean;
-  propertyValue?: string | boolean;
-  attributeValue?: string | null;
-  assignedSlotNodes?: number;
 }
 
 /** Host-level facts that only the generated Native CE can provide (M09-3). */
@@ -316,6 +294,7 @@ export interface BrowserEvidence {
   browser: BrowserName;
   /** The exact engine build reported by Playwright (LOCAL evidence, not CI identity). */
   browserVersion: string;
+  scopedRegistry: { creation: boolean; construction: boolean; dsdInitialization: boolean };
   childHost: boolean;
   components: BrowserComponentEvidence[];
   fresh: BrowserFreshComponentEvidence[];
@@ -517,6 +496,9 @@ export function validateCorpusConfig(raw: unknown): string[] {
   if (!isRecord(application)) {
     errors.push('corpus application must be an object');
   } else {
+    if (!validCustomElementTag(stringField(application, 'scopedTag'))) {
+      errors.push('corpus application.scopedTag must be a custom-element tag');
+    }
     for (const field of [
       'route',
       'fixtureTag',

@@ -10,9 +10,8 @@
  * Pagefind skip (#1307 adjudication): the walk skips pagefind/ because those
  * files are generated search-index artifacts (hashed fragment/index chunks),
  * not served documents — no page links into them and they carry no authored
- * anchors. The reference search-record anchors that Pagefind surfaces are
- * covered directly instead: every generated searchRecord anchor must exist as
- * an id in the built /reference documents (both locales) below.
+ * anchors. Check every public export and custom element directly against
+ * the built /reference documents in both locales.
  */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,22 +135,30 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
     }
   }
 
-  // Generated reference anchors (#1307): every generated searchRecord anchor
-  // must exist in the built reference documents, in every built locale — the
-  // search/surface promise is that /reference#<anchor> resolves.
+  // Every documented API anchor must resolve in both locales (#1307).
   for (const page of ['reference/index.html', 'zh/reference/index.html']) {
     if (!exists(page)) {
       failures.push({ file: page, message: 'built reference page is missing' });
       continue;
     }
     const { hasAnchor } = await readPage(page);
-    for (const record of apiReference.searchRecords) {
-      if (!hasAnchor(record.anchor)) {
-        failures.push({
-          file: page,
-          message: `generated searchRecord anchor '#${record.anchor}' (${record.title}) is not rendered`,
-        });
+    const missing: { anchor: string; title: string }[] = [];
+    for (const pkg of apiReference.packages) {
+      for (const subpath of pkg.subpaths) {
+        for (const { anchor, name } of subpath.exports) {
+          if (!hasAnchor(anchor))
+            missing.push({ anchor, title: `${name} (${pkg.name}/${subpath.label})` });
+        }
       }
+    }
+    for (const { anchor, tag, className } of apiReference.elements) {
+      if (!hasAnchor(anchor)) missing.push({ anchor, title: `<${tag}> (${className})` });
+    }
+    for (const { anchor, title } of missing.sort((a, b) => a.anchor.localeCompare(b.anchor))) {
+      failures.push({
+        file: page,
+        message: `generated reference anchor '#${anchor}' (${title}) is not rendered`,
+      });
     }
   }
   return failures;

@@ -121,14 +121,10 @@ for (const engine of engines()) {
     afterAll(() => browser?.close());
 
     async function withPage<Result>(run: (page: Page) => Promise<Result>): Promise<Result> {
-      const page = await browser.newPage();
-      try {
-        await page.setContent('<!doctype html><div id="host"></div>');
-        await page.addScriptTag({ content: bundle });
-        return await run(page);
-      } finally {
-        await page.close();
-      }
+      await using page = await browser.newPage();
+      await page.setContent('<!doctype html><div id="host"></div>');
+      await page.addScriptTag({ content: bundle });
+      return await run(page);
     }
 
     test('single root: mount, signal+computed update, props refresh, default dispose keeps DOM', async () => {

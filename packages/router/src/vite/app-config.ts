@@ -19,7 +19,7 @@ import type { FrameworkOptions } from './framework.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'pathe';
 import { pathToFileURL } from 'node:url';
-import { OpenElementError } from '@openelement/element/authoring';
+import { buildError } from '../internal/error-codes.ts';
 import { conventionLayoutPath, CONVENTION_LAYOUT_PATH } from '../config.ts';
 import { conventionHeadPath } from '../config.ts';
 import { conventionTokensPath } from '../config.ts';
@@ -112,9 +112,9 @@ export function assertNoRenamedInlineKeys(options: Record<string, unknown> | und
   if (!options) return;
   const renamed = Object.keys(RENAMED_INLINE_KEYS).find((key) => options[key] !== undefined);
   if (renamed === undefined) return;
-  throw new OpenElementError(
+  throw buildError(
+    'CONFIG_RENAMED_KEY',
     `[openElement] openElement({ ${renamed}: … }) was renamed: ${RENAMED_INLINE_KEYS[renamed]}`,
-    { code: 'CONFIG_RENAMED_KEY', severity: 'error', phase: 'build', recoverable: false },
   );
 }
 
@@ -135,10 +135,10 @@ export async function importAppConfigModule(filePath: string): Promise<unknown> 
     default?: unknown;
   };
   if (module.default === undefined) {
-    throw new OpenElementError(
+    throw buildError(
+      'CONFIG_INVALID',
       `[openElement] ${OPEN_ELEMENT_CONFIG_FILE} must default-export a config object: ` +
         `export default defineConfig({ ... }).`,
-      { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
     );
   }
   return module.default;
@@ -159,9 +159,9 @@ function readTextFileIfPresent(path: string): string | null {
   try {
     return readFileSync(path, 'utf8');
   } catch (error) {
-    throw new OpenElementError(
+    throw buildError(
+      'CONFIG_INVALID',
       `[openElement] Could not read ${path}: ${error instanceof Error ? error.message : error}`,
-      { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
     );
   }
 }
@@ -275,10 +275,10 @@ export function resolveAppConfig(input: ResolveAppConfigInput): ResolvedAppConfi
   if (overrides.styles?.tokens !== undefined) {
     const css = readTextFileIfPresent(join(root, tokenSource));
     if (css === null) {
-      throw new OpenElementError(
+      throw buildError(
+        'CONFIG_INVALID',
         `[openElement] ${OPEN_ELEMENT_CONFIG_FILE} styles.tokens points at "${tokenSource}", ` +
           `but that file does not exist in ${root}. Create it or remove the override.`,
-        { code: 'CONFIG_INVALID', severity: 'error', phase: 'build', recoverable: false },
       );
     }
     tokensFragment = tokensFragmentFor(css);

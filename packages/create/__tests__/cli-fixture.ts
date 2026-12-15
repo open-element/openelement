@@ -66,8 +66,12 @@ export async function runCreateExpectingFailure(
   return stderr;
 }
 
-// A clean, actionable CLI error is a single message line: no runtime stack
-// trace vomit (L9). Deno stack frames are indented `at file:///` lines.
+// A CLI error should contain the actionable message without a stack trace.
 export function assertCleanError(stderr: string): void {
   expect(stderr.includes('\n    at '), `stack trace leaked into CLI error:\n${stderr}`).toBeFalsy();
+}
+
+export function assertNodeManifests(files: string[]): void {
+  const manifests = files.filter((name) => /^[^/]+\.jsonc?$/i.test(name));
+  expect(manifests.sort()).toEqual(['package.json', 'tsconfig.json']);
 }

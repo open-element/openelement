@@ -18,19 +18,18 @@
  * covers the emitted-element families.
  */
 
+import { createEmitState } from './component-state.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
+import { emitChildrenRecipeGuard } from './children-channel.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
-  type EmitState,
   type ExpressionPlacement,
   type LeafEmissionContext,
   type RetentionPlan,
   IDENTIFIER_PATTERN,
   MOUNT_HOST,
-  MOUNT_PROPS,
-  MOUNT_SCOPE,
   TRANSACTION_VAR,
   INTERNAL_PREFIX,
   diag,
@@ -39,9 +38,7 @@ import {
   recordFor,
 } from './emission.ts';
 import {
-  componentProjectsChildren,
   componentClaimable,
-  textSlotOrdinals,
   assertTextBoundaryContext,
   staticElementDirectory,
   emissionNodes,
@@ -107,14 +104,6 @@ export function emitComponent(
   omitSsr = false,
 ): EmittedComponent {
   const propsName = component.propsParam;
-  const projectsChildren = componentProjectsChildren(component);
-  const declaredRecipeIds = new Set<string>();
-  const recipeNames = new Set<string>();
-  for (const resource of component.resources) {
-    if (resource.recipeId === null) continue;
-    declaredRecipeIds.add(resource.recipeId);
-    recipeNames.add(resource.name);
-  }
   // B2/A18-06: an imported tag is claimable on the same terms as a module-local
   // reference, so the claimability walk must see the emission's resolved
   // targets. The caller hands the emission context in, so one lookup answers it
@@ -125,55 +114,13 @@ export function emitComponent(
     stack: new Set(),
     ...(externalTargets === undefined ? {} : { externalComponents: externalTargets }),
   });
-  const state: EmitState = {
-    component,
-    emission,
-    helpers,
-    usesPropSelector: false,
-    lines: [],
-    physicalLine: 0,
-    indent: 1,
-    diagnostics: [],
-    requiredBindings: new Set(),
-    requiredProps: new Set(),
-    hostBindings: new Set(),
-    localResources: new Set(),
-    counter: { value: 0 },
-    propsName,
-    requiresPropsChanged: false,
-    segments: [],
-    placements: [],
-    segmentKeys: new Set(),
-    scopeVar: MOUNT_SCOPE,
-    hostVar: MOUNT_HOST,
-    componentByName,
-    declaredRecipeIds,
-    recipeNames,
-    recipeVars: new Map(),
-    entryNames: new Set(),
-    refreshStack: [],
-    listDepth: 0,
-    recipeDepth: 0,
-    childrenRecipeVar: projectsChildren ? `${INTERNAL_PREFIX}childrenRecipe` : null,
-    ssrRecipeVars: new Map(),
-    ssrChildrenRenderVar: null,
-    directorySource: `${file}#${component.name}`,
-    claimCursorShared: false,
-    claimStyleLinkPrefix: false,
-    claimAdoptedVar: null,
-    claimActivationVar: null,
-    emitDirectoryMarkers: claimable,
-    emitTextBoundaries: claimable,
-    textOrdinals: textSlotOrdinals(component.roots),
-    claimEntry: null,
+  const state = createEmitState(component, file, componentByName, emission, helpers, {
+    kind: 'mount',
+    claimable,
     retention,
-    retainBody: retention !== null && retention.rootName === component.name,
-    leafBody: retention?.leafBodies.has(component.name) === true,
-    retainsChildren: retention?.retainingBodies.has(component.name) === true,
-    claimTimeRecipeDepth: 0,
     crossModuleChildren,
     projectionOwnState,
-  };
+  });
   if (claimable && !assertTextBoundaryContext(state, component.roots)) {
     return refusedComponent(state.diagnostics);
   }
@@ -413,12 +360,13 @@ export function emitComponent(
     );
   }
   push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
+  let scoped = false;
   if (rootSetup && aliasesSetupRecord) {
     emitSetupAlias(state, localLines, ROOT_SETUP_HOST_PROPERTY);
   } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
     emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
   } else {
-    emitUnretainedSetup(state, localLines, conditions);
+    scoped = emitUnretainedSetup(state, localLines, conditions);
   }
   emitJoinTransaction(state);
   // One read of the children recipe per mount (M06b2a): every projection site
@@ -427,13 +375,7 @@ export function emitComponent(
   // The check is the documented runtime boundary for a host-supplied root
   // instance: `props.children` may only be a real recipe built with
   // `createRecipe`; a plain value fails coded instead of rendering nothing.
-  if (state.childrenRecipeVar !== null) {
-    push(state, `const ${state.childrenRecipeVar} = ${MOUNT_PROPS}.children;`);
-    push(
-      state,
-      `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
-    );
-  }
+  emitChildrenRecipeGuard(state, component.name);
   // Reusable JSX values (M06b1a-2): recipes are declared before the roots so
   // every insertion site — including one inside another recipe body — can
   // reference them.
@@ -459,6 +401,7 @@ export function emitComponent(
   if (state.retainBody)
     push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
   push(state, `return ${INTERNAL_PREFIX}nodes;`);
+  if (scoped) push(state, '}');
 
   return assembleComponent({
     file,

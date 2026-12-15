@@ -13,12 +13,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
+import { consumerDevPeers } from './consumer-packaged-tarballs.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
-import {
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-  TAILWIND_STARTER_PIN,
-} from '../../packages/create/src/version.ts';
+import { TAILWIND_STARTER_PIN } from '../../packages/create/src/version.ts';
 import {
   installPackedStarterDependencies,
   readPackedStarterManifest,
@@ -55,10 +52,7 @@ export async function qualifyPackedStarterManifest(
         Object.keys(manifest.dependencies).sort().join('\n'),
     );
   }
-  for (const [name, expected] of Object.entries({
-    '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN,
-    hono: HONO_STARTER_PIN,
-  })) {
+  for (const [name, expected] of Object.entries(consumerDevPeers)) {
     if (manifest.devDependencies[name] !== expected) {
       throw new Error(
         `Packed starter is missing the dev-server peer as a devDependency: ` +
@@ -105,14 +99,10 @@ export async function qualifyPackedStarterManifest(
     ...manifest.dependencies,
     ...manifest.devDependencies,
   } as Record<string, string>;
-  // Owner ruling 2026-10-09: the scaffold rides the 1.0 line with caret
-  // ranges, so the generated range must name the current release as its
-  // LOWER BOUND (`^<version>`) — a bare exact pin or an older floor would
-  // freeze adopters out of the line. This assertion runs before the rewire
-  // below turns the specifiers into file: URLs.
+  // The release that produced the scaffold is its minimum.
   const expectedPins: Record<string, string> = {
-    '@openelement/router': `^${PACKAGE_VERSION}`,
-    '@openelement/element': `^${PACKAGE_VERSION}`,
+    '@openelement/router': `>=${PACKAGE_VERSION}`,
+    '@openelement/element': `>=${PACKAGE_VERSION}`,
   };
   for (const [name, expected] of Object.entries(expectedPins)) {
     if (manifest.dependencies[name] !== expected) {

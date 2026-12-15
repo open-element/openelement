@@ -1,6 +1,6 @@
 {
   "name": "@openelement/compiler",
-  "version": "1.0.0-alpha.19",
+  "version": "1.0.0-alpha.20",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -16,7 +16,7 @@
     "typescript": "6.0.3"
   },
   "peerDependencies": {
-    "vite": "^8.0.0"
+    "vite": ">=8.0.0"
   },
   "//": "The optional peer drives the packed-dependencies prune in the publish path (a peer marked optional is removed from dependencies), so vite rides peer-only in the packed manifest.",
   "peerDependenciesMeta": {

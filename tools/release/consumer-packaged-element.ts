@@ -1,46 +1,30 @@
 // Single-file cohesion is a deliberate trade against small-parts granularity (comply-or-explain, design-principles.md:16-19): the packed-Element consumer proof is ONE qualification lifecycle — fresh-tarball assertion, one hermetic npm install, one scratch author project, one packed-declaration walk, then the generated Vite, generated-CE and packed-shadow legs whose real-browser assertions all read that same installed tree through one local HTTP server — so splitting per leg would fork the install, freshness, teardown and boundary scans; the boundary is that it qualifies the PACKED tarballs only (no workspace source, no router installed) and each leg states its own scope limits instead of claiming the M12/M13 matrices.
 /** Packed Element generated author -> Vite compile -> separate plain-HTML browser proof (#1338). */
+import { resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { strict as assert } from 'node:assert/strict';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { chromium, firefox, webkit } from '@playwright/test';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { assertPackedTarballsFresh } from './consumer-packaged-shared.ts';
 import { buildPackedBoard } from './consumer-packaged-element-board.ts';
 import { runPackedElementCompileLegs } from './consumer-packaged-element-compile-legs.ts';
 import { stagePackedShadowLeg } from './consumer-packaged-element-shadow-leg.ts';
 import { provePackedShadowBrowsers } from './consumer-packaged-element-shadow-matrix.ts';
 
-const root = resolve(import.meta.dirname!, '../..');
-const elementTarball = join(
-  root,
-  'packages',
-  'element',
-  `openelement-element-${PACKAGE_VERSION}.tgz`,
-);
-const compilerTarball = join(
-  root,
-  'packages',
-  'compiler',
-  `openelement-compiler-${PACKAGE_VERSION}.tgz`,
-);
-const protocolTarball = join(
-  root,
-  'packages',
-  'protocol',
-  `openelement-protocol-${PACKAGE_VERSION}.tgz`,
-);
-await assertPackedTarballsFresh([elementTarball, compilerTarball, protocolTarball]);
+const [element, compiler, protocol] = await resolvePackedAppTarballs([
+  '@openelement/element',
+  '@openelement/compiler',
+  '@openelement/protocol',
+]);
 const author = await mkdtemp(join(tmpdir(), 'oe-element-author-'));
 const consumer = await mkdtemp(join(tmpdir(), 'oe-element-html-'));
 try {
   const { counterAssets, declarationWalk } = await runPackedElementCompileLegs({
     author,
     consumer,
-    elementTarball,
-    compilerTarball,
-    protocolTarball,
+    elementTarball: element.path,
+    compilerTarball: compiler.path,
+    protocolTarball: protocol.path,
   });
 
   await buildPackedBoard(author, consumer);

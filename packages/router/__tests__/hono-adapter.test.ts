@@ -1,19 +1,10 @@
 /**
  * Unit tests for the single Hono adapter (#1560): the one opt-in seam that
- * resolves the optional `hono` peer. The generated entry's default export and
- * `openElementHandler` satisfy WinterCgHandler directly, so mounting must be
- * pure per-request delegation — the raw request, the host env, and (when the
- * host runtime provides one) the execution context, with no dialect
- * translation in either direction.
+ * resolves the optional `hono` peer. The production route fixture separately
+ * covers the context bridge from these arguments to the generated handler.
  */
-import { expect, test } from 'vitest';
-import { createHonoAdapter } from '../src/hono-adapter.ts';
-import type { WinterCgHandler } from '../src/hono-adapter.ts';
-
-/** The Hono app shape the adapter returns, narrowed for the dispatch calls. */
-type HonoApp = {
-  fetch: (request: Request, env?: unknown, executionCtx?: unknown) => Promise<Response>;
-};
+import { expect, test, vi } from 'vitest';
+import { createHonoAdapter, type WinterCgHandler } from '../src/hono-adapter.ts';
 
 test('the adapter mounts the handler for every method and delegates the raw request', async () => {
   const seen: Array<{ method: string; url: string; env: Record<string, unknown> }> = [];
@@ -21,7 +12,7 @@ test('the adapter mounts the handler for every method and delegates the raw requ
     seen.push({ method: request.method, url: request.url, env: env ?? {} });
     return Promise.resolve(new Response('delegated', { status: 201 }));
   };
-  const app = (await createHonoAdapter(handler)) as HonoApp;
+  const app = await createHonoAdapter(handler);
 
   const got = await app.fetch(new Request('https://app.test/api/hello'));
   expect(got.status).toEqual(201);
@@ -36,6 +27,20 @@ test('the adapter mounts the handler for every method and delegates the raw requ
   expect(seen[1]?.method).toEqual('POST');
 });
 
+test('HEAD cancels a raw handler stream before Hono strips it, while GET retains it', async () => {
+  const cancel = vi.fn();
+  const app = await createHonoAdapter(({ method }) => {
+    const body = new ReadableStream({ cancel });
+    return Promise.resolve(new Response(body, { status: 202, headers: { 'x-method': method } }));
+  });
+  const head = await app.request('/', { method: 'HEAD' });
+  expect([head.status, head.headers.get('x-method'), head.body]).toEqual([202, 'HEAD', null]);
+  const get = await app.request('/');
+  expect(cancel).toHaveBeenCalledTimes(1);
+  await get.body!.cancel();
+  expect(cancel).toHaveBeenCalledTimes(2);
+});
+
 test('the adapter threads the host env binding and a missing execution context as undefined', async () => {
   let seenEnv: unknown;
   let seenPlatform: unknown;
@@ -44,7 +49,7 @@ test('the adapter threads the host env binding and a missing execution context a
     seenPlatform = platform;
     return Promise.resolve(new Response('ok'));
   };
-  const app = (await createHonoAdapter(handler)) as HonoApp;
+  const app = await createHonoAdapter(handler);
 
   await app.fetch(new Request('https://app.test/'), { DEPLOY: '1' });
   expect(seenEnv).toEqual({ DEPLOY: '1' });

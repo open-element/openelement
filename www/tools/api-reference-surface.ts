@@ -49,6 +49,7 @@ export interface ElementRecord {
   hydrate: string;
   status: string;
   module: string;
+  propertyOnly: unknown[];
   attributes: unknown[];
   events: unknown[];
   slots: unknown[];

@@ -2825,20 +2825,25 @@ open-page-rail {
   margin: 0;
 }
 
-/* Line-art diagrams (locale-free, static raw HTML in the markdown): ink from
-   currentColor, one brand accent carried by the markup itself. */
-.article-content figure.diagram {
+/* The package table carries the data. Keep the decorative diagram in flow. */
+.article-content p:has(> img:only-child[src="/assets/package-graph.svg"]) {
   margin: calc(var(--spacing) * 6) 0;
 }
 
-.article-content figure.diagram svg {
+.article-content img[src="/assets/package-graph.svg"] {
   display: block;
   height: 120px;
   width: auto;
 }
 
+@media screen {
+  [data-theme="dark"] .article-content img[src="/assets/package-graph.svg"] {
+    filter: invert(1);
+  }
+}
+
 /* Hover/focus anchor: a real same-page link appended by the build pipeline
-   (article-body.ts); the "#" glyph lives in ::after so screen readers hear
+   (Oros); the "#" glyph lives in ::after so screen readers hear
    the bare title. Pseudo-element subject — no utility can address it. */
 .article-content .heading-anchor {
   margin-inline-start: calc(var(--spacing) * 2);
@@ -2866,7 +2871,7 @@ open-page-rail {
 }
 
 /* A table is its own horizontal scroll container, so it is focusable
-   (tabindex added by article-body.ts); paint the site focus ring. */
+   (tabindex added by Oros); paint the site focus ring. */
 .article-content table:focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
@@ -3096,6 +3101,8 @@ open-registry-lookup button[type='submit']:focus-visible {
   }
 
   .page-reference .ref-element-details {
+    & > span:has(b:empty) { display: none; }
+
     grid-column: 1 / -1;
     display: grid;
     gap: calc(var(--spacing) * 2);
@@ -3745,10 +3752,6 @@ open-code-block::part(copy):hover {
 
 .article-content tr:nth-child(even) td {
   background: transparent;
-}
-
-.article-content figure.diagram {
-  color: var(--site-muted);
 }
 
 .article-content .heading-anchor {

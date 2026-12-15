@@ -14,9 +14,11 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { publicOutputDir } from '../src/vite/internal/paths.ts';
 import {
   checkPackagedPublicFiles,
   checkPublishOutput,
+  finalizeStaticOutput,
   invalidatePublishOutput,
   PUBLISH_MANIFEST_VERSION,
   publicFileDigest,
@@ -27,6 +29,12 @@ import {
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   return { ...fs, copyFileSync: vi.fn(fs.copyFileSync), readFileSync: vi.fn(fs.readFileSync) };
+});
+
+test('public output trims only trailing directory separators', () => {
+  const path = 'root' + '/'.repeat(100_000) + 'dist';
+  expect(publicOutputDir(path + '/\\/')).toBe(path + '-public');
+  expect(publicOutputDir('dist')).toBe('dist-public');
 });
 
 let scratch: string;
@@ -324,4 +332,28 @@ test('Workers packaging preserves the public inventory and permits its empty hos
   rmSync(join(packaged, 'ordinary-host-note.txt'));
   writeFileSync(join(packaged, 'index.html'), 'edited marker');
   expect(() => checkPackagedPublicFiles(packaged, files, '_headers')).toThrow();
+});
+
+test('only a verified partial build may admit explicit additional files', () => {
+  const page = join(dist, 'index.html');
+  writeFileSync(page, 'initial');
+  writePublishOutput(dist, ['index.html'], { complete: false });
+  const produce = vi.fn(() => ['_headers']);
+  expect(() => finalizeStaticOutput(dist, produce)).toThrow();
+  expect(() => checkPublishOutput(dist)).toThrow();
+  writePublishOutput(dist, ['index.html'], { complete: false });
+  expect(() => finalizeStaticOutput(dist, () => ['../private'])).toThrow();
+  writePublishOutput(dist, ['index.html'], { complete: false });
+  writeFileSync(page, 'postprocessed');
+  writeFileSync(join(dist, 'private'), 'excluded');
+  const root = finalizeStaticOutput(dist, (files) => {
+    writeFileSync(join(dist, '_headers'), files.get('index.html')!.cacheControl);
+    return ['_headers'];
+  });
+  expect(readFileSync(join(root, 'index.html'), 'utf8')).toBe('postprocessed');
+  expect(readFileSync(join(root, '_headers'), 'utf8')).toBe('no-cache');
+  expect(existsSync(join(root, 'private'))).toBe(false);
+  expect(() => finalizeStaticOutput(dist, produce)).toThrow();
+  expect(produce).toHaveBeenCalledTimes(1);
+  expect(checkPublishOutput(dist).root).toBe(root);
 });

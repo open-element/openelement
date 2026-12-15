@@ -73,7 +73,7 @@ test('stableModuleId: the explicit root wins; linked files fall back to the work
 });
 
 test('stableModuleId: paths outside any known root pass through unchanged', () => {
-  // The frozen compiler fixtures and non-Deno projects legitimately have no
+  // Frozen compiler fixtures and standalone projects can have no
   // anchor; returning the id verbatim is the documented contract.
   const orphan = '/tmp/no-workspace-here-' + crypto.randomUUID() + '/src/x.ts';
   expect(stableModuleId(orphan, undefined)).toEqual(orphan);

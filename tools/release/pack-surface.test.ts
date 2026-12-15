@@ -16,6 +16,7 @@ import {
   findUndeclaredSeamInstalls,
   findUndocumentedSubpaths,
   scanPackedPackage,
+  verifyManual,
 } from './pack-surface-scan.ts';
 import { packedMetadata } from './npm-manifest.ts';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
@@ -135,6 +136,13 @@ test('pack surface: ui declares the packaged Custom Elements Manifest', () => {
 });
 
 test('pack surface: undocumented export subpaths fail, documented ones pass', () => {
+  expect(
+    findUndocumentedSubpaths(
+      '@openelement/ui',
+      { './theme': './theme.js' },
+      '@openelement/ui/theme.css',
+    ),
+  ).toHaveLength(1);
   const readme = 'The package exposes `@openelement/element/compiler` and `/html`.';
   const undocumented = findUndocumentedSubpaths(
     '@openelement/element',
@@ -423,4 +431,50 @@ test('pack surface: sideEffects globs accept Windows path separators', () => {
   expect(findUndeclaredSeamInstalls('@openelement/element', ['src/**/install.js'], files)).toEqual(
     [],
   );
+});
+
+test('manual discovery rejects removed exports, stale versions and escaping task paths', () => {
+  const key = './agent-docs.json';
+  const pkg = manifest(undefined, { exports: { '.': {}, [key]: key } });
+  const task = {
+    file: 'agent-docs/start.json',
+    title: 'Start',
+    lang: 'en',
+    anchor: 'start',
+    environment: 'Browser',
+    entry: pkg.name,
+    symbols: ['signal'],
+  };
+  const index = {
+    schema: 1,
+    name: pkg.name,
+    version: pkg.version,
+    exports: pkg.exports,
+    engines: pkg.engines,
+    tasks: [task],
+  };
+  const check = (change: object) => {
+    const files = new Map([
+      ['package.json', JSON.stringify(pkg)],
+      ['agent-docs.json', JSON.stringify({ ...index, ...change })],
+      [task.file, JSON.stringify([{ title: 'Start', anchor: 'start', markdown: 'Example' }])],
+    ]);
+    verifyManual((path) => files.get(path));
+  };
+  check({});
+  expect(() => check({ version: '9.9.9' })).toThrow('identity');
+  expect(() => check({ schema: 2 })).toThrow('schema');
+  expect(() => check({ exports: { '.': {}, './removed': './old.js', [key]: key } })).toThrow(
+    'exports',
+  );
+  expect(() => check({ exports: { '.': { types: './old.d.ts' }, [key]: key } })).toThrow('exports');
+  expect(() => check({ tasks: [{ ...task, anchor: 'stale' }] })).toThrow('records');
+  for (const field of [
+    { entry: '@openelement/element/removed' },
+    { symbols: [null] },
+    { diagnostics: 'OEC9042' },
+  ])
+    expect(() => check({ tasks: [{ ...task, ...field }] })).toThrow('task');
+  for (const file of ['agent-docs/../test.json', '/test.json', 'agent-docs/%2f.json'])
+    expect(() => check({ tasks: [{ ...task, file }] })).toThrow('path');
 });

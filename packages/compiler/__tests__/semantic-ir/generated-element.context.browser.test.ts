@@ -363,268 +363,246 @@ async function openPage(bundle: string): Promise<Page> {
 
 describe('16b-CTX provider/consumer context (Chromium)', () => {
   test('X1 nested providers shadow an outer one, and sibling owners do not share', async () => {
-    const page = await openPage(mainBundle);
-    try {
-      const result = await page.evaluate(
-        async ({ tag }) => {
-          const mod = window.__oeCtxMain;
-          const tick = window.__oeTick;
-          window.__oeCtxSignals = [];
-          window.__oeCtxReads = [];
-          customElements.define(tag, mod.GeneratedElement);
-          const host = document.createElement(tag);
-          host.setAttribute('mode', 'outer');
-          document.body.append(host);
-          await tick();
-          const text = (selector: string): string =>
-            (host.querySelector(selector) as HTMLElement | null)?.textContent ?? '';
-          return {
-            inner: text('#inner'),
-            sibling: text('#sibling'),
-            // Registration order follows the mount walk: Inner's owner then
-            // Sibling's. Each registered probe records the value its consumer
-            // signal held at registration time.
-            reads: [...window.__oeCtxReads],
-            values: window.__oeCtxSignals.map((signal) => signal?.value ?? null),
-            signalCount: window.__oeCtxSignals.length,
-          };
-        },
-        { tag: mainTag },
-      );
+    await using page = await openPage(mainBundle);
+    const result = await page.evaluate(
+      async ({ tag }) => {
+        const mod = window.__oeCtxMain;
+        const tick = window.__oeTick;
+        window.__oeCtxSignals = [];
+        window.__oeCtxReads = [];
+        customElements.define(tag, mod.GeneratedElement);
+        const host = document.createElement(tag);
+        host.setAttribute('mode', 'outer');
+        document.body.append(host);
+        await tick();
+        const text = (selector: string): string =>
+          (host.querySelector(selector) as HTMLElement | null)?.textContent ?? '';
+        return {
+          inner: text('#inner'),
+          sibling: text('#sibling'),
+          // Registration order follows the mount walk: Inner's owner then
+          // Sibling's. Each registered probe records the value its consumer
+          // signal held at registration time.
+          reads: [...window.__oeCtxReads],
+          values: window.__oeCtxSignals.map((signal) => signal?.value ?? null),
+          signalCount: window.__oeCtxSignals.length,
+        };
+      },
+      { tag: mainTag },
+    );
 
-      expect(result.signalCount, 'exactly two consumers registered').toEqual(2);
-      // NESTED SHADOWING: the inner owner's provider wins over the root's.
-      expect(result.inner, 'the nearest (inner) provider wins').toEqual('inner-outer');
-      // SIBLING ISOLATION (TSX-13): the sibling sees the ROOT value, never the
-      // value the owner beside it provided.
-      expect(result.sibling, 'a sibling owner cannot see its sibling provider').toEqual(
-        'root-outer',
-      );
-      expect(result.reads).toEqual(['inner-outer', 'root-outer']);
-      expect(result.values).toEqual(['inner-outer', 'root-outer']);
-    } finally {
-      await page.close();
-    }
+    expect(result.signalCount, 'exactly two consumers registered').toEqual(2);
+    // NESTED SHADOWING: the inner owner's provider wins over the root's.
+    expect(result.inner, 'the nearest (inner) provider wins').toEqual('inner-outer');
+    // SIBLING ISOLATION (TSX-13): the sibling sees the ROOT value, never the
+    // value the owner beside it provided.
+    expect(result.sibling, 'a sibling owner cannot see its sibling provider').toEqual('root-outer');
+    expect(result.reads).toEqual(['inner-outer', 'root-outer']);
+    expect(result.values).toEqual(['inner-outer', 'root-outer']);
   });
 
   test('X2 a declared-property commit re-reads the provider and re-renders the consumer', async () => {
-    const page = await openPage(mainBundle);
-    try {
-      const result = await page.evaluate(
-        async ({ tag }) => {
-          const mod = window.__oeCtxMain;
-          const tick = window.__oeTick;
-          window.__oeCtxSignals = [];
-          window.__oeCtxReads = [];
-          customElements.define(tag, mod.GeneratedElement);
-          const host = document.createElement(tag);
-          host.setAttribute('mode', 'a');
-          document.body.append(host);
-          await tick();
-          const text = (selector: string): string =>
-            (host.querySelector(selector) as HTMLElement | null)?.textContent ?? '';
-          const reading = (): { inner: string; sibling: string } => ({
-            inner: text('#inner'),
-            sibling: text('#sibling'),
-          });
-          const before = reading();
+    await using page = await openPage(mainBundle);
+    const result = await page.evaluate(
+      async ({ tag }) => {
+        const mod = window.__oeCtxMain;
+        const tick = window.__oeTick;
+        window.__oeCtxSignals = [];
+        window.__oeCtxReads = [];
+        customElements.define(tag, mod.GeneratedElement);
+        const host = document.createElement(tag);
+        host.setAttribute('mode', 'a');
+        document.body.append(host);
+        await tick();
+        const text = (selector: string): string =>
+          (host.querySelector(selector) as HTMLElement | null)?.textContent ?? '';
+        const reading = (): { inner: string; sibling: string } => ({
+          inner: text('#inner'),
+          sibling: text('#sibling'),
+        });
+        const before = reading();
 
-          // A DECLARED property write is this lane's ONE provider-change channel.
-          (host as unknown as { mode: string }).mode = 'b';
-          await tick();
-          const afterProperty = reading();
+        // A DECLARED property write is this lane's ONE provider-change channel.
+        (host as unknown as { mode: string }).mode = 'b';
+        await tick();
+        const afterProperty = reading();
 
-          // An ATTRIBUTE write goes through the same commit path.
-          host.setAttribute('mode', 'c');
-          await tick();
-          const afterAttribute = reading();
+        // An ATTRIBUTE write goes through the same commit path.
+        host.setAttribute('mode', 'c');
+        await tick();
+        const afterAttribute = reading();
 
-          // An UNCHANGED write notifies nobody.
-          const signalsBefore = window.__oeCtxSignals.length;
-          (host as unknown as { mode: string }).mode = 'c';
-          await tick();
+        // An UNCHANGED write notifies nobody.
+        const signalsBefore = window.__oeCtxSignals.length;
+        (host as unknown as { mode: string }).mode = 'c';
+        await tick();
 
-          return {
-            before,
-            afterProperty,
-            afterAttribute,
-            signalsUnchanged: window.__oeCtxSignals.length === signalsBefore,
-            reads: [...window.__oeCtxReads],
-          };
-        },
-        { tag: mainTag },
-      );
+        return {
+          before,
+          afterProperty,
+          afterAttribute,
+          signalsUnchanged: window.__oeCtxSignals.length === signalsBefore,
+          reads: [...window.__oeCtxReads],
+        };
+      },
+      { tag: mainTag },
+    );
 
-      expect(result.before).toEqual({ inner: 'inner-a', sibling: 'root-a' });
-      expect(result.afterProperty, 'a property write updates every consumer').toEqual({
-        inner: 'inner-b',
-        sibling: 'root-b',
-      });
-      expect(result.afterAttribute, 'an attribute write updates every consumer').toEqual({
-        inner: 'inner-c',
-        sibling: 'root-c',
-      });
-      // The consumer SIGNALS are the same two objects for the whole lifetime; a
-      // refresh must not register new consumers.
-      expect(result.signalsUnchanged, 'a refresh never rebuilds a consumer').toBe(true);
-      // The probe records each consumer's value ONLY at registration, so the
-      // journal is still the connect-time pair: refreshes wrote the existing
-      // signal instead of re-registering.
-      expect(result.reads).toEqual(['inner-a', 'root-a']);
-    } finally {
-      await page.close();
-    }
+    expect(result.before).toEqual({ inner: 'inner-a', sibling: 'root-a' });
+    expect(result.afterProperty, 'a property write updates every consumer').toEqual({
+      inner: 'inner-b',
+      sibling: 'root-b',
+    });
+    expect(result.afterAttribute, 'an attribute write updates every consumer').toEqual({
+      inner: 'inner-c',
+      sibling: 'root-c',
+    });
+    // The consumer SIGNALS are the same two objects for the whole lifetime; a
+    // refresh must not register new consumers.
+    expect(result.signalsUnchanged, 'a refresh never rebuilds a consumer').toBe(true);
+    // The probe records each consumer's value ONLY at registration, so the
+    // journal is still the connect-time pair: refreshes wrote the existing
+    // signal instead of re-registering.
+    expect(result.reads).toEqual(['inner-a', 'root-a']);
   });
 
   test('the provider stops publishing when detached and reconnects exactly once', async () => {
-    const page = await openPage(lifecycleBundle);
-    try {
-      const result = await page.evaluate(
-        async ({ tag }) => {
-          const mod = window.__oeCtxLifecycle;
-          const tick = window.__oeTick;
-          window.__oeCtxProviderReads = [];
-          customElements.define(tag, mod.GeneratedElement);
-          const host = document.createElement(tag);
-          host.setAttribute('seed', '1');
-          document.body.append(host);
-          await tick();
-          const text = (): string =>
-            (host.querySelector('#value') as HTMLElement | null)?.textContent ?? '';
-          const reads = (): string[] => [...window.__oeCtxProviderReads];
-          const first = { text: text(), reads: reads() };
-          (host as HTMLElement & { seed: number }).seed = 2;
-          await tick();
-          const afterCommit = { text: text(), reads: reads() };
+    await using page = await openPage(lifecycleBundle);
+    const result = await page.evaluate(
+      async ({ tag }) => {
+        const mod = window.__oeCtxLifecycle;
+        const tick = window.__oeTick;
+        window.__oeCtxProviderReads = [];
+        customElements.define(tag, mod.GeneratedElement);
+        const host = document.createElement(tag);
+        host.setAttribute('seed', '1');
+        document.body.append(host);
+        await tick();
+        const text = (): string =>
+          (host.querySelector('#value') as HTMLElement | null)?.textContent ?? '';
+        const reads = (): string[] => [...window.__oeCtxProviderReads];
+        const first = { text: text(), reads: reads() };
+        (host as HTMLElement & { seed: number }).seed = 2;
+        await tick();
+        const afterCommit = { text: text(), reads: reads() };
 
-          // Disconnect, change the value OFF-tree, reconnect. This element is
-          // CLAIMABLE (it renders no consumer value), so the platform's own
-          // disconnect/reconnect cycle is the vehicle — no `dispose` trick.
-          host.remove();
-          await tick();
-          (host as unknown as { seed: number }).seed = 7;
-          await tick();
-          const whileDetached = reads();
-          document.body.append(host);
-          await tick();
-          const reconnected = { text: text(), reads: reads() };
+        // Disconnect, change the value OFF-tree, reconnect. This element is
+        // CLAIMABLE (it renders no consumer value), so the platform's own
+        // disconnect/reconnect cycle is the vehicle — no `dispose` trick.
+        host.remove();
+        await tick();
+        (host as unknown as { seed: number }).seed = 7;
+        await tick();
+        const whileDetached = reads();
+        document.body.append(host);
+        await tick();
+        const reconnected = { text: text(), reads: reads() };
 
-          // ONE more commit after the reconnect re-reads exactly once: a double
-          // registration would produce two reads, a stale one none.
-          (host as unknown as { seed: number }).seed = 8;
-          await tick();
-          const afterReconnectCommit = { text: text(), reads: reads() };
+        // ONE more commit after the reconnect re-reads exactly once: a double
+        // registration would produce two reads, a stale one none.
+        (host as unknown as { seed: number }).seed = 8;
+        await tick();
+        const afterReconnectCommit = { text: text(), reads: reads() };
 
-          return { first, afterCommit, whileDetached, reconnected, afterReconnectCommit };
-        },
-        { tag: lifecycleTag },
-      );
+        return { first, afterCommit, whileDetached, reconnected, afterReconnectCommit };
+      },
+      { tag: lifecycleTag },
+    );
 
-      expect(result.first).toEqual({ text: '1', reads: ['v1'] });
-      expect(result.afterCommit).toEqual({ text: '2', reads: ['v1', 'v2'] });
-      expect(result.whileDetached, 'a detached provider reads nothing').toEqual(['v1', 'v2']);
-      // The reconnect republishes from the RETAINED intent: one read, carrying
-      // the value the row holds NOW (v7), not the pre-disconnect one.
-      expect(result.reconnected).toEqual({ text: '7', reads: ['v1', 'v2', 'v7'] });
-      // And the reconnected connection is live, with exactly one registration.
-      expect(result.afterReconnectCommit).toEqual({ text: '8', reads: ['v1', 'v2', 'v7', 'v8'] });
-    } finally {
-      await page.close();
-    }
+    expect(result.first).toEqual({ text: '1', reads: ['v1'] });
+    expect(result.afterCommit).toEqual({ text: '2', reads: ['v1', 'v2'] });
+    expect(result.whileDetached, 'a detached provider reads nothing').toEqual(['v1', 'v2']);
+    // The reconnect republishes from the RETAINED intent: one read, carrying
+    // the value the row holds NOW (v7), not the pre-disconnect one.
+    expect(result.reconnected).toEqual({ text: '7', reads: ['v1', 'v2', 'v7'] });
+    // And the reconnected connection is live, with exactly one registration.
+    expect(result.afterReconnectCommit).toEqual({ text: '8', reads: ['v1', 'v2', 'v7', 'v8'] });
   });
 
   test.each(['GeneratedElement', 'LegacyProvider'] as const)(
     'a %s provider crosses a generated shadow host that has no context features',
     async (providerExport) => {
-      const page = await openPage(bridgeBundle);
-      try {
-        const result = await page.evaluate(async (exportName) => {
-          const { Reader, Bridge, ...providers } = window.__oeCtxBridge;
-          customElements.define('x-context-provider', providers[exportName]);
-          customElements.define('x-context-bridge', Bridge);
-          customElements.define('x-context-reader', Reader);
-          const provider = document.createElement('x-context-provider') as HTMLElement & {
-            seed: number;
-          };
-          const bridge = document.createElement('x-context-bridge');
-          const reader = document.createElement('x-context-reader');
-          provider.seed = 1;
-          document.body.append(provider);
-          provider.append(bridge);
-          const outlet = bridge.shadowRoot!.querySelector('#outlet')!;
-          outlet.append(reader);
-          await window.__oeTick();
-          const initial = reader.textContent;
-          provider.seed = 2;
-          await window.__oeTick();
-          const updated = reader.textContent;
-          reader.remove();
-          provider.seed = 3;
-          await window.__oeTick();
-          return { initial, updated, detached: reader.textContent };
-        }, providerExport);
-        expect(result).toEqual({ initial: 'v1', updated: 'v2', detached: 'v2' });
-      } finally {
-        await page.close();
-      }
+      await using page = await openPage(bridgeBundle);
+      const result = await page.evaluate(async (exportName) => {
+        const { Reader, Bridge, ...providers } = window.__oeCtxBridge;
+        customElements.define('x-context-provider', providers[exportName]);
+        customElements.define('x-context-bridge', Bridge);
+        customElements.define('x-context-reader', Reader);
+        const provider = document.createElement('x-context-provider') as HTMLElement & {
+          seed: number;
+        };
+        const bridge = document.createElement('x-context-bridge');
+        const reader = document.createElement('x-context-reader');
+        provider.seed = 1;
+        document.body.append(provider);
+        provider.append(bridge);
+        const outlet = bridge.shadowRoot!.querySelector('#outlet')!;
+        outlet.append(reader);
+        await window.__oeTick();
+        const initial = reader.textContent;
+        provider.seed = 2;
+        await window.__oeTick();
+        const updated = reader.textContent;
+        reader.remove();
+        provider.seed = 3;
+        await window.__oeTick();
+        return { initial, updated, detached: reader.textContent };
+      }, providerExport);
+      expect(result).toEqual({ initial: 'v1', updated: 'v2', detached: 'v2' });
     },
   );
 
   test('SSR context is claimed without mutations and updates on the same connection', async () => {
-    const page = await openPage(ssrBundle);
-    try {
-      const result = await page.evaluate(
-        async ({ tag }) => {
-          const mod = window.__oeCtxSsr;
-          const tick = window.__oeTick;
-          customElements.define(tag, mod.GeneratedElement);
-          // The producer is the generated one: same props record shape the
-          // serializer builds, and the same module the class came from.
-          const serverHtml = mod.Root__ssr({ mode: 'srv', seed: 0 }, { bindings: {} });
-          // Put the server bytes in the document as the light host's children,
-          // which is exactly what `renderToString` emits for this root shape.
-          const host = document.createElement(tag) as HTMLElement & { mode: string };
-          host.setAttribute('mode', 'srv');
-          host.innerHTML = serverHtml;
-          const serverReader = host.querySelector('#reader');
-          const pending: MutationRecord[] = [];
-          const observer = new MutationObserver((records) => pending.push(...records));
-          observer.observe(host, {
-            subtree: true,
-            childList: true,
-            characterData: true,
-            attributes: true,
-          });
-          document.body.append(host);
-          await tick();
-          const records = [...pending, ...observer.takeRecords()];
-          observer.disconnect();
+    await using page = await openPage(ssrBundle);
+    const result = await page.evaluate(
+      async ({ tag }) => {
+        const mod = window.__oeCtxSsr;
+        const tick = window.__oeTick;
+        customElements.define(tag, mod.GeneratedElement);
+        // The producer is the generated one: same props record shape the
+        // serializer builds, and the same module the class came from.
+        const serverHtml = mod.Root__ssr({ mode: 'srv', seed: 0 }, { bindings: {} });
+        // Put the server bytes in the document as the light host's children,
+        // which is exactly what `renderToString` emits for this root shape.
+        const host = document.createElement(tag) as HTMLElement & { mode: string };
+        host.setAttribute('mode', 'srv');
+        host.innerHTML = serverHtml;
+        const serverReader = host.querySelector('#reader');
+        const pending: MutationRecord[] = [];
+        const observer = new MutationObserver((records) => pending.push(...records));
+        observer.observe(host, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+        document.body.append(host);
+        await tick();
+        const records = [...pending, ...observer.takeRecords()];
+        observer.disconnect();
 
-          const reader = host.querySelector('#reader');
-          const readerText = reader?.textContent;
-          host.mode = 'next';
-          await tick();
-          return {
-            serverHtml,
-            mutations: records.length,
-            sameReader: serverReader === reader && reader === host.querySelector('#reader'),
-            readerText,
-            updatedText: reader?.textContent,
-          };
-        },
-        { tag: ssrTag },
-      );
+        const reader = host.querySelector('#reader');
+        const readerText = reader?.textContent;
+        host.mode = 'next';
+        await tick();
+        return {
+          serverHtml,
+          mutations: records.length,
+          sameReader: serverReader === reader && reader === host.querySelector('#reader'),
+          readerText,
+          updatedText: reader?.textContent,
+        };
+      },
+      { tag: ssrTag },
+    );
 
-      // The server bytes carry the PROVIDED value, not the declared default.
-      expect(result.serverHtml).toContain('root-srv');
-      expect(result.serverHtml).not.toContain('theme-default');
-      // The claim adopted the rendered node and wrote NOTHING.
-      expect(result.readerText).toBe('root-srv');
-      expect(result.mutations, 'claim of matching server HTML mutates nothing').toBe(0);
-      expect(result.sameReader).toBe(true);
-      expect(result.updatedText).toBe('root-next');
-    } finally {
-      await page.close();
-    }
+    // The server bytes carry the PROVIDED value, not the declared default.
+    expect(result.serverHtml).toContain('root-srv');
+    expect(result.serverHtml).not.toContain('theme-default');
+    // The claim adopted the rendered node and wrote NOTHING.
+    expect(result.readerText).toBe('root-srv');
+    expect(result.mutations, 'claim of matching server HTML mutates nothing').toBe(0);
+    expect(result.sameReader).toBe(true);
+    expect(result.updatedText).toBe('root-next');
   });
 });

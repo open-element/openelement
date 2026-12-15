@@ -63,80 +63,76 @@ async function verifyRejected(
   { compiled, component, binding, seed }: ReturnType<typeof fixture>,
   cases: Corruption[],
 ): Promise<void> {
-  const page = await newPage(compiled);
-  try {
-    const results = await page.evaluate(
-      ({ component, binding, seed, cases }) => {
-        const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
-          __oeRuntime: RuntimePage;
-          __oeModule: PageModule;
-        };
-        return cases.map(({ html, ...expected }) => {
-          const host = document.createElement('div');
-          document.body.replaceChildren(host);
-          host.innerHTML = html;
-          const root = host.firstChild!;
-          const beforeNodes = [...root.childNodes];
-          const beforeHtml = host.innerHTML;
-          const scope = new runtime.LifetimeScope();
-          const recipe = factories[`create${component}Recipe`]!(scope, {
-            props: {},
-            bindings: { [binding]: runtime.signal(seed) },
-            propsChanged: runtime.signal(0),
-          });
-          // The claim is synchronous. Drain records before disposing its owner.
-          const observer = new MutationObserver(() => {});
-          observer.observe(host, {
-            subtree: true,
-            childList: true,
-            characterData: true,
-            attributes: true,
-          });
-          runtime.runtimeProbe.reset();
-          try {
-            runtime.claimRecipe(scope, recipe, host);
-          } catch (caught) {
-            const failure = caught as { code?: string; message?: string };
-            const { subscriptions, unsubscribed } = runtime.runtimeProbe.snapshot();
-            return {
-              expected,
-              code: failure.code,
-              error: failure.message ?? String(caught),
-              mutations: observer.takeRecords().map((record) => record.type),
-              sameRoot: host.firstChild === root,
-              sameChildren:
-                root.childNodes.length === beforeNodes.length &&
-                beforeNodes.every((node, i) => root.childNodes[i] === node),
-              sameHtml: beforeHtml === host.innerHTML,
-              subscriptions,
-              unsubscribed,
-            };
-          } finally {
-            observer.disconnect();
-            scope.dispose(false);
-          }
-          throw new Error('Claim unexpectedly succeeded: ' + expected.label);
+  await using page = await newPage(compiled);
+  const results = await page.evaluate(
+    ({ component, binding, seed, cases }) => {
+      const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+        __oeRuntime: RuntimePage;
+        __oeModule: PageModule;
+      };
+      return cases.map(({ html, ...expected }) => {
+        const host = document.createElement('div');
+        document.body.replaceChildren(host);
+        host.innerHTML = html;
+        const root = host.firstChild!;
+        const beforeNodes = [...root.childNodes];
+        const beforeHtml = host.innerHTML;
+        const scope = new runtime.LifetimeScope();
+        const recipe = factories[`create${component}Recipe`]!(scope, {
+          props: {},
+          bindings: { [binding]: runtime.signal(seed) },
+          propsChanged: runtime.signal(0),
         });
-      },
-      { component, binding, seed, cases },
-    );
-    for (const {
-      expected: { label, code = 'OEIR_LEAF_CLAIM_MISMATCH', detail, path },
-      ...outcome
-    } of results) {
-      expect(outcome.code, label).toBe(code);
-      if (code === 'OEIR_LEAF_CLAIM_MISMATCH') expect(outcome.error, label).toContain(code);
-      expect(outcome.error, label).toContain(detail);
-      expect(outcome.error, label).toContain(path);
-      expect(outcome.mutations, label).toEqual([]);
-      expect(outcome.sameRoot, label).toBe(true);
-      expect(outcome.sameChildren, label).toBe(true);
-      expect(outcome.sameHtml, label).toBe(true);
-      expect(outcome.subscriptions, label).toBe(0);
-      expect(outcome.unsubscribed, label).toBe(0);
-    }
-  } finally {
-    await page.close();
+        // The claim is synchronous. Drain records before disposing its owner.
+        const observer = new MutationObserver(() => {});
+        observer.observe(host, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+        runtime.runtimeProbe.reset();
+        try {
+          runtime.claimRecipe(scope, recipe, host);
+        } catch (caught) {
+          const failure = caught as { code?: string; message?: string };
+          const { subscriptions, unsubscribed } = runtime.runtimeProbe.snapshot();
+          return {
+            expected,
+            code: failure.code,
+            error: failure.message ?? String(caught),
+            mutations: observer.takeRecords().map((record) => record.type),
+            sameRoot: host.firstChild === root,
+            sameChildren:
+              root.childNodes.length === beforeNodes.length &&
+              beforeNodes.every((node, i) => root.childNodes[i] === node),
+            sameHtml: beforeHtml === host.innerHTML,
+            subscriptions,
+            unsubscribed,
+          };
+        } finally {
+          observer.disconnect();
+          scope.dispose(false);
+        }
+        throw new Error('Claim unexpectedly succeeded: ' + expected.label);
+      });
+    },
+    { component, binding, seed, cases },
+  );
+  for (const {
+    expected: { label, code = 'OEIR_LEAF_CLAIM_MISMATCH', detail, path },
+    ...outcome
+  } of results) {
+    expect(outcome.code, label).toBe(code);
+    if (code === 'OEIR_LEAF_CLAIM_MISMATCH') expect(outcome.error, label).toContain(code);
+    expect(outcome.error, label).toContain(detail);
+    expect(outcome.error, label).toContain(path);
+    expect(outcome.mutations, label).toEqual([]);
+    expect(outcome.sameRoot, label).toBe(true);
+    expect(outcome.sameChildren, label).toBe(true);
+    expect(outcome.sameHtml, label).toBe(true);
+    expect(outcome.subscriptions, label).toBe(0);
+    expect(outcome.unsubscribed, label).toBe(0);
   }
 }
 

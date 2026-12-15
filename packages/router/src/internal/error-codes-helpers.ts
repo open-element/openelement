@@ -8,7 +8,7 @@
  * keeps one authoritative import surface.
  */
 
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 
 /**
  * One authoring-contract failure: `OpenElementError` with the shared

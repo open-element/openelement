@@ -14,34 +14,22 @@
  * URLPattern types are Router-owned per `route-table.ts`, not a DOM-lib
  * version assumption.
  */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
-import { assertPackedTarballsFresh, runProcess } from './consumer-packaged-shared.ts';
+import { runProcess } from './consumer-packaged-shared.ts';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { readPackages } from '../lib/package-graph.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
 
-const repoRoot = resolve(import.meta.dirname!, '../..');
-const packages = await readPackages();
-const router = packages.find((pkg) => pkg.name === '@openelement/router');
-const element = packages.find((pkg) => pkg.name === '@openelement/element');
-const protocol = packages.find((pkg) => pkg.name === '@openelement/protocol');
-const compiler = packages.find((pkg) => pkg.name === '@openelement/compiler');
-if (!router) throw new Error('@openelement/router is missing from the package graph');
-if (!element) throw new Error('@openelement/element is missing from the package graph');
-if (!protocol) throw new Error('@openelement/protocol is missing from the package graph');
-if (!compiler) throw new Error('@openelement/compiler is missing from the package graph');
-const routerTarball = join(repoRoot, tarballPath(router));
-const elementTarball = join(repoRoot, tarballPath(element));
-const protocolTarball = join(repoRoot, tarballPath(protocol));
-const compilerTarball = join(repoRoot, tarballPath(compiler));
-for (const tarball of [routerTarball, elementTarball, protocolTarball, compilerTarball]) {
-  if (!existsSync(tarball))
-    throw new Error(`Missing ${tarball}; run pnpm --dir tools/release run pack:dry-run first`);
-}
-await assertPackedTarballsFresh([routerTarball, elementTarball, protocolTarball, compilerTarball]);
+const tarballs = await resolvePackedAppTarballs([
+  '@openelement/router',
+  '@openelement/element',
+  '@openelement/protocol',
+  '@openelement/compiler',
+]);
+const [router, , protocol, compiler] = tarballs;
 
 async function run(command: string, args: string[], cwd: string): Promise<string> {
   const result = await runProcess(command, args, cwd);
@@ -60,7 +48,7 @@ const STRICT_TSCONFIG = {
   },
 };
 
-async function routeModeConsumer(tmp: string): Promise<void> {
+async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
   await writeFile(
     join(tmp, 'package.json'),
     JSON.stringify(
@@ -69,7 +57,8 @@ async function routeModeConsumer(tmp: string): Promise<void> {
         private: true,
         type: 'module',
         dependencies: {
-          '@openelement/router': `file:${routerTarball}`,
+          '@openelement/router': `file:${router.path}`,
+          ...(hono && { hono }),
         },
         devDependencies: { typescript: '5.9.3' },
         // The packed router's REGULAR transitive workspace pins (#1557:
@@ -78,14 +67,61 @@ async function routeModeConsumer(tmp: string): Promise<void> {
         // packed manifest) — overrides redirect only those two, installing
         // nothing by themselves.
         overrides: {
-          '@openelement/protocol': `file:${protocolTarball}`,
-          '@openelement/compiler': `file:${compilerTarball}`,
+          '@openelement/protocol': `file:${protocol.path}`,
+          '@openelement/compiler': `file:${compiler.path}`,
         },
       },
       null,
       2,
     ),
   );
+  await run('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
+  const manifest = JSON.parse(
+    await readFile(join(tmp, 'node_modules/@openelement/router/package.json'), 'utf8'),
+  );
+  if (
+    manifest.peerDependencies?.hono !== '>=5.0.0' ||
+    manifest.peerDependencies.hono !== router.importValues.hono ||
+    !manifest.peerDependenciesMeta?.hono?.optional
+  ) {
+    throw new Error('Packed optional Hono peer differs from Router source');
+  }
+  if (hono) {
+    await writeFile(
+      join(tmp, 'adapter.ts'),
+      `import { createHonoAdapter } from '@openelement/router/hono';
+import { createRouteMiddleware } from '@openelement/router/http';
+let cancelled = 0;
+const stream = () => new ReadableStream({ cancel() { cancelled++; } });
+const route = createRouteMiddleware([{ path: '/base/item', handlers: {
+  POST: request => request.formData().then(data => new Response(String(data.get('name')))),
+ } }], {
+  methodNotAllowed: (_, allow) => new Response(stream(),
+    { status: 405, headers: { Allow: allow.join(', ') } }),
+});
+const direct = await route(new Request('https://example.org/base/item', { method: 'HEAD' }),
+  () => Promise.reject(new Error('miss')));
+if (direct.status !== 405 || direct.body || cancelled !== 1) throw new Error('direct HEAD cleanup');
+cancelled = 0;
+const app = await createHonoAdapter((request, env) =>
+  route(request, async () => new Response(request.method === 'HEAD' ? stream() : String(env?.host))));
+const send = (path: string, init?: RequestInit) =>
+  app.fetch(new Request('https://example.org/base/' + path, init), { host: 'bound' });
+if (await (await send('other')).text() !== 'bound') throw new Error('missing binding');
+const head = await send('item', { method: 'HEAD' });
+if (cancelled !== 1 || head.status !== 405 || head.headers.get('allow') !== 'POST' || head.body) throw new Error('HEAD mismatch');
+cancelled = 0;
+const fallback = await send('other', { method: 'HEAD' });
+if (cancelled !== 1 || fallback.status !== 200 || fallback.body) throw new Error('raw HEAD cleanup');
+const post = await send('item', { method: 'POST', body: new URLSearchParams({ name: 'ok' }) });
+if (await post.text() !== 'ok') throw new Error('POST mismatch');
+`,
+    );
+    await writeFile(join(tmp, 'tsconfig.json'), JSON.stringify(STRICT_TSCONFIG));
+    await run('node', ['node_modules/typescript/bin/tsc'], tmp);
+    await run('node', ['adapter.ts'], tmp);
+    return;
+  }
   await writeFile(
     join(tmp, 'tsconfig.json'),
     JSON.stringify({ ...STRICT_TSCONFIG, include: ['route-mode.ts'] }, null, 2),
@@ -116,18 +152,26 @@ const match = table.resolve(new URL('https://example.test/items/42?view=full'), 
 if (match.kind !== 'match' || match.params.id !== '42' || match.searchParams.get('view') !== 'full') throw new Error('route resolution failed');
 const method = table.resolve(new URL('https://example.test/items/42'), '', 'POST');
 if (method.kind !== 'method-not-allowed' || method.allow.join(',') !== 'GET,HEAD') throw new Error('method semantics failed');
-const routeMiddleware = createRouteMiddleware([{ path: '/items/:id', handlers: { GET: (_request, context) => Response.json({ id: context.params.id }) } }]);
+const routeMiddleware = createRouteMiddleware([{ path: '/items/:id', handlers: { GET: (request, context) => Response.json({ id: context.params.id, aborted: request.signal.aborted }) } }]);
 const hostNext = () => Promise.resolve(new Response('host fallthrough', { status: 404 }));
 const ok = await routeMiddleware(new Request('https://example.test/items/7'), hostNext);
 if (ok.status !== 200 || (await ok.json()).id !== '7') throw new Error('HTTP route failed');
 const wrong = await routeMiddleware(new Request('https://example.test/items/7', { method: 'POST' }), hostNext);
 if (wrong.status !== 405 || wrong.headers.get('allow') !== 'GET, HEAD') throw new Error('HTTP 405 failed');
-const controller = new AbortController(); controller.abort();
-if (!controller.signal.aborted) throw new Error('cancellation cleanup failed');
+const controller = new AbortController();
+const aborted = new Request('https://example.test/items/7', { signal: controller.signal });
+controller.abort();
+if (!(await (await routeMiddleware(aborted, hostNext)).json()).aborted) throw new Error('cancellation cleanup failed');
+const { createHonoAdapter } = await import('@openelement/router/hono');
+try {
+  await createHonoAdapter(hostNext);
+  throw new Error('adapter loaded without its peer');
+} catch (error) {
+  if (error.code !== 'OE_ADAPTER_HONO_MISSING') throw error;
+}
 console.log('packed Router Route Mode PASS');
 `,
   );
-  await run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], tmp);
   for (const absent of [
     'node_modules/@openelement/element',
     'node_modules/hono',
@@ -155,13 +199,7 @@ async function frameworkRootConsumer(tmp: string): Promise<void> {
         name: 'openelement-router-root-consumer',
         private: true,
         type: 'module',
-        dependencies: {
-          '@openelement/router': `file:${routerTarball}`,
-          '@openelement/element': `file:${elementTarball}`,
-          // #1557 transitive workspace pins, satisfied from local tarballs.
-          '@openelement/protocol': `file:${protocolTarball}`,
-          '@openelement/compiler': `file:${compilerTarball}`,
-        },
+        dependencies: packedFileSpecs(tarballs),
         devDependencies: { typescript: '5.9.3' },
       },
       null,
@@ -197,7 +235,7 @@ const context = createRequestContext({
 if (context.path !== '/items/42') throw new Error('request context failed');
 `,
   );
-  await run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], tmp);
+  await run('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
   if (!existsSync(join(tmp, 'node_modules/@openelement/element'))) {
     throw new Error('Framework Mode root did not install the declared Element peer');
   }
@@ -240,6 +278,21 @@ const rootTmp = await mkdtemp(join(tmpdir(), 'openelement-packed-router-root-'))
 try {
   await routeModeConsumer(routeModeTmp);
   console.log(`Packed Router Route Mode passed for ${PACKAGE_VERSION} without Element.`);
+  // Exercise the floor and the host-selected version independently.
+  for (const version of ['5.0.0', router.importValues.hono]) {
+    const tmp = await mkdtemp(join(tmpdir(), 'openelement-packed-hono-'));
+    try {
+      await routeModeConsumer(tmp, version);
+      const installed = JSON.parse(
+        await readFile(join(tmp, 'node_modules/hono/package.json'), 'utf8'),
+      );
+      console.log(
+        `Packed Router adapter passed with Hono ${installed.version} (requested ${version}).`,
+      );
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
   await frameworkRootConsumer(rootTmp);
   console.log(`Packed Router Framework Mode root passed for ${PACKAGE_VERSION} with Element.`);
 } finally {

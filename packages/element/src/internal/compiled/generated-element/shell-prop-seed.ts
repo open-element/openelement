@@ -116,6 +116,55 @@ function authoredFalseAgainstPresenceTrueDefault(
   return undefined;
 }
 
+// ADR-0181 A5. Snapshot nested getters once so content and claim agree.
+// The JSON channel cannot preserve gaps in an array or non-finite numbers.
+function jsonSnapshot(property: GeneratedElementProperty, value: unknown): unknown {
+  if (property.type === 'boolean' && value === '') return true;
+  if (
+    value === null ||
+    typeof value === 'boolean' ||
+    typeof value === 'string' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  )
+    return value;
+  // Plain mutable inputs retain identity during SSR (including log arrays).
+  // Only use the parsed snapshot if reading the graph invoked an accessor.
+  const unencodable = () =>
+    new CompiledProgramValidationError(
+      'props',
+      `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
+        'value is not JSON-encodable, so the JSON seed cannot carry it faithfully.',
+    );
+  let snapshot = false;
+  let encoded: string;
+  try {
+    encoded = JSON.stringify(value, function (this: unknown, key, item: unknown) {
+      const descriptor = Object.getOwnPropertyDescriptor(this, key);
+      if (descriptor?.get || (descriptor && descriptor.value !== item)) snapshot = true;
+      if (Array.isArray(this) && item === undefined) {
+        throw new CompiledProgramValidationError(
+          'props',
+          `${UNSEEDABLE_PROPERTY}: ${property.name} has a missing or undefined array index ${key}. JSON would replace it with null.`,
+        );
+      }
+      if (key && (typeof item === 'function' || typeof item === 'symbol')) throw unencodable();
+      if (typeof item === 'number' && !Number.isFinite(item)) throw unencodable();
+      return item;
+    });
+  } catch (error) {
+    if (error instanceof CompiledProgramValidationError) throw error;
+    throw unencodable();
+  }
+  if (encoded === undefined) {
+    throw new CompiledProgramValidationError(
+      'props',
+      `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
+        `value serializes to ${String(encoded)} under JSON; the seed would not round-trip.`,
+    );
+  }
+  return snapshot ? JSON.parse(encoded) : value;
+}
+
 /**
  * Resolve the SSR host props with the client's attribute conversion and
  * defaults. Supplied data values win over attributes. Unsupplied arrays and
@@ -132,6 +181,8 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
   attributes: readonly (readonly [string, string])[] | undefined,
 ): Record<string, unknown> {
   const supplied = (props ?? {}) as Record<string, unknown>;
+  const propSeed: Record<string, unknown> = Object.create(null);
+  const seedRows: string[] = [];
   const seeded: Record<string, unknown> = {};
   const pairs = attributes ?? [];
   for (const property of properties ?? []) {
@@ -144,7 +195,15 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
     // coercion resets it to the declared default, and this fold must produce the
     // same content (review B2). The fallback is applied lazily inside the getter
     // so the getter is still read per read, never during seeding.
-    if (Object.prototype.hasOwnProperty.call(supplied, property.name)) {
+    const own = Object.getOwnPropertyDescriptor(supplied, property.name);
+    if (own) {
+      // Accessor rows stay lazy and unseeded. A supplied data row travels
+      // even when it equals the declared default. Never seed a trust brand.
+      const snapshot = isJsonPropertySeedRow(property) && 'value' in own && own.value !== undefined;
+      if (snapshot) {
+        propSeed[property.name] = jsonSnapshot(property, own.value);
+        seedRows.push(property.name);
+      }
       // Primitive rows carry a canonical default even when the descriptor omits
       // the literal: `true` -> false/0/'' per the client's own coercion. This is
       // the same undefined -> default rule the shell resolver and the client
@@ -158,7 +217,7 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
         enumerable: true,
         configurable: false,
         get: () => {
-          const value = supplied[property.name];
+          const value = snapshot ? propSeed[property.name] : supplied[property.name];
           if (parameterDefault && value === null) {
             throw new CompiledProgramValidationError(
               'props',
@@ -299,73 +358,7 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
     merged.push(pair);
   }
 
-  // D-18c / M11-3, extended 2026-11-23 (ADR-0181 A5 amendment): the JSON half of
-  // the same seed. A row with NO attribute wire that the caller supplied is
-  // serialized onto one host attribute so the claim can restore it; without this
-  // the server rendered the supplied/default split while the client value
-  // existed only in memory. Two row families qualify ({@link
-  // isJsonPropertySeedRow}): an `array`/`object` row (D-18c), and a PROPERTY-ONLY
-  // PRIMITIVE row, whose claim used to re-read the declared default and silently
-  // wipe the page root's SSR content. An attribute-backed primitive is excluded:
-  // its declared attribute pair already carries it. The row is read ONCE here,
-  // which matches the attribute rows above — the supplied-getter "read per read"
-  // contract is about the fold not running it eagerly and each leaf read
-  // reading again, both still true.
-  const propSeed: Record<string, unknown> = {};
-  for (const property of properties ?? []) {
-    if (!isJsonPropertySeedRow(property)) continue;
-    if (!Object.prototype.hasOwnProperty.call(supplied, property.name)) continue;
-    // NEVER execute an accessor here. The supplied-getter contract is "read per
-    // read, and only when a reader asks": a data property is safe to read once
-    // for the seed, but a getter must be deferred to the content leaf, exactly
-    // as the fold below does. A caller passing a getter therefore gets no seed —
-    // the content still renders their value, and the claim keeps the declared
-    // default, which is the pre-amendment behaviour rather than a silent
-    // double-read (recorded as still-unseeded in the ADR-0181 A5 amendment).
-    const own = Object.getOwnPropertyDescriptor(supplied, property.name);
-    if (own === undefined || !('value' in own)) continue;
-    let value = own.value;
-    if (value === undefined) continue;
-    // A supplied value EQUAL to the declared default still seeds. This is the
-    // D-18c rule for the non-primitive family, and the reason is structural, not
-    // convenience: the seed payload and `__oePropSeedRows` are decided together,
-    // so a row named "the seed carries it" must actually be in the payload, and
-    // the single source of "supplied" is the caller's own record — a default
-    // comparison here would be a second, looser rule the claim cannot check.
-    // The cost is one redundant row on the wire; the claim writes the declared
-    // default it would have re-read anyway.
-    // The BARE-BOOLEAN encoding must be normalized to the fact the content fold
-    // renders: a supplied `""` (JSX `<host flag>`) reads `true` there (see the
-    // fold above), while the claim's `Boolean('')` would restore `false`. One
-    // conversion, and the wire carries the content's value.
-    if (property.type === 'boolean' && value === '') value = true;
-    // JSON is the wire: a value that cannot round-trip would arrive as a
-    // different fact, so refuse rather than silently degrade to the default.
-    let encoded: string;
-    try {
-      encoded = JSON.stringify(value);
-    } catch {
-      throw new CompiledProgramValidationError(
-        'props',
-        `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
-          'value is not JSON-encodable, so the JSON seed cannot carry it faithfully.',
-      );
-    }
-    if (encoded === undefined) {
-      throw new CompiledProgramValidationError(
-        'props',
-        `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
-          `value serializes to ${String(encoded)} under JSON; the seed would not round-trip.`,
-      );
-    }
-    propSeed[property.name] = value;
-  }
-  if (Object.keys(propSeed).length > 0) {
-    // One host attribute, one JSON document. The attribute name is
-    // compiler-owned (`data-oe-` prefix, reserved), which is also what lets the
-    // claim treat it as a shell-owned slot instead of a static-seed entry.
-    merged.push([GENERATED_PROP_SEED, JSON.stringify(propSeed)] as const);
-  }
+  if (seedRows.length) merged.push([GENERATED_PROP_SEED, JSON.stringify(propSeed)] as const);
 
   // A supplied prop wins over the attribute wire for CONTENT; the same precedence
   // applies to the host tag so the SSR markup and the claim seed cannot disagree.
@@ -384,7 +377,7 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
   // a consumer re-deriving it from the descriptor would be a second, looser
   // rule that also dropped a row supplied through no channel at all.
   Object.defineProperty(seeded, GENERATED_PROP_SEED_ROWS, {
-    value: Object.keys(propSeed),
+    value: seedRows,
     enumerable: false,
     configurable: false,
     writable: false,

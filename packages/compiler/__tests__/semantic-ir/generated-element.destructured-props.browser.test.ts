@@ -106,100 +106,92 @@ beforeAll(async () => {
 
 describe('destructured props parameter (Chromium)', () => {
   test('MOUNT: an aliased destructured read is live, and a derived local stays a snapshot', async () => {
-    const page = await openPage(mountBundle);
-    try {
-      const result = (await page.evaluate(async (tagName) => {
-        const win = window as unknown as Window & { __oeDestructuredMount: MountApi };
-        customElements.define(tagName, win.__oeDestructuredMount.Element);
-        const host = document.createElement(tagName) as DestructuredHost;
-        host.label = 'a';
-        host.count = 1;
-        document.body.append(host);
-        await win.__oeTick();
-        const shadow = host.shadowRoot!;
-        const text = (): string => shadow.querySelector('#probe')!.textContent!.replace(/\s+/g, '');
-        const initial = text();
-        host.count = 2;
-        await win.__oeTick();
-        const countWrite = text();
-        host.label = 'b';
-        host.count = 3;
-        await win.__oeTick();
-        const bothWrites = text();
-        return {
-          initial,
-          countWrite,
-          bothWrites,
-          errors: (win as unknown as { __oeErrors: string[] }).__oeErrors,
-        };
-      }, MOUNT_TAG)) as {
-        initial: string;
-        countWrite: string;
-        bothWrites: string;
-        errors: string[];
+    await using page = await openPage(mountBundle);
+    const result = (await page.evaluate(async (tagName) => {
+      const win = window as unknown as Window & { __oeDestructuredMount: MountApi };
+      customElements.define(tagName, win.__oeDestructuredMount.Element);
+      const host = document.createElement(tagName) as DestructuredHost;
+      host.label = 'a';
+      host.count = 1;
+      document.body.append(host);
+      await win.__oeTick();
+      const shadow = host.shadowRoot!;
+      const text = (): string => shadow.querySelector('#probe')!.textContent!.replace(/\s+/g, '');
+      const initial = text();
+      host.count = 2;
+      await win.__oeTick();
+      const countWrite = text();
+      host.label = 'b';
+      host.count = 3;
+      await win.__oeTick();
+      const bothWrites = text();
+      return {
+        initial,
+        countWrite,
+        bothWrites,
+        errors: (win as unknown as { __oeErrors: string[] }).__oeErrors,
       };
-      expect(result.errors).toEqual([]);
-      expect(result.initial).toBe('a:1:1');
-      // Live destructured read updates; the snapshot local keeps its setup value.
-      expect(result.countWrite).toBe('a:2:1');
-      expect(result.bothWrites).toBe('b:3:1');
-    } finally {
-      await page.close();
-    }
+    }, MOUNT_TAG)) as {
+      initial: string;
+      countWrite: string;
+      bothWrites: string;
+      errors: string[];
+    };
+    expect(result.errors).toEqual([]);
+    expect(result.initial).toBe('a:1:1');
+    // Live destructured read updates; the snapshot local keeps its setup value.
+    expect(result.countWrite).toBe('a:2:1');
+    expect(result.bothWrites).toBe('b:3:1');
   });
 
   test('CLAIM: server text is adopted in place and later reads are live', async () => {
-    const page = await openPage(claimBundle);
-    try {
-      const result = (await page.evaluate(async (tagName) => {
-        const win = window as unknown as Window & { __oeDestructuredClaim: ClaimApi };
-        const mod = win.__oeDestructuredClaim;
-        customElements.define(tagName, mod.Element);
-        const html = mod.ssrHost({ label: 'a', count: 1 });
-        const frame = document.createElement('div');
-        frame.setHTMLUnsafe(html);
-        const host = frame.firstElementChild as DestructuredHost;
-        const shadow = host.shadowRoot!;
-        const serverNode = shadow.querySelector('#probe');
-        const serverText = (serverNode?.textContent ?? '').replace(/\s+/g, '');
-        host.label = 'a';
-        host.count = 1;
-        document.body.append(frame);
-        await win.__oeTick();
-        const node = shadow.querySelector('#probe');
-        const adopted = node === serverNode;
-        const claimedText = (node?.textContent ?? '').replace(/\s+/g, '');
-        host.count = 5;
-        await win.__oeTick();
-        const updatedText = (node?.textContent ?? '').replace(/\s+/g, '');
-        const keptNode = shadow.querySelector('#probe') === serverNode;
-        return {
-          serverText,
-          claimedText,
-          adopted,
-          updatedText,
-          keptNode,
-          errors: (win as unknown as { __oeErrors: string[] }).__oeErrors,
-        };
-      }, CLAIM_TAG)) as {
-        serverText: string;
-        claimedText: string;
-        adopted: boolean;
-        updatedText: string;
-        keptNode: boolean;
-        errors: string[];
+    await using page = await openPage(claimBundle);
+    const result = (await page.evaluate(async (tagName) => {
+      const win = window as unknown as Window & { __oeDestructuredClaim: ClaimApi };
+      const mod = win.__oeDestructuredClaim;
+      customElements.define(tagName, mod.Element);
+      const html = mod.ssrHost({ label: 'a', count: 1 });
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(html);
+      const host = frame.firstElementChild as DestructuredHost;
+      const shadow = host.shadowRoot!;
+      const serverNode = shadow.querySelector('#probe');
+      const serverText = (serverNode?.textContent ?? '').replace(/\s+/g, '');
+      host.label = 'a';
+      host.count = 1;
+      document.body.append(frame);
+      await win.__oeTick();
+      const node = shadow.querySelector('#probe');
+      const adopted = node === serverNode;
+      const claimedText = (node?.textContent ?? '').replace(/\s+/g, '');
+      host.count = 5;
+      await win.__oeTick();
+      const updatedText = (node?.textContent ?? '').replace(/\s+/g, '');
+      const keptNode = shadow.querySelector('#probe') === serverNode;
+      return {
+        serverText,
+        claimedText,
+        adopted,
+        updatedText,
+        keptNode,
+        errors: (win as unknown as { __oeErrors: string[] }).__oeErrors,
       };
-      expect(result.errors).toEqual([]);
-      expect(result.serverText).toBe('a:1:1');
-      expect(result.adopted).toBe(true);
-      expect(result.claimedText).toBe('a:1:1');
-      // A claimed projection keeps the adopted node and updates the live read;
-      // the snapshot stays at its claim-time value.
-      expect(result.keptNode).toBe(true);
-      expect(result.updatedText).toBe('a:5:1');
-    } finally {
-      await page.close();
-    }
+    }, CLAIM_TAG)) as {
+      serverText: string;
+      claimedText: string;
+      adopted: boolean;
+      updatedText: string;
+      keptNode: boolean;
+      errors: string[];
+    };
+    expect(result.errors).toEqual([]);
+    expect(result.serverText).toBe('a:1:1');
+    expect(result.adopted).toBe(true);
+    expect(result.claimedText).toBe('a:1:1');
+    // A claimed projection keeps the adopted node and updates the live read;
+    // the snapshot stays at its claim-time value.
+    expect(result.keptNode).toBe(true);
+    expect(result.updatedText).toBe('a:5:1');
   });
 });
 
@@ -218,77 +210,73 @@ test('a rest parameter observes native reads and stays a snapshot after mount an
   const bundle = await bundleGeneratedIsland(compiled!, '__oeRest', 'iife', [
     "export { Rest__ssr } from './island.js';",
   ]);
-  const page = await openPage(bundle);
-  try {
-    const result = await page.evaluate(async (tagName) => {
-      const { __oeRest: api } = window as unknown as {
-        __oeRest: {
-          Element: CustomElementConstructor;
-          Rest__ssr: (input: DestructuredHost) => string;
-          ssrHost: (input: { label: string; count: number }) => string;
-        };
+  await using page = await openPage(bundle);
+  const result = await page.evaluate(async (tagName) => {
+    const { __oeRest: api } = window as unknown as {
+      __oeRest: {
+        Element: CustomElementConstructor;
+        Rest__ssr: (input: DestructuredHost) => string;
+        ssrHost: (input: { label: string; count: number }) => string;
       };
-      const reads: string[] = [];
-      const input = {
-        get count() {
-          reads.push('count');
-          return 1;
-        },
-        get label() {
-          reads.push('label');
-          return 'a';
-        },
-      };
-      const native = ({ label: name, ...rest }: { label: string; count: number }): string =>
-        name + ':' + rest.count + ':' + Object.hasOwn(rest, 'label');
-      const plain = native(input);
-      const nativeReads = reads.splice(0);
-      const rendered = api.Rest__ssr(input as DestructuredHost);
-      const producerReads = reads.splice(0);
+    };
+    const reads: string[] = [];
+    const input = {
+      get count() {
+        reads.push('count');
+        return 1;
+      },
+      get label() {
+        reads.push('label');
+        return 'a';
+      },
+    };
+    const native = ({ label: name, ...rest }: { label: string; count: number }): string =>
+      name + ':' + rest.count + ':' + Object.hasOwn(rest, 'label');
+    const plain = native(input);
+    const nativeReads = reads.splice(0);
+    const rendered = api.Rest__ssr(input as DestructuredHost);
+    const producerReads = reads.splice(0);
 
-      const frame = document.createElement('div');
-      frame.setHTMLUnsafe(api.ssrHost({ label: 'a', count: 1 }));
-      const claimed = frame.firstElementChild as DestructuredHost;
-      const serverNode = claimed.shadowRoot!.querySelector('#probe');
-      customElements.define(tagName, api.Element);
-      document.body.append(frame);
+    const frame = document.createElement('div');
+    frame.setHTMLUnsafe(api.ssrHost({ label: 'a', count: 1 }));
+    const claimed = frame.firstElementChild as DestructuredHost;
+    const serverNode = claimed.shadowRoot!.querySelector('#probe');
+    customElements.define(tagName, api.Element);
+    document.body.append(frame);
 
-      const mounted = document.createElement(tagName) as DestructuredHost;
-      mounted.label = 'a';
-      mounted.count = 1;
-      document.body.append(mounted);
-      await window.__oeTick();
-      const claimedNode = claimed.shadowRoot!.querySelector('#probe');
-      const mountedNode = mounted.shadowRoot!.querySelector('#probe');
-      const initial = [claimedNode?.textContent, mountedNode?.textContent];
+    const mounted = document.createElement(tagName) as DestructuredHost;
+    mounted.label = 'a';
+    mounted.count = 1;
+    document.body.append(mounted);
+    await window.__oeTick();
+    const claimedNode = claimed.shadowRoot!.querySelector('#probe');
+    const mountedNode = mounted.shadowRoot!.querySelector('#probe');
+    const initial = [claimedNode?.textContent, mountedNode?.textContent];
 
-      claimed.count = 4;
-      mounted.label = 'b';
-      await window.__oeTick();
-      return {
-        plain,
-        nativeReads,
-        producerReads,
-        renderedMatches: rendered.includes(plain),
-        initial,
-        after: [claimedNode?.textContent, mountedNode?.textContent],
-        adopted: claimedNode === serverNode,
-        errors: (window as unknown as { __oeErrors: string[] }).__oeErrors,
-      };
-    }, tag);
-    expect(result).toEqual({
-      plain: 'a:1:false',
-      nativeReads: ['label', 'count'],
-      producerReads: ['label', 'count'],
-      renderedMatches: true,
-      initial: ['a:1:false', 'a:1:false'],
-      after: ['a:1:false', 'a:1:false'],
-      adopted: true,
-      errors: [],
-    });
-  } finally {
-    await page.close();
-  }
+    claimed.count = 4;
+    mounted.label = 'b';
+    await window.__oeTick();
+    return {
+      plain,
+      nativeReads,
+      producerReads,
+      renderedMatches: rendered.includes(plain),
+      initial,
+      after: [claimedNode?.textContent, mountedNode?.textContent],
+      adopted: claimedNode === serverNode,
+      errors: (window as unknown as { __oeErrors: string[] }).__oeErrors,
+    };
+  }, tag);
+  expect(result).toEqual({
+    plain: 'a:1:false',
+    nativeReads: ['label', 'count'],
+    producerReads: ['label', 'count'],
+    renderedMatches: true,
+    initial: ['a:1:false', 'a:1:false'],
+    after: ['a:1:false', 'a:1:false'],
+    adopted: true,
+    errors: [],
+  });
 });
 
 test.each([

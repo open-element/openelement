@@ -2,32 +2,16 @@
  * Package selection and npm payload checks: the release commands, package selection, stale-tarball cleanup, the raw-TypeScript and absolute-file-URL payload scans, and the source manifest reader the pack path validates against.
  */
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
+import { resolvePackageNames } from '../lib/release-roster.ts';
 import type { PackageInfo } from '../lib/package-graph.ts';
 
 export const COMMANDS = new Set(['pack', 'pack:dry-run', 'publish:npm', 'publish:npm:dry-run']);
 
-/**
- * Per-package subset selection (T7): keep dependency order, drop unlisted
- * packages. Internal pins stay exact — a selected package depending on an
- * unselected one materializes the tree's current version of that dependency
- * (router@new on protocol@old is legal) — so no manifest rewriting is
- * needed for a subset publish.
- */
+/** Keep the publish order without rewriting dependencies for a subset. */
 export function selectPackages(all: PackageInfo[], names: readonly string[]): PackageInfo[] {
   const shorts = new Map(all.map((pkg) => [pkg.name.replace('@openelement/', ''), pkg]));
-  const selected: PackageInfo[] = [];
-  for (const raw of names) {
-    const name = raw.trim().replace(/^@openelement\//, '');
-    const pkg = shorts.get(name);
-    if (!pkg) {
-      throw new Error(
-        `unknown package "${raw.trim()}" (expected ${[...shorts.keys()].join(', ')})`,
-      );
-    }
-    if (!selected.includes(pkg)) selected.push(pkg);
-  }
-  if (selected.length === 0) throw new Error('--packages needs at least one package name');
-  return all.filter((pkg) => selected.includes(pkg));
+  const selected = resolvePackageNames(names, shorts);
+  return all.filter((pkg) => selected.has(pkg));
 }
 
 export function cleanStaleTarballs(packages: PackageInfo[]): void {
@@ -50,26 +34,10 @@ export function cleanStaleTarballs(packages: PackageInfo[]): void {
  * a pack-input regression: packPackage throws instead of silently deleting it.
  * Create templates use the `.tmpl` suffix so they remain payload data.
  */
-export function findRawTypeScriptPayload(packageRoot: string): string[] {
-  const found: string[] = [];
-  const visit = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = `${dir}/${entry.name}`;
-      if (entry.isDirectory()) {
-        visit(path);
-        continue;
-      }
-      if (
-        entry.isFile() &&
-        (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) &&
-        !entry.name.endsWith('.d.ts')
-      ) {
-        found.push(path.slice(packageRoot.length + 1));
-      }
-    }
-  };
-  visit(packageRoot);
-  return found.sort();
+export function findRawTypeScriptPayload(files: readonly string[]): string[] {
+  return files.filter(
+    (path) => (path.endsWith('.ts') || path.endsWith('.tsx')) && !path.endsWith('.d.ts'),
+  );
 }
 
 /**
@@ -80,7 +48,10 @@ export function findRawTypeScriptPayload(packageRoot: string): string[] {
  * base64-encoded inside the data URL, so each map is decoded before scanning;
  * an undecodable map is itself a defect.
  */
-export function findAbsoluteFileUrlPayload(packageRoot: string): string[] {
+export function findAbsoluteFileUrlPayload(
+  packageRoot: string,
+  files: readonly string[],
+): string[] {
   const sourceMapDataUrl = /sourceMappingURL=data:[^,]*;base64,([A-Za-z0-9+/=]+)/g;
   const hasMachineSourceUrl = (content: string): boolean => {
     for (const match of content.matchAll(sourceMapDataUrl)) {
@@ -104,25 +75,11 @@ export function findAbsoluteFileUrlPayload(packageRoot: string): string[] {
     }
     return false;
   };
-  const found: string[] = [];
-  const visit = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = `${dir}/${entry.name}`;
-      if (entry.isDirectory()) {
-        visit(path);
-        continue;
-      }
-      if (
-        entry.isFile() &&
-        /\.(?:js|mjs|cjs)$/.test(entry.name) &&
-        hasMachineSourceUrl(readFileSync(path, 'utf8'))
-      ) {
-        found.push(path.slice(packageRoot.length + 1));
-      }
-    }
-  };
-  visit(packageRoot);
-  return found.sort();
+  return files.filter(
+    (path) =>
+      /\.(?:js|mjs|cjs)$/.test(path) &&
+      hasMachineSourceUrl(readFileSync(`${packageRoot}/${path}`, 'utf8')),
+  );
 }
 
 /**

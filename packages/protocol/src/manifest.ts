@@ -114,6 +114,8 @@ export interface OpenElementDeclaration {
   tagName: string;
   className?: string;
   superclassName?: string;
+  /** Public properties without an HTML attribute channel. */
+  propertyOnly?: { name: string; type: string; default: string }[];
   attributes?: OpenElementAttribute[];
   events?: OpenElementEvent[];
   slots?: OpenElementSlot[];

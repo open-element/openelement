@@ -8,6 +8,7 @@
 import { expect, test } from 'vitest';
 
 import { join } from 'node:path';
+import cem from '../../packages/ui/custom-elements.json' with { type: 'json' };
 import { installCommand } from '../app/data/_generated-install-command.ts';
 import {
   DOC_FIGURE_GZIP_COMMAND,
@@ -16,7 +17,7 @@ import {
   homeKilobytes,
 } from '../app/data/home-measurements.ts';
 import { SITE_BUDGET } from '../site-budget.ts';
-import { PAGEFIND_UI_SUITE_FILES } from '../build-pagefind.ts';
+
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import {
   type BrowserEntryGraphArtifact,
@@ -30,6 +31,28 @@ import {
 import { checkPublishOutput } from '../../packages/router/src/vite/internal/publish-manifest.ts';
 
 const DIST = join(import.meta.dirname ?? '.', '..', 'dist');
+
+test('the static reference distinguishes JavaScript properties from attributes', () => {
+  const fields = cem.modules.flatMap((module) =>
+    module.declarations.flatMap((entry) => entry.members ?? []),
+  );
+  expect(fields.map((field) => field.name)).toEqual(
+    expect.arrayContaining(['copyLabel', 'anchorName']),
+  );
+  for (const [prefix, label] of [
+    ['', 'JS-only properties'],
+    ['zh/', '仅限 JS 的属性'],
+  ]) {
+    const html = readFileSync(join(DIST, prefix, 'reference/index.html'), 'utf8').replaceAll(
+      '&quot;',
+      '"',
+    );
+    for (const field of fields)
+      expect(html).toContain(
+        label + '</b>' + field.name + ': ' + field.type.text + ' = ' + field.default,
+      );
+  }
+});
 
 test('build output: both homepages ship readable code and the canonical install command', () => {
   for (const route of ['index.html', 'zh/index.html']) {
@@ -237,9 +260,7 @@ test('build output: the public snapshot includes Pagefind and the final Site met
     ).toBeTruthy();
     expect(files.has(`pagefind/${required}`)).toBeTruthy();
   }
-  const uiSuites = emitted.filter((f) =>
-    (PAGEFIND_UI_SUITE_FILES as readonly string[]).includes(f),
-  );
+  const uiSuites = emitted.filter((f) => /^pagefind-.*ui\.(js|css)$/.test(f));
   expect(
     uiSuites,
     `Pagefind UI suites must not ship (the runtime never loads them): ${uiSuites.join(', ')}`,

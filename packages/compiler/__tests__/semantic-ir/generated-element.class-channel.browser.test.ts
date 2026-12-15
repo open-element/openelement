@@ -345,243 +345,231 @@ afterAll(async () => {
 
 describe('reactive class channel (Chromium)', () => {
   test('MOUNT: value shapes, compare-write updates and removal-when-empty', async () => {
-    const page = await openPage(mountBundle);
-    try {
-      const result = (await page.evaluate(async (tagName) => {
-        const win = window as unknown as Window & { __oeClassMount: MountApi };
-        customElements.define(tagName, win.__oeClassMount.Element);
-        const host = document.createElement(tagName) as ClassHost;
-        host.active = true;
-        host.tone = 'accent';
-        document.body.append(host);
-        await win.__oeTick();
-        const shadow = host.shadowRoot!;
-        const read = (): {
-          conditional: string | null;
-          tokens: string | null;
-          record: string | null;
-        } => ({
-          conditional: shadow.querySelector('#conditional')?.getAttribute('class') ?? null,
-          tokens: shadow.querySelector('#tokens')?.getAttribute('class') ?? null,
-          record: shadow.querySelector('#record')?.getAttribute('class') ?? null,
-        });
-        const observer = win.__oeObserve(shadow);
-        observer.take();
-        const initial = read();
-        // Flip the boolean: conditional switches, tokens/record re-evaluate.
-        host.active = false;
-        await win.__oeTick();
-        const flipped = read();
-        const flipMutations = observer.take();
-        // Re-assign an unchanged value: the compare-write must not touch the DOM.
-        host.active = false;
-        host.tone = 'accent';
-        await win.__oeTick();
-        const unchangedMutations = observer.take();
-        // Empty tone + inactive: the tokens class coerces to '' and is REMOVED.
-        host.tone = '';
-        await win.__oeTick();
-        const removed = read();
-        const removedHasAttribute = shadow.querySelector('#tokens')!.hasAttribute('class');
-        observer.disconnect();
-        return {
-          initial,
-          flipped,
-          removed,
-          removedHasAttribute,
-          flipMutations: flipMutations.filter((entry) => entry.startsWith('attributes:class')),
-          unchangedMutations: unchangedMutations.filter((entry) =>
-            entry.startsWith('attributes:class'),
-          ),
-          errors: win.__oeErrors,
-        };
-      }, MOUNT_TAG)) as {
-        initial: { conditional: string | null; tokens: string | null; record: string | null };
-        flipped: { conditional: string | null; tokens: string | null; record: string | null };
-        removed: { conditional: string | null; tokens: string | null; record: string | null };
-        removedHasAttribute: boolean;
-        flipMutations: string[];
-        unchangedMutations: string[];
-        errors: string[];
+    await using page = await openPage(mountBundle);
+    const result = (await page.evaluate(async (tagName) => {
+      const win = window as unknown as Window & { __oeClassMount: MountApi };
+      customElements.define(tagName, win.__oeClassMount.Element);
+      const host = document.createElement(tagName) as ClassHost;
+      host.active = true;
+      host.tone = 'accent';
+      document.body.append(host);
+      await win.__oeTick();
+      const shadow = host.shadowRoot!;
+      const read = (): {
+        conditional: string | null;
+        tokens: string | null;
+        record: string | null;
+      } => ({
+        conditional: shadow.querySelector('#conditional')?.getAttribute('class') ?? null,
+        tokens: shadow.querySelector('#tokens')?.getAttribute('class') ?? null,
+        record: shadow.querySelector('#record')?.getAttribute('class') ?? null,
+      });
+      const observer = win.__oeObserve(shadow);
+      observer.take();
+      const initial = read();
+      // Flip the boolean: conditional switches, tokens/record re-evaluate.
+      host.active = false;
+      await win.__oeTick();
+      const flipped = read();
+      const flipMutations = observer.take();
+      // Re-assign an unchanged value: the compare-write must not touch the DOM.
+      host.active = false;
+      host.tone = 'accent';
+      await win.__oeTick();
+      const unchangedMutations = observer.take();
+      // Empty tone + inactive: the tokens class coerces to '' and is REMOVED.
+      host.tone = '';
+      await win.__oeTick();
+      const removed = read();
+      const removedHasAttribute = shadow.querySelector('#tokens')!.hasAttribute('class');
+      observer.disconnect();
+      return {
+        initial,
+        flipped,
+        removed,
+        removedHasAttribute,
+        flipMutations: flipMutations.filter((entry) => entry.startsWith('attributes:class')),
+        unchangedMutations: unchangedMutations.filter((entry) =>
+          entry.startsWith('attributes:class'),
+        ),
+        errors: win.__oeErrors,
       };
-      expect(result.errors).toEqual([]);
-      expect(result.initial).toEqual({
-        conditional: 'card card-active',
-        tokens: 'accent is-active',
-        record: 'base',
-      });
-      expect(result.flipped).toEqual({
-        conditional: 'card',
-        tokens: 'accent',
-        record: 'base hidden',
-      });
-      // Exactly the three class channels wrote on the flip; nothing else.
-      expect(result.flipMutations).toHaveLength(3);
-      // The props-change channel fired, but every class value compared equal: no
-      // attribute write at all.
-      expect(result.unchangedMutations).toEqual([]);
-      expect(result.removed.tokens).toBeNull();
-      expect(result.removedHasAttribute).toBe(false);
-    } finally {
-      await page.close();
-    }
+    }, MOUNT_TAG)) as {
+      initial: { conditional: string | null; tokens: string | null; record: string | null };
+      flipped: { conditional: string | null; tokens: string | null; record: string | null };
+      removed: { conditional: string | null; tokens: string | null; record: string | null };
+      removedHasAttribute: boolean;
+      flipMutations: string[];
+      unchangedMutations: string[];
+      errors: string[];
+    };
+    expect(result.errors).toEqual([]);
+    expect(result.initial).toEqual({
+      conditional: 'card card-active',
+      tokens: 'accent is-active',
+      record: 'base',
+    });
+    expect(result.flipped).toEqual({
+      conditional: 'card',
+      tokens: 'accent',
+      record: 'base hidden',
+    });
+    // Exactly the three class channels wrote on the flip; nothing else.
+    expect(result.flipMutations).toHaveLength(3);
+    // The props-change channel fired, but every class value compared equal: no
+    // attribute write at all.
+    expect(result.unchangedMutations).toEqual([]);
+    expect(result.removed.tokens).toBeNull();
+    expect(result.removedHasAttribute).toBe(false);
   });
 
   test('CLAIM: server class is adopted in place, then updated/removed like mount', async () => {
-    const page = await openPage(claimBundle);
-    try {
-      const result = (await page.evaluate(async (tagName) => {
-        const win = window as unknown as Window & { __oeClassClaim: ClaimApi };
-        const mod = win.__oeClassClaim;
-        customElements.define(tagName, mod.Element);
-        const html = mod.ClassClaim__ssrHost({ active: true, tone: 'accent' });
-        const frame = document.createElement('div');
-        frame.setHTMLUnsafe(html);
-        const host = frame.firstElementChild as ClassHost;
-        const shadow = host.shadowRoot!;
-        const serverNodes = {
-          conditional: shadow.querySelector('#conditional'),
-          tokens: shadow.querySelector('#tokens'),
-          record: shadow.querySelector('#record'),
-        };
-        const classOf = (selector: string): string | null =>
-          shadow.querySelector(selector)?.getAttribute('class') ?? null;
-        const server = {
-          conditional: classOf('#conditional'),
-          tokens: classOf('#tokens'),
-          record: classOf('#record'),
-        };
-        host.active = true;
-        host.tone = 'accent';
-        document.body.append(frame);
-        await win.__oeTick();
-        const observer = win.__oeObserve(shadow);
-        observer.take();
-        const claimed = {
-          conditional: classOf('#conditional'),
-          tokens: classOf('#tokens'),
-          record: classOf('#record'),
-        };
-        const claimMutations = observer
-          .take()
-          .filter((entry) => entry.startsWith('attributes:class'));
-        const adoption = {
-          conditional: shadow.querySelector('#conditional') === serverNodes.conditional,
-          tokens: shadow.querySelector('#tokens') === serverNodes.tokens,
-          record: shadow.querySelector('#record') === serverNodes.record,
-        };
-        host.active = false;
-        await win.__oeTick();
-        const updated = {
-          conditional: classOf('#conditional'),
-          tokens: classOf('#tokens'),
-          record: classOf('#record'),
-        };
-        host.tone = '';
-        await win.__oeTick();
-        const emptied = {
-          conditional: classOf('#conditional'),
-          tokens: classOf('#tokens'),
-          record: classOf('#record'),
-        };
-        const removedHasAttribute = shadow.querySelector('#tokens')!.hasAttribute('class');
-        observer.disconnect();
-        return {
-          server,
-          claimed,
-          claimMutations,
-          adoption,
-          updated,
-          emptied,
-          removedHasAttribute,
-          errors: win.__oeErrors,
-        };
-      }, CLAIM_TAG)) as {
-        server: Record<string, string | null>;
-        claimed: Record<string, string | null>;
-        claimMutations: string[];
-        adoption: Record<string, boolean>;
-        updated: Record<string, string | null>;
-        emptied: Record<string, string | null>;
-        removedHasAttribute: boolean;
-        errors: string[];
+    await using page = await openPage(claimBundle);
+    const result = (await page.evaluate(async (tagName) => {
+      const win = window as unknown as Window & { __oeClassClaim: ClaimApi };
+      const mod = win.__oeClassClaim;
+      customElements.define(tagName, mod.Element);
+      const html = mod.ClassClaim__ssrHost({ active: true, tone: 'accent' });
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(html);
+      const host = frame.firstElementChild as ClassHost;
+      const shadow = host.shadowRoot!;
+      const serverNodes = {
+        conditional: shadow.querySelector('#conditional'),
+        tokens: shadow.querySelector('#tokens'),
+        record: shadow.querySelector('#record'),
       };
-      expect(result.errors).toEqual([]);
-      expect(result.server).toEqual({
-        conditional: 'card card-active',
-        tokens: 'accent is-active',
-        record: 'base',
-      });
-      // Claim adopts the authored server class: same values, no class writes.
-      expect(result.claimed).toEqual(result.server);
-      expect(result.claimMutations).toEqual([]);
-      expect(result.adoption).toEqual({ conditional: true, tokens: true, record: true });
-      expect(result.updated).toEqual({
-        conditional: 'card',
-        tokens: 'accent',
-        record: 'base hidden',
-      });
-      expect(result.emptied).toEqual({
-        conditional: 'card',
-        tokens: null,
-        record: 'base hidden',
-      });
-      expect(result.removedHasAttribute).toBe(false);
-    } finally {
-      await page.close();
-    }
+      const classOf = (selector: string): string | null =>
+        shadow.querySelector(selector)?.getAttribute('class') ?? null;
+      const server = {
+        conditional: classOf('#conditional'),
+        tokens: classOf('#tokens'),
+        record: classOf('#record'),
+      };
+      host.active = true;
+      host.tone = 'accent';
+      document.body.append(frame);
+      await win.__oeTick();
+      const observer = win.__oeObserve(shadow);
+      observer.take();
+      const claimed = {
+        conditional: classOf('#conditional'),
+        tokens: classOf('#tokens'),
+        record: classOf('#record'),
+      };
+      const claimMutations = observer
+        .take()
+        .filter((entry) => entry.startsWith('attributes:class'));
+      const adoption = {
+        conditional: shadow.querySelector('#conditional') === serverNodes.conditional,
+        tokens: shadow.querySelector('#tokens') === serverNodes.tokens,
+        record: shadow.querySelector('#record') === serverNodes.record,
+      };
+      host.active = false;
+      await win.__oeTick();
+      const updated = {
+        conditional: classOf('#conditional'),
+        tokens: classOf('#tokens'),
+        record: classOf('#record'),
+      };
+      host.tone = '';
+      await win.__oeTick();
+      const emptied = {
+        conditional: classOf('#conditional'),
+        tokens: classOf('#tokens'),
+        record: classOf('#record'),
+      };
+      const removedHasAttribute = shadow.querySelector('#tokens')!.hasAttribute('class');
+      observer.disconnect();
+      return {
+        server,
+        claimed,
+        claimMutations,
+        adoption,
+        updated,
+        emptied,
+        removedHasAttribute,
+        errors: win.__oeErrors,
+      };
+    }, CLAIM_TAG)) as {
+      server: Record<string, string | null>;
+      claimed: Record<string, string | null>;
+      claimMutations: string[];
+      adoption: Record<string, boolean>;
+      updated: Record<string, string | null>;
+      emptied: Record<string, string | null>;
+      removedHasAttribute: boolean;
+      errors: string[];
+    };
+    expect(result.errors).toEqual([]);
+    expect(result.server).toEqual({
+      conditional: 'card card-active',
+      tokens: 'accent is-active',
+      record: 'base',
+    });
+    // Claim adopts the authored server class: same values, no class writes.
+    expect(result.claimed).toEqual(result.server);
+    expect(result.claimMutations).toEqual([]);
+    expect(result.adoption).toEqual({ conditional: true, tokens: true, record: true });
+    expect(result.updated).toEqual({
+      conditional: 'card',
+      tokens: 'accent',
+      record: 'base hidden',
+    });
+    expect(result.emptied).toEqual({
+      conditional: 'card',
+      tokens: null,
+      record: 'base hidden',
+    });
+    expect(result.removedHasAttribute).toBe(false);
   });
 
   test('SHARED CHILD: the imported recipe child class comes from the parent SSR and updates', async () => {
     // Build the parent's SSR producer from the emitted module (the same bytes the
     // parent server render uses) and serve them to the claim path below.
-    const page = await openPage(parentBundle);
-    try {
-      const result = (await page.evaluate(async (serverHtml: string) => {
-        interface Runtime {
-          readonly claimRecipe: ParentApi['claimRecipe'];
-          readonly LifetimeScope: ParentApi['LifetimeScope'];
-          readonly createClassParentRecipe: ParentApi['createClassParentRecipe'];
-          readonly signal: ParentApi['signal'];
-        }
-        void serverHtml;
-        const api = (window as unknown as Window & { __oeClassParent: Runtime }).__oeClassParent;
-        const win = window as unknown as Window & { __oeTick: () => Promise<void> };
-        void serverHtml;
-        const label = api.signal('a');
-        const scope = new api.LifetimeScope();
-        const recipe = api.createClassParentRecipe(scope, { props: {}, bindings: { label } });
-        const host = document.createElement('div');
-        host.innerHTML = serverHtml;
-        document.body.append(host);
-        const serverBadge = host.querySelector('#badge');
-        const serverClass = serverBadge?.getAttribute('class') ?? null;
-        const projection = api.claimRecipe(scope, recipe, host);
-        await win.__oeTick();
-        const badge = host.querySelector('#badge')!;
-        const claimedClass = badge.getAttribute('class');
-        const claimedSameNode = badge === serverBadge;
-        label.value = 'active';
-        await win.__oeTick();
-        const updatedClass = badge.getAttribute('class');
-        const updatedText = badge.textContent?.trim() ?? null;
-        projection.dispose(true);
-        return { serverClass, claimedClass, claimedSameNode, updatedClass, updatedText };
-      }, parentWire)) as {
-        serverClass: string | null;
-        claimedClass: string | null;
-        claimedSameNode: boolean;
-        updatedClass: string | null;
-        updatedText: string | null;
-      };
-      expect(result.serverClass).toBe('badge');
-      expect(result.claimedClass).toBe('badge');
-      expect(result.claimedSameNode).toBe(true);
-      // The parent signal refreshes the shared child's class through propDeps.
-      expect(result.updatedClass).toBe('badge badge-active');
-      expect(result.updatedText).toBe('active');
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage(parentBundle);
+    const result = (await page.evaluate(async (serverHtml: string) => {
+      interface Runtime {
+        readonly claimRecipe: ParentApi['claimRecipe'];
+        readonly LifetimeScope: ParentApi['LifetimeScope'];
+        readonly createClassParentRecipe: ParentApi['createClassParentRecipe'];
+        readonly signal: ParentApi['signal'];
+      }
+      void serverHtml;
+      const api = (window as unknown as Window & { __oeClassParent: Runtime }).__oeClassParent;
+      const win = window as unknown as Window & { __oeTick: () => Promise<void> };
+      void serverHtml;
+      const label = api.signal('a');
+      const scope = new api.LifetimeScope();
+      const recipe = api.createClassParentRecipe(scope, { props: {}, bindings: { label } });
+      const host = document.createElement('div');
+      host.innerHTML = serverHtml;
+      document.body.append(host);
+      const serverBadge = host.querySelector('#badge');
+      const serverClass = serverBadge?.getAttribute('class') ?? null;
+      const projection = api.claimRecipe(scope, recipe, host);
+      await win.__oeTick();
+      const badge = host.querySelector('#badge')!;
+      const claimedClass = badge.getAttribute('class');
+      const claimedSameNode = badge === serverBadge;
+      label.value = 'active';
+      await win.__oeTick();
+      const updatedClass = badge.getAttribute('class');
+      const updatedText = badge.textContent?.trim() ?? null;
+      projection.dispose(true);
+      return { serverClass, claimedClass, claimedSameNode, updatedClass, updatedText };
+    }, parentWire)) as {
+      serverClass: string | null;
+      claimedClass: string | null;
+      claimedSameNode: boolean;
+      updatedClass: string | null;
+      updatedText: string | null;
+    };
+    expect(result.serverClass).toBe('badge');
+    expect(result.claimedClass).toBe('badge');
+    expect(result.claimedSameNode).toBe(true);
+    // The parent signal refreshes the shared child's class through propDeps.
+    expect(result.updatedClass).toBe('badge badge-active');
+    expect(result.updatedText).toBe('active');
   });
 });

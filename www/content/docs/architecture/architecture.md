@@ -9,9 +9,9 @@ order: 10
 
 ## Package graph
 
-Dependency direction — consumers point at what they use.
+The first column names the package. The last column lists the packages it uses.
 
-<figure class="diagram" aria-hidden="true"><svg viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="22" cy="20" r="9"/><circle cx="122" cy="20" r="9"/><circle cx="72" cy="74" r="9"/><path d="M31 26l29 9"/><path d="M113 26l-29 9"/><path d="M72 52v13"/><g class="text-primary"><circle cx="72" cy="40" r="12"/><circle cx="72" cy="40" r="3.5" fill="currentColor" stroke="none"/></g></svg></figure>
+![](/assets/package-graph.svg)
 
 | Package                  | Role                  | Depends on                                                    |
 | ------------------------ | --------------------- | ------------------------------------------------------------- |
@@ -109,7 +109,6 @@ The build reports DSD, light DOM or client-only classification and hydration mis
 | **Nuxt** — Vue meta-framework                     | File routing, Vue Single-File Components, Nitro server engine.                                                            | SSR / SSG / ISR, hybrid rendering, client hydration.                         | Vue SFCs, auto-imports, convention-driven.                     | Vue runtime plus Nuxt and Nitro conventions.                                                                                                                                         |
 | **SvelteKit** — Svelte meta-framework             | File routing, Svelte components, Vite, adapter-based deployment.                                                          | SSR / SSG / CSR with hydration; compiled components (Svelte compiler).                      | Svelte compiler, concise syntax, small runtime.                | Svelte compiler/runtime; deploy adapters are swappable (lower lock-in than Next.js).                                                                                                 |
 | **Astro** — Islands / content engine              | File routing, multi-framework islands, content collections.                                                               | Static-first, island hydration, server islands, View Transitions.            | `.astro` components, framework-agnostic islands, Markdown/MDX. | Low — islands can be any framework; some Astro-specific component syntax.                                                                                                            |
-| **Fresh** — Deno + Preact                         | File routing, Preact islands, Deno-native framework.                                                               | SSR with Preact islands; minimal client JavaScript by default.               | Preact/TypeScript on the Deno runtime; Fresh owns routing, rendering and client bundling.            | Deno runtime plus Preact; islands are Preact components.                                                                                                                             |
 | **Lit** — Web Components base                     | Base class for Custom Elements with reactive properties; application routing is deliberately outside its component model. | SSR tooling via @lit-labs/ssr; authoring stays Lit-specific.         | TypeScript, decorators, tagged-template rendering.             | Low — pure standards Web Components; no framework of its own.                                                                                                                        |
 | **Enhance** — HTML-first Web Components fullstack | Custom Elements, file-based routes and server-side Custom Elements.                                                       | SSR to Web Components, zero-JS by default, progressive enhancement.          | HTML-first, single-file components, minimal abstraction.       | Low — standards Web Components; Enhance adds helpers, not a runtime.                                                                                                                 |
 | **Stencil** — Web Components compiler             | Compiler that outputs standards Web Components; framework-agnostic output.                                                | Client Web Components with prerendering; Stencil compiler/runtime. | TSX, decorators, design-system oriented tooling.               | Output is lock-in-free Web Components; authoring uses the Stencil toolchain.                                                                                                         |
@@ -125,7 +124,7 @@ The build reports DSD, light DOM or client-only classification and hydration mis
 ## Three groups, three different questions
 
 - **Lit / FAST / Stencil** are component layers, not the same application contract. They author or compile Custom Elements and leave routing, data and the application loop outside their component model; openElement builds its application contract on the same standard, so these compose with it rather than compete.
-- **Astro / Fresh / Enhance** are static-first or HTML-first baselines with a different durable component model — framework-specific component formats or framework-tied islands. In openElement the durable model is the standard Custom Element itself, with DSD as the server expression of an explicitly declared shadow mode (light DOM is the current compiled default).
+- **Astro / Enhance** are static-first or HTML-first baselines with a different durable component model — framework-specific component formats or framework-tied islands. In openElement the durable model is the standard Custom Element itself, with DSD as the server expression of an explicitly declared shadow mode (light DOM is the current compiled default).
 - **Next / Remix / Nuxt / SvelteKit** are broader framework-specific fullstack ecosystems. openElement does not claim generic parity with them; its fullstack story is an explicit, evidence-backed composition with external providers.
 
 ## Decision criteria
@@ -133,7 +132,6 @@ The build reports DSD, light DOM or client-only classification and hydration mis
 - Choose **openElement** when Web Components are the public integration surface and SSR output should preserve browser-native component boundaries.
 - Choose **Astro / Enhance / Lit / Stencil** when a standards-first Web Components story matters and you want to avoid a heavy application runtime.
 - Choose **Next.js / Nuxt / SvelteKit** when your product is intentionally built around a React, Vue, or Svelte application model.
-- Choose **Fresh** when you want a Deno-native Preact island experience.
 - Do not choose **openElement** when a mature ecosystem, a framework-specific UI runtime, or a ready-made enterprise design system is the main requirement.
 
 ## The official composition path
@@ -155,7 +153,6 @@ Reviewed 2026-10-29 against primary project documentation (each claim re-checked
 - [FAST documentation](https://www.fast.design/docs/fast-element/getting-started)
 - [Enhance documentation](https://enhance.dev/docs/)
 - [Astro islands documentation](https://docs.astro.build/en/concepts/islands/)
-- [Fresh documentation](https://docs.deno.com/runtime/frameworks/fresh/)
 - [Web Awesome documentation](https://webawesome.com/docs/)
 
 ## Measured output
@@ -205,7 +202,7 @@ Measured on 2026-12-14 from the same site build. The table shows the raw and gzi
 | `island-open-source-toggle` | 5,768 | 2,036 |
 | `island-open-theme-toggle` | 10,416 | 3,188 |
 | `open-search-combobox` | 108,628 | 35,662 |
-| `client.js` | 4,055 | 1,984 |
+| `client.js` | 4,132 | 1,999 |
 
 The counter row and both homepages use the same measurement, taken on {{HOME_COUNTER_DATE}} with `gzip -9 -c "$file"`. Passing the filename includes it in the gzip header. Home displays the same byte counts rounded to one decimal kB.
 

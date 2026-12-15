@@ -82,29 +82,32 @@ interface MinimalRegistry {
  *   no-op.
  */
 export function installSsrRegistryGuard(): SsrRegistryGuard {
-  const registry = globalThis.customElements as MinimalRegistry;
-  const owned = (registry as unknown as Record<string, unknown>)[ENTRY_REGISTRATION_OWNERS] as
-    | Map<string, unknown>
-    | undefined;
-  const entryDefined = owned ?? new Map<string, unknown>();
-  if (!owned) {
-    (registry as unknown as Record<string, unknown>)[ENTRY_REGISTRATION_OWNERS] = entryDefined;
+  return registryGuardFor(globalThis.customElements);
+}
+
+/** Keep SSR registration and lookup on the same injected registry. */
+export function registryGuardFor(source: Pick<MinimalRegistry, 'get'>): SsrRegistryGuard {
+  if (!('define' in source) || typeof source.define !== 'function') {
+    const reject = () => {
+      throw new TypeError('[openElement] cannot register on a read-only SSR registry');
+    };
+    return { register: reject, registerIsland: reject };
   }
-  const originalDefine = (registry as unknown as Record<string, unknown>)[
-    SSR_REGISTRY_ORIGINAL_DEFINE
-  ] as MinimalRegistry['define'] | undefined;
-  if (!originalDefine) {
-    (registry as unknown as Record<string, unknown>)[SSR_REGISTRY_ORIGINAL_DEFINE] =
-      registry.define.bind(registry);
-    registry.define = (name: string, ctor: unknown, options?: ElementDefinitionOptions) => {
-      const stubbed = (registry as unknown as Record<string, unknown>)[SSR_REGISTRY_STUB_MARKER];
-      if (!stubbed && registry.get(name)) return;
+  const registry = source as MinimalRegistry & {
+    [ENTRY_REGISTRATION_OWNERS]?: Map<string, unknown>;
+    [SSR_REGISTRY_ORIGINAL_DEFINE]?: MinimalRegistry['define'];
+    [SSR_REGISTRY_GENERATED_HOSTS]?: Map<string, unknown>;
+    [SSR_REGISTRY_STUB_MARKER]?: boolean;
+  };
+  const entryDefined = (registry[ENTRY_REGISTRATION_OWNERS] ??= new Map());
+  const originalDefine = registry[SSR_REGISTRY_ORIGINAL_DEFINE];
+  const define = originalDefine ?? registry.define.bind(registry);
+  if (!originalDefine && registry === globalThis.customElements) {
+    registry[SSR_REGISTRY_ORIGINAL_DEFINE] = define;
+    registry.define = (name, ctor, options) => {
+      if (!registry[SSR_REGISTRY_STUB_MARKER] && registry.get(name)) return;
       try {
-        (
-          (registry as unknown as Record<string, unknown>)[
-            SSR_REGISTRY_ORIGINAL_DEFINE
-          ] as MinimalRegistry['define']
-        )(name, ctor, options);
+        define(name, ctor, options);
       } catch (e) {
         if (e && (e as { name?: string }).name === 'NotSupportedError') return;
         throw e;
@@ -119,35 +122,12 @@ export function installSsrRegistryGuard(): SsrRegistryGuard {
    */
   const registerOwned = (tag: string, ctor: unknown): boolean => {
     const current = registry.get(tag);
-    if ((registry as unknown as Record<string, unknown>)[SSR_REGISTRY_STUB_MARKER]) {
-      if (current && entryDefined.get(tag) !== current) return false;
-      registry.define(tag, ctor);
-      entryDefined.set(tag, ctor);
-      return true;
-    }
-    if (!current) {
-      registry.define(tag, ctor);
-      entryDefined.set(tag, ctor);
-      return true;
-    }
-    if (current === ctor) return entryDefined.get(tag) === ctor;
-    // #1339: the registry outlives vite dev SSR module re-evaluation, so a
-    // page/island edit re-registers the SAME tag with a FRESH class while
-    // the stale class is still registered. When the entry re-registers its
-    // OWN tag, the new class must win — through the TRUE original define
-    // (the wrapper early-returns on existing registrations for non-stub
-    // registries); the Map-backed dev SSR stub registry overwrites on
-    // duplicate define (#952) instead of rejecting the re-registration.
-    if (entryDefined.get(tag) === current) {
-      (
-        (registry as unknown as Record<string, unknown>)[
-          SSR_REGISTRY_ORIGINAL_DEFINE
-        ] as MinimalRegistry['define']
-      )(tag, ctor);
-      entryDefined.set(tag, ctor);
-      return true;
-    }
-    return false;
+    if (current && entryDefined.get(tag) !== current) return false;
+    if (!current || registry[SSR_REGISTRY_STUB_MARKER]) registry.define(tag, ctor);
+    // #1339: only the true original can replace an owned definition on re-evaluation.
+    else if (current !== ctor) define(tag, ctor);
+    entryDefined.set(tag, ctor);
+    return true;
   };
   /**
    * Drop any host renderer paired with `tag`. The pair is only meaningful for
@@ -158,8 +138,7 @@ export function installSsrRegistryGuard(): SsrRegistryGuard {
    * B1). Keeping an empty Map preserves the one-writer/one-reader contract.
    */
   const clearPair = (tag: string): void => {
-    const registryRecord = registry as unknown as Record<string, unknown>;
-    const hosts = registryRecord[SSR_REGISTRY_GENERATED_HOSTS] as Map<string, unknown> | undefined;
+    const hosts = registry[SSR_REGISTRY_GENERATED_HOSTS];
     if (hosts instanceof Map) hosts.delete(tag);
   };
   return {
@@ -187,12 +166,8 @@ export function installSsrRegistryGuard(): SsrRegistryGuard {
         clearPair(tag);
         return;
       }
-      const registryRecord = registry as unknown as Record<string, unknown>;
-      let hosts = registryRecord[SSR_REGISTRY_GENERATED_HOSTS] as Map<string, unknown> | undefined;
-      if (!hosts) {
-        hosts = new Map<string, unknown>();
-        registryRecord[SSR_REGISTRY_GENERATED_HOSTS] = hosts;
-      }
+
+      const hosts = (registry[SSR_REGISTRY_GENERATED_HOSTS] ??= new Map());
       hosts.set(tag, hostRenderer);
     },
   };

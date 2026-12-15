@@ -318,48 +318,44 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
 
   test('dynamic URL writes reject unsafe changes before mount, claim or refresh can write', async () => {
     const generated = fixture();
-    const page = await suite.newPage(generated);
-    try {
-      const browser = await page.evaluateHandle(claimPage);
-      const results = await browser.evaluate(
-        ({ runtime, factories }, html) => {
-          const unsafe = 'j&#10avascript:invalid';
-          return ['mount', 'claim', 'refresh'].map((phase) => {
-            const host = document.createElement('main');
-            if (phase !== 'mount') host.innerHTML = html;
-            const props = { url: phase === 'refresh' ? '/ok' : unsafe };
-            const propsChanged = runtime.signal(0);
-            const scope = new runtime.LifetimeScope();
-            try {
-              const recipe = factories.createLinkRecipe!(scope, {
-                props,
-                propsChanged,
-                bindings: {},
-              });
-              if (phase === 'mount') runtime.insertRecipe(scope, recipe, host);
-              else runtime.claimRecipe(scope, recipe, host);
-              if (phase === 'refresh') {
-                props.url = unsafe;
-                propsChanged.value++;
-              }
-              return null;
-            } catch (error) {
-              return [(error as { code?: string }).code, host.innerHTML];
-            } finally {
-              scope.dispose();
+    await using page = await suite.newPage(generated);
+    const browser = await page.evaluateHandle(claimPage);
+    const results = await browser.evaluate(
+      ({ runtime, factories }, html) => {
+        const unsafe = 'j&#10avascript:invalid';
+        return ['mount', 'claim', 'refresh'].map((phase) => {
+          const host = document.createElement('main');
+          if (phase !== 'mount') host.innerHTML = html;
+          const props = { url: phase === 'refresh' ? '/ok' : unsafe };
+          const propsChanged = runtime.signal(0);
+          const scope = new runtime.LifetimeScope();
+          try {
+            const recipe = factories.createLinkRecipe!(scope, {
+              props,
+              propsChanged,
+              bindings: {},
+            });
+            if (phase === 'mount') runtime.insertRecipe(scope, recipe, host);
+            else runtime.claimRecipe(scope, recipe, host);
+            if (phase === 'refresh') {
+              props.url = unsafe;
+              propsChanged.value++;
             }
-          });
-        },
-        ssr(generated.loaded, 'Link')({ url: '/ok' }, { bindings: {} }),
-      );
-      expect(results).toEqual([
-        ['OE_UNSAFE_URL_SINK', ''],
-        ['OE_UNSAFE_URL_SINK', '<a href="/ok">go</a>'],
-        ['OE_UNSAFE_URL_SINK', '<a href="/ok">go</a>'],
-      ]);
-    } finally {
-      await page.close();
-    }
+            return null;
+          } catch (error) {
+            return [(error as { code?: string }).code, host.innerHTML];
+          } finally {
+            scope.dispose();
+          }
+        });
+      },
+      ssr(generated.loaded, 'Link')({ url: '/ok' }, { bindings: {} }),
+    );
+    expect(results).toEqual([
+      ['OE_UNSAFE_URL_SINK', ''],
+      ['OE_UNSAFE_URL_SINK', '<a href="/ok">go</a>'],
+      ['OE_UNSAFE_URL_SINK', '<a href="/ok">go</a>'],
+    ]);
   });
 
   test('the parsed dynamic SSR bytes are claimed, stay unmutated, then refresh', async () => {
@@ -367,82 +363,78 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
     const { host } = dynamicHost();
     const html = ssr(generated.loaded, 'Dynamic')({ title: 'a&b"c', label: 'x<y' }, host);
 
-    const page = await suite.newPage(generated);
-    try {
-      const browser = await page.evaluateHandle(claimPage);
-      const result = await browser.evaluate(
-        async ({ runtime, factories, parse, observe }, { html, initial }) => {
-          const host = parse(html);
-          const parsed = host.firstChild as Element;
+    await using page = await suite.newPage(generated);
+    const browser = await page.evaluateHandle(claimPage);
+    const result = await browser.evaluate(
+      async ({ runtime, factories, parse, observe }, { html, initial }) => {
+        const host = parse(html);
+        const parsed = host.firstChild as Element;
 
-          const props = { title: initial.title, label: initial.label };
-          const propsChanged = runtime.signal(0);
-          const count = runtime.signal(initial.count);
-          const doubled = runtime.computed(() => count.value * 2);
-          const shown = runtime.signal(initial.shown);
-          const scope = new runtime.LifetimeScope();
-          const recipe = factories.createDynamicRecipe!(scope, {
-            props,
-            bindings: { count, doubled, shown },
-            propsChanged,
-          });
+        const props = { title: initial.title, label: initial.label };
+        const propsChanged = runtime.signal(0);
+        const count = runtime.signal(initial.count);
+        const doubled = runtime.computed(() => count.value * 2);
+        const shown = runtime.signal(initial.shown);
+        const scope = new runtime.LifetimeScope();
+        const recipe = factories.createDynamicRecipe!(scope, {
+          props,
+          bindings: { count, doubled, shown },
+          propsChanged,
+        });
 
-          const observer = observe(host);
-          const projection = runtime.claimRecipe(scope, recipe, host);
-          const claimMutations = observer.take().length;
-          const section = host.firstChild as Element;
-          const before = {
-            sameNode: section === parsed,
-            adopted: projection.nodes[0] === parsed,
-            title: section?.getAttribute('title') ?? null,
-            dataN: section?.getAttribute('data-n') ?? null,
-            hidden: section?.hasAttribute('hidden') ?? false,
-            pText: section?.querySelector('p')?.textContent ?? '',
-            spanText: section?.querySelector('span')?.textContent ?? '',
-          };
+        const observer = observe(host);
+        const projection = runtime.claimRecipe(scope, recipe, host);
+        const claimMutations = observer.take().length;
+        const section = host.firstChild as Element;
+        const before = {
+          sameNode: section === parsed,
+          adopted: projection.nodes[0] === parsed,
+          title: section?.getAttribute('title') ?? null,
+          dataN: section?.getAttribute('data-n') ?? null,
+          hidden: section?.hasAttribute('hidden') ?? false,
+          pText: section?.querySelector('p')?.textContent ?? '',
+          spanText: section?.querySelector('span')?.textContent ?? '',
+        };
 
-          props.label = 'z';
-          propsChanged.value += 1;
-          count.value = 5;
-          shown.value = true;
-          await Promise.resolve();
-          await Promise.resolve();
-          const updateMutations = observer.take().length;
-          observer.disconnect();
-          projection.dispose(false);
-          const afterSection = host.firstChild as Element;
-          return {
-            claimMutations,
-            ...before,
-            afterPText: afterSection?.querySelector('p')?.textContent ?? '',
-            afterSpanText: afterSection?.querySelector('span')?.textContent ?? '',
-            afterDataN: afterSection?.getAttribute('data-n') ?? null,
-            afterHidden: afterSection?.hasAttribute('hidden') ?? false,
-            updateMutations,
-          };
-        },
-        {
-          html,
-          initial: { label: 'x<y', count: 12, shown: false, title: 'a&b"c' },
-        },
-      );
+        props.label = 'z';
+        propsChanged.value += 1;
+        count.value = 5;
+        shown.value = true;
+        await Promise.resolve();
+        await Promise.resolve();
+        const updateMutations = observer.take().length;
+        observer.disconnect();
+        projection.dispose(false);
+        const afterSection = host.firstChild as Element;
+        return {
+          claimMutations,
+          ...before,
+          afterPText: afterSection?.querySelector('p')?.textContent ?? '',
+          afterSpanText: afterSection?.querySelector('span')?.textContent ?? '',
+          afterDataN: afterSection?.getAttribute('data-n') ?? null,
+          afterHidden: afterSection?.hasAttribute('hidden') ?? false,
+          updateMutations,
+        };
+      },
+      {
+        html,
+        initial: { label: 'x<y', count: 12, shown: false, title: 'a&b"c' },
+      },
+    );
 
-      expect(result.adopted).toBe(true);
-      expect(result.claimMutations).toBe(0);
-      expect(result.sameNode).toBe(true);
-      expect(result.title).toBe('a&b"c');
-      expect(result.dataN).toBe('12');
-      expect(result.hidden).toBe(false);
-      expect(result.pText).toBe('x<y');
-      expect(result.spanText).toBe('24');
-      expect(result.afterPText).toBe('z');
-      expect(result.afterSpanText).toBe('10');
-      expect(result.afterDataN).toBe('5');
-      expect(result.afterHidden).toBe(true);
-      expect(result.updateMutations).toBeGreaterThan(0);
-    } finally {
-      await page.close();
-    }
+    expect(result.adopted).toBe(true);
+    expect(result.claimMutations).toBe(0);
+    expect(result.sameNode).toBe(true);
+    expect(result.title).toBe('a&b"c');
+    expect(result.dataN).toBe('12');
+    expect(result.hidden).toBe(false);
+    expect(result.pText).toBe('x<y');
+    expect(result.spanText).toBe('24');
+    expect(result.afterPText).toBe('z');
+    expect(result.afterSpanText).toBe('10');
+    expect(result.afterDataN).toBe('5');
+    expect(result.afterHidden).toBe(true);
+    expect(result.updateMutations).toBeGreaterThan(0);
   }, 60_000);
 
   test('a static directory and a dynamic slot claim together from the server bytes', async () => {
@@ -455,59 +447,55 @@ describe('M08-1b dynamic SSR producer — Chromium parse + claim', () => {
     const label = signal('a');
     const html = ssr(generated.loaded, 'Mixed')({}, { bindings: { label } });
 
-    const page = await suite.newPage(generated);
-    try {
-      const browser = await page.evaluateHandle(claimPage);
-      const result = await browser.evaluate(
-        async ({ runtime, factories, parse, observe }, { html }) => {
-          const host = parse(html);
-          const parsed = host.firstChild as Element;
-          const section = parsed.querySelector('section') as Element;
+    await using page = await suite.newPage(generated);
+    const browser = await page.evaluateHandle(claimPage);
+    const result = await browser.evaluate(
+      async ({ runtime, factories, parse, observe }, { html }) => {
+        const host = parse(html);
+        const parsed = host.firstChild as Element;
+        const section = parsed.querySelector('section') as Element;
 
-          const label = runtime.signal('a');
-          const scope = new runtime.LifetimeScope();
-          const recipe = factories.createMixedRecipe!(scope, {
-            props: {},
-            bindings: { label },
-            propsChanged: runtime.signal(0),
-          });
-          const observer = observe(host);
-          const projection = runtime.claimRecipe(scope, recipe, host);
-          const claimMutations = observer.take().length;
-          const rangeComments = [...section.childNodes]
-            .filter((node) => node.nodeType === 8)
-            .map((node) => node.nodeValue ?? '');
-          const spanText = parsed.querySelector('span')?.textContent ?? '';
+        const label = runtime.signal('a');
+        const scope = new runtime.LifetimeScope();
+        const recipe = factories.createMixedRecipe!(scope, {
+          props: {},
+          bindings: { label },
+          propsChanged: runtime.signal(0),
+        });
+        const observer = observe(host);
+        const projection = runtime.claimRecipe(scope, recipe, host);
+        const claimMutations = observer.take().length;
+        const rangeComments = [...section.childNodes]
+          .filter((node) => node.nodeType === 8)
+          .map((node) => node.nodeValue ?? '');
+        const spanText = parsed.querySelector('span')?.textContent ?? '';
 
-          label.value = 'z';
-          await Promise.resolve();
-          await Promise.resolve();
-          const updateMutations = observer.take().length;
-          observer.disconnect();
-          projection.dispose(false);
-          return {
-            claimMutations,
-            updateMutations,
-            sameNode: projection.nodes[0] === parsed,
-            rangeComments,
-            sectionInterior: [...section.children].map((node) => node.textContent ?? ''),
-            spanText,
-            afterSpanText: parsed.querySelector('span')?.textContent ?? '',
-          };
-        },
-        { html },
-      );
-      expect(result.updateMutations).toBeGreaterThan(0);
-      expect(result.claimMutations).toBe(0);
-      expect(result.sameNode).toBe(true);
-      // The server bytes carry the same paired markers the mount writes; the
-      // claim consumed them rather than treating them as page content.
-      expect(result.rangeComments).toEqual(['oe:r:0', 'oe:/r:0', 'oe:r:1', 'oe:/r:1']);
-      expect(result.sectionInterior).toEqual(['a', 'b']);
-      expect(result.spanText).toBe('a');
-      expect(result.afterSpanText).toBe('z');
-    } finally {
-      await page.close();
-    }
+        label.value = 'z';
+        await Promise.resolve();
+        await Promise.resolve();
+        const updateMutations = observer.take().length;
+        observer.disconnect();
+        projection.dispose(false);
+        return {
+          claimMutations,
+          updateMutations,
+          sameNode: projection.nodes[0] === parsed,
+          rangeComments,
+          sectionInterior: [...section.children].map((node) => node.textContent ?? ''),
+          spanText,
+          afterSpanText: parsed.querySelector('span')?.textContent ?? '',
+        };
+      },
+      { html },
+    );
+    expect(result.updateMutations).toBeGreaterThan(0);
+    expect(result.claimMutations).toBe(0);
+    expect(result.sameNode).toBe(true);
+    // The server bytes carry the same paired markers the mount writes; the
+    // claim consumed them rather than treating them as page content.
+    expect(result.rangeComments).toEqual(['oe:r:0', 'oe:/r:0', 'oe:r:1', 'oe:/r:1']);
+    expect(result.sectionInterior).toEqual(['a', 'b']);
+    expect(result.spanText).toBe('a');
+    expect(result.afterSpanText).toBe('z');
   }, 60_000);
 });

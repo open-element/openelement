@@ -110,6 +110,7 @@ test('verify checks tracked outputs before the site build and retains standalone
     ...source.filter((step) => !covered.includes(step)),
     '@openelement/fixture-router-nitro#proof:workers',
     '@openelement/tools-release#gate:packed',
+    '@openelement/tools-release#consumer:packaged-site',
   ]);
 });
 
@@ -143,6 +144,7 @@ test('the root release gates differ only in the single producer before all packe
       '@openelement/tools-repo#generate:all',
       '@openelement/tools-release#typecheck',
     ]);
+    expect(steps.at(-1)).toBe('@openelement/tools-release#consumer:packaged-site');
     const checks = steps.slice(steps.indexOf(producer) + 1);
     expect(checks.slice(0, 3), name).toEqual([
       '@openelement/tools-release#package-artifacts:check:prepacked',

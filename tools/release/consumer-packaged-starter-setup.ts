@@ -8,6 +8,7 @@
  * scaffolds the canonical starter through the packed @openelement/create CLI.
  */
 
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { tmpdir } from 'node:os';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -21,6 +22,7 @@ import {
 } from '../repo/starter-pnpm-config.ts';
 import {
   consumerPnpmOverridesYaml,
+  packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
 import {
@@ -55,9 +57,7 @@ export async function preparePackedStarter(
   };
   // Pin both direct and transitive dependencies before npm resolves the
   // unpublished versions. Passing tarballs on the command line can hit EOVERRIDE.
-  const pinnedTarballs = Object.fromEntries(
-    tarballs.map(({ name, path }) => [name, `file:${path}`]),
-  );
+  const pinnedTarballs = packedFileSpecs(tarballs);
   // Keep the CLI host beside the app trees so node cannot resolve a missing
   // application dependency through this host's broader SDK installation.
   const scaffoldHost = join(tmp, 'scaffold-host');
@@ -77,7 +77,7 @@ export async function preparePackedStarter(
   );
   const install = await runConsumer(
     'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-timeout=300000'],
+    ['install', ...CONSUMER_NPM_FLAGS, '--fetch-timeout=300000'],
     scaffoldHost,
     { timeoutMs: NPM_INSTALL_TIMEOUT_MS, env: npmEnv },
   );

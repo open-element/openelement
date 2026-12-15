@@ -1,6 +1,6 @@
 // esm-boundary:scanner — this file scans for CJS constructs, so it names them.
 /**
- * Packed-artifact policy: the pinned publint/attw versions, the runtime-free/node-free package sets, the runtime-surface and host-tooling allowlists, the CJS/node/retired-host patterns, the forbidden legacy paths and the publish-surface contract pairs.
+ * Packed-artifact policy: the pinned publint/attw versions, the runtime-free/node-free package sets, the runtime-surface and host-tooling allowlists, the CJS/node/non-Node host patterns, the forbidden legacy paths and the publish-surface contract pairs.
  */
 import { resolve } from 'node:path';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
@@ -13,7 +13,7 @@ export const repoRoot = resolve(import.meta.dirname!, '../..');
 /**
  * The node-hosted packages. `@openelement/create` is the only retained
  * package whose packed artifact owns a Node host process (the CLI); its
- * artifact bars the retired host's API surface (unlike the runtime-free
+ * artifact bars non-Node host APIs (unlike the runtime-free
  * packages below, which also bar `node:*` / process / Buffer). This is a
  * CLASSIFICATION, not a second roster: every other retained package is
  * runtime-free by the derived partition underneath (audit S4-07).
@@ -23,7 +23,7 @@ export const NODE_FREE_PACKAGES = new Set(['@openelement/create']);
 /**
  * Runtime-free retained packages: every retained package except the explicit
  * node-hosted classification above. The compiler belongs here too: it ships
- * no `node:*` import, process/Buffer use, or retired host API — only the
+ * no `node:*` import, process/Buffer use, or non-Node host API — only the
  * `typescript` compiler API (a plain JS dependency) and type-only vite
  * imports — so it scans under the same strict policy instead of skipping host
  * checks entirely (M-T4). New retained packages default to the STRICT
@@ -112,19 +112,13 @@ export const CJS_PATTERNS: Array<[RegExp, string]> = [
   [/\b__filename\b/, 'CommonJS __filename'],
 ];
 
-const NODE_PATTERNS: Array<[RegExp, string]> = [
+export const NODE_PATTERNS: Array<[RegExp, string]> = [
   [/(?:^|['"])node:[^'"]+/, 'node:* import'],
   [/\bprocess\b/, 'Node process global'],
   [/\bBuffer\b/, 'Node Buffer global'],
   [/\bsetImmediate\b/, 'Node setImmediate global'],
   [/\bclearImmediate\b/, 'Node clearImmediate global'],
 ];
-
-export const RETIRED_HOST_PATTERNS: Array<[RegExp, string]> = [
-  [/\bDeno\.[A-Za-z_]/, 'retired host API'],
-];
-
-export const HOST_PATTERNS: Array<[RegExp, string]> = [...NODE_PATTERNS, ...RETIRED_HOST_PATTERNS];
 
 // #1273: dead v0.43 renderer/binding/hydration residue must not silently
 // reappear in PUBLISHED artifacts (the packages ship src/**, so a removed
@@ -154,22 +148,17 @@ export const FORBIDDEN_LEGACY_SOURCE_PATTERNS: Record<string, ReadonlyArray<[Reg
   ],
 };
 
-export const SOURCE_SCAN_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs']);
+export const SOURCE_SCAN_EXTENSIONS = new Set(['.ts', '.tsx', ...RUNTIME_EXTENSIONS]);
 // Text surfaces that could carry a retired inline third-party redistribution
 // (#1504): code, declarations, docs, notices, styles, manifests.
 export const UPSTREAM_RESIDUE_EXTENSIONS = new Set([
-  '.ts',
-  '.tsx',
-  '.js',
-  '.mjs',
-  '.cjs',
+  ...SOURCE_SCAN_EXTENSIONS,
   '.css',
   '.json',
   '.md',
   '.txt',
 ]);
 export const UPSTREAM_RESIDUE_MARKERS = [/open[-_]?props/i, /argyle/i];
-export const MODULE_SCAN_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.d.ts']);
 
 /**
  * Publish-surface text scan (#1633, owner ruling 2026-10-09): three classes of
@@ -187,9 +176,7 @@ export const PUBLISH_SURFACE_EXTENSIONS = new Set([
   '.txt',
   '.css',
   '.html',
-  '.js',
-  '.mjs',
-  '.cjs',
+  ...RUNTIME_EXTENSIONS,
 ]);
 
 /**

@@ -7,11 +7,18 @@
  * tarball reference names exactly the six retained packages at the current
  * source version (the drift the release bump used to leave behind).
  */
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test } from 'vitest';
+import { parse } from 'yaml';
+import {
+  DEV_SERVER_DEPENDENCY_OVERRIDES,
+  DEV_SERVER_STARTER_PIN,
+  HONO_STARTER_PIN,
+} from '../../packages/create/src/version.ts';
+import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from './starter-pnpm-config.ts';
 import { PACKAGE_VERSION } from './project-constants.ts';
 import {
   EXAMPLES_README,
@@ -165,4 +172,17 @@ test('the parser ignores prose and malformed rows instead of guessing', () => {
     ].join('\n'),
   );
   expect(rows).toEqual([{ example: 'alpha', status: 'gated', evidence: '`tools/consumer.ts`' }]);
+});
+
+test('Quote, Router and workspace installations follow the Create dev server policy', async () => {
+  const read = (file: string) => readFile(join(REPO_ROOT, file), 'utf8');
+  const quote = JSON.parse(await read('examples/quote/package.json'));
+  const router = JSON.parse(await read('packages/router/package.json'));
+  const peers = { '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN, hono: HONO_STARTER_PIN };
+  expect(quote.devDependencies).toMatchObject(peers);
+  expect(router.peerDependencies).toMatchObject(peers);
+  expect(quote.overrides).toEqual(DEV_SERVER_DEPENDENCY_OVERRIDES);
+  expect(parse(await read('pnpm-workspace.yaml')).overrides).toMatchObject(
+    STARTER_DEV_SERVER_PNPM_OVERRIDES,
+  );
 });

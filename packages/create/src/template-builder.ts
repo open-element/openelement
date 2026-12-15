@@ -143,48 +143,20 @@ export function assertUnifiedProductVersions(versions: ProductVersions): Product
   return versions;
 }
 
-// [sourceTemplate, targetRelativePath] pairs — the SINGLE source for the
-// starter file mapping (M-C2). The starter-template.test.ts toolchain gate consumes this
-// exact list instead of keeping its own hand-maintained copy, so adding a template
-// file cannot pass the scaffold and fail the gate (or vice versa).
-//
-// The starter manifest is stored
-// as package.json.tmpl so the templates/ directory never looks like a nested
-// package root to npm tooling; pnpm scripts and the @openelement/* dependency
-// ranges live in it when written.
-//
-// One template: the showcase starter, Tailwind-ON (the owner's single-default
-// ruling — one default, no variant pair, no flag; the demo pages and islands
-// from #1530 ride on top of the Tailwind role sheet).
+// Keep the showcase mapping shared with the starter toolchain gate.
+// Store manifests as .tmpl to avoid introducing nested package roots.
+const OROS_FILES = [
+  ['gitignore.tmpl', '.gitignore'],
+  ['.node-version', '.node-version'],
+  ['oros/package.json.tmpl', 'package.json'],
+] as const;
+
 export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
-  // Dotfiles ship as written: the create tarball is assembled by the release
-  // toolchain (tools/release/publish-npm.ts) from `git ls-files -co
-  // --exclude-standard` plus the `templates` publish glob, NOT by `npm pack`,
-  // so a hidden payload file — `.node-version`, the Node pin the generated
-  // project carries — survives the pack without a `.tmpl` rename. The two
-  // dotfile-shaped targets below are covered by the packed-scaffold test.
-  // (`gitignore.tmpl` predates that toolchain: it keeps the payload visible in
-  // a directory listing while the target stays `.gitignore`.)
   ['gitignore.tmpl', '.gitignore'],
   ['.node-version', '.node-version'],
   ['README.tmpl', 'README.md'],
-  // The generated project's agent entry pointer (#1613 scope, completed in the
-  // alpha15 cleanup batch): a scaffold user's agents get a local AGENTS.md that
-  // names the public consumer index, lifecycle commands, layout and the
-  // server/client boundary rules. The repository's own root AGENTS.md is
-  // environment-local by owner ruling (see docs/agent-contract.md).
   ['AGENTS.md.tmpl', 'AGENTS.md'],
   ['public/openelement-mark.svg', 'public/openelement-mark.svg'],
-  // B5 (ADR-0161): the starter is a plain Node project. Framework
-  // consumption resolves through package.json dependencies (npm is the only
-  // public registry; the packed first-party modules and this scaffold carry
-  // no `jsr:` / `@std/*` spelling), the lifecycle is
-  // package.json scripts, and tsconfig.json owns the `check` type-check
-  // surface. Manager-neutral since alpha.15: the scripts are plain commands
-  // (`oe dev` / `oe build` / `oe start` / `oxfmt` / `oxlint` / `tsc` /
-  // `node --test`) and the manifest declares no `packageManager`.
-  // npm, Bun and Yarn read the dev-server overrides from package.json.
-  // pnpm reads the same pins from its overrides-only configuration.
   ['package.json.tmpl', 'package.json'],
   ['pnpm-workspace.yaml.tmpl', 'pnpm-workspace.yaml'],
   ['tsconfig.json.tmpl', 'tsconfig.json'],
@@ -238,6 +210,7 @@ function versionTokens(v: ProductVersions): Record<string, string> {
 export async function buildTemplates(
   v: ProductVersions,
   projectName: string,
+  template: 'showcase' | 'oros' = 'showcase',
 ): Promise<Record<string, string>> {
   assertUnifiedProductVersions(v);
   const invalid = validateProjectName(projectName);
@@ -248,7 +221,7 @@ export async function buildTemplates(
     ['$' + '{name}']: projectName,
   };
   const entries = await Promise.all(
-    TEMPLATE_FILES.map(async ([source, target]) => {
+    (template === 'oros' ? OROS_FILES : TEMPLATE_FILES).map(async ([source, target]) => {
       let content = await readFile(new URL(source, templatesBase), 'utf8');
       for (const [token, value] of Object.entries(tokens)) {
         if (content.includes(token)) content = content.split(token).join(value);
@@ -260,6 +233,14 @@ export async function buildTemplates(
     }),
   );
   const out = Object.fromEntries(entries);
+  if (template === 'oros') {
+    // The release packer stages the same module shipped by the Oros CLI.
+    const source = import.meta.filename.endsWith('.ts')
+      ? new URL('../../../oros/starter.js', import.meta.url)
+      : new URL('oros/starter.js', templatesBase);
+    const { starter } = await import(source.href);
+    Object.assign(out, starter(projectName));
+  }
   // Code-unit comparison (not localeCompare): deterministic across host
   // locales and matches the test's toSorted() expectation, including
   // uppercase targets like README.md.

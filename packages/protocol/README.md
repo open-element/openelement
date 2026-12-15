@@ -42,3 +42,23 @@ I/O. Modules at this layer sit at the base of the module graph so the compiler
 (`@openelement/compiler`), the runtime (`@openelement/element`), and the build
 adapters (`@openelement/router`) can share one definition without importing
 each other.
+
+## Offline task — Typecheck a diagnostic report
+
+- Environment: `TypeScript`
+- Entry: `@openelement/protocol/diagnostics`
+- Symbols: `diagnosticReport`, `DiagnosticReport`
+
+Use a TypeScript ESM project with strict checking. Import the diagnostics
+subpath directly. An empty diagnostic list produces a successful report.
+
+```ts
+import { diagnosticReport, type DiagnosticReport } from '@openelement/protocol/diagnostics';
+const report: DiagnosticReport = diagnosticReport([]);
+console.log(report.ok);
+```
+
+Run `tsc --noEmit` and expect no errors. For a resolution failure, verify the
+installed version and use NodeNext or bundler module resolution.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

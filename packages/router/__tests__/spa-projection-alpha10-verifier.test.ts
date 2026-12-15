@@ -106,14 +106,11 @@ test('alpha10-verifier projection: differential control — a naive assignment l
       host[key] = (payload as Record<string, unknown>)[key];
     }
   } catch {
-    // Deno disables Object.prototype.__proto__ assignment by default; browsers
-    // do not. Under --unsafe-proto (browser semantics) the assignment lands.
+    // Hardened runtimes can disable the legacy prototype setter.
     reprototyped = false;
   }
   if (!reprototyped || Object.getPrototypeOf(host) === proto) {
-    // Runtime-neutralized environment: the control cannot pollute here, so the
-    // load-bearing evidence is the --unsafe-proto run recorded in the Alpha.10
-    // closure evidence bundle (control re-prototypes; guarded path does not).
+    // The control requires a working prototype setter.
     return;
   }
   expect(

@@ -1,3 +1,4 @@
+import { unresolvedHostLines } from './check-package-artifacts-scans.ts';
 import { releaseTag } from './release-tag.ts';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -313,19 +314,19 @@ test('published qualification: no hostile CDN input maps to PASS or SKIP — eve
 test('published Node smoke sources use the cross-release public runtime surface', () => {
   // The plain-Node smoke covers the framework core only; the `router/vite`
   // build entry has its own smoke surface (vite-entry.mjs, run on the same
-  // node host) and must not be pulled in here — and no node-side smoke may
-  // reference the Deno global.
+  // Node host). Keep the runtime consumer independent of build tooling.
   expect(
     !NODE_RUNTIME_SMOKE_SOURCE.includes('router/vite'),
     'node smoke imports router/vite',
   ).toBeTruthy();
   expect(NODE_ELEMENT_SMOKE_SOURCE).not.toMatch(/from ['"]@openelement\/router/);
-  expect(!NODE_RUNTIME_SMOKE_SOURCE.includes('Deno'), 'node smoke references Deno').toBeTruthy();
+
   expect(
     NODE_RUNTIME_SMOKE_SOURCE.includes("from '@openelement/router'"),
     'node smoke covers the router core',
   ).toBeTruthy();
   for (const source of [NODE_ELEMENT_SMOKE_SOURCE, NODE_RUNTIME_SMOKE_SOURCE]) {
+    expect(unresolvedHostLines(source)).toEqual([]);
     expect(
       source.includes("from '@openelement/element'"),
       'node smoke covers Element',
@@ -510,6 +511,7 @@ test('a tagged create template qualifies its rendered starter independently of t
     const release = await releaseLineStarterContract('v' + version, repo);
     expect(release).toEqual({
       ...releaseLine(VITE_DEV_PIN),
+      frameworkRange: '>=',
       source: `${releaseTag(version)}:packages/create/templates/package.json.tmpl`,
     });
     const starter = await buildTemplates(resolveVersions(), 'test-app');

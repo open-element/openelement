@@ -132,7 +132,7 @@ test('real repository: every declared edge is observed in the dependent generato
       `declared dependency task ${dependency.task} must be discovered`,
     ).toBeDefined();
     // The read may live in a helper the entry script imports (www/lib/content.ts
-    // reads the ui manifest for three Site generators), so match the closure.
+    // reads the ui manifest during article generation), so match the closure.
     const source = await readGeneratorSourceClosure(repoRoot, dependent!);
     expect(source, `generator script for ${dependency.task} must be readable`).toBeDefined();
     const prerequisites = prerequisiteTasks(dependency);
@@ -168,7 +168,10 @@ test('real repository: read order matches the declared data dependencies', async
       manifestWave,
     );
   }
-  // Three layers: nav scans the route modules the article-routes generator writes.
+  expect(waveIndex(names, 'www#generate:article-routes')).toBeGreaterThan(
+    waveIndex(names, 'www#generate:content'),
+  );
+  // Navigation scans the route modules the article-routes generator writes.
   expect(waveIndex(names, 'www#generate:nav')).toBeGreaterThan(
     waveIndex(names, 'www#generate:article-routes'),
   );

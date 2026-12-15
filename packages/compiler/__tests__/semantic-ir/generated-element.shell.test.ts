@@ -99,9 +99,8 @@ test('conversion keeps numeric fallback and JSON attribute semantics', () => {
 });
 
 test('ownership validation rejects upgrade and every retry before applying earlier rows', async () => {
-  const page = await openPage();
-  try {
-    const result = await page.evaluate(`(() => {
+  await using page = await openPage();
+  const result = await page.evaluate(`(() => {
       document.body.innerHTML = '<oe-profile label="server"></oe-profile>';
       const el = document.body.firstElementChild;
       el.label = 'early';
@@ -131,24 +130,20 @@ test('ownership validation rejects upgrade and every retry before applying earli
       }
       return { afterUpgrade, afterReconnect, afterDirect: snapshot(), directError, shellErrors };
     })()`);
-    const untouched = ['early', 7, 'server', 0, 0];
-    const code = 'OEIR_SHELL_PRE_UPGRADE_PROPERTY_LOCKED';
-    expect(result).toEqual({
-      afterUpgrade: untouched,
-      afterReconnect: untouched,
-      afterDirect: untouched,
-      directError: code,
-      shellErrors: [code, code],
-    });
-  } finally {
-    await page.close();
-  }
+  const untouched = ['early', 7, 'server', 0, 0];
+  const code = 'OEIR_SHELL_PRE_UPGRADE_PROPERTY_LOCKED';
+  expect(result).toEqual({
+    afterUpgrade: untouched,
+    afterReconnect: untouched,
+    afterDirect: untouched,
+    directError: code,
+    shellErrors: [code, code],
+  });
 });
 
 test('a default own write yields to the attribute and reflected attributes restore defaults', async () => {
-  const page = await openPage();
-  try {
-    const result = await page.evaluate(`(() => {
+  await using page = await openPage();
+  const result = await page.evaluate(`(() => {
       document.body.innerHTML = '<oe-profile label="server" count="2" enabled="false"></oe-profile>';
       const el = document.body.firstElementChild;
       el.label = '';
@@ -170,19 +165,15 @@ test('a default own write yields to the attribute and reflected attributes resto
       el.removeAttribute('enabled');
       return { initial, afterRemoval: snapshot() };
     })()`);
-    expect(result).toEqual({
-      initial: [false, 'server', 2, true, 'server', '2', 'false', 'server', '2', true],
-      afterRemoval: [false, '', 0, true, '', '0', '', '', '0', true],
-    });
-  } finally {
-    await page.close();
-  }
+  expect(result).toEqual({
+    initial: [false, 'server', 2, true, 'server', '2', 'false', 'server', '2', true],
+    afterRemoval: [false, '', 0, true, '', '0', '', '', '0', true],
+  });
 });
 
 test('mount-only recipes reject borrowed DOM on every connect and remount their own DOM', async () => {
-  const page = await openPage();
-  try {
-    const result = await page.evaluate(`(() => {
+  await using page = await openPage();
+  const result = await page.evaluate(`(() => {
       __oeShell.defineGeneratedElement({
         tag: 'oe-mount-only',
         properties: [{ name: 'ok', attribute: 'ok', type: 'boolean' }],
@@ -210,24 +201,20 @@ test('mount-only recipes reject borrowed DOM on every connect and remount their 
         borrowedHtml: borrowed.innerHTML, mounted, detached, remounted, updated: owned.textContent,
       };
     })()`);
-    expect(result).toEqual({
-      shellErrors: Array(2).fill('OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE'),
-      borrowedIdentity: true,
-      borrowedHtml: '<div><p>on</p></div>',
-      mounted: 'x',
-      detached: 0,
-      remounted: [true, 1, 'x'],
-      updated: '',
-    });
-  } finally {
-    await page.close();
-  }
+  expect(result).toEqual({
+    shellErrors: Array(2).fill('OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE'),
+    borrowedIdentity: true,
+    borrowedHtml: '<div><p>on</p></div>',
+    mounted: 'x',
+    detached: 0,
+    remounted: [true, 1, 'x'],
+    updated: '',
+  });
 });
 
 test('legacy retained hooks share bindings and prop invalidation across claims', async () => {
-  const page = await openPage();
-  try {
-    const result = await page.evaluate(`(() => {
+  await using page = await openPage();
+  const result = await page.evaluate(`(() => {
       const bindings = {};
       let setupCalls = 0;
       const connections = [];
@@ -262,25 +249,21 @@ test('legacy retained hooks share bindings and prop invalidation across claims',
         text: el.textContent,
       };
     })()`);
-    expect(result).toEqual({
-      setupCalls: 1,
-      freshConnection: true,
-      sameBindings: true,
-      changed: true,
-      sameNode: true,
-      text: 'detached',
-    });
-  } finally {
-    await page.close();
-  }
+  expect(result).toEqual({
+    setupCalls: 1,
+    freshConnection: true,
+    sameBindings: true,
+    changed: true,
+    sameNode: true,
+    text: 'detached',
+  });
 });
 
 test.each(['detach', 'preserve', 'rollback'])(
   'legacy retained child release precedes instance cleanup during %s',
   async (mode) => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(`(() => {
+    await using page = await openPage();
+    const result = await page.evaluate(`(() => {
         const mode = ${JSON.stringify(mode)};
         const order = [];
         let parent;
@@ -335,16 +318,13 @@ test.each(['detach', 'preserve', 'rollback'])(
           releaseAfter: message(() => __oeShell.releaseChildInstance(parent, 'child')),
         };
       })()`);
-      expect(result).toEqual({
-        error: mode === 'rollback' ? 'Uncaught Error: mount failure' : 'child cleanup',
-        order: ['child:false', 'parent'],
-        disposed: true,
-        dom: mode === 'preserve' ? 'preserved' : 'empty',
-        retainAfter: 'OE_KERNEL_DISPOSED',
-        releaseAfter: null,
-      });
-    } finally {
-      await page.close();
-    }
+    expect(result).toEqual({
+      error: mode === 'rollback' ? 'Uncaught Error: mount failure' : 'child cleanup',
+      order: ['child:false', 'parent'],
+      disposed: true,
+      dom: mode === 'preserve' ? 'preserved' : 'empty',
+      retainAfter: 'OE_KERNEL_DISPOSED',
+      releaseAfter: null,
+    });
   },
 );

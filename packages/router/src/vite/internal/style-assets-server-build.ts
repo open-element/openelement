@@ -10,8 +10,13 @@ import type { Plugin } from 'vite';
 import { buildStyles } from './build-styles.ts';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
-import { readAuthoredEdgeCss, styleEdgeResolveId, withinRoot } from './style-assets-edge.ts';
-import { styleAssetRegistryKey, urlOnlySheetAdapterModule } from './style-assets-identity.ts';
+import {
+  readAuthoredEdgeCss,
+  loadStyleRequest,
+  styleEdgeResolveId,
+  withinRoot,
+} from './style-assets-edge.ts';
+import { urlOnlySheetAdapterModule } from './style-assets-identity.ts';
 
 /**
  * The SSR-build plugin: serves the server half of the protocol. The sheet
@@ -56,17 +61,9 @@ export function serverStyleAssetPlugin(
       return styleEdgeResolveId(buildStyles(styleContext), source, importer);
     },
     async load(id) {
-      const registryKey = styleAssetRegistryKey(id);
-      if (registryKey === undefined) return null;
-      const request = buildStyles(styleContext).requests.get(registryKey);
-      if (!request) {
-        throw buildError(
-          ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
-          `Resolved style module ${id} carries no registry entry — the edge ` +
-            'disappeared between resolution and load',
-        );
-      }
-      const emitted = options?.files?.get(registryKey);
+      const request = loadStyleRequest(buildStyles(styleContext), id);
+      if (!request) return null;
+      const emitted = options?.files?.get(request.moduleId);
       if (emitted !== undefined) {
         const href = `${options?.base ?? '/'}client/${emitted}`;
         return urlOnlySheetAdapterModule(href, [

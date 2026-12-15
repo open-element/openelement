@@ -135,7 +135,7 @@ function honoCandidatePath(moduleId: string): string | null {
  *
  * - `pkg:<name>` / `pkg:<name>/<path>` (the nearest-manifest spelling);
  * - a path with a `node_modules` SEGMENT, taking the LAST one, so a nested
- *   install and the pnpm virtual store (`node_modules/.pnpm/hono@4.13.16/
+ *   install and the pnpm virtual store (`node_modules/.pnpm/hono@5.0.0/
  *   node_modules/hono/…`) both resolve to the real package.
  *
  * The name is read as a package NAME (one segment, or two for a scoped

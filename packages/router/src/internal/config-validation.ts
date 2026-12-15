@@ -9,7 +9,8 @@
  * silently-ignored key. It imports no host APIs.
  */
 
-import { OpenElementError } from '@openelement/element/authoring';
+import type { OpenElementError } from '@openelement/protocol/errors';
+import { buildError } from './error-codes.ts';
 import type { OpenElementUserConfig } from '../config.ts';
 import {
   OPEN_ELEMENT_BUILD_KEYS,
@@ -27,16 +28,11 @@ import {
   OPEN_ELEMENT_UNOCSS_KEYS,
 } from '../config-schema.ts';
 
-function configError(message: string, code: string): OpenElementError {
-  return new OpenElementError(`[openElement] ${message}`, {
-    code,
-    severity: 'error',
-    phase: 'build',
-    recoverable: false,
-  });
+export function configError(message: string, code: string): OpenElementError {
+  return buildError(code, `[openElement] ${message}`);
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

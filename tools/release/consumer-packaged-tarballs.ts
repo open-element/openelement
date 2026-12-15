@@ -4,9 +4,9 @@
  * harness (tools/release/consumer-packaged-shared.ts).
  */
 
-import { existsSync } from 'node:fs';
+import { DEV_SERVER_STARTER_PIN, HONO_STARTER_PIN } from '../../packages/create/src/version.ts';
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
 import { readPackages } from '../lib/package-graph.ts';
 import { formatPnpmOverrides } from '../repo/starter-pnpm-config.ts';
@@ -118,23 +118,29 @@ export async function assertPackedTarballsFresh(tarballs: readonly string[]): Pr
  * cannot escape the proof. Fails fast when pack:dry-run has not run or when
  * the tarballs predate HEAD.
  */
-export async function resolvePackedAppTarballs(): Promise<PackedAppTarball[]> {
-  const workspacePackages = await readPackages();
-  const tarballs: PackedAppTarball[] = RETAINED_PACKAGE_NAMES.map((name) => {
+export async function resolvePackedAppTarballs(
+  names: readonly string[] = RETAINED_PACKAGE_NAMES,
+  packagesDir = join(repoRoot, 'packages'),
+) {
+  const workspacePackages = await readPackages(packagesDir);
+  const tarballs = names.map((name) => {
     const pkg = workspacePackages.find((candidate) => candidate.name === name);
     if (!pkg) throw new Error(`Retained package missing from workspace graph: ${name}`);
-    return { name, path: join(repoRoot, tarballPath(pkg)) };
+    return { name, path: normalize(tarballPath(pkg)), importValues: pkg.importValues };
   });
-  for (const tarball of tarballs) {
-    if (!existsSync(tarball.path)) {
-      throw new Error(
-        `Missing packed release artifact: ${tarball.path} (run \`pnpm --dir tools/release run pack:dry-run\` first)`,
-      );
-    }
-  }
   await assertPackedTarballsFresh(tarballs.map((tarball) => tarball.path));
   return tarballs;
 }
+
+export function packedFileSpecs(tarballs: readonly PackedAppTarball[]): Record<string, string> {
+  return Object.fromEntries(tarballs.map(({ name, path }) => [name, `file:${path}`]));
+}
+
+// Install both optional peers in consumers that actually run the Vite dev server.
+export const consumerDevPeers = {
+  '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN,
+  hono: HONO_STARTER_PIN,
+} as const;
 
 /** Lifecycle scripts for the isolated native app and its installed Router. */
 export function consumerScripts(): Record<string, string> {
@@ -175,6 +181,6 @@ export function consumerPnpmOverridesYaml(
 ): string {
   return formatPnpmOverrides({
     ...overrides,
-    ...Object.fromEntries(tarballs.map(({ name, path }) => [name, `file:${path}`])),
+    ...packedFileSpecs(tarballs),
   });
 }

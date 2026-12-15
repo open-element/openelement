@@ -1,0 +1,192 @@
+/** Build the official site with installed products and no framework source tree. */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import assert from 'node:assert/strict';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { chromium, firefox, webkit } from 'playwright';
+import { serveStatic } from '../lib/static-server.ts';
+import { tmpdir } from 'node:os';
+import { readPackedCandidate } from './publish-npm-candidate.ts';
+import { dryRunOros } from './oros-dry-run.ts';
+import { tarballPath } from '../lib/npm-tarball.ts';
+import { OROS_DIR } from '../lib/release-roster.ts';
+import { descriptorSteps, SITE_OUTPUT } from '../repo/gate-descriptors.ts';
+import { parseGateStep } from '../repo/gate.ts';
+import { findTags } from '../lib/built-html.ts';
+import { repoRoot, runConsumer } from './consumer-packaged-process.ts';
+import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
+
+const packages = await resolvePackedAppTarballs();
+const root = await mkdtemp(join(tmpdir(), 'oe-installed-site-'));
+const site = join(root, 'www');
+const source = join(repoRoot, 'www');
+
+async function run(cwd: string, command: string, ...args: string[]) {
+  const result = await runConsumer(command, args, cwd, { timeoutMs: 300_000 });
+  if (!result.success) throw Error(result.output);
+  return result.output.trim();
+}
+
+async function verifyDocumentation(output: string) {
+  const server = await serveStatic(output);
+  try {
+    for (const engine of [chromium, firefox, webkit]) {
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+        await page.goto(server.origin + '/zh/guide.html');
+        await page.locator('.oros-search').click();
+        const input = page.getByRole('searchbox');
+        await input.press('Enter');
+        assert.ok(await input.isVisible());
+        await input.fill('npm pack');
+        await input.press('Enter');
+        await page.waitForURL('**/zh/manual.html#*');
+        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#验证安装包');
+        await page.keyboard.press('Control+k');
+        await input.fill('missing');
+        await input.press('Escape');
+        assert.ok(await page.locator('.oros-search:focus').count());
+        await page.keyboard.press('Control+k');
+        await input.fill('安装');
+        await input.press('Enter');
+        await page.waitForURL('**/zh/#*');
+        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#安装预览版');
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'clipboard', {
+            value: {
+              writeText: () => Promise.reject(new DOMException('Denied', 'NotAllowedError')),
+            },
+          });
+        });
+        await page.locator('.oros-copy').first().click();
+        assert.equal(
+          await page.evaluate(() => window.getSelection()?.toString()),
+          'node oros/stage.js .',
+        );
+        await page.goto(server.origin + '/zh/reference.html#buildsite');
+        const toc = page.locator('.oros-outline');
+        await toc.locator('summary').click();
+        await toc.locator('a[href="#indexsite"]').click();
+        await page.locator('header a[hreflang="en"][href$="#indexsite"]').click();
+        await page.waitForURL('**/reference.html#indexsite');
+        await page
+          .locator('.oros-outline a[aria-current][href="#indexsite"]')
+          .waitFor({ state: 'attached' });
+        const bar = await toc.locator('summary').boundingBox();
+        assert.ok(bar && bar.y >= 60 && bar.y + bar.height <= 128);
+        await page.locator('.oros-search').click();
+        await input.fill('npx');
+        await page.locator('a[data-result]').first().waitFor();
+        assert.doesNotMatch(await page.locator('.oros-finder ul').innerText(), /Terminalnpx/i);
+        const plain = await browser.newPage({ javaScriptEnabled: false });
+        await plain.goto(server.origin);
+        assert.equal(await plain.locator('.oros-search').isVisible(), false);
+        await plain.locator('.oros-pages a[href="/guide.html"]').click();
+        await plain.waitForURL('**/guide.html');
+        assert.ok(await plain.locator('main pre').first().isVisible());
+        console.log(engine.name(), 'Oros search, focus and no-script navigation passed');
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await server.close();
+  }
+}
+
+async function inventory(dir: string) {
+  const pages = (await readdir(dir, { recursive: true }))
+    .filter((name) => name.endsWith('.html'))
+    .sort();
+  assert.ok(pages.length);
+  return Promise.all(
+    pages.map(async (path) => {
+      const tags = findTags(await readFile(join(dir, path), 'utf8'));
+      return [
+        path,
+        tags.flatMap(({ name, attributes }) => {
+          if (name === 'link' && ['canonical', 'alternate'].includes(attributes.get('rel') ?? ''))
+            return [attributes.get('rel'), attributes.get('hreflang'), attributes.get('href')];
+          return attributes.has('id') ? [attributes.get('id')] : [];
+        }),
+      ];
+    }),
+  );
+}
+
+try {
+  const candidate = await dryRunOros(repoRoot);
+  const registry = process.argv.includes('--registry-oros');
+  const orosPackage = { ...candidate, dir: registry ? root : join(repoRoot, OROS_DIR) };
+  if (registry) {
+    const spec = orosPackage.name + '@' + orosPackage.version;
+    await run(
+      root,
+      'npm',
+      'pack',
+      spec,
+      '--prefer-online',
+      '--ignore-scripts',
+      '--registry=https://registry.npmjs.org/',
+    );
+    assert.equal((await readPackedCandidate(orosPackage)).integrity, candidate.integrity, spec);
+    console.log('Verified npm archive for both sites', spec, candidate.integrity);
+  }
+  const oros = tarballPath(orosPackage);
+  const built = await runConsumer(
+    process.execPath,
+    ['tools/release/consumer-packaged-oros-site.ts'],
+    repoRoot,
+    { env: { OROS_ARCHIVE: oros }, timeoutMs: 300_000 },
+  );
+  if (!built.success) throw Error(built.output);
+  console.log(built.output);
+  await verifyDocumentation(join(repoRoot, OROS_DIR, 'site/dist'));
+  // The release ledger, reference and diagnostic data are editorial inputs.
+  // Regenerate content, navigation and routes against installed packages.
+  for (const path of [
+    'tools/lib/built-html.ts',
+    'tools/lib/version.ts',
+    'docs/release/release-state.json',
+    'tsconfig.base.json',
+  ])
+    await cp(join(repoRoot, path), join(root, path));
+  for (const name of await readdir(source))
+    if (
+      ['app', 'assets', 'content', 'lib', 'public', 'tools'].includes(name) ||
+      /\.(ts|css|json)$/.test(name)
+    )
+      await cp(join(source, name), join(site, name), { recursive: true });
+  const pkg = JSON.parse(await readFile(join(site, 'package.json'), 'utf8'));
+  const { devDependencies } = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8'));
+  const dependencies = {
+    ...pkg.dependencies,
+    ...pkg.devDependencies,
+    ...packedFileSpecs(packages),
+    '@openelement/oros': 'file:' + oros,
+    semver: devDependencies.semver,
+  };
+  await writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({ private: true, type: 'module', dependencies }),
+  );
+  await run(root, 'npm', 'install', ...CONSUMER_NPM_FLAGS);
+  for (const generator of ['content-data', 'article-routes', 'nav'])
+    await run(root, process.execPath, 'www/tools/generate-site-' + generator + '.ts');
+  for (const step of descriptorSteps(SITE_OUTPUT)) {
+    const { pkg: owner, task } = parseGateStep(step);
+    assert.equal(owner, pkg.name);
+    await run(site, 'npm', 'run', task);
+  }
+  console.log(await run(site, 'npm', 'exec', '--offline', '--', 'oe', 'publish', '--check'));
+  const actual = await inventory(join(site, 'dist-public'));
+  assert.deepEqual(actual, await inventory(join(source, 'dist-public')));
+  console.log(
+    'Installed site matches workspace routes, canonical links, alternates and IDs across',
+    actual.length,
+    'pages',
+  );
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

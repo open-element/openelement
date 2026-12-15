@@ -202,6 +202,7 @@ test('RED-3.2 a component reading a nested leaf emits with zero diagnostics and 
 const BROWSER_TAG = 'oe-nested-props-snapshot';
 const BROWSER_FILE = '/proj/app/islands/oe-nested-props-snapshot.tsx';
 const BROWSER_SOURCE =
+  "import { format } from './label.js';\n" +
   "import { defineIslandConfig } from '@openelement/router';\n" +
   'export const openElement = defineIslandConfig({\n' +
   `  tag: '${BROWSER_TAG}',\n` +
@@ -209,27 +210,38 @@ const BROWSER_SOURCE =
   "  root: 'shadow',\n" +
   "  properties: { a: { attribute: false, default: { b: 'seed-b' } }, c: {} },\n" +
   '});\n' +
-  "function NestedSnapshot({ a: { b }, c = 'fallback' }: { a: { b: string }; c?: string }) {\n" +
-  '  return <p id="probe">{b}:{c}</p>;\n' +
+  "function NestedSnapshot({ a: { b: title, label = format(title as string), ...rest }, c = 'fallback' }: { a: { b: string; label?: string; suffix?: string }; c?: string }) {\n" +
+  // Body declarations do not shadow imports referenced by default parameters.
+  "  const format = 'probe';\n" +
+  '  return <p id={format}>{title}:{label}:{rest.suffix}:{c}</p>;\n' +
   '}\n' +
   'export default NestedSnapshot;\n';
 
 interface NestedHost extends HTMLElement {
-  a: { b: string };
+  a: { b: string; label?: string; suffix?: string };
   c?: string;
 }
 
 interface NestedApi {
   Element: CustomElementConstructor;
-  NestedSnapshot__ssrHost: (input: { a: { b: string }; c?: string }) => string;
+  calls: number;
+  NestedSnapshot__ssrHost: (input: { a: NestedHost['a']; c?: string }) => string;
 }
 
 async function buildBundle(dir: string, code: string, ssrHostExport: string): Promise<string> {
   const element = join(REPO_ROOT, 'packages/element/src/internal');
   writeFileSync(join(dir, 'island.js'), code);
   writeFileSync(
+    join(dir, 'label.js'),
+    `
+    export let calls = 0;
+    export function format(title) { calls++; return title.toUpperCase(); }
+  `,
+  );
+  writeFileSync(
     join(dir, 'entry.ts'),
     [
+      "export { calls } from './label.js';",
       `export { default as Element, ${ssrHostExport} } from './island.js';`,
       `export { createGeneratedElementClass } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,
       `export { runtimeProbe } from ${JSON.stringify(join(element, 'compiled/runtime/observability.ts'))};`,
@@ -333,16 +345,19 @@ test('RED-3.3 the real engine keeps b a snapshot, defaults c only when undefined
 
       // ── `c` takes its default ONLY when it is undefined.
       const provided = document.createElement(tagName) as NestedHost;
-      provided.a = { b: 'first' };
+      provided.a = { b: 'first', label: '', suffix: 'ok' };
       provided.c = '';
       document.body.append(provided);
       await win.__oeTick();
       const providedText = text(provided.shadowRoot!);
       const ssrProvided = document.createElement('div');
-      ssrProvided.setHTMLUnsafe(api.NestedSnapshot__ssrHost({ a: { b: 'first' }, c: '' }));
+      ssrProvided.setHTMLUnsafe(
+        api.NestedSnapshot__ssrHost({ a: { b: 'first', label: '', suffix: 'ok' }, c: '' }),
+      );
       const ssrProvidedText = text((ssrProvided.firstElementChild as NestedHost).shadowRoot!);
 
       return {
+        calls: api.calls,
         serverText,
         claimedText,
         mountedText,
@@ -357,15 +372,16 @@ test('RED-3.3 the real engine keeps b a snapshot, defaults c only when undefined
     }, BROWSER_TAG);
 
     // SSR and the first frame agree.
-    expect(result.serverText).toBe('first:fallback');
-    expect(result.claimedText).toBe('first:fallback');
-    expect(result.mountedText).toBe('first:fallback');
+    expect(result.calls).toBe(3); // SSR, claim and mount, once each.
+    expect(result.serverText).toBe('first:FIRST::fallback');
+    expect(result.claimedText).toBe('first:FIRST::fallback');
+    expect(result.mountedText).toBe('first:FIRST::fallback');
     // `b` is a native-destructure snapshot: the view keeps its initial value.
-    expect(result.afterClaimedText).toBe('first:fallback');
-    expect(result.afterMountedText).toBe('first:fallback');
+    expect(result.afterClaimedText).toBe('first:FIRST::fallback');
+    expect(result.afterMountedText).toBe('first:FIRST::fallback');
     // `c` defaults only when undefined.
-    expect(result.providedText).toBe('first:');
-    expect(result.ssrProvidedText).toBe('first:');
+    expect(result.providedText).toBe('first::ok:');
+    expect(result.ssrProvidedText).toBe('first::ok:');
     // Claim adopts every descendant node and writes nothing.
     expect(result.sameNodes, 'claim retains every server element, text and marker').toBe(true);
     expect(result.keptNode).toBe(true);

@@ -61,10 +61,7 @@ const PACKAGE_KEYWORDS: Record<string, string[]> = {
  * Router bin calls before its `import.meta.main` dispatch, and Create's
  * pre-filesystem check), which fail closed with one actionable message. The
  * starter template, the root engines, the template's `.node-version`, and the
- * docs state the same 24.2 floor (one version contract, five surfaces). The
- * former `deno` engine entries retired with the Deno consumer surface (owner
- * ruling 2026-10-03, ADR-0161 amendment): every retained package is a plain
- * Node program, and Create's CLI is a Node bin (`#!/usr/bin/env node`).
+ * docs state the same 24.2 floor (one version contract, five surfaces).
  */
 const ENGINES: Record<string, Record<string, string>> = {
   '@openelement/protocol': { node: '>=24.2' },

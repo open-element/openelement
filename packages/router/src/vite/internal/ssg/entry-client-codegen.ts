@@ -7,6 +7,7 @@ import {
   type AdmittedClientIslandEntry,
   type AdmittedIslandModuleSpecifier,
   validateClientIslandEntry,
+  validateIslandModuleSpecifier,
   VIRTUAL_RUNTIME_SPECIFIERS,
 } from './entry-generators.ts';
 import { VITE_PRELOAD_HELPER_ID } from '../vite-helper-chunk.ts';
@@ -19,9 +20,7 @@ import type { ClientIslandDeliveryEntry, ClientIslandDeliveryInput } from './del
  * `undefined` the id stays as given (single-package answer, not a fallback).
  */
 function islandDefinition(
-  modulePath: AdmittedIslandModuleSpecifier,
-  tagName: string,
-  exportName: string | undefined,
+  { modulePath, tagName, exportName }: AdmittedClientIslandEntry,
   attachDevLiveStyles: boolean,
   workspaceRoot: string | undefined,
 ): string {
@@ -48,13 +47,7 @@ function islandImportFactory(
 ): string {
   return `function () {
     return import(${quoteGeneratedJavaScriptValue(entry.modulePath)}).then(function (mod) {
-      ${islandDefinition(
-        entry.modulePath,
-        entry.tagName,
-        entry.exportName,
-        attachDevLiveStyles,
-        workspaceRoot,
-      )}
+      ${islandDefinition(entry, attachDevLiveStyles, workspaceRoot)}
     });
   }`;
 }
@@ -122,39 +115,70 @@ function expandClientIslandEntries(
       expanded.push(item);
     }
   }
+  for (const owner of expanded) {
+    if (!owner.scopedElements) continue;
+    owner.scopeOwners = [...(owner.scopeOwners ?? []), owner.tagName];
+    for (const [tag, binding] of Object.entries(owner.scopedElements)) {
+      validateIslandModuleSpecifier(binding.modulePath);
+      const global = seen.get(tag);
+      if (global) global.scopeOwners = [...(global.scopeOwners ?? []), owner.tagName];
+    }
+  }
   return expanded;
 }
 
-interface ActivationGroup {
-  entries: AdmittedClientIslandEntry[];
-  modulePath: AdmittedIslandModuleSpecifier;
+function activationGroups(entries: AdmittedClientIslandEntry[]) {
+  const groups = new Map<string, AdmittedClientIslandEntry[]>();
+  for (const entry of entries) {
+    if (entry.strategy === 'none') continue;
+    const key = activationGroupKey(entry);
+    const group = groups.get(key);
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
+  }
+  return groups;
 }
 
 function activationGroupKey(entry: AdmittedClientIslandEntry): string {
   return `${entry.modulePath}\u0000${entry.strategy}\u0000${entry.media ?? ''}`;
 }
 
+/** Scope activation must guard imports, including a competing global capability. */
+function scopedFactory(
+  entries: AdmittedClientIslandEntry[],
+  devLiveTags?: ReadonlySet<string>,
+): string | undefined {
+  const owners = entries.flatMap((entry) => entry.scopeOwners ?? []);
+  if (!owners.length) return;
+  const first = entries[0]!;
+  const quote = quoteGeneratedJavaScriptValue;
+  const bindings = Object.entries(first.scopedElements ?? {}).map(
+    ([tag, binding]) =>
+      `${quote(tag)}: (await import(${quote(binding.modulePath)}))[${quote(binding.exportName)}]`,
+  );
+  return `async function () {
+    if (!supportsScopedOwners(${quote([...new Set(owners)].join(','))})) return;
+    const mod = await import(${quote(first.modulePath)});
+    ${bindings.length ? `mod.default.__oeScopedElements = { ${bindings.join(', ')} };` : ''}
+    ${entries.map((entry) => islandDefinition(entry, !!devLiveTags?.has(entry.tagName), undefined)).join('\n')}
+  }`;
+}
+
 function sharedActivationFactory(
-  group: ActivationGroup,
+  group: AdmittedClientIslandEntry[],
   index: number,
   devLiveTags: ReadonlySet<string>,
   workspaceRoot: string | undefined,
 ): string {
   const promise = `__activation${index}Promise`;
   // The map can reference a grouped factory before its declaration.
-  const registration = group.entries.map((entry) =>
-    islandDefinition(
-      group.modulePath,
-      entry.tagName,
-      entry.exportName,
-      devLiveTags.has(entry.tagName),
-      workspaceRoot,
-    ),
+  const registration = group.map((entry) =>
+    islandDefinition(entry, devLiveTags.has(entry.tagName), workspaceRoot),
   );
   return [
     `var ${promise};`,
     `function __activation${index}() {`,
-    `  if (!${promise}) ${promise} = import(${quoteGeneratedJavaScriptValue(group.modulePath)}).then(function(mod) {`,
+    `  if (!${promise}) ${promise} = import(${quoteGeneratedJavaScriptValue(group[0]!.modulePath)}).then(function(mod) {`,
     ...registration.map((define) => `    ${define}`),
     '  });',
     `  return ${promise};`,
@@ -194,14 +218,7 @@ export function createIslandActivationModules(
       .filter((island) => 'generatedLane' in island && island.generatedLane)
       .map((island) => island.modulePath),
   );
-  const groups = new Map<string, AdmittedClientIslandEntry[]>();
-  for (const entry of expandClientIslandEntries(islands)) {
-    if (entry.strategy === 'none') continue;
-    const key = activationGroupKey(entry);
-    const group = groups.get(key);
-    if (group) group.push(entry);
-    else groups.set(key, [entry]);
-  }
+  const groups = activationGroups(expandClientIslandEntries(islands));
   const counts = new Map<string, number>();
   for (const [first] of groups.values()) {
     counts.set(first!.modulePath, (counts.get(first!.modulePath) ?? 0) + 1);
@@ -218,7 +235,9 @@ export function createIslandActivationModules(
       });
       // A published capability can forward different tags to different modules.
       // Keep its public module as the dynamic facade when one capability serves many tags.
+      const scoped = scopedFactory(entries);
       const direct =
+        !scoped &&
         generated.has(first.modulePath) &&
         counts.get(first.modulePath) === 1 &&
         (!first.isPackage || single);
@@ -234,11 +253,13 @@ export function createIslandActivationModules(
           constructorExports,
           media: first.media,
           direct,
-          code: direct
-            ? `${registerImport}
+          code: scoped
+            ? `import { supportsScopedOwners } from '${VIRTUAL_RUNTIME_SPECIFIERS.scheduler}';\nexport default ${scoped};`
+            : direct
+              ? `${registerImport}
 import * as mod from ${path};
 export default (${single ? 'tag' : ''}) => ${callback};`
-            : `${registerImport}
+              : `${registerImport}
 export default (${single ? 'tag' : ''}) => import(${path}).then((mod) => ${callback});`,
         },
       ] as const;
@@ -256,13 +277,7 @@ export function resolveElementDocumentServicesModule(id: string): string | null 
     : null;
 }
 
-/**
- * One generated island's dev live sheets (F16), as the dev client entry
- * receives them: the island's delivery tag and the style-asset graph ids of its
- * declared edges. Dev is the only caller — a build's sheets are emitted,
- * content-addressed assets delivered by a declarative `<link>`, never a live
- * object an edit re-fills.
- */
+/** Per-owner sheet edges for the dev live stylesheet adapter. */
 export interface DevLiveStyleSheetGroup {
   /** The island's delivery tag — the `customElements.define` name it annotates. */
   readonly tagName: string;
@@ -275,12 +290,6 @@ export interface DevLiveStyleSheetGroup {
 }
 
 interface GenerateClientEntryOptions {
-  /**
-   * The caller's RESOLVED workspace anchor for the generated error copy (a
-   * build/dev root's `findBuildWorkspaceRoot(...)`, never a module-load-time
-   * cwd capture). Absent keeps the module id as given — the legal
-   * single-package answer, never a cwd fallback.
-   */
   workspaceRoot?: string;
   /**
    * The app declares enhanced forms (#569). Include the capability even
@@ -291,26 +300,8 @@ interface GenerateClientEntryOptions {
   specializeScheduler?: boolean;
   /** Production entries take activation descriptors from the current document. */
   responseCatalogue?: boolean;
-  /**
-   * The document stylesheet module the entry statically imports (the Tailwind
-   * entry, alpha15 S lane): its presence puts the CSS into this build's graph
-   * so the official pipeline compiles it and Vite emits the content-hashed
-   * `.css` asset. The import has no runtime effect — Vite extracts it — so it
-   * is emitted even when the entry carries no islands.
-   */
   styleEntry?: string;
-  /**
-   * Dev-only live style sheets (F16). When present, the entry imports each
-   * edge's live adapter module and attaches the sheet objects to the island
-   * constructor under `__oeDevLiveStyles` immediately before
-   * `customElements.define` — the generated shell reads that field off the
-   * CONSTRUCTOR (the descriptor is module-local and unreachable from the dev
-   * entry) and adopts the objects into a DSD root, so a CSS-only edit can
-   * re-fill the sheet the root holds.
-   *
-   * Production delivers content-addressed build sheets with declarative
-   * links and omits this option.
-   */
+  /** Dev-only sheet objects attached before defining the owner. */
   devLiveStyleSheets?: readonly DevLiveStyleSheetGroup[];
 }
 
@@ -442,19 +433,16 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
 };
 `;
 
-  const groupsByKey = new Map<string, ActivationGroup>();
-  for (const entry of admittedIslands) {
-    const key = activationGroupKey(entry);
-    const group = groupsByKey.get(key);
-    if (group) group.entries.push(entry);
-    else groupsByKey.set(key, { entries: [entry], modulePath: entry.modulePath });
-  }
-  const groups = [...groupsByKey.values()];
+  const groupsByKey = activationGroups(admittedIslands);
   const activationLines: string[] = [];
-  const groupFactories = new Map<ActivationGroup, string>();
+  const groupFactories = new Map<AdmittedClientIslandEntry[], string>();
   const workspaceRoot = options.workspaceRoot;
-  groups.forEach((group, index) => {
-    if (group.entries.length > 1) {
+  [...groupsByKey.values()].forEach((group, index) => {
+    const scoped = scopedFactory(group, devLiveTags);
+    if (scoped) {
+      activationLines.push(`var __activation${index}Promise;`);
+      groupFactories.set(group, `() => (__activation${index}Promise ??= (${scoped})())`);
+    } else if (group.length > 1) {
       activationLines.push(sharedActivationFactory(group, index, devLiveTags, workspaceRoot));
       groupFactories.set(group, `__activation${index}`);
     }
@@ -530,6 +518,8 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
         ...optionalStrategies.map(([, name]) => name),
       ]
     : ['createIslandScheduler as __schedule'];
+  if (admittedIslands.some((entry) => entry.scopeOwners))
+    schedulerBindings.push('supportsScopedOwners');
   const schedulerOptions = specializeScheduler
     ? `, {${optionalStrategies.map(([kind, name]) => ` ${kind}: ${name}`).join(',')}}`
     : '';

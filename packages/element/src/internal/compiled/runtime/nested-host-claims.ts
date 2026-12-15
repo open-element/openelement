@@ -98,13 +98,21 @@ type NestedHostOwnership = 'framework' | 'foreign' | 'unknown';
 function nestedHostOwnership(element: Element): NestedHostOwnership {
   if (element.hasAttribute(DATA_OE_LIGHT)) return 'framework';
   try {
+    // A deferred declarative root has a null registry until initialize().
+    // Only browsers without the API should consult the document registry.
     const registry =
-      element.ownerDocument?.defaultView?.customElements ??
-      (typeof customElements === 'undefined' ? undefined : customElements);
-    if (registry === undefined) return 'unknown';
-    const constructor = registry.get(element.localName) as
-      | { readonly __oeTag?: unknown }
-      | undefined;
+      element.customElementRegistry === undefined
+        ? (element.ownerDocument?.defaultView?.customElements ??
+          (typeof customElements === 'undefined' ? undefined : customElements))
+        : element.customElementRegistry;
+    if (!registry) return 'unknown';
+    // Chromium can report the global registry on a reconnected child
+    // even though its scoped root and upgraded constructor are unchanged.
+    const rootRegistry = (element.getRootNode?.() as ShadowRoot | undefined)?.customElementRegistry;
+    const local = rootRegistry && rootRegistry !== registry && rootRegistry.get(element.localName);
+    const constructor = (
+      local && element instanceof local ? local : registry.get(element.localName)
+    ) as { readonly __oeTag?: unknown } | undefined;
     if (constructor === undefined) return 'unknown';
     return typeof constructor.__oeTag === 'string' && constructor.__oeTag !== ''
       ? 'framework'

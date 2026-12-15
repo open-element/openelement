@@ -7,7 +7,12 @@ import { readFile } from 'node:fs/promises';
 import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { parseTarGz } from '../repo/tarball-inspect.ts';
-import { type PackSurfaceViolation, decodeText, scanPackedPackage } from './pack-surface-scan.ts';
+import {
+  type PackSurfaceViolation,
+  decodeText,
+  scanPackedPackage,
+  verifyManual,
+} from './pack-surface-scan.ts';
 
 /** Scan the shipped bytes of one packed tarball. */
 async function scanTarball(pkg: PackageInfo): Promise<PackSurfaceViolation[]> {
@@ -27,6 +32,7 @@ async function scanTarball(pkg: PackageInfo): Promise<PackSurfaceViolation[]> {
     if (text !== null) files.set(entry.path, text);
   }
   console.log(`[pack-surface] ${pkg.name}: ${files.size} text member(s) scanned`);
+  verifyManual((path) => files.get('package/' + path));
   return scanPackedPackage(pkg.name, files);
 }
 

@@ -5,6 +5,7 @@
 packages:
   - packages/*
   - www
+  - oros
   - tools/*
   - tests/fixtures/*
   - tests/e2e/starter-smoke
@@ -22,8 +23,7 @@ packages:
   # artifacts into a git-ignored cache and installs them into temporary apps
   # outside the repository; nothing links it, so it is not a workspace member.
   - '!tests/fixtures/abi-matrix'
-  # Shared script library consumed by path from tools/repo+tools/release; no
-  # manifest of its own (it was never a Deno workspace member either).
+  # tools/repo and tools/release import this shared library by path.
   - '!tools/lib'
 
 # pnpm 12 enables an install cooldown unless the workspace opts out.

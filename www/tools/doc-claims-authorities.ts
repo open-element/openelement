@@ -6,7 +6,7 @@
  * check:doc-figures owns. Reads the tree, owns no claim rule.
  */
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, globSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
@@ -319,7 +319,10 @@ export function readAuthorities(root: string = repoRoot): Authorities {
   }
   if (release.latestPrerelease?.version) addVersion(release.latestPrerelease.version);
 
-  for (const manifest of workspaceManifests(root)) {
+  const templates = globSync('packages/create/templates/**/package.json.tmpl', { cwd: root }).map(
+    (file) => join(root, file),
+  );
+  for (const manifest of [...workspaceManifests(root), ...templates]) {
     const json = readJson(manifest) as Record<string, unknown>;
     addVersion(String(json.version ?? ''));
     for (const field of [
@@ -335,15 +338,6 @@ export function readAuthorities(root: string = repoRoot): Authorities {
     addVersion(String(json.packageManager ?? ''));
   }
   for (const pin of Object.values(DEV_SERVER_DEPENDENCY_OVERRIDES)) addVersion(pin);
-  const templateManifest = join(root, 'packages/create/templates/package.json.tmpl');
-  if (existsSync(templateManifest)) {
-    const json = readJson(templateManifest) as Record<string, unknown>;
-    for (const field of ['dependencies', 'devDependencies']) {
-      for (const range of Object.values((json[field] as Record<string, string>) ?? {})) {
-        addVersion(String(range));
-      }
-    }
-  }
   const nodePin = join(root, '.node-version');
   if (existsSync(nodePin)) addVersion(readFileSync(nodePin, 'utf8').trim());
   const nodeFloorSource = join(root, 'packages/create/src/node-version.ts');
@@ -354,7 +348,7 @@ export function readAuthorities(root: string = repoRoot): Authorities {
 
   const { exportsByPackage, scriptsByPackage, scriptsByDirectory } = readPackages(root);
   const templateScripts = new Set<string>();
-  for (const manifest of [templateManifest, join(root, 'examples/standalone-vite/package.json')]) {
+  for (const manifest of [...templates, join(root, 'examples/standalone-vite/package.json')]) {
     if (!existsSync(manifest)) continue;
     const json = readJson(manifest) as { scripts?: Record<string, string> };
     for (const name of Object.keys(json.scripts ?? {})) templateScripts.add(name);

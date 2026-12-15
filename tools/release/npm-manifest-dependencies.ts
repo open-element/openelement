@@ -2,7 +2,7 @@
  * Published dependency derivation: the npm-only registry guard, the package.json imports shape, the lockfile/workspace resolution IO, the npm spec parser/ranges, deriveDependencies/deriveAllDependencies and applyPackageJsonOverrides.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { extractOpenImports, type PackageInfo } from '../lib/package-graph.ts';
+import { normalizeInternalDep, type PackageInfo } from '../lib/package-graph.ts';
 import { extractStaticModuleSpecifiers } from '../lib/typescript-ast.ts';
 import { BUGS, REPOSITORY, packedMetadata } from './npm-manifest.ts';
 
@@ -199,10 +199,13 @@ export function parseNpmSpec(
         'npm is the only public registry — replace it with an npm specifier or remove it.',
     );
   }
-  const match = value.match(/^npm:(@[^/]+\/[^@/]+|[^@/]+)(?:@(\^?[\d.]+(?:-[\w.]+)?))?/);
-  if (!match) return null;
+  const match = value.match(/^npm:(@[^/]+\/[^@/]+|[^@/]+)(?:@((?:\^|>=)?[\d.]+(?:-[\w.]+)?))?$/);
+  if (!match) {
+    if (value.startsWith('npm:')) throw new Error(`Invalid npm resolution '${value}' (${label})`);
+    return null;
+  }
   const name = match[1];
-  const version = match[2]?.replace(/^\^/, '');
+  const version = match[2]?.replace(/^(?:\^|>=)/, '');
   if (!version) {
     throw new Error(`npm dependency '${name}' (${label}) has no version; add an explicit version.`);
   }
@@ -211,18 +214,6 @@ export function parseNpmSpec(
   // projection uses, so the message names the offending half.
   assertNpmOnly(name, version, label);
   return { name, version };
-}
-
-/**
- * Published dependency range for an external npm dep. The OE-maintained
- * matching fork is consumed as an exact qualified version only (#1324 —
- * consumers must not float past the qualified artifact); every other
- * external dep keeps the caret policy.
- */
-export function publishRange(spec: { name: string; version: string }): string {
-  return spec.name === '@openelement/url-pattern-list' || spec.name === 'typescript'
-    ? spec.version
-    : `^${spec.version}`;
 }
 
 export function deriveDependencies(
@@ -241,20 +232,14 @@ export function deriveDependencies(
   // dependencies from the source scan alone (verified against the published
   // 1.0.0-alpha.7 manifests). Workspace members are resolved internally; the
   // maintained url-pattern-list fork shares the @openelement scope but is
-  // published outside the workspace, so it lands here exactly (#1324).
+  // published outside the workspace, so the external resolution set owns its minimum.
   for (const text of io.readSrcFiles(pkg.dir)) {
     for (const { value } of extractStaticModuleSpecifiers(text)) {
       sourceSpecifiers.add(value);
-    }
-    for (const specifier of extractOpenImports(text)) {
-      const prefix = '@openelement/';
-      if (!specifier.startsWith(prefix)) continue;
-      const rest = specifier.slice(prefix.length);
-      const slashIdx = rest.indexOf('/');
-      const base = slashIdx === -1 ? specifier : prefix + rest.slice(0, slashIdx);
-      if (base === pkg.name) continue;
+      const base = normalizeInternalDep(value, pkg.name);
+      if (base === null) continue;
       const depPkg = byName.get(base);
-      if (depPkg) deps[base] = depPkg.version;
+      if (depPkg) deps[base] = `>=${depPkg.version}`;
     }
   }
 
@@ -285,9 +270,11 @@ function dependencyKey(key: string, spec: { name: string }): string {
 }
 
 function dependencyRange(key: string, spec: { name: string; version: string }): string {
-  return !key.includes(':') && key !== spec.name
-    ? `npm:${spec.name}@${publishRange(spec)}`
-    : publishRange(spec);
+  // The JS compiler API no longer ships in typescript@7. Microsoft's
+  // compatibility package provides it alongside an application's own tsc.
+  if (spec.name === 'typescript') return 'npm:@typescript/typescript6@>=6.0.2';
+  const range = `>=${spec.version}`;
+  return !key.includes(':') && key !== spec.name ? `npm:${spec.name}@${range}` : range;
 }
 
 export function deriveAllDependencies(

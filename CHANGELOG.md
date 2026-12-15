@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.0.0-alpha.20
+
+Alpha20 is the final planned alpha. Start a project with Node.js 24.2 or
+newer using `npm create @openelement@1.0.0-alpha.20 my-app`.
+
+### Application changes
+
+- **Scoped elements.** Use `scopedElements` on a shadow island to give
+  the same child tag different implementations in different roots. The
+  outer islands still need distinct names. Browsers without native scoped
+  registries retain the readable server HTML.
+- **TSX.** Component parameters support nested object destructuring,
+  aliases, defaults and rest properties. Destructured values are snapshots.
+  Read changing values from `props` in JSX. Intrinsic elements accept
+  conditional spreads through local aliases with matching keys. Local
+  helpers can return early or read the row index inside a list mapper.
+- **Router.** Route-only applications can install Router without Element.
+  The optional Hono adapter requires Hono 5 or newer. HEAD handling now
+  cleans up response bodies across generated routes and adapters.
+- **HTML and UI.** Keep plain HTML static and load interactive islands
+  on demand. Import UI constructors for scoped use. The custom elements
+  manifest describes property-only inputs such as `copyLabel`.
+
+### Upgrading from Alpha19
+
+Update Hono before using the adapter. Framework dependencies now use
+minimum versions. Commit the application lockfile to reproduce the
+resolved package set. For server-rendered properties, fill array holes
+before passing values across the JSON boundary.
+
+Each package includes an `agent-docs.json` index and offline task files.
+Oros has its own version and [release notes](./oros/CHANGELOG.md).
+
 ## 1.0.0-alpha.19
 
 Alpha19 makes nested TSX lists easier to write, keeps form state alive during

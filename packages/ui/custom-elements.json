@@ -247,7 +247,16 @@
           "tagName": "open-code-block",
           "customElement": true,
           "description": "Code block with a copy button.",
-          "members": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "copyLabel",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"Copy\""
+            }
+          ],
           "slots": [
             {
               "name": ""
@@ -345,7 +354,16 @@
           "tagName": "open-dropdown",
           "customElement": true,
           "description": "Popover-API dropdown with CSS Anchor Positioning placement.",
-          "members": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "anchorName",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\""
+            }
+          ],
           "slots": [
             {
               "name": ""

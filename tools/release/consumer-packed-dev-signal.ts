@@ -4,6 +4,7 @@
  * entry. Run with and without Vite discovery so a late optimizer reload cannot
  * hide a split signal engine.
  */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -13,18 +14,19 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { chromium, expect, firefox, webkit, type Browser, type Page } from '@playwright/test';
-import {
-  DEV_SERVER_DEPENDENCY_OVERRIDES,
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-} from '../../packages/create/src/version.ts';
+import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   assertInstalledDevServerOverrides,
   runProcess,
 } from './consumer-packaged-process.ts';
-import { resolvePackedAppTarballs, type PackedAppTarball } from './consumer-packaged-tarballs.ts';
+import {
+  consumerDevPeers,
+  packedFileSpecs,
+  resolvePackedAppTarballs,
+  type PackedAppTarball,
+} from './consumer-packaged-tarballs.ts';
 
 const files = {
   'tsconfig.json': JSON.stringify({
@@ -50,8 +52,20 @@ export default definePage(Page);
   'app/model.ts': `import { computed, signal } from '@openelement/element';
 export function createModel() {
   const amount = signal(1);
-  if (typeof window !== 'undefined') Reflect.set(window, 'packedProbeQuantity', amount);
-  return { quantity: amount, total: computed(() => amount.value * 25) };
+  function reconnect() {
+    const hosts = document.querySelectorAll('dev-signal');
+    if (hosts.length !== 1) throw new Error('expected one dev-signal host');
+    const host = hosts[0];
+    const output = host.shadowRoot.querySelector('output');
+    const parent = host.parentNode;
+    host.remove();
+    amount.value = 4;
+    if (output.textContent !== '75') throw new Error('disconnected output still subscribed');
+    parent.appendChild(host);
+    if (host.shadowRoot.querySelector('output') !== output) throw new Error('output replaced');
+    host.setAttribute('data-reconnected', 'true');
+  }
+  return { reconnect, quantity: amount, total: computed(() => amount.value * 25) };
 }
 `,
   'app/islands/dev-signal.tsx': `import { defineIslandConfig } from '@openelement/router';
@@ -59,7 +73,11 @@ import { createModel } from '../model.ts';
 export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'load', ssr: true, dsd: true });
 export default function DevSignal() {
   const model = createModel();
-  return <div><output>{model.total.value}</output><button type="button" onClick={() => { model.quantity.value = 3; }}>Triple</button></div>;
+  return <div>
+    <output>{model.total.value}</output>
+    <button type="button" onClick={() => { model.quantity.value = 3; }}>Triple</button>
+    <button type="button" onClick={() => model.reconnect()}>Reconnect</button>
+  </div>;
 }
 `,
 };
@@ -138,18 +156,9 @@ async function verifyBrowser(
     if (noDiscovery) assert.equal(initialDocuments, 1, 'explicit optimization restarted the page');
 
     assert.ok(requests.some((url) => new URL(url).pathname === '/app/model.ts'));
-    await host.evaluate((element) => {
-      const output = element.shadowRoot!.querySelector('output')!;
-      const parent = element.parentNode!;
-      const quantity: { value: number } = Reflect.get(window, 'packedProbeQuantity');
-      element.remove();
-      quantity.value = 4;
-      if (output.textContent !== '75') throw new Error('disconnected output still subscribed');
-      parent.appendChild(element);
-      if (element.shadowRoot!.querySelector('output') !== output) {
-        throw new Error('reconnection replaced the existing output node');
-      }
-    });
+    // Exercise cleanup from the installed application's own event handler.
+    await host.getByRole('button', { name: 'Reconnect' }).click();
+    await expect(host).toHaveAttribute('data-reconnected', 'true');
     await expect(output).toHaveText('100');
     await page.close();
 
@@ -157,7 +166,40 @@ async function verifyBrowser(
     const subsequentScripts = new Set<string>();
     observe(subsequentPage, 'repeat');
     subsequentPage.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === subsequentPage.mainFrame()) {
+        subsequentScripts.clear();
+      }
       if (request.resourceType() === 'script') subsequentScripts.add(request.url());
+    });
+    // Import exactly the URLs the repeat visit used, before adding any
+    // dependencies to its graph. Avoid adopting a module script handle.
+    const optimized: string[] = [];
+    await subsequentPage.route(origin + '/identity.js', async (route) => {
+      optimized.push(...[...subsequentScripts].filter((url) => url.includes('/deps/')));
+      const entry = (suffix: string) =>
+        optimized.findLast((url) => new URL(url).pathname.endsWith(suffix));
+      const publicEntry = entry('/@openelement_element.js');
+      const leaf = entry('/@openelement_element_internal_compiled_leaf-runtime.js');
+      const shell = entry('/@openelement_element_internal_compiled_generated-element_shell.js');
+      if (!publicEntry || !leaf || !shell) return route.abort();
+      await route.fulfill({
+        contentType: 'text/javascript',
+        body: `import { signal as publicSignal } from ${JSON.stringify(publicEntry)};
+import { signal as leafSignal } from ${JSON.stringify(leaf)};
+document.documentElement.setAttribute('data-packed-probe-same-signal', String(publicSignal === leafSignal));`,
+      });
+    });
+    await subsequentPage.addInitScript(() => {
+      window.addEventListener(
+        'click',
+        () => {
+          const script = document.createElement('script');
+          script.type = 'module';
+          script.src = '/identity.js';
+          document.head.append(script);
+        },
+        { once: true },
+      );
     });
     assert.equal((await subsequentPage.goto(origin + '/probe'))?.status(), 200);
     const subsequentIsland = subsequentPage.locator('dev-signal');
@@ -170,19 +212,6 @@ async function verifyBrowser(
     await subsequentIsland.getByRole('button', { name: 'Triple' }).click();
     await expect(subsequentOutput).toHaveText('75');
 
-    const optimized = [...subsequentScripts].filter((url) => url.includes('/deps/'));
-    const entry = (suffix: string) =>
-      optimized.findLast((url) => new URL(url).pathname.endsWith(suffix));
-    const publicEntry = entry('/@openelement_element.js');
-    const leaf = entry('/@openelement_element_internal_compiled_leaf-runtime.js');
-    const shell = entry('/@openelement_element_internal_compiled_generated-element_shell.js');
-    assert.ok(publicEntry && leaf && shell, optimized.join('\n'));
-    await subsequentPage.addScriptTag({
-      type: 'module',
-      content: `import { signal as publicSignal } from ${JSON.stringify(publicEntry)};
-import { signal as leafSignal } from ${JSON.stringify(leaf)};
-document.documentElement.setAttribute('data-packed-probe-same-signal', String(publicSignal === leafSignal));`,
-    });
     await expect(subsequentPage.locator('html')).toHaveAttribute(
       'data-packed-probe-same-signal',
       'true',
@@ -206,9 +235,7 @@ async function verifyVite(
   const initialRoot = process.cwd();
   const root = await mkdtemp(join(tmpdir(), 'oe-packed-dev-signal-'));
   try {
-    const dependencies = Object.fromEntries(
-      tarballs.map(({ name, path }) => [name, `file:${path}`]),
-    );
+    const dependencies = packedFileSpecs(tarballs);
     await writeFile(
       join(root, 'package.json'),
       JSON.stringify({
@@ -217,8 +244,7 @@ async function verifyVite(
         dependencies: {
           ...dependencies,
           vite,
-          hono: HONO_STARTER_PIN,
-          '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN,
+          ...consumerDevPeers,
         },
         overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
       }),
@@ -228,11 +254,7 @@ async function verifyVite(
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, content);
     }
-    const install = await runProcess(
-      'npm',
-      ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
-      root,
-    );
+    const install = await runProcess('npm', ['install', ...CONSUMER_NPM_FLAGS], root);
     assert.equal(install.success, true, install.output);
     await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), 'dev signal', {
       requiredPackages: [...Object.keys(dependencies), 'vite'],

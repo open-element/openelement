@@ -61,3 +61,28 @@ tooling. The browser loads the generated element module and its Element runtime.
 
 See the [authoring guide](https://openelement.org/guide/compiled-grammar/) for
 supported component syntax.
+
+## Offline task — Repair an unsupported attribute spread
+
+- Environment: `Node`
+- Entry: `@openelement/compiler`
+- Symbols: `compileGeneratedElementIfAdmitted`
+- Diagnostics: `OEC9042`
+
+In a Node build script, catch the error with code `OE_COMPILER_DIAGNOSTICS`.
+Use `error.diagnostics.find(item => item.code === "OEC9042")` to locate
+the spread whose keys the compiler cannot prove. To reproduce it, use
+`const attrs = JSON.parse('{}')` followed by `<p {...attrs}/>`.
+Use a static set of known attributes.
+
+```js
+import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
+const result = compileGeneratedElementIfAdmitted(
+  "export const openElement={root:'shadow'}; export default function Badge(){return <p title='ok'/>}",
+  'badge.tsx', { site: { tag: 'demo-badge' } });
+console.log(Boolean(result?.code));
+```
+
+Expect true. A missing result means the module was not admitted.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

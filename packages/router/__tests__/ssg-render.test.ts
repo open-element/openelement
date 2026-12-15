@@ -20,13 +20,18 @@ import { checkPublishOutput, writePublishOutput } from '../src/vite/internal/pub
 import type { SsgPageOutput, SsrBundle } from '../src/vite/internal/ssg/index.ts';
 import { createMockBundle, pathExists } from './ssg-render-testlib.ts';
 
-const BLOG_ROUTE = {
-  path: '/blog/:slug',
-  tagName: 'blog-page',
-  isDynamic: true,
-  paramNames: ['slug'],
-};
-const LOCALES = { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } };
+function blogRoute() {
+  return {
+    path: '/blog/:slug',
+    tagName: 'blog-page',
+    isDynamic: true,
+    paramNames: ['slug'],
+  };
+}
+
+function localeOptions() {
+  return { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } };
+}
 
 async function renderProject() {
   const root = await mkdtemp(join(tmpdir(), 'oe-ssg-render-'));
@@ -93,12 +98,44 @@ test('ssgRender - never emits an ISR manifest (#1217: ISR removed in v0.44)', as
   expect(await pathExists(`${outDir}/isr-manifest.json`)).toEqual(false);
 });
 
+function renderedPage(body: string): SsgPageOutput {
+  return {
+    html: `<html><body>${body}</body></html>`,
+    errors: [],
+    componentCount: 0,
+    renderTimeMs: 0,
+  };
+}
+
+function loginRedirect(): SsgPageOutput {
+  return {
+    ...renderedPage('Redirecting'),
+    status: 302,
+    redirect: { location: '/login', status: 302 },
+  };
+}
+
+function failedBlogPage(): SsgPageOutput {
+  return {
+    ...renderedPage('500 Internal Server Error'),
+    status: 500,
+    errors: [
+      {
+        code: 'OPEN_ELEMENT_RENDER_RENDER_FAILED',
+        severity: 'error',
+        phase: 'render',
+        tagName: 'blog-page',
+        message: 'render exploded',
+        recoverable: false,
+      },
+    ],
+  };
+}
+
 test('ssgRender - handles dynamic routes with no getStaticPaths', async () => {
   const { options } = await renderProject();
   const bundle = createMockBundle({
-    routeInfo: [
-      { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
-    ],
+    routeInfo: [blogRoute()],
     renderRoute: undefined,
     getStaticPaths: undefined,
   });
@@ -108,17 +145,9 @@ test('ssgRender - handles dynamic routes with no getStaticPaths', async () => {
 test('ssgRender - getStaticPaths failure aborts build under fail policy (default)', async () => {
   const { options } = await renderProject();
   const bundle = createMockBundle({
-    routeInfo: [
-      { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
-    ],
-    renderRoute: (() =>
-      Promise.resolve({
-        html: '<html><body>test</body></html>',
-        errors: [],
-        componentCount: 0,
-        renderTimeMs: 0,
-      } as SsgPageOutput)) as SsrBundle['renderRoute'],
-    getStaticPaths: (() => Promise.reject(new Error('fail'))) as SsrBundle['getStaticPaths'],
+    routeInfo: [blogRoute()],
+    renderRoute: () => Promise.resolve(renderedPage('test')),
+    getStaticPaths: () => Promise.reject(new Error('fail')),
   });
   await assertRejectsIncludes(
     () => ssgRender(bundle, options),
@@ -136,11 +165,11 @@ test('ssgRender - getStaticPaths failure logs and continues under warn policy', 
     warn.mockRestore();
   });
   const bundle = createMockBundle({
-    routeInfo: [BLOG_ROUTE],
+    routeInfo: [blogRoute()],
     renderRoute,
     getStaticPaths,
   });
-  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' }, LOCALES);
+  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' }, localeOptions());
   expect(getStaticPaths.mock.calls).toHaveLength(2);
   expect(renderRoute).not.toHaveBeenCalled();
   expect(warn.mock.calls.flat().join('\n')).toContain(
@@ -153,17 +182,9 @@ test('ssgRender - getStaticPaths failure logs and continues under warn policy', 
 test('ssgRender - handles empty getStaticPaths gracefully', async () => {
   const { options } = await renderProject();
   const bundle = createMockBundle({
-    routeInfo: [
-      { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
-    ],
-    renderRoute: (() =>
-      Promise.resolve({
-        html: '<html><body>test</body></html>',
-        errors: [],
-        componentCount: 0,
-        renderTimeMs: 0,
-      } as SsgPageOutput)) as SsrBundle['renderRoute'],
-    getStaticPaths: (() => Promise.resolve([])) as SsrBundle['getStaticPaths'],
+    routeInfo: [blogRoute()],
+    renderRoute: () => Promise.resolve(renderedPage('test')),
+    getStaticPaths: () => Promise.resolve([]),
   });
   await ssgRender(bundle, options);
 });
@@ -183,9 +204,7 @@ test('ssgRender - getStaticPaths runs once per dynamic route across dynamic and 
         renderTimeMs: 0,
       });
     const bundle = createMockBundle({
-      routeInfo: [
-        { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
-      ],
+      routeInfo: [blogRoute()],
       renderRoute,
       getStaticPaths: ((path: string) => {
         calls.push(path);
@@ -195,7 +214,7 @@ test('ssgRender - getStaticPaths runs once per dynamic route across dynamic and 
     await ssgRender(
       bundle,
       { root, outDir: 'dist', viewTransition: false, html: { title: 'Global Title' } },
-      LOCALES,
+      localeOptions(),
     );
     expect(calls).toEqual(['/blog/:slug']);
     for (const path of ['blog/a/index.html', 'zh/blog/a/index.html']) {
@@ -215,27 +234,13 @@ test('ssgRender - a redirect-only dynamic route still renders locale copies from
   const root = await mkdtemp(join(tmpdir(), 'oe-ssg-redirect-locale-'));
   try {
     const calls: string[] = [];
-    const redirectOutput = {
-      html: '<html><body>Redirecting</body></html>',
-      errors: [],
-      componentCount: 0,
-      renderTimeMs: 0,
-      status: 302,
-      redirect: { location: '/login', status: 302 },
-    } as SsgPageOutput;
+    const redirectOutput = loginRedirect();
     const bundle = createMockBundle({
-      routeInfo: [
-        { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
-      ],
+      routeInfo: [blogRoute()],
       renderRoute: ((_path, opts) => {
         const slug = (opts?.params as Record<string, string>).slug;
         if (opts?.locale === 'zh') {
-          return Promise.resolve({
-            html: `<html><body>zh ${slug}</body></html>`,
-            errors: [],
-            componentCount: 0,
-            renderTimeMs: 0,
-          } as SsgPageOutput);
+          return Promise.resolve(renderedPage(`zh ${slug}`));
         }
         return Promise.resolve(redirectOutput);
       }) as SsrBundle['renderRoute'],
@@ -244,11 +249,7 @@ test('ssgRender - a redirect-only dynamic route still renders locale copies from
         return Promise.resolve([{ slug: 'a' }]);
       }) as SsrBundle['getStaticPaths'],
     });
-    await ssgRender(
-      bundle,
-      { root, outDir: 'dist', viewTransition: false },
-      { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
-    );
+    await ssgRender(bundle, { root, outDir: 'dist', viewTransition: false }, localeOptions());
     expect(calls).toEqual(['/blog/:slug']);
     expect(await pathExists(join(root, 'dist', 'blog/a/index.html'))).toEqual(false);
     expect(await pathExists(join(root, 'dist', 'zh/blog/a/index.html'))).toEqual(true);
@@ -265,47 +266,24 @@ test('ssgRender - a redirect-only param keeps its locale copy from the mixed ans
   try {
     const calls: string[] = [];
     const bundle = createMockBundle({
-      routeInfo: [
-        { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
-      ],
+      routeInfo: [blogRoute()],
       renderRoute: ((_path, opts) => {
         const params = opts?.params as Record<string, string>;
         const locale = opts?.locale;
         if (locale === 'zh') {
-          return Promise.resolve({
-            html: `<html><body>zh ${params.slug}</body></html>`,
-            errors: [],
-            componentCount: 0,
-            renderTimeMs: 0,
-          } as SsgPageOutput);
+          return Promise.resolve(renderedPage(`zh ${params.slug}`));
         }
         if (params.slug === 'b') {
-          return Promise.resolve({
-            html: '<html><body>Redirecting</body></html>',
-            errors: [],
-            componentCount: 0,
-            renderTimeMs: 0,
-            status: 302,
-            redirect: { location: '/login', status: 302 },
-          } as SsgPageOutput);
+          return Promise.resolve(loginRedirect());
         }
-        return Promise.resolve({
-          html: '<html><body>default a</body></html>',
-          errors: [],
-          componentCount: 0,
-          renderTimeMs: 0,
-        } as SsgPageOutput);
+        return Promise.resolve(renderedPage('default a'));
       }) as SsrBundle['renderRoute'],
       getStaticPaths: ((path: string) => {
         calls.push(path);
         return Promise.resolve([{ slug: 'a' }, { slug: 'b' }]);
       }) as SsrBundle['getStaticPaths'],
     });
-    await ssgRender(
-      bundle,
-      { root, outDir: 'dist', viewTransition: false },
-      { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
-    );
+    await ssgRender(bundle, { root, outDir: 'dist', viewTransition: false }, localeOptions());
     expect(calls).toEqual(['/blog/:slug']);
     expect(await pathExists(join(root, 'dist', 'blog/a/index.html'))).toEqual(true);
     expect(await pathExists(join(root, 'dist', 'blog/b/index.html'))).toEqual(false);
@@ -522,31 +500,10 @@ test('ssgRender - dynamic-route defined 500 output fails the pipeline and writes
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] },
-      {
-        path: '/blog/:slug',
-        tagName: 'blog-page',
-        isDynamic: true,
-        paramNames: ['slug'],
-      },
+      blogRoute(),
     ],
-    renderRoute: (() =>
-      Promise.resolve({
-        html: '<html><body>500 Internal Server Error</body></html>',
-        status: 500,
-        errors: [
-          {
-            code: 'OPEN_ELEMENT_RENDER_RENDER_FAILED',
-            severity: 'error',
-            phase: 'render',
-            tagName: 'blog-page',
-            message: 'render exploded',
-            recoverable: false,
-          },
-        ],
-        componentCount: 0,
-        renderTimeMs: 0,
-      } as SsgPageOutput)) as SsrBundle['renderRoute'],
-    getStaticPaths: (() => Promise.resolve([{ slug: 'a' }])) as SsrBundle['getStaticPaths'],
+    renderRoute: () => Promise.resolve(failedBlogPage()),
+    getStaticPaths: () => Promise.resolve([{ slug: 'a' }]),
   });
 
   await assertRejectsIncludes(() => ssgRender(bundle, options), Error, '/blog/a');
@@ -560,11 +517,11 @@ test.each([
 ])('ssgRender rejects invalid dynamic output: $reason', async ({ params, reason }) => {
   const { options, outDir } = await renderProject();
   const bundle = createMockBundle({
-    routeInfo: [BLOG_ROUTE],
+    routeInfo: [blogRoute()],
     getStaticPaths: () => Promise.resolve([params as Record<string, string>]),
     renderRoute: () => Promise.reject(new Error('render exploded')),
   });
-  await expect(ssgRender(bundle, options, LOCALES)).rejects.toMatchObject({
+  await expect(ssgRender(bundle, options, localeOptions())).rejects.toMatchObject({
     code: 'OE_SSG_RENDER_FAILED',
     message: expect.stringContaining(reason),
   });
@@ -581,47 +538,20 @@ test('ssgRender - dynamic-route failure in warn mode skips the failed page', asy
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] },
-      {
-        path: '/blog/:slug',
-        tagName: 'blog-page',
-        isDynamic: true,
-        paramNames: ['slug'],
-      },
+      blogRoute(),
     ],
     renderRoute: ((_path: string, opts?: Record<string, unknown>) => {
       const slug = (opts?.params as Record<string, string>).slug;
       if (slug === 'c' && opts?.locale !== 'zh') throw new Error('render exploded');
       return Promise.resolve(
-        slug === 'a' || opts?.locale === 'zh'
-          ? ({
-              html: '<html><body>ok</body></html>',
-              errors: [],
-              componentCount: 0,
-              renderTimeMs: 0,
-            } as SsgPageOutput)
-          : ({
-              html: '<html><body>500 Internal Server Error</body></html>',
-              status: 500,
-              errors: [
-                {
-                  code: 'OPEN_ELEMENT_RENDER_RENDER_FAILED',
-                  severity: 'error',
-                  phase: 'render',
-                  tagName: 'blog-page',
-                  message: 'render exploded',
-                  recoverable: false,
-                },
-              ],
-              componentCount: 0,
-              renderTimeMs: 0,
-            } as SsgPageOutput),
+        slug === 'a' || opts?.locale === 'zh' ? renderedPage('ok') : failedBlogPage(),
       );
     }) as SsrBundle['renderRoute'],
     getStaticPaths: () =>
       Promise.resolve([{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }, { slug: '../outside' }]),
   });
 
-  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' }, LOCALES);
+  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' }, localeOptions());
   for (const path of ['blog/a', 'zh/blog/a', 'zh/blog/b', 'zh/blog/c']) {
     expect(await pathExists(join(outDir, path, 'index.html')), path).toBe(true);
   }
@@ -637,23 +567,25 @@ test('ssgRender - dynamic-route failure in warn mode skips the failed page', asy
   expect(unsafe[1]).toContain('i18n: dynamic route /blog/:slug');
 });
 
-test('ssgRender - request-time routes skip prerender and emit server artifacts', async () => {
-  const { options, outDir } = await renderProject();
+function staticPageApp(pages: Record<string, string>) {
   const app = createWinterCgApp();
-  const page = (body: string) =>
-    new Response(`<html><body>${body}</body></html>`, {
+  app.use('*', (request, next) => {
+    const body = pages[new URL(request.url).pathname];
+    if (body === undefined) return next();
+    return new Response(`<html><body>${body}</body></html>`, {
       headers: { 'Content-Type': 'text/html; charset=UTF-8' },
     });
-  const pages: Record<string, () => Response> = {
-    '/': () => page('static home'),
-    '/live': () => page('request time'),
-  };
-  app.use('*', (request, next) => {
-    const respond = pages[new URL(request.url).pathname];
-    return respond ? respond() : next();
   });
+  return app;
+}
+
+test('ssgRender - request-time routes skip prerender and emit server artifacts', async () => {
+  const { options, outDir } = await renderProject();
   const bundle = createMockBundle({
-    default: app,
+    default: staticPageApp({
+      '/': 'static home',
+      '/live': 'request time',
+    }),
     routeInfo: [
       { path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] },
       {
@@ -701,22 +633,12 @@ test('ssgRender - request-time routes skip prerender and emit server artifacts',
 
 test('ssgRender - index route under a directory prefix gets a clean URL (#956)', async () => {
   const { options, outDir } = await renderProject();
-  const app = createWinterCgApp();
-  const page = (body: string) =>
-    new Response(`<html><body>${body}</body></html>`, {
-      headers: { 'Content-Type': 'text/html; charset=UTF-8' },
-    });
-  const pages: Record<string, () => Response> = {
-    '/': () => page('home'),
-    '/blog': () => page('blog index'),
-    '/blog/first-post': () => page('first post'),
-  };
-  app.use('*', (request, next) => {
-    const respond = pages[new URL(request.url).pathname];
-    return respond ? respond() : next();
-  });
   const bundle = createMockBundle({
-    default: app,
+    default: staticPageApp({
+      '/': 'home',
+      '/blog': 'blog index',
+      '/blog/first-post': 'first post',
+    }),
     routeInfo: [
       { path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] },
       { path: '/blog', tagName: 'blog-index-page', isDynamic: false, paramNames: [] },
@@ -837,13 +759,7 @@ test('ssgRender - pruning never reaches outside the output directory', async () 
   ).toBe('keep');
 });
 
-test('ssgRender - an unusable previous output record fails the build closed', async () => {
-  // S5-07: a present-but-unusable record (foreign version, not JSON, truncated
-  // shape) used to read as "no pages recorded" — silently disabling the prune
-  // so pages from a removed route stayed in the output tree while the build
-  // reported success. The record's version stamp makes that distinction
-  // explicit; every unusable shape must fail closed instead of falling open.
-  const { options, outDir } = await renderProject();
+function manifestTestBundle() {
   const app = createWinterCgApp();
   app.use('*', (request, next) => {
     const path = new URL(request.url).pathname;
@@ -851,7 +767,17 @@ test('ssgRender - an unusable previous output record fails the build closed', as
       ? new Response('page', { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })
       : next();
   });
-  const bundle = createMockBundle({ default: app });
+  return createMockBundle({ default: app });
+}
+
+test('ssgRender - an unusable previous output record fails the build closed', async () => {
+  // S5-07: a present-but-unusable record (foreign version, not JSON, truncated
+  // shape) used to read as "no pages recorded" — silently disabling the prune
+  // so pages from a removed route stayed in the output tree while the build
+  // reported success. The record's version stamp makes that distinction
+  // explicit; every unusable shape must fail closed instead of falling open.
+  const { options, outDir } = await renderProject();
+  const bundle = manifestTestBundle();
   const recordPath = join(outDir, '.openelement/ssg-pages.json');
   await ssgRender(bundle, options);
   const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
@@ -890,14 +816,7 @@ test('ssgRender - the previous build island manifests are invalidated before the
   // and a build that never reaches that pass must not inherit the previous
   // build's per-page records.
   const { options, outDir } = await renderProject();
-  const app = createWinterCgApp();
-  app.use('*', (request, next) => {
-    const path = new URL(request.url).pathname;
-    return path === '/' || path === '/about'
-      ? new Response('page', { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })
-      : next();
-  });
-  const bundle = createMockBundle({ default: app });
+  const bundle = manifestTestBundle();
   const manifestDir = join(outDir, 'island-manifests');
   const stale = `page-${'0'.repeat(64)}.json`;
   const staleRecord = JSON.stringify({
@@ -930,21 +849,11 @@ test('ssgRender - the previous build island manifests are invalidated before the
 
 test('ssgRender - hybrid pages (static GET + action) prerender and emit server artifacts (ADR-0120 amendment)', async () => {
   const { options, outDir } = await renderProject();
-  const app = createWinterCgApp();
-  const page = (body: string) =>
-    new Response(`<html><body>${body}</body></html>`, {
-      headers: { 'Content-Type': 'text/html; charset=UTF-8' },
-    });
-  const pages: Record<string, () => Response> = {
-    '/': () => page('static home'),
-    '/guestbook': () => page('guestbook'),
-  };
-  app.use('*', (request, next) => {
-    const respond = pages[new URL(request.url).pathname];
-    return respond ? respond() : next();
-  });
   const bundle = createMockBundle({
-    default: app,
+    default: staticPageApp({
+      '/': 'static home',
+      '/guestbook': 'guestbook',
+    }),
     routeInfo: [
       { path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] },
       {

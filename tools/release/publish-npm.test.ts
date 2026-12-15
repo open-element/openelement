@@ -32,6 +32,7 @@ import {
   VERIFY_TOTAL_BUDGET_MS,
   verifyNpmRelease,
 } from './npm-release-verifier.ts';
+import { hashFileTree } from './npm-manifest.ts';
 import type { PackageInfo } from '../lib/package-graph.ts';
 
 function pkg(name: string, version: string): PackageInfo {
@@ -87,14 +88,14 @@ test('deriveDependencies includes an external npm dependency with a version', ()
   // the declared dependency exists to resolve it.
   const localIo: DeriveDepsIo = {
     ...io,
-    readRootJson: () => ({ imports: { react: 'npm:react@^18.2.0' } }),
-    readSrcFiles: () => [`import { x } from 'react';`],
+    readRootJson: () => ({ imports: { react: 'npm:react@^18.2.0', hono: 'npm:hono@>=5.0.0' } }),
+    readSrcFiles: () => [`import { x } from 'react'; import { Hono } from 'hono';`],
   };
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ react: '^18.2.0' });
+  expect(deps).toEqual({ react: '>=18.2.0', hono: '>=5.0.0' });
 });
 
-test('deriveDependencies pins the maintained matching fork exactly (#1324)', () => {
+test('deriveDependencies derives the matching fork minimum', () => {
   const localIo: DeriveDepsIo = {
     ...io,
     readRootJson: () => ({
@@ -105,8 +106,19 @@ test('deriveDependencies pins the maintained matching fork exactly (#1324)', () 
     readSrcFiles: () => [`import { match } from '@openelement/url-pattern-list';`],
   };
   const deps = deriveDependencies(pkg('@openelement/router', '0.44.0'), [], localIo);
-  // Exact, never a caret range: consumers must not float past the qualified artifact.
-  expect(deps).toEqual({ '@openelement/url-pattern-list': '0.6.0' });
+  expect(deps).toEqual({ '@openelement/url-pattern-list': '>=0.6.0' });
+});
+
+test('already open minima are not prefixed twice', () => {
+  for (const name of ['@openelement/url-pattern-list', 'hono']) {
+    expect(
+      deriveDependencies(pkg('@openelement/router', '1.0.0'), [], {
+        ...io,
+        readRootJson: () => ({ imports: { [name]: `npm:${name}@>=1.0.0` } }),
+        readSrcFiles: () => [`import '${name}';`],
+      }),
+    ).toEqual({ [name]: '>=1.0.0' });
+  }
 });
 
 test('deriveDependencies skips declared-but-unused externals', () => {
@@ -119,7 +131,7 @@ test('deriveDependencies skips declared-but-unused externals', () => {
   };
   const all = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.2.3')];
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), all, localIo);
-  expect(deps).toEqual({ '@openelement/router': '1.2.3' });
+  expect(deps).toEqual({ '@openelement/router': '>=1.2.3' });
 });
 
 /** The message a throwing call produces; the test asserts on its precise form. */
@@ -200,11 +212,17 @@ test('importsShapeFromPackageJson filters workspace/catalog and rejects non-npm 
 test('deriveDependencies resolves an internal workspace dependency from source', () => {
   const localIo: DeriveDepsIo = {
     ...io,
-    readSrcFiles: () => [`import { x } from '@openelement/router';`],
+    readSrcFiles: () => [
+      `import { x } from '@openelement/router'; import '@openelement/element/self'; import '@openelement/ui/styles';`,
+    ],
   };
-  const all = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.2.3')];
+  const all = [
+    pkg('@openelement/element', '1.0.0'),
+    pkg('@openelement/router', '1.2.3'),
+    pkg('@openelement/ui', '2.0.0'),
+  ];
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), all, localIo);
-  expect(deps).toEqual({ '@openelement/router': '1.2.3' });
+  expect(deps).toEqual({ '@openelement/router': '>=1.2.3', '@openelement/ui': '>=2.0.0' });
 });
 
 test('deriveDependencies materializes a root-mapped npm dependency used by source', () => {
@@ -214,17 +232,17 @@ test('deriveDependencies materializes a root-mapped npm dependency used by sourc
     readSrcFiles: () => [`import { y } from 'react';`],
   };
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ react: '^18.2.0' });
+  expect(deps).toEqual({ react: '>=18.2.0' });
 });
 
-test('deriveDependencies keeps direct root-mapped TypeScript 6 exact', () => {
+test('deriveDependencies uses the JavaScript compiler API alongside native tsc', () => {
   const localIo: DeriveDepsIo = {
     ...io,
     readRootJson: () => ({ imports: { typescript: 'npm:typescript@6.0.3' } }),
     readSrcFiles: () => [`import ts from 'typescript';`],
   };
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ typescript: '6.0.3' });
+  expect(deps).toEqual({ typescript: 'npm:@typescript/typescript6@>=6.0.2' });
 });
 
 test('deriveDependencies throws when a root-mapped npm dependency has no version', () => {
@@ -276,8 +294,8 @@ test('deriveAllDependencies reads root imports once for the full package graph',
   const packages = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.0.0')];
   const dependencies = deriveAllDependencies(packages, localIo);
   expect(rootReads).toEqual(1);
-  expect(dependencies.get('@openelement/element')).toEqual({ react: '^18.2.0' });
-  expect(dependencies.get('@openelement/router')).toEqual({ react: '^18.2.0' });
+  expect(dependencies.get('@openelement/element')).toEqual({ react: '>=18.2.0' });
+  expect(dependencies.get('@openelement/router')).toEqual({ react: '>=18.2.0' });
 });
 test('findRawTypeScriptPayload flags sources but keeps declarations and templates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pack-raw-typescript-'));
@@ -289,7 +307,10 @@ test('findRawTypeScriptPayload flags sources but keeps declarations and template
     await writeFile(`${root}/nested/view.tsx`, 'export const view = <div />;');
     await writeFile(`${root}/nested/template.tsx.tmpl`, '<div />');
 
-    expect(findRawTypeScriptPayload(root)).toEqual(['nested/source.ts', 'nested/view.tsx']);
+    expect(findRawTypeScriptPayload(Object.keys(await hashFileTree(root)))).toEqual([
+      'nested/source.ts',
+      'nested/view.tsx',
+    ]);
     for (const retained of ['entry.js', 'entry.d.ts', 'nested/template.tsx.tmpl']) {
       await stat(`${root}/${retained}`);
     }
@@ -342,27 +363,31 @@ test('readPackageSourceManifest derives an empty pair when files is missing (M4-
 test('findAbsoluteFileUrlPayload fails closed on machine paths in inline maps', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pack-absolute-urls-'));
   try {
+    const leaks = async () =>
+      findAbsoluteFileUrlPayload(root, Object.keys(await hashFileTree(root)));
     // A generic file:// URL in a comment is authored content, not a leak.
     await writeFile(
       `${root}/clean.js`,
       "export const x = 1; // see 'file:///client/islands/client.js'\n",
     );
     await writeFile(`${root}/plain.txt`, 'file:///Users/somebody/project\n');
-    expect(findAbsoluteFileUrlPayload(root)).toEqual([]);
+    expect(await leaks()).toEqual([]);
 
     await writeFile(
       `${root}/mapped.js`,
       'export {};\n//# sourceMappingURL=data:application/json;base64,' +
         btoa(JSON.stringify({ sources: ['file:///Users/somebody/project/src/a.ts'] })),
     );
-    expect(findAbsoluteFileUrlPayload(root)).toEqual(['mapped.js']);
+    expect(await leaks()).toEqual(['mapped.js']);
 
     await writeFile(
       `${root}/portable.js`,
       'export {};\n//# sourceMappingURL=data:application/json;base64,' +
         btoa(JSON.stringify({ sources: ['../src/a.ts'] })),
     );
-    expect(findAbsoluteFileUrlPayload(root)).toEqual(['mapped.js']);
+    expect(await leaks()).toEqual(['mapped.js']);
+    await writeFile(`${root}/bad.mjs`, '//# sourceMappingURL=data:application/json;base64,eA==');
+    expect(await leaks()).toEqual(['bad.mjs', 'mapped.js']);
   } finally {
     await rm(root, { recursive: true });
   }
@@ -674,32 +699,49 @@ test('verifyNpmRelease enforces the total budget across packages and fields (M-T
   expect(queries).toEqual(0);
 });
 
-test('fresh tarballs can take five minutes to propagate before tag writes', async () => {
-  let elapsed = 0;
-  let tagged = false;
-  await verifyNpmRelease({
-    version: '1.0.0',
-    packages: ['element'],
-    integrity: new Map([['@openelement/element', 'sha512-example']]),
-    clock: () => elapsed,
-    sleep: (ms) => {
-      elapsed += ms;
-      return Promise.resolve();
-    },
-    query: (_, field) => {
-      if (field !== 'dist.integrity') return Promise.resolve('1.0.0');
-      if (elapsed < 300_000) throw new NpmViewError('pending upload', true);
-      return Promise.resolve('sha512-example');
-    },
-    reconcileTags: () => {
-      expect(elapsed).toBeGreaterThanOrEqual(300_000);
-      tagged = true;
-      return Promise.resolve();
-    },
-  });
-  expect(tagged).toBe(true);
-  expect(elapsed).toBeLessThan(VERIFY_TOTAL_BUDGET_MS);
-});
+test.each([300_000, 410_000])(
+  'verify integrity before tag writes when the tarball appears at %i ms',
+  async (availableAt) => {
+    let elapsed = 0;
+    const attempts: number[] = [];
+    let tagged = false;
+    await verifyNpmRelease({
+      version: '1.0.0',
+      packages: ['element'],
+      integrity: new Map([['@openelement/element', 'sha512-example']]),
+      clock: () => elapsed,
+      sleep: (ms) => {
+        elapsed += ms;
+        return Promise.resolve();
+      },
+      query: (_, field) => {
+        if (field !== 'dist.integrity') return Promise.resolve('1.0.0');
+        attempts.push(elapsed);
+        if (elapsed < availableAt) throw new NpmViewError('pending upload', true);
+        return Promise.resolve('sha512-example');
+      },
+      reconcileTags: () => {
+        expect(elapsed).toBeGreaterThanOrEqual(availableAt);
+        tagged = true;
+        return Promise.resolve();
+      },
+    });
+    expect(attempts).toEqual([
+      0,
+      5_000,
+      20_000,
+      50_000,
+      110_000,
+      170_000,
+      230_000,
+      290_000,
+      350_000,
+      ...(availableAt > 350_000 ? [410_000] : []),
+    ]);
+    expect(tagged).toBe(true);
+    expect(elapsed).toBeLessThan(VERIFY_TOTAL_BUDGET_MS);
+  },
+);
 
 test('verifyNpmRelease does not retry malformed registry responses', async () => {
   let attempts = 0;

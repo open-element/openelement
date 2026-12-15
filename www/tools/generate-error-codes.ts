@@ -5,6 +5,7 @@
  * in guidance where needed. The release check regenerates in memory and
  * rejects undocumented codes and drift in the module the route consumes.
  */
+import { syncModules } from './lib/generated-files.ts';
 import { formatJson } from '@openelement/element/build-utils';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,7 @@ import {
   releasePublishOrder,
   type PackageInfo,
 } from '../../tools/lib/package-graph.ts';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { compilerRecovery, runtimeSpecific, runtimeStages } from '../app/site-ui/error-recovery.ts';
 
@@ -484,7 +485,6 @@ export function renderErrorCodesModule(build: ErrorCodesBuild): string {
 }
 
 if (import.meta.main) {
-  const check = process.argv.slice(2).includes('--check');
   const build = await buildErrorCodes();
   if (build.failures.length > 0) {
     console.error('error-code reference validation failed:');
@@ -492,25 +492,8 @@ if (import.meta.main) {
     process.exit(1);
   }
   const module = renderErrorCodesModule(build);
-  if (check) {
-    let existing: string;
-    try {
-      existing = await readFile(join(repoRoot, ERROR_CODES_ARTIFACT), 'utf8');
-    } catch {
-      console.error(
-        `${ERROR_CODES_ARTIFACT} is missing; run pnpm --filter @openelement/www run generate:error-codes`,
-      );
-      process.exit(1);
-    }
-    if (existing !== module) {
-      console.error(
-        `${ERROR_CODES_ARTIFACT} is stale; run pnpm --filter @openelement/www run generate:error-codes`,
-      );
-      process.exit(1);
-    }
-    console.log(`Error-code reference check passed (${ERROR_CODES_ARTIFACT} is byte-identical).`);
-  } else {
-    await writeFile(join(repoRoot, ERROR_CODES_ARTIFACT), module);
+  const path = join(repoRoot, ERROR_CODES_ARTIFACT);
+  if (await syncModules('error-codes', new Map([[path, module]]))) {
     const callSites = build.diagnostics.reduce((sum, code) => sum + code.occurrences.length, 0);
     console.log(
       `Wrote ${build.diagnostics.length} OEC codes (${callSites} call sites) and ` +

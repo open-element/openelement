@@ -48,6 +48,14 @@ export function fragmentLineCount(lines: readonly string[]): number {
   return count;
 }
 
+/** Rebase maps and expression placements together when concatenating fragments. */
+export function shiftGeneratedLines<T extends { generatedLine: number }>(
+  entries: readonly T[],
+  offset: number,
+): T[] {
+  return entries.map((entry) => ({ ...entry, generatedLine: entry.generatedLine + offset }));
+}
+
 function addSegment(
   state: EmitState,
   generatedLine: number,

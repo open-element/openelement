@@ -13,6 +13,29 @@ import type { IslandScheduler, IslandSchedulerDeps } from './island-scheduler-co
 export type { IslandScheduler, IslandSchedulerDeps };
 export { installMediaStrategy, installVisibleStrategy };
 
+// Called only by scope-owning or competing activation groups, before imports.
+export function supportsScopedOwners(owners: string): boolean {
+  if (
+    typeof customElements.initialize === 'function' &&
+    'shadowRootCustomElementRegistry' in HTMLTemplateElement.prototype &&
+    'customElementRegistry' in ShadowRoot.prototype &&
+    'customElementRegistry' in Element.prototype
+  ) {
+    try {
+      if (new CustomElementRegistry() !== customElements) return true;
+    } catch {
+      // An exposed but non-constructible registry cannot isolate a definition.
+    }
+  }
+  if (!visitHosts(document, owners)) return true;
+  console.warn(
+    '[openElement] Scoped custom elements unavailable for ' +
+      owners +
+      '. Preserving the HTML fallback.',
+  );
+  return false;
+}
+
 interface OptionalStrategies {
   visible?: typeof installVisibleStrategy;
   media?: typeof installMediaStrategy;

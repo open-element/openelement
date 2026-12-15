@@ -149,7 +149,7 @@ describe('committed abi-matrix lock', () => {
       producerEntry: true,
     });
     expect(packageA18.runtimePin).toBe('1.0.0-alpha.18');
-    for (const id of ['element-a19', 'toolchain-a19', 'component-package-a19']) {
+    for (const id of ['element-a20', 'toolchain-a20', 'component-package-a20']) {
       const artifact = lock.artifacts[id]!;
       expect(artifact.source.type, id).toBe('candidate-tree');
       expect(
@@ -210,25 +210,25 @@ describe('lock validation rejects weakened claims', () => {
 
   test('a mismatch cell with an unshipped diagnostic code', () => {
     const lock = cloneLock();
-    mutableCell(lock, 'a18-package__a19-element').expect.code = 'OEIR_NOT_A_SHIPPED_CODE';
+    mutableCell(lock, 'a18-package__a20-element').expect.code = 'OEIR_NOT_A_SHIPPED_CODE';
     expectLockRefusal(lock, '/cells[1]/expect/code');
   });
 
   test('a mismatch cell that tolerates emitted output', () => {
     const lock = cloneLock();
-    mutableCell(lock, 'a18-package__a19-element').expect.emitted = true;
+    mutableCell(lock, 'a18-package__a20-element').expect.emitted = true;
     expectLockRefusal(lock, '/cells[1]/expect/emitted');
   });
 
   test('a mismatch cell that names the wrong expected version', () => {
     const lock = cloneLock();
-    mutableCell(lock, 'a19-package__a18-element').expect.expectedVersion = '1.0.0-alpha.18';
+    mutableCell(lock, 'a20-package__a18-element').expect.expectedVersion = '1.0.0-alpha.18';
     expectLockRefusal(lock, '/cells[2]/expect/expectedVersion');
   });
 
   test('a dropped matrix cell (the claim would silently shrink)', () => {
     const lock = cloneLock();
-    lock.cells = lock.cells.filter((entry) => entry.id !== 'a19-package__a19-element');
+    lock.cells = lock.cells.filter((entry) => entry.id !== 'a20-package__a20-element');
     expectLockRefusal(lock, '/cells');
   });
 
@@ -247,8 +247,8 @@ describe('lock validation rejects weakened claims', () => {
 
   test('a candidate-tree artifact with a fixed sha256 (a pin that would qualify a different tree)', () => {
     const lock = cloneLock();
-    lock.artifacts['element-a19'].outputs[0].sha256 = 'a'.repeat(64);
-    expectLockRefusal(lock, '/artifacts/element-a19/outputs');
+    lock.artifacts['element-a20'].outputs[0].sha256 = 'a'.repeat(64);
+    expectLockRefusal(lock, '/artifacts/element-a20/outputs');
   });
 
   test('a repo artifact without its pinned sha256', () => {
@@ -260,7 +260,7 @@ describe('lock validation rejects weakened claims', () => {
 
   test('a cell that references the wrong artifact kind', () => {
     const lock = cloneLock();
-    lock.cells[0].runtime = 'toolchain-a19';
+    lock.cells[0].runtime = 'toolchain-a20';
     expectLockRefusal(lock, '/cells[0]/runtime');
   });
 
@@ -306,7 +306,7 @@ describe('cell expectation algebra', () => {
 
   test('a cross-version observation must name the declared code and both versions', () => {
     const lock = loadLock();
-    const cross = cell(lock, 'a18-package__a19-element');
+    const cross = cell(lock, 'a18-package__a20-element');
     const expected = deriveExpectation(lock, cross);
     expect(compareCell(lock, cross, { ...expected, outcome: 'mismatch' })).toEqual([]);
     const wrongCode = compareCell(lock, cross, {
@@ -349,7 +349,7 @@ function runCacheWorker(options: {
     import { appendFileSync } from 'node:fs';
     import { ensureArtifact } from ${JSON.stringify(cacheModule)};
     const result = await ensureArtifact({
-      artifactId: 'component-package-a19',
+      artifactId: 'component-package-a20',
       artifact: ${JSON.stringify(options.artifact)},
       cacheDir: ${JSON.stringify(options.cacheDir)},
       key: ${JSON.stringify(options.key)},
@@ -382,14 +382,14 @@ function runCacheWorker(options: {
 }
 
 describe('artifact cache', () => {
-  const artifact: ArtifactEntry = loadLock().artifacts['component-package-a19']!;
-  const key = 'candidate:tree:overlay:1.0.0-alpha.19:g1';
+  const artifact: ArtifactEntry = loadLock().artifacts['component-package-a20']!;
+  const key = 'candidate:tree:overlay:1.0.0-alpha.20:g1';
   const fileName = artifact.outputs[0]!.fileName;
   const bytes = Buffer.from('component package bytes\n');
 
   function request(cacheDir: string, offline = false) {
     return {
-      artifactId: 'component-package-a19',
+      artifactId: 'component-package-a20',
       artifact,
       cacheDir,
       key,
@@ -405,7 +405,7 @@ describe('artifact cache', () => {
     const first = await ensureArtifact(request(cacheDir), manifest);
     expect(first.outcome).toBe('generated');
     writeCacheManifest(cacheDir, manifest);
-    expect(sha256File(cacheFilePath(cacheDir, 'component-package-a19', key, fileName))).toBe(
+    expect(sha256File(cacheFilePath(cacheDir, 'component-package-a20', key, fileName))).toBe(
       sha256Bytes(bytes),
     );
 
@@ -432,7 +432,7 @@ describe('artifact cache', () => {
     await ensureArtifact(request(cacheDir), manifest);
     writeCacheManifest(cacheDir, manifest);
     writeFileSync(
-      cacheFilePath(cacheDir, 'component-package-a19', key, fileName),
+      cacheFilePath(cacheDir, 'component-package-a20', key, fileName),
       'tampered bytes',
     );
 
@@ -451,7 +451,7 @@ describe('artifact cache', () => {
     await expect(outcome).rejects.toThrow(/TAMPERED/);
     expect(regenerated).toBe(0);
     expect(
-      readFileSync(cacheFilePath(cacheDir, 'component-package-a19', key, fileName), 'utf8'),
+      readFileSync(cacheFilePath(cacheDir, 'component-package-a20', key, fileName), 'utf8'),
     ).toBe('tampered bytes');
   });
 
@@ -516,10 +516,10 @@ describe('artifact cache', () => {
     expect(changed.outcome).toBe('generated');
     expect(changed.files[fileName]!.sha256).toBe(sha256Bytes(Buffer.from('second generation')));
     expect(changed.files[fileName]!.path).not.toBe(
-      cacheFilePath(cacheDir, 'component-package-a19', key, fileName),
+      cacheFilePath(cacheDir, 'component-package-a20', key, fileName),
     );
     expect(
-      readFileSync(cacheFilePath(cacheDir, 'component-package-a19', key, fileName), 'utf8'),
+      readFileSync(cacheFilePath(cacheDir, 'component-package-a20', key, fileName), 'utf8'),
     ).toBe('component package bytes\n');
     expect(Object.keys(manifest.entries)).toHaveLength(2);
   });
@@ -613,13 +613,13 @@ describe('candidate artifact keys', () => {
   };
 
   test('same tree + overlay + target yields the same key; any input change misses', () => {
-    const first = candidateKey(lock, base, 'element-a19');
-    expect(candidateKey(lock, base, 'element-a19')).toBe(first);
-    expect(candidateKey(lock, { ...base, treeSha: 'c'.repeat(40) }, 'element-a19')).not.toBe(first);
+    const first = candidateKey(lock, base, 'element-a20');
+    expect(candidateKey(lock, base, 'element-a20')).toBe(first);
+    expect(candidateKey(lock, { ...base, treeSha: 'c'.repeat(40) }, 'element-a20')).not.toBe(first);
     expect(
-      candidateKey(lock, { ...base, overlayKey: sha256Bytes(Buffer.from('dirty')) }, 'element-a19'),
+      candidateKey(lock, { ...base, overlayKey: sha256Bytes(Buffer.from('dirty')) }, 'element-a20'),
     ).not.toBe(first);
-    expect(candidateKey(lock, { ...base, version: '1.0.0-alpha.20' }, 'element-a19')).not.toBe(
+    expect(candidateKey(lock, { ...base, version: '1.0.0-alpha.21' }, 'element-a20')).not.toBe(
       first,
     );
     expect(first).toContain(base.version);
@@ -673,7 +673,7 @@ describe('candidate artifact keys', () => {
   });
 
   test('a candidate-tree key requires the candidate tree key', () => {
-    expect(() => artifactKey('element-a19', lock.artifacts['element-a19']!)).toThrow(/content key/);
+    expect(() => artifactKey('element-a20', lock.artifacts['element-a20']!)).toThrow(/content key/);
   });
 });
 

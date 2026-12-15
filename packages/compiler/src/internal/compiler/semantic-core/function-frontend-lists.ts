@@ -22,35 +22,6 @@ import type {
 } from './function-model.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
-/**
- * A19-01 — the PURE shape gate for a block-bodied list mapper.
- *
- * `const … ;* return <expr>` with plain-value declarations only. Everything
- * else (an early return, a statement of another kind, a `signal(...)`/`ref(...)`
- * resource, a JSX recipe initializer, a component choice) is NOT admitted here,
- * so the caller keeps the pre-existing mapper-body refusal instead of turning a
- * documented gap into a differently-labelled diagnostic.
- *
- * The predicate is deliberately a strict SUBSET of what `buildBranchLocals`
- * accepts: over-refusing only falls back to the old refusal, never to a lie.
- */
-function isAdmittedEntryBlock(builder: FunctionFrontendBuilder, body: ts.Block): boolean {
-  const statements = body.statements;
-  if (statements.length === 0) return false;
-  for (const statement of statements) {
-    if (ts.isVariableStatement(statement)) {
-      if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) return false;
-      for (const declaration of statement.declarationList.declarations) {
-        if (!isPlainEntryLocalDeclaration(builder, declaration)) return false;
-      }
-      continue;
-    }
-    if (!ts.isReturnStatement(statement) || statement.expression === undefined) return false;
-    if (statement !== statements[statements.length - 1]) return false;
-  }
-  return true;
-}
-
 /** One declaration `buildBranchLocals` would accept as a plain entry value. */
 function isPlainEntryLocalDeclaration(
   builder: FunctionFrontendBuilder,
@@ -231,17 +202,7 @@ export const listMethods = {
     };
   },
 
-  /**
-   * A19-01 — one list entry's template: an expression body, or a block of plain
-   * const declarations followed by exactly one `return`.
-   *
-   * The admission test is a PURE shape gate evaluated before anything is
-   * lowered: a block that is not exactly `const … ;* return <expr>` — or whose
-   * declarations are not plain values (a `signal(...)`, a `ref(...)`, a JSX
-   * recipe, a component choice) — is handed back to `buildBranch`, which keeps
-   * the pre-existing mapper-body refusal (`OEC9042`) byte-for-byte instead of
-   * re-labelling it. Only the newly admitted shape produces entry locals.
-   */
+  /** Validate the entire mapper before lowering any declaration. */
   buildEntryTemplate(
     this: FunctionFrontendBuilder,
     body: ts.ConciseBody,
@@ -250,39 +211,33 @@ export const listMethods = {
     readonly locals: readonly FunctionModelBranchLocal[];
   } | null {
     if (!ts.isBlock(body)) return { template: buildEntryReturn(this, body), locals: [] };
-    if (!isAdmittedEntryBlock(this, body)) {
-      return { template: this.buildBranch(body), locals: [] };
-    }
-    const locals: FunctionModelBranchLocal[] = [];
-    let returnExpression: ts.Expression | null = null;
+    if (body.statements.length === 0) return { template: this.buildBranch(body), locals: [] };
+    const declarations: (ts.VariableStatement | ts.FunctionDeclaration)[] = [];
+    let output: ts.Expression | undefined;
     for (const statement of body.statements) {
-      if (ts.isVariableStatement(statement)) {
-        locals.push(...this.buildBranchLocals(statement));
-        continue;
+      if (ts.isFunctionDeclaration(statement)) {
+        declarations.push(statement);
+      } else if (!output && ts.isReturnStatement(statement) && statement.expression) {
+        output = statement.expression;
+      } else if (
+        !output &&
+        ts.isVariableStatement(statement) &&
+        statement.declarationList.flags & ts.NodeFlags.Const &&
+        statement.declarationList.declarations.every((declaration) =>
+          isPlainEntryLocalDeclaration(this, declaration),
+        )
+      ) {
+        declarations.push(statement);
+      } else {
+        // Preserve the mapper-body diagnostic for control flow and resource declarations.
+        return { template: this.buildBranch(body), locals: [] };
       }
-      if (ts.isReturnStatement(statement)) {
-        if (returnExpression !== null) {
-          this.fail(statement, CODES.statement, 'a list entry has exactly one return');
-          return null;
-        }
-        if (statement.expression === undefined) {
-          this.fail(statement, CODES.statement, 'the return must produce JSX');
-          return null;
-        }
-        returnExpression = statement.expression;
-        continue;
-      }
-      this.fail(
-        statement,
-        CODES.statement,
-        `statement '${ts.SyntaxKind[statement.kind]}' is outside the admitted list-entry grammar`,
-      );
-      return null;
     }
-    if (returnExpression === null) {
+    if (!output) {
       this.fail(body, CODES.shape, 'a list entry needs one JSX return');
       return null;
     }
-    return { template: buildEntryReturn(this, returnExpression), locals };
+    const locals = declarations.flatMap((statement) => this.buildBranchLocals(statement));
+    return { template: buildEntryReturn(this, output), locals };
   },
 };

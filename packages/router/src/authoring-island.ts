@@ -1,7 +1,15 @@
 /** Island delivery declarations and their normalization in `defineIslandConfig`. */
 import { ERROR_PREFIX, isValidTagName } from '@openelement/element/authoring';
-import { ISLAND_DELIVERY_STRATEGIES, isIslandDeliveryStrategy } from './internal/island-media.ts';
-import { hasControlCharacter } from './internal/control-characters.ts';
+import {
+  ISLAND_DELIVERY_STRATEGIES,
+  isIslandDeliveryStrategy,
+  islandMediaMismatch,
+} from './internal/island-media.ts';
+import {
+  isIslandConfigField,
+  islandTagsConflict,
+  checkIslandExports,
+} from './internal/island-config.ts';
 import { authoringError, IslandErrorCode } from './internal/error-codes.ts';
 import type { IslandDeliveryStrategy } from '@openelement/protocol/ssg';
 import {
@@ -86,6 +94,8 @@ export interface IslandConfig {
    * server rendering is enabled, both shadow modes use Declarative Shadow DOM.
    */
   root?: 'light' | 'shadow' | 'closed';
+  /** Imported, registration-free constructors local to this shadow island. */
+  scopedElements?: Readonly<Record<string, CustomElementConstructor>>;
   /**
    * Delegate focus to this island's shadow root (`shadowrootdelegatesfocus`
    * in the DSD template, `attachShadow({ delegatesFocus: true })` for a
@@ -138,22 +148,6 @@ export interface IslandConfig {
   tag?: string;
 }
 
-const ISLAND_CONFIG_FIELDS = new Set([
-  'ssr',
-  'dsd',
-  'hydrate',
-  'media',
-  'styles',
-  'root',
-  'delegatesFocus',
-  'formAssociated',
-  'properties',
-  'tags',
-  'tagNames',
-  'exportNames',
-  'tag',
-]);
-
 /** Validate and register an island delivery descriptor; returns the normalized config. */
 export function defineIslandConfig(config: IslandConfig): IslandConfig {
   if (typeof config !== 'object' || config === null || Array.isArray(config)) {
@@ -161,16 +155,16 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
       IslandErrorCode.DESCRIPTOR_SHAPE,
       `${ERROR_PREFIX} defineIslandConfig() requires an object descriptor. ` +
         'Write export const openElement = defineIslandConfig({ ssr, dsd, hydrate, media, ' +
-        'styles, root, delegatesFocus, formAssociated, properties, tags, tagNames, ' +
+        'styles, root, scopedElements, delegatesFocus, formAssociated, properties, tags, tagNames, ' +
         'exportNames }).',
     );
   }
   for (const key of Object.keys(config)) {
-    if (!ISLAND_CONFIG_FIELDS.has(key)) {
+    if (!isIslandConfigField(key)) {
       throw authoringError(
         IslandErrorCode.DESCRIPTOR_SHAPE,
         `${ERROR_PREFIX} defineIslandConfig() does not accept "${key}". ` +
-          'Use only ssr, dsd, hydrate, media, styles, root, delegatesFocus, formAssociated, ' +
+          'Use only ssr, dsd, hydrate, media, styles, root, scopedElements, delegatesFocus, formAssociated, ' +
           'properties, tags, tagNames, and exportNames. ' +
           `Remove "${key}" from the descriptor.`,
       );
@@ -200,14 +194,15 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
     );
   }
   const media = config.media === undefined ? undefined : validateIslandMedia(config.media);
-  if (config.hydrate === 'media' && media === undefined) {
+  const mismatch = islandMediaMismatch(config.hydrate, media);
+  if (mismatch === 'missing') {
     throw authoringError(
       IslandErrorCode.HYDRATE,
       `${ERROR_PREFIX} defineIslandConfig() media is required when hydrate is "media". ` +
         "Add media: '(min-width: 48rem)' naming the query that gates hydration.",
     );
   }
-  if (config.hydrate !== 'media' && media !== undefined) {
+  if (mismatch === 'unexpected') {
     throw authoringError(
       IslandErrorCode.HYDRATE,
       `${ERROR_PREFIX} defineIslandConfig() media is only valid with hydrate "media". ` +
@@ -280,16 +275,32 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
   const tags = config.tags === undefined ? undefined : validateIslandTags(config.tags, 'tags');
   const tagNames =
     config.tagNames === undefined ? undefined : validateIslandTags(config.tagNames, 'tagNames');
-  if (
-    tags &&
-    tagNames &&
-    (tags.length !== tagNames.length || tags.some((tag, index) => tag !== tagNames[index]))
-  ) {
+  if (islandTagsConflict(tags, tagNames)) {
     throw authoringError(
       IslandErrorCode.TAGS,
       `${ERROR_PREFIX} defineIslandConfig() tags and tagNames must agree. ` +
         'The two fields are positionally paired — make them identical arrays, or declare only one.',
     );
+  }
+  if (config.scopedElements !== undefined) {
+    const local = config.scopedElements;
+    if (
+      config.root !== 'shadow' ||
+      tags ||
+      tagNames ||
+      config.exportNames ||
+      !local ||
+      typeof local !== 'object' ||
+      !Object.keys(local).length ||
+      Object.entries(local).some(
+        ([name, ctor]) => !isValidTagName(name) || typeof ctor !== 'function',
+      )
+    ) {
+      throw authoringError(
+        IslandErrorCode.TAGS,
+        'scopedElements requires a single shadow owner and a map of custom element names to imported constructors',
+      );
+    }
   }
   const deliveryTags = tags ?? tagNames;
   const exportNames = config.exportNames;
@@ -302,23 +313,14 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
           'the export that provides it.',
       );
     }
-    const allowedTags = new Set(deliveryTags ?? []);
-    for (const [tag, exportName] of Object.entries(exportNames)) {
-      if (
-        !isValidTagName(tag) ||
-        (deliveryTags !== undefined && !allowedTags.has(tag)) ||
-        typeof exportName !== 'string' ||
-        exportName.trim() === '' ||
-        hasControlCharacter(exportName)
-      ) {
-        throw authoringError(
-          IslandErrorCode.EXPORT_NAMES,
-          `${ERROR_PREFIX} defineIslandConfig() exportNames contains an invalid entry. ` +
-            'Every key must be a custom-element tag from tags/tagNames and every value a ' +
-            "non-empty export name, e.g. exportNames: { 'my-island': 'MyIslandElement' }.",
-        );
-      }
-    }
+    checkIslandExports(exportNames, deliveryTags, () =>
+      authoringError(
+        IslandErrorCode.EXPORT_NAMES,
+        `${ERROR_PREFIX} defineIslandConfig() exportNames contains an invalid entry. ` +
+          'Every key must be a custom-element tag from tags/tagNames and every value a ' +
+          "non-empty export name, e.g. exportNames: { 'my-island': 'MyIslandElement' }.",
+      ),
+    );
   }
   return {
     ...config,

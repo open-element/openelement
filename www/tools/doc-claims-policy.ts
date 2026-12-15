@@ -84,24 +84,6 @@ export const ALLOWLIST: readonly AllowEntry[] = [
   },
   {
     rule: 'version',
-    value: '1.0.3',
-    reason:
-      'the retired Deno-era line, recorded as history in the internal Deno diagnostic-exception record (not published)',
-  },
-  {
-    rule: 'version',
-    value: '2.9.0',
-    reason:
-      'the retired Deno-era pin, recorded as history in the internal Deno porting records (not published)',
-  },
-  {
-    rule: 'version',
-    value: '2.9.6',
-    reason:
-      'the retired Deno-era pin, recorded as history in the internal Deno diagnostic-exception record (not published)',
-  },
-  {
-    rule: 'version',
     value: '3.0.0',
     reason:
       'nitro@3.0.0 is named to explain why nitro is not declared as a peer; it is not a workspace pin',

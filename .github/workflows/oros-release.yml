@@ -1,0 +1,173 @@
+name: Oros release
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Rehearse or explicitly authorize an Oros publication
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+        required: true
+      expected_sha:
+        description: Reviewed full main commit SHA
+        type: string
+        required: true
+      version:
+        description: Exact version in oros/package.json
+        type: string
+        required: true
+      tag:
+        description: Matching npm channel (alpha, beta, rc or latest)
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: oros-release
+  cancel-in-progress: false
+
+env:
+  OPERATION: ${{ inputs.operation }}
+  EXPECTED_SHA: ${{ inputs.expected_sha }}
+  INPUT_VERSION: ${{ inputs.version }}
+  INPUT_TAG: ${{ inputs.tag }}
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      integrity: ${{ steps.stage.outputs.integrity }}
+      node: ${{ steps.stage.outputs.node }}
+      published: ${{ steps.stage.outputs.published }}
+    steps:
+      - name: Require a reviewed main dispatch in the upstream repository
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = open-element/openelement
+          test "$GITHUB_REF" = refs/heads/main
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          case "$OPERATION" in dry-run|publish) ;; *) exit 1 ;; esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-workspace
+      - name: Require successful main push and Full CI on this SHA
+        if: inputs.operation == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: node tools/release/verify-publish-ci.ts
+      - name: Stage the independent package once
+        id: stage
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          node tools/release/oros-dry-run.ts --dispatch
+      - name: Qualify the staged archive in clean consumers
+        env:
+          OROS_ARCHIVE: ${{ steps.stage.outputs.archive }}
+        run: |
+          test -f "$OROS_ARCHIVE"
+          node tools/release/consumer-packaged-oros.ts
+          node tools/release/consumer-packaged-oros-site.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload
+        with:
+          name: oros-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.stage.outputs.archive }}
+          if-no-files-found: error
+
+  publish:
+    needs: qualify
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'open-element/openelement' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.operation == 'publish' &&
+      inputs.expected_sha == github.sha &&
+      needs.qualify.result == 'success'
+    environment: openelement-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      actions: read
+    steps:
+      # No checkout, workspace install or package code runs with OIDC access.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ needs.qualify.outputs.node }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.qualify.outputs.artifact }}
+          merge-multiple: true
+          path: candidate
+      - name: Verify qualified bytes and publish with npm trusted publishing
+        env:
+          EXPECTED_INTEGRITY: ${{ needs.qualify.outputs.integrity }}
+          PUBLISHED: ${{ needs.qualify.outputs.published }}
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+          NPM_CONFIG_USERCONFIG: /dev/null
+        shell: bash
+        run: |
+          test "$OPERATION" = publish
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_URL"
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code https://github.com/open-element/openelement.git refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          archive="candidate/openelement-oros-$INPUT_VERSION.tgz"
+          test -f "$archive"
+          test ! -L "$archive"
+          test "sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" = "$EXPECTED_INTEGRITY"
+          case "$PUBLISHED" in
+            false) npm publish "$archive" --access public --tag "$INPUT_TAG" --ignore-scripts --provenance ;;
+            true) echo 'Exact immutable archive already published. Verifying only.' ;;
+            *) exit 1 ;;
+          esac
+          spec="@openelement/oros@$INPUT_VERSION"
+          for delay in 0 5 15 30 60 120; do
+            sleep "$delay"
+            if [[ "$(npm view "$spec" dist.integrity --prefer-online)" = "$EXPECTED_INTEGRITY" &&
+                  "$(npm view "$spec" "dist-tags.$INPUT_TAG" --prefer-online)" = "$INPUT_VERSION" &&
+                  "$(npm view "$spec" dist.attestations.provenance.predicateType --prefer-online)" = https://slsa.dev/provenance/* ]]; then
+              echo "$spec $INPUT_TAG $GITHUB_SHA $EXPECTED_INTEGRITY" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo '::error::Oros registry integrity, channel or provenance not confirmed.'
+          exit 1
+
+  verify:
+    needs: [qualify, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ needs.qualify.outputs.node }}
+          package-manager-cache: false
+      - name: Verify public install integrity and npm signatures without publish permissions
+        env:
+          EXPECTED_INTEGRITY: ${{ needs.qualify.outputs.integrity }}
+        run: |
+          node -e "console.log(JSON.stringify({private:true, dependencies:{'@openelement/oros':process.env.INPUT_VERSION}}))" > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import lock from './package-lock.json' with { type: 'json' };
+          const installed = lock.packages['node_modules/@openelement/oros'];
+          assert.equal(installed.version, process.env.INPUT_VERSION);
+          assert.equal(installed.integrity, process.env.EXPECTED_INTEGRITY);
+          JS
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit signatures

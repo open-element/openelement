@@ -143,6 +143,7 @@ export function createNativePageRenderer(deps: NativePageRendererDeps): PageSsrR
     const { documentStyles, generatedPageRoot, ...diagnostics } = sourceInfo ?? {};
     return renderToString(tag, {
       componentClass: Cls,
+      ...(customElements === globalThis.customElements ? {} : { registry: customElements }),
       props,
       sourceInfo: diagnostics,
       documentStyles,

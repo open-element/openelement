@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { createInstallCommand } from '@openelement/create/install-command';
-import { loadCollectionData } from '../lib/content.ts';
+import { loadCollections } from '../lib/content.ts';
 import { fileURLToPath } from 'node:url';
 import { articleCollections } from '../content-collections.ts';
 import { projectArticlePage } from '../app/site-ui/article-page-model.ts';
@@ -13,28 +13,9 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 
 type ArticleCollection = keyof typeof articleCollections;
-type ArticleContentPage = {
-  slug: string;
-  locale?: string;
-  frontmatter: {
-    title: string;
-    lede?: string;
-    order: number;
-    locale: string;
-    section: string;
-    navLabel?: string;
-  };
-  content: string;
-  html: string;
-};
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
-type ContentPages = Promise<readonly ArticleContentPage[]>;
-const pagesByCollection: Partial<Record<ArticleCollection, ContentPages>> = {};
-const loadContentPages = (collection: ArticleCollection) =>
-  (pagesByCollection[collection] ??= loadCollectionData(collection, {
-    ...articleCollections[collection],
-    contentDir: `${siteRoot}/${articleCollections[collection].contentDir}`,
-  }) as ContentPages);
+const rendered = await loadCollections(siteRoot + 'content');
+const loadContentPages = (collection: ArticleCollection) => rendered[collection];
 const collections = Object.keys(articleCollections) as ArticleCollection[];
 const tableGenerator = 'www/tools/generate-site-article-routes.ts';
 
@@ -181,13 +162,13 @@ test('getting-started leads with copyable commands', async () => {
   // default dist-tag `latest`, the 1.0 line), the same invariant the
   // install-command gate compares on (www/tools/generate-install-command.ts)
   // through the builder's own string (www/lib/content.ts): runner and flags
-  // are the docs' choice, the package is the CLI's — the retired Deno
-  // `npm:`-specifier spelling stays retired (ADR-0161). Since #1552 the fence
+  // are the docs' choice, the package is the CLI's (ADR-0161). Since #1552 the fence
   // is a build-time Shiki token block, not a plain pre>code shell; Shiki
   // splits the command into styled spans, so the exact string is asserted on
-  // the resolved Markdown source and the HTML carries the package token.
+  // the rendered code after removing only Shiki spans.
   expect(en.html).toContain('<pre class="shiki css-variables"');
-  expect(en.content).toContain(createInstallCommand('my-app'));
+  const code = en.html.match(/<pre[^>]*><code>([\s\S]*?)<\/code><\/pre>/)?.[1];
+  expect(code?.replace(/<\/?span[^>]*>/g, '')).toContain(createInstallCommand('my-app'));
   expect(en.html).toContain('@openelement');
 });
 
@@ -199,7 +180,7 @@ test('configuration keeps the middleware-use anchor target', async () => {
   const security = pages.find((p) => p.slug === 'security' && p.locale === 'en');
   expect(en).toEqual(expect.anything());
   expect(security).toEqual(expect.anything());
-  expect(en.html).toContain('<h2>middleware.use</h2>');
+  expect(en.html).toContain('<h2 id="middleware-use">middleware.use<a');
   expect(security.html).toContain('/guide/configuration/#middleware-use');
 });
 

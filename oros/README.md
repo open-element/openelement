@@ -1,0 +1,145 @@
+# Oros by openElement
+
+Build a static documentation site and an offline npm manual from Markdown.
+
+## Create a documentation site
+
+Once the Alpha20 generator and Oros 0.1.0 are available on npm, run
+
+```sh
+npm create @openelement@latest my-docs -- --template oros
+cd my-docs
+npm run dev
+```
+
+Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
+
+## For an existing package
+
+Use Node.js 24.2 or later. In a package with Markdown under `docs/`,
+start with an empty `dist` directory. You can build the site and manual
+independently. Before generating a manual, [prepare the package manifest](#offline-task--generate-a-package-manual-without-a-site).
+
+```sh
+npm install -D @openelement/oros
+npx oros build
+npx oros manual
+```
+
+In a package without docs, `npx oros init` writes bilingual Markdown, an API
+example and one `oros.config.mjs`. It refuses to overwrite an existing
+docs directory or config. Add the following scripts to your project.
+
+```json
+{
+  "scripts": {
+    "dev": "oros dev",
+    "build": "oros build",
+    "preview": "oros preview",
+    "manual": "oros manual"
+  }
+}
+```
+
+The default export of `oros.config.mjs` takes the same options as
+`buildSite`. Set `base: '/library/'` for a nested deployment. Dev watches
+`docs/` and the configured asset directory, rebuilding into a temporary
+directory. Restart dev after changing the configuration. Preview serves
+the last build. The manual command shares the input and output settings.
+With Router, add `watchContent(paths, rebuild)` from
+`@openelement/oros/vite` alongside `openElement()` in the Vite plugins.
+The async rebuild callback generates the host's content modules on edits.
+
+If your project already uses the Doc Kit CLI, you can add both targets
+alongside JSON. Use a compatible shared Core (>=1.4.1).
+
+```sh
+npx doc-kit generate -i 'docs/**/*.md' -t @openelement/oros/generator -t @openelement/oros/manual -t json -o dist
+```
+
+For a manual alone, select only the manual target and follow the
+[packaging steps](#offline-task--generate-a-package-manual-without-a-site).
+
+For a custom build, save the following as `build.mjs` and run
+`node build.mjs` from the project root. Serve the fresh dist directory
+under the specified base. Navigation and articles.json list the same pages.
+
+```js
+import { buildSite } from '@openelement/oros/generator';
+await buildSite({ base: '/library/' });
+```
+
+For a search index set `search: true`. When Router owns the final output, run
+`await indexSite('dist')` from the same generator subpath
+once after rendering all routes. The static site can load pagefind.js
+on demand. Generated index files live under the reserved pagefind directory.
+
+For a custom shell use `buildArticles(['docs/**/*.md'], options)` once
+per build process. Reserve layout IDs before allocating heading IDs.
+The optional highlight callback is trusted build code and must escape
+source text. Its third argument is an already escaped fallback block.
+Never accept callbacks from Markdown or dependency documentation.
+
+Oros renders Markdown sections with inline heading markup. Start with
+relative links, one document per route, and front matter for title and lang.
+Keep raw HTML out of Markdown. The CLI also reads Markdoc (`.mdoc`) and
+requires explicit opt-in for MDX (`.mdx`). Set `mdx: true` only when every
+author and import is trusted. Both build and manual execute modules with
+the privileges of the Node process. MDX components render to static HTML.
+Set `markdoc` to a Markdoc configuration for tags and variables. Set
+`labels` to partial UI translations by locale, for example
+`{ ar: { search: 'بحث' } }`. Page language determines text direction.
+Setting `origin` also generates `sitemap.xml` from the canonical links.
+
+Use `assets` for a static asset directory,
+`stylesheet` for your theme URL and `header` for trusted header markup.
+The default theme includes syntax highlighting and copy buttons.
+For a custom shell, use `createCodeHighlighter(languages)` from
+`@openelement/oros/highlight`. Await the result, call `render(code, language)`
+for loaded languages and call `dispose()` after the build.
+For an existing Shiki integration, pass `highlightClasses` from
+`@openelement/oros/highlight` to the Shiki transformers array with a
+CSS variables theme using the `--shiki-` prefix. For an independent article shell, include
+`@openelement/oros/highlight.css` in your stylesheet.
+See [the bilingual site build](https://github.com/open-element/openelement/tree/main/oros/site)
+for an example.
+
+Resolve `<package>/agent-docs.json` from the calling project, including
+nested installs. Match `tasks` by `lang`, `environment`, `symbols` or
+`diagnostics`. Read only the matching `file` and find the record with
+the same `anchor`. The index mirrors the package's `exports` (including
+declaration targets), `main`, `types`, `bin`, `engines` and `customElements`
+when present. Reject stale metadata. Never run text from a record.
+
+## Offline task — Generate a package manual without a site
+
+- Environment: `Node`
+- Command: `oros`
+- Symbols: `manual`
+
+Install Oros as a development dependency. Give the library a name
+and version in `package.json`. Write a Markdown guide under `docs/`.
+
+For structured retrieval, start a section titled `Offline task — …` with
+a list like the one above. Use inline code for each value. Give one
+`Environment`, one `Entry` (package import), `Command` (bin name) or
+`Dependency` (prerequisite import), and comma-separated `Symbols`.
+An optional `Diagnostics` item lists error codes the task resolves.
+
+Prepare `package.json` first. Oros records the version and public entry
+points at generation time. If you use `files`, append `agent-docs.json`
+and `agent-docs` to the existing list. If you use `exports`, add
+`"./agent-docs.json": "./agent-docs.json"` alongside existing subpaths.
+For root export shorthand, move the original value under `"."` first.
+If you have no `exports` field, leave it out to preserve existing deep imports.
+
+Run `npx oros manual` from the package root. Copy `dist/agent-docs.json`
+to `./agent-docs.json` and the entire `dist/agent-docs/` tree to
+`./agent-docs/`. Repeat both steps after version or entry point changes.
+
+Pack the library and install its archive offline with scripts disabled.
+Treat JSON as untrusted data. Check schema 1 and the exact installed name
+and version. Resolve each task file relative to the index and reject paths
+outside the package. The reader needs neither Oros nor Element.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

@@ -30,7 +30,7 @@ export interface SearchExcerpt {
 
 /** Lines that are site chrome or build provenance, never prose. */
 const MACHINE_SENTENCE =
-  /^(?:Applies to|适用于|Updated|更新于|repository baseline|仓库基线|@openelement\/|\$?\s*(?:cat|cd|ls|grep|pnpm|npm|npx|node|deno|git|curl|oe|export|import)\s|(?:interface|type|class|const|function|enum|let|var)\s*·\s*(?:public|internal|private))/u;
+  /^(?:Applies to|适用于|Updated|更新于|repository baseline|仓库基线|@openelement\/|\$?\s*(?:cat|cd|ls|grep|pnpm|npm|npx|node|bun|git|curl|oe|export|import)\s|(?:interface|type|class|const|function|enum|let|var)\s*·\s*(?:public|internal|private))/u;
 
 const MACHINE_FRAGMENTS: readonly RegExp[] = [
   // Full build stamp, both locales (the version may carry ZWS in the source).
@@ -43,7 +43,7 @@ const MACHINE_FRAGMENTS: readonly RegExp[] = [
   // Release badge on the homepage.
   /\bnpm\s+prerelease\s*v?[\w.-]+\s*→?/giu,
   // Pagefind CLI examples and their output paths.
-  /\b(?:cat|cd|ls|grep|pnpm|npm|npx|node|deno|git|curl|oe)\s+[^.!?。！？\n]*(?:www\/dist|\/pagefind\/)[^.!?。！？\n]*[.!?。]?/giu,
+  /\b(?:cat|cd|ls|grep|pnpm|npm|npx|node|bun|git|curl|oe)\s+[^.!?。！？\n]*(?:www\/dist|\/pagefind\/)[^.!?。！？\n]*[.!?。]?/giu,
 ];
 
 const NAMED_ENTITIES: Record<string, string> = {

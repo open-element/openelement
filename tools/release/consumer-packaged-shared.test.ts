@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -138,14 +139,25 @@ test('packed dependency isolation checks physical paths in both discovery modes'
   }
 });
 
-test('assertPackedTarballsFresh accepts tarballs written after HEAD', async () => {
+test('a consumer resolves only its requested fresh archives by manifest name and version', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'packed-freshness-fresh-'));
   try {
-    const tarball = join(dir, 'openelement-element-0.0.0.tgz');
+    const pkg = join(dir, 'library');
+    await mkdir(pkg);
+    const name = '@openelement/element';
+    await writeFile(join(pkg, 'package.json'), JSON.stringify({ name, version: '0.0.0' }));
+    const tarball = join(pkg, 'openelement-element-0.0.0.tgz');
     const writtenAt = new Date(headCommitMs() + 60_000);
+    await expect(resolvePackedAppTarballs([name], dir)).rejects.toThrow(
+      'Missing packed release artifact',
+    );
     await writeFile(tarball, 'packed bytes');
     await utimes(tarball, writtenAt, writtenAt);
-    await expect(assertPackedTarballsFresh([tarball])).resolves.toBeUndefined();
+    const selected = await resolvePackedAppTarballs([name], dir);
+    expect(packedFileSpecs(selected)).toEqual({ [name]: `file:${tarball}` });
+    await expect(resolvePackedAppTarballs(undefined, dir)).rejects.toThrow(
+      'missing from workspace graph',
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

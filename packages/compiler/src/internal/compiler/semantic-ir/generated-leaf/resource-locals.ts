@@ -39,13 +39,19 @@ export interface ComponentLocalsOptions {
 export function collectPropsPatternLocals(
   state: EmitState,
   component: FunctionModelComponent,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): SetupLocal[] {
   const pattern = component.propsPattern;
   if (pattern === undefined) return [];
-  return pattern.bindings.map(({ name, span }) => {
+  const locals = pattern.bindings.map(({ name, span }) => {
     state.localResources.add(name);
-    return { name, kind: 'local', record: null, span };
+    return { name, kind: 'local' as const, record: null, span };
   });
+  if (pattern.expression) {
+    const record = recordFor(state, pattern.expression, records);
+    if (record) declareReads(state, record);
+  }
+  return locals;
 }
 
 /**
@@ -59,7 +65,7 @@ export function collectComponentLocals(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   options: ComponentLocalsOptions,
 ): SetupLocal[] {
-  const localLines = collectPropsPatternLocals(state, component);
+  const localLines = collectPropsPatternLocals(state, component, records);
   for (const resource of component.resources) {
     if (!IDENTIFIER_PATTERN.test(resource.name) || resource.name.startsWith(INTERNAL_PREFIX)) {
       continue;

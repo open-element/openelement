@@ -52,7 +52,10 @@ function guardBody(componentName: string): string {
     '}) {\n' +
     '  const label = props.label;\n' +
     '  const clicks = signal(0);\n' +
-    '  if (props.denied) return <p id="denied" class="denied">denied:{label}:{clicks.value}</p>;\n' +
+    '  if (props.denied) {\n' +
+    '    function display(value: string) { if (value) return value; return "anonymous"; }\n' +
+    '    return <p id="denied" class="denied">denied:{display(label)}:{clicks.value}</p>;\n' +
+    '  }\n' +
     '  if (props.empty) return <p id="empty" class="empty">none</p>;\n' +
     '  return (\n' +
     '    <ul id="rows">\n' +
@@ -259,414 +262,405 @@ function readBranchState(
 
 describe('generated-element early-return guards (Chromium)', () => {
   test('MOUNT: every guard branch renders, flips clean the previous branch and subscriptions stay balanced', async () => {
-    const page = await openPage(mountBundle);
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const win = window as unknown as PageWindow;
-        customElements.define(tagName, win.__oeMount.Element);
-        const probe = (
-          win as unknown as { __oeMount: { runtimeProbe: { snapshot(): ProbeSnapshot } } }
-        ).__oeMount.runtimeProbe.snapshot;
-        const host = document.createElement(tagName) as GuardHost;
-        host.denied = false;
-        host.empty = true;
-        host.label = 'A';
-        host.rows = [];
-        document.body.append(host);
-        await win.__oeTick();
-        const shadow = host.shadowRoot!;
-        const state = (): BranchState & { live: number } => {
-          const rows = shadow.querySelectorAll('#rows li[data-id]');
-          const snapshot = probe();
-          return {
-            denied: shadow.querySelector('#denied') !== null,
-            empty: shadow.querySelector('#empty') !== null,
-            rowCount: rows.length,
-            rowIds: [...rows].map((row) => row.getAttribute('data-id') ?? ''),
-            emptyText: shadow.querySelector('#empty')?.textContent ?? null,
-            deniedText: shadow.querySelector('#denied')?.textContent ?? null,
-            labelText: shadow.querySelector('#label')?.textContent ?? null,
-            live: snapshot.subscriptions - snapshot.unsubscribed,
-          };
-        };
-        const states: Array<BranchState & { live: number }> = [state()];
-        const identities: Array<{ present: boolean; connected: boolean }> = [];
-        const flip = async (label: string, write: () => void): Promise<void> => {
-          const before = shadow.querySelector('#empty, #denied, #rows');
-          write();
-          await win.__oeTick();
-          states.push(state());
-          identities.push({
-            present: before !== null && shadow.contains(before),
-            connected: before !== null && before.isConnected,
-          });
-          void label;
-        };
-        // empty -> populated (the populated branch mounts a keyed list)
-        await flip('populated', () => {
-          host.rows = [
-            { id: 'r1', label: 'One' },
-            { id: 'r2', label: 'Two' },
-          ];
-          host.empty = false;
-        });
-        // populated -> denied
-        await flip('denied', () => {
-          host.denied = true;
-        });
-        // denied -> populated again (multiple flips, both directions)
-        await flip('populated-again', () => {
-          host.denied = false;
-        });
-        // populated -> empty again
-        await flip('empty-again', () => {
-          host.rows = [];
-          host.empty = true;
-        });
-        // empty -> denied directly
-        await flip('denied-again', () => {
-          host.denied = true;
-        });
-        // denied -> empty directly
-        await flip('empty-third', () => {
-          host.denied = false;
-        });
-        const beforeDisconnect = probe();
-        host.remove();
-        await win.__oeTick();
-        const afterDisconnect = probe();
+    await using page = await openPage(mountBundle);
+    const result = await page.evaluate(async (tagName) => {
+      const win = window as unknown as PageWindow;
+      customElements.define(tagName, win.__oeMount.Element);
+      const probe = (
+        win as unknown as { __oeMount: { runtimeProbe: { snapshot(): ProbeSnapshot } } }
+      ).__oeMount.runtimeProbe.snapshot;
+      const host = document.createElement(tagName) as GuardHost;
+      host.denied = false;
+      host.empty = true;
+      host.label = 'A';
+      host.rows = [];
+      document.body.append(host);
+      await win.__oeTick();
+      const shadow = host.shadowRoot!;
+      const state = (): BranchState & { live: number } => {
+        const rows = shadow.querySelectorAll('#rows li[data-id]');
+        const snapshot = probe();
         return {
-          states,
-          identities,
-          errors: win.__oeErrors,
-          disconnected: {
-            liveBefore: beforeDisconnect.subscriptions - beforeDisconnect.unsubscribed,
-            liveAfter: afterDisconnect.subscriptions - afterDisconnect.unsubscribed,
-          },
+          denied: shadow.querySelector('#denied') !== null,
+          empty: shadow.querySelector('#empty') !== null,
+          rowCount: rows.length,
+          rowIds: [...rows].map((row) => row.getAttribute('data-id') ?? ''),
+          emptyText: shadow.querySelector('#empty')?.textContent ?? null,
+          deniedText: shadow.querySelector('#denied')?.textContent ?? null,
+          labelText: shadow.querySelector('#label')?.textContent ?? null,
+          live: snapshot.subscriptions - snapshot.unsubscribed,
         };
-      }, MOUNT_TAG);
-      expect(result.errors).toEqual([]);
-      const [initial, populated, denied, populatedAgain, emptyAgain, deniedAgain, emptyThird] =
-        result.states;
-      // Initial: authored `empty` branch, derived local and signal text absent.
-      expect(initial).toMatchObject({
-        denied: false,
-        empty: true,
-        rowCount: 0,
-        emptyText: 'none',
-        deniedText: null,
-        labelText: null,
+      };
+      const states: Array<BranchState & { live: number }> = [state()];
+      const identities: Array<{ present: boolean; connected: boolean }> = [];
+      const flip = async (label: string, write: () => void): Promise<void> => {
+        const before = shadow.querySelector('#empty, #denied, #rows');
+        write();
+        await win.__oeTick();
+        states.push(state());
+        identities.push({
+          present: before !== null && shadow.contains(before),
+          connected: before !== null && before.isConnected,
+        });
+        void label;
+      };
+      // empty -> populated (the populated branch mounts a keyed list)
+      await flip('populated', () => {
+        host.rows = [
+          { id: 'r1', label: 'One' },
+          { id: 'r2', label: 'Two' },
+        ];
+        host.empty = false;
       });
-      expect(initial!.live).toBeGreaterThan(0);
-      // Populated: the keyed list inside the final guard branch, plus the
-      // derived local + signal text of the same branch.
-      expect(populated).toMatchObject({
-        denied: false,
-        empty: false,
-        rowCount: 2,
-        rowIds: ['r1', 'r2'],
-        labelText: 'A:0',
-        emptyText: null,
+      // populated -> denied
+      await flip('denied', () => {
+        host.denied = true;
       });
-      // Each branch owns a different subscription count (the populated branch
-      // holds the keyed list's own props binding; the denied/empty branches do
-      // not), so the invariant is that RE-ENTERING a branch restores its count
-      // exactly — no leak across flips.
-      expect(populated!.live).toBeGreaterThan(initial!.live);
-      // Permission branch.
-      expect(denied).toMatchObject({
-        denied: true,
-        empty: false,
-        rowCount: 0,
-        deniedText: 'denied:A:0',
+      // denied -> populated again (multiple flips, both directions)
+      await flip('populated-again', () => {
+        host.denied = false;
       });
-      const deniedLive = denied!.live;
-      // Flips back and forth keep the branch state correct and the live
-      // subscription count stable (each branch owner released its own).
-      expect(populatedAgain).toMatchObject({ rowCount: 2, rowIds: ['r1', 'r2'], labelText: 'A:0' });
-      expect(populatedAgain!.live).toBe(populated!.live);
-      expect(emptyAgain).toMatchObject({ empty: true, emptyText: 'none', rowCount: 0 });
-      expect(emptyAgain!.live).toBe(initial!.live);
-      expect(deniedAgain).toMatchObject({ denied: true, deniedText: 'denied:A:0' });
-      expect(deniedAgain!.live).toBe(deniedLive);
-      expect(emptyThird).toMatchObject({ empty: true, emptyText: 'none' });
-      expect(emptyThird!.live).toBe(initial!.live);
-      // Each flip removed the previous branch's DOM (identity captured before
-      // the write): no stale branch stayed connected.
-      for (const identity of result.identities) {
-        expect(identity).toEqual({ present: false, connected: false });
-      }
-      // Disconnect releases every branch-owned subscription: the live count
-      // returns to zero (the retained DOM stays, the subscriptions do not).
-      expect(result.disconnected.liveBefore).toBe(emptyThird!.live);
-      expect(result.disconnected.liveAfter).toBe(0);
-    } finally {
-      await page.close();
+      // populated -> empty again
+      await flip('empty-again', () => {
+        host.rows = [];
+        host.empty = true;
+      });
+      // empty -> denied directly
+      await flip('denied-again', () => {
+        host.denied = true;
+      });
+      // denied -> empty directly
+      await flip('empty-third', () => {
+        host.denied = false;
+      });
+      const beforeDisconnect = probe();
+      host.remove();
+      await win.__oeTick();
+      const afterDisconnect = probe();
+      return {
+        states,
+        identities,
+        errors: win.__oeErrors,
+        disconnected: {
+          liveBefore: beforeDisconnect.subscriptions - beforeDisconnect.unsubscribed,
+          liveAfter: afterDisconnect.subscriptions - afterDisconnect.unsubscribed,
+        },
+      };
+    }, MOUNT_TAG);
+    expect(result.errors).toEqual([]);
+    const [initial, populated, denied, populatedAgain, emptyAgain, deniedAgain, emptyThird] =
+      result.states;
+    // Initial: authored `empty` branch, derived local and signal text absent.
+    expect(initial).toMatchObject({
+      denied: false,
+      empty: true,
+      rowCount: 0,
+      emptyText: 'none',
+      deniedText: null,
+      labelText: null,
+    });
+    expect(initial!.live).toBeGreaterThan(0);
+    // Populated: the keyed list inside the final guard branch, plus the
+    // derived local + signal text of the same branch.
+    expect(populated).toMatchObject({
+      denied: false,
+      empty: false,
+      rowCount: 2,
+      rowIds: ['r1', 'r2'],
+      labelText: 'A:0',
+      emptyText: null,
+    });
+    // Each branch owns a different subscription count (the populated branch
+    // holds the keyed list's own props binding; the denied/empty branches do
+    // not), so the invariant is that RE-ENTERING a branch restores its count
+    // exactly — no leak across flips.
+    expect(populated!.live).toBeGreaterThan(initial!.live);
+    // Permission branch.
+    expect(denied).toMatchObject({
+      denied: true,
+      empty: false,
+      rowCount: 0,
+      deniedText: 'denied:A:0',
+    });
+    const deniedLive = denied!.live;
+    // Flips back and forth keep the branch state correct and the live
+    // subscription count stable (each branch owner released its own).
+    expect(populatedAgain).toMatchObject({ rowCount: 2, rowIds: ['r1', 'r2'], labelText: 'A:0' });
+    expect(populatedAgain!.live).toBe(populated!.live);
+    expect(emptyAgain).toMatchObject({ empty: true, emptyText: 'none', rowCount: 0 });
+    expect(emptyAgain!.live).toBe(initial!.live);
+    expect(deniedAgain).toMatchObject({ denied: true, deniedText: 'denied:A:0' });
+    expect(deniedAgain!.live).toBe(deniedLive);
+    expect(emptyThird).toMatchObject({ empty: true, emptyText: 'none' });
+    expect(emptyThird!.live).toBe(initial!.live);
+    // Each flip removed the previous branch's DOM (identity captured before
+    // the write): no stale branch stayed connected.
+    for (const identity of result.identities) {
+      expect(identity).toEqual({ present: false, connected: false });
     }
+    // Disconnect releases every branch-owned subscription: the live count
+    // returns to zero (the retained DOM stays, the subscriptions do not).
+    expect(result.disconnected.liveBefore).toBe(emptyThird!.live);
+    expect(result.disconnected.liveAfter).toBe(0);
   });
 
   test('CLAIM: the host producer renders each guard branch and the claim adopts it in place', async () => {
-    const page = await openPage(claimBundle);
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const win = window as unknown as PageWindow;
-        const mod = win.__oeClaim;
-        const probe = (
-          win as unknown as { __oeClaim: { runtimeProbe: { snapshot(): ProbeSnapshot } } }
-        ).__oeClaim.runtimeProbe.snapshot;
-        customElements.define(tagName, mod.Element);
-        const htmlFor = (props: {
+    await using page = await openPage(claimBundle);
+    const result = await page.evaluate(async (tagName) => {
+      const win = window as unknown as PageWindow;
+      const mod = win.__oeClaim;
+      const probe = (
+        win as unknown as { __oeClaim: { runtimeProbe: { snapshot(): ProbeSnapshot } } }
+      ).__oeClaim.runtimeProbe.snapshot;
+      customElements.define(tagName, mod.Element);
+      const htmlFor = (props: {
+        denied: boolean;
+        empty: boolean;
+        label: string;
+        rows: Array<{ id: string; label: string }>;
+      }): string => mod.EarlyReturnClaim__ssrHost(props);
+      const populatedRows = [
+        { id: 'r1', label: 'One' },
+        { id: 'r2', label: 'Two' },
+      ];
+      const emptyHtml = htmlFor({ denied: false, empty: true, label: 'A', rows: [] });
+      const populatedHtml = htmlFor({
+        denied: false,
+        empty: false,
+        label: 'A',
+        rows: populatedRows,
+      });
+      const deniedHtml = htmlFor({ denied: true, empty: false, label: 'A', rows: [] });
+      const claim = async (
+        html: string,
+        props: {
           denied: boolean;
           empty: boolean;
           label: string;
           rows: Array<{ id: string; label: string }>;
-        }): string => mod.EarlyReturnClaim__ssrHost(props);
-        const populatedRows = [
-          { id: 'r1', label: 'One' },
-          { id: 'r2', label: 'Two' },
-        ];
-        const emptyHtml = htmlFor({ denied: false, empty: true, label: 'A', rows: [] });
-        const populatedHtml = htmlFor({
-          denied: false,
-          empty: false,
-          label: 'A',
-          rows: populatedRows,
-        });
-        const deniedHtml = htmlFor({ denied: true, empty: false, label: 'A', rows: [] });
-        const claim = async (
-          html: string,
-          props: {
-            denied: boolean;
-            empty: boolean;
-            label: string;
-            rows: Array<{ id: string; label: string }>;
-          },
-        ): Promise<{ host: GuardHost; serverNodes: Record<string, Node | null> }> => {
-          const frame = document.createElement('div');
-          frame.setHTMLUnsafe(html);
-          const host = frame.firstElementChild as GuardHost;
-          // Capture the authored server nodes from the declarative shadow root
-          // BEFORE the upgrade, so the claim can be asserted to ADOPT them
-          // (identity), not re-mount an equivalent tree. `setHTMLUnsafe` runs DSD
-          // parsing immediately, so the nodes already live in `host.shadowRoot`
-          // (the platform attached it for the still-unupgraded host).
-          const serverContent = host.shadowRoot;
-          const serverNodes = {
-            empty: serverContent?.querySelector('#empty') ?? null,
-            denied: serverContent?.querySelector('#denied') ?? null,
-            list: serverContent?.querySelector('#rows') ?? null,
-            entry: serverContent?.querySelector('#rows li[data-id]') ?? null,
-          };
-          host.denied = props.denied;
-          host.empty = props.empty;
-          host.label = props.label;
-          host.rows = props.rows;
-          document.body.append(frame);
-          await win.__oeTick();
-          return { host, serverNodes };
-        };
-        const state = (host: GuardHost): BranchState & { live: number } => {
-          const shadow = host.shadowRoot!;
-          const rows = shadow.querySelectorAll('#rows li[data-id]');
-          const snapshot = probe();
-          return {
-            denied: shadow.querySelector('#denied') !== null,
-            empty: shadow.querySelector('#empty') !== null,
-            rowCount: rows.length,
-            rowIds: [...rows].map((row) => row.getAttribute('data-id') ?? ''),
-            emptyText: shadow.querySelector('#empty')?.textContent ?? null,
-            deniedText: shadow.querySelector('#denied')?.textContent ?? null,
-            labelText: shadow.querySelector('#label')?.textContent ?? null,
-            live: snapshot.subscriptions - snapshot.unsubscribed,
-          };
-        };
-
-        // 1. Empty server branch claims by adopting the authored `<p>` in place.
-        const emptyClaim = await claim(emptyHtml, {
-          denied: false,
-          empty: true,
-          label: 'A',
-          rows: [],
-        });
-        const emptyHost = emptyClaim.host;
-        const emptyState = state(emptyHost);
-        const emptyAdoption = {
-          sameNode: emptyHost.shadowRoot!.querySelector('#empty') === emptyClaim.serverNodes.empty,
-          connected:
-            emptyClaim.serverNodes.empty !== null &&
-            emptyHost.shadowRoot!.contains(emptyClaim.serverNodes.empty),
-        };
-        // 2. Populated server branch claims the keyed list entries in place.
-        const populatedClaim = await claim(populatedHtml, {
-          denied: false,
-          empty: false,
-          label: 'A',
-          rows: populatedRows,
-        });
-        const populatedHost = populatedClaim.host;
-        const populatedState = state(populatedHost);
-        const populatedShadow = populatedHost.shadowRoot!;
-        const serverList = populatedShadow.querySelector('#rows');
-        const serverEntry = populatedShadow.querySelector('#rows li[data-id]');
-        const populatedAdoption = {
-          listSame: serverList === populatedClaim.serverNodes.list,
-          entrySame: serverEntry === populatedClaim.serverNodes.entry,
-          listConnected:
-            populatedClaim.serverNodes.list !== null &&
-            populatedShadow.contains(populatedClaim.serverNodes.list),
-          entryConnected:
-            populatedClaim.serverNodes.entry !== null &&
-            populatedShadow.contains(populatedClaim.serverNodes.entry),
-        };
-        // 3. Permission server branch.
-        const deniedClaim = await claim(deniedHtml, {
-          denied: true,
-          empty: false,
-          label: 'A',
-          rows: [],
-        });
-        const deniedHost = deniedClaim.host;
-        const deniedState = state(deniedHost);
-        const deniedAdoption = {
-          sameNode:
-            deniedHost.shadowRoot!.querySelector('#denied') === deniedClaim.serverNodes.denied,
-        };
-
-        // 4. Claim → flip populated -> denied -> populated -> empty on the
-        //    populated host, tracking branch identity and live subscriptions.
-        const liveBeforeFlips = probe().subscriptions - probe().unsubscribed;
-        const flips: Array<BranchState & { live: number }> = [];
-        const flip = async (write: () => void): Promise<void> => {
-          write();
-          await win.__oeTick();
-          flips.push(state(populatedHost));
-        };
-        await flip(() => {
-          populatedHost.denied = true;
-        });
-        await flip(() => {
-          populatedHost.denied = false;
-        });
-        await flip(() => {
-          populatedHost.empty = true;
-        });
-        const afterPopulatedFlips = state(populatedHost);
-        const serverListStillConnected =
-          serverList !== null && populatedShadow.contains(serverList);
-        const serverEntryStillConnected =
-          serverEntry !== null && populatedShadow.contains(serverEntry);
-
-        // 5. Flip the claimed-empty host to the populated branch and back.
-        const emptyHostFlip: Array<BranchState & { live: number }> = [];
-        const liveBeforeEmptyHostFlip = probe().subscriptions - probe().unsubscribed;
-        emptyHost.rows = populatedRows;
-        emptyHost.empty = false;
-        await win.__oeTick();
-        emptyHostFlip.push(state(emptyHost));
-        emptyHost.empty = true;
-        emptyHost.rows = [];
-        await win.__oeTick();
-        const emptyHostFlipBack = state(emptyHost);
-
-        return {
-          errors: win.__oeErrors,
-          html: { emptyHtml, populatedHtml, deniedHtml },
-          states: {
-            empty: emptyState,
-            populated: populatedState,
-            denied: deniedState,
-          },
-          adoption: {
-            empty: emptyAdoption,
-            populated: populatedAdoption,
-            denied: deniedAdoption,
-          },
-          flips,
-          liveBeforeFlips,
-          afterPopulatedFlips,
-          serverListStillConnected,
-          serverEntryStillConnected,
-          liveBeforeEmptyHostFlip,
-          emptyHostFlip,
-          emptyHostFlipBack,
-        };
-      }, CLAIM_TAG);
-      expect(result.errors).toEqual([]);
-      // The server producer emits exactly the authored branch (SSR per branch).
-      const { emptyHtml, populatedHtml, deniedHtml } = result.html;
-      expect(emptyHtml).toContain('<p id="empty" class="empty">none</p>');
-      expect(emptyHtml).not.toContain('id="denied"');
-      expect(emptyHtml).not.toContain('data-id');
-      expect(populatedHtml).toContain('data-id="r1"');
-      expect(populatedHtml).toContain('data-id="r2"');
-      expect(populatedHtml).toContain('>One<');
-      expect(populatedHtml).toContain('>Two<');
-      expect(populatedHtml).not.toContain('none');
-      expect(deniedHtml).toMatch(
-        /denied:<!--oe:t:[0-9]+-->A<!--oe:\/t:[0-9]+-->:<!--oe:t:[0-9]+-->0<!--oe:\/t:[0-9]+-->/,
-      );
-      expect(deniedHtml).not.toContain('data-id');
-      // The claim ADOPTS the authored server nodes by identity (in-place
-      // adoption), not by re-mounting an equivalent tree.
-      expect(result.adoption).toEqual({
-        empty: { sameNode: true, connected: true },
-        populated: {
-          listSame: true,
-          entrySame: true,
-          listConnected: true,
-          entryConnected: true,
         },
-        denied: { sameNode: true },
-      });
-      // The claim adopts the authored server branch, not a re-mount.
-      expect(result.states.empty).toMatchObject({
+      ): Promise<{ host: GuardHost; serverNodes: Record<string, Node | null> }> => {
+        const frame = document.createElement('div');
+        frame.setHTMLUnsafe(html);
+        const host = frame.firstElementChild as GuardHost;
+        // Capture the authored server nodes from the declarative shadow root
+        // BEFORE the upgrade, so the claim can be asserted to ADOPT them
+        // (identity), not re-mount an equivalent tree. `setHTMLUnsafe` runs DSD
+        // parsing immediately, so the nodes already live in `host.shadowRoot`
+        // (the platform attached it for the still-unupgraded host).
+        const serverContent = host.shadowRoot;
+        const serverNodes = {
+          empty: serverContent?.querySelector('#empty') ?? null,
+          denied: serverContent?.querySelector('#denied') ?? null,
+          list: serverContent?.querySelector('#rows') ?? null,
+          entry: serverContent?.querySelector('#rows li[data-id]') ?? null,
+        };
+        host.denied = props.denied;
+        host.empty = props.empty;
+        host.label = props.label;
+        host.rows = props.rows;
+        document.body.append(frame);
+        await win.__oeTick();
+        return { host, serverNodes };
+      };
+      const state = (host: GuardHost): BranchState & { live: number } => {
+        const shadow = host.shadowRoot!;
+        const rows = shadow.querySelectorAll('#rows li[data-id]');
+        const snapshot = probe();
+        return {
+          denied: shadow.querySelector('#denied') !== null,
+          empty: shadow.querySelector('#empty') !== null,
+          rowCount: rows.length,
+          rowIds: [...rows].map((row) => row.getAttribute('data-id') ?? ''),
+          emptyText: shadow.querySelector('#empty')?.textContent ?? null,
+          deniedText: shadow.querySelector('#denied')?.textContent ?? null,
+          labelText: shadow.querySelector('#label')?.textContent ?? null,
+          live: snapshot.subscriptions - snapshot.unsubscribed,
+        };
+      };
+
+      // 1. Empty server branch claims by adopting the authored `<p>` in place.
+      const emptyClaim = await claim(emptyHtml, {
         denied: false,
         empty: true,
-        rowCount: 0,
-        emptyText: 'none',
+        label: 'A',
+        rows: [],
       });
-      expect(result.states.populated).toMatchObject({
+      const emptyHost = emptyClaim.host;
+      const emptyState = state(emptyHost);
+      const emptyAdoption = {
+        sameNode: emptyHost.shadowRoot!.querySelector('#empty') === emptyClaim.serverNodes.empty,
+        connected:
+          emptyClaim.serverNodes.empty !== null &&
+          emptyHost.shadowRoot!.contains(emptyClaim.serverNodes.empty),
+      };
+      // 2. Populated server branch claims the keyed list entries in place.
+      const populatedClaim = await claim(populatedHtml, {
         denied: false,
         empty: false,
-        rowCount: 2,
-        rowIds: ['r1', 'r2'],
-        labelText: 'A:0',
+        label: 'A',
+        rows: populatedRows,
       });
-      expect(result.states.denied).toMatchObject({
+      const populatedHost = populatedClaim.host;
+      const populatedState = state(populatedHost);
+      const populatedShadow = populatedHost.shadowRoot!;
+      const serverList = populatedShadow.querySelector('#rows');
+      const serverEntry = populatedShadow.querySelector('#rows li[data-id]');
+      const populatedAdoption = {
+        listSame: serverList === populatedClaim.serverNodes.list,
+        entrySame: serverEntry === populatedClaim.serverNodes.entry,
+        listConnected:
+          populatedClaim.serverNodes.list !== null &&
+          populatedShadow.contains(populatedClaim.serverNodes.list),
+        entryConnected:
+          populatedClaim.serverNodes.entry !== null &&
+          populatedShadow.contains(populatedClaim.serverNodes.entry),
+      };
+      // 3. Permission server branch.
+      const deniedClaim = await claim(deniedHtml, {
         denied: true,
-        rowCount: 0,
-        deniedText: 'denied:A:0',
+        empty: false,
+        label: 'A',
+        rows: [],
       });
-      // Flips after claim switch branches and clean the server branch DOM.
-      expect(result.flips[0]).toMatchObject({
-        denied: true,
-        rowCount: 0,
-        deniedText: 'denied:A:0',
+      const deniedHost = deniedClaim.host;
+      const deniedState = state(deniedHost);
+      const deniedAdoption = {
+        sameNode:
+          deniedHost.shadowRoot!.querySelector('#denied') === deniedClaim.serverNodes.denied,
+      };
+
+      // 4. Claim → flip populated -> denied -> populated -> empty on the
+      //    populated host, tracking branch identity and live subscriptions.
+      const liveBeforeFlips = probe().subscriptions - probe().unsubscribed;
+      const flips: Array<BranchState & { live: number }> = [];
+      const flip = async (write: () => void): Promise<void> => {
+        write();
+        await win.__oeTick();
+        flips.push(state(populatedHost));
+      };
+      await flip(() => {
+        populatedHost.denied = true;
       });
-      expect(result.flips[1]).toMatchObject({ denied: false, rowCount: 2, rowIds: ['r1', 'r2'] });
-      expect(result.flips[2]).toMatchObject({ empty: true, rowCount: 0, emptyText: 'none' });
-      expect(result.afterPopulatedFlips).toMatchObject({
-        empty: true,
-        emptyText: 'none',
-        rowCount: 0,
+      await flip(() => {
+        populatedHost.denied = false;
       });
-      // The claimed server list and entry were removed from the DOM, not left
-      // behind under the new branch.
-      expect(result.serverListStillConnected).toBe(false);
-      expect(result.serverEntryStillConnected).toBe(false);
-      // Re-entering the populated branch after claim restores exactly the
-      // pre-flip subscription count: the disposed branch owners released their
-      // subscriptions and the rebuilt branch opened the same ones again.
-      expect(result.flips[1]!.live).toBe(result.liveBeforeFlips);
-      expect(result.afterPopulatedFlips!.live).toBe(result.flips[2]!.live);
-      // The flipped empty host reaches the populated branch and returns to the
-      // exact pre-flip subscription count when back on the empty branch.
-      expect(result.emptyHostFlip[0]).toMatchObject({ rowCount: 2, rowIds: ['r1', 'r2'] });
-      expect(result.emptyHostFlipBack).toMatchObject({ empty: true, emptyText: 'none' });
-      expect(result.emptyHostFlipBack!.live).toBe(result.liveBeforeEmptyHostFlip);
-    } finally {
-      await page.close();
-    }
+      await flip(() => {
+        populatedHost.empty = true;
+      });
+      const afterPopulatedFlips = state(populatedHost);
+      const serverListStillConnected = serverList !== null && populatedShadow.contains(serverList);
+      const serverEntryStillConnected =
+        serverEntry !== null && populatedShadow.contains(serverEntry);
+
+      // 5. Flip the claimed-empty host to the populated branch and back.
+      const emptyHostFlip: Array<BranchState & { live: number }> = [];
+      const liveBeforeEmptyHostFlip = probe().subscriptions - probe().unsubscribed;
+      emptyHost.rows = populatedRows;
+      emptyHost.empty = false;
+      await win.__oeTick();
+      emptyHostFlip.push(state(emptyHost));
+      emptyHost.empty = true;
+      emptyHost.rows = [];
+      await win.__oeTick();
+      const emptyHostFlipBack = state(emptyHost);
+
+      return {
+        errors: win.__oeErrors,
+        html: { emptyHtml, populatedHtml, deniedHtml },
+        states: {
+          empty: emptyState,
+          populated: populatedState,
+          denied: deniedState,
+        },
+        adoption: {
+          empty: emptyAdoption,
+          populated: populatedAdoption,
+          denied: deniedAdoption,
+        },
+        flips,
+        liveBeforeFlips,
+        afterPopulatedFlips,
+        serverListStillConnected,
+        serverEntryStillConnected,
+        liveBeforeEmptyHostFlip,
+        emptyHostFlip,
+        emptyHostFlipBack,
+      };
+    }, CLAIM_TAG);
+    expect(result.errors).toEqual([]);
+    // The server producer emits exactly the authored branch (SSR per branch).
+    const { emptyHtml, populatedHtml, deniedHtml } = result.html;
+    expect(emptyHtml).toContain('<p id="empty" class="empty">none</p>');
+    expect(emptyHtml).not.toContain('id="denied"');
+    expect(emptyHtml).not.toContain('data-id');
+    expect(populatedHtml).toContain('data-id="r1"');
+    expect(populatedHtml).toContain('data-id="r2"');
+    expect(populatedHtml).toContain('>One<');
+    expect(populatedHtml).toContain('>Two<');
+    expect(populatedHtml).not.toContain('none');
+    expect(deniedHtml).toMatch(
+      /denied:<!--oe:t:[0-9]+-->A<!--oe:\/t:[0-9]+-->:<!--oe:t:[0-9]+-->0<!--oe:\/t:[0-9]+-->/,
+    );
+    expect(deniedHtml).not.toContain('data-id');
+    // The claim ADOPTS the authored server nodes by identity (in-place
+    // adoption), not by re-mounting an equivalent tree.
+    expect(result.adoption).toEqual({
+      empty: { sameNode: true, connected: true },
+      populated: {
+        listSame: true,
+        entrySame: true,
+        listConnected: true,
+        entryConnected: true,
+      },
+      denied: { sameNode: true },
+    });
+    // The claim adopts the authored server branch, not a re-mount.
+    expect(result.states.empty).toMatchObject({
+      denied: false,
+      empty: true,
+      rowCount: 0,
+      emptyText: 'none',
+    });
+    expect(result.states.populated).toMatchObject({
+      denied: false,
+      empty: false,
+      rowCount: 2,
+      rowIds: ['r1', 'r2'],
+      labelText: 'A:0',
+    });
+    expect(result.states.denied).toMatchObject({
+      denied: true,
+      rowCount: 0,
+      deniedText: 'denied:A:0',
+    });
+    // Flips after claim switch branches and clean the server branch DOM.
+    expect(result.flips[0]).toMatchObject({
+      denied: true,
+      rowCount: 0,
+      deniedText: 'denied:A:0',
+    });
+    expect(result.flips[1]).toMatchObject({ denied: false, rowCount: 2, rowIds: ['r1', 'r2'] });
+    expect(result.flips[2]).toMatchObject({ empty: true, rowCount: 0, emptyText: 'none' });
+    expect(result.afterPopulatedFlips).toMatchObject({
+      empty: true,
+      emptyText: 'none',
+      rowCount: 0,
+    });
+    // The claimed server list and entry were removed from the DOM, not left
+    // behind under the new branch.
+    expect(result.serverListStillConnected).toBe(false);
+    expect(result.serverEntryStillConnected).toBe(false);
+    // Re-entering the populated branch after claim restores exactly the
+    // pre-flip subscription count: the disposed branch owners released their
+    // subscriptions and the rebuilt branch opened the same ones again.
+    expect(result.flips[1]!.live).toBe(result.liveBeforeFlips);
+    expect(result.afterPopulatedFlips!.live).toBe(result.flips[2]!.live);
+    // The flipped empty host reaches the populated branch and returns to the
+    // exact pre-flip subscription count when back on the empty branch.
+    expect(result.emptyHostFlip[0]).toMatchObject({ rowCount: 2, rowIds: ['r1', 'r2'] });
+    expect(result.emptyHostFlipBack).toMatchObject({ empty: true, emptyText: 'none' });
+    expect(result.emptyHostFlipBack!.live).toBe(result.liveBeforeEmptyHostFlip);
   });
 
   test('MOUNT + CLAIM: an else-if/else chain (terminal guard chain) renders and flips every mode', async () => {

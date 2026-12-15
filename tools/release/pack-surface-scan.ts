@@ -122,10 +122,12 @@ export function findUndocumentedSubpaths(
 ): PackSurfaceViolation[] {
   if (!exportsMap || typeof exportsMap !== 'object') return [];
   const violations: PackSurfaceViolation[] = [];
+  const names = new Set(readme.match(/[@\w./*-]+/g)?.map((word) => word.replace(/\.$/, '')));
   for (const subpath of Object.keys(exportsMap as Record<string, unknown>)) {
     if (subpath === '.') continue;
     const bare = subpath.replace(/^\.\//, '');
-    if (readme.includes(`${packageName}/${bare}`) || readme.includes(subpath)) continue;
+    if (names.has(`${packageName}/${bare}`) || names.has(subpath) || names.has('/' + bare))
+      continue;
     violations.push({
       packageName,
       path: 'README.md',
@@ -312,5 +314,68 @@ export function decodeText(data: Uint8Array): string | null {
     return new TextDecoder('utf-8', { fatal: true }).decode(data);
   } catch {
     return null;
+  }
+}
+
+/** Check installed-reference data as inert JSON. Only read package-local records. */
+export function verifyManual(read: (file: string) => string | undefined): void {
+  function json(file: string) {
+    const text = read(file);
+    if (!text) throw new Error(`Missing manual input: ${file}`);
+    return JSON.parse(text);
+  }
+  const pkg = json('package.json');
+  const key = './agent-docs.json';
+  const index = json('agent-docs.json');
+  if (index?.schema !== 1) throw new Error('Unsupported agent manual schema');
+  if (index.name !== pkg.name || index.version !== pkg.version)
+    throw new Error('Stale agent manual identity');
+  if (pkg.exports?.[key] !== key) throw new Error('Missing manual export');
+  for (const field of ['exports', 'main', 'types', 'engines', 'bin', 'customElements']) {
+    if (JSON.stringify(index[field]) !== JSON.stringify(pkg[field]))
+      throw new Error(`Stale agent manual ${field}`);
+  }
+  const imports = Object.entries(pkg.exports)
+    .filter(([path, target]) => path !== key && target)
+    .map(([path]) => pkg.name + path.slice(1));
+  if (!Array.isArray(index.tasks) || !index.tasks.length) throw new Error('Missing manual tasks');
+  for (const task of index.tasks) {
+    if (
+      typeof task?.file !== 'string' ||
+      !/^agent-docs(?:\/[\p{L}\p{N}_-][\p{L}\p{N}_.-]*)+\.json$/u.test(task.file) ||
+      typeof task.title !== 'string' ||
+      typeof task.lang !== 'string' ||
+      typeof task.anchor !== 'string' ||
+      typeof task.environment !== 'string' ||
+      !task.environment ||
+      !Array.isArray(task.symbols) ||
+      !task.symbols.length ||
+      [task.symbols, task.diagnostics ?? []].some(
+        (values) =>
+          !Array.isArray(values) || values.some((value) => typeof value !== 'string' || !value),
+      ) ||
+      [task.entry, task.command, task.dependency].filter((value) => value !== undefined).length !==
+        1 ||
+      !(task.entry || task.command || task.dependency) ||
+      (task.entry && !imports.includes(task.entry)) ||
+      (task.command &&
+        (typeof task.command !== 'string' || !Object.hasOwn(pkg.bin ?? {}, task.command))) ||
+      (task.dependency && typeof task.dependency !== 'string')
+    )
+      throw new Error('Invalid manual task or path');
+    const records = json(task.file);
+    if (
+      !Array.isArray(records) ||
+      records.filter((record) => record?.anchor === task.anchor).length !== 1 ||
+      !records.some((record) => record?.anchor === task.anchor && record.title === task.title) ||
+      records.some(
+        (record) =>
+          typeof record?.title !== 'string' ||
+          typeof record.anchor !== 'string' ||
+          typeof record.markdown !== 'string' ||
+          !record.markdown.trim(),
+      )
+    )
+      throw new Error(`Invalid manual records: ${task.file}`);
   }
 }

@@ -13,7 +13,7 @@ test('vite gate accepts the unified Vite 8 baseline', () => {
       {
         path: 'packages/router/package.json',
         imports: { vite: 'npm:vite@8.0.16' },
-        peerDependencies: { vite: 'npm:vite@^8.0.0' },
+        peerDependencies: { vite: 'npm:vite@>=8.0.0' },
       },
     ]),
   ).toEqual([]);

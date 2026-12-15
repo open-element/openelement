@@ -122,7 +122,7 @@ The repository fixture verifies the generated Worker over HTTP with Wrangler's l
 
 ### Dev server dependencies
 
-The optional Router dev server uses `@hono/vite-dev-server@^0.25.3` and `hono@^4.13.16` as dev dependencies. The starter includes the following settings.
+The optional Router dev server uses `@hono/vite-dev-server@>=0.25.3` and `hono@>=5.0.0` as dev dependencies. The starter includes the following settings.
 
 npm and Bun 1.4+ read nested `overrides` in the root `package.json`. Merge the following configuration, then run `npm install` or `bun install`.
 

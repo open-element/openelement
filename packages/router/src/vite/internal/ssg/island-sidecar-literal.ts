@@ -1,13 +1,16 @@
 /** The static-literal grammar the island sidecar reader accepts: AST helpers for primitive, array, record and property-table literals. */
 import ts from 'typescript';
 import { OpenElementError } from '@openelement/element';
-import { forbiddenSinkReason, isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
+import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import {
   ISLAND_PROPERTY_DEFAULT_MAX_DEPTH,
   ISLAND_PROPERTY_FIELDS,
   ISLAND_PROPERTY_NAME,
-  resolveIslandPropertyAttribute,
 } from '@openelement/protocol/island';
+import {
+  createIslandAttributeClaim,
+  normalizeIslandAttribute,
+} from '../../../internal/island-property-attributes.ts';
 import { checkIslandStyleList } from '../../../internal/island-style-specifiers.ts';
 import type { LocalIslandPropertyConfig, LocalIslandPropertyDefault } from './island-scanner.ts';
 
@@ -362,7 +365,7 @@ export function parseStaticPropertyTable(
   }
   const result: Record<string, LocalIslandPropertyConfig> = Object.create(null);
   const names = new Set<string>();
-  const attributes = new Set<string>();
+  const claimAttribute = createIslandAttributeClaim(context, staticOpenElementError);
   for (const [name, entry] of staticEntries(node)) {
     if (!ISLAND_PROPERTY_NAME.test(name)) {
       throw staticOpenElementError(
@@ -408,8 +411,8 @@ export function parseStaticPropertyTable(
           attribute = null;
           attributeExplicit = true;
         } else if (ts.isStringLiteral(raw) && raw.text.length > 0) {
-          const normalized = resolveIslandPropertyAttribute(name, raw.text);
-          if (normalized === null || !isSafeAttributeName(normalized)) {
+          const normalized = normalizeIslandAttribute(name, raw.text);
+          if (normalized === null) {
             throw staticOpenElementError(
               `${context}.${name}.attribute "${raw.text}" is not a safe HTML attribute name`,
             );
@@ -425,22 +428,8 @@ export function parseStaticPropertyTable(
         defaultValue = parseStaticPropertyDefault(sourceFile, raw, `${context}.${name}.default`);
       }
     }
-    if (reflect && attribute === null) {
-      throw staticOpenElementError(
-        `${context}.${name} cannot reflect without an attribute channel`,
-      );
-    }
-    const effectiveAttribute = resolveIslandPropertyAttribute(name, attribute);
-    if (effectiveAttribute !== null) {
-      if (attributes.has(effectiveAttribute)) {
-        throw staticOpenElementError(
-          `${context} declares attribute "${effectiveAttribute}" more than once`,
-        );
-      }
-      attributes.add(effectiveAttribute);
-    }
     result[name] = {
-      attribute: effectiveAttribute,
+      attribute: claimAttribute(name, attribute, reflect),
       attributeExplicit,
       reflect,
       ...(defaultValue === undefined ? {} : { default: defaultValue }),

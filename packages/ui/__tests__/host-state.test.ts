@@ -65,18 +65,18 @@ test('each host initializes its own slot and reset only releases that host', () 
 test('the copy-feedback timer is a scoped host slot, not a second WeakMap', () => {
   vi.useFakeTimers();
   const host = { copyLabel: '' } as unknown as HTMLElement & { copyLabel: string };
-  scheduleCopyReset(host);
+  scheduleCopyReset(host, 'Retry');
   expect(hostStateSlotCount(host)).toBe(1);
   // Re-arming replaces the pending timer instead of stacking one.
-  scheduleCopyReset(host);
+  scheduleCopyReset(host, 'Retry');
   expect(hostStateSlotCount(host)).toBe(1);
   vi.advanceTimersByTime(2000);
-  expect(host.copyLabel).toEqual('Copy');
+  expect(host.copyLabel).toEqual('Retry');
   expect(hostStateSlotCount(host)).toBeGreaterThanOrEqual(0);
   // Reset drops the slot; a later schedule still works.
   resetHostState(host);
   expect(hostStateSlotCount(host)).toBe(0);
-  scheduleCopyReset(host);
+  scheduleCopyReset(host, 'Retry');
   expect(hostStateSlotCount(host)).toBe(1);
   cancelCopyReset(host);
   expect(hostStateSlotCount(host)).toBe(1); // the slot stays, holding `undefined`

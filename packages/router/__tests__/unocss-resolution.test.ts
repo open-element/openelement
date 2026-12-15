@@ -24,7 +24,7 @@ import {
   createStyleBuildIntegration,
   declaredUnocssConfig,
 } from '../src/vite/internal/style-provider.ts';
-import { resolveStylePlan, type ResolvedStyleSelection } from '../src/vite/internal/style-plan.ts';
+import { resolveStylePlan } from '../src/vite/internal/style-plan.ts';
 import { createUnocssTestApp } from './unocss-test-app.ts';
 
 /** The synthesized application root the adapter resolves the engine from. */
@@ -42,76 +42,41 @@ async function errorCodeOf(run: () => unknown): Promise<string | undefined> {
   }
 }
 
-/** One integration over the fixture's own declaration, with a theme override. */
-async function withTheme(
-  theme: readonly string[],
-  sources: Array<[string, string]> = [],
-): Promise<{
-  plan: ResolvedStyleSelection;
-  integration: Awaited<ReturnType<typeof createStyleBuildIntegration>>;
-  document: () => Promise<string>;
-}> {
-  const declaration = { theme: [...theme] };
-  const plan = resolveStylePlan({
-    root: app.root,
-    tailwind: undefined,
-    unocss: declaration,
-    declarations: [],
-  });
-  const integration = await createStyleBuildIntegration({
+function fixtureOptions(unocss: { config?: string; theme?: string[] } = {}) {
+  const plan = resolveStylePlan({ root: app.root, tailwind: undefined, unocss, declarations: [] });
+  return {
     root: app.root,
     plan: plan!,
-    unocss: declaration,
+    unocss,
     componentSheetCandidates: () => [],
     documentCandidates: () => [],
     sources: () => new Map(),
-  });
-  return {
-    plan: plan!,
-    integration,
-    document: async () =>
-      await integration.provider.compileDocument!({
-        candidates: [],
-        sources: sources,
-      }),
   };
 }
 
-test.afterAll(async () => {
-  await rm(SCRATCH, { recursive: true, force: true });
-  app.cleanup();
-});
-
-/** One integration over the fixture's engine, with no theme override. */
-async function integrationForFixture(): Promise<
-  Awaited<ReturnType<typeof createStyleBuildIntegration>>
-> {
-  const declaration = {};
-  const plan = resolveStylePlan({
-    root: app.root,
-    tailwind: undefined,
-    unocss: declaration,
-    declarations: [],
-  });
-  return await createStyleBuildIntegration({
-    root: app.root,
-    plan: plan!,
-    unocss: declaration,
-    componentSheetCandidates: () => [],
-    documentCandidates: () => [],
-    sources: () => new Map(),
-  });
+async function withTheme(entry: string, files?: Record<string, string | Uint8Array>) {
+  if (files) {
+    await mkdir(SCRATCH, { recursive: true });
+    for (const [file, contents] of Object.entries(files)) {
+      await writeFile(join(SCRATCH, file), contents);
+    }
+  }
+  const source = files ? `.probe-${process.pid}/${entry}` : entry;
+  const integration = await createStyleBuildIntegration(fixtureOptions({ theme: [source] }));
+  return {
+    integration,
+    document: () => integration.provider.compileDocument!({ candidates: [], sources: [] }),
+  };
 }
 
+test.afterEach(() => rm(SCRATCH, { recursive: true, force: true }));
+test.afterAll(() => app.cleanup());
+
 test('an imported theme source is resolved and inlined depth-first', async () => {
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'palette.css'), ':root { --probe-palette: 1; }\n', 'utf8');
-  await writeFile(
-    join(SCRATCH, 'roles.css'),
-    "@import './palette.css';\n:root { --color-primary: var(--probe-palette); }\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/roles.css`]);
+  const { document } = await withTheme('roles.css', {
+    'palette.css': ':root { --probe-palette: 1; }\n',
+    'roles.css': "@import './palette.css';\n:root { --color-primary: var(--probe-palette); }\n",
+  });
   const css = await document();
   expect(css, 'the imported file was inlined').toContain('--probe-palette: 1');
   expect(css, 'the importer’s own rule survived').toContain(
@@ -123,10 +88,10 @@ test('an imported theme source is resolved and inlined depth-first', async () =>
 });
 
 test('a cycle is broken, not followed forever', async () => {
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'a.css'), "@import './b.css';\n:root { --probe-a: 1; }\n", 'utf8');
-  await writeFile(join(SCRATCH, 'b.css'), "@import './a.css';\n:root { --probe-b: 1; }\n", 'utf8');
-  const { document } = await withTheme([`.probe-${process.pid}/a.css`]);
+  const { document } = await withTheme('a.css', {
+    'a.css': "@import './b.css';\n:root { --probe-a: 1; }\n",
+    'b.css': "@import './a.css';\n:root { --probe-b: 1; }\n",
+  });
   const css = await document();
   expect(css, 'both files contributed').toContain('--probe-a: 1');
   expect(css, 'both files contributed').toContain('--probe-b: 1');
@@ -136,13 +101,10 @@ test('a cycle is broken, not followed forever', async () => {
 });
 
 test('an @import the browser owns is left exactly as written', async () => {
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(
-    join(SCRATCH, 'remote.css'),
-    "@import url('https://example.invalid/fonts.css');\n@import '/local-public.css';\n:root { --probe-remote: 1; }\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/remote.css`]);
+  const { document } = await withTheme('remote.css', {
+    'remote.css':
+      "@import url('https://example.invalid/fonts.css');\n@import '/local-public.css';\n:root { --probe-remote: 1; }\n",
+  });
   const css = await document();
   expect(css, 'a scheme URL is not this device’s to resolve').toContain(
     'https://example.invalid/fonts.css',
@@ -155,14 +117,11 @@ test('an @import with a layer() condition is inlined INTO that layer', async () 
   // bare import: dropping the condition would put the child's rules in the
   // wrong cascade layer, and failing to match the statement at all leaves the
   // child out of the sheet entirely — the roles it declares simply vanish.
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'layer-child.css'), ':root { --probe-layered: 1; }\n', 'utf8');
-  await writeFile(
-    join(SCRATCH, 'layer-entry.css'),
-    "@import './layer-child.css' layer(tokens);\n:root { --probe-layer-entry: 1; }\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/layer-entry.css`]);
+  const { document } = await withTheme('layer-entry.css', {
+    'layer-child.css': ':root { --probe-layered: 1; }\n',
+    'layer-entry.css':
+      "@import './layer-child.css' layer(tokens);\n:root { --probe-layer-entry: 1; }\n",
+  });
   const css = await document();
   expect(css, 'the child was inlined').toContain('--probe-layered: 1');
   expect(css, 'the condition survived as the at-rule it means').toMatch(
@@ -177,14 +136,11 @@ test('an @import with a layer() condition is inlined INTO that layer', async () 
 });
 
 test('an @import with supports() and media conditions keeps both', async () => {
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'cond-child.css'), ':root { --probe-cond: 1; }\n', 'utf8');
-  await writeFile(
-    join(SCRATCH, 'cond-entry.css'),
-    "@import './cond-child.css' supports(display: grid) screen and (min-width: 40em);\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/cond-entry.css`]);
+  const { document } = await withTheme('cond-entry.css', {
+    'cond-child.css': ':root { --probe-cond: 1; }\n',
+    'cond-entry.css':
+      "@import './cond-child.css' supports(display: grid) screen and (min-width: 40em);\n",
+  });
   const css = await document();
   expect(css, 'the child was inlined').toContain('--probe-cond: 1');
   expect(css, 'the media condition survived').toMatch(
@@ -196,10 +152,10 @@ test('an @import with supports() and media conditions keeps both', async () => {
 });
 
 test('an anonymous layer condition is transcribed too', async () => {
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'anon-child.css'), ':root { --probe-anon: 1; }\n', 'utf8');
-  await writeFile(join(SCRATCH, 'anon-entry.css'), "@import './anon-child.css' layer;\n", 'utf8');
-  const { document } = await withTheme([`.probe-${process.pid}/anon-entry.css`]);
+  const { document } = await withTheme('anon-entry.css', {
+    'anon-child.css': ':root { --probe-anon: 1; }\n',
+    'anon-entry.css': "@import './anon-child.css' layer;\n",
+  });
   const css = await document();
   expect(css, 'the child was inlined').toContain('--probe-anon: 1');
   expect(css, 'the anonymous layer survived').toMatch(/@layer\s*\{[\s\S]*--probe-anon/);
@@ -216,23 +172,19 @@ test("a theme source's relative url() target resolves from the sheet's compile b
   // bytes as a real asset and resolves the reference to that asset's URL.
   // Everything else — data URLs, fragments, root-absolute and scheme targets —
   // stays exactly as the source wrote it.
-  await mkdir(SCRATCH, { recursive: true });
   const pictureBytes = Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>\n',
     'utf8',
   );
-  await writeFile(join(SCRATCH, 'picture.svg'), pictureBytes);
-  await writeFile(
-    join(SCRATCH, 'painted.css'),
-    [
+  const { integration, document } = await withTheme('painted.css', {
+    'picture.svg': pictureBytes,
+    'painted.css': [
       ".probe-paint { background-image: url('./picture.svg'); }",
       ".probe-data { background-image: url('data:image/gif;base64,R0lGOD'); }",
       ".probe-public { background-image: url('/probe-public.svg'); }",
       '',
     ].join('\n'),
-    'utf8',
-  );
-  const { integration, document } = await withTheme([`.probe-${process.pid}/painted.css`]);
+  });
   const css = await document();
   const rebased = `url('../.probe-${process.pid}/picture.svg')`;
   expect(css, 'the target is rebased onto the compile base, still relative').toContain(rebased);
@@ -311,18 +263,11 @@ test('a percent-encoded relative url() target names its file and is rebased too'
   // file on disk is moved onto the compile base" — the encoded spelling names
   // that file, so leaving it as written pointed the generated sheet at the
   // sheet's own directory (a request nothing answers).
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(
-    join(SCRATCH, 'probe swatch.svg'),
-    '<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>\n',
-    'utf8',
-  );
-  await writeFile(
-    join(SCRATCH, 'encoded.css'),
-    ".probe-encoded { background-image: url('./probe%20swatch.svg'); }\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/encoded.css`]);
+  const { document } = await withTheme('encoded.css', {
+    'probe swatch.svg':
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>\n',
+    'encoded.css': ".probe-encoded { background-image: url('./probe%20swatch.svg'); }\n",
+  });
   const css = await document();
   expect(css, 'the encoded target was rebased onto its real file').toContain(
     `url('../.probe-${process.pid}/probe swatch.svg')`,
@@ -337,18 +282,14 @@ test('a string is data, not syntax: at-rule spelling inside one is inert', async
   // does not exist, so a scan that read it as syntax would try to resolve
   // `./never-on-disk.css` and fail the compile. The strings are data; the file
   // is never touched and both reach the sheet byte for byte.
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(
-    join(SCRATCH, 'strings.css'),
-    [
+  const { document } = await withTheme('strings.css', {
+    'strings.css': [
       '.probe-theme::before { content: "@theme"; }',
       '.probe-import::before { content: "@import \'./never-on-disk.css\';"; }',
       ':root { --probe-string-safe: 1; }',
       '',
     ].join('\n'),
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/strings.css`]);
+  });
   const css = await document();
   expect(css, 'a string that spells @theme is a string').toContain('"@theme"');
   expect(css, 'a string that spells an @import is a string').toContain(
@@ -358,19 +299,15 @@ test('a string is data, not syntax: at-rule spelling inside one is inert', async
 });
 
 test('a comment is not syntax: @theme and @import inside one are inert', async () => {
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(
-    join(SCRATCH, 'commented.css'),
-    [
+  const { document } = await withTheme('commented.css', {
+    'commented.css': [
       '/* Tailwind users write @theme { --color-primary: red; } here.',
       "   A commented-out import follows: @import './nowhere.css'; */",
       ':root { --probe-commented: 1; }',
       '/* a trailing comment mentioning @theme again */',
       '',
     ].join('\n'),
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/commented.css`]);
+  });
   const css = await document();
   expect(css, 'the real declaration reached the sheet').toContain('--probe-commented: 1');
   expect(css, 'the comment is still a comment').toContain('@theme { --color-primary: red; }');
@@ -386,16 +323,12 @@ test('a diamond inlines every occurrence — a repeat is not a cycle', async () 
   // ("inlined exactly once") was the adapter's old dedup rule leaking into the
   // test, not a property of CSS; see the two-layers case below for the shape
   // the dedup broke.
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'shared.css'), ':root { --probe-shared: 1; }\n', 'utf8');
-  await writeFile(join(SCRATCH, 'left.css'), "@import './shared.css';\n", 'utf8');
-  await writeFile(join(SCRATCH, 'right.css'), "@import './shared.css';\n", 'utf8');
-  await writeFile(
-    join(SCRATCH, 'diamond.css'),
-    "@import './left.css';\n@import './right.css';\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/diamond.css`]);
+  const { document } = await withTheme('diamond.css', {
+    'shared.css': ':root { --probe-shared: 1; }\n',
+    'left.css': "@import './shared.css';\n",
+    'right.css': "@import './shared.css';\n",
+    'diamond.css': "@import './left.css';\n@import './right.css';\n",
+  });
   const css = await document();
   expect(
     css.split('--probe-shared: 1').length - 1,
@@ -413,14 +346,10 @@ test('the same file imported into two layers lands in both (CSS Cascade 5)', asy
   // layer(b) empty — the file's rules exist in layer(a) only, which is not
   // what the source says. Per CSS Cascade 5's import processing each import
   // occurrence participates independently; the bytes may be read once.
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'twice.css'), ':root { --probe-twice: 1; }\n', 'utf8');
-  await writeFile(
-    join(SCRATCH, 'two-layers.css'),
-    "@import './twice.css' layer(a);\n@import './twice.css' layer(b);\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/two-layers.css`]);
+  const { document } = await withTheme('two-layers.css', {
+    'twice.css': ':root { --probe-twice: 1; }\n',
+    'two-layers.css': "@import './twice.css' layer(a);\n@import './twice.css' layer(b);\n",
+  });
   const css = await document();
   const layerA = css.indexOf('@layer a');
   const layerB = css.indexOf('@layer b');
@@ -440,14 +369,10 @@ test('a plain CSS-relative @import resolves against its importer, not only "./"'
   // `@import 'colors.css'` names the sibling file exactly like
   // `@import './colors.css'` does. Treating the dot-less form as a package
   // specifier only made a legal CSS file fail the whole compile.
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'plain-child.css'), ':root { --probe-plain-child: 1; }\n', 'utf8');
-  await writeFile(
-    join(SCRATCH, 'plain-parent.css'),
-    "@import 'plain-child.css';\n:root { --probe-plain-parent: 1; }\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/plain-parent.css`]);
+  const { document } = await withTheme('plain-parent.css', {
+    'plain-child.css': ':root { --probe-plain-child: 1; }\n',
+    'plain-parent.css': "@import 'plain-child.css';\n:root { --probe-plain-parent: 1; }\n",
+  });
   const css = await document();
   expect(css, 'the CSS-relative import was inlined').toContain('--probe-plain-child: 1');
   expect(css, 'the importing source compiled too').toContain('--probe-plain-parent: 1');
@@ -459,32 +384,24 @@ test('the modular Open Props sources inline their plain-relative import chain', 
   // BUNDLED `open-props/style` (no imports) ever worked; the modular tree the
   // package also ships is the consumer-form proof of the CSS rule above.
   const modularIndex = join(app.root, 'node_modules', 'open-props', 'src', 'index.css');
-  const { document } = await withTheme([modularIndex]);
+  const { document } = await withTheme(modularIndex);
   const css = await document();
   expect(css, 'the deep import chain was inlined').toContain('--font-system-ui:');
   expect(css, 'no @import statement survives the inlining').not.toMatch(/^@import/m);
 });
 
 test('a local @import that cannot be resolved fails closed', async () => {
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(
-    join(SCRATCH, 'broken.css'),
-    "@import './nowhere.css';\n:root { --probe-broken: 1; }\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/broken.css`]);
+  const { document } = await withTheme('broken.css', {
+    'broken.css': "@import './nowhere.css';\n:root { --probe-broken: 1; }\n",
+  });
   expect(await errorCodeOf(document)).toBe(PresetErrorCode.TAILWIND_SOURCE_UNRESOLVED);
 });
 
 test('an imported file carrying @theme is refused too, not only the entry', async () => {
-  await mkdir(SCRATCH, { recursive: true });
-  await writeFile(join(SCRATCH, 'tailwind-format.css'), '@theme { --color-x: red; }\n', 'utf8');
-  await writeFile(
-    join(SCRATCH, 'entry.css'),
-    "@import './tailwind-format.css';\n:root { --probe-entry: 1; }\n",
-    'utf8',
-  );
-  const { document } = await withTheme([`.probe-${process.pid}/entry.css`]);
+  const { document } = await withTheme('entry.css', {
+    'tailwind-format.css': '@theme { --color-x: red; }\n',
+    'entry.css': "@import './tailwind-format.css';\n:root { --probe-entry: 1; }\n",
+  });
   expect(await errorCodeOf(document)).toBe(PresetErrorCode.UNOCSS_THEME_SOURCE_INCOMPATIBLE);
 });
 
@@ -502,7 +419,7 @@ test('the first-party package is refused under UnoCSS by code, never half-styled
     '"./src/theme.css"',
   );
   expect(readFileSync(join(uiRoot, 'src/theme.css'), 'utf8')).toContain('@theme');
-  const { document } = await withTheme([join(uiRoot, 'src/theme.css')]);
+  const { document } = await withTheme(join(uiRoot, 'src/theme.css'));
   expect(await errorCodeOf(document)).toBe(PresetErrorCode.UNOCSS_THEME_SOURCE_INCOMPATIBLE);
 });
 
@@ -512,23 +429,8 @@ test('a configuration the engine rejects is a coded failure, not a crash', async
   // A preset that is not a preset: the official loader returns it happily and
   // the generator refuses it, which is exactly the boundary under test.
   await writeFile(config, 'export default { presets: [42] };\n', 'utf8');
-  const declaration = { config };
-  const plan = resolveStylePlan({
-    root: app.root,
-    tailwind: undefined,
-    unocss: declaration,
-    declarations: [],
-  });
-  const code = await errorCodeOf(() =>
-    createStyleBuildIntegration({
-      root: app.root,
-      plan: plan!,
-      unocss: declaration,
-      componentSheetCandidates: () => [],
-      documentCandidates: () => [],
-      sources: () => new Map(),
-    }),
-  );
+  const options = fixtureOptions({ config });
+  const code = await errorCodeOf(() => createStyleBuildIntegration(options));
   expect(code).toBe(PresetErrorCode.UNOCSS_CONFIG_UNLOADABLE);
 });
 
@@ -536,7 +438,7 @@ test('an absolute theme-source path resolves without the app root', async () => 
   await mkdir(SCRATCH, { recursive: true });
   const absolute = join(SCRATCH, 'absolute.css');
   await writeFile(absolute, ':root { --probe-absolute: 1; }\n', 'utf8');
-  const { document } = await withTheme([absolute]);
+  const { document } = await withTheme(absolute);
   const css = await document();
   expect(css, 'an absolute path is read as one').toContain('--probe-absolute: 1');
 });
@@ -548,7 +450,7 @@ test('an opaque candidate with no utility behind it compiles to an empty sheet',
   // the adapter must deliver the empty sheet that answer describes rather than
   // diagnosing it as a broken pipeline. A candidate count is not evidence that
   // a rule must exist.
-  const integration = await integrationForFixture();
+  const integration = await createStyleBuildIntegration(fixtureOptions());
   const css = await integration.provider.compileComponents({
     candidates: ['my-semantic-hook'],
     sources: new Map(),
@@ -557,7 +459,7 @@ test('an opaque candidate with no utility behind it compiles to an empty sheet',
 });
 
 test('a candidate the engine CAN compile still produces its sheet', async () => {
-  const integration = await integrationForFixture();
+  const integration = await createStyleBuildIntegration(fixtureOptions());
   const css = await integration.provider.compileComponents({
     candidates: ['my-semantic-hook', 'gap-2'],
     sources: new Map(),
@@ -580,21 +482,7 @@ test('a document sheet that compiles to nothing at all is a coded failure', asyn
     "export default { presets: [{ name: 'probe-empty' }], theme: {} };\n",
     'utf8',
   );
-  const declaration = { config };
-  const plan = resolveStylePlan({
-    root: app.root,
-    tailwind: undefined,
-    unocss: declaration,
-    declarations: [],
-  });
-  const integration = await createStyleBuildIntegration({
-    root: app.root,
-    plan: plan!,
-    unocss: declaration,
-    componentSheetCandidates: () => [],
-    documentCandidates: () => [],
-    sources: () => new Map(),
-  });
+  const integration = await createStyleBuildIntegration(fixtureOptions({ config }));
   const code = await errorCodeOf(() =>
     integration.provider.compileDocument!({ candidates: [], sources: new Map() }),
   );

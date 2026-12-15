@@ -63,8 +63,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import process from 'node:process';
-import { emitSummary } from './checker-io.ts';
-import { fileURLToPath } from 'node:url';
+import { checkerRootArg, emitSummary } from './checker-io.ts';
 import type { SeamCheckOptions } from './check-seams-rows.ts';
 import type { SeamReport, SeamViolation } from './check-seams-evidence.ts';
 import {
@@ -146,12 +145,7 @@ export function formatSeamsSummary(report: SeamReport): string {
 }
 
 function main(): void {
-  const arg = process.argv.slice(2).find((token) => token.startsWith('--root='));
-  const root = resolve(
-    arg !== undefined
-      ? arg.slice('--root='.length)
-      : fileURLToPath(new URL('../..', import.meta.url)),
-  );
+  const root = resolve(checkerRootArg(process.argv.slice(2)));
   const report = checkSeams(root);
   if (report.violations.length > 0) {
     console.error(`seams:check: ${report.violations.length} violation(s) in ${SEAMS_PATH}:`);

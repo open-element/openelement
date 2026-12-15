@@ -28,6 +28,7 @@
  */
 
 import { expect, test } from 'vitest';
+import { defineIslandConfig } from '../src/index.ts';
 import { readIslandConfig } from '../src/vite/internal/ssg/route-scanner.ts';
 import { typescriptParser } from '../../compiler/src/internal/compiler/semantic-core/parse-module.ts';
 import { readIslandMetadata } from '../../compiler/src/internal/compiler/semantic-ir/generated-element/site.ts';
@@ -491,4 +492,27 @@ test('the delegatesFocus vocabulary is a boolean and needs a shadow root', () =>
   expect(withoutShadow.kind).toBe('rejected');
   const light = compilerOutcome(module("root: 'light', delegatesFocus: true"));
   expect(light.kind).toBe('rejected');
+});
+
+test('attribute ownership agrees across runtime, scanner and compiler for implicit names', () => {
+  for (const [attribute, expected] of [
+    ['CARD-TITLE', 'rejected'],
+    [false, 'read'],
+  ] as const) {
+    const properties = { cardTitle: {}, label: { attribute } };
+    const source = module(`properties: ${JSON.stringify(properties)}`);
+    for (const read of [scannerOutcome, compilerOutcome]) {
+      const outcome = read(source);
+      expect(outcome.kind).toBe(expected);
+      if (outcome.kind === 'rejected') expect(outcome.reason).toContain('card-title');
+      else
+        expect(outcome.facts.properties).toEqual([
+          ['cardTitle', { attribute: 'card-title', attributeExplicit: false, reflect: false }],
+          ['label', { attribute: null, attributeExplicit: true, reflect: false }],
+        ]);
+    }
+    const configure = () => defineIslandConfig({ properties, hydrate: 'idle' });
+    if (expected === 'read') expect(configure).not.toThrow();
+    else expect(configure).toThrow('declare attribute "card-title" more than once');
+  }
 });

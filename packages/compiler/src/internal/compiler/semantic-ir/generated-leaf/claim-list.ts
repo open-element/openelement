@@ -27,7 +27,7 @@ import {
   emitDependencySubscriptions,
   registerRefresh,
 } from './emission.ts';
-import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
+import { type ElementContext } from './structure.ts';
 import {
   emitEntryBuilder,
   emitEntryLocalBindings,
@@ -37,7 +37,13 @@ import {
   type ListEntryFacts,
 } from './mount-emission.ts';
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
-import { claimError, claimErrorFrom, emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
+import {
+  beginClaimChunk,
+  claimError,
+  claimErrorFrom,
+  emitPhase2Steps,
+  prepareClaimSlot,
+} from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 import { closeListInput, openListInput } from './list-input-emission.ts';
 import {
@@ -476,18 +482,8 @@ function emitClaimEntryBuilder(
   const params = `${itemParam}${hasIndex ? `, ${indexParam}` : ''}${entryValuesParameter(locals)}`;
   push(state, `function ${functionName}(${scopeParam}, ${cursorParam}, ${params}) {`, anchor);
   state.indent += 1;
-  const outerScope = state.scopeVar;
-  const outerOrdinals = state.textOrdinals;
-  const outerShared = state.claimCursorShared;
-  const outerActivation = state.claimActivationVar;
-  const outerAdopted = state.claimAdoptedVar;
-  const outerEntry = state.claimEntry;
   const outerGuardLocals = state.guardLocals;
-  state.scopeVar = scopeParam;
-  state.claimCursorShared = false;
-  state.claimActivationVar = null;
   const entryState = { refreshes: [] as string[], activate: [] as Array<() => void> };
-  state.claimEntry = entryState;
   const outerEntryName = state.entryNames.has(itemName);
   state.entryNames.add(itemName);
   const outerIndexName = hasIndex && state.entryNames.has(indexName);
@@ -498,29 +494,17 @@ function emitClaimEntryBuilder(
       ...locals.map((local) => bindingKey(local.binding)),
     ]);
   }
-  const prepared = emissionNodes(state, nodes);
-  state.textOrdinals = textSlotOrdinals(prepared);
-  const nodesVar = nextName(state, 'entryNodes');
-  const directComponent = prepared.some(({ kind }) => kind === 'component-ref');
-  if (directComponent) state.claimAdoptedVar = nodesVar;
-  push(state, `const ${nodesVar} = [];`);
+  const { nodesVar, phase2, adopt, restore } = beginClaimChunk(
+    state,
+    scopeParam,
+    entryState,
+    nodes,
+    'entryNodes',
+  );
   push(state, `let ${itemName} = ${itemParam};`);
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
   const rebindLocals = emitEntryLocalBindings(state, locals ?? [], prebound);
-  const phase2: Array<() => void> = [];
-  walk(
-    state,
-    prepared,
-    cursorParam,
-    path,
-    records,
-    phase2,
-    (name) => push(state, `${nodesVar}.push(${name});`),
-    (name, condition) => push(state, `if (${condition}) ${nodesVar}.push(${name});`),
-    directComponent ? `(${cursorParam}.node?.parentNode ?? null)` : 'null',
-    directComponent,
-    context,
-  );
+  adopt(walk, cursorParam, path, records, context);
   // The slot refreshes are emitted at the builder scope, not inside `activate`;
   // `update(next)` must be able to call the same closures after rebinding item.
   emitPhase2Steps(state, phase2);
@@ -544,12 +528,7 @@ function emitClaimEntryBuilder(
   if (!outerEntryName) state.entryNames.delete(itemName);
   if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
   state.guardLocals = outerGuardLocals;
-  state.textOrdinals = outerOrdinals;
-  state.claimCursorShared = outerShared;
-  state.claimActivationVar = outerActivation;
-  state.claimAdoptedVar = outerAdopted;
-  state.claimEntry = outerEntry;
-  state.scopeVar = outerScope;
+  restore();
   state.indent -= 1;
   push(state, '}');
 }

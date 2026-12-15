@@ -487,10 +487,7 @@ export async function flushBrowserNavigation(): Promise<void> {
 // ─── Adversarial dispose / guard-failure coverage (#1146, area 3) ───
 
 /**
- * Process-level unhandledRejection trap (#1146-3d) — the node-host equivalent
- * of the former Deno-global 'unhandledrejection' listener: a registered
- * process handler keeps the run alive (node's default crash-on-unhandled is
- * suppressed) while the assertions report failures.
+ * Capture unhandled rejections so the assertions can report them (#1146-3d).
  */
 export function trapUnhandledRejections(): { rejections: unknown[]; restore(): void } {
   const rejections: unknown[] = [];

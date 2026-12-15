@@ -50,6 +50,27 @@ function occurrences(haystack: string, needle: string): number {
 
 // The browser vertical drives successful spreads through mount and claim.
 describe('JSX spread — generated write count', () => {
+  test('retains Alpha19 direct object spreads on a let binding', () => {
+    compileElement(
+      sidecar('page-spread', "name: { default: '' }") +
+        'export default function Page(props: { name: string }) { let attrs = { title: props.name }; return <p {...attrs}/>; }',
+      'page-spread',
+    );
+  });
+
+  test('retains safe conditional aliases, sibling spreads and member reads', () => {
+    compileElement(
+      sidecar('page-spread', 'on: { default: false }') +
+        `export default function Page(props: {on: boolean}) {
+          const base = {title: 'one'};
+          const sibling = base;
+          const attrs = props.on ? base : {title: 'two'};
+          return <p {...attrs} data-name={base.title}><span {...sibling}/></p>;
+        }`,
+      'page-spread',
+    );
+  });
+
   test('left-to-right override keeps exactly one writer per DOM name', () => {
     const source =
       sidecar('page-spread-override', SPREAD_PROPERTIES) +
@@ -136,6 +157,30 @@ describe('JSX spread — source-located refusals', () => {
     });
   }
 
+  test.each([
+    'Object.assign(base, {title: "changed"})',
+    'Object.assign(attrs, {id: "added"})',
+    'Object.assign(sibling, {id: "added"})',
+    'Object.assign((base as object), {id: "added"})',
+    '(base.title = "changed")',
+    'delete sibling["title"]',
+  ])('refuses an unstable spread after %s', (mutation) => {
+    const source =
+      sidecar('page-spread', 'on: { default: false }') +
+      `export default function Page(props: {on: boolean}) {
+        const base = {title: 'one'};
+        const attrs = props.on ? base : {title: 'two'};
+        const link = base;
+        const sibling = link;
+        const result = ${mutation};
+        return <p {...attrs}/>;
+      }`;
+    expect(compileError(source).diagnostics[0]).toMatchObject({
+      code: 'OEC9042',
+      message: expect.stringContaining('statically determinable key set'),
+    });
+  });
+
   test('a copied props object that escapes cannot forward trusted children', () => {
     const source =
       sidecar('page-spread-escaped', '') +
@@ -192,6 +237,12 @@ describe('JSX spread — keys that are not statically provable (recipe lane)', (
       label: 'untyped props record',
       source: 'export function C(props) {\n  return <input {...props} />;\n}\n',
       message: 'no type annotation',
+    },
+    {
+      label: 'conditional with absent key',
+      source:
+        'export function C(props: {on: boolean}) { const a = props.on ? { title: "on" } : {}; return <input title="base" {...a} />; }',
+      message: 'same keys',
     },
     {
       label: 'imported object source',

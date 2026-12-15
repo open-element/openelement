@@ -2,7 +2,7 @@
   "$comment": "GENERATED FILE - do not edit. Regenerate with: pnpm --filter @openelement/ui run generate:ui-manifest (drift gate: ui-manifest:check).",
   "schemaVersion": "1.0.0",
   "packageName": "@openelement/ui",
-  "version": "1.0.0-alpha.19",
+  "version": "1.0.0-alpha.20",
   "description": "Semantic Web Component library for openElement",
   "author": "openElement",
   "license": "MIT",
@@ -246,6 +246,13 @@
       "tagName": "open-code-block",
       "className": "OpenCodeBlockElement",
       "description": "Code block with a copy button.",
+      "propertyOnly": [
+        {
+          "name": "copyLabel",
+          "type": "string",
+          "default": "Copy"
+        }
+      ],
       "slots": [
         {
           "name": ""
@@ -361,6 +368,13 @@
       "tagName": "open-dropdown",
       "className": "OpenDropdownElement",
       "description": "Popover-API dropdown with CSS Anchor Positioning placement.",
+      "propertyOnly": [
+        {
+          "name": "anchorName",
+          "type": "string",
+          "default": ""
+        }
+      ],
       "slots": [
         {
           "name": ""

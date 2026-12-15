@@ -27,7 +27,8 @@
  * classes — it is generated from the element's own `@element` meta, not
  * hand-copied.
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { syncModules } from './lib/generated-files.ts';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
@@ -155,6 +156,7 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
       hydrate: String(openElement.hydrate ?? ''),
       status: String(openElement.status ?? ''),
       module: String(openElement.module ?? ''),
+      propertyOnly: (declaration.propertyOnly ?? []) as unknown[],
       attributes: (declaration.attributes ?? []) as unknown[],
       events: (declaration.events ?? []) as unknown[],
       slots: (declaration.slots ?? []) as unknown[],
@@ -168,7 +170,6 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
 }
 
 if (import.meta.main) {
-  const check = process.argv.slice(2).includes('--check');
   const build = await buildApiReference();
   if (build.failures.length > 0) {
     console.error('API reference validation failed:');
@@ -176,25 +177,8 @@ if (import.meta.main) {
     process.exit(1);
   }
   const module = renderApiReferenceModule(build);
-  if (check) {
-    let existing: string;
-    try {
-      existing = await readFile(join(repoRoot, API_REFERENCE_ARTIFACT), 'utf8');
-    } catch {
-      console.error(
-        `${API_REFERENCE_ARTIFACT} is missing; run pnpm --filter @openelement/www run generate:api-reference`,
-      );
-      process.exit(1);
-    }
-    if (existing !== module) {
-      console.error(
-        `${API_REFERENCE_ARTIFACT} is stale; run pnpm --filter @openelement/www run generate:api-reference`,
-      );
-      process.exit(1);
-    }
-    console.log(`API reference check passed (${API_REFERENCE_ARTIFACT} is byte-identical).`);
-  } else {
-    await writeFile(join(repoRoot, API_REFERENCE_ARTIFACT), module);
+  const path = join(repoRoot, API_REFERENCE_ARTIFACT);
+  if (await syncModules('api-reference', new Map([[path, module]]))) {
     const exportCount = build.packages.reduce(
       (sum, pkg) => sum + pkg.subpaths.reduce((inner, sub) => inner + sub.exports.length, 0),
       0,

@@ -1,7 +1,7 @@
 /**
  * Runtime adapter protocol.
  *
- * Replacement boundary for Nitro, Workers, Node, Deno, or future
+ * Replacement boundary for Nitro, Workers, Node, or future
  * fetch-compatible runtimes. Preserves openElement semantics while leaving
  * concrete server engines outside this package.
  */

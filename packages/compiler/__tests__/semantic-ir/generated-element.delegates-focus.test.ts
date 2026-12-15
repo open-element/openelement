@@ -290,7 +290,9 @@ describe('M09-2a sidecar delegatesFocus source (D-delegatesFocus)', () => {
     expect(tail).toContain(
       'export function Profile__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
     );
-    expect(tail).toContain('dsd: { delegatesFocus: true },');
+    expect(tail).toContain(
+      'dsd: { delegatesFocus: true, customElementRegistry: nestedHost?.scoped },',
+    );
     // The content stays the leaf's content-only <Name>__ssr bytes.
     expect(tail).toContain(
       'content: Profile__ssr(__oeHostProps, nestedHost === undefined ? undefined : { "__oe_nestedHost": nestedHost }),',

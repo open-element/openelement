@@ -36,6 +36,7 @@ function attachHostChannels<T extends object>(
 ): T {
   return Object.defineProperties(record, {
     __oe_hostElement: { value: element },
+    customElementRegistry: { value: state.root?.customElementRegistry },
     __oe_onPropertyChange: {
       value: (listener: PropertyChangeListener) => {
         state.propertyChangeCallbacks.push(listener);

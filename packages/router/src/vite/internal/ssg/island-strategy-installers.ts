@@ -11,13 +11,19 @@ export function visitHosts(
   const selector = tags.replaceAll('.', '\\.');
   function walk(scope: ParentNode): boolean {
     const hits = scope.querySelectorAll(selector);
-    for (let i = 0; i < hits.length; i++) {
-      if (!visit || visit(hits[i])) return true;
+    for (const hit of hits) {
+      if (!visit || visit(hit)) return true;
     }
     const all = scope.querySelectorAll('*');
-    for (let i = 0; i < all.length; i++) {
-      const shadow = all[i].shadowRoot;
-      if (shadow && walk(shadow)) return true;
+    for (const el of all) {
+      const shadow = el.shadowRoot;
+      if (
+        shadow &&
+        (shadow.customElementRegistry === undefined ||
+          shadow.customElementRegistry === shadow.ownerDocument.defaultView?.customElements) &&
+        walk(shadow)
+      )
+        return true;
     }
     return false;
   }

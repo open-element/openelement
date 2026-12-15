@@ -1,8 +1,7 @@
 /**
- * vitest equivalents of @std/assert's throwing-assertion family that carries
- * semantic surface vitest cannot express in one call (B3 test migration).
+ * Assert the error type and message substring in one invocation.
  *
- * std's `assertThrows(fn, ErrorClass, msgIncludes)` checks instance AND
+ * `assertThrows(fn, ErrorClass, msgIncludes)` checks instance AND
  * message-substring AND hands the caught error back. vitest's
  * `expect(fn).toThrow(new C(msg))` compares message by EQUALITY (verified
  * empirically 2026-10-02: a strict substring fails) and ignores the error
@@ -10,7 +9,7 @@
  * `expect(fn).toThrow(...)` calls would invoke `fn` twice, which is not
  * equivalent for non-idempotent closures.
  *
- * These helpers keep the exact std semantics in ONE invocation and return
+ * These helpers check both conditions in one invocation and return
  * the caught error, so migrated capture-sites (`const err = assertThrows(...)`)
  * keep their bindings:
  *

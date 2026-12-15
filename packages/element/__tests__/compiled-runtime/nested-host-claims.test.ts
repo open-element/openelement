@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { resolveGeneratedOpenRoot } from '../../src/internal/compiled/generated-element/root.ts';
 import { assertNestedHostStaticAttributeSeed } from '../../src/internal/compiled/runtime/nested-host-claims.ts';
 
 const DECLARED = [{ name: 'id', value: 'nested' }] as const;
@@ -32,44 +33,54 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('an unregistered deferred framework or unknown host rejects extra SSR attributes', () => {
-  const registry = { get: () => undefined } as unknown as TestRegistry;
-  expect(() => assertSeed(nestedHost(registry))).toThrow(
-    'static attribute seed count is 2, declared 1 at /0/nested',
-  );
-});
-
-test('an unavailable registry keeps the strict SSR attribute seed check', () => {
-  vi.stubGlobal('customElements', undefined);
-  expect(() => assertSeed(nestedHost())).toThrow(
-    'static attribute seed count is 2, declared 1 at /0/nested',
-  );
-});
-
-test('a registry failure keeps the strict SSR attribute seed check', () => {
-  const registry = {
-    get: () => {
-      throw new Error('registry unavailable');
+const foreign = { get: () => class ForeignHost {} } as unknown as TestRegistry;
+const generated = {
+  get: () =>
+    class GeneratedHost {
+      static readonly __oeTag = 'oe-deferred-child';
     },
-  } as unknown as TestRegistry;
-  expect(() => assertSeed(nestedHost(registry))).toThrow(
-    'static attribute seed count is 2, declared 1 at /0/nested',
-  );
-});
+} as unknown as TestRegistry;
 
-test('a registered foreign host still tolerates its own extra attributes', () => {
-  const registry = { get: () => class ForeignHost {} } as unknown as TestRegistry;
-  expect(() => assertSeed(nestedHost(registry))).not.toThrow();
-});
-
-test('a registered generated host without a light marker keeps the strict attribute seed check', () => {
-  const registry = {
-    get: () =>
-      class GeneratedHost {
-        static readonly __oeTag = 'oe-deferred-child';
+test.each([
+  ['unregistered', { get: () => undefined }],
+  [
+    'throwing',
+    {
+      get: () => {
+        throw new Error('registry unavailable');
       },
-  } as unknown as TestRegistry;
+    },
+  ],
+  ['generated without a light marker', generated],
+  ['unavailable', undefined],
+] as const)('a %s registry keeps the strict SSR attribute seed check', (_, registry) => {
+  vi.stubGlobal('customElements', undefined);
   expect(() => assertSeed(nestedHost(registry))).toThrow(
     'static attribute seed count is 2, declared 1 at /0/nested',
   );
+});
+
+test('the host registry determines which nested hosts may add their own attributes', () => {
+  expect(() => assertSeed(nestedHost(foreign))).not.toThrow();
+  const local = Object.assign(nestedHost(generated), { customElementRegistry: foreign });
+  expect(() => assertSeed(local)).not.toThrow();
+  for (const customElementRegistry of [generated, null]) {
+    const host = Object.assign(nestedHost(foreign), { customElementRegistry });
+    expect(() => assertSeed(host)).toThrow('static attribute seed count is 2, declared 1');
+  }
+});
+
+test('a newly attached root retains the scoped host registry', () => {
+  const host = {
+    firstElementChild: null,
+    shadowRoot: null,
+    customElementRegistry: generated,
+    attachShadow: vi.fn(),
+  };
+  resolveGeneratedOpenRoot(host as unknown as HTMLElement, false);
+  expect(host.attachShadow).toHaveBeenCalledWith({
+    mode: 'open',
+    delegatesFocus: false,
+    customElementRegistry: generated,
+  });
 });

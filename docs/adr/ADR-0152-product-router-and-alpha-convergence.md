@@ -72,8 +72,8 @@ The exact final candidate must pass:
 1. formatting, lint, types, tests, coverage, package/config/surface checks, and security tooling;
 2. isolated packed worlds for Element, Router Route Mode, Native Framework Mode, and Lit Framework
    Mode;
-3. Chromium, Firefox, and WebKit contract/application coverage plus required Node, Deno, Bun, Nitro,
-   and Workers scopes;
+3. Chromium, Firefox, and WebKit contract/application coverage plus the host scopes
+   specified by the 2026-10-04 amendment;
 4. clean source/browser/server/declaration dependency graphs and reproducible package artifacts;
 5. required GitHub CI and security checks on the same SHA;
 6. a fresh independent verifier, human review, and explicit maintainer GO.
@@ -109,25 +109,15 @@ apply; pre-release zero-consumption readings are void by construction.
 
 ## Amendment (2026-10-04, alpha8 review follow-up)
 
-Two statements above are superseded by the ADR-0161 amendment of 2026-10-03
-(the "完全去除 deno" owner ruling): the repository develops, tests, builds,
-packs, publishes, and qualifies on Node with pnpm, and nothing requires a
-Deno install.
+The 2026-10-03 amendment to ADR-0161 moved development, testing,
+builds, packing, publication and qualification to Node with pnpm.
+It supersedes two earlier requirements.
 
-- The 2026-09-13 amendment's closing clause — "release qualification must
-  install `deno pack` tarballs, never relative internal source paths" — is
-  superseded. Release qualification still requires packed artifacts and never
-  relative internal source paths; the tarballs are packed and installed on
-  Node (`vp pack`, pnpm scripts), and no `deno pack` step exists in any
-  release or qualification path.
-- Admission item 3's scope list "required Node, Deno, Bun, Nitro, and Workers
-  scopes" is superseded: Deno is not a required scope. The admission gate
-  runs the retained Node, Nitro, and Workers scopes plus the browser matrix;
-  there is no Deno leg to qualify.
-
-The decisions those statements carried — fresh verification against packed
-artifacts rather than workspace-relative source paths — stand unchanged; only
-their Deno carriage is retired.
+- The 2026-09-13 amendment still requires fresh verification against
+  installed tarballs. Use `vp pack` and pnpm scripts. Workspace-relative
+  source imports cannot substitute for installed packages.
+- Admission item 3 originally included Bun and the former build host.
+  The required scopes are Node, Nitro, Workers and the three browsers.
 
 ## Amendment (2026-10-07, #1560): the original positioning restored
 

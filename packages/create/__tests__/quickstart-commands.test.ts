@@ -62,6 +62,7 @@ const DEV_LINE = /^\s*(npm|pnpm|yarn|bun)\s+(?:run\s+)?dev\b/;
 const PACKED_STARTER_SETUP =
   'pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke setup';
 
+const OROS_COMMAND = `${createInstallCommand('my-docs', { tag: 'latest' })} -- --template oros`;
 const CANONICAL_ALIAS_LINE = /^\s*npm create @openelement(?:@[^\s`]+)?\s+\S+\s*(?:#.*)?$/;
 const CANONICAL_RUNNER_LINE =
   /^\s*(?:npm exec|npx|pnpm dlx)\b[^\n]*@openelement\/create(?:@[^\s`]+)?/;
@@ -77,7 +78,11 @@ function auditQuickstart(text: string): string[] {
     const createLines = lines.filter((line) => CREATE_LINE.test(line));
     for (const line of createLines) {
       if (line.includes('{{INSTALL_COMMAND}}')) continue; // the generated truth
-      if (!CANONICAL_ALIAS_LINE.test(line) && !CANONICAL_RUNNER_LINE.test(line)) {
+      if (
+        line !== OROS_COMMAND &&
+        !CANONICAL_ALIAS_LINE.test(line) &&
+        !CANONICAL_RUNNER_LINE.test(line)
+      ) {
         violations.push(`install command is not a documented spelling: ${line.trim()}`);
       }
     }
@@ -189,4 +194,18 @@ test('the audit fires on the shapes it forbids (negative half)', () => {
   expect(auditQuickstart(sourcePreview.replace('pnpm run dev', 'npm run dev'))).toEqual([
     'dev command must be spelled "pnpm run dev": npm run dev',
   ]);
+});
+
+test('the Oros quickstarts use the same npm template and handoff', () => {
+  for (const file of [
+    'packages/create/README.md',
+    'oros/README.md',
+    'oros/site/docs/index.md',
+    'oros/site/docs/zh/index.md',
+  ]) {
+    const text = readFileSync(join(repoRoot, file), 'utf8');
+    expect(fencedBlocks(text), file).toContain(
+      [OROS_COMMAND, 'cd my-docs', devCommand('npm'), ''].join('\n'),
+    );
+  }
 });

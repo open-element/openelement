@@ -102,122 +102,118 @@ afterAll(() => browser?.close());
 test.each(['mount', 'claim'] as const)(
   '%s narrows root and nested child prop refreshes',
   async (phase) => {
-    const page = await browser.newPage();
-    try {
-      await page.addScriptTag({ content: bundle });
-      const result = await page.evaluate((mode) => {
-        const api = window.__fieldProps;
-        const zero = {
-          title: 0,
-          count: 0,
-          open: 0,
-          items: 0,
-          childTitle: 0,
-          childCount: 0,
-          event: 0,
-        };
-        const counts: Counters = { ...zero };
-        let eventValue = '';
-        const stats: ProfileHost['stats'] = {
-          note(name, value) {
-            counts[name] += 1;
-            if (name === 'event') eventValue = String(value);
-            return value;
-          },
-        };
-        const readCounts = () => {
-          const current = { ...counts };
-          Object.assign(counts, zero);
-          return current;
-        };
-        const tag = 'oe-field-props-profile';
-        const host = document.createElement(tag) as ProfileHost;
-        const init = {
-          heading: 'First',
-          count: 1,
-          stats,
-          suffix: '',
-          open: true,
-          items: [{ id: 'a', name: 'One' }],
-        };
-        Object.assign(host, init);
-        if (mode === 'claim') host.innerHTML = api.Profile__ssr(init);
-        const adopted = host.querySelector('li');
-        document.body.append(host);
-        api.defineGeneratedElement({
-          tag,
-          properties: [
-            { name: 'heading', type: 'string' },
-            { name: 'count', type: 'number' },
-            { name: 'stats', type: 'object', attribute: null, default: () => ({}) },
-            { name: 'suffix', type: 'string' },
-            { name: 'open', type: 'boolean' },
-            { name: 'items', type: 'array', attribute: null, default: () => [] },
-          ],
-          createRecipe: api.createProfileRecipe,
-        });
-        const heading = host.querySelector('h2')!;
-        const childTitle = host.querySelector('#child-title')!;
-        const item = host.querySelector('li')!;
-        const adoptedInPlace = mode === 'mount' || adopted === item;
-        readCounts();
-        host.heading = 'Second';
-        const titleWrite = readCounts();
-        const afterTitle = [heading.textContent, childTitle.textContent];
-        // The key’s separate props read must survive the list dependency merge.
-        host.suffix = '-next';
-        const keyWrite = readCounts();
-        const itemReplaced = host.querySelector('li') !== item;
-        const childText = Array.from(childTitle.childNodes).find(
-          (node) => node.nodeType === Node.TEXT_NODE,
-        )!;
-        childText.textContent = 'outside edit';
-        host.heading = 'Third';
-        const repaired = childTitle.textContent;
-        readCounts();
-        host.querySelector('button')!.click();
-        const event = readCounts();
-        host.remove();
-        host.heading = 'Fourth';
-        const detached = readCounts();
-        document.body.append(host);
-        const reconnected = [
-          host.querySelector('h2') === heading,
-          heading.textContent,
-          childTitle.textContent,
-        ];
-        readCounts();
-        host.heading = 'Fifth';
-        const afterReconnect = readCounts();
-        return {
-          zero,
-          adoptedInPlace,
-          titleWrite,
-          afterTitle,
-          keyWrite,
-          itemReplaced,
-          repaired,
-          event,
-          eventValue,
-          detached,
-          reconnected,
-          afterReconnect,
-        };
-      }, phase);
-      const titleWrite = { ...result.zero, title: 1, childTitle: 1 };
-      expect(result.adoptedInPlace).toBe(true);
-      expect(result.titleWrite).toEqual(titleWrite);
-      expect(result.afterTitle).toEqual(['Second:1', 'Second']);
-      expect(result.keyWrite).toEqual({ ...result.zero, items: 1 });
-      expect(result.itemReplaced).toBe(true);
-      expect(result.repaired).toBe('Third');
-      expect(result.event).toEqual({ ...result.zero, event: 1 });
-      expect(result.eventValue).toBe('Third');
-      expect(result.detached).toEqual(result.zero);
-      expect(result.reconnected).toEqual([true, 'Fourth:1', 'Fourth']);
-      expect(result.afterReconnect).toEqual(titleWrite);
-    } finally {
-      await page.close();
-    }
+    await using page = await browser.newPage();
+    await page.addScriptTag({ content: bundle });
+    const result = await page.evaluate((mode) => {
+      const api = window.__fieldProps;
+      const zero = {
+        title: 0,
+        count: 0,
+        open: 0,
+        items: 0,
+        childTitle: 0,
+        childCount: 0,
+        event: 0,
+      };
+      const counts: Counters = { ...zero };
+      let eventValue = '';
+      const stats: ProfileHost['stats'] = {
+        note(name, value) {
+          counts[name] += 1;
+          if (name === 'event') eventValue = String(value);
+          return value;
+        },
+      };
+      const readCounts = () => {
+        const current = { ...counts };
+        Object.assign(counts, zero);
+        return current;
+      };
+      const tag = 'oe-field-props-profile';
+      const host = document.createElement(tag) as ProfileHost;
+      const init = {
+        heading: 'First',
+        count: 1,
+        stats,
+        suffix: '',
+        open: true,
+        items: [{ id: 'a', name: 'One' }],
+      };
+      Object.assign(host, init);
+      if (mode === 'claim') host.innerHTML = api.Profile__ssr(init);
+      const adopted = host.querySelector('li');
+      document.body.append(host);
+      api.defineGeneratedElement({
+        tag,
+        properties: [
+          { name: 'heading', type: 'string' },
+          { name: 'count', type: 'number' },
+          { name: 'stats', type: 'object', attribute: null, default: () => ({}) },
+          { name: 'suffix', type: 'string' },
+          { name: 'open', type: 'boolean' },
+          { name: 'items', type: 'array', attribute: null, default: () => [] },
+        ],
+        createRecipe: api.createProfileRecipe,
+      });
+      const heading = host.querySelector('h2')!;
+      const childTitle = host.querySelector('#child-title')!;
+      const item = host.querySelector('li')!;
+      const adoptedInPlace = mode === 'mount' || adopted === item;
+      readCounts();
+      host.heading = 'Second';
+      const titleWrite = readCounts();
+      const afterTitle = [heading.textContent, childTitle.textContent];
+      // The key’s separate props read must survive the list dependency merge.
+      host.suffix = '-next';
+      const keyWrite = readCounts();
+      const itemReplaced = host.querySelector('li') !== item;
+      const childText = Array.from(childTitle.childNodes).find(
+        (node) => node.nodeType === Node.TEXT_NODE,
+      )!;
+      childText.textContent = 'outside edit';
+      host.heading = 'Third';
+      const repaired = childTitle.textContent;
+      readCounts();
+      host.querySelector('button')!.click();
+      const event = readCounts();
+      host.remove();
+      host.heading = 'Fourth';
+      const detached = readCounts();
+      document.body.append(host);
+      const reconnected = [
+        host.querySelector('h2') === heading,
+        heading.textContent,
+        childTitle.textContent,
+      ];
+      readCounts();
+      host.heading = 'Fifth';
+      const afterReconnect = readCounts();
+      return {
+        zero,
+        adoptedInPlace,
+        titleWrite,
+        afterTitle,
+        keyWrite,
+        itemReplaced,
+        repaired,
+        event,
+        eventValue,
+        detached,
+        reconnected,
+        afterReconnect,
+      };
+    }, phase);
+    const titleWrite = { ...result.zero, title: 1, childTitle: 1 };
+    expect(result.adoptedInPlace).toBe(true);
+    expect(result.titleWrite).toEqual(titleWrite);
+    expect(result.afterTitle).toEqual(['Second:1', 'Second']);
+    expect(result.keyWrite).toEqual({ ...result.zero, items: 1 });
+    expect(result.itemReplaced).toBe(true);
+    expect(result.repaired).toBe('Third');
+    expect(result.event).toEqual({ ...result.zero, event: 1 });
+    expect(result.eventValue).toBe('Third');
+    expect(result.detached).toEqual(result.zero);
+    expect(result.reconnected).toEqual([true, 'Fourth:1', 'Fourth']);
+    expect(result.afterReconnect).toEqual(titleWrite);
   },
 );

@@ -90,8 +90,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
 
-  // Auto-start the node static file server (www/e2e/static-server.ts, a
-  // node:* port — the fresh-clone runner has no deno binary) for www/dist-public/.
+  // Serve www/dist-public/ with the Node static server.
   // Callers that need parallel isolation can pass openElement_E2E_PORT.  A
   // deterministic default keeps the server and all workers on the same URL.
   webServer: {

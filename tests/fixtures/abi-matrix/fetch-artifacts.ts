@@ -9,7 +9,7 @@
  *  - `component-package-a18`: generated in CI from the pinned Alpha18 published
  *    tree `4c9d1c300072` (reachable on origin/main) using its
  *    `@openelement/compiler/package` producer entry. Output sha256 is pinned.
- *  - Candidate artifacts (`element-a19`, `toolchain-a19`, `component-package-a19`):
+ *  - Candidate artifacts (`element-a20`, `toolchain-a20`, `component-package-a20`):
  *    built from the candidate tree. The tree is reconstructed in a DETACHED
  *    temporary worktree (HEAD plus every uncommitted tracked change and
  *    untracked, non-ignored file, so a developer's working tree is what is

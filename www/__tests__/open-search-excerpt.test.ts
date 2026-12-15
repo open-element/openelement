@@ -40,13 +40,13 @@ test('skips machine-looking sentences when the term also occurs in prose', () =>
   expect(excerpt.match).toEqual('IslandTransformOptions');
 });
 
-test('drops CLI lines and still returns prose', () => {
+test.each(['cat', 'bun'])('drops %s CLI lines and still returns prose', (command) => {
   const excerpt = buildSearchExcerpt(
-    'cat www/dist/pagefind/pagefind.js. A page provides finished HTML. The runtime hydrates only interactive islands.',
+    `${command} www/dist/pagefind/pagefind.js. A page provides finished HTML. The runtime hydrates only interactive islands.`,
     'hydrates',
     'en',
   );
-  expect(excerpt.text).not.toContain('cat www/dist');
+  expect(excerpt.text).not.toContain(`${command} www/dist`);
   expect(excerpt.text.startsWith('A page provides finished HTML.')).toEqual(true);
   expect(excerpt.match).toEqual('hydrates');
 });

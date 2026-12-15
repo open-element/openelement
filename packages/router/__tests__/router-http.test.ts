@@ -147,3 +147,47 @@ test('HTTP records reject ambiguous duplicate methods and preserve thrown handle
     'host error boundary',
   );
 });
+
+test('Direct HEAD disposes matched 405 bodies only', async () => {
+  const records = [{ path: '/submit', handlers: { POST: () => new Response('ok') } }];
+  const host = new Response('host');
+  const route = createRouteMiddleware(records);
+  const send = (method = 'HEAD', path = '/submit') =>
+    route(new Request('https://example.org' + path, { method }), () => Promise.resolve(host));
+  expect(await send('HEAD', '/miss')).toBe(host);
+  expect(await (await send('PUT')).text()).toBe('Method Not Allowed');
+  const response = await send();
+  expect(response).toMatchObject({ status: 405, body: null });
+  expect(response.headers.get('Allow')).toBe('POST');
+});
+
+test.each(['pending', 'rejected'])('HEAD never waits for %s 405 cleanup', async (mode) => {
+  let cancelled = 0;
+  const route = createRouteMiddleware([{ path: '/', handlers: { POST: () => new Response() } }], {
+    methodNotAllowed(_, allow) {
+      const response = new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled++;
+            return mode === 'pending'
+              ? new Promise<void>(() => {})
+              : Promise.reject(new Error('cleanup'));
+          },
+        }),
+        {
+          status: 405,
+          statusText: 'Custom',
+          headers: { Allow: allow.join(', '), 'X-Test': 'yes' },
+        },
+      );
+      return mode === 'pending' ? response : Promise.resolve(response);
+    },
+  });
+  const response = await route(new Request('https://example.org/', { method: 'HEAD' }), () =>
+    Promise.resolve(new Response()),
+  );
+  expect(cancelled).toBe(1);
+  expect(response).toMatchObject({ status: 405, statusText: 'Custom', body: null });
+  expect(response.headers.get('Allow')).toBe('POST');
+  expect(response.headers.get('X-Test')).toBe('yes');
+});

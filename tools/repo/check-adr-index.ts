@@ -36,8 +36,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
-import { emitSummary } from './checker-io.ts';
-import { fileURLToPath } from 'node:url';
+import { checkerRootArg, emitSummary } from './checker-io.ts';
 
 export const ADR_DIR = 'docs/adr';
 export const ADR_INDEX_PATH = 'docs/adr/README.md';
@@ -356,12 +355,7 @@ function formatViolation(violation: AdrIndexViolation): string {
 }
 
 function main(): void {
-  const arg = process.argv.slice(2).find((token) => token.startsWith('--root='));
-  const root = resolve(
-    arg !== undefined
-      ? arg.slice('--root='.length)
-      : fileURLToPath(new URL('../..', import.meta.url)),
-  );
+  const root = resolve(checkerRootArg(process.argv.slice(2)));
   const report = checkAdrIndex(root);
   if (report.violations.length > 0) {
     console.error(

@@ -17,8 +17,10 @@
  * (entry -> families, walk -> contract/shared primitives only).
  */
 
+import { createEmitState } from './component-state.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { emitChildrenRecipeGuard } from './children-channel.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
@@ -39,17 +41,15 @@ import {
   CLAIM_PARENT,
   MOUNT_PROPS,
   fragmentLineCount,
+  shiftGeneratedLines,
 } from './emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
 import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
 import {
-  textSlotOrdinals,
   staticElementDirectory,
   type ClaimContext,
   assertTextBoundaryContext,
   componentClaimable,
-  componentProjectsChildren,
-  declaredRecipeIdSet,
 } from './structure.ts';
 import {
   emitSetupAlias,
@@ -182,57 +182,15 @@ export function emitClaimFunction(
   const context = inherited ? 'inherited' : 'html';
   const rootDirectory = inherited ? null : staticElementDirectory(component.roots);
   const useShared = sharedClaimCursor && rootDirectory === null;
-  const projectsChildren = componentProjectsChildren(component);
   const propsName = component.propsParam;
-  const state: EmitState = {
-    component,
-    emission,
-    helpers,
-    usesPropSelector: false,
-    lines: [],
-    physicalLine: 0,
-    indent: 1,
-    diagnostics: [],
-    requiredBindings: new Set(),
-    requiredProps: new Set(),
-    hostBindings: new Set(),
-    localResources: new Set(),
-    counter: { value: 0 },
-    propsName,
-    requiresPropsChanged: false,
-    segments: [],
-    placements: [],
-    segmentKeys: new Set(),
-    scopeVar: MOUNT_SCOPE,
-    hostVar: MOUNT_HOST,
-    componentByName,
-    declaredRecipeIds: declaredRecipeIdSet(component),
-    recipeNames: new Set(),
-    recipeVars: new Map(),
-    entryNames: new Set(),
-    refreshStack: [],
-    listDepth: 0,
-    recipeDepth: 0,
-    childrenRecipeVar: projectsChildren ? `${INTERNAL_PREFIX}childrenRecipe` : null,
-    ssrRecipeVars: new Map(),
-    ssrChildrenRenderVar: null,
-    directorySource: `${file}#${component.name}`,
-    claimCursorShared: useShared,
-    claimStyleLinkPrefix: claimStyleLinkPrefix && rootComponent,
-    claimAdoptedVar: null,
-    claimActivationVar: null,
-    emitDirectoryMarkers: false,
-    emitTextBoundaries: true,
-    textOrdinals: textSlotOrdinals(component.roots),
-    claimEntry: null,
+  const state = createEmitState(component, file, componentByName, emission, helpers, {
+    kind: 'claim',
+    sharedCursor: useShared,
+    styleLinkPrefix: claimStyleLinkPrefix && rootComponent,
     retention,
-    retainBody: retention !== null && retention.rootName === component.name,
-    leafBody: retention?.leafBodies.has(component.name) === true,
-    retainsChildren: retention?.retainingBodies.has(component.name) === true,
-    claimTimeRecipeDepth: 0,
     crossModuleChildren,
     projectionOwnState,
-  };
+  });
   if (!assertTextBoundaryContext(state, component.roots)) {
     return {
       lines: [],
@@ -279,12 +237,13 @@ export function emitClaimFunction(
   const rootAdoptedVar = useShared ? null : nextName(state, 'adopted');
   // Both cursor paths consume the same setup. Aliasing the retained record
   // prevents a second evaluation of authored setup effects during claim.
+  let scoped = false;
   if (rootSetup && aliasesSetupRecord) {
     emitSetupAlias(state, localLines, ROOT_SETUP_HOST_PROPERTY);
   } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
     emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
   } else {
-    emitUnretainedSetup(state, localLines, conditions);
+    scoped = emitUnretainedSetup(state, localLines, conditions);
   }
   emitJoinTransaction(state);
   if (!useShared) push(state, `const ${rootAdoptedVar} = [];`);
@@ -338,13 +297,7 @@ export function emitClaimFunction(
     );
     emitClaimCursorEnd(state, rootCursor, '/', component.span);
   } else {
-    if (state.childrenRecipeVar !== null) {
-      push(state, `const ${state.childrenRecipeVar} = ${MOUNT_PROPS}.children;`);
-      push(
-        state,
-        `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
-      );
-    }
+    emitChildrenRecipeGuard(state, component.name);
     emitClaimHtmlNamespace(state, CLAIM_PARENT, '/', component.span, context);
     emitClaimTimeRecipes(state, file, records, claimWalk);
     const adoptedVar = nextName(state, 'adopted');
@@ -404,6 +357,7 @@ export function emitClaimFunction(
       push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
     push(state, `return ${rootAdoptedVar};`);
   }
+  if (scoped) push(state, '}');
 
   const prologue: string[] = [
     `function ${component.name}${CLAIM_SUFFIX}(${MOUNT_SCOPE}, ${MOUNT_PROPS}, ${MOUNT_HOST}, ${CLAIM_PARENT}) {`,
@@ -432,14 +386,8 @@ export function emitClaimFunction(
     lines: [...prologue, ...state.lines, '}', ''],
     usesPropSelector: state.usesPropSelector,
     diagnostics: [],
-    segments: state.segments.map((segment) => ({
-      ...segment,
-      generatedLine: segment.generatedLine + shift,
-    })),
-    placements: state.placements.map((placement) => ({
-      ...placement,
-      generatedLine: placement.generatedLine + shift,
-    })),
+    segments: shiftGeneratedLines(state.segments, shift),
+    placements: shiftGeneratedLines(state.placements, shift),
   };
 }
 

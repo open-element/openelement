@@ -18,7 +18,7 @@ import {
   resolveThemePreference,
   type SiteTheme,
   type ThemePreference,
-} from '../../../packages/ui/src/theme-contract.ts';
+} from '@openelement/ui/theme';
 
 export interface SiteMenuOptions {
   openLabel: string;

@@ -161,7 +161,6 @@ export async function cleanTargets(
     try {
       stat = await lstat(absolute);
     } catch (error) {
-      // node:fs signals "path does not exist" with ENOENT (Deno: NotFound).
       if ((error as { code?: string }).code === 'ENOENT') return;
       throw error;
     }

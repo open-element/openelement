@@ -99,7 +99,27 @@ composes on the internal WinterCG layer (#1560 — the request scope, the
 policy). `hono` is an optional peer: the one adapter,
 `@openelement/router/hono` (`createHonoAdapter`), mounts the entry's
 WinterCG handler inside a consumer's own Hono app and is the only module
-that resolves it.
+that resolves it. With Hono 5 or later installed, the returned app exposes the peer’s typed `fetch` method.
+
+## Mount a generated server in Hono
+
+After `oe build`, import the named handler from the request-time bundle.
+It runs the configured `middleware.use` chain and accepts a single context
+object. Forward both Hono arguments into that object to preserve environment
+bindings and the host execution context.
+
+```js
+import { createHonoAdapter } from '@openelement/router/hono';
+import { openElementHandler } from './dist/server/entry.js';
+
+export default await createHonoAdapter((request, env, platform) =>
+  openElementHandler(request, { env, platform }),
+);
+```
+
+The default export of `entry.js` is an app object. Calling its `.fetch`
+directly bypasses the outer fetch middleware. Existing three-argument Fetch
+handlers can be passed directly to `createHonoAdapter`.
 
 ## Lifecycle CLI
 
@@ -239,3 +259,26 @@ For qualified request-time deployment targets, see [Nitro deploy mount](#nitro-d
 ## License
 
 MIT
+
+## Offline task — Diagnose a Fetch method mismatch
+
+- Environment: `Fetch`
+- Entry: `@openelement/router/http`
+- Symbols: `createRouteMiddleware`
+
+Use a host with Request and Response. No Hono installation is needed.
+
+```js
+import { createRouteMiddleware } from '@openelement/router/http';
+const route = createRouteMiddleware([
+  { path: '/submit', handlers: { POST: () => new Response('saved') } },
+]);
+const response = await route(new Request('https://example.org/submit', { method: 'HEAD' }),
+  () => Promise.resolve(new Response(null, { status: 404 })));
+console.log(response.status, response.headers.get('Allow'), response.body);
+```
+
+Expect 405, POST and null. A 404 indicates an unmatched path. Submit a POST
+to the same URL and check for status 200 and the text `saved`.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

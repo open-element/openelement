@@ -136,118 +136,114 @@ async function claimRun(
     | 'missing-authored-attribute'
     | 'reordered-authored-attributes',
 ): Promise<ClaimRun> {
-  const page = await newPage(FIXTURE);
-  try {
-    return (await page.evaluate(
-      ({ serverHtml: html, componentName, liveProps, mutation }) => {
-        const globals = window as unknown as PageGlobals;
-        const runtime = globals.__oeRuntime;
-        const factories = globals.__oeModule;
+  await using page = await newPage(FIXTURE);
+  return (await page.evaluate(
+    ({ serverHtml: html, componentName, liveProps, mutation }) => {
+      const globals = window as unknown as PageGlobals;
+      const runtime = globals.__oeRuntime;
+      const factories = globals.__oeModule;
 
-        document.body.innerHTML = '<div id="host"></div>';
-        const host = document.getElementById('host') as HTMLElement;
-        host.innerHTML = html;
+      document.body.innerHTML = '<div id="host"></div>';
+      const host = document.getElementById('host') as HTMLElement;
+      host.innerHTML = html;
 
-        const main = host.firstChild as HTMLElement;
-        const nested = main.querySelector('x-child') as HTMLElement | null;
-        if (nested === null) throw new Error('the rendered nested host is missing');
-        const interior = nested.firstChild;
-        if (mutation === 'inject-foreign-child') {
-          nested.appendChild(document.createElement('span'));
-        }
-        if (
-          mutation === 'wrong-authored-attribute' ||
-          mutation === 'missing-authored-attribute' ||
-          mutation === 'reordered-authored-attributes'
-        ) {
-          // Registered foreign, not unknown: this constructor deliberately has
-          // no __oeTag. Each claimRun uses a fresh page, so define it only once.
-          customElements.define('x-child', class extends HTMLElement {});
-        }
-        if (mutation === 'wrong-authored-attribute') {
-          nested.setAttribute('id', 'other');
-        }
-        if (mutation === 'missing-authored-attribute') {
-          nested.removeAttribute('id');
-        }
-        if (mutation === 'reordered-authored-attributes') {
-          const id = nested.id;
-          nested.removeAttribute('id');
-          nested.id = id;
-        }
-        if (
-          mutation === 'foreign-runtime-attributes' ||
-          mutation === 'interleaved-runtime-attributes'
-        ) {
-          // A third-party runtime: define the tag AFTER parsing, then write its
-          // own host state in the upgrade callbacks (exactly what Ionic/Stencil
-          // does before the generated page's claim runs).
-          customElements.define(
-            'x-child',
-            class extends HTMLElement {
-              connectedCallback(): void {
-                const interleave = mutation === 'interleaved-runtime-attributes';
-                const { id, title } = this;
-                if (interleave) {
-                  this.removeAttribute('id');
-                  this.removeAttribute('title');
-                }
-                this.setAttribute('class', 'hydrated host-owned');
-                if (interleave) this.id = id;
-                this.setAttribute('aria-disabled', 'true');
-                if (interleave) this.title = title;
+      const main = host.firstChild as HTMLElement;
+      const nested = main.querySelector('x-child') as HTMLElement | null;
+      if (nested === null) throw new Error('the rendered nested host is missing');
+      const interior = nested.firstChild;
+      if (mutation === 'inject-foreign-child') {
+        nested.appendChild(document.createElement('span'));
+      }
+      if (
+        mutation === 'wrong-authored-attribute' ||
+        mutation === 'missing-authored-attribute' ||
+        mutation === 'reordered-authored-attributes'
+      ) {
+        // Registered foreign, not unknown: this constructor deliberately has
+        // no __oeTag. Each claimRun uses a fresh page, so define it only once.
+        customElements.define('x-child', class extends HTMLElement {});
+      }
+      if (mutation === 'wrong-authored-attribute') {
+        nested.setAttribute('id', 'other');
+      }
+      if (mutation === 'missing-authored-attribute') {
+        nested.removeAttribute('id');
+      }
+      if (mutation === 'reordered-authored-attributes') {
+        const id = nested.id;
+        nested.removeAttribute('id');
+        nested.id = id;
+      }
+      if (
+        mutation === 'foreign-runtime-attributes' ||
+        mutation === 'interleaved-runtime-attributes'
+      ) {
+        // A third-party runtime: define the tag AFTER parsing, then write its
+        // own host state in the upgrade callbacks (exactly what Ionic/Stencil
+        // does before the generated page's claim runs).
+        customElements.define(
+          'x-child',
+          class extends HTMLElement {
+            connectedCallback(): void {
+              const interleave = mutation === 'interleaved-runtime-attributes';
+              const { id, title } = this;
+              if (interleave) {
+                this.removeAttribute('id');
+                this.removeAttribute('title');
               }
-            },
-          );
-        }
+              this.setAttribute('class', 'hydrated host-owned');
+              if (interleave) this.id = id;
+              this.setAttribute('aria-disabled', 'true');
+              if (interleave) this.title = title;
+            }
+          },
+        );
+      }
 
-        const createRecipe = factories[`create${componentName}Recipe`];
-        if (createRecipe === undefined) throw new Error(`missing create${componentName}Recipe`);
-        const scope = new runtime.LifetimeScope();
-        const recipe = createRecipe(scope, {
-          props: liveProps,
-          bindings: {},
-          propsChanged: runtime.signal(0),
-        });
+      const createRecipe = factories[`create${componentName}Recipe`];
+      if (createRecipe === undefined) throw new Error(`missing create${componentName}Recipe`);
+      const scope = new runtime.LifetimeScope();
+      const recipe = createRecipe(scope, {
+        props: liveProps,
+        bindings: {},
+        propsChanged: runtime.signal(0),
+      });
 
-        let ok = true;
-        let message: string | null = null;
-        let code: string | null = null;
-        let adoptedMain = false;
-        try {
-          const projection = runtime.claimRecipe(scope, recipe, host);
-          adoptedMain = projection.nodes.length === 1 && projection.nodes[0] === main;
-        } catch (caught) {
-          ok = false;
-          const error = caught as Error & { readonly code?: unknown };
-          message = error.message;
-          code = typeof error.code === 'string' ? error.code : null;
-        }
-        return {
-          ok,
-          message,
-          code,
-          adoptedMain,
-          marker: nested.getAttribute('marker'),
-          lightMarkerKept: nested.hasAttribute('data-oe-light'),
-          interiorKept: interior !== null && nested.firstChild === interior,
-          mainKept: host.firstChild === main,
-          liveAttributes: [...nested.attributes].map((attribute) => [
-            attribute.name,
-            attribute.value,
-          ]),
-        };
-      },
-      {
-        serverHtml,
-        componentName: component,
-        liveProps: props,
-        mutation: mutate,
-      },
-    )) as ClaimRun;
-  } finally {
-    await page.close();
-  }
+      let ok = true;
+      let message: string | null = null;
+      let code: string | null = null;
+      let adoptedMain = false;
+      try {
+        const projection = runtime.claimRecipe(scope, recipe, host);
+        adoptedMain = projection.nodes.length === 1 && projection.nodes[0] === main;
+      } catch (caught) {
+        ok = false;
+        const error = caught as Error & { readonly code?: unknown };
+        message = error.message;
+        code = typeof error.code === 'string' ? error.code : null;
+      }
+      return {
+        ok,
+        message,
+        code,
+        adoptedMain,
+        marker: nested.getAttribute('marker'),
+        lightMarkerKept: nested.hasAttribute('data-oe-light'),
+        interiorKept: interior !== null && nested.firstChild === interior,
+        mainKept: host.firstChild === main,
+        liveAttributes: [...nested.attributes].map((attribute) => [
+          attribute.name,
+          attribute.value,
+        ]),
+      };
+    },
+    {
+      serverHtml,
+      componentName: component,
+      liveProps: props,
+      mutation: mutate,
+    },
+  )) as ClaimRun;
 }
 
 describe('nested custom-element host claim (Chromium LOCAL)', () => {
@@ -423,37 +419,33 @@ describe('nested custom-element host claim (Chromium LOCAL)', () => {
     const html = render('Page', { marker: 'content element: first' }, (request) =>
       expandLight(request),
     );
-    const page = await newPage(FIXTURE);
-    try {
-      const result = (await page.evaluate(
-        ({ serverHtml }) => {
-          const globals = window as unknown as PageGlobals;
-          document.body.innerHTML = '<div id="host"></div>';
-          const host = document.getElementById('host') as HTMLElement;
-          host.innerHTML = serverHtml;
-          const main = host.firstChild as HTMLElement;
-          main.setAttribute('data-oe-light', '');
-          const createRecipe = globals.__oeModule.createPageRecipe;
-          if (createRecipe === undefined) throw new Error('missing createPageRecipe');
-          const scope = new globals.__oeRuntime.LifetimeScope();
-          const recipe = createRecipe(scope, {
-            props: { marker: 'content element: first' },
-            bindings: {},
-            propsChanged: globals.__oeRuntime.signal(0),
-          });
-          try {
-            globals.__oeRuntime.claimRecipe(scope, recipe, host);
-            return { ok: true, message: null as string | null };
-          } catch (caught) {
-            return { ok: false, message: (caught as Error).message };
-          }
-        },
-        { serverHtml: html },
-      )) as { ok: boolean; message: string | null };
-      expect(result.ok).toBe(false);
-      expect(result.message).toContain('static attribute seed count is 2, declared 1 at /0');
-    } finally {
-      await page.close();
-    }
+    await using page = await newPage(FIXTURE);
+    const result = (await page.evaluate(
+      ({ serverHtml }) => {
+        const globals = window as unknown as PageGlobals;
+        document.body.innerHTML = '<div id="host"></div>';
+        const host = document.getElementById('host') as HTMLElement;
+        host.innerHTML = serverHtml;
+        const main = host.firstChild as HTMLElement;
+        main.setAttribute('data-oe-light', '');
+        const createRecipe = globals.__oeModule.createPageRecipe;
+        if (createRecipe === undefined) throw new Error('missing createPageRecipe');
+        const scope = new globals.__oeRuntime.LifetimeScope();
+        const recipe = createRecipe(scope, {
+          props: { marker: 'content element: first' },
+          bindings: {},
+          propsChanged: globals.__oeRuntime.signal(0),
+        });
+        try {
+          globals.__oeRuntime.claimRecipe(scope, recipe, host);
+          return { ok: true, message: null as string | null };
+        } catch (caught) {
+          return { ok: false, message: (caught as Error).message };
+        }
+      },
+      { serverHtml: html },
+    )) as { ok: boolean; message: string | null };
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('static attribute seed count is 2, declared 1 at /0');
   });
 });

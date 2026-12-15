@@ -22,6 +22,7 @@ import { normalizeVersion } from './published-consumer-gate.ts';
 const repoRoot = resolve(import.meta.dirname!, '../..');
 
 export interface ReleaseLineStarterContract {
+  readonly frameworkRange?: '>=';
   readonly pin: string;
   readonly source: string;
   readonly devServer: {
@@ -38,6 +39,7 @@ const VERSION_SOURCE = 'packages/create/src/version.ts';
 export const DEV_SERVER_PACKAGE = '@hono/vite-dev-server';
 
 interface StarterManifest {
+  dependencies?: Record<string, string>;
   packageManager?: string;
   devDependencies?: Record<string, string>;
   overrides?: Record<string, unknown>;
@@ -72,7 +74,7 @@ function readTaggedDevServer(
     declarations.find((item) => item.name.getText(module) === name)?.initializer;
   const range = (name: string) => {
     const value = valueOf(name);
-    if (!value || !ts.isStringLiteral(value) || !/^\^\d+\.\d+\.\d+$/.test(value.text)) {
+    if (!value || !ts.isStringLiteral(value) || !/^(?:\^|>=)\d+\.\d+\.\d+$/.test(value.text)) {
       throw new Error(`${record} does not declare a literal starter range for ${name}`);
     }
     return value.text;
@@ -160,6 +162,9 @@ export async function releaseLineStarterContract(
   return {
     pin,
     source: record,
+    ...(manifest.dependencies?.['@openelement/router']?.startsWith('>=')
+      ? { frameworkRange: '>=' as const }
+      : {}),
     devServer: readTaggedDevServer(versionSource.stdout, versionRecord),
   };
 }

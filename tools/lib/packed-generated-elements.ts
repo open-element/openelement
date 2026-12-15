@@ -1,6 +1,6 @@
 /** Materialize the compiler-owned exports named by a package's generated manifest. */
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import ts from 'typescript';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
@@ -47,6 +47,14 @@ export async function writePackedGeneratedElements(
     const compiledJs = entryJs.replace(/\.js$/, '.generated.js');
     await writeFile(compiledJs, outputText, { flag: 'wx' });
     const authored = await readFile(entryJs, 'utf8');
+    // Use the authored props for instance types. Only the constructor is
+    // public, never the compiler's SSR host producer.
+    await appendFile(
+      entryJs.replace(/\.js$/, '.d.ts'),
+      `\nexport declare class ${className} extends HTMLElement {}\n` +
+        `type ElementProps = Parameters<typeof import('./${basename(entryJs)}').default> extends [infer Props, ...unknown[]] ? Props : {};\n` +
+        `export interface ${className} extends ElementProps {}\n`,
+    );
     const footer = encodeCompiledArtifactClassCandidates(compiled.classCandidates);
     // Keep vp pack's authored JavaScript and declaration output. The manifest's
     // named bindings are compiled by the same lane used by the consuming build.

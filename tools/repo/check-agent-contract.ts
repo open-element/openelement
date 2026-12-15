@@ -419,9 +419,7 @@ export async function validateMarkdown(
     }
   }
 
-  // 5. The published llms.txt. (AGENTS.md is intentionally NOT checked: it
-  //    is an owner-local, git-excluded file — `.git/info/exclude` — not a
-  //    repository fact; a fresh checkout has none.)
+  // 5. Validate the published llms.txt against the contract.
   failures.push(...(await validateLlmsTxt(repoRootDir, markdown)));
 
   return { failures, commandCount: commands.length };

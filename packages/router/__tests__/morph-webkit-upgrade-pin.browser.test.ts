@@ -45,6 +45,7 @@
  * project. The morph composition is bundled from source exactly as
  * `enhance-client.ts` wires it (no fake DOM, no repair stub).
  */
+import { nativeScopedDsd } from '../../../tools/lib/scoped-dsd-probe.ts';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,7 +74,7 @@ function writeEntry(directory: string): string {
       `import { createIslandLifecycle } from ${JSON.stringify(join(ssgSource, 'island-lifecycle.ts'))};`,
       `import { createMorphFocusRestore } from ${JSON.stringify(join(ssgSource, 'morph-focus-restore.ts'))};`,
       `import { createMorphScrollRestore } from ${JSON.stringify(join(ssgSource, 'morph-scroll-restore.ts'))};`,
-      'export { createMorphAlign, createMorphWebkitFix };',
+      `export { createEnhanceClient } from ${JSON.stringify(join(ssgSource, 'enhance-client.ts'))};`,
       '',
       '// The real product composition: `enhance-client.ts` wires the same',
       '// factories with the same dependencies. `webkit` is returned so the test',
@@ -111,7 +112,9 @@ async function bundleMorph(directory: string): Promise<Bundle> {
       lib: { entry, formats: ['iife'], name: '__oeMorph' },
     },
   });
-  const output = Array.isArray(result) ? result[0]!.output : result.output;
+  const bundle = Array.isArray(result) ? result[0]! : result;
+  if (!('output' in bundle)) throw Error('unexpected morph build watcher');
+  const output = bundle.output;
   const chunk = output.find((item) => item.type === 'chunk');
   if (chunk === undefined) throw new Error('missing morph browser chunk');
   const file = join(directory, 'morph.js');
@@ -146,6 +149,7 @@ interface MorphApi {
 
 interface MorphScope extends Window {
   readonly __oeMorph: {
+    readonly createEnhanceClient: typeof import('../src/vite/internal/ssg/enhance-client.ts').createEnhanceClient;
     readonly createBrowserMorph: (win: Window, doc: Document, tags: string[]) => MorphApi;
   };
 }
@@ -186,6 +190,199 @@ for (const engine of ENGINES) {
       await page.setContent(html);
       return page;
     }
+
+    for (const mode of ['body', 'region', 'slotted region']) {
+      const region = mode !== 'body';
+      const slotted = mode === 'slotted region';
+      test(`422 introduces a scoped owner without replaying the POST (${mode})`, async () => {
+        const page = await browser.newPage();
+        const requests: string[] = [];
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        try {
+          await page.route('https://fixture.test/**', (route) => {
+            const method = route.request().method();
+            requests.push(method);
+            const echo = method === 'POST';
+            const form =
+              '<form data-open-enhance method="post"><input><button>Send</button></form>';
+            const owner = `<x-owner><template shadowrootmode="open" shadowrootcustomelementregistry shadowrootdelegatesfocus>
+              <x-local>Error 422</x-local><script>throw Error('executed')</script>
+              <div><template shadowrootmode="open"><script>throw Error('nested script')</script></template></div>
+            <slot></slot></template>${slotted ? form : ''}</x-owner>`;
+            return route.fulfill({
+              status: echo ? 422 : 200,
+              contentType: 'text/html',
+              body: `${slotted ? '<div><template shadowrootmode="open" shadowrootcustomelementregistry></template></div>' : ''}
+                <main><template shadowrootmode="open">
+                <section ${region ? 'data-open-region="summary"' : ''}>
+                  ${slotted ? '' : form}
+                  ${echo ? owner : region ? `<x-owner data-placeholder>${slotted ? form : ''}</x-owner>` : ''}
+                </section>
+                ${region && echo ? '<x-outside></x-outside>' : ''}
+              </template></main>`,
+            });
+          });
+          await page.goto('https://fixture.test/');
+          await page.addScriptTag({ path: morph.file });
+          const scoped = await nativeScopedDsd(page);
+          await page.evaluate((scoped) => {
+            class Unexpected extends HTMLElement {
+              constructor() {
+                super();
+                throw Error('unexpected upgrade: ' + this.localName);
+              }
+            }
+            customElements.define('x-outside', Unexpected);
+            if (scoped) customElements.define('x-local', class extends Unexpected {});
+            class Owner extends HTMLElement {
+              constructor() {
+                super();
+                if (
+                  !this.hasAttribute('data-placeholder') &&
+                  (!this.isConnected || !this.shadowRoot)
+                )
+                  throw Error('early owner upgrade');
+              }
+            }
+            customElements.define('x-owner', Owner);
+            (window as unknown as MorphScope).__oeMorph.createEnhanceClient({
+              win: window,
+              doc: document,
+              tags: [],
+              log: console,
+              actionHeader: 'test',
+              observeVisible() {},
+            });
+          }, scoped);
+          await page.fill('input', 'typed');
+          const input = await page.locator('input').evaluateHandle((el) => el);
+          await page.click('button');
+          await expect.poll(() => page.locator('x-local').allTextContents()).toEqual(['Error 422']);
+          expect(await input.evaluate((el) => el.isConnected)).toBe(true);
+          expect(await page.inputValue('input')).toBe('typed');
+          if (scoped) {
+            expect(
+              await page.locator('x-owner').evaluate((host) => {
+                const root = host.shadowRoot!;
+                const leaf = root.querySelector('x-local')!;
+                const deferred =
+                  host instanceof customElements.get('x-owner')! &&
+                  root.customElementRegistry === null &&
+                  !root.clonable &&
+                  root.delegatesFocus;
+                const registry = new CustomElementRegistry();
+                class Local extends HTMLElement {}
+                registry.define('x-local', Local);
+                registry.initialize(root);
+                registry.upgrade(root);
+                return deferred && leaf instanceof Local;
+              }),
+            ).toBe(true);
+          }
+          expect(requests).toEqual(['GET', 'POST']);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+
+    test('scoped DSD preserves local upgrades and input through repeated morphs and repair', async () => {
+      const section = (id: string) =>
+        `<section id="${id}"><template shadowrootmode="open" shadowrootcustomelementregistry>` +
+        `<form data-open-region="card"><x-sample>${id}</x-sample><input></form></template></section>`;
+      const html = section('First') + section('Second');
+      const page = await freshPage(html);
+      try {
+        await page.addScriptTag({ path: morph.file });
+        const scoped = await nativeScopedDsd(page);
+        const facts = await page.evaluate((html) => {
+          const client = (window as unknown as MorphScope).__oeMorph.createBrowserMorph(
+            window,
+            document,
+            [],
+          );
+          const root = document.getElementById('Second')!.shadowRoot!;
+          const first = root.querySelector('x-sample')!;
+          const echo = html.replace('>Second<', '>Error 422<');
+          const update = () => {
+            if (
+              !client.morph.morphDocument(echo, root.querySelector('form'), 'card') ||
+              first.textContent !== 'Error 422'
+            )
+              throw Error('wrong region');
+          };
+          (window as unknown as MorphScope).__oeMorph.createEnhanceClient({
+            win: window,
+            doc: document,
+            tags: [],
+            log: console,
+            actionHeader: 'test',
+            observeVisible() {},
+          });
+          const assertNative = (form: HTMLFormElement) => {
+            form.method = 'post';
+            form.setAttribute('data-open-enhance', '');
+            if (!form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true })))
+              throw Error('unsafe morph should keep the native POST');
+          };
+          root.host.removeAttribute('id');
+          assertNative(root.querySelector('form')!);
+          root.host.id = 'Second';
+          if (root.customElementRegistry === undefined) {
+            update();
+            return first.textContent;
+          }
+          if (client.morph.morphDocument(html, null, null))
+            throw Error('deferred root was morphed');
+          const form = document.body.appendChild(document.createElement('form'));
+          assertNative(form);
+          document.body.setAttribute('data-open-region', 'outer');
+          assertNative(form);
+          let globals = 0,
+            connects = 0;
+          customElements.define(
+            'x-sample',
+            class extends HTMLElement {
+              connectedCallback() {
+                globals++;
+              }
+            },
+          );
+          client.webkit.repairUpgrades(document);
+          const registry = new CustomElementRegistry();
+          registry.initialize(root);
+          class Local extends HTMLElement {
+            connectedCallback() {
+              connects++;
+            }
+          }
+          registry.define('x-sample', Local);
+          registry.upgrade(root);
+          const input = root.querySelector('input')!;
+          input.value = 'typed';
+          client.webkit.repairUpgrades(document);
+          update();
+          const next = echo.replaceAll('</form>', '<div><x-sample>Added</x-sample></div></form>');
+          if (!client.morph.morphDocument(next, root.querySelector('form'), 'card'))
+            throw Error('region rejected');
+          client.webkit.repairUpgrades(document);
+          return [
+            globals,
+            connects,
+            first === root.querySelector('x-sample'),
+            first instanceof Local,
+            root.querySelector('div x-sample') instanceof Local,
+            root.querySelector('input') === input,
+            input.value,
+          ];
+        }, html);
+        expect(facts).toEqual(scoped ? [0, 2, true, true, true, true, 'typed'] : 'Error 422');
+      } finally {
+        await page.close();
+      }
+    });
 
     test('morph insert: defined custom-element host with already-defined nested DSD element upgrades (s7)', async () => {
       const page = await freshPage(

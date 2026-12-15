@@ -19,9 +19,11 @@ import {
   type LeafEmissionContext,
   type ModuleImportContext,
   CLAIM_SUFFIX,
+  MOUNT_HOST,
   MOUNT_SUFFIX,
   SSR_SUFFIX,
   fragmentLineCount,
+  shiftGeneratedLines,
   LIST_ENTRY_INDEX,
   LIST_ENTRY_MATCHER,
 } from './emission.ts';
@@ -233,10 +235,18 @@ export function generateLeafModule(
   // call that omits the option cannot inherit the previous call's targets (a
   // call site without its header import row is an invalid module, verifier F2),
   // and no module-level registry can be observed across generations.
-  const { cycle, inheritedNamespace } = analyzeMountGraph(module, options.recipeModule);
+  const { cycle, inheritedNamespace, usesRegistry } = analyzeMountGraph(
+    module,
+    options.recipeModule,
+  );
   if (cycle !== null) return refusedModule([cycle]);
   const emission: LeafEmissionContext = {
     inheritedNamespace,
+    // An external component's mount body is opaque to the consuming module.
+    registryField:
+      usesRegistry || options.externalComponents?.size
+        ? `, customElementRegistry: ${MOUNT_HOST}.customElementRegistry`
+        : '',
     imports: importContext,
     externalComponents:
       options.externalComponents === undefined
@@ -322,18 +332,8 @@ export function generateLeafModule(
     // Component chunks are concatenated in module order: rebase this component's
     // segment/placement lines onto the lines already emitted before it.
     const lineOffset = fragmentLineCount(chunks);
-    segments.push(
-      ...emitted.segments.map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + lineOffset,
-      })),
-    );
-    placements.push(
-      ...emitted.placements.map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + lineOffset,
-      })),
-    );
+    segments.push(...shiftGeneratedLines(emitted.segments, lineOffset));
+    placements.push(...shiftGeneratedLines(emitted.placements, lineOffset));
     chunks.push(...emitted.lines);
   }
   const runtimeImports = helpers.runtimeImports();
@@ -506,14 +506,8 @@ export function generateLeafModule(
     ]);
   }
   const headerShift = headerLines.length + (preamble?.lineCount ?? 0);
-  const moduleSegments = segments.map((segment) => ({
-    ...segment,
-    generatedLine: segment.generatedLine + headerShift,
-  }));
-  const modulePlacements = placements.map((placement) => ({
-    ...placement,
-    generatedLine: placement.generatedLine + headerShift,
-  }));
+  const moduleSegments = shiftGeneratedLines(segments, headerShift);
+  const modulePlacements = shiftGeneratedLines(placements, headerShift);
   let sourceMap: CompiledElementSourceMap | null = null;
   if (options.authoredSource !== undefined) {
     const builder = new SourceMapSegmentBuilder();

@@ -49,7 +49,7 @@ import type {
   TrustedHtmlValue,
 } from './renderer-runtime.ts';
 import { createMethodNotAllowedResponder, createPageHandlerTable } from './route-dispatch.ts';
-import { DANGEROUS_KEYS, installSsrRegistryGuard } from './security.ts';
+import { DANGEROUS_KEYS, registryGuardFor } from './security.ts';
 import { createWinterCgApp, documentResponse } from './wintercg.ts';
 import type { OpenElementRequestScope, WinterCgApp } from './wintercg.ts';
 
@@ -318,7 +318,7 @@ function isIslandTagList(value: unknown): value is readonly string[] {
  */
 export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
   const app = createWinterCgApp();
-  const guard = installSsrRegistryGuard();
+  const guard = registryGuardFor(config.pageRuntime?.customElements ?? globalThis.customElements);
 
   // #951: one render-time seam for the island client entry. The dev URL was
   // computed by the entry from its compile-time import.meta.env constants;

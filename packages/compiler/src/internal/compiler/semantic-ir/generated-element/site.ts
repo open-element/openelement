@@ -82,6 +82,7 @@ export interface GeneratedElementSiteAdmission {
    * reader has already refused `true` without `root: 'shadow'`.
    */
   readonly delegatesFocus: boolean;
+  readonly scoped?: true;
   /** Sidecar `formAssociated: true`; the shell sets the native static. */
   readonly formAssociated: boolean;
   /**
@@ -275,6 +276,7 @@ export function admitGeneratedElementSite(
       root: facts.root,
       clientOnly: facts.clientOnly,
       delegatesFocus: facts.delegatesFocus,
+      ...(facts.scoped ? { scoped: true } : {}),
       formAssociated: facts.formAssociated,
       declaresStyles: facts.declaresStyles,
       styles: facts.styles,

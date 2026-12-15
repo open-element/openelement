@@ -13,607 +13,535 @@ import type { FormHost } from './generated-element.forms-testlib.ts';
 beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
 afterAll(teardownSuite);
 
+declare global {
+  interface Window {
+    __oeTick: () => Promise<void>;
+  }
+}
+
+const formProperties = [
+  { name: 'value', attribute: 'value', type: 'string', reflect: false, default: '' },
+  { name: 'name', attribute: 'name', type: 'string', reflect: false, default: '' },
+  { name: 'required', attribute: 'required', type: 'boolean', reflect: false, default: false },
+  { name: 'disabled', attribute: 'disabled', type: 'boolean', reflect: false, default: false },
+];
+
+async function evaluateForm<T>(
+  run: (fixture: { tagName: string; properties: typeof formProperties }) => T | Promise<T>,
+  tagName = SITE.tag,
+): Promise<T> {
+  await using page = await openPage();
+  return await page.evaluate(run, { tagName, properties: formProperties });
+}
+
 describe('bounded generated-element form mechanism (Chromium)', () => {
   test('FormData, property writes, required block, reset value only and string restore', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        customElements.define(tagName, mod.FormElement);
-        const form = document.createElement('form');
-        const host = document.createElement(tagName) as unknown as FormHost;
-        host.setAttribute('name', 'q');
-        host.setAttribute('value', 'a');
-        const submitter = document.createElement('button');
-        submitter.type = 'submit';
-        form.append(host, submitter);
-        document.body.append(form);
-        await tick();
-        const initial = {
-          listed: form.elements.namedItem('q') === host,
-          value: host.value,
-          formData: new FormData(form).get('q'),
-          valid: form.checkValidity(),
-        };
-        host.value = 'b';
-        await tick();
-        const afterPropertyWrite = new FormData(form).get('q');
+    const result = await evaluateForm(async ({ tagName }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      customElements.define(tagName, mod.FormElement);
+      const form = document.createElement('form');
+      const host = document.createElement(tagName) as FormHost;
+      host.setAttribute('name', 'q');
+      host.setAttribute('value', 'a');
+      const submitter = document.createElement('button');
+      submitter.type = 'submit';
+      form.append(host, submitter);
+      document.body.append(form);
+      await tick();
+      const initial = {
+        listed: form.elements.namedItem('q') === host,
+        value: host.value,
+        formData: new FormData(form).get('q'),
+        valid: form.checkValidity(),
+      };
+      host.value = 'b';
+      await tick();
+      const afterPropertyWrite = new FormData(form).get('q');
 
-        host.setAttribute('required', '');
-        host.value = '';
-        await tick();
-        let invalidEvents = 0;
-        let submitEvents = 0;
-        host.addEventListener('invalid', () => invalidEvents++);
-        form.addEventListener('submit', (event) => {
-          submitEvents++;
-          event.preventDefault();
-        });
-        const checkValidity = form.checkValidity();
-        invalidEvents = 0;
-        const invalid = {
-          checkValidity,
-          invalidMatch: host.matches(':invalid'),
-        };
-        form.requestSubmit(submitter);
-        const blocked = { submitEvents, invalidEvents };
-        host.value = 'c';
-        await tick();
-        const valid = form.checkValidity();
-        form.requestSubmit(submitter);
-        const submitted = submitEvents;
+      host.setAttribute('required', '');
+      host.value = '';
+      await tick();
+      let invalidEvents = 0;
+      let submitEvents = 0;
+      host.addEventListener('invalid', () => invalidEvents++);
+      form.addEventListener('submit', (event) => {
+        submitEvents++;
+        event.preventDefault();
+      });
+      const checkValidity = form.checkValidity();
+      invalidEvents = 0;
+      const invalid = {
+        checkValidity,
+        invalidMatch: host.matches(':invalid'),
+      };
+      form.requestSubmit(submitter);
+      const blocked = { submitEvents, invalidEvents };
+      host.value = 'c';
+      await tick();
+      const valid = form.checkValidity();
+      form.requestSubmit(submitter);
+      const submitted = submitEvents;
 
-        host.value = 'typed';
-        await tick();
-        form.reset();
-        await tick();
-        const afterReset = {
-          value: host.value,
-          formData: new FormData(form).get('q'),
-          requiredStillSet: host.required,
-        };
+      host.value = 'typed';
+      await tick();
+      form.reset();
+      await tick();
+      const afterReset = {
+        value: host.value,
+        formData: new FormData(form).get('q'),
+        requiredStillSet: host.required,
+      };
 
-        host.formStateRestoreCallback('restored', 'restore');
-        await tick();
-        const afterRestore = { value: host.value, formData: new FormData(form).get('q') };
-        host.formStateRestoreCallback(new FormData(), 'restore');
-        host.formStateRestoreCallback(new File(['x'], 'x.txt'), 'restore');
-        await tick();
-        const afterUnsupportedRestore = host.value;
-        return {
-          initial,
-          afterPropertyWrite,
-          invalid,
-          blocked,
-          valid,
-          submitted,
-          afterReset,
-          afterRestore,
-          afterUnsupportedRestore,
-        };
-      }, SITE.tag);
-      expect(result.initial).toEqual({ listed: true, value: 'a', formData: 'a', valid: true });
-      expect(result.afterPropertyWrite).toBe('b');
-      expect(result.invalid).toEqual({ checkValidity: false, invalidMatch: true });
-      expect(result.blocked).toEqual({ submitEvents: 0, invalidEvents: 1 });
-      expect(result.valid).toBe(true);
-      expect(result.submitted).toBe(1);
-      expect(result.afterReset).toEqual({ value: '', formData: '', requiredStillSet: true });
-      expect(result.afterRestore).toEqual({ value: 'restored', formData: 'restored' });
-      expect(result.afterUnsupportedRestore).toBe('restored');
-    } finally {
-      await page.close();
-    }
+      host.formStateRestoreCallback('restored', 'restore');
+      await tick();
+      const afterRestore = { value: host.value, formData: new FormData(form).get('q') };
+      host.formStateRestoreCallback(new FormData(), 'restore');
+      host.formStateRestoreCallback(new File(['x'], 'x.txt'), 'restore');
+      await tick();
+      const afterUnsupportedRestore = host.value;
+      return {
+        initial,
+        afterPropertyWrite,
+        invalid,
+        blocked,
+        valid,
+        submitted,
+        afterReset,
+        afterRestore,
+        afterUnsupportedRestore,
+      };
+    });
+    expect(result.initial).toEqual({ listed: true, value: 'a', formData: 'a', valid: true });
+    expect(result.afterPropertyWrite).toBe('b');
+    expect(result.invalid).toEqual({ checkValidity: false, invalidMatch: true });
+    expect(result.blocked).toEqual({ submitEvents: 0, invalidEvents: 1 });
+    expect(result.valid).toBe(true);
+    expect(result.submitted).toBe(1);
+    expect(result.afterReset).toEqual({ value: '', formData: '', requiredStillSet: true });
+    expect(result.afterRestore).toEqual({ value: 'restored', formData: 'restored' });
+    expect(result.afterUnsupportedRestore).toBe('restored');
   });
 
   test('closed descriptor + forms shares one internals record; reconnect does not re-attach', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        const host = document.createElement(tagName) as unknown as FormHost;
-        const original = host.attachInternals.bind(host);
-        let attachCalls = 0;
-        (host as unknown as { attachInternals: () => ElementInternals }).attachInternals = () => {
-          attachCalls++;
-          return original();
-        };
-        const Ctor = mod.createGeneratedElementClass({
-          tag: tagName,
-          root: 'shadow-closed',
-          formAssociated: true,
-          properties: [
-            { name: 'value', attribute: 'value', type: 'string', reflect: false, default: '' },
-            { name: 'name', attribute: 'name', type: 'string', reflect: false, default: '' },
-            {
-              name: 'required',
-              attribute: 'required',
-              type: 'boolean',
-              reflect: false,
-              default: false,
-            },
-            {
-              name: 'disabled',
-              attribute: 'disabled',
-              type: 'boolean',
-              reflect: false,
-              default: false,
-            },
-          ],
-          createRecipe: mod.createFormCardRecipe,
-        });
-        customElements.define(tagName, Ctor);
-        host.setAttribute('name', 'c');
-        host.setAttribute('value', 'closed');
-        const form = document.createElement('form');
-        form.append(host);
-        document.body.append(form);
-        await tick();
-        const first = {
-          attachCalls,
-          openShadowRoot: host.shadowRoot,
-          formData: new FormData(form).get('c'),
-          listed: form.elements.namedItem('c') === host,
-        };
-        form.remove();
-        await tick();
-        form.append(host);
-        document.body.append(form);
-        await tick();
-        const reconnected = {
-          attachCalls,
-          formData: new FormData(form).get('c'),
-          value: host.value,
-        };
-        return { first, reconnected };
-      }, 'x-form-closed');
-      expect(result.first).toEqual({
-        attachCalls: 1,
-        openShadowRoot: null,
-        formData: 'closed',
-        listed: true,
+    const result = await evaluateForm(async ({ tagName, properties }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      const host = document.createElement(tagName) as FormHost;
+      const original = host.attachInternals.bind(host);
+      let attachCalls = 0;
+      host.attachInternals = () => {
+        attachCalls++;
+        return original();
+      };
+      const Ctor = mod.createGeneratedElementClass({
+        tag: tagName,
+        root: 'shadow-closed',
+        formAssociated: true,
+        properties,
+        createRecipe: mod.createFormCardRecipe,
       });
-      expect(result.reconnected).toEqual({ attachCalls: 1, formData: 'closed', value: 'closed' });
-    } finally {
-      await page.close();
-    }
+      customElements.define(tagName, Ctor);
+      host.setAttribute('name', 'c');
+      host.setAttribute('value', 'closed');
+      const form = document.createElement('form');
+      form.append(host);
+      document.body.append(form);
+      await tick();
+      const first = {
+        attachCalls,
+        openShadowRoot: host.shadowRoot,
+        formData: new FormData(form).get('c'),
+        listed: form.elements.namedItem('c') === host,
+      };
+      form.remove();
+      await tick();
+      form.append(host);
+      document.body.append(form);
+      await tick();
+      const reconnected = {
+        attachCalls,
+        formData: new FormData(form).get('c'),
+        value: host.value,
+      };
+      return { first, reconnected };
+    }, 'x-form-closed');
+    expect(result.first).toEqual({
+      attachCalls: 1,
+      openShadowRoot: null,
+      formData: 'closed',
+      listed: true,
+    });
+    expect(result.reconnected).toEqual({ attachCalls: 1, formData: 'closed', value: 'closed' });
   });
 
   test('fieldset disabled is an effective state separate from the author disabled property', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        customElements.define(tagName, mod.FormElement);
-        const form = document.createElement('form');
-        const fieldset = document.createElement('fieldset');
-        const host = document.createElement(tagName) as unknown as FormHost;
-        host.setAttribute('name', 'q');
-        host.setAttribute('value', 'd');
-        fieldset.append(host);
-        form.append(fieldset);
-        document.body.append(form);
-        await tick();
-        const customStates = (): { disabled: boolean; enabled: boolean } => ({
-          disabled: host.matches(':state(disabled)'),
-          enabled: host.matches(':state(enabled)'),
-        });
-        const initial = {
-          authorDisabled: host.disabled,
-          formData: new FormData(form).get('q'),
-          states: customStates(),
-        };
-        fieldset.disabled = true;
-        await tick();
-        const disabled = {
-          authorDisabled: host.disabled,
-          formData: new FormData(form).get('q'),
-          states: customStates(),
-        };
-        fieldset.disabled = false;
-        await tick();
-        const reenabled = {
-          authorDisabled: host.disabled,
-          formData: new FormData(form).get('q'),
-          states: customStates(),
-        };
-        host.disabled = true;
-        const authored = {
-          authorDisabled: host.disabled,
-          states: customStates(),
-          hostAttribute: host.hasAttribute('disabled'),
-        };
-        fieldset.disabled = true;
-        await tick();
-        fieldset.disabled = false;
-        await tick();
-        const afterAuthored = {
-          authorDisabled: host.disabled,
-          states: customStates(),
-          hostAttribute: host.hasAttribute('disabled'),
-        };
-        return { initial, disabled, reenabled, authored, afterAuthored };
-      }, SITE.tag);
-      expect(result.initial).toEqual({
-        authorDisabled: false,
-        formData: 'd',
-        states: { disabled: false, enabled: true },
+    const result = await evaluateForm(async ({ tagName }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      customElements.define(tagName, mod.FormElement);
+      const form = document.createElement('form');
+      const fieldset = document.createElement('fieldset');
+      const host = document.createElement(tagName) as FormHost;
+      host.setAttribute('name', 'q');
+      host.setAttribute('value', 'd');
+      fieldset.append(host);
+      form.append(fieldset);
+      document.body.append(form);
+      await tick();
+      const customStates = (): { disabled: boolean; enabled: boolean } => ({
+        disabled: host.matches(':state(disabled)'),
+        enabled: host.matches(':state(enabled)'),
       });
-      expect(result.disabled).toEqual({
-        authorDisabled: false,
-        formData: null,
-        states: { disabled: true, enabled: false },
-      });
-      expect(result.reenabled).toEqual({
-        authorDisabled: false,
-        formData: 'd',
-        states: { disabled: false, enabled: true },
-      });
-      expect(result.authored).toEqual({
-        authorDisabled: true,
-        states: { disabled: true, enabled: false },
-        hostAttribute: false,
-      });
-      expect(result.afterAuthored).toEqual({
-        authorDisabled: true,
-        states: { disabled: true, enabled: false },
-        hostAttribute: false,
-      });
-    } finally {
-      await page.close();
-    }
+      const initial = {
+        authorDisabled: host.disabled,
+        formData: new FormData(form).get('q'),
+        states: customStates(),
+      };
+      fieldset.disabled = true;
+      await tick();
+      const disabled = {
+        authorDisabled: host.disabled,
+        formData: new FormData(form).get('q'),
+        states: customStates(),
+      };
+      fieldset.disabled = false;
+      await tick();
+      const reenabled = {
+        authorDisabled: host.disabled,
+        formData: new FormData(form).get('q'),
+        states: customStates(),
+      };
+      host.disabled = true;
+      const authored = {
+        authorDisabled: host.disabled,
+        states: customStates(),
+        hostAttribute: host.hasAttribute('disabled'),
+      };
+      fieldset.disabled = true;
+      await tick();
+      fieldset.disabled = false;
+      await tick();
+      const afterAuthored = {
+        authorDisabled: host.disabled,
+        states: customStates(),
+        hostAttribute: host.hasAttribute('disabled'),
+      };
+      return { initial, disabled, reenabled, authored, afterAuthored };
+    });
+    expect(result.initial).toEqual({
+      authorDisabled: false,
+      formData: 'd',
+      states: { disabled: false, enabled: true },
+    });
+    expect(result.disabled).toEqual({
+      authorDisabled: false,
+      formData: null,
+      states: { disabled: true, enabled: false },
+    });
+    expect(result.reenabled).toEqual({
+      authorDisabled: false,
+      formData: 'd',
+      states: { disabled: false, enabled: true },
+    });
+    expect(result.authored).toEqual({
+      authorDisabled: true,
+      states: { disabled: true, enabled: false },
+      hostAttribute: false,
+    });
+    expect(result.afterAuthored).toEqual({
+      authorDisabled: true,
+      states: { disabled: true, enabled: false },
+      hostAttribute: false,
+    });
   });
 
   test('unsupported or already-consumed ElementInternals fails closed with a coded error', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        customElements.define(tagName, mod.FormElement);
-        const capture = (host: HTMLElement, action: () => void): Record<string, unknown> => {
-          const errors: Array<Record<string, unknown>> = [];
-          const onError = (event: ErrorEvent): void => {
-            const value = event.error as { name?: string; code?: string; message?: string } | null;
-            errors.push({
-              name: value?.name ?? null,
-              code: value?.code ?? null,
-              message: value?.message ?? event.message,
-            });
-          };
-          window.addEventListener('error', onError);
-          action();
-          window.removeEventListener('error', onError);
-          return {
-            errors,
-            listed: captureForm.elements.length,
-            formData: new FormData(captureForm).get('q'),
-          };
+    const result = await evaluateForm(async ({ tagName }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      customElements.define(tagName, mod.FormElement);
+      const capture = (host: HTMLElement, action: () => void): Record<string, unknown> => {
+        const errors: Array<Record<string, unknown>> = [];
+        const onError = (event: ErrorEvent): void => {
+          const value = event.error as { name?: string; code?: string; message?: string } | null;
+          errors.push({
+            name: value?.name ?? null,
+            code: value?.code ?? null,
+            message: value?.message ?? event.message,
+          });
         };
-        const captureForm = document.createElement('form');
-        document.body.append(captureForm);
-        // 1) Platform lacks attachInternals (own shadow of the prototype method).
-        const noInternals = document.createElement(tagName) as HTMLElement;
-        (noInternals as unknown as { attachInternals: undefined }).attachInternals = undefined;
-        noInternals.setAttribute('name', 'q');
-        const noInternalsResult = capture(noInternals, () => {
-          captureForm.append(noInternals);
-        });
-        // 2) The one-shot channel was already consumed outside the shell.
-        const consumed = document.createElement(tagName) as HTMLElement & {
-          attachInternals?: () => ElementInternals;
+        window.addEventListener('error', onError);
+        action();
+        window.removeEventListener('error', onError);
+        return {
+          errors,
+          listed: captureForm.elements.length,
+          formData: new FormData(captureForm).get('q'),
         };
-        consumed.attachInternals!();
-        consumed.setAttribute('name', 'q');
-        const consumedResult = capture(consumed, () => {
-          captureForm.append(consumed);
-        });
-        await tick();
-        return { noInternalsResult, consumedResult };
-      }, SITE.tag);
-      for (const [label, outcome] of [
-        ['unsupported', result.noInternalsResult],
-        ['consumed', result.consumedResult],
-      ] as const) {
-        const errors = outcome.errors as Array<{ name?: string; code?: string }>;
-        expect(errors, label).toHaveLength(1);
-        expect(errors[0]).toMatchObject({
-          name: 'OpenElementError',
-          code: 'OEIR_SHELL_FORM_INTERNALS_UNAVAILABLE',
-        });
-        // The platform can still list a FACE host; the shell's coded failure
-        // means no form value/support is published.
-        expect(outcome.formData, label).toBeNull();
-      }
-    } finally {
-      await page.close();
+      };
+      const captureForm = document.createElement('form');
+      document.body.append(captureForm);
+      // 1) Platform lacks attachInternals (own shadow of the prototype method).
+      const noInternals = document.createElement(tagName) as HTMLElement;
+      (noInternals as unknown as { attachInternals: undefined }).attachInternals = undefined;
+      noInternals.setAttribute('name', 'q');
+      const noInternalsResult = capture(noInternals, () => {
+        captureForm.append(noInternals);
+      });
+      // 2) The one-shot channel was already consumed outside the shell.
+      const consumed = document.createElement(tagName) as HTMLElement & {
+        attachInternals?: () => ElementInternals;
+      };
+      consumed.attachInternals!();
+      consumed.setAttribute('name', 'q');
+      const consumedResult = capture(consumed, () => {
+        captureForm.append(consumed);
+      });
+      await tick();
+      return { noInternalsResult, consumedResult };
+    });
+    for (const [label, outcome] of [
+      ['unsupported', result.noInternalsResult],
+      ['consumed', result.consumedResult],
+    ] as const) {
+      const errors = outcome.errors as Array<{ name?: string; code?: string }>;
+      expect(errors, label).toHaveLength(1);
+      expect(errors[0]).toMatchObject({
+        name: 'OpenElementError',
+        code: 'OEIR_SHELL_FORM_INTERNALS_UNAVAILABLE',
+      });
+      // The platform can still list a FACE host; the shell's coded failure
+      // means no form value/support is published.
+      expect(outcome.formData, label).toBeNull();
     }
   });
 
   test('SSR host bytes + parser attribute replay claim and publish the form value', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        customElements.define(tagName, mod.FormElement);
-        // Simulate a page-authored host tag with attributes around the generated
-        // DSD body: the parser replays them before the first connect/claim.
-        const body = mod
-          .FormCard__ssrHost({ value: 'ssr-value', name: 'q', required: false, disabled: false })
-          .replace(`<${tagName}>`, `<${tagName} name="q" value="ssr-value">`);
-        const form = document.createElement('form');
-        const frame = document.createElement('div');
-        frame.setHTMLUnsafe(body);
-        const host = frame.firstElementChild as FormHost;
-        form.append(host);
-        document.body.append(form);
-        await tick();
-        const claimed = {
-          value: host.value,
-          name: host.getAttribute('name'),
-          formData: new FormData(form).get('q'),
-          shadowText: host.shadowRoot?.textContent ?? null,
-        };
-        form.reset();
-        await tick();
-        const reset = { value: host.value, formData: new FormData(form).get('q') };
-        host.formStateRestoreCallback('restored-after-claim', 'restore');
-        await tick();
-        const restored = {
-          value: host.value,
-          formData: new FormData(form).get('q'),
-        };
-        return { claimed, reset, restored };
-      }, SITE.tag);
-      expect(result.claimed).toEqual({
-        value: 'ssr-value',
-        name: 'q',
-        formData: 'ssr-value',
-        shadowText: 'ssr-value',
-      });
-      expect(result.reset).toEqual({ value: '', formData: '' });
-      expect(result.restored).toEqual({
-        value: 'restored-after-claim',
-        formData: 'restored-after-claim',
-      });
-    } finally {
-      await page.close();
-    }
+    const result = await evaluateForm(async ({ tagName }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      customElements.define(tagName, mod.FormElement);
+      // Simulate a page-authored host tag with attributes around the generated
+      // DSD body: the parser replays them before the first connect/claim.
+      const body = mod
+        .FormCard__ssrHost({ value: 'ssr-value', name: 'q', required: false, disabled: false })
+        .replace(`<${tagName}>`, `<${tagName} name="q" value="ssr-value">`);
+      const form = document.createElement('form');
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(body);
+      const host = frame.firstElementChild as FormHost;
+      form.append(host);
+      document.body.append(form);
+      await tick();
+      const claimed = {
+        value: host.value,
+        name: host.getAttribute('name'),
+        formData: new FormData(form).get('q'),
+        shadowText: host.shadowRoot?.textContent ?? null,
+      };
+      form.reset();
+      await tick();
+      const reset = { value: host.value, formData: new FormData(form).get('q') };
+      host.formStateRestoreCallback('restored-after-claim', 'restore');
+      await tick();
+      const restored = {
+        value: host.value,
+        formData: new FormData(form).get('q'),
+      };
+      return { claimed, reset, restored };
+    });
+    expect(result.claimed).toEqual({
+      value: 'ssr-value',
+      name: 'q',
+      formData: 'ssr-value',
+      shadowText: 'ssr-value',
+    });
+    expect(result.reset).toEqual({ value: '', formData: '' });
+    expect(result.restored).toEqual({
+      value: 'restored-after-claim',
+      formData: 'restored-after-claim',
+    });
   });
 
   test('a pre-upgrade own value is reconciled and published on connect', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        const host = document.createElement(tagName) as unknown as FormHost;
-        host.setAttribute('name', 'q');
-        (host as unknown as { value: string }).value = 'pre-upgrade';
-        customElements.define(tagName, mod.FormElement);
-        const form = document.createElement('form');
-        form.append(host);
-        document.body.append(form);
-        await tick();
-        return {
-          value: host.value,
-          formData: new FormData(form).get('q'),
-          shadowText: host.shadowRoot?.textContent ?? null,
-        };
-      }, SITE.tag);
-      expect(result).toEqual({
-        value: 'pre-upgrade',
-        formData: 'pre-upgrade',
-        shadowText: 'pre-upgrade',
-      });
-    } finally {
-      await page.close();
-    }
+    const result = await evaluateForm(async ({ tagName }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      const host = document.createElement(tagName) as FormHost;
+      host.setAttribute('name', 'q');
+      host.value = 'pre-upgrade';
+      customElements.define(tagName, mod.FormElement);
+      const form = document.createElement('form');
+      form.append(host);
+      document.body.append(form);
+      await tick();
+      return {
+        value: host.value,
+        formData: new FormData(form).get('q'),
+        shadowText: host.shadowRoot?.textContent ?? null,
+      };
+    });
+    expect(result).toEqual({
+      value: 'pre-upgrade',
+      formData: 'pre-upgrade',
+      shadowText: 'pre-upgrade',
+    });
   });
 
   test('pre-upgrade own required/disabled are reconciled; author disabled is state-only', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        const host = document.createElement(tagName) as unknown as FormHost;
-        host.setAttribute('name', 'q');
-        (host as unknown as { value: string }).value = '';
-        (host as unknown as { required: boolean }).required = true;
-        (host as unknown as { disabled: boolean }).disabled = true;
-        customElements.define(tagName, mod.FormElement);
-        const form = document.createElement('form');
-        form.append(host);
-        document.body.append(form);
-        await tick();
-        return {
-          value: host.value,
-          required: host.required,
-          disabled: host.disabled,
-          hasRequiredAttribute: host.hasAttribute('required'),
-          hasDisabledAttribute: host.hasAttribute('disabled'),
-          invalid: !form.checkValidity(),
-          states: {
-            disabled: host.matches(':state(disabled)'),
-            enabled: host.matches(':state(enabled)'),
-          },
-        };
-      }, SITE.tag);
-      expect(result).toEqual({
-        value: '',
-        required: true,
-        disabled: true,
-        hasRequiredAttribute: false,
-        hasDisabledAttribute: false,
-        invalid: true,
-        states: { disabled: true, enabled: false },
-      });
-    } finally {
-      await page.close();
-    }
+    const result = await evaluateForm(async ({ tagName }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      const host = document.createElement(tagName) as FormHost;
+      host.setAttribute('name', 'q');
+      host.value = '';
+      host.required = true;
+      host.disabled = true;
+      customElements.define(tagName, mod.FormElement);
+      const form = document.createElement('form');
+      form.append(host);
+      document.body.append(form);
+      await tick();
+      return {
+        value: host.value,
+        required: host.required,
+        disabled: host.disabled,
+        hasRequiredAttribute: host.hasAttribute('required'),
+        hasDisabledAttribute: host.hasAttribute('disabled'),
+        invalid: !form.checkValidity(),
+        states: {
+          disabled: host.matches(':state(disabled)'),
+          enabled: host.matches(':state(enabled)'),
+        },
+      };
+    });
+    expect(result).toEqual({
+      value: '',
+      required: true,
+      disabled: true,
+      hasRequiredAttribute: false,
+      hasDisabledAttribute: false,
+      invalid: true,
+      states: { disabled: true, enabled: false },
+    });
   });
 
   test('a declared disabled property/attribute disables submission and restores independently', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        customElements.define(tagName, mod.FormElement);
-        const form = document.createElement('form');
-        const host = document.createElement(tagName) as unknown as FormHost;
-        host.setAttribute('name', 'q');
-        host.setAttribute('value', 'disabled-value');
-        host.setAttribute('disabled', '');
-        form.append(host);
-        document.body.append(form);
-        await tick();
-        const disabled = {
-          authorDisabled: host.disabled,
-          formData: new FormData(form).get('q'),
-          state: host.matches(':state(disabled)'),
-        };
-        host.removeAttribute('disabled');
-        await tick();
-        const restored = {
-          authorDisabled: host.disabled,
-          formData: new FormData(form).get('q'),
-          enabled: host.matches(':state(enabled)'),
-        };
-        return { disabled, restored };
-      }, SITE.tag);
-      expect(result.disabled.authorDisabled).toBe(true);
-      expect(result.disabled.formData).toBeNull();
-      expect(result.disabled.state).toBe(true);
-      expect(result.restored).toEqual({
-        authorDisabled: false,
-        formData: 'disabled-value',
-        enabled: true,
-      });
-    } finally {
-      await page.close();
-    }
+    const result = await evaluateForm(async ({ tagName }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      customElements.define(tagName, mod.FormElement);
+      const form = document.createElement('form');
+      const host = document.createElement(tagName) as FormHost;
+      host.setAttribute('name', 'q');
+      host.setAttribute('value', 'disabled-value');
+      host.setAttribute('disabled', '');
+      form.append(host);
+      document.body.append(form);
+      await tick();
+      const disabled = {
+        authorDisabled: host.disabled,
+        formData: new FormData(form).get('q'),
+        state: host.matches(':state(disabled)'),
+      };
+      host.removeAttribute('disabled');
+      await tick();
+      const restored = {
+        authorDisabled: host.disabled,
+        formData: new FormData(form).get('q'),
+        enabled: host.matches(':state(enabled)'),
+      };
+      return { disabled, restored };
+    });
+    expect(result.disabled.authorDisabled).toBe(true);
+    expect(result.disabled.formData).toBeNull();
+    expect(result.disabled.state).toBe(true);
+    expect(result.restored).toEqual({
+      authorDisabled: false,
+      formData: 'disabled-value',
+      enabled: true,
+    });
   });
 
   test('a light-root generated form associates and submits through the host', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        const Ctor = mod.createGeneratedElementClass({
-          tag: tagName,
-          root: 'light',
-          formAssociated: true,
-          properties: [
-            { name: 'value', attribute: 'value', type: 'string', reflect: false, default: '' },
-            { name: 'name', attribute: 'name', type: 'string', reflect: false, default: '' },
-            {
-              name: 'required',
-              attribute: 'required',
-              type: 'boolean',
-              reflect: false,
-              default: false,
-            },
-            {
-              name: 'disabled',
-              attribute: 'disabled',
-              type: 'boolean',
-              reflect: false,
-              default: false,
-            },
-          ],
-          createRecipe: mod.createFormCardRecipe,
-        });
-        customElements.define(tagName, Ctor);
-        const form = document.createElement('form');
-        const host = document.createElement(tagName) as unknown as FormHost;
-        host.setAttribute('name', 'light');
-        host.setAttribute('value', 'light-value');
-        form.append(host);
-        document.body.append(form);
-        await tick();
-        const initial = {
-          formData: new FormData(form).get('light'),
-          text: host.textContent,
-          shadowRoot: host.shadowRoot,
-        };
-        host.value = 'light-typed';
-        await tick();
-        const updated = new FormData(form).get('light');
-        host.setAttribute('required', '');
-        host.value = '';
-        await tick();
-        const requiredBlocked = !form.checkValidity();
-        host.removeAttribute('required');
-        host.setAttribute('value', 'light-reset');
-        await tick();
-        form.reset();
-        await tick();
-        const reset = { value: host.value, formData: new FormData(form).get('light') };
-        return { initial, updated, requiredBlocked, reset };
-      }, 'x-form-light');
-      expect(result.initial).toEqual({
-        formData: 'light-value',
-        text: 'light-value',
-        shadowRoot: null,
+    const result = await evaluateForm(async ({ tagName, properties }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      const Ctor = mod.createGeneratedElementClass({
+        tag: tagName,
+        root: 'light',
+        formAssociated: true,
+        properties,
+        createRecipe: mod.createFormCardRecipe,
       });
-      expect(result.updated).toBe('light-typed');
-      expect(result.requiredBlocked).toBe(true);
-      expect(result.reset).toEqual({ value: '', formData: '' });
-    } finally {
-      await page.close();
-    }
+      customElements.define(tagName, Ctor);
+      const form = document.createElement('form');
+      const host = document.createElement(tagName) as FormHost;
+      host.setAttribute('name', 'light');
+      host.setAttribute('value', 'light-value');
+      form.append(host);
+      document.body.append(form);
+      await tick();
+      const initial = {
+        formData: new FormData(form).get('light'),
+        text: host.textContent,
+        shadowRoot: host.shadowRoot,
+      };
+      host.value = 'light-typed';
+      await tick();
+      const updated = new FormData(form).get('light');
+      host.setAttribute('required', '');
+      host.value = '';
+      await tick();
+      const requiredBlocked = !form.checkValidity();
+      host.removeAttribute('required');
+      host.setAttribute('value', 'light-reset');
+      await tick();
+      form.reset();
+      await tick();
+      const reset = { value: host.value, formData: new FormData(form).get('light') };
+      return { initial, updated, requiredBlocked, reset };
+    }, 'x-form-light');
+    expect(result.initial).toEqual({
+      formData: 'light-value',
+      text: 'light-value',
+      shadowRoot: null,
+    });
+    expect(result.updated).toBe('light-typed');
+    expect(result.requiredBlocked).toBe(true);
+    expect(result.reset).toEqual({ value: '', formData: '' });
   });
 
   test('no-JS FACE baseline: static markup only, no hidden-input fallback or form entry', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(() => {
-        const mod = window.__oeForms;
-        const html = mod.FormCard__ssrHost({
-          value: 'static-value',
-          name: 'q',
-          required: false,
-          disabled: false,
-        });
-        const form = document.createElement('form');
-        const frame = document.createElement('div');
-        frame.setHTMLUnsafe(html);
-        const host = frame.firstElementChild as HTMLElement;
-        form.append(host);
-        document.body.append(form);
-        return {
-          listed: form.elements.length,
-          formDataHasEntry: new FormData(form).has('q'),
-          roundedShadow: host.shadowRoot !== null,
-          shadowText: host.shadowRoot?.textContent ?? null,
-          lightInputs: host.querySelectorAll('input').length,
-          hostValueAttribute: host.getAttribute('value'),
-          hostNameAttribute: host.getAttribute('name'),
-        };
+    const result = await evaluateForm(() => {
+      const mod = window.__oeForms;
+      const html = mod.FormCard__ssrHost({
+        value: 'static-value',
+        name: 'q',
+        required: false,
+        disabled: false,
       });
-      expect(result.listed).toBe(0);
-      expect(result.formDataHasEntry).toBe(false);
-      expect(result.roundedShadow).toBe(true);
-      expect(result.shadowText).toBe('static-value');
-      expect(result.lightInputs).toBe(0);
-      // M11-2 SSR->claim parity: a declared row with an attribute channel is
-      // seeded onto the host tag, so the client claim re-reads the same value
-      // the server content rendered. The no-JS FACE guarantees above still
-      // hold: without JavaScript the element has no internals and contributes
-      // no form entry or hidden input; the value attribute alone does not
-      // create a form control.
-      expect(result.hostValueAttribute).toBe('static-value');
-      expect(result.hostNameAttribute).toBe('q');
-    } finally {
-      await page.close();
-    }
+      const form = document.createElement('form');
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(html);
+      const host = frame.firstElementChild as HTMLElement;
+      form.append(host);
+      document.body.append(form);
+      return {
+        listed: form.elements.length,
+        formDataHasEntry: new FormData(form).has('q'),
+        roundedShadow: host.shadowRoot !== null,
+        shadowText: host.shadowRoot?.textContent ?? null,
+        lightInputs: host.querySelectorAll('input').length,
+        hostValueAttribute: host.getAttribute('value'),
+        hostNameAttribute: host.getAttribute('name'),
+      };
+    });
+    expect(result.listed).toBe(0);
+    expect(result.formDataHasEntry).toBe(false);
+    expect(result.roundedShadow).toBe(true);
+    expect(result.shadowText).toBe('static-value');
+    expect(result.lightInputs).toBe(0);
+    // M11-2 SSR->claim parity: a declared row with an attribute channel is
+    // seeded onto the host tag, so the client claim re-reads the same value
+    // the server content rendered. The no-JS FACE guarantees above still
+    // hold: without JavaScript the element has no internals and contributes
+    // no form entry or hidden input; the value attribute alone does not
+    // create a form control.
+    expect(result.hostValueAttribute).toBe('static-value');
+    expect(result.hostNameAttribute).toBe('q');
   });
 
   test('the existing ui-form e2e contract subset re-runs on the generated CE (mirror, not composite-control parity)', async () => {
@@ -627,138 +555,132 @@ describe('bounded generated-element form mechanism (Chromium)', () => {
     // inner-input events and type/email/minlength constraint mirroring are out
     // of this bounded slice. Assertions are kept at the contract's semantic
     // order; nothing is relaxed to make a step pass.
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeForms;
-        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-        customElements.define(tagName, mod.FormElement);
+    const result = await evaluateForm(async ({ tagName }) => {
+      const { __oeForms: mod, __oeTick: tick } = window;
+      customElements.define(tagName, mod.FormElement);
 
-        // Activation-time initial value: the parser replays `name`/`value`
-        // before the first connect/claim (same authored host attributes shape).
-        const body = mod
-          .FormCard__ssrHost({ value: 'initial', name: 'q', required: false, disabled: false })
-          .replace(`<${tagName}>`, `<${tagName} name="q" value="initial">`);
-        const form = document.createElement('form');
-        const frame = document.createElement('div');
-        frame.setHTMLUnsafe(body);
-        const host = frame.firstElementChild as FormHost;
-        const submitter = document.createElement('button');
-        submitter.type = 'submit';
-        form.append(host, submitter);
-        document.body.append(form);
-        await tick();
-        const formData = (): Record<string, FormDataEntryValue> =>
-          Object.fromEntries(new FormData(form).entries());
-        const initial = {
-          listed: form.elements.namedItem('q') === host,
-          value: host.value,
-          attribute: host.getAttribute('value'),
-          formData: formData(),
-        };
+      // Activation-time initial value: the parser replays `name`/`value`
+      // before the first connect/claim (same authored host attributes shape).
+      const body = mod
+        .FormCard__ssrHost({ value: 'initial', name: 'q', required: false, disabled: false })
+        .replace(`<${tagName}>`, `<${tagName} name="q" value="initial">`);
+      const form = document.createElement('form');
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(body);
+      const host = frame.firstElementChild as FormHost;
+      const submitter = document.createElement('button');
+      submitter.type = 'submit';
+      form.append(host, submitter);
+      document.body.append(form);
+      await tick();
+      const formData = (): Record<string, FormDataEntryValue> =>
+        Object.fromEntries(new FormData(form).entries());
+      const initial = {
+        listed: form.elements.namedItem('q') === host,
+        value: host.value,
+        attribute: host.getAttribute('value'),
+        formData: formData(),
+      };
 
-        // Property write: the property is the value channel; FormData follows.
-        host.value = 'typed';
-        await tick();
-        const afterPropertyWrite = formData();
+      // Property write: the property is the value channel; FormData follows.
+      host.value = 'typed';
+      await tick();
+      const afterPropertyWrite = formData();
 
-        // required + empty -> valueMissing; native submission is blocked.
-        host.setAttribute('required', '');
-        host.value = '';
-        await tick();
-        let invalidEvents = 0;
-        let submitEvents = 0;
-        let submittedValue: FormDataEntryValue | null = null;
-        host.addEventListener('invalid', () => invalidEvents++);
-        form.addEventListener('submit', (event) => {
-          submitEvents++;
-          submittedValue = new FormData(form).get('q');
-          event.preventDefault();
-        });
-        const checkValidity = form.checkValidity();
-        invalidEvents = 0;
-        const invalid = { checkValidity, invalidMatch: host.matches(':invalid') };
-        form.requestSubmit(submitter);
-        const blocked = { submitEvents, invalidEvents };
-
-        // Valid value -> native submit succeeds with the value in FormData.
-        host.required = false;
-        host.value = 'ok';
-        await tick();
-        const valid = form.checkValidity();
-        form.requestSubmit(submitter);
-        const submitted = { submitEvents, submittedValue };
-
-        // form.reset(): value/FormData clear (required was already false here).
-        host.value = 'typed-after';
-        await tick();
-        form.reset();
-        await tick();
-        const afterReset = { value: host.value, formData: formData() };
-
-        // String state restore (the supported bounded restore shape).
-        host.formStateRestoreCallback('restored', 'restore');
-        await tick();
-        const afterRestore = { value: host.value, formData: formData() };
-
-        // Disabled fieldset: the control drops out of FormData, then rejoins.
-        const fieldset = document.createElement('fieldset');
-        fieldset.disabled = true;
-        const secondForm = document.createElement('form');
-        const secondFrame = document.createElement('div');
-        secondFrame.setHTMLUnsafe(
-          mod
-            .FormCard__ssrHost({ value: 'locked', name: 'r', required: false, disabled: false })
-            .replace(`<${tagName}>`, `<${tagName} name="r" value="locked">`),
-        );
-        const second = secondFrame.firstElementChild as FormHost;
-        fieldset.append(second);
-        secondForm.append(fieldset);
-        document.body.append(secondForm);
-        await tick();
-        const disabled = {
-          stateDisabled: second.matches(':state(disabled)'),
-          formData: Object.fromEntries(new FormData(secondForm).entries()),
-        };
-        fieldset.disabled = false;
-        await tick();
-        const reenabled = {
-          stateDisabled: second.matches(':state(disabled)'),
-          formData: Object.fromEntries(new FormData(secondForm).entries()),
-        };
-        return {
-          initial,
-          afterPropertyWrite,
-          invalid,
-          blocked,
-          valid,
-          submitted,
-          afterReset,
-          afterRestore,
-          disabled,
-          reenabled,
-        };
-      }, SITE.tag);
-      expect(result.initial).toEqual({
-        listed: true,
-        value: 'initial',
-        attribute: 'initial',
-        formData: { q: 'initial' },
+      // required + empty -> valueMissing; native submission is blocked.
+      host.setAttribute('required', '');
+      host.value = '';
+      await tick();
+      let invalidEvents = 0;
+      let submitEvents = 0;
+      let submittedValue: FormDataEntryValue | null = null;
+      host.addEventListener('invalid', () => invalidEvents++);
+      form.addEventListener('submit', (event) => {
+        submitEvents++;
+        submittedValue = new FormData(form).get('q');
+        event.preventDefault();
       });
-      expect(result.afterPropertyWrite).toEqual({ q: 'typed' });
-      expect(result.invalid).toEqual({ checkValidity: false, invalidMatch: true });
-      expect(result.blocked).toEqual({ submitEvents: 0, invalidEvents: 1 });
-      expect(result.valid).toBe(true);
-      expect(result.submitted).toEqual({ submitEvents: 1, submittedValue: 'ok' });
-      // The class-lane contract expects cleared (not omitted) entries after
-      // reset (ui-form.spec.ts: {"username":"","email":""}); the generated
-      // single-value FACE mirrors that shape as `{ q: '' }`.
-      expect(result.afterReset).toEqual({ value: '', formData: { q: '' } });
-      expect(result.afterRestore).toEqual({ value: 'restored', formData: { q: 'restored' } });
-      expect(result.disabled).toEqual({ stateDisabled: true, formData: {} });
-      expect(result.reenabled).toEqual({ stateDisabled: false, formData: { r: 'locked' } });
-    } finally {
-      await page.close();
-    }
+      const checkValidity = form.checkValidity();
+      invalidEvents = 0;
+      const invalid = { checkValidity, invalidMatch: host.matches(':invalid') };
+      form.requestSubmit(submitter);
+      const blocked = { submitEvents, invalidEvents };
+
+      // Valid value -> native submit succeeds with the value in FormData.
+      host.required = false;
+      host.value = 'ok';
+      await tick();
+      const valid = form.checkValidity();
+      form.requestSubmit(submitter);
+      const submitted = { submitEvents, submittedValue };
+
+      // form.reset(): value/FormData clear (required was already false here).
+      host.value = 'typed-after';
+      await tick();
+      form.reset();
+      await tick();
+      const afterReset = { value: host.value, formData: formData() };
+
+      // String state restore (the supported bounded restore shape).
+      host.formStateRestoreCallback('restored', 'restore');
+      await tick();
+      const afterRestore = { value: host.value, formData: formData() };
+
+      // Disabled fieldset: the control drops out of FormData, then rejoins.
+      const fieldset = document.createElement('fieldset');
+      fieldset.disabled = true;
+      const secondForm = document.createElement('form');
+      const secondFrame = document.createElement('div');
+      secondFrame.setHTMLUnsafe(
+        mod
+          .FormCard__ssrHost({ value: 'locked', name: 'r', required: false, disabled: false })
+          .replace(`<${tagName}>`, `<${tagName} name="r" value="locked">`),
+      );
+      const second = secondFrame.firstElementChild as FormHost;
+      fieldset.append(second);
+      secondForm.append(fieldset);
+      document.body.append(secondForm);
+      await tick();
+      const disabled = {
+        stateDisabled: second.matches(':state(disabled)'),
+        formData: Object.fromEntries(new FormData(secondForm).entries()),
+      };
+      fieldset.disabled = false;
+      await tick();
+      const reenabled = {
+        stateDisabled: second.matches(':state(disabled)'),
+        formData: Object.fromEntries(new FormData(secondForm).entries()),
+      };
+      return {
+        initial,
+        afterPropertyWrite,
+        invalid,
+        blocked,
+        valid,
+        submitted,
+        afterReset,
+        afterRestore,
+        disabled,
+        reenabled,
+      };
+    });
+    expect(result.initial).toEqual({
+      listed: true,
+      value: 'initial',
+      attribute: 'initial',
+      formData: { q: 'initial' },
+    });
+    expect(result.afterPropertyWrite).toEqual({ q: 'typed' });
+    expect(result.invalid).toEqual({ checkValidity: false, invalidMatch: true });
+    expect(result.blocked).toEqual({ submitEvents: 0, invalidEvents: 1 });
+    expect(result.valid).toBe(true);
+    expect(result.submitted).toEqual({ submitEvents: 1, submittedValue: 'ok' });
+    // The class-lane contract expects cleared (not omitted) entries after
+    // reset (ui-form.spec.ts: {"username":"","email":""}); the generated
+    // single-value FACE mirrors that shape as `{ q: '' }`.
+    expect(result.afterReset).toEqual({ value: '', formData: { q: '' } });
+    expect(result.afterRestore).toEqual({ value: 'restored', formData: { q: 'restored' } });
+    expect(result.disabled).toEqual({ stateDisabled: true, formData: {} });
+    expect(result.reenabled).toEqual({ stateDisabled: false, formData: { r: 'locked' } });
   });
 });

@@ -95,26 +95,22 @@ describe.skipIf(!chromiumInstalled)('rendered-HTML walker vs Chromium parser (#1
    * have run one.
    */
   async function parseMarkup(markup: string, expectScript: boolean): Promise<BrowserFacts> {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`<!doctype html><html><body>${markup}</body></html>`);
-      if (expectScript) {
-        await page.waitForFunction(
-          () => (window as unknown as { __frameRan?: boolean }).__frameRan === true,
-          undefined,
-          { timeout: 10_000 },
-        );
-      }
-      return await page.evaluate(() => {
-        const frames = document.querySelectorAll('iframe');
-        return {
-          frames: frames.length,
-          scriptRan: (window as unknown as { __frameRan?: boolean }).__frameRan === true,
-        };
-      });
-    } finally {
-      await page.close();
+    await using page = await browser.newPage();
+    await page.setContent(`<!doctype html><html><body>${markup}</body></html>`);
+    if (expectScript) {
+      await page.waitForFunction(
+        () => (window as unknown as { __frameRan?: boolean }).__frameRan === true,
+        undefined,
+        { timeout: 10_000 },
+      );
     }
+    return await page.evaluate(() => {
+      const frames = document.querySelectorAll('iframe');
+      return {
+        frames: frames.length,
+        scriptRan: (window as unknown as { __frameRan?: boolean }).__frameRan === true,
+      };
+    });
   }
 
   test('foreign-content raw-text spellings cannot hide a frame the browser parses', async () => {

@@ -39,13 +39,17 @@ The source repository is a pnpm workspace: one root `package.json` is the worksp
 
 The workspace typechecks with the classic TypeScript 6.0.3 `tsc` CLI. The
 Element compiler and other AST consumers use the compiler API from that same
-dependency. The standalone TypeScript 7 shadow experiment is retired. Before
+dependency. Published Router and Compiler packages use the npm alias
+`npm:@typescript/typescript6@>=6.0.2` to preserve the compiler API.
+The standalone TypeScript 7 shadow experiment is retired. Before
 adopting a new checker, qualify type checking, declaration emit and composite
 builds in fresh installations of the published-form tarballs against the
 current TypeScript baseline.
 
-The six packages publish on one version line — the package graph refuses mixed
-versions — while release tooling may publish a selected subset of that line
+The six framework source manifests must share one version. Published
+dependency and peer ranges use inclusive minimums, including internal
+edges. Installed versions can differ. See [ADR-0199](../adr/ADR-0199-published-minimums.md)
+for mixed installation checks. Release tooling may publish a selected subset of that line
 (`publish:npm --packages`). "Per-package" therefore means selection inside the
 shared version line, never independent SemVer, and package count does not
 change the two-product model. From the 1.0 line onward the prerelease is the

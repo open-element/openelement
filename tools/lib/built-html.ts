@@ -150,6 +150,24 @@ function scan(
   }
 }
 
+/** Read serialized command text from generated code blocks, never as HTML. */
+export function highlightedCodeText(content: string): string {
+  let cursor = 0;
+  let text = '';
+  function token(name: string, start: number, end: number) {
+    if ((name !== 'code' && name !== 'span') || end <= start)
+      throw Error('Unexpected markup in highlighted code');
+    text += content.slice(cursor, start);
+    cursor = end;
+  }
+  scan(
+    content,
+    (tag) => token(tag.name, tag.start, tag.end),
+    (name, start) => token(name, start, content.indexOf('>', start) + 1),
+  );
+  return text + content.slice(cursor);
+}
+
 /** Every start tag in the document, in source order. */
 export function findTags(html: string): HtmlTag[] {
   const tags: HtmlTag[] = [];

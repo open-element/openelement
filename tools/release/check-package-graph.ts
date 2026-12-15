@@ -31,6 +31,8 @@
  *   second, unconsumed truth (M4-02)
  */
 
+import { valid } from 'semver';
+import { OROS_DIR } from '../lib/release-roster.ts';
 import { readdirSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import {
@@ -45,6 +47,7 @@ import {
   normalizeDep,
   type PackageInfo,
   packagesByVersion,
+  readPackage,
   readPackages,
   releasePublishOrder,
   topologicalSort,
@@ -448,7 +451,16 @@ async function main(): Promise<void> {
     console.log(`  PASS: all packages and internal npm ranges use ${releaseVersion}.`);
   }
 
-  const graph = buildDependencyGraph(packages);
+  const oros = await readPackage(OROS_DIR);
+  if (!oros || oros.name !== '@openelement/oros' || !valid(oros.version)) {
+    throw new Error('Expected an independently versioned @openelement/oros manifest');
+  }
+  for (const dep of oros.deps) {
+    if (!['@openelement/element', '@openelement/router'].includes(dep)) {
+      failures.push(`Oros must not depend on ${dep}`);
+    }
+  }
+  const graph = buildDependencyGraph([...packages, oros]);
 
   console.log('\n--- Cycle Detection ---');
   const cycles = detectCycles(graph);

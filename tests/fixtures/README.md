@@ -1,9 +1,6 @@
 # Fixture dependencies
 
-Since the B2 manifest conversion each fixture has its own `package.json`;
-dependency resolution is the workspace's single root `pnpm-lock.yaml`. There
-are no per-fixture Deno locks anymore (the former `fixtures:locks:*` mechanism
-retired with the deno.json files).
+Each fixture has a `package.json` and shares the root `pnpm-lock.yaml`.
 
 Seven of the ten fixtures are pnpm workspace members. Three are excluded on
 purpose in `pnpm-workspace.yaml` and are never linked by the workspace, so they

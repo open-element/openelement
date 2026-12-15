@@ -1,7 +1,9 @@
 /** Read `export const openElement = defineIslandConfig({ ... })` without executing the island module. */
 import ts from 'typescript';
 import { isValidTagName } from '@openelement/element';
-import { hasControlCharacter } from '../../../internal/control-characters.ts';
+import { isIslandConfigField, checkIslandExports } from '../../../internal/island-config.ts';
+import { islandMediaMismatch } from '../../../internal/island-media.ts';
+import type { IslandConfig } from '../../../authoring-island.ts';
 import {
   isIslandDeliveryStrategy,
   resolveIslandDeliveryTags,
@@ -20,22 +22,41 @@ import {
 } from './island-sidecar-literal.ts';
 
 /** Static island metadata literal read from defineIslandConfig(). */
-export type StaticIslandConfig = Pick<
-  LocalIslandMeta,
-  | 'ssr'
-  | 'dsd'
-  | 'hydrate'
-  | 'media'
-  | 'styles'
-  | 'root'
-  | 'delegatesFocus'
-  | 'formAssociated'
-  | 'properties'
-  | 'tags'
-  | 'tagNames'
-  | 'exportNames'
-  | 'tag'
->;
+export type StaticIslandConfig = Pick<LocalIslandMeta, keyof IslandConfig>;
+
+// Keep the imported binding identity, without executing DOM-only modules on the server.
+function scopedImports(raw: ts.Expression, file: ts.SourceFile) {
+  if (!ts.isObjectLiteralExpression(raw) || raw.properties.length === 0)
+    throw staticOpenElementError('scopedElements must be a non-empty object');
+  const imports = new Map<string, { modulePath: string; exportName: string }>();
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
+    const clause = statement.importClause;
+    if (!clause || clause.isTypeOnly) continue;
+    const modulePath = statement.moduleSpecifier.text;
+    if (clause.name) imports.set(clause.name.text, { modulePath, exportName: 'default' });
+    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+      for (const item of clause.namedBindings.elements) {
+        if (!item.isTypeOnly)
+          imports.set(item.name.text, {
+            modulePath,
+            exportName: (item.propertyName ?? item.name).text,
+          });
+      }
+    }
+  }
+  const result: NonNullable<StaticIslandConfig['scopedElements']> = {};
+  for (const [tag, value] of staticEntries(raw)) {
+    const binding = ts.isIdentifier(value) && imports.get(value.text);
+    if (!binding || !isValidTagName(tag) || Object.hasOwn(result, tag))
+      throw staticOpenElementError(
+        `scopedElements requires a unique custom name and imported constructor for "${tag}"`,
+      );
+    result[tag] = binding;
+  }
+  return result;
+}
 
 function parseStaticIslandConfig(
   objectLiteral: ts.ObjectLiteralExpression,
@@ -54,23 +75,7 @@ function parseStaticIslandConfig(
   for (const [key, raw] of staticEntries(objectLiteral)) {
     if (seen.has(key)) throw staticOpenElementError(`duplicate metadata key "${key}"`);
     seen.add(key);
-    if (
-      ![
-        'ssr',
-        'dsd',
-        'hydrate',
-        'media',
-        'styles',
-        'root',
-        'delegatesFocus',
-        'formAssociated',
-        'properties',
-        'tags',
-        'tagNames',
-        'exportNames',
-        'tag',
-      ].includes(key)
-    ) {
+    if (!isIslandConfigField(key)) {
       throw staticOpenElementError(`unsupported openElement metadata key "${key}"`);
     }
     if (key === 'ssr' || key === 'dsd') {
@@ -139,6 +144,8 @@ function parseStaticIslandConfig(
       meta.properties = parseStaticPropertyTable(sourceFile, raw, 'openElement.properties');
     } else if (key === 'tags' || key === 'tagNames') {
       meta[key] = parseStaticStringArray(raw, `openElement.${key}`);
+    } else if (key === 'scopedElements') {
+      meta.scopedElements = scopedImports(raw, sourceFile);
     } else if (key === 'tag') {
       // The explicit authored identity (a page-local component's only tag
       // source). Static literal, screened by `isValidTagName` — the SAME
@@ -161,26 +168,26 @@ function parseStaticIslandConfig(
     }
   }
 
+  if (
+    meta.scopedElements &&
+    (meta.root !== 'shadow' || meta.tags || meta.tagNames || meta.exportNames)
+  ) {
+    throw staticOpenElementError('scopedElements requires one owner with root: "shadow"');
+  }
   const deliveryTags =
     meta.tags === undefined && meta.tagNames === undefined
       ? undefined
       : resolveIslandDeliveryTags('island-capability', meta.tags, meta.tagNames, 'openElement');
   if (meta.exportNames !== undefined) {
-    for (const [tag, exportName] of Object.entries(meta.exportNames)) {
-      if (
-        !isValidTagName(tag) ||
-        (deliveryTags !== undefined && !deliveryTags.includes(tag)) ||
-        exportName.trim() === '' ||
-        hasControlCharacter(exportName)
-      ) {
-        throw staticOpenElementError(`openElement.exportNames has an invalid entry for "${tag}"`);
-      }
-    }
+    checkIslandExports(meta.exportNames, deliveryTags, (tag) =>
+      staticOpenElementError(`openElement.exportNames has an invalid entry for "${tag}"`),
+    );
   }
-  if (meta.media !== undefined && meta.hydrate !== 'media') {
+  const mismatch = islandMediaMismatch(meta.hydrate, meta.media);
+  if (mismatch === 'unexpected') {
     throw staticOpenElementError('openElement.media is only valid when hydrate is "media"');
   }
-  if (meta.hydrate === 'media' && meta.media === undefined) {
+  if (mismatch === 'missing') {
     throw staticOpenElementError('openElement.media is required when hydrate is "media"');
   }
   if (meta.delegatesFocus === true && meta.root !== 'shadow') {

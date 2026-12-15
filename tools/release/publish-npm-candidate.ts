@@ -25,18 +25,29 @@ export interface PackedCandidate {
 }
 
 export async function readPackedCandidate(pkg: PackageIdentity): Promise<PackedCandidate> {
+  return (await readPackedArchive(pkg)).candidate;
+}
+
+/** Bind content checks and registry identity to the same compressed bytes. */
+export async function readPackedArchive(pkg: PackageIdentity) {
   const bytes = await readFile(tarballPath(pkg));
-  const members = (await parseTarGz(bytes)).filter(
-    (entry) => entry.path === 'package/package.json',
-  );
-  if (members.length !== 1 || members[0]?.type !== 'file') {
+  const entries = await parseTarGz(bytes);
+  const read = (file: string) => {
+    const matches = entries.filter((item) => item.path === 'package/' + file);
+    if (matches.length === 1 && matches[0]?.type === 'file')
+      return new TextDecoder().decode(matches[0].data);
+    return undefined;
+  };
+  const source = read('package.json');
+  if (source === undefined) {
     throw new Error(`${pkg.name} tarball must contain one readable package/package.json`);
   }
-  const manifest = JSON.parse(new TextDecoder().decode(members[0].data)) as PackedManifest;
+  const manifest = JSON.parse(source) as PackedManifest;
   if (manifest.name !== pkg.name || manifest.version !== pkg.version) {
     throw new Error(`packed manifest does not identify ${pkg.name}@${pkg.version}`);
   }
-  return { manifest, integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}` };
+  const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+  return { candidate: { manifest, integrity }, read };
 }
 
 /** Only npm's explicit E404 is an absence. Every other registry failure stops the release. */

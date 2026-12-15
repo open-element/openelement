@@ -7,6 +7,7 @@
  * throws when any cell failed.
  */
 
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { createHash } from 'node:crypto';
 import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -40,8 +41,10 @@ import {
   serveSession,
 } from './consumer-packaged-session.ts';
 import {
+  consumerDevPeers,
   consumerScripts,
   consumerTsConfig,
+  packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
 
@@ -68,9 +71,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
   let start: SessionOutcome | undefined;
   try {
     await cells.cell('install', [], async () => {
-      const pinnedTarballs = Object.fromEntries(
-        tarballs.map(({ name, path }) => [name, `file:${path}`]),
-      );
+      const pinnedTarballs = packedFileSpecs(tarballs);
       writeFileSync(
         join(tmp, 'package.json'),
         formatJson({
@@ -81,9 +82,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
           dependencies: {
             ...pinnedTarballs,
             vite: ROOT_DEV_PINS.vite,
-            hono: '4.13.16',
-            // npm does not auto-install the Router's optional dev peer.
-            '@hono/vite-dev-server': '^0.25.3',
+            ...consumerDevPeers,
           },
           overrides: {
             ...pinnedTarballs,
@@ -99,14 +98,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
 
       const install = await runProcess(
         'npm',
-        [
-          'install',
-          '--ignore-scripts',
-          '--no-audit',
-          '--no-fund',
-          '--package-lock',
-          '--lockfile-version=3',
-        ],
+        ['install', ...CONSUMER_NPM_FLAGS, '--package-lock', '--lockfile-version=3'],
         tmp,
         { timeoutMs: BUILD_TIMEOUT_MS },
       );

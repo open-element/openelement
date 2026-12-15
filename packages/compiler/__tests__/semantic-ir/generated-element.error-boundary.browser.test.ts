@@ -384,404 +384,368 @@ afterAll(async () => {
 
 describe('16b-EB error boundary (Chromium)', () => {
   test('D1 a caught CONNECT throw leaves a defined element: no projection, no listeners, a later reconnect retries', async () => {
-    const page = await openPage('connect');
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeEbConnect;
-        const tick = window.__oeEbTick;
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName) as HTMLElement & {
-          seed: number;
-          explode: boolean;
-        };
-        host.seed = 1;
-        host.explode = true;
-        document.body.append(host);
-        await tick();
-        const afterFailure = {
-          journal: window.__oeEbJournal.slice(),
-          errors: window.__oeEbErrors.slice(),
-          caught: window.__oeEbErrorsCaught.slice(),
-          aborted: window.__oeEbAborted.slice(),
-          hostsMatch: window.__oeEbHosts.every((entry) => entry === host),
-          childCount: host.childNodes.length,
-          text: host.textContent,
-          // No generated node exists, so no listener can be attached to one.
-          hasButton: host.querySelector('button') !== null,
-        };
-        // The throw source is cleared: the SAME element must retry from scratch.
-        host.explode = false;
-        document.body.removeChild(host);
-        await tick();
-        document.body.append(host);
-        await tick();
-        const afterRetry = {
-          journal: window.__oeEbJournal.slice(),
-          childCount: host.childNodes.length,
-          text: host.textContent,
-          tag: host.firstElementChild?.tagName ?? null,
-        };
-        // The listener installed by the successful retry must work.
-        const button = host.querySelector('button');
-        button?.click();
-        await tick();
-        const afterClick = { journal: window.__oeEbJournal.slice() };
-        return { afterFailure, afterRetry, afterClick };
-      }, tags.get('connect')!);
-      // The handler ran (not the platform): no uncaught error escaped.
-      expect(result.afterFailure.errors).toEqual([]);
-      expect(result.afterFailure.journal).toEqual(['connect', 'caught-connect']);
-      // env shape: real element, connect-phase signal already aborted.
-      expect(result.afterFailure.hostsMatch).toBe(true);
-      expect(result.afterFailure.aborted).toEqual([true]);
-      // DEFINED STATE: no generated DOM, so no projection and no listener
-      // attached to a generated node.
-      expect(result.afterFailure.childCount).toBe(0);
-      expect(result.afterFailure.text).toBe('');
-      expect(result.afterFailure.hasButton).toBe(false);
-      // A later reconnect retries and succeeds from scratch. The retry
-      // MOUNTING (rather than failing a claim against an empty host) is the
-      // proof that the failed attempt did not corrupt the region fact.
-      expect(result.afterRetry.text).toBe('1');
-      expect(result.afterRetry.tag).toBe('BUTTON');
-      expect(result.afterRetry.childCount).toBe(1);
-      // The listener the retry installed works; the failed attempt left none.
-      expect(result.afterClick.journal).toEqual(['connect', 'caught-connect', 'connect', 'click']);
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('connect');
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeEbConnect;
+      const tick = window.__oeEbTick;
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName) as HTMLElement & {
+        seed: number;
+        explode: boolean;
+      };
+      host.seed = 1;
+      host.explode = true;
+      document.body.append(host);
+      await tick();
+      const afterFailure = {
+        journal: window.__oeEbJournal.slice(),
+        errors: window.__oeEbErrors.slice(),
+        caught: window.__oeEbErrorsCaught.slice(),
+        aborted: window.__oeEbAborted.slice(),
+        hostsMatch: window.__oeEbHosts.every((entry) => entry === host),
+        childCount: host.childNodes.length,
+        text: host.textContent,
+        // No generated node exists, so no listener can be attached to one.
+        hasButton: host.querySelector('button') !== null,
+      };
+      // The throw source is cleared: the SAME element must retry from scratch.
+      host.explode = false;
+      document.body.removeChild(host);
+      await tick();
+      document.body.append(host);
+      await tick();
+      const afterRetry = {
+        journal: window.__oeEbJournal.slice(),
+        childCount: host.childNodes.length,
+        text: host.textContent,
+        tag: host.firstElementChild?.tagName ?? null,
+      };
+      // The listener installed by the successful retry must work.
+      const button = host.querySelector('button');
+      button?.click();
+      await tick();
+      const afterClick = { journal: window.__oeEbJournal.slice() };
+      return { afterFailure, afterRetry, afterClick };
+    }, tags.get('connect')!);
+    // The handler ran (not the platform): no uncaught error escaped.
+    expect(result.afterFailure.errors).toEqual([]);
+    expect(result.afterFailure.journal).toEqual(['connect', 'caught-connect']);
+    // env shape: real element, connect-phase signal already aborted.
+    expect(result.afterFailure.hostsMatch).toBe(true);
+    expect(result.afterFailure.aborted).toEqual([true]);
+    // DEFINED STATE: no generated DOM, so no projection and no listener
+    // attached to a generated node.
+    expect(result.afterFailure.childCount).toBe(0);
+    expect(result.afterFailure.text).toBe('');
+    expect(result.afterFailure.hasButton).toBe(false);
+    // A later reconnect retries and succeeds from scratch. The retry
+    // MOUNTING (rather than failing a claim against an empty host) is the
+    // proof that the failed attempt did not corrupt the region fact.
+    expect(result.afterRetry.text).toBe('1');
+    expect(result.afterRetry.tag).toBe('BUTTON');
+    expect(result.afterRetry.childCount).toBe(1);
+    // The listener the retry installed works; the failed attempt left none.
+    expect(result.afterClick.journal).toEqual(['connect', 'caught-connect', 'connect', 'click']);
   }, 120_000);
 
   test('D2 NO handler keeps the pre-16b-EB behaviour: rollback AND rethrow, nothing mounted', async () => {
-    const page = await openPage('noHandler');
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeEbNoHandler;
-        const tick = window.__oeEbTick;
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName) as HTMLElement & {
-          seed: number;
-          explode: boolean;
-        };
-        host.seed = 1;
-        host.explode = true;
-        document.body.append(host);
-        await tick();
-        const afterFailure = {
-          errors: window.__oeEbErrors.slice(),
-          childCount: host.childNodes.length,
-        };
-        host.explode = false;
-        document.body.removeChild(host);
-        await tick();
-        document.body.append(host);
-        await tick();
-        return { afterFailure, retryText: host.textContent };
-      }, tags.get('noHandler')!);
-      // The error escaped to the platform (unchanged), and nothing was mounted.
-      expect(result.afterFailure.errors).toContain('connect boom');
-      expect(result.afterFailure.childCount).toBe(0);
-      // The rollback is unchanged: the same element can retry.
-      expect(result.retryText).toBe('1');
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('noHandler');
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeEbNoHandler;
+      const tick = window.__oeEbTick;
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName) as HTMLElement & {
+        seed: number;
+        explode: boolean;
+      };
+      host.seed = 1;
+      host.explode = true;
+      document.body.append(host);
+      await tick();
+      const afterFailure = {
+        errors: window.__oeEbErrors.slice(),
+        childCount: host.childNodes.length,
+      };
+      host.explode = false;
+      document.body.removeChild(host);
+      await tick();
+      document.body.append(host);
+      await tick();
+      return { afterFailure, retryText: host.textContent };
+    }, tags.get('noHandler')!);
+    // The error escaped to the platform (unchanged), and nothing was mounted.
+    expect(result.afterFailure.errors).toContain('connect boom');
+    expect(result.afterFailure.childCount).toBe(0);
+    // The rollback is unchanged: the same element can retry.
+    expect(result.retryText).toBe('1');
   }, 120_000);
 
   test('D3 a throwing HANDLER surfaces ITS error, not the original', async () => {
-    const page = await openPage('handlerThrow');
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeEbHandlerThrow;
-        const tick = window.__oeEbTick;
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName) as HTMLElement & {
-          seed: number;
-          explode: boolean;
-        };
-        host.seed = 1;
-        host.explode = true;
-        document.body.append(host);
-        await tick();
-        return {
-          errors: window.__oeEbErrors.slice(),
-          childCount: host.childNodes.length,
-        };
-      }, tags.get('handlerThrow')!);
-      // The handler's own error is what reaches the page...
-      expect(result.errors).toContain('handler boom');
-      // ...and the ORIGINAL connect error is not the one surfaced.
-      expect(result.errors).not.toContain('connect boom');
-      // The rollback still ran: no projection.
-      expect(result.childCount).toBe(0);
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('handlerThrow');
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeEbHandlerThrow;
+      const tick = window.__oeEbTick;
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName) as HTMLElement & {
+        seed: number;
+        explode: boolean;
+      };
+      host.seed = 1;
+      host.explode = true;
+      document.body.append(host);
+      await tick();
+      return {
+        errors: window.__oeEbErrors.slice(),
+        childCount: host.childNodes.length,
+      };
+    }, tags.get('handlerThrow')!);
+    // The handler's own error is what reaches the page...
+    expect(result.errors).toContain('handler boom');
+    // ...and the ORIGINAL connect error is not the one surfaced.
+    expect(result.errors).not.toContain('connect boom');
+    // The rollback still ran: no projection.
+    expect(result.childCount).toBe(0);
   }, 120_000);
 
   test('D4 a throwing UPDATE-phase slot is reported and the subscription stays live', async () => {
-    const page = await openPage('update');
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeEbUpdate;
-        const tick = window.__oeEbTick;
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName) as HTMLElement & {
-          seed: number;
-          explode: boolean;
-        };
-        document.body.append(host);
-        await tick();
-        const mounted = { text: host.textContent, journal: window.__oeEbJournal.slice() };
-        // A clean commit: the sink writes.
-        host.seed = 5;
-        await tick();
-        const clean = { text: host.textContent, journal: window.__oeEbJournal.slice() };
-        // A throwing commit: the refresh throws inside the subscription.
-        host.explode = true;
-        await tick();
-        const thrown = {
-          text: host.textContent,
-          journal: window.__oeEbJournal.slice(),
-          errors: window.__oeEbErrors.slice(),
-          aborted: window.__oeEbAborted.slice(),
-        };
-        // The subscription is still live: a later clean commit must write again.
-        host.explode = false;
-        host.seed = 9;
-        await tick();
-        const recovered = {
-          text: host.textContent,
-          journal: window.__oeEbJournal.slice(),
-          errors: window.__oeEbErrors.slice(),
-        };
-        return { mounted, clean, thrown, recovered };
-      }, tags.get('update')!);
-      // Mount renders the clean branch (explode is false by default).
-      expect(result.mounted.text).toBe('0');
-      expect(result.clean.text).toBe('5');
-      // The throwing commit was REPORTED, not thrown to the platform.
-      expect(result.thrown.errors).toEqual([]);
-      expect(result.thrown.journal).toEqual(['caught-update']);
-      // Update-phase scope: the instance signal is live, so `aborted` is false.
-      expect(result.thrown.aborted).toEqual([false]);
-      // The subscription survived: the next clean commit writes the DOM.
-      expect(result.recovered.text).toBe('9');
-      expect(result.recovered.errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('update');
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeEbUpdate;
+      const tick = window.__oeEbTick;
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName) as HTMLElement & {
+        seed: number;
+        explode: boolean;
+      };
+      document.body.append(host);
+      await tick();
+      const mounted = { text: host.textContent, journal: window.__oeEbJournal.slice() };
+      // A clean commit: the sink writes.
+      host.seed = 5;
+      await tick();
+      const clean = { text: host.textContent, journal: window.__oeEbJournal.slice() };
+      // A throwing commit: the refresh throws inside the subscription.
+      host.explode = true;
+      await tick();
+      const thrown = {
+        text: host.textContent,
+        journal: window.__oeEbJournal.slice(),
+        errors: window.__oeEbErrors.slice(),
+        aborted: window.__oeEbAborted.slice(),
+      };
+      // The subscription is still live: a later clean commit must write again.
+      host.explode = false;
+      host.seed = 9;
+      await tick();
+      const recovered = {
+        text: host.textContent,
+        journal: window.__oeEbJournal.slice(),
+        errors: window.__oeEbErrors.slice(),
+      };
+      return { mounted, clean, thrown, recovered };
+    }, tags.get('update')!);
+    // Mount renders the clean branch (explode is false by default).
+    expect(result.mounted.text).toBe('0');
+    expect(result.clean.text).toBe('5');
+    // The throwing commit was REPORTED, not thrown to the platform.
+    expect(result.thrown.errors).toEqual([]);
+    expect(result.thrown.journal).toEqual(['caught-update']);
+    // Update-phase scope: the instance signal is live, so `aborted` is false.
+    expect(result.thrown.aborted).toEqual([false]);
+    // The subscription survived: the next clean commit writes the DOM.
+    expect(result.recovered.text).toBe('9');
+    expect(result.recovered.errors).toEqual([]);
   }, 120_000);
 
   test('D5 a throwing EVENT handler is reported and the listener still works', async () => {
-    const page = await openPage('event');
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeEbEvent;
-        const tick = window.__oeEbTick;
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName) as HTMLElement & {
-          seed: number;
-          explode: boolean;
-        };
-        host.seed = 1;
-        document.body.append(host);
-        await tick();
-        const button = host.querySelector('button')!;
-        // A clean click: the listener runs.
-        button.click();
-        await tick();
-        const clean = {
-          journal: window.__oeEbJournal.slice(),
-          errors: window.__oeEbErrors.slice(),
-        };
-        // A throwing click: reported, not uncaught.
-        host.explode = true;
-        button.click();
-        await tick();
-        const thrown = {
-          journal: window.__oeEbJournal.slice(),
-          errors: window.__oeEbErrors.slice(),
-          aborted: window.__oeEbAborted.slice(),
-        };
-        // The listener is still installed: the next clean click runs.
-        host.explode = false;
-        button.click();
-        await tick();
-        return { clean, thrown, after: { journal: window.__oeEbJournal.slice() } };
-      }, tags.get('event')!);
-      expect(result.clean.journal).toEqual(['click']);
-      expect(result.thrown.errors).toEqual([]);
-      expect(result.thrown.journal).toEqual(['click', 'click', 'caught-event']);
-      expect(result.thrown.aborted).toEqual([false]);
-      expect(result.after.journal).toEqual(['click', 'click', 'caught-event', 'click']);
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('event');
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeEbEvent;
+      const tick = window.__oeEbTick;
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName) as HTMLElement & {
+        seed: number;
+        explode: boolean;
+      };
+      host.seed = 1;
+      document.body.append(host);
+      await tick();
+      const button = host.querySelector('button')!;
+      // A clean click: the listener runs.
+      button.click();
+      await tick();
+      const clean = {
+        journal: window.__oeEbJournal.slice(),
+        errors: window.__oeEbErrors.slice(),
+      };
+      // A throwing click: reported, not uncaught.
+      host.explode = true;
+      button.click();
+      await tick();
+      const thrown = {
+        journal: window.__oeEbJournal.slice(),
+        errors: window.__oeEbErrors.slice(),
+        aborted: window.__oeEbAborted.slice(),
+      };
+      // The listener is still installed: the next clean click runs.
+      host.explode = false;
+      button.click();
+      await tick();
+      return { clean, thrown, after: { journal: window.__oeEbJournal.slice() } };
+    }, tags.get('event')!);
+    expect(result.clean.journal).toEqual(['click']);
+    expect(result.thrown.errors).toEqual([]);
+    expect(result.thrown.journal).toEqual(['click', 'click', 'caught-event']);
+    expect(result.thrown.aborted).toEqual([false]);
+    expect(result.after.journal).toEqual(['click', 'click', 'caught-event', 'click']);
   }, 120_000);
 
   test('D5b WITHOUT a handler the same update-phase throw escapes synchronously (the guard is the capture point)', async () => {
-    const page = await openPage('noHandlerUpdate');
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeEbNoHandlerUpdate;
-        const tick = window.__oeEbTick;
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName) as HTMLElement & {
-          seed: number;
-          explode: boolean;
-        };
-        document.body.append(host);
-        await tick();
-        const mounted = window.__oeEbErrors.slice();
-        host.seed = 4;
-        await tick();
-        const clean = { text: host.textContent, errors: window.__oeEbErrors.slice() };
-        // The refresh runs synchronously inside the props commit, so the throw
-        // surfaces out of the SETTER — the unchanged pre-`16b-EB` behaviour.
-        let setterThrew = '';
-        try {
-          host.explode = true;
-        } catch (error) {
-          setterThrew = (error as Error).message;
-        }
-        return { mounted, clean, setterThrew, errors: window.__oeEbErrors.slice() };
-      }, tags.get('noHandlerUpdate')!);
-      // The mount and the clean commit write normally and report nothing...
-      expect(result.mounted).toEqual([]);
-      expect(result.clean.text).toBe('4');
-      expect(result.clean.errors).toEqual([]);
-      // ...and the throwing commit escapes out of the property setter, unchanged.
-      expect(result.setterThrew).toBe('slot boom');
-      expect(result.errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('noHandlerUpdate');
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeEbNoHandlerUpdate;
+      const tick = window.__oeEbTick;
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName) as HTMLElement & {
+        seed: number;
+        explode: boolean;
+      };
+      document.body.append(host);
+      await tick();
+      const mounted = window.__oeEbErrors.slice();
+      host.seed = 4;
+      await tick();
+      const clean = { text: host.textContent, errors: window.__oeEbErrors.slice() };
+      // The refresh runs synchronously inside the props commit, so the throw
+      // surfaces out of the SETTER — the unchanged pre-`16b-EB` behaviour.
+      let setterThrew = '';
+      try {
+        host.explode = true;
+      } catch (error) {
+        setterThrew = (error as Error).message;
+      }
+      return { mounted, clean, setterThrew, errors: window.__oeEbErrors.slice() };
+    }, tags.get('noHandlerUpdate')!);
+    // The mount and the clean commit write normally and report nothing...
+    expect(result.mounted).toEqual([]);
+    expect(result.clean.text).toBe('4');
+    expect(result.clean.errors).toEqual([]);
+    // ...and the throwing commit escapes out of the property setter, unchanged.
+    expect(result.setterThrew).toBe('slot boom');
+    expect(result.errors).toEqual([]);
   }, 120_000);
 
   test('D5c WITHOUT a handler the same event throw escapes as uncaught dispatch', async () => {
-    const page = await openPage('noHandlerEvent');
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeEbNoHandlerEvent;
-        const tick = window.__oeEbTick;
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName) as HTMLElement & {
-          seed: number;
-          explode: boolean;
-        };
-        host.seed = 1;
-        document.body.append(host);
-        await tick();
-        const button = host.querySelector('button')!;
-        button.click();
-        await tick();
-        const clean = window.__oeEbErrors.slice();
-        host.explode = true;
-        button.click();
-        await tick();
-        return { clean, thrown: window.__oeEbErrors.slice() };
-      }, tags.get('noHandlerEvent')!);
-      expect(result.clean).toEqual([]);
-      expect(result.thrown).toContain('event boom');
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('noHandlerEvent');
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeEbNoHandlerEvent;
+      const tick = window.__oeEbTick;
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName) as HTMLElement & {
+        seed: number;
+        explode: boolean;
+      };
+      host.seed = 1;
+      document.body.append(host);
+      await tick();
+      const button = host.querySelector('button')!;
+      button.click();
+      await tick();
+      const clean = window.__oeEbErrors.slice();
+      host.explode = true;
+      button.click();
+      await tick();
+      return { clean, thrown: window.__oeEbErrors.slice() };
+    }, tags.get('noHandlerEvent')!);
+    expect(result.clean).toEqual([]);
+    expect(result.thrown).toContain('event boom');
   }, 120_000);
 
   test('D7 a depth-1 retained child reports through the ENCLOSING element (the getter ordering case)', async () => {
-    const page = await openPage('nested');
-    try {
-      const result = await page.evaluate(async (tagName) => {
-        const mod = window.__oeEbNested;
-        const tick = window.__oeEbTick;
-        customElements.define(tagName, mod.GeneratedElement);
-        const host = document.createElement(tagName) as HTMLElement & {
-          seed: number;
-          explode: boolean;
-          show: boolean;
-        };
-        document.body.append(host);
-        await tick();
-        const mounted = { text: host.textContent, journal: window.__oeEbJournal.slice() };
-        host.seed = 3;
-        await tick();
-        const clean = { text: host.textContent, journal: window.__oeEbJournal.slice() };
-        // The CHILD's tracked slot throws; the child's handler was registered
-        // from `<Child>__setup`, i.e. AFTER the retaining site built the host
-        // literal it reads its sink from.
-        let setterThrew = '';
-        try {
-          host.explode = true;
-        } catch (error) {
-          setterThrew = (error as Error).message;
-        }
-        const thrown = {
-          text: host.textContent,
-          journal: window.__oeEbJournal.slice(),
-          errors: window.__oeEbErrors.slice(),
-          aborted: window.__oeEbAborted.slice(),
-        };
-        host.explode = false;
-        host.seed = 8;
-        await tick();
-        return {
-          mounted,
-          clean,
-          thrown,
-          setterThrew,
-          recovered: { text: host.textContent, errors: window.__oeEbErrors.slice() },
-        };
-      }, tags.get('nested')!);
-      expect(result.mounted.text).toBe('0');
-      // The child's throwing commit was reported, never thrown at the page.
-      expect(result.setterThrew).toBe('');
-      expect(result.thrown.errors).toEqual([]);
-      expect(result.thrown.journal).toEqual(['caught-child']);
-      // The update-phase scope is the instance's, so it is live.
-      expect(result.thrown.aborted).toEqual([false]);
-      // The child's subscription keeps working through the enclosing element.
-      expect(result.recovered.text).toBe('8');
-      expect(result.recovered.errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('nested');
+    const result = await page.evaluate(async (tagName) => {
+      const mod = window.__oeEbNested;
+      const tick = window.__oeEbTick;
+      customElements.define(tagName, mod.GeneratedElement);
+      const host = document.createElement(tagName) as HTMLElement & {
+        seed: number;
+        explode: boolean;
+        show: boolean;
+      };
+      document.body.append(host);
+      await tick();
+      const mounted = { text: host.textContent, journal: window.__oeEbJournal.slice() };
+      host.seed = 3;
+      await tick();
+      const clean = { text: host.textContent, journal: window.__oeEbJournal.slice() };
+      // The CHILD's tracked slot throws; the child's handler was registered
+      // from `<Child>__setup`, i.e. AFTER the retaining site built the host
+      // literal it reads its sink from.
+      let setterThrew = '';
+      try {
+        host.explode = true;
+      } catch (error) {
+        setterThrew = (error as Error).message;
+      }
+      const thrown = {
+        text: host.textContent,
+        journal: window.__oeEbJournal.slice(),
+        errors: window.__oeEbErrors.slice(),
+        aborted: window.__oeEbAborted.slice(),
+      };
+      host.explode = false;
+      host.seed = 8;
+      await tick();
+      return {
+        mounted,
+        clean,
+        thrown,
+        setterThrew,
+        recovered: { text: host.textContent, errors: window.__oeEbErrors.slice() },
+      };
+    }, tags.get('nested')!);
+    expect(result.mounted.text).toBe('0');
+    // The child's throwing commit was reported, never thrown at the page.
+    expect(result.setterThrew).toBe('');
+    expect(result.thrown.errors).toEqual([]);
+    expect(result.thrown.journal).toEqual(['caught-child']);
+    // The update-phase scope is the instance's, so it is live.
+    expect(result.thrown.aborted).toEqual([false]);
+    // The child's subscription keeps working through the enclosing element.
+    expect(result.recovered.text).toBe('8');
+    expect(result.recovered.errors).toEqual([]);
   }, 120_000);
 
   test('D6 the SSR producer invokes no handler and never swallows a producer throw', async () => {
-    const page = await openPage('update');
-    try {
-      const result = await page.evaluate(() => {
-        const mod = window.__oeEbUpdate;
-        const ssr = mod.UpdateBoundary__ssr as (props: unknown, host: unknown) => string;
-        const clean = ssr({ seed: 7, explode: false }, undefined);
-        let thrownMessage = '';
-        let didThrow = false;
-        try {
-          ssr({ seed: 7, explode: true }, undefined);
-        } catch (error) {
-          didThrow = true;
-          thrownMessage = (error as Error).message;
-        }
-        return {
-          clean,
-          didThrow,
-          thrownMessage,
-          journal: window.__oeEbJournal.slice(),
-          errors: window.__oeEbErrors.slice(),
-        };
-      });
-      expect(result.clean).toContain('<span');
-      expect(result.clean).toContain('7');
-      // The handler is CLIENT-owned: the server render never runs it.
-      expect(result.journal).toEqual([]);
-      // A producer throw is NOT swallowed: the render fails, as before.
-      expect(result.didThrow).toBe(true);
-      expect(result.thrownMessage).toBe('slot boom');
-      expect(result.journal).toEqual([]);
-    } finally {
-      await page.close();
-    }
+    await using page = await openPage('update');
+    const result = await page.evaluate(() => {
+      const mod = window.__oeEbUpdate;
+      const ssr = mod.UpdateBoundary__ssr as (props: unknown, host: unknown) => string;
+      const clean = ssr({ seed: 7, explode: false }, undefined);
+      let thrownMessage = '';
+      let didThrow = false;
+      try {
+        ssr({ seed: 7, explode: true }, undefined);
+      } catch (error) {
+        didThrow = true;
+        thrownMessage = (error as Error).message;
+      }
+      return {
+        clean,
+        didThrow,
+        thrownMessage,
+        journal: window.__oeEbJournal.slice(),
+        errors: window.__oeEbErrors.slice(),
+      };
+    });
+    expect(result.clean).toContain('<span');
+    expect(result.clean).toContain('7');
+    // The handler is CLIENT-owned: the server render never runs it.
+    expect(result.journal).toEqual([]);
+    // A producer throw is NOT swallowed: the render fails, as before.
+    expect(result.didThrow).toBe(true);
+    expect(result.thrownMessage).toBe('slot boom');
+    expect(result.journal).toEqual([]);
   }, 120_000);
 
   test('D8 render-level fallback keeps the existing DOM when the generated parent claims', async () => {
@@ -831,71 +795,67 @@ describe('16b-EB error boundary (Chromium)', () => {
     expect(rendered.html).toContain('<strong>fallback</strong>');
     expect(rendered.html).toMatch(/<error-boundary-connect[^>]*data-oe-light[^>]*><button/);
 
-    const page = await openPage('fallback', rendered.html);
-    try {
-      const result = await page.evaluate(() => {
-        const { GeneratedElement, __oeElementTag } = window.__oeEbFallback;
-        const host = document.querySelector(__oeElementTag) as HTMLElement & { seed: number };
-        const region = host.firstElementChild!;
-        const fallback = host.querySelector('error-boundary-update');
-        const fallbackContent = fallback?.firstElementChild;
-        const sibling = host.querySelector('error-boundary-connect');
-        const siblingContent = sibling?.firstElementChild;
-        const output = host.querySelector('output')!;
-        const observer = new MutationObserver(() => {});
-        observer.observe(host, {
-          subtree: true,
-          childList: true,
-          attributes: true,
-          characterData: true,
-        });
-
-        customElements.define(__oeElementTag, GeneratedElement);
-        const claimed = {
-          upgraded: host instanceof GeneratedElement,
-          mutations: observer.takeRecords().length,
-          seed: output.textContent,
-          sameHost: document.querySelector(__oeElementTag) === host,
-          sameRegion: host.firstElementChild === region,
-          sameFallback:
-            fallback !== null &&
-            fallbackContent?.textContent === 'fallback' &&
-            host.querySelector('error-boundary-update') === fallback &&
-            fallback.firstElementChild === fallbackContent,
-          sameSibling:
-            sibling !== null &&
-            siblingContent?.tagName === 'BUTTON' &&
-            host.querySelector('error-boundary-connect') === sibling &&
-            sibling.firstElementChild === siblingContent,
-        };
-        observer.disconnect();
-
-        host.seed = 9;
-        return {
-          claimed,
-          updated: output.textContent,
-          sameOutput: host.querySelector('output') === output,
-          errors: window.__oeEbErrors,
-          journal: window.__oeEbJournal,
-        };
+    await using page = await openPage('fallback', rendered.html);
+    const result = await page.evaluate(() => {
+      const { GeneratedElement, __oeElementTag } = window.__oeEbFallback;
+      const host = document.querySelector(__oeElementTag) as HTMLElement & { seed: number };
+      const region = host.firstElementChild!;
+      const fallback = host.querySelector('error-boundary-update');
+      const fallbackContent = fallback?.firstElementChild;
+      const sibling = host.querySelector('error-boundary-connect');
+      const siblingContent = sibling?.firstElementChild;
+      const output = host.querySelector('output')!;
+      const observer = new MutationObserver(() => {});
+      observer.observe(host, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
       });
-      expect(result).toEqual({
-        claimed: {
-          upgraded: true,
-          mutations: 0,
-          seed: '3',
-          sameHost: true,
-          sameRegion: true,
-          sameFallback: true,
-          sameSibling: true,
-        },
-        updated: '9',
-        sameOutput: true,
-        errors: [],
-        journal: [],
-      });
-    } finally {
-      await page.close();
-    }
+
+      customElements.define(__oeElementTag, GeneratedElement);
+      const claimed = {
+        upgraded: host instanceof GeneratedElement,
+        mutations: observer.takeRecords().length,
+        seed: output.textContent,
+        sameHost: document.querySelector(__oeElementTag) === host,
+        sameRegion: host.firstElementChild === region,
+        sameFallback:
+          fallback !== null &&
+          fallbackContent?.textContent === 'fallback' &&
+          host.querySelector('error-boundary-update') === fallback &&
+          fallback.firstElementChild === fallbackContent,
+        sameSibling:
+          sibling !== null &&
+          siblingContent?.tagName === 'BUTTON' &&
+          host.querySelector('error-boundary-connect') === sibling &&
+          sibling.firstElementChild === siblingContent,
+      };
+      observer.disconnect();
+
+      host.seed = 9;
+      return {
+        claimed,
+        updated: output.textContent,
+        sameOutput: host.querySelector('output') === output,
+        errors: window.__oeEbErrors,
+        journal: window.__oeEbJournal,
+      };
+    });
+    expect(result).toEqual({
+      claimed: {
+        upgraded: true,
+        mutations: 0,
+        seed: '3',
+        sameHost: true,
+        sameRegion: true,
+        sameFallback: true,
+        sameSibling: true,
+      },
+      updated: '9',
+      sameOutput: true,
+      errors: [],
+      journal: [],
+    });
   }, 120_000);
 });
