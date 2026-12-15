@@ -199,8 +199,11 @@ export function parseNpmSpec(
         'npm is the only public registry — replace it with an npm specifier or remove it.',
     );
   }
-  const match = value.match(/^npm:(@[^/]+\/[^@/]+|[^@/]+)(?:@(\^?[\d.]+(?:-[\w.]+)?))?/);
-  if (!match) return null;
+  const match = value.match(/^npm:(@[^/]+\/[^@/]+|[^@/]+)(?:@((?:\^|>=)?[\d.]+(?:-[\w.]+)?))?$/);
+  if (!match) {
+    if (value.startsWith('npm:')) throw new Error(`Invalid npm resolution '${value}' (${label})`);
+    return null;
+  }
   const name = match[1];
   const version = match[2]?.replace(/^\^/, '');
   if (!version) {
@@ -217,10 +220,12 @@ export function parseNpmSpec(
  * Published dependency range for an external npm dep. The OE-maintained
  * matching fork is consumed as an exact qualified version only (#1324 —
  * consumers must not float past the qualified artifact); every other
- * external dep keeps the caret policy.
+ * external dep keeps its explicit minimum or the default caret policy.
  */
 export function publishRange(spec: { name: string; version: string }): string {
-  return spec.name === '@openelement/url-pattern-list' || spec.name === 'typescript'
+  return spec.version.startsWith('>=') ||
+    spec.name === '@openelement/url-pattern-list' ||
+    spec.name === 'typescript'
     ? spec.version
     : `^${spec.version}`;
 }

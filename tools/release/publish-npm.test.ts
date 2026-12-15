@@ -87,11 +87,11 @@ test('deriveDependencies includes an external npm dependency with a version', ()
   // the declared dependency exists to resolve it.
   const localIo: DeriveDepsIo = {
     ...io,
-    readRootJson: () => ({ imports: { react: 'npm:react@^18.2.0' } }),
-    readSrcFiles: () => [`import { x } from 'react';`],
+    readRootJson: () => ({ imports: { react: 'npm:react@^18.2.0', hono: 'npm:hono@>=5.0.0' } }),
+    readSrcFiles: () => [`import { x } from 'react'; import { Hono } from 'hono';`],
   };
   const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ react: '^18.2.0' });
+  expect(deps).toEqual({ react: '^18.2.0', hono: '>=5.0.0' });
 });
 
 test('deriveDependencies pins the maintained matching fork exactly (#1324)', () => {
