@@ -32,8 +32,8 @@ function article(
   const anchors = new Set(headings.map(({ slug }) => slug));
   // Sanitization prefixes IDs and ARIA references but leaves fragment URLs alone.
   visit(tree, 'element', ({ properties: props }) => {
-    if (props.id && anchors.has(props.id)) throw Error(`Oros: duplicate #${props.id}`);
-    if ('dataFootnoteRef' in props || 'dataFootnoteBackref' in props)
+    if (!rendered && props.id && anchors.has(props.id)) throw Error(`Oros: duplicate #${props.id}`);
+    if (!rendered && ('dataFootnoteRef' in props || 'dataFootnoteBackref' in props))
       props.href = '#' + defaultSchema.clobberPrefix + props.href.slice(1);
   });
   let index = 0;

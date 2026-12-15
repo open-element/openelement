@@ -191,8 +191,10 @@ for (const engine of ENGINES) {
       return page;
     }
 
-    for (const region of [false, true]) {
-      test(`422 introduces a scoped owner without replaying the POST (region=${region})`, async () => {
+    for (const mode of ['body', 'region', 'slotted region']) {
+      const region = mode !== 'body';
+      const slotted = mode === 'slotted region';
+      test(`422 introduces a scoped owner without replaying the POST (${mode})`, async () => {
         const page = await browser.newPage();
         const requests: string[] = [];
         const errors: string[] = [];
@@ -202,17 +204,20 @@ for (const engine of ENGINES) {
             const method = route.request().method();
             requests.push(method);
             const echo = method === 'POST';
+            const form =
+              '<form data-open-enhance method="post"><input><button>Send</button></form>';
             const owner = `<x-owner><template shadowrootmode="open" shadowrootcustomelementregistry shadowrootdelegatesfocus>
               <x-local>Error 422</x-local><script>throw Error('executed')</script>
               <div><template shadowrootmode="open"><script>throw Error('nested script')</script></template></div>
-            </template></x-owner>`;
+            <slot></slot></template>${slotted ? form : ''}</x-owner>`;
             return route.fulfill({
               status: echo ? 422 : 200,
               contentType: 'text/html',
-              body: `<main><template shadowrootmode="open">
+              body: `${slotted ? '<div><template shadowrootmode="open" shadowrootcustomelementregistry></template></div>' : ''}
+                <main><template shadowrootmode="open">
                 <section ${region ? 'data-open-region="summary"' : ''}>
-                  <form data-open-enhance method="post"><input><button>Send</button></form>
-                  ${echo ? owner : region ? '<x-owner data-placeholder></x-owner>' : ''}
+                  ${slotted ? '' : form}
+                  ${echo ? owner : region ? `<x-owner data-placeholder>${slotted ? form : ''}</x-owner>` : ''}
                 </section>
                 ${region && echo ? '<x-outside></x-outside>' : ''}
               </template></main>`,

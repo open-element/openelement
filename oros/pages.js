@@ -24,6 +24,16 @@ export function pages(
       if (typeof title !== 'string' || typeof lang !== 'string')
         throw Error(`${path}: invalid title or language`);
       const anchors = new Set(reservedIds);
+      const rendered = first[renderedTree];
+      const ids = [];
+      if (rendered)
+        visit(rendered, 'element', ({ tagName, properties: { id } }) => {
+          if (/^h[1-6]$/.test(tagName)) ids.push(id);
+          else if (id) {
+            if (anchors.has(id)) throw Error(path + ': duplicate #' + id);
+            anchors.add(id);
+          }
+        });
       const blocks = [];
       for (const { heading, content, mdx, api, basename: stem } of sections) {
         if (api !== first.api || stem !== basename(path))
@@ -72,7 +82,7 @@ export function pages(
             parent.children.splice(index, 1, ...parts);
             return index + parts.length;
           });
-          if (transformText)
+          if (transformText && !rendered)
             visit(tree, (node) => {
               if (['text', 'code', 'inlineCode'].includes(node.type))
                 node.value = transformText(node.value);
@@ -83,7 +93,7 @@ export function pages(
           throw Error(path + ': multiple level-one headings');
         const titleTree = clone(heading.children);
         const text = toString(titleTree);
-        const slug = headingId?.(text, new Set(anchors)) ?? heading.data.slug;
+        const slug = ids.shift() ?? headingId?.(text, new Set(anchors)) ?? heading.data.slug;
         if (typeof slug !== 'string' || /[\s#]/.test(slug))
           throw Error(path + ': invalid heading ID');
         if (slug && anchors.has(slug)) throw Error(`${path}: duplicate #${slug}`);
@@ -117,11 +127,12 @@ export function pages(
         lang,
         title,
         blocks,
-        rendered: first[renderedTree],
+        rendered,
+        anchors,
         metadata: { title: authoredTitle, lede, section, order, navLabel, locale, translationKey },
       };
     });
-  const routes = new Map(result.map((page) => [page.path + '.html', page.blocks]));
+  const routes = new Map(result.map((page) => [page.path + '.html', page.anchors]));
   for (const { path, blocks, rendered } of result) {
     const rewrite = (node) => {
       const target = new URL(node.url, 'https://oros.invalid' + path + '.html');
@@ -133,9 +144,7 @@ export function pages(
       const destination = routes.get(route);
       if (
         !destination ||
-        (target.hash &&
-          !reservedIds.includes(decodeURIComponent(target.hash.slice(1))) &&
-          !destination.some((block) => block.slug === decodeURIComponent(target.hash.slice(1))))
+        (target.hash && !destination.has(decodeURIComponent(target.hash.slice(1))))
       ) {
         throw Error(path + ': unknown target ' + node.url);
       }

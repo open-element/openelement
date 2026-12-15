@@ -132,6 +132,7 @@ Done.
     join(starter, 'badge.tsx'),
     'export const Badge = ({n}) => <strong className="badge">Count {n}</strong>',
   );
+  await writeFile(join(starter, 'docs/message.txt'), 'Content token');
   await writeFile(join(starter, 'partial.mdx'), '---\ntitle: Partial\n---\n<Label />');
   await writeFile(
     join(starter, 'docs/demo.mdx'),
@@ -140,6 +141,7 @@ lang: zh
 ---
 import {Badge} from '../badge.tsx'
 import Partial from '../partial.mdx'
+import {readFileSync} from 'node:fs'
 
 export const count = 4
 
@@ -149,25 +151,41 @@ export const count = 4
 
 <Partial />
 
-[Note](./note.mdoc#help)`,
+## Heading token
+
+<aside id="detail">{readFileSync(new URL('./message.txt', import.meta.url), 'utf8')}</aside>
+
+| Link |
+| --- |
+| [Jump](#detail) |
+
+[Note](./note.mdoc#custom)`,
   );
   assert.throws(() => cli('build'), { stderr: /enable mdx only for trusted sources/ });
   await writeFile(
     config,
-    `export default {mdx:{components:{Label:()=> 'Nested label'}},
+    `export default {transformText:s=>s.replaceAll('token','updated'),mdx:{components:{Label:()=> 'Nested label'}},
     markdoc:{tags:{note:{render:'aside'}},variables:{subject:'World'}}}`,
   );
   const note = join(starter, 'docs/note.mdoc');
   await writeFile(note, '# Help\n\n{% missing /%}');
   assert.throws(() => cli('build'), { stderr: /tag-undefined/ });
-  await writeFile(note, '# Help\n\n{% note %}\nHello {% $subject %}\n{% /note %}');
+  await writeFile(note, '# Help {% #custom %}\n\n{% note %}\nHello {% $subject %}\n{% /note %}');
+  const conflict = join(starter, 'docs/conflict.mdx');
+  await writeFile(conflict, '# Conflict\n\n<aside id="oros-content">Duplicate</aside>');
+  assert.throws(() => cli('build'), { stderr: /duplicate #oros-content/ });
+  await rm(conflict);
   cli('build');
   cli('manual');
   const demo = await readFile(join(starter, 'dist/demo.html'), 'utf8');
   assert.match(demo, /<html lang="zh"/);
   assert.match(demo, /<strong class="badge">Count 5<\/strong>/);
   assert.match(demo, /Nested label/);
-  assert.match(demo, /href="[.]\/note.html#help"/);
+  assert.match(demo, /<table[^>]*>.*href="#detail"/s);
+  assert.match(demo, /<aside id="detail">Content updated<\/aside>/);
+  assert.match(demo, /<h2[^>]*>Heading updated<\/h2>/);
+  assert.match(demo, /<a [^>]*>Heading updated<\/a>/);
+  assert.match(demo, /href="[.]\/note.html#custom"/);
   assert.match(
     await readFile(join(starter, 'dist/note.html'), 'utf8'),
     /<aside>.*Hello World.*<\/aside>/s,

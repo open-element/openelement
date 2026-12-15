@@ -301,7 +301,10 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
               form,
               regionName,
               result.redirected && result.status === 200,
-              result.status === 422 && !hasScopedRoots,
+              // A plain region in the global registry can receive its first
+              // scoped host even if a sibling already owns a registry.
+              result.status === 422 &&
+                (!hasScopedRoots || form.customElementRegistry === win.customElements),
             )
           ) {
             scanSubmitRoots(doc);

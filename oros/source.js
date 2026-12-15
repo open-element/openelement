@@ -1,3 +1,4 @@
+import { visit, SKIP } from 'unist-util-visit';
 import { renderedTree } from './pages.js';
 import metadata from '@doc-kit/core/metadata';
 import { readFile } from 'node:fs/promises';
@@ -20,6 +21,14 @@ export async function compileDocument(path, file, options) {
         ...defaultSchema,
         tagNames: [...defaultSchema.tagNames, 'aside', 'section', 'mark'],
       });
+  visit(rendered, (node) => {
+    if (node.tagName === 'script' || node.tagName === 'style') return SKIP;
+    if (node.type === 'text' && options.transformText)
+      node.value = options.transformText(node.value);
+    // Explicit heading IDs go through the same collision checks as generated slugs.
+    if (rendered !== fragment && /^h[1-6]$/.test(node.tagName) && node.properties.id)
+      node.properties.id = node.properties.id.slice(defaultSchema.clobberPrefix.length);
+  });
   const tree = toMdast(rendered);
   if (yaml) tree.children.unshift({ type: 'html', value: '<!-- YAML\n' + yaml[1] + '\n-->' });
   const entries = await metadata.processChunk([{ path, tree }], [0], {});

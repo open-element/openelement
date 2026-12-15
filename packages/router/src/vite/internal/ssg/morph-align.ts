@@ -235,8 +235,15 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     if (
       newTemplate?.hasAttribute('shadowrootcustomelementregistry') &&
       (!oldElement.shadowRoot || oldElement.customElementRegistry !== undefined)
-    )
+    ) {
+      // Replacing the registry owner must not discard projected form state.
+      if (oldElement.firstChild && containsSlot(newTemplate.content)) {
+        morphChildren(oldElement, newElement);
+        newElement.replaceChildren(newTemplate);
+        for (const child of Array.from(oldElement.childNodes)) newElement.appendChild(child);
+      }
       return replaceNode(oldEl, newEl);
+    }
     const isPageRoot =
       oldElement.hasAttribute(PAGE_ROOT_ATTRIBUTE) && newElement.hasAttribute(PAGE_ROOT_ATTRIBUTE);
     const isIsland = !isPageRoot && tags.includes(oldElement.tagName.toLowerCase());

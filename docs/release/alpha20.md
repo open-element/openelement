@@ -1232,3 +1232,27 @@ savings. The protected main workflow and npm trust remain unverified.
   The resulting 422,728 exceeds Alpha19 by 140. Further simplification,
   including the new build dependencies and their maintenance cost, remains
   open. Registry, trusted publishing and public site acceptance remain open.
+
+### Review fixes and native test resource cleanup
+
+- Independent review reproduced broken MDX relative resources, mismatched
+  transformed text, duplicate layout IDs and missing component anchors.
+  Use the existing Vite module runner in place of a separate esbuild and
+  import resolver. The external npm archive passed the mixed document
+  build and manual, including an imported TSX component, relative resource,
+  GFM table, fragment links, Markdoc heading ID and collision rejection.
+- A sibling scoped root could still force a GET after validation. A new
+  slotted owner could also lose the original input. All three engine cases
+  failed before the follow-up and the five focused files passed 67 tests
+  afterwards. Retain the local registry guard.
+- Playwright page disposal closed the page and owned context on this host.
+  Replaced 162 identical finalizers at end of scope with await using.
+  Reconstructing the old try/finally in memory and comparing TypeScript
+  syntax trees found no other changes. All 299 tests in 39 files passed.
+- Source tree a11158a88 has 423,406 lines, including 238,128 test lines.
+  Deduct 2,392 Oros lines and add back 1,079 shared website lines plus
+  36 starter lines to get 422,129, down 459 from Alpha19 and 351 from main.
+  Even discounting 29 incidental lines of formatter changes this remains
+  below both. Production sources in the six packages increased by 203
+  lines. The full inventory grew by 818 lines including Oros. Refresh the
+  maintenance inventory and rerun full qualification before promotion.
