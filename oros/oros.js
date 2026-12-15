@@ -5,7 +5,6 @@ const chapters = document.querySelector('.oros-pages');
 const desktop = matchMedia('(min-width: 50.001rem)');
 const adaptChapters = () => {
   chapters.open = desktop.matches;
-  document.querySelector('pagefind-modal-trigger')?.toggleAttribute('compact', !desktop.matches);
 };
 adaptChapters();
 desktop.addEventListener('change', adaptChapters);
