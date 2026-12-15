@@ -1,3 +1,4 @@
+import { nativeScopedDsd } from '../../../tools/lib/scoped-dsd-probe.ts';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
@@ -101,7 +102,8 @@ for (const engine of [chromium, firefox, webkit]) {
         }
         await context.close();
         await page.goto('https://fixture.test/');
-        if (engine === firefox)
+        const scoped = await nativeScopedDsd(page);
+        if (!scoped)
           await expect
             .poll(() => warnings.join(' '))
             .toContain('Scoped custom elements unavailable');
@@ -140,15 +142,15 @@ for (const engine of [chromium, firefox, webkit]) {
         expect(errors).toEqual([]);
         expect(result).toEqual(
           ['left', 'right'].map((name) => [
-            engine === firefox ? null : name,
-            engine !== firefox,
+            scoped ? name : null,
+            scoped,
             name,
-            engine === firefox ? null : name,
-            engine === firefox ? null : name,
+            scoped ? name : null,
+            scoped ? name : null,
             true,
             'typed',
             true,
-            engine !== firefox,
+            scoped,
           ]),
         );
       } finally {

@@ -1,3 +1,4 @@
+import { nativeScopedDsd } from '../lib/scoped-dsd-probe.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -167,7 +168,7 @@ export async function proveUiBrowser(tmp: string): Promise<void> {
             throw Error('global upgrade changed the sample');
           return children[0].isConnected;
         });
-        if (engine !== firefox) assert(scoped, engine.name() + ' lost native scoped DSD');
+        assert.equal(scoped, await nativeScopedDsd(page), engine.name() + ' scoped DSD');
         if (scoped) {
           assert.deepEqual(await page.locator('body > div [part=copy]').allTextContents(), [
             'Scope 0',

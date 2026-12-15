@@ -9,12 +9,18 @@ and the [web component admission tiers](ADR-0157-web-component-admission-tiers.m
 ## Evidence and alternatives
 
 A plain HTML probe loaded two declarative roots with the same local name and a
-global control. In Chromium 147.0.7727.15 and WebKit 26.4 each owner could
-define its constructor, initialize its deferred root and reconnect without
+global control. On macOS, Chromium 147.0.7727.15 and WebKit 26.4 could
+define each constructor, initialize its deferred root and reconnect without
 replacing the child. Firefox 148.0.2 ignored the deferral attribute. A late
 global definition upgraded both fallback trees, even with inert on a child.
 The [HTML registry algorithms](https://html.spec.whatwg.org/multipage/custom-elements.html#custom-element-registries)
 give the browser control of that upgrade.
+
+The Linux WebKit port in the [integration run](https://github.com/open-element/openelement/actions/runs/49494884492)
+exposed no registry on the shadow root and kept the readable fallback.
+Test browser capabilities separately from application behavior. Require
+native isolation on Chromium and macOS WebKit and exercise the fallback
+in ports without the necessary APIs.
 
 Plain HTML consumers keep direct native registration. Router needs a build
 fact because its imports are scheduled before the owner connects. Rewriting

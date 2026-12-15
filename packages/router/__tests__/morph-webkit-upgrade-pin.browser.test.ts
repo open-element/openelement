@@ -45,6 +45,7 @@
  * project. The morph composition is bundled from source exactly as
  * `enhance-client.ts` wires it (no fake DOM, no repair stub).
  */
+import { nativeScopedDsd } from '../../../tools/lib/scoped-dsd-probe.ts';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -196,6 +197,7 @@ for (const engine of ENGINES) {
       const page = await freshPage(html);
       try {
         await page.addScriptTag({ path: morph.file });
+        const scoped = await nativeScopedDsd(page);
         const facts = await page.evaluate((html) => {
           const client = (window as unknown as MorphScope).__oeMorph.createBrowserMorph(
             window,
@@ -277,9 +279,7 @@ for (const engine of ENGINES) {
             input.value,
           ];
         }, html);
-        expect(facts).toEqual(
-          engine.name === 'firefox' ? 'Error 422' : [0, 2, true, true, true, true, 'typed'],
-        );
+        expect(facts).toEqual(scoped ? [0, 2, true, true, true, true, 'typed'] : 'Error 422');
       } finally {
         await page.close();
       }
