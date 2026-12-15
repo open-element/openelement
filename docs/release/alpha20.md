@@ -246,3 +246,37 @@ parity and final qualification remain open.
   Recheck after site integration. Shared code moved into Oros counts as
   relocation. Full verification, real applications, independent review
   and whole-system complexity and maintenance evidence remain open.
+
+## Oros 0.1.0 candidate and the two sites
+
+The isolated local verify run on 150525db0 completed all 22 steps. It
+reported 6,390 tests passed and two skipped, 264 browser cases, 53 more
+browser tests, packaged consumers and the website comparison. The external
+component diagnostic still proves only 10/11 T0 cases. T1 and T2 did not
+run. This evidence predates the following changes.
+
+At 160cc5b43 npm and pnpm projects installed just the Oros archive as a
+development dependency. Both generated HTML, Pagefind and a manual. Core
+is a required peer installed by default by both tested managers. Disabling
+automatic peer installation requires providing Core. Existing Doc Kit CLI
+projects still compose the targets with JSON. The website no longer
+declares Core or Pagefind. The six framework versions are unchanged.
+This commit totals 424,167 lines over 2,071 files (239,543 test, 184,624
+other, 116,850 non-test package source, 17,193,805 bytes). Oros accounts
+for 1,788 lines, leaving 422,379, down 209 from Alpha19 and 101 from main.
+Highlighting was moved and shared. Count the move separately from savings.
+
+After that checkpoint the package and its site adopted the same responsive
+reading layout, keyboard search dialog, code captions and copy controls.
+The Oros site adds its mark, fonts and theme preference. The product
+uses Pagefind's script location for nested search results. In a local
+preview under /lib/ the old search returned /lib/lib/guide.html. The
+corrected link /lib/guide.html#details returned 200. Review caught a
+hidden focused result in short viewports, label mismatches and a low
+contrast placeholder. Test the installed artifact with
+`node tools/release/consumer-packaged-site.ts` after framework packing
+and the website production build. Append `--registry-oros` to require
+an actual registry download with the same version and SHA-512. The first
+registry probe returned E404. Neither publication nor trusted publishing
+has been confirmed. Starter watch and preview, release evidence on the
+combined candidate and whole-system cost comparisons remain open.

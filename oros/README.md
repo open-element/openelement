@@ -35,8 +35,7 @@ import { buildSite } from '@openelement/oros/generator';
 await buildSite({ base: '/library/' });
 ```
 
-For a search index set
-`search: true`. When Router owns the final output, run
+For a search index set `search: true`. When Router owns the final output, run
 `await indexSite('dist')` from the same generator subpath
 once after rendering all routes. The static site can load pagefind.js
 on demand. Generated index files live under the reserved pagefind directory.
@@ -51,9 +50,9 @@ Oros renders Markdown sections with inline heading markup. Start with
 relative links, one document per route, and front matter for title and lang.
 Raw HTML and MDX are unsupported. Use `assets` for a static asset directory,
 `stylesheet` for your theme URL and `header` for trusted header markup.
-For Shiki highlighting, pass `highlightClasses` from
+The default theme includes syntax highlighting and copy buttons. For a custom Shiki integration, pass `highlightClasses` from
 `@openelement/oros/highlight` to the Shiki transformers array with a
-CSS variables theme using the `--shiki-` prefix. Include
+CSS variables theme using the `--shiki-` prefix. For an independent article shell, include
 `@openelement/oros/highlight.css` in your stylesheet.
 See [the bilingual site build](https://github.com/open-element/openelement/tree/main/oros/site)
 for an example.

@@ -42,13 +42,7 @@
     "core.mjs"
   ],
   "peerDependencies": {
-    "shiki": ">=4.5.0",
     "@doc-kit/core": ">=1.4.1"
-  },
-  "peerDependenciesMeta": {
-    "shiki": {
-      "optional": true
-    }
   },
   "dependencies": {
     "@openelement/element": ">=1.0.0-alpha.19",
@@ -60,7 +54,8 @@
     "mdast-util-to-string": ">=4.0.0",
     "pagefind": ">=1.5.2",
     "semver": ">=7.8.5",
-    "unist-util-visit": ">=5.0.0"
+    "unist-util-visit": ">=5.0.0",
+    "shiki": ">=4.5.0"
   },
   "bin": {
     "oros": "./cli.mjs"

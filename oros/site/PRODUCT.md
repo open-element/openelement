@@ -24,7 +24,7 @@ The build runs in Node from a library root. The website is static and targets ht
 
 ## Brand Commitments
 
-Use “Oros by openElement” and the mark in www/BRAND.md. Follow the official openElement Docs design and theme preferences. Keep the site independent of the main website runtime.
+Use “Oros by openElement” and the mark in www/BRAND.md. Keep openElement fonts and theme preferences with a Starlight-inspired documentation layout. Keep the site independent of the main website runtime.
 
 ## Evidence on Hand
 

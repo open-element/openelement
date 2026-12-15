@@ -85,21 +85,62 @@ export async function buildArticles(input, options = {}) {
   return pages(entries, '.html', options).map((page) => article(page, options));
 }
 
-function siteOptions(options) {
-  return { ...options, reservedIds: ['oros-content', ...(options.reservedIds ?? [])] };
+async function site(entries, options) {
+  const reservedIds = ['oros-content', ...(options.reservedIds ?? [])];
+  const documents = pages(entries, '.html', { ...options, reservedIds });
+  const painter = options.highlight ? null : await createPainter();
+  try {
+    const highlight = options.highlight ?? painter.highlight;
+    const articles = documents.map((page) => article(page, { ...options, highlight }));
+    return await writeSite(articles, options);
+  } finally {
+    painter?.dispose();
+  }
+}
+
+async function createPainter() {
+  const { createHighlighter, createCssVariablesTheme } = await import('shiki');
+  const { highlightClasses } = await import('./highlight.mjs');
+  const languages = new Map(
+    Object.entries({
+      sh: 'Terminal',
+      js: 'JavaScript',
+      json: 'JSON',
+      md: 'Markdown',
+      yaml: 'YAML',
+      ts: 'TypeScript',
+      tsx: 'TSX',
+      css: 'CSS',
+      bash: 'Terminal',
+      shell: 'Terminal',
+    }),
+  );
+  const theme = createCssVariablesTheme({ variablePrefix: '--shiki-' });
+  const highlighter = await createHighlighter({
+    themes: [theme],
+    langs: [...languages.keys()],
+  });
+
+  return {
+    dispose: () => highlighter.dispose(),
+    highlight(code, lang, fallback) {
+      const label = languages.get(lang) ?? 'Code';
+      const html = languages.has(lang)
+        ? highlighter.codeToHtml(code, { lang, theme, transformers: [highlightClasses] })
+        : fallback;
+      return `<figure class="sample${label === 'Terminal' ? ' terminal' : ''}"><figcaption>${label}</figcaption>${html}</figure>`;
+    },
+  };
 }
 
 export async function buildSite({ input = ['docs/**/*.md'], output = 'dist', ...options } = {}) {
-  const articles = await buildArticles(input, siteOptions(options));
-  return (await writeSite(articles, { output, ...options })).index;
+  return (await site(await metadata(input), { output, ...options })).index;
 }
 
 export default {
   name: 'oros-html',
   dependsOn: '@doc-kit/core/metadata',
   async generate(entries) {
-    const options = siteOptions(getConfig('oros-html'));
-    const articles = pages(entries, '.html', options).map((page) => article(page, options));
-    return (await writeSite(articles, options)).html;
+    return (await site(entries, getConfig('oros-html'))).html;
   },
 };

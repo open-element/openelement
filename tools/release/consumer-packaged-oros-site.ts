@@ -27,7 +27,6 @@ try {
       packed,
       '@fontsource-variable/inter@5.3.0',
       '@fontsource-variable/jetbrains-mono@5.3.0',
-      'shiki@4.6.1',
     ],
     { cwd: tmp, stdio: 'inherit' },
   );

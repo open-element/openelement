@@ -45,17 +45,28 @@ function render(page, index, options) {
     .join('');
   const toc = zh ? '本页目录' : 'On this page';
   const pages = zh ? '文档' : 'Documentation';
-  const find = zh ? '搜索文档' : 'Search documentation';
+  const find = zh ? '搜索文档' : 'Search docs';
+  const glass =
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
+  const trigger = search
+    ? `<button type="button" class="oros-search" hidden aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">${glass}<span>${find}</span><kbd>Ctrl K</kbd></button>`
+    : '';
+  const dialog = search
+    ? `<dialog class="oros-finder" aria-label="${find}" closedby="any">
+<form role="search">${glass}<input type="search" aria-label="${find}" placeholder="${zh ? '搜索文档…' : 'Search docs…'}" autocomplete="off" autofocus>
+<button type="button" aria-keyshortcuts="Escape" title="Esc">${zh ? '关闭' : 'Close'}</button></form>
+<div role="status"></div><ul></ul>
+<footer><kbd>↑</kbd><kbd>↓</kbd>${zh ? '选择' : 'Navigate'} <kbd>Enter</kbd>${zh ? '打开' : 'Open'}</footer></dialog>`
+    : '';
   return `${marker}<html lang="${attr(lang)}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${text(brand ? title + ' · ' + brand : title)}</title>${head}
-<link rel="stylesheet" href="${attr(stylesheet ?? base + 'oros.css')}">
+<link rel="stylesheet" href="${base}oros.css">${stylesheet ? `<link rel="stylesheet" href="${attr(stylesheet)}">` : ''}
 <script type="module" src="${base}oros.js"></script></head><body>
 <a class="skip" href="#oros-content">${zh ? '跳到正文' : 'Skip to content'}</a>
-<header>${header ? header({ lang, title, href }) : text(brand ?? '')}</header>
-<div class="oros-layout"><nav class="oros-pages" aria-label="${pages}">
-${search ? `<form role="search" hidden><label>${find}<input type="search" autocomplete="off"></label><div role="status"></div><ul></ul></form>` : ''}
-<h2>${pages}</h2>${topics}${alternates}</nav>
+<header>${header ? header({ lang, title, href }) : text(brand ?? '')}${trigger}${alternates}</header>${dialog}
+<div class="oros-layout"><details class="oros-pages" open><summary>${pages}</summary>
+<nav aria-label="${pages}">${topics}</nav></details>
 ${contents ? `<details class="oros-outline"><summary>${toc}</summary><nav aria-label="${toc}">${contents}</nav></details>` : ''}
 <main id="oros-content" tabindex="-1" data-pagefind-body>${hasHeading ? '' : '<h1>' + text(title) + '</h1>'}${html}</main>
 <nav class="oros-neighbors" aria-label="${zh ? '相邻页面' : 'Adjacent pages'}">${neighbor(-1, 'prev')}${neighbor(1, 'next')}</nav>
@@ -110,8 +121,12 @@ export async function writeSite(articles, options) {
   const state = '.oros-files.json';
   const html = [...files.values()];
   files.set('articles.json', JSON.stringify(index));
-  for (const name of stylesheet ? ['oros.js'] : ['oros.js', 'oros.css'])
-    files.set(name, await readFile(new URL(name, import.meta.url)));
+  const asset = (name) => readFile(new URL(name, import.meta.url));
+  files.set('oros.js', await asset('oros.js'));
+  files.set(
+    'oros.css',
+    Buffer.concat(await Promise.all([asset('oros.css'), asset('highlight.css')])),
+  );
   if (assets) {
     for (const entry of await readdir(assets, { recursive: true, withFileTypes: true })) {
       if (entry.isDirectory()) continue;

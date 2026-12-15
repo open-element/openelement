@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { chromium, firefox, webkit } from 'playwright';
+import { serveStatic } from '../lib/static-server.ts';
 import { tmpdir } from 'node:os';
 import { readPackedCandidate } from './publish-npm-candidate.ts';
 import { dryRunOros } from './oros-dry-run.ts';
@@ -20,6 +22,42 @@ async function run(cwd: string, command: string, ...args: string[]) {
   const result = await runConsumer(command, args, cwd, { timeoutMs: 300_000 });
   if (!result.success) throw Error(result.output);
   return result.output.trim();
+}
+
+async function verifyDocumentation(output: string) {
+  const server = await serveStatic(output);
+  try {
+    for (const engine of [chromium, firefox, webkit]) {
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+        await page.goto(server.origin + '/zh/guide.html');
+        await page.locator('.oros-search').click();
+        const input = page.getByRole('searchbox');
+        await input.press('Enter');
+        assert.ok(await input.isVisible());
+        await input.fill('npm pack');
+        await input.press('Enter');
+        await page.waitForURL('**/zh/manual.html#*');
+        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#验证安装包');
+        await page.keyboard.press('Control+k');
+        await input.fill('missing');
+        await input.press('Escape');
+        assert.ok(await page.locator('.oros-search:focus').count());
+        const plain = await browser.newPage({ javaScriptEnabled: false });
+        await plain.goto(server.origin);
+        assert.equal(await plain.locator('.oros-search').isVisible(), false);
+        await plain.locator('.oros-pages a[href="/guide.html"]').click();
+        await plain.waitForURL('**/guide.html');
+        assert.ok(await plain.locator('main pre').first().isVisible());
+        console.log(engine.name(), 'Oros search, focus and no-script navigation passed');
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await server.close();
+  }
 }
 
 async function inventory(dir: string) {
@@ -69,6 +107,7 @@ try {
   );
   if (!built.success) throw Error(built.output);
   console.log(built.output);
+  await verifyDocumentation(join(repoRoot, OROS_DIR, 'site/dist'));
   // The release ledger, reference and diagnostic data are editorial inputs.
   // Regenerate content, navigation and routes against installed packages.
   for (const path of [
