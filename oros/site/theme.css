@@ -19,7 +19,8 @@
 .brand { @apply text-2xl font-bold tracking-tighter gap-2 text-ink }
 .brand::before {
   content: "";
-  @apply size-8 bg-accent;
+  @apply size-8;
+  background: light-dark(#5046cc, #ada6ff);
   mask: url(/mark.svg) center / contain no-repeat;
 }
 .publisher { @apply text-sm text-muted }
@@ -61,36 +62,19 @@ pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-help {
   .terminal .line > span { text-indent: 0 }
 }
 
-/* The product page uses ordinary Markdown links and a three-item list. */
-.oros-home { @apply relative isolate }
-.oros-home::before {
-  content: "";
-  @apply absolute top-16 end-10 size-64 -z-1;
-  background: linear-gradient(140deg, #68d5ed, #6878ef 45%, #9352df);
-  mask: url(/mark.svg) center / contain no-repeat;
-}
-.oros-home h1 { @apply max-w-2xl text-6xl font-bold tracking-tight leading-tight }
-.oros-home > p:first-of-type { @apply mt-5 mb-8 leading-relaxed }
-.oros-home > p:nth-of-type(2) { @apply flex gap-3 flex-wrap }
-.oros-home > p:nth-of-type(2) a {
-  @apply inline-flex min-h-12 items-center px-5 rounded-lg font-semibold no-underline text-accent bg-wash;
-}
-.oros-home > p:nth-of-type(2) a:first-child { @apply bg-key text-on-key }
-.oros-home > p:nth-of-type(2) a:hover { @apply underline }
-.oros-home > ul {
-  @apply grid grid-cols-3 gap-10 mt-20 pt-10 ps-0 list-none;
+.oros-home { @apply max-w-3xl pt-14 }
+.oros-home > p:first-of-type { @apply leading-relaxed }
+.oros-home > p:nth-of-type(2) { @apply flex flex-wrap items-center gap-6 }
+.oros-home > p:nth-of-type(2) a { @apply inline-flex min-h-11 items-center font-medium }
+.oros-home > p:nth-of-type(2) a:first-child { @apply bg-key text-on-key px-5 rounded-lg no-underline hover:underline }
+.oros-home h2 { @apply text-2xl }
+.oros-home ul { @apply list-none ps-0 }
+.oros-home li {
+  @apply grid grid-cols-[12rem_1fr] items-center py-2 text-muted;
   border-top: 1px solid var(--line);
 }
-.oros-home > ul > li { @apply flex flex-col gap-3 }
-.oros-home li p { @apply m-0 }
-.oros-home li strong { @apply text-xl text-ink }
-.oros-home li p:last-child { @apply mt-auto }
 .oros-home li a { @apply inline-flex min-h-11 items-center font-medium }
-@media (max-width: 64rem) {
-  .oros-home::before { @apply static block size-20 mb-6 }
-  .oros-home h1 { @apply text-5xl leading-tight }
-}
 @media (max-width: 50rem) {
-  .oros-home h1 { @apply text-4xl leading-tight }
-  .oros-home > ul { @apply grid-cols-1 gap-6 mt-10 pt-8 }
+  .oros-home { @apply pt-8 }
+  .oros-home li { @apply grid-cols-1 pb-4 }
 }

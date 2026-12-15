@@ -6,26 +6,21 @@ order: 0
 translationKey: index
 ---
 
-# One set of docs, two ways to read it
+# Build a docs site with Oros
 
-Oros turns Markdown into a searchable website and an offline manual that travels with your npm package.
+Write your docs in Markdown. Oros builds a searchable static site and an offline manual you can include in your npm package.
 
-[Get started](./start.md) [Explore the API](./reference.md)
+```sh
+npm create @openelement@latest my-docs -- --template oros
+cd my-docs
+npm run dev
+```
 
-- **Write your first example**
+[Get started](./start.md) [API reference](./reference.md)
 
-  Add a code sample, link to a section and give readers a second language to choose from.
+## Guides
 
-  [Add a page](./guide.md)
-
-- **Help readers find answers**
-
-  Pagefind ships the search index with your static pages. You can host both without a search server.
-
-  [Set up search and themes](./customize.md)
-
-- **Ship a manual with your code**
-
-  Give coding agents offline instructions that match the exact package version a developer installed.
-
-  [Build an offline manual](./manual.md)
+- [Write docs](./guide.md) Add pages, section links and translations
+- [Search and themes](./customize.md) Configure Pagefind, your home page and Tailwind styles
+- [Deploy a site](./deploy.md) Set the domain, base path and sitemap
+- [Offline manuals](./manual.md) Include instructions for coding agents in an npm package

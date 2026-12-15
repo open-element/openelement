@@ -75,13 +75,14 @@ try {
       assert.match(html, /class="oros-home"/);
       assert.doesNotMatch(html, /class="oros-(neighbors|outline)"/);
     }
-    if (href.endsWith('/start.html')) {
+    if (href.endsWith('/start.html') || href.endsWith('/index.html')) {
       assert.deepEqual(commands.slice(0, 3), [
         'npm create @openelement@latest my-docs -- --template oros',
         'cd my-docs',
         'npm run dev',
       ]);
-      assert.ok(commands.includes('npm install -D @openelement/oros'), href);
+      if (href.endsWith('/start.html'))
+        assert.ok(commands.includes('npm install -D @openelement/oros'), href);
     }
     if (href.endsWith('/manual.html')) assert.ok(commands.includes('npx oros manual'), href);
     if (href.endsWith('/source.html')) {
