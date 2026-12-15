@@ -12,15 +12,14 @@
     "test:browser": "node test-browser.js"
   },
   "dependencies": {
-    "@openelement/element": "1.0.0-alpha.18",
-    "@openelement/router": "1.0.0-alpha.18"
+    "@openelement/element": "1.0.0-alpha.19",
+    "@openelement/router": "1.0.0-alpha.19"
   },
   "devDependencies": {
-    "@openelement/compiler": "1.0.0-alpha.18",
+    "@openelement/compiler": "1.0.0-alpha.19",
     "vite": "8.1.6",
     "typescript": "6.0.3",
     "playwright": "1.59.1",
-    "@hono/vite-dev-server": ">=0.25.3",
-    "hono": ">=5.0.0"
+    "@hono/vite-dev-server": ">=0.25.3"
   }
 }

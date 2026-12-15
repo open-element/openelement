@@ -1008,3 +1008,72 @@ scope is 422,430 of 423,546 total, down 158 from Alpha19 and 50 from
 the initial main. Counting the standalone layout too would instead
 exceed Alpha19 by 18. Website tests passed 349 cases. The registry
 still returned E401 for identity and E404 for Oros 0.1.0.
+
+### Qualification of d004fb550 and external application replay
+
+The same clean SHA passed 22 verify steps, all three release groups
+(52 release steps, dry runs and consumers), 6,404 root cases with two
+skipped, 349 website tests, coverage and 1,323 site browser cases.
+[Base CI](https://github.com/open-element/openelement/actions/runs/49503092553)
+and [CodeQL](https://github.com/open-element/openelement/actions/runs/49503092515)
+passed. [Full CI attempt 1](https://github.com/open-element/openelement/actions/runs/49503132173/job/152398639663)
+timed out on Firefox after locating the visible intent echo and before
+submitting. All 60 local DX-02 cases passed across five repetitions with
+zero retries. [Attempt 2](https://github.com/open-element/openelement/actions/runs/49503132173/job/152408924354)
+reran only fixture-gates and passed all 126 native framework cases.
+The cause remains unconfirmed. All 13 jobs finished green.
+
+Workspace at 2d4c70d323521da83d261b3c116aacab686d1544 was rebuilt twice
+from git archive, once with published Alpha19 and once with six staged
+archives verified against both SHA-512 lockfile entries and installed
+files. Both passed 270 tests. Follow the local cookie and API fixtures
+in scripts/notes-live-browser.ts and scripts/workspace-onboarding-browser.ts
+against the built server. Serve the assets from dist on the same origin.
+In both builds all 12 role and route combinations returned no-store.
+Anonymous requests to notes, workspaces and upload redirected to login.
+Members and administrators received their seeded content. Only an
+issuer-authorized administrator saw the admin page. Anonymous users and
+a member with an untrusted role claim received 404. Missing provider
+configuration still results in 500 in both builds.
+
+Each browser opened all four authenticated routes at 390px with and
+without scripting. All 48 cases across both builds passed, including
+no script requests when disabled and a live notes subscription against
+the local socket fixture when enabled. Sum the unique requested script
+files at the visible content and subscription checkpoints, gzip -9 per
+file. These are compressed artifact sizes, not wire measurements.
+
+| Route | Alpha19 raw / gzip | Candidate raw / gzip |
+| --- | --- | --- |
+| Notes | 136963 / 44963 | 137867 / 45319 |
+| Workspaces | 56528 / 20808 | 57131 / 20993 |
+| Upload and admin, each | 10902 / 4952 | 10979 / 4982 |
+
+The aggregate delta consists of 77 client entry bytes, 526 shared
+runtime bytes and 301 enhancement bytes. The notes island itself
+remained 73,019 bytes. Both builds exceed the unchanged 120 KiB
+aggregate advisory budget. The two PostgreSQL 17.12 proofs in scripts
+passed RLS, concurrent invitation redemption, attachment storage,
+deletion and queue idempotency. Hosted Supabase remains unverified.
+
+### Example installation follow-up
+
+An unchanged Order editor copy failed npm install with ERESOLVE.
+Published Alpha18 and Alpha19 Router accept Hono 4 only. An Alpha18
+experiment without a direct Hono dependency also reloaded during claim.
+The published compatibility copy now uses Alpha19 and its optional
+development peers. npm selected Hono 4.13.27 indirectly. The separate
+candidate uses Quote's Hono >=5.0.0 manifest and the same two development
+overrides as the starter. Without the node-server override npm ls reported
+an invalid Hono peer. With it, both candidate examples selected 5.0.3.
+Repeat the two READMEs in empty directories and run npm ls hono, typecheck,
+production and development browser checks. The published and candidate
+Order editor and candidate Quote passed Chromium, Firefox and WebKit.
+Standalone Vite's unmodified Alpha18 copy passed 0 to 1 in all three.
+Repeat the unchanged copies after publication.
+
+The packed signal probe now drops previous script URLs on main-frame
+navigation before comparing the repeat visit. This adds three lines
+to the code inventory. The example manifests add three net JSON lines.
+The candidate override values remain a separate place to audit on
+tooling upgrades. Requalify the combined SHA after these changes.

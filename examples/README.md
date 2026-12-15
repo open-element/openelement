@@ -23,7 +23,7 @@ Open the URL printed by Vite. Edit [counter.tsx](./standalone-vite/counter.tsx) 
 
 ## Package versions and checks
 
-Standalone Vite and Order editor pin published packages for local use. Quote requires all six packages built from this checkout. Install its tarballs together so the app resolves one version throughout.
+Standalone Vite retains its published Alpha18 compatibility pins. Order editor tests the published Alpha19 line and also supports the [candidate installation](./order-editor/README.md#test-the-candidate). Quote requires all six packages built from this checkout. Install its tarballs together so the app resolves one version throughout.
 
 | Example | Release gate | Evidence |
 | --- | --- | --- |

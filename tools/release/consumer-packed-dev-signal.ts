@@ -164,6 +164,9 @@ async function verifyBrowser(
     const subsequentScripts = new Set<string>();
     observe(subsequentPage, 'repeat');
     subsequentPage.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === subsequentPage.mainFrame()) {
+        subsequentScripts.clear();
+      }
       if (request.resourceType() === 'script') subsequentScripts.add(request.url());
     });
     // Import exactly the URLs the repeat visit used, before adding any
