@@ -11,7 +11,7 @@
  * that drifts off the shared theme variables, fails here.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { highlightSiteCode, renderSiteArticles } from '../lib/markdown.ts';
 
 const SNIPPET = "import { element } from '@openelement/element';\nexport const x = 1;\n";
@@ -36,6 +36,15 @@ test('fences and highlightSiteCode emit the same shiki css-variables contract', 
   // The wrapper prefix is byte-identical: same theme, same renderer options.
   const wrapper = /<pre class="shiki css-variables"[^>]*>/.exec(fenceHtml)?.[0];
   expect(blockHtml.startsWith(wrapper ?? '\u0000never'), 'identical pre wrapper').toBe(true);
+});
+
+test('generated HTML stays byte-identical when tokenization crosses 500 ms', async () => {
+  const source = '<open-button variant="primary">Primary</open-button>';
+  const expected = await highlightSiteCode(source, 'html');
+  expect(expected).toContain('class="hc-x"');
+  let time = Date.now();
+  using _clock = vi.spyOn(Date, 'now').mockImplementation(() => (time += 501));
+  expect(await highlightSiteCode(source, 'html')).toBe(expected);
 });
 
 test('highlightSiteCode fails closed on a language outside the shared grammar table', async () => {

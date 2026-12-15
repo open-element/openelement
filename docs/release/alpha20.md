@@ -971,3 +971,21 @@ Counting individual edit sites instead gives 13 to 11 production edits.
 The new Oros patch increases the combined totals to 10/14/11 under the
 file convention. Its separate approvals and registry checks still apply.
 The comparison is independent of the hosted and registry acceptance gates.
+
+### Reproducible site highlighting after f2059d338
+
+The local release gate stopped at step 10 of 52. Rebuilding the same
+architecture article changed 28 bytes of span boundaries in the HTML
+open-button example. The text was unchanged. Shiki stops tokenizing
+a line after 500 ms by default. Advancing the clock 501 ms per read
+reproduced lost classes in shared-highlighter.test.ts. Disabling that
+cutoff only for repository-owned website snippets passed all three tests.
+The standalone Oros renderer retains its limit for external input.
+Requalify the updated commit, including unchanged-file checks.
+
+The extra 12 lines bring the gross count to 423,533. After excluding
+2,102 Oros lines and charging back 986 shared lines, the existing
+scope is 422,417, down 171 from Alpha19 and 63 from pre-project main.
+The standalone layout is new product work. Counting those additional
+176 lines too would be five lines above Alpha19. This comparison relies
+on the agreed new-product boundary.

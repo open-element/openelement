@@ -93,6 +93,9 @@ function highlightFenceSource(source: string, fence: string, highlighter: Highli
   return highlighter.codeToHtml(source, {
     lang: grammar,
     theme: siteCodeTheme,
+    // Repository snippets must produce identical bytes on slow builders.
+    // Shiki otherwise silently stops coloring a line after 500 ms.
+    tokenizeTimeLimit: 0,
     transformers: [highlightClasses],
   });
 }
