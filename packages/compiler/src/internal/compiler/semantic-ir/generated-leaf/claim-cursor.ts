@@ -14,7 +14,12 @@
  */
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type FunctionExpressionRef } from '../../semantic-core/function-frontend.ts';
+import type { ClaimNodeWalk } from './claim-walk-contract.ts';
+import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
+import {
+  type FunctionModelNode,
+  type FunctionExpressionRef,
+} from '../../semantic-core/function-frontend.ts';
 import {
   INTERNAL_PREFIX,
   type EmitState,
@@ -260,4 +265,72 @@ export function emitClaimRuntimeSignalSlot(
     entry === null ? undefined : (refresh) => entry.refreshes.push(refresh),
     accessor,
   );
+}
+
+/** An adopted branch or entry owns its cursor and defers activation until its
+ * structure is accepted. Its caller emits local bindings before walking. */
+export function beginClaimChunk(
+  state: EmitState,
+  scope: string,
+  entry: EmitState['claimEntry'],
+  nodes: readonly FunctionModelNode[],
+  stem: 'entryNodes' | 'branchNodes',
+): {
+  nodesVar: string;
+  phase2: Array<() => void>;
+  adopt(
+    walk: ClaimNodeWalk,
+    cursor: string,
+    path: string,
+    records: ReadonlyMap<string, LoweredExpressionRecord>,
+    context: ElementContext,
+  ): void;
+  restore(): void;
+} {
+  const {
+    scopeVar,
+    textOrdinals,
+    claimCursorShared,
+    claimActivationVar,
+    claimAdoptedVar,
+    claimEntry,
+  } = state;
+  state.scopeVar = scope;
+  state.claimCursorShared = false;
+  state.claimActivationVar = null;
+  state.claimEntry = entry;
+  const prepared = emissionNodes(state, nodes);
+  state.textOrdinals = textSlotOrdinals(prepared);
+  const nodesVar = nextName(state, stem);
+  const direct = prepared.some(({ kind }) => kind === 'component-ref');
+  if (direct) state.claimAdoptedVar = nodesVar;
+  push(state, `const ${nodesVar} = [];`);
+  const phase2: Array<() => void> = [];
+  return {
+    nodesVar,
+    phase2,
+    adopt(walk, cursor, path, records, context) {
+      walk(
+        state,
+        prepared,
+        cursor,
+        path,
+        records,
+        phase2,
+        (name) => push(state, `${nodesVar}.push(${name});`),
+        (name, condition) => push(state, `if (${condition}) ${nodesVar}.push(${name});`),
+        direct ? `(${cursor}.node?.parentNode ?? null)` : 'null',
+        direct,
+        context,
+      );
+    },
+    restore() {
+      state.scopeVar = scopeVar;
+      state.textOrdinals = textOrdinals;
+      state.claimCursorShared = claimCursorShared;
+      state.claimActivationVar = claimActivationVar;
+      state.claimAdoptedVar = claimAdoptedVar;
+      state.claimEntry = claimEntry;
+    },
+  };
 }

@@ -61,7 +61,18 @@ the full reviewed commit SHA, exact Oros version and matching npm tag.
 The default `dry-run` qualifies one archive and uploads it as run evidence
 without OIDC permission. Review its digest and both consumer results.
 
-Only after explicit authorization, dispatch `publish` with those inputs.
+For GitHub CLI, save the three reviewed values once in the same Bash
+session. Set `reviewed_sha`, `oros_version` and `npm_tag` before running
+the rehearsal from the repository root.
+
+```bash
+candidate=(-f "expected_sha=${reviewed_sha:?}" -f "version=${oros_version:?}" -f "tag=${npm_tag:?}")
+gh workflow run oros-release.yml --ref main "${candidate[@]}" -f operation=dry-run
+```
+
+Only after explicit authorization and digest review, reuse the same
+arguments with `-f operation=publish`. If main has advanced, review the
+new commit and repeat the rehearsal.
 This run independently requires successful main push and Full qualification
 on that SHA, stages once and checks the registry for immutable conflicts.
 Before approving the environment, compare its SHA-512 with the rehearsal.

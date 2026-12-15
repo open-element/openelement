@@ -13,6 +13,9 @@ import {
   type FunctionModelComponentRef,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
+import type { EmitState } from './emission-state.ts';
+import { push } from './emission-text.ts';
+import { MOUNT_PROPS } from './emission-names.ts';
 import type { ExternalComponentTarget } from './emission-context.ts';
 
 /**
@@ -66,4 +69,15 @@ function walkReferences(
       if (node.alternate !== null) walkReferences(node.alternate, visit);
     } else if (node.kind === 'list') walkReferences(node.template, visit);
   }
+}
+
+/** Mount and claim read the same caller-owned recipe before projecting children. */
+export function emitChildrenRecipeGuard(state: EmitState, componentName: string): void {
+  const recipe = state.childrenRecipeVar;
+  if (recipe === null) return;
+  push(state, `const ${recipe} = ${MOUNT_PROPS}.children;`);
+  push(
+    state,
+    `if (${recipe} == null || typeof ${recipe} !== "object" || typeof ${recipe}.mount !== "function" || ${recipe}.definitionOwner == null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${componentName}>' projects props.children but the mounted instance was given no children recipe");`,
+  );
 }

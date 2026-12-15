@@ -29,14 +29,14 @@ import {
   originArgs,
   emitDependencySubscriptions,
 } from './emission.ts';
-import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
+import { type ElementContext } from './structure.ts';
 import {
   emitNodesBuilder,
   emitsRetentionReleaseText,
   emitBranchRelease,
   emitBranchRollback,
 } from './mount-emission.ts';
-import { emitPhase2Steps } from './claim-cursor.ts';
+import { beginClaimChunk, emitPhase2Steps } from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 import { canRefreshBranch, emitSameArmRefresh } from './mount-when-emission.ts';
 
@@ -408,47 +408,18 @@ function emitClaimConditionBranchBuilder(
 ): void {
   push(state, `function ${functionName}(${scopeParam}, ${cursorParam}) {`, anchor);
   state.indent += 1;
-  const outerScope = state.scopeVar;
-  const outerOrdinals = state.textOrdinals;
-  const outerShared = state.claimCursorShared;
-  const outerActivation = state.claimActivationVar;
-  const outerAdopted = state.claimAdoptedVar;
-  const outerEntry = state.claimEntry;
   const branch =
-    outerEntry === null ? null : { refreshes: [] as string[], activate: [] as Array<() => void> };
-  state.claimEntry = branch;
-  state.scopeVar = scopeParam;
-  state.claimCursorShared = false;
-  // This chunk's own phase 2 belongs to the returned `activate` closure: it is
-  // called by the enclosing condition step after branch structure was adopted,
-  // so it must not append to the module activation queue.
-  state.claimActivationVar = null;
-  const prepared = emissionNodes(state, nodes);
-  state.textOrdinals = textSlotOrdinals(prepared);
-  const nodesVar = nextName(state, 'branchNodes');
-  const hasDirectComponent = prepared.some(({ kind }) => kind === 'component-ref');
-  if (hasDirectComponent) state.claimAdoptedVar = nodesVar;
-  push(state, `const ${nodesVar} = [];`);
-  const phase2: Array<() => void> = [];
-  withGuardLocals(state, locals, records, () => {
-    walk(
-      state,
-      prepared,
-      cursorParam,
-      path,
-      records,
-      phase2,
-      (name) => {
-        push(state, `${nodesVar}.push(${name});`);
-      },
-      (name, condition) => {
-        push(state, `if (${condition}) ${nodesVar}.push(${name});`);
-      },
-      hasDirectComponent ? `(${cursorParam}.node?.parentNode ?? null)` : 'null',
-      hasDirectComponent,
-      context,
-    );
-  });
+    state.claimEntry === null
+      ? null
+      : { refreshes: [] as string[], activate: [] as Array<() => void> };
+  const { nodesVar, phase2, adopt, restore } = beginClaimChunk(
+    state,
+    scopeParam,
+    branch,
+    nodes,
+    'branchNodes',
+  );
+  withGuardLocals(state, locals, records, () => adopt(walk, cursorParam, path, records, context));
   // List entries can refresh an adopted arm later, so its refresh closures
   // must be declared alongside activate, which alone installs their effects.
   if (branch !== null) emitPhase2Steps(state, phase2);
@@ -462,12 +433,7 @@ function emitClaimConditionBranchBuilder(
       ? ''
       : `, refresh() { ${branch.refreshes.map((name) => `${name}(true);`).join(' ')} }`;
   push(state, `return { nodes: ${nodesVar}, activate${refresh} };`);
-  state.textOrdinals = outerOrdinals;
-  state.claimCursorShared = outerShared;
-  state.claimActivationVar = outerActivation;
-  state.claimAdoptedVar = outerAdopted;
-  state.claimEntry = outerEntry;
-  state.scopeVar = outerScope;
+  restore();
   state.indent -= 1;
   push(state, '}');
 }

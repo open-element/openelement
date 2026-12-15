@@ -23,6 +23,7 @@ import {
   MOUNT_SUFFIX,
   SSR_SUFFIX,
   fragmentLineCount,
+  shiftGeneratedLines,
   LIST_ENTRY_INDEX,
   LIST_ENTRY_MATCHER,
 } from './emission.ts';
@@ -331,18 +332,8 @@ export function generateLeafModule(
     // Component chunks are concatenated in module order: rebase this component's
     // segment/placement lines onto the lines already emitted before it.
     const lineOffset = fragmentLineCount(chunks);
-    segments.push(
-      ...emitted.segments.map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + lineOffset,
-      })),
-    );
-    placements.push(
-      ...emitted.placements.map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + lineOffset,
-      })),
-    );
+    segments.push(...shiftGeneratedLines(emitted.segments, lineOffset));
+    placements.push(...shiftGeneratedLines(emitted.placements, lineOffset));
     chunks.push(...emitted.lines);
   }
   const runtimeImports = helpers.runtimeImports();
@@ -515,14 +506,8 @@ export function generateLeafModule(
     ]);
   }
   const headerShift = headerLines.length + (preamble?.lineCount ?? 0);
-  const moduleSegments = segments.map((segment) => ({
-    ...segment,
-    generatedLine: segment.generatedLine + headerShift,
-  }));
-  const modulePlacements = placements.map((placement) => ({
-    ...placement,
-    generatedLine: placement.generatedLine + headerShift,
-  }));
+  const moduleSegments = shiftGeneratedLines(segments, headerShift);
+  const modulePlacements = shiftGeneratedLines(placements, headerShift);
   let sourceMap: CompiledElementSourceMap | null = null;
   if (options.authoredSource !== undefined) {
     const builder = new SourceMapSegmentBuilder();

@@ -6,6 +6,7 @@ import { tarballPath } from '../lib/npm-tarball.ts';
 import { readPackage } from '../lib/package-graph.ts';
 import { OROS_DIR, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { parseLineVersion, prereleaseChannel } from '../lib/version.ts';
+import { releaseSections } from './release-tag.ts';
 import { verifyManual } from './pack-surface-scan.ts';
 import { alreadyPublished, readPackedArchive } from './publish-npm-candidate.ts';
 
@@ -27,8 +28,8 @@ export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
       !dispatch.GITHUB_OUTPUT)
   )
     throw Error('Expected an explicit Oros operation, exact version and matching channel');
-  const notes = await readFile(join(dir, 'CHANGELOG.md'), 'utf8');
-  if (!notes.split(/\r?\n/).includes(`## ${version}`)) {
+  const sections = releaseSections(await readFile(join(dir, 'CHANGELOG.md'), 'utf8'));
+  if (!sections.find((section) => section.heading === version)?.notes) {
     throw new Error(`Missing oros/CHANGELOG.md entry for ${version}`);
   }
   execFileSync(process.execPath, [join(dir, 'stage.js')], { cwd: root });

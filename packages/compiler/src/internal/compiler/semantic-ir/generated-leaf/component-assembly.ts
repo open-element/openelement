@@ -28,6 +28,7 @@ import {
   type ExpressionPlacement,
   type RetentionPlan,
   fragmentLineCount,
+  shiftGeneratedLines,
   moduleUsesErrorBoundary,
 } from './emission.ts';
 import {
@@ -308,33 +309,15 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     hasSsr: ssr !== null,
     segments: [
       ...setupSegments,
-      ...state.segments.map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + shift,
-      })),
-      ...(claim?.segments ?? []).map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + claimShift,
-      })),
-      ...(ssr?.segments ?? []).map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + ssrShift,
-      })),
+      ...shiftGeneratedLines(state.segments, shift),
+      ...shiftGeneratedLines(claim?.segments ?? [], claimShift),
+      ...shiftGeneratedLines(ssr?.segments ?? [], ssrShift),
     ],
     placements: [
       ...setupPlacements,
-      ...state.placements.map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + shift,
-      })),
-      ...(claim?.placements ?? []).map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + claimShift,
-      })),
-      ...(ssr?.placements ?? []).map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + ssrShift,
-      })),
+      ...shiftGeneratedLines(state.placements, shift),
+      ...shiftGeneratedLines(claim?.placements ?? [], claimShift),
+      ...shiftGeneratedLines(ssr?.placements ?? [], ssrShift),
     ],
   };
 }

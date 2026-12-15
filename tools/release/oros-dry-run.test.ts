@@ -21,7 +21,11 @@ test('Oros prepares a patch and a coincident version without a framework checkou
     const pkg = JSON.parse(await readFile(manifest, 'utf8'));
     for (const version of [inc(pkg.version.split('-')[0], 'patch')!, PACKAGE_VERSION]) {
       await writeFile(manifest, JSON.stringify({ ...pkg, version }));
-      await writeFile(join(dir, 'CHANGELOG.md'), '## ' + version);
+      const changelog = join(dir, 'CHANGELOG.md');
+      const history = '\n## 0.0.1\nOld release notes';
+      await writeFile(changelog, `## ${version}\n  \n${history}`);
+      await expect(dryRunOros(root)).rejects.toThrow('CHANGELOG.md');
+      await writeFile(changelog, `## ${version}\r\n\r\nUpdated examples.${history}`);
       const dispatch = {
         GITHUB_OUTPUT: join(root, 'output-' + version),
         OPERATION: 'dry-run',

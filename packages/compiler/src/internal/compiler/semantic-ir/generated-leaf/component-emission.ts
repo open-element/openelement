@@ -21,6 +21,7 @@
 import { createEmitState } from './component-state.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
+import { emitChildrenRecipeGuard } from './children-channel.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
@@ -29,7 +30,6 @@ import {
   type RetentionPlan,
   IDENTIFIER_PATTERN,
   MOUNT_HOST,
-  MOUNT_PROPS,
   TRANSACTION_VAR,
   INTERNAL_PREFIX,
   diag,
@@ -375,13 +375,7 @@ export function emitComponent(
   // The check is the documented runtime boundary for a host-supplied root
   // instance: `props.children` may only be a real recipe built with
   // `createRecipe`; a plain value fails coded instead of rendering nothing.
-  if (state.childrenRecipeVar !== null) {
-    push(state, `const ${state.childrenRecipeVar} = ${MOUNT_PROPS}.children;`);
-    push(
-      state,
-      `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
-    );
-  }
+  emitChildrenRecipeGuard(state, component.name);
   // Reusable JSX values (M06b1a-2): recipes are declared before the roots so
   // every insertion site — including one inside another recipe body — can
   // reference them.

@@ -20,6 +20,7 @@ import {
   type ExpressionPlacement,
   declareReads,
   fragmentLineCount,
+  shiftGeneratedLines,
   isPropsRead,
   push,
   pushParts,
@@ -382,14 +383,8 @@ export function finishSetup(
     '',
   ];
   const setupShift = fragmentLineCount(setupPrologue);
-  const setupSegments = setupState.segments.map((segment) => ({
-    ...segment,
-    generatedLine: segment.generatedLine + setupShift,
-  }));
-  const setupPlacements = setupState.placements.map((placement) => ({
-    ...placement,
-    generatedLine: placement.generatedLine + setupShift,
-  }));
+  const setupSegments = shiftGeneratedLines(setupState.segments, setupShift);
+  const setupPlacements = shiftGeneratedLines(setupState.placements, setupShift);
   return {
     diagnostics: setupState.diagnostics,
     lines: setupLines,

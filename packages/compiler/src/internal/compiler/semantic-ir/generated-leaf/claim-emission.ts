@@ -20,6 +20,7 @@
 import { createEmitState } from './component-state.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { emitChildrenRecipeGuard } from './children-channel.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
@@ -40,6 +41,7 @@ import {
   CLAIM_PARENT,
   MOUNT_PROPS,
   fragmentLineCount,
+  shiftGeneratedLines,
 } from './emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
 import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
@@ -295,13 +297,7 @@ export function emitClaimFunction(
     );
     emitClaimCursorEnd(state, rootCursor, '/', component.span);
   } else {
-    if (state.childrenRecipeVar !== null) {
-      push(state, `const ${state.childrenRecipeVar} = ${MOUNT_PROPS}.children;`);
-      push(
-        state,
-        `if (${state.childrenRecipeVar} == null || typeof ${state.childrenRecipeVar} !== "object" || typeof ${state.childrenRecipeVar}.mount !== "function" || ${state.childrenRecipeVar}.definitionOwner == null) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_CHILDREN: component '<${component.name}>' projects props.children but the mounted instance was given no children recipe");`,
-      );
-    }
+    emitChildrenRecipeGuard(state, component.name);
     emitClaimHtmlNamespace(state, CLAIM_PARENT, '/', component.span, context);
     emitClaimTimeRecipes(state, file, records, claimWalk);
     const adoptedVar = nextName(state, 'adopted');
@@ -390,14 +386,8 @@ export function emitClaimFunction(
     lines: [...prologue, ...state.lines, '}', ''],
     usesPropSelector: state.usesPropSelector,
     diagnostics: [],
-    segments: state.segments.map((segment) => ({
-      ...segment,
-      generatedLine: segment.generatedLine + shift,
-    })),
-    placements: state.placements.map((placement) => ({
-      ...placement,
-      generatedLine: placement.generatedLine + shift,
-    })),
+    segments: shiftGeneratedLines(state.segments, shift),
+    placements: shiftGeneratedLines(state.placements, shift),
   };
 }
 

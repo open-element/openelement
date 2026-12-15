@@ -51,6 +51,13 @@ test('a multi-package train creates one Release using only the current changelog
   expect(io.notes).toEqual(['### SSR\nFaster']);
 });
 
+test('a CRLF release preserves the body and stops at the next version', async () => {
+  const io = fakeGitHub();
+  io.changelog = () => Promise.resolve(`## ${version}\r\n### SSR\r\nFaster\r\n## Previous\r\nOld`);
+  await publishGitHubRelease({ sha, version, packages }, io);
+  expect(io.notes).toEqual(['### SSR\r\nFaster']);
+});
+
 test('wrong or empty release notes cannot ship', async () => {
   const io = fakeGitHub();
   for (const text of ['## 1.0.0-alpha.18\nOld', '## 1.0.0-alpha.19\n## Previous\nOld']) {

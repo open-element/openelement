@@ -51,6 +51,7 @@ import {
   SSR_SUFFIX,
   MOUNT_PROPS,
   fragmentLineCount,
+  shiftGeneratedLines,
 } from './emission.ts';
 import {
   emitPropsPattern,
@@ -530,13 +531,7 @@ export function emitDynamicSsrFunction(
   return {
     lines: [...prologue, ...state.lines, '}', ...wrapper],
     diagnostics: [],
-    segments: state.segments.map((segment) => ({
-      ...segment,
-      generatedLine: segment.generatedLine + shift,
-    })),
-    placements: state.placements.map((placement) => ({
-      ...placement,
-      generatedLine: placement.generatedLine + shift,
-    })),
+    segments: shiftGeneratedLines(state.segments, shift),
+    placements: shiftGeneratedLines(state.placements, shift),
   };
 }

@@ -1,5 +1,5 @@
 /** Finish the GitHub Release for the verified npm candidate. */
-import { releaseTag } from './release-tag.ts';
+import { releaseSections, releaseTag } from './release-tag.ts';
 import { runCommand, runWithOutput } from '../lib/process.ts';
 import type { EvidenceSource } from './evidence-bind-contract.ts';
 import { createGhSource } from './evidence-bind-source.ts';
@@ -28,16 +28,14 @@ export async function publishGitHubRelease(
   if (tagSha !== null || release) assertTagSha(tag, tagSha, sha);
   if (release) return;
 
-  const sections = (await io.changelog(sha)).split(/^## +/mu).slice(1);
-  const [heading, ...body] = (sections[0] ?? '').split('\n');
-  const notes = body.join('\n').trim();
-  if (heading?.trim() !== version || !notes)
+  const [section] = releaseSections(await io.changelog(sha));
+  if (section?.heading.trim() !== version || !section.notes)
     throw new Error(`Missing CHANGELOG entry for ${version}`);
 
   // An existing tag wins over --target. Recheck after reading the candidate.
   const current = await io.getTagSha(tag);
   if (current !== null) assertTagSha(tag, current, sha);
-  await io.create(tag, sha, version, notes);
+  await io.create(tag, sha, version, section.notes);
   assertTagSha(tag, await io.getTagSha(tag), sha);
 }
 

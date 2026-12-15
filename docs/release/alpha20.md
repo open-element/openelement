@@ -1594,3 +1594,86 @@ On Node 24.18.0 the two Markdown samples built with both default and
 alternate output. Chromium followed the section link with JavaScript on
 and off in all eight combinations. The alternate build retained a marker
 in dist. Repeat design and integrated acceptance on the combined revision.
+
+### Integrated evidence at 6d5723303
+
+Both local gates passed (22 verify steps and three release:check steps).
+[Full CI](https://github.com/open-element/openelement/actions/runs/49568869834)
+passed all 13 jobs on the first attempt. The local run included 6,425
+unit passes with two skips, 1,323 website browser passes, 66 pages from
+the packaged site and eight pages from the independent Oros archive.
+The sampled English and Chinese setup and reading tasks scored 40/40
+in independent Chromium review at 390 and 1280 pixels. Across Chromium,
+Firefox and WebKit the separate reader matrix completed 108 checks and
+34 axe scans without errors. Physical devices were not tested.
+
+The external Router harness compared 36 cases without Hono and 60 each
+with 5.0.0 and 5.0.3 on both Node and Deno. The TSX harness covered
+fresh mount, direct claim and Router claim on three engines. A sparse
+JSON seed still failed with OEIR_LEAF_UNSEEDABLE_PROPERTY. The local
+cold npm create exercise exceeded 900 seconds. The registry fetch for
+TypeScript alone took 661 seconds. Retain this failure separately from
+cached installs and any retry.
+
+Read the installed UI package's customElements field and pass the
+unmodified JSON to @wc-toolkit/cem-utilities 1.6.0. getAllComponents
+returned six tags. getComponentPublicProperties exposed copyLabel as a
+string field with default "Copy" and no corresponding attribute.
+@api-viewer/docs 1.0.0-pre.10 displayed its own two definitions but
+failed on this manifest in Chromium. Its reader recognizes declarations
+then selects only custom-element-definition exports and dereferences
+a null result. CEM 2.1.0 reserves those exports for actual global
+definitions. UI leaves registration to the application. Do not invent
+global registration to make a viewer list the classes.
+
+### Maintenance review following 6d5723303
+
+Correct the Alpha19 sample by counting three additional obligations.
+The Oros CLI separately validates and serves static output in preview.
+Site cleanup verifies content hashes while manual cleanup validates
+index and task ownership. Count those as two behaviors. The Hono
+adapter must also clean up HEAD bodies supplied by raw handlers that
+bypass the generated router. Count that adapter boundary once, leaving
+the shared cancellation algorithm out of the additions.
+
+| Consolidation | Remaining owner | Preservation check |
+| --- | --- | --- |
+| Duplicate mount and claim checks for a caller's children recipe | children-channel emitChildrenRecipeGuard | Cross-module children and missing-recipe cases, unchanged SSR guard |
+| Sixteen projections of source segments and expression placements | emission-text shiftGeneratedLines | Source Map v3 positions and generated module comparisons |
+| Branch and list claim state, adoption and restoration | claim-cursor beginClaimChunk | List, condition, nested and module graph suites |
+
+The first offset refactor spread the array into the helper incorrectly.
+The comparison caught it before integration. After correction, 330
+generated results matched by hash (6,117,931 serialized bytes, 330 maps,
+3,373 placements). The focused 12 files passed 147 tests. Independent
+review counts these three consolidations once each, giving 47 retired
+versus at least 46 added. This is a sample, not a complete inventory.
+
+The existing-task gate in A20-04 compares 9/13/10 with 8/12/8 and passes
+on all three measures. The separate Oros task still brings the combined
+workload to 10/14/11. Two facts (version and notes) require three manual
+edits (manifest, version heading and body). Both dispatches submit the
+reviewed SHA, version, tag and operation. Framework notes remain separate.
+Keep the combined workload visible and leave overall sign-off open.
+
+The Oros rehearsal previously accepted a blank version section followed
+by older notes. A failing test reproduced this with 0.1.1. Both publishers
+now share section parsing. GitHub selects the current heading and Oros
+looks up its exact independent version. Neither may borrow another
+version's notes. Do not credit this as an Alpha19 retirement.
+
+The 6d5723303 site run measured 168 ms INP on /zh/guide/core-concepts
+against 112 ms, crossing the advisory band under concurrent workers.
+Full CI measured 64 ms. Replaying performance-budget.spec.ts alone
+with one Chromium worker, no retries, PERF_STRICT=1 and PERF_RUNS=3
+passed all five routes and measured 104 ms on that page.
+
+Seven alternating rounds on Node 24.18.0, Vite 8.1.6 and Chromium 147
+compared the published Alpha19 packages with staged 6d5723303.
+All 896 sampled browser observations passed the harness assertions.
+At 100 instances the native control stayed at 5,631 bytes (329 gzip)
+with zero markers and scripts. Static component HTML stayed at 17,631
+(450 gzip) with 400 markers and no script. Live output stayed at 15,385
+(618 gzip). The unified ten-component JS sample grew 191 gzip bytes.
+The six-component UI sample added 394 JS and 300 CSS gzip bytes. These
+are fixture measurements. The next compiler archive needs its own run.
