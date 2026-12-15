@@ -1,8 +1,9 @@
 # Alpha20 qualification record
 
-[Scope and checkpoints](../architecture/alpha20-plan.md). Local implementation
-only. Publication and Beta entry remain closed. Requalify the combined tree
-after each artifact change. No hosted qualification yet.
+[Scope and checkpoints](../architecture/alpha20-plan.md).
+Alpha20 and Oros 0.1.0 shipped independently. Earlier entries describe
+the state at each checkpoint. See [publication and follow-up](#publication-and-follow-up-2026-12-16)
+for the release evidence, outstanding Beta criteria and unpublished fixes.
 
 ## Reproduction and first boundaries, 2026-12-15
 
@@ -1898,3 +1899,74 @@ further structural work. Do not claim a gross or shared-inclusive reduction.
 Next verify the main push and full qualification on 41751257c, protected
 publication, provenance, signature audit and both registry consumers before
 merging the reader site. The rehearsal alone does not establish publication.
+
+## Publication and follow-up, 2026-12-16
+
+The [framework release](https://github.com/open-element/openelement/releases/tag/alpha.20)
+published six packages at 1.0.0-alpha.20 from `c45cbda37`.
+[Oros 0.1.0](https://github.com/open-element/openelement/releases/tag/oros-v0.1.0)
+shipped independently from `41751257c` after the
+[main checks](https://github.com/open-element/openelement/actions/runs/49647886931)
+and [full qualification](https://github.com/open-element/openelement/actions/runs/49647892132)
+passed. The macOS job passed after runner allocation retries.
+The [rehearsal](https://github.com/open-element/openelement/actions/runs/49647898472),
+[protected OIDC publication](https://github.com/open-element/openelement/actions/runs/49666613570)
+and npm download produced identical Oros archives with the SHA-512 above.
+Signature verification passed. Preserve the published versions.
+
+The public starter built six bilingual pages and ten manual sections.
+All seven installed archives passed offline manual checks. The reader site
+merged at `ac1a54e90` after registry checks. Its
+[main checks](https://github.com/open-element/openelement/actions/runs/49668086134)
+passed. This revision changed documentation, site assets and tests after
+qualification. The published pair built the 16-page Oros site and matched
+66 openElement pages and 294 public files in an isolated installation.
+Production used the npm archive for Oros and workspace sources for
+openElement. Both sites served English and Chinese pages without scripts.
+
+### Remaining engineering evidence
+
+The deployed tree has 2,089 code files, 424,363 lines and 17,201,687 bytes.
+Excluding 3,005 Oros lines leaves 421,358, down 1,230 from Alpha19 and
+1,122 from pre-project main. Six-package production source grew by 150 lines.
+Charging all 1,406 shared lines back puts the total 176 above Alpha19.
+
+The earlier maintenance sample predates the renderer migration. Pagefind
+took over ranking, pending submission and match rendering. Oros still
+owns keyboard integration and error recovery. Count the staged TSX build,
+theme compilation, chapter transitions, home layout and one-shot query
+restoration separately. With these classifications the sample has 50
+retirements and at least 51 additions. It cannot prove a net reduction.
+The existing task comparison improved from 9/13/10 to 8/12/8. Including
+the independent release task gives 10/14/11. Further restructuring was
+deferred. Beta readiness remains open.
+
+### Unpublished corrections
+
+The production audit followed all 64 openElement and 16 Oros sitemap
+entries to HTTP 200. The 224 language links were reciprocal. All 16 Oros
+URLs redirected to paths without the file suffix while canonical metadata
+still named the files. Commit `49024614e` opts the Oros site into clean
+metadata and shares URL conversion with Router. Plain static hosting keeps
+file URLs by default. Local sitemap entries, canonical links and 32 language
+alternates matched the observed destinations.
+
+A separate regression left a retried query on the initial chapter after
+same-document navigation. Commit `033c664fc` reads the current canonical URL
+when saving the query. The installed site passed the home and chapter
+recovery exercises on Chromium, Firefox and WebKit. Chromium and Firefox
+also followed a simulated 301. WebKit's interception API could not emit
+that redirect, so its exercise reloaded the file URL.
+
+On `033c664fc`, rerun `node tools/release/publish-npm.ts pack:dry-run`,
+then `node tools/release/consumer-packaged-site.ts` and
+`node tools/release/consumer-packaged-oros.ts` with `OROS_ARCHIVE` pointing
+to the local staged archive for the last command. The offline npm publish
+simulation needed an empty cache because the normal cache already contained
+0.1.0. The two site checks passed again, including the 66-page comparison.
+The external acme-counter 2.3.4 fixture produced translated HTML and an
+offline manual. Local formatting, lint, tools typecheck and file-size checks
+passed. The two fixes add 70 counted lines, including 56 in the consumer
+harnesses. Excluding 3,019 Oros lines leaves 421,414 lines, down 1,174
+from Alpha19. These local changes need separate qualification and a new
+Oros version before distribution. They are absent from the deployed sites.
