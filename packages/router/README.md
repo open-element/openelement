@@ -101,7 +101,7 @@ policy). `hono` is an optional peer: the one adapter,
 WinterCG handler inside a consumer's own Hono app and is the only module
 that resolves it. With Hono 5 or later installed, the returned app exposes the peer’s typed `fetch` method.
 
-### Mount a generated server in Hono
+## Mount a generated server in Hono
 
 After `oe build`, import the named handler from the request-time bundle.
 It runs the configured `middleware.use` chain and accepts a single context
