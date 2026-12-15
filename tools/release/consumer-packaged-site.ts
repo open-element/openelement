@@ -37,6 +37,7 @@ async function verifyDocumentation(output: string) {
         page.setDefaultTimeout(8000);
         await page.goto(server.origin + '/zh/guide.html');
         const sidebar = await page.locator('.oros-pages').elementHandle();
+        assert.ok(sidebar);
         const sameDocument = async (path: string) => {
           await page.waitForFunction((path) => {
             const current = document.querySelector<HTMLAnchorElement>(
@@ -93,12 +94,13 @@ async function verifyDocumentation(output: string) {
           document.activeElement?.matches('pagefind-modal-trigger button'),
         );
         await search('安装');
-        const section = await page.waitForFunction(() =>
-          [...document.querySelectorAll<HTMLAnchorElement>('pagefind-results a')].find((item) =>
-            item.textContent?.includes('安装预览版'),
-          ),
-        );
-        await section.evaluate((link) => link.focus());
+        await page.waitForFunction(() => {
+          const section = [
+            ...document.querySelectorAll<HTMLAnchorElement>('pagefind-results a'),
+          ].find((item) => item.textContent?.includes('安装预览版'));
+          section?.focus();
+          return section && document.activeElement === section;
+        });
         await page.keyboard.press('Enter');
         await sameDocument('/zh/index.html');
         assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#安装预览版');
