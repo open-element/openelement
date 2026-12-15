@@ -27,27 +27,14 @@ export function buildSite(
     output?: string;
     base?: string;
     search?: boolean;
-    /** Partial UI translations by BCP 47 locale. Result labels accept {{count}}. */
+    /** Match translated sections by position when outlines have the same length and IDs differ. */
+    alignedSections?: boolean;
+    /** Partial UI translations by BCP 47 locale. Pagefind localizes its own dialog. */
     labels?: Record<
       string,
       Partial<
         Record<
-          | 'pages'
-          | 'toc'
-          | 'skip'
-          | 'neighbors'
-          | 'search'
-          | 'close'
-          | 'navigate'
-          | 'open'
-          | 'copy'
-          | 'copied'
-          | 'copyFailed'
-          | 'browse'
-          | 'searching'
-          | 'empty'
-          | 'unavailable'
-          | `results_${'one' | 'two' | 'few' | 'many' | 'other'}`,
+          'pages' | 'toc' | 'skip' | 'neighbors' | 'search' | 'copy' | 'copied' | 'copyFailed',
           string
         >
       >
@@ -55,7 +42,13 @@ export function buildSite(
     title?: string;
     origin?: string;
     assets?: string;
+    /** Local CSS entry compiled with the default theme by Vite and Tailwind. */
+    theme?: string;
+    /** Additional stylesheet URL linked as-is. */
     stylesheet?: string;
+    /** Trusted classic scripts from assets, e.g. ['/preference.js']. Use root-relative .js URLs
+     * including the site base. Scripts run in order at the end of the body before DOMContentLoaded. */
+    scripts?: readonly string[];
     /** Trusted build code returning the contents of the site header. */
     header?: (page: { lang: string; title: string; href: string }) => string;
   },

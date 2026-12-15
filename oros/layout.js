@@ -1,4 +1,4 @@
-import { escapeHtml as text, escapeAttr as attr } from '@openelement/element/html';
+import { escapeHtml as text, trustedHtml, wrapInDocument } from '@openelement/element/html';
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -6,82 +6,174 @@ import { checkBase, checkOutput, emit } from './pages.js';
 import { siteLocale } from './locale.js';
 import { searchFiles } from './search.js';
 
-const marker = '<!doctype html><!-- Oros -->';
-const language = (lang) => new Intl.DisplayNames([lang], { type: 'language' }).of(lang);
-const link = ({ href, title, lang }, extra = '') =>
-  `<a href="${attr(href)}" lang="${attr(lang)}"${extra}>${text(title)}</a>`;
+import {
+  Skip,
+  CopyButton,
+  Header,
+  Search,
+  Modal,
+  Language,
+  Layout,
+  Chapters,
+  Outline,
+  Article,
+  Neighbors,
+  Heading,
+} from './dist/shell.js';
 
 function render(page, index, options, locale) {
   const { title, lang, href, outline, html, hasHeading, group } = page;
   const { title: brand, header, origin, base, stylesheet, search } = options;
   const { t, dir, client } = locale;
+  const home = page.metadata.layout === 'home';
   const local = index.filter((item) => item.lang === lang);
   const position = local.findIndex((item) => item.href === href);
   const translations = index.filter((item) => item.group === group);
-  const neighbor = (offset, rel) => {
-    const item = local[position + offset];
-    return item ? link(item, ` rel="${rel}"`) : '';
-  };
-  const head = origin
-    ? `<link rel="canonical" href="${attr(origin + href)}">` +
-      translations
-        .map(
-          (item) =>
-            `<link rel="alternate" hreflang="${attr(item.lang)}" href="${attr(origin + item.href)}">`,
-        )
-        .join('')
-    : '';
-  const alternates = translations
+  const languages = translations
     .filter((item) => item.lang !== lang)
     .map((item) =>
-      link(
-        { ...item, title: language(item.lang) },
-        ` hreflang="${attr(item.lang)}" data-sections="${item.outline.map(({ id }) => encodeURIComponent(id)).join(' ')}"`,
-      ),
-    )
-    .join('');
-  const topics = local
-    .map((item) => link(item, item.href === href ? ' aria-current="page"' : ''))
-    .join('');
-  const contents = outline
-    .map(
-      ({ label, id, level }) =>
-        `<a data-depth="${level}" href="#${attr(encodeURIComponent(id))}">${text(label)}</a>`,
-    )
-    .join('');
-  const toc = attr(t('toc'));
-  const pages = attr(t('pages'));
-  const find = attr(t('search'));
-  const glass =
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
-  const trigger = search
-    ? `<button type="button" class="oros-search" hidden aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">${glass}<span>${find}</span><kbd>Ctrl K</kbd></button>`
-    : '';
-  const dialog = search
-    ? `<dialog class="oros-finder" aria-label="${find}" closedby="any">
-<form role="search">${glass}<input type="search" aria-label="${find}" placeholder="${find}…" autocomplete="off" autofocus>
-<button type="button" aria-keyshortcuts="Escape" title="Esc">${text(t('close'))}</button></form>
-<div role="status"></div><ul></ul>
-<footer><kbd>↑</kbd><kbd>↓</kbd>${text(t('navigate'))} <kbd>Enter</kbd>${text(t('open'))}</footer></dialog>`
-    : '';
-  return `${marker}<html lang="${attr(lang)}" dir="${dir}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${text(brand ? title + ' · ' + brand : title)}</title>${head}
-<link rel="stylesheet" href="${base}oros.css">${stylesheet ? `<link rel="stylesheet" href="${attr(stylesheet)}">` : ''}
-<script type="module" src="${base}oros.js"></script></head><body data-labels="${attr(client)}">
-<a class="skip" href="#oros-content">${text(t('skip'))}</a>
-<header>${header ? header({ lang, title, href }) : text(brand ?? '')}${trigger}${alternates}</header>${dialog}
-<div class="oros-layout"><details class="oros-pages" open><summary>${pages}</summary>
-<nav aria-label="${pages}">${topics}</nav></details>
-${contents ? `<details class="oros-outline"><summary>${toc}</summary><nav aria-label="${toc}">${contents}</nav></details>` : ''}
-<main id="oros-content" tabindex="-1" data-pagefind-body>${hasHeading ? '' : '<h1>' + text(title) + '</h1>'}${html}</main>
-<nav class="oros-neighbors" aria-label="${attr(t('neighbors'))}">${neighbor(-1, 'prev')}${neighbor(1, 'next')}</nav>
-</div></body></html>`;
+      Language({
+        href: item.href,
+        lang: item.lang,
+        sections: outline
+          .map(({ id }, position) => {
+            const translated =
+              item.outline.find((section) => section.id === id) ??
+              (options.alignedSections && item.outline.length === outline.length
+                ? item.outline[position]
+                : undefined);
+            return encodeURIComponent(translated?.id ?? '');
+          })
+          .join(' '),
+        label: new Intl.DisplayNames([item.lang], { type: 'language' }).of(item.lang),
+      }),
+    );
+  const links = [{ rel: 'stylesheet', href: base + 'oros.css' }];
+  if (stylesheet) links.push({ rel: 'stylesheet', href: stylesheet });
+  const scripts = [
+    ...options.scripts.map((src) => ({ src })),
+    { type: 'module', src: base + 'oros.js' },
+  ];
+  if (search) {
+    links.push({ rel: 'stylesheet', href: base + 'pagefind/pagefind-component-ui.css' });
+    scripts.push({ type: 'module', src: base + 'pagefind/pagefind-component-ui.js' });
+  }
+  if (origin) {
+    links.push(
+      { rel: 'canonical', href: origin + href },
+      ...translations.map((item) => ({
+        rel: 'alternate',
+        hreflang: item.lang,
+        href: origin + item.href,
+      })),
+    );
+  }
+  // Only developer-provided header markup and the sanitized article cross the
+  // trusted HTML boundary. All authored labels are escaped by Element.
+  const identity = header ? header({ lang, title, href }) : text(brand ?? '');
+  const masthead = Header({
+    identity: hash('sha256', identity).slice(0, 16),
+    content: trustedHtml(
+      [identity, search ? Search({ label: t('search') }) : '', ...languages].join(''),
+    ),
+  });
+  const content = Layout({
+    labels: client,
+    content: trustedHtml(
+      [
+        Chapters({
+          chapters: t('pages'),
+          pages: local.map((item) => ({
+            ...item,
+            current: item.href === href ? 'page' : undefined,
+          })),
+        }),
+        !home && outline.length
+          ? Outline({
+              toc: t('toc'),
+              outline: outline.map((item) => ({
+                ...item,
+                href: '#' + encodeURIComponent(item.id),
+              })),
+            })
+          : '',
+        Article({
+          layout: home ? 'oros-home' : undefined,
+          content: trustedHtml((hasHeading ? '' : Heading({ title })) + html),
+        }),
+        home
+          ? ''
+          : Neighbors({
+              neighbors: t('neighbors'),
+              adjacent: [-1, 1].flatMap((offset) => {
+                const item = local[position + offset];
+                return item ? [{ ...item, rel: offset < 0 ? 'prev' : 'next' }] : [];
+              }),
+            }),
+      ].join(''),
+    ),
+  });
+  const body =
+    Skip({ label: t('skip') }) +
+    masthead +
+    (search ? Modal() : '') +
+    content +
+    CopyButton({ label: t('copy') });
+  // Element's wrapper owns the full document except the locale direction.
+  return wrapInDocument(body, {
+    title: brand ? title + ' · ' + brand : title,
+    lang,
+    links,
+    scripts,
+  }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
+}
+
+// Keep Vite in memory so the same ownership checks protect every emitted file.
+async function buildTheme({ base = '/', theme }) {
+  const [{ build }, { default: tailwind }] = await Promise.all([
+    import('vite'),
+    import('@tailwindcss/vite'),
+  ]);
+  const entry = join(import.meta.dirname, 'oros.css');
+  const input = theme ? { base: entry, theme } : { base: entry };
+  const { output } = await build({
+    base,
+    configFile: false,
+    publicDir: false,
+    envDir: false,
+    logLevel: 'error',
+    plugins: [tailwind()],
+    resolve: { alias: { 'oros-theme': entry } },
+    build: {
+      write: false,
+      cssTarget: 'esnext',
+      assetsInlineLimit: () => true,
+      rolldownOptions: { input, output: { assetFileNames: '[name][extname]' } },
+    },
+  });
+  return Object.keys(input)
+    .map((name) => {
+      const css = output.find((file) => file.type === 'asset' && file.fileName === name + '.css');
+      if (!css) throw Error('Oros: Vite produced no CSS for ' + name);
+      return css.source;
+    })
+    .join('\n');
 }
 
 export async function writeSite(articles, options) {
-  const { output, base = '/', origin, assets, search, stylesheet } = options;
+  const { output, base = '/', origin, assets, search, stylesheet, scripts = [] } = options;
   checkBase(base);
+  if (
+    !Array.isArray(scripts) ||
+    scripts.some(
+      (src) =>
+        typeof src !== 'string' ||
+        !src.startsWith(base) ||
+        !/^\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.js$/.test(src),
+    )
+  ) {
+    throw Error('Oros: expected root-relative .js asset paths under base');
+  }
   if (origin && (!/^https?:\/\//.test(origin) || new URL(origin).origin !== origin))
     throw Error('Oros: expected a site origin without a path');
   if (
@@ -121,11 +213,11 @@ export async function writeSite(articles, options) {
     outline,
     group,
   }));
-  const locale = await siteLocale(options.labels, search);
+  const locale = await siteLocale(options.labels);
   const files = new Map(
     pages.map((page) => [
       page.path.slice(1) + '.html',
-      render(page, index, { ...options, base }, locale(page.lang)),
+      render(page, index, { ...options, base, scripts }, locale(page.lang)),
     ]),
   );
   const state = '.oros-files.json';
@@ -143,11 +235,9 @@ export async function writeSite(articles, options) {
   }
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
-  files.set('oros.js', await asset('oros.js'));
-  files.set(
-    'oros.css',
-    Buffer.concat(await Promise.all([asset('oros.css'), asset('highlight.css')])),
-  );
+  files.set('oros.js', await asset('dist/oros.js'));
+  files.set('oros.css', await buildTheme(options));
+  const pendingScripts = new Set(scripts);
   if (assets) {
     for (const entry of await readdir(assets, { recursive: true, withFileTypes: true })) {
       if (entry.isDirectory()) continue;
@@ -161,9 +251,13 @@ export async function writeSite(articles, options) {
         name.split('/').includes('..')
       )
         throw Error('Oros: conflicting asset ' + name);
+      pendingScripts.delete(base + name);
       files.set(name, await readFile(source));
     }
   }
+
+  if (pendingScripts.size)
+    throw Error('Oros: missing script assets: ' + [...pendingScripts].join(', '));
 
   // Inspect actual output paths. A state file can never supply a deletion path.
   const entries = await checkOutput(output, [...files.keys(), state, 'pagefind']);

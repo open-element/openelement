@@ -99,6 +99,9 @@ Done.
   );
   assert.throws(() => cli('init'));
   cli('build');
+  const css = await readFile(join(starter, 'dist/oros.css'), 'utf8');
+  assert.match(css, /position:sticky/);
+  assert.doesNotMatch(css, /@(?:apply|theme|reference|import)\b/);
   const first = await readFile(join(starter, 'dist/index.html'), 'utf8');
   assert.ok(
     first.includes('href="/library/zh/index.html"') && first.includes('src="/library/oros.js"'),
@@ -107,8 +110,15 @@ Done.
   await readFile(join(starter, 'dist/pagefind/pagefind-entry.json'));
   const searchDir = join(starter, 'dist/pagefind');
   await writeFile(join(searchDir, 'custom.txt'), 'keep');
+  const landing = join(starter, 'docs/index.md');
+  const original = await readFile(landing, 'utf8');
+  await writeFile(landing, original.replace('---', '---\nlayout: home'));
   await writeFile(config, 'export default {search:false};');
   cli('build');
+  const home = await readFile(join(starter, 'dist/index.html'), 'utf8');
+  assert.match(home, /class="oros-home"/);
+  assert.doesNotMatch(home, /class="oros-(neighbors|outline)"/);
+  await writeFile(landing, original);
   await assert.rejects(readFile(join(searchDir, 'pagefind-entry.json')), { code: 'ENOENT' });
   assert.equal(await readFile(join(searchDir, 'custom.txt'), 'utf8'), 'keep');
   await mkdir(join(starter, 'assets'));
@@ -234,7 +244,7 @@ export const count = 4
   }
   // An existing Doc Kit project can also compose the targets with JSON.
   npm(author, 'install', '-D', '@doc-kit/cli@1.1.3', '@doc-kit/core@1.4.1');
-  const generate = () =>
+  const generate = (output = 'dist') =>
     execFileSync(
       process.execPath,
       [
@@ -249,7 +259,7 @@ export const count = 4
         '-t',
         'json',
         '-o',
-        'dist',
+        output,
       ],
       { cwd: author, stdio: 'pipe', encoding: 'utf8' },
     );
@@ -402,19 +412,22 @@ export const count = 4
   }
   await writeFile(join(author, 'docs/bad.md'), '# New');
   await writeFile(join(author, 'docs/ſ.md'), '# Long s');
-  const existing = join(author, 'dist/S.html');
+  // A failing generator can interrupt the other Doc Kit targets mid-write.
+  // Give each conflict its own output so partial manual records cannot mask it.
+  for (const dir of ['unicode', 'alias', 'custom']) await mkdir(join(author, dir));
+  const existing = join(author, 'unicode/S.html');
   await writeFile(existing, 'original');
-  assert.throws(generate, { stdout: /conflicting output names/ });
+  assert.throws(() => generate('unicode'), { stdout: /conflicting output names/ });
   assert.equal(await readFile(existing, 'utf8'), 'original');
   await rm(join(author, 'docs/ſ.md'));
-  const alias = join(author, 'dist/BAD.html');
+  const alias = join(author, 'alias/BAD.html');
   await writeFile(alias, 'untouched');
-  assert.throws(generate, { stdout: /conflicting output names/ });
+  assert.throws(() => generate('alias'), { stdout: /conflicting output names/ });
   assert.equal(await readFile(alias, 'utf8'), 'untouched');
   await rm(alias);
-  await writeFile(join(author, 'dist/bad.html'), 'custom');
-  assert.throws(generate, { stdout: /conflicting output/ });
-  assert.equal(await readFile(join(author, 'dist/bad.html'), 'utf8'), 'custom');
+  await writeFile(join(author, 'custom/bad.html'), 'custom');
+  assert.throws(() => generate('custom'), { stdout: /conflicting output/ });
+  assert.equal(await readFile(join(author, 'custom/bad.html'), 'utf8'), 'custom');
   console.log(`Oros: ${archive} generated translated HTML and an offline manual for ${library}`);
 } finally {
   await rm(root, { recursive: true, force: true });

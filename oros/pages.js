@@ -123,6 +123,7 @@ export function pages(
         lede,
         section,
         order,
+        layout,
         navLabel,
         locale,
         translationKey,
@@ -134,7 +135,16 @@ export function pages(
         blocks,
         rendered,
         anchors,
-        metadata: { title: authoredTitle, lede, section, order, navLabel, locale, translationKey },
+        metadata: {
+          title: authoredTitle,
+          lede,
+          section,
+          order,
+          layout,
+          navLabel,
+          locale,
+          translationKey,
+        },
       };
     });
   const routes = new Map(result.map((page) => [page.path + '.html', page.anchors]));
@@ -175,8 +185,20 @@ export function pages(
   return result;
 }
 
+// Doc Kit runs generators concurrently. Keep temporary volume probes out of
+// another generator's recursive directory scan.
+let checked = Promise.resolve();
+export function checkOutput(output, targets = []) {
+  const result = checked.then(() => inspectOutput(output, targets));
+  checked = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+}
+
 // Only follow the user-selected parent. Never traverse links in the output tree.
-export async function checkOutput(output, targets = []) {
+async function inspectOutput(output, targets) {
   if (!output) throw Error('Oros requires an output directory');
   await mkdir(output, { recursive: true });
   const root = resolve(output);

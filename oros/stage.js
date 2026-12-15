@@ -1,7 +1,7 @@
 import { metadata } from './core.js';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { writeManual } from './manual.js';
 
@@ -31,10 +31,15 @@ if (import.meta.main) {
   const root = await mkdtemp(join(tmpdir(), 'oros-pack-'));
   try {
     const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
-    for (const file of ['package.json', 'README.md', 'LICENSE', ...manifest.files]) {
-      if (file === 'agent-docs' || file === 'agent-docs.json') continue;
+    const { buildOros } = await import('./compile.js');
+    for (const file of ['README.md', 'LICENSE', ...manifest.files]) {
+      if (file.startsWith('dist/') || file === 'agent-docs' || file === 'agent-docs.json') continue;
       await cp(join(source, file), join(root, file));
     }
+    delete manifest.devDependencies;
+    delete manifest.scripts;
+    await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+    await buildOros(root);
     await stageManual(root, manifest);
     const destination = resolve(process.argv[2] ?? source);
     process.stdout.write(

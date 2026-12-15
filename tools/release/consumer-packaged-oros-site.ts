@@ -15,7 +15,9 @@ try {
     process.env.OROS_ARCHIVE ??
     execFileSync(process.execPath, ['oros/stage.js', tmp], { cwd: root, encoding: 'utf8' }).trim();
   const packed = resolve(tmp, archive);
-  for (const file of ['build.js', 'header.js', 'docs', 'public'])
+  const { compile } = await import('../../oros/compile.js');
+  await writeFile(join(tmp, 'header.js'), await compile('site/header'));
+  for (const file of ['build.js', 'docs', 'public', 'theme.css'])
     await cp(join(source, file), join(tmp, file), { recursive: true });
   await writeFile(join(tmp, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   execFileSync(
@@ -29,8 +31,15 @@ try {
     ],
     { cwd: tmp, stdio: 'inherit' },
   );
+  for (const view of ['shell', 'reference-view']) {
+    const compiled = join(tmp, 'node_modules/@openelement/oros/dist', view + '.js');
+    assert.match(await readFile(compiled, 'utf8'), /from ['"]@openelement\/element\/server['"]/);
+  }
   execFileSync(process.execPath, ['build.js'], { cwd: tmp, stdio: 'inherit' });
   const dist = join(tmp, 'dist');
+  const css = await readFile(join(dist, 'oros.css'), 'utf8');
+  assert.match(css, /\.identity[,{]/);
+  assert.doesNotMatch(css, /@(?:apply|theme|reference|import)\b/);
   const pages: { lang: string; href: string; outline: { id: string }[] }[] = JSON.parse(
     await readFile(join(dist, 'articles.json'), 'utf8'),
   );
@@ -112,6 +121,17 @@ try {
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
+  execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      "import { indexSite } from '@openelement/oros/generator'; await indexSite('dist');",
+    ],
+    { cwd: tmp },
+  );
+  for (const ext of ['css', 'js'])
+    assert.ok((await readFile(join(dist, 'pagefind/pagefind-component-ui.' + ext))).length);
   console.log('Oros built its own', pages.length, 'pages at', target);
 } finally {
   await rm(tmp, { recursive: true, force: true });

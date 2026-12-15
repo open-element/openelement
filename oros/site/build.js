@@ -20,8 +20,9 @@ try {
     title: 'Oros by openElement',
     origin: 'https://oros.openelement.org',
     assets,
-    stylesheet: '/theme.css',
-    header: (page) => '<script src="/preference.js"></script>' + header(page),
+    theme: 'theme.css',
+    scripts: ['/preference.js'],
+    header,
     sectionAnchor: (lang, heading) =>
       lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`,
     search: true,

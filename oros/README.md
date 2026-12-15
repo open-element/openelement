@@ -2,6 +2,16 @@
 
 Build a static documentation site and an offline npm manual from Markdown.
 
+Doc Kit Core supplies the content metadata. OpenElement renders the site layout
+and API reference from TSX at build time. On browsers with the Navigation API
+and URLPattern, OpenElement Router keeps the sidebar in place when switching
+chapters in the same language. Each chapter also works as a direct HTML link
+without JavaScript. Pagefind provides the search index and search dialog.
+
+For Markdown-only offline manuals, you can skip the optional React packages
+with `npm install -D --omit=optional @openelement/oros`. Use a regular install
+for trusted MDX modules and components.
+
 ## Create a documentation site
 
 Once the Alpha20 generator and Oros 0.1.0 are available on npm, run
@@ -49,6 +59,36 @@ the last build. The manual command shares the input and output settings.
 With Router, add `watchContent(paths, rebuild)` from
 `@openelement/oros/vite` alongside `openElement()` in the Vite plugins.
 The async rebuild callback generates the host's content modules on edits.
+
+## Give the site a home page
+
+Set `layout: home` in the front matter of `docs/index.md` to hide the
+sidebar, outline and adjacent chapter links. Use Markdown links in the
+page body to lead readers to a guide. Without this field the index keeps
+the same layout as other chapters.
+
+Language links preserve the current section when the heading IDs match.
+Set `alignedSections: true` only if translators keep sections in the same
+order. For outlines of equal length, unmatched IDs then map by position.
+
+## Customize the default theme
+
+Oros includes Vite and Tailwind CSS. Set `theme: './theme.css'` in
+`oros.config.mjs` and create that file next to the config. Vite compiles
+it after the default styles into `oros.css`. Reference the built-in tokens
+to use Tailwind utilities without installing a plugin or adding a Vite config.
+
+```css
+@reference "oros-theme";
+
+:root { --accent: light-dark(#3444cc, #a8b2ff) }
+article h2 { @apply text-accent tracking-tight }
+```
+
+Use `stylesheet` for an existing CSS URL that needs no processing.
+Dev watches the theme entry. Restart after editing imported CSS files.
+
+## Use Doc Kit
 
 If your project already uses the Doc Kit CLI, you can add both targets
 alongside JSON. Use a compatible shared Core (>=1.4.1).
