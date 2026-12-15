@@ -64,7 +64,7 @@ async function verifyDocumentation(output: string) {
           await page.evaluate(() => !document.querySelector('.oros-pages')!.checkVisibility()),
         );
         await page.evaluate(() =>
-          document.querySelector<HTMLAnchorElement>('main a[href="/zh/start.html"]')!.focus(),
+          document.querySelector<HTMLAnchorElement>('main a[href="./start.html"]')!.focus(),
         );
         await page.keyboard.press('Enter');
         await sameDocument('/zh/start.html');
@@ -210,7 +210,7 @@ async function verifyDocumentation(output: string) {
         assert.equal(await plain.locator('pagefind-modal-trigger button').isVisible(), false);
         assert.ok(await plain.locator('.oros-home').isVisible());
         assert.ok(await plain.locator('.oros-pages').isHidden());
-        await plain.locator('main a[href="/start.html"]').click();
+        await plain.locator('main a[href="./start.html"]').click();
         await plain.waitForURL('**/start.html');
         await plain.locator('.oros-pages a[href="/guide.html"]').click();
         await plain.waitForURL('**/guide.html');
