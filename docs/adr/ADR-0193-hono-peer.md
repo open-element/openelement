@@ -4,7 +4,10 @@
 - Date: 2026-12-15
 
 Alpha19 returns an opaque object to TypeScript callers and npm rejects
-Hono 5. Support Hono 4 from 4.13.16 and Hono 5 on the opt-in adapter.
+Hono 5. Set the optional peer and all new installations to `>=5.0.0`.
+The initial dual-major trial is superseded by the Alpha20 support decision.
+Existing Hono 4 applications must upgrade before adopting this adapter.
+Validate both 5.0.0 and the release selected by the open range.
 Return the peer's Hono type so callers can mount the app or call fetch
 without casts. Do not maintain a parallel description of Hono bindings.
 

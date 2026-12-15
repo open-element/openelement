@@ -72,7 +72,7 @@ function readTaggedDevServer(
     declarations.find((item) => item.name.getText(module) === name)?.initializer;
   const range = (name: string) => {
     const value = valueOf(name);
-    if (!value || !ts.isStringLiteral(value) || !/^\^\d+\.\d+\.\d+$/.test(value.text)) {
+    if (!value || !ts.isStringLiteral(value) || !/^(?:\^|>=)\d+\.\d+\.\d+$/.test(value.text)) {
       throw new Error(`${record} does not declare a literal starter range for ${name}`);
     }
     return value.text;

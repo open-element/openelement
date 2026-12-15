@@ -97,7 +97,7 @@ export async function packPackage(
     applyPackageJsonOverrides(pkg, pkgJson);
     for (const [name, value] of Object.entries(sourceManifest.peerDependencies ?? {})) {
       // Peer ranges belong to the host contract. Rebuilding them from a
-      // dependency version loses alternatives such as Hono 4 || 5.
+      // dependency version can turn an open minimum into a major-version cap.
       assertNpmOnly(name, value, `${pkg.name} peerDependencies`);
       if (!value.trim() || !validRange(value)) {
         throw new Error(`Invalid npm peer dependency ${name}=${value}`);

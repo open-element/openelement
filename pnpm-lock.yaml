@@ -366,7 +366,7 @@ importers:
         specifier: 26.5.0
         version: 26.5.0
       hono:
-        specifier: 5.0.0
+        specifier: '>=5.0.0'
         version: 5.0.0
       open-props:
         specifier: 1.7.23
@@ -410,7 +410,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.1.6
-        version: 2.1.6(hono@4.13.16)
+        version: 2.1.6(hono@5.0.0)
       '@openelement/element':
         specifier: workspace:*
         version: link:../../../packages/element
@@ -418,8 +418,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/router
       hono:
-        specifier: ^4.13.16
-        version: 4.13.16
+        specifier: '>=5.0.0'
+        version: 5.0.0
       lit:
         specifier: 3.3.3
         version: 3.3.3
@@ -448,8 +448,8 @@ importers:
         specifier: 1.43.3
         version: 1.43.3
       hono:
-        specifier: ^4.13.16
-        version: 4.13.16
+        specifier: '>=5.0.0'
+        version: 5.0.0
       valibot:
         specifier: ^1.1
         version: 1.5.0(typescript@6.0.3)
@@ -473,8 +473,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/router
       hono:
-        specifier: ^4.13.16
-        version: 4.13.16
+        specifier: '>=5.0.0'
+        version: 5.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.59.1
@@ -495,8 +495,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/ui
       hono:
-        specifier: ^4.13.16
-        version: 4.13.16
+        specifier: '>=5.0.0'
+        version: 5.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.59.1
@@ -2619,10 +2619,6 @@ packages:
   hast-util-whitespace@3.0.0:
     resolution: {integrity: sha512-88JUN06ipLwsnv+dVn+OIYOvAuvBMy/Qoi6O7mQHxdPXpjy+Cd6xRkWwux7DKO+4sYILtLBRIKgsdpS2gQc7qw==}
 
-  hono@4.13.16:
-    resolution: {integrity: sha512-AOLOEhvrV+iH92xXCnFr/5+3KjPKcI3xP63XJtX5spAnkznPdHijlIsUTpi7/9EhWqrTCekw5c5zh1K+YsVw7A==}
-    engines: {node: '>=16.9.0'}
-
   hono@5.0.0:
     resolution: {integrity: sha512-+EP4+PFiq78pifh+iQKBQFkavoP37i+ZAPaV1cVdU+fpBRe25Sp1M2pwZb01Ixt5d3GL5Hndtv9V9pGHgw7hxw==}
     engines: {node: '>=22.12.0'}
@@ -3853,10 +3849,6 @@ snapshots:
   '@fontsource-variable/jetbrains-mono@5.3.0': {}
 
   '@fontsource/instrument-serif@5.3.0': {}
-
-  '@hono/node-server@2.1.6(hono@4.13.16)':
-    dependencies:
-      hono: 4.13.16
 
   '@hono/node-server@2.1.6(hono@5.0.0)':
     dependencies:
@@ -5427,8 +5419,6 @@ snapshots:
   hast-util-whitespace@3.0.0:
     dependencies:
       '@types/hast': 3.0.5
-
-  hono@4.13.16: {}
 
   hono@5.0.0: {}
 

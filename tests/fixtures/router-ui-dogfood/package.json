@@ -16,7 +16,7 @@
     "@openelement/element": "workspace:*",
     "@openelement/router": "workspace:*",
     "@openelement/ui": "workspace:*",
-    "hono": "^4.13.16"
+    "hono": ">=5.0.0"
   },
   "devDependencies": {
     "@playwright/test": "1.59.1",

@@ -99,7 +99,7 @@ composes on the internal WinterCG layer (#1560 — the request scope, the
 policy). `hono` is an optional peer: the one adapter,
 `@openelement/router/hono` (`createHonoAdapter`), mounts the entry's
 WinterCG handler inside a consumer's own Hono app and is the only module
-that resolves it. With Hono 4 (from 4.13.16) or 5 installed, the returned app exposes the peer’s typed `fetch` method.
+that resolves it. With Hono 5 or later installed, the returned app exposes the peer’s typed `fetch` method.
 
 ## Lifecycle CLI
 

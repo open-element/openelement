@@ -59,9 +59,9 @@ Existence of a test establishes prior coverage, never a new candidate pass.
 | 01 Element | [Standalone Vite](../../examples/standalone-vite/README.md) and [packed plain HTML](../../tools/release/consumer-packaged-element.ts) already exercise registration without Router. | Ship scoped custom element registries and a prebuilt library without author tooling. Prove the documented registration path in plain HTML and React and align public types and CEM. |
 | 01 UI | [Real library admission](../../tests/fixtures/third-party-web-components/README.md) and the [interop corpus](../../tests/fixtures/web-component-interop/README.md) already exercise third-party elements with workspace OE. | Measure the remaining cost in a packed OE consumer. Keep a direct-use recipe where wrapping adds no value. |
 | 02 Delivery | [Capability tests](../../tests/fixtures/router-native-framework/e2e/client-capabilities.spec.ts) cover script-free pages and selective loading. Alpha19 shipped list, HMR and response encoding improvements. | Isolate instance count from package count. Only claim savings for measured duplicate work removed. |
-| 03 Router | [Route Mode isolation](../../tools/release/consumer-packaged-router.ts), shared matching, form parity, cancellation and focus tests already exist. | Support Hono v5 alongside v4, fix direct HEAD 405 disposal and verify navigation races. |
+| 03 Router | [Route Mode isolation](../../tools/release/consumer-packaged-router.ts), shared matching, form parity, cancellation and focus tests already exist. | Require Hono >=5.0.0 when used, fix direct HEAD 405 disposal and verify navigation races. |
 | 03 TSX | [Author contract](./tsx-author-candidate-contract.md) and [case catalogue](./tsx-author-candidate-contract-cases.md) cover syntax and diagnostics. Nested lists and prop spreads shipped. | Admit new ordinary TSX forms with JavaScript evaluation semantics. |
-| 04 Maintenance | [Shim inventory](./shim-inventory.md), size rules and seam ownership already exist. | Reduce total code, maintenance work and complexity across the combined release. Reconcile example pins with public instructions. |
+| 04 Maintenance | [Shim inventory](./shim-inventory.md), size rules and seam ownership already exist. | Reduce existing-product code and overall maintenance and complexity. Reconcile example pins with public instructions. |
 | 05 Docs | The site has bilingual navigation, API extraction, [Pagefind](../../www/build-pagefind.ts) and [llms.txt](../../www/public/llms.txt). | Ship Oros on Doc Kit Core with an HTML target and an offline npm manual target. Prove both external entry paths and migrate the official website to the same public package. |
 
 ### Execution order on main
@@ -74,9 +74,9 @@ below applies before edits to shared code.
 | --- | --- | --- |
 | P0 · 01 Scoped registries | Separate constructor lookup from global registration. | Two libraries use one tag with different constructors in the same document, including Router SSR and client updates. |
 | P0 · 03 Native TSX | Freeze red Alpha19 examples and ordinary TS controls before lowering changes. | Previously rejected real examples build unchanged and preserve order, identity and effects across rendering modes. |
-| P0 · 03 Hono v5 | Fix direct HEAD 405 disposal and run the packed adapter on v5. | No-peer isolation, v4 regression and v5 app integration pass, including type checks and production requests. |
+| P0 · 03 Hono v5 | Fix direct HEAD 405 disposal and run the packed adapter on v5. | No-peer isolation, v5 floor and open-range app integration pass, including type checks and production requests. |
 | P0 · 05 Oros | Start with one external Doc Kit target producing one real page. Grow that target into the site product. | Three sites share the same package. An offline consumer completes a task using the installed library manual alone. |
-| 02 + 04 Cost and simplification | Measure the same library and site before and after. | Show lower total code, fewer maintenance obligations and simpler change paths with equivalent coverage and public example parity. |
+| 02 + 04 Cost and simplification | Measure the same library and site before and after. | Show less existing-product code, fewer maintenance obligations and simpler change paths with equivalent coverage and public example parity. |
 
 Start the Oros consumer and router adapter checks immediately against Alpha19.
 Use a docs component gallery requiring same-tag isolation and ordinary TSX as
@@ -456,11 +456,11 @@ sink rules. Preserve the same source in standalone Element and Router.
 
 The adapter remains optional for users. Supporting v5 is mandatory for OE.
 Test the published v5 line against the [v5 release](https://github.com/honojs/hono/releases/tag/v5.0.0)
-and migration guidance. Keep the v4 control. Inspect adapter return types,
+and migration guidance. Use `>=5.0.0` for every direct Hono dependency. Inspect adapter return types,
 `app.fetch`, handler bindings, optional peer diagnostics, generated package
 metadata, Vite dev tooling and deployment examples independently.
 
-- In clean installs test no Hono, supported v4 and v5. Without Hono, plain
+- In clean installs test no Hono, 5.0.0 and the version selected by `>=5.0.0`. Without Hono, plain
   Route Mode and the generated Fetch entry work. Only explicit adapter use
   may require the peer. Typecheck a real adapter consumer without casts.
 - Compare direct Fetch, mounted Hono and deployed entry behavior under a
@@ -487,8 +487,9 @@ generated code, new dependencies or a second pipeline.
 
 ### Three independent release conditions
 
-The integrated candidate must deliver the new capabilities while reducing
-all three costs across the repository, including Oros and the official site.
+Measure code reduction for the existing engineering scope against Alpha19.
+Report the new Oros product and the combined repository separately. The
+maintenance and complexity assessments still include the entire release.
 An individual feature can add code. Show the cost as soon as it lands and
 identify what the combined product can retire. Scope cuts to required
 features or test coverage cannot satisfy a reduction. If a condition remains
@@ -496,7 +497,7 @@ unmet, record it as a release gap.
 
 | Cost | Measure on both revisions | Required evidence |
 | --- | --- | --- |
-| Total code | Physical lines across the repository including tests, examples, tooling, templates and site code. Break out production, tests and other code. | Total lines decrease against both baselines below. Also show file counts, bytes, handwritten production delta and generated output. Explain divergence. |
+| Total code | Physical lines across the repository including tests, examples, tooling, templates and site code. Break out production, tests and other code. | Excluding the new Oros product, lines decrease against Alpha19. Report the main delta separately. Also show file counts, bytes, handwritten production delta and generated output. Explain divergence. |
 | Maintenance | Inventory distinct things maintainers must keep correct, including shims, independent writers, release procedures, compatibility branches and duplicated fixtures. | List additions and removals with owners and consumers. Retire more independent obligations than are introduced, including Oros release support. |
 | Complexity | Trace the same tasks end to end. Count distinct manual edits, independent sources of truth and implementation paths a maintainer must understand. | Demonstrate simpler paths for existing tasks, including changes crossing packages. Address any new complexity elsewhere. A shorter file alone proves nothing. |
 
@@ -506,6 +507,10 @@ Count Git blobs from clean committed trees with `git ls-tree -r --name-only`
 and `git cat-file --batch`. Apply the same scope on both sides. Count all
 paths matching `\.(?:[cm]?[jt]s|[jt]sx|css|html|tmpl)$` except the two
 generated prefixes listed in the [file-size policy](./file-size-policy.md).
+The existing-product comparison excludes only the new `oros/` workspace.
+Keep website, tooling, tests and integration work elsewhere in scope. Report
+the gross inventory, Oros subtotal and adjusted delta for each revision.
+The gross total is informational. Do not credit relocated work as a saving.
 Count newlines plus one for a nonempty final unterminated line. Test paths
 follow the existing test naming and directory rules. The remaining files
 include site, tooling, templates and examples, so their count alone cannot
@@ -933,8 +938,9 @@ and rely on ordinary HTML, JavaScript, TypeScript and Fetch behavior.
 
 OpenElement must demonstrate that promise on its own website and in an
 unrelated project. A maintainer changing one public fact should have fewer
-places to edit, fewer independent implementations to keep correct and less
-code to maintain across the entire repository, including Oros.
+places to edit and fewer independent implementations to maintain across the
+repository. Existing products must use less code than Alpha19. Account for
+Oros separately as a new product.
 
 For every proposed addition, name the consumer task it makes possible, the
 existing responsibility it can reuse or retire and the evidence that will

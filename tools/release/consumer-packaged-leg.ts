@@ -80,7 +80,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
           dependencies: {
             ...pinnedTarballs,
             vite: ROOT_DEV_PINS.vite,
-            hono: '4.13.16',
+            hono: '>=5.0.0',
             // npm does not auto-install the Router's optional dev peer.
             '@hono/vite-dev-server': '^0.25.3',
           },

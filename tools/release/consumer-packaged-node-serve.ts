@@ -88,7 +88,7 @@ try {
       dependencies: {
         ...packedFileSpecs(tarballs),
         vite: VITE_DEV_PIN,
-        hono: '4.13.16',
+        hono: '>=5.0.0',
         nitro: NITRO_VERSION,
       },
       devDependencies,

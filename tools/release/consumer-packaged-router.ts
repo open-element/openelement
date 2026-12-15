@@ -79,7 +79,8 @@ async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
     await readFile(join(tmp, 'node_modules/@openelement/router/package.json'), 'utf8'),
   );
   if (
-    manifest.peerDependencies?.hono !== router.importValues.hono ||
+    manifest.peerDependencies?.hono !== '>=5.0.0' ||
+    manifest.peerDependencies.hono !== router.importValues.hono ||
     !manifest.peerDependenciesMeta?.hono?.optional
   ) {
     throw new Error('Packed optional Hono peer differs from Router source');
@@ -272,7 +273,8 @@ const rootTmp = await mkdtemp(join(tmpdir(), 'openelement-packed-router-root-'))
 try {
   await routeModeConsumer(routeModeTmp);
   console.log(`Packed Router Route Mode passed for ${PACKAGE_VERSION} without Element.`);
-  for (const version of ['4.13.16', '5.0.0']) {
+  // Exercise the floor and the host-selected version independently.
+  for (const version of ['5.0.0', router.importValues.hono]) {
     const tmp = await mkdtemp(join(tmpdir(), 'openelement-packed-hono-'));
     try {
       await routeModeConsumer(tmp, version);

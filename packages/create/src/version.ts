@@ -18,7 +18,7 @@ export const TAILWIND_STARTER_PIN = '4.3.3';
  * in devDependencies even when asked to omit development packages.
  */
 export const DEV_SERVER_STARTER_PIN = '^0.25.3';
-export const HONO_STARTER_PIN = '^4.13.16 || ^5.0.0';
+export const HONO_STARTER_PIN = '>=5.0.0';
 
 // The upstream dev server still requires older majors at these two edges.
 // Every supported manager applies them at the generated project's root.

@@ -242,7 +242,7 @@ export function writeStockApp(appRoot: string, fixtureTarball: string): StockApp
         },
         devDependencies: {
           '@hono/vite-dev-server': '0.25.3',
-          hono: '4.13.16',
+          hono: '>=5.0.0',
         },
         overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
       },
