@@ -1,7 +1,7 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { startConsumerProcess } from './consumer-process-tree.ts';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { verifyManual } from './pack-surface-scan.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -165,8 +165,15 @@ Done.
       { cwd: author, stdio: 'pipe', encoding: 'utf8' },
     );
   const guide = resolve(product, '../www/content/docs/guide');
+  // Use the real translated article even when its public route changes.
+  const source = readdirSync(guide).find(
+    (file) =>
+      file.endsWith('.zh.md') && readFileSync(join(guide, file), 'utf8').includes('## token 先行'),
+  );
+  assert.ok(source);
+  const slug = source.slice(0, -'.zh.md'.length);
   for (const suffix of ['', '.zh']) {
-    const file = 'recipe-theming' + suffix + '.md';
+    const file = slug + suffix + '.md';
     await writeFile(join(author, 'docs', file), await readFile(join(guide, file)));
   }
   await writeFile(
@@ -199,7 +206,7 @@ Done.
           html.includes('&#x3C;acme-counter>'),
         html,
       );
-      const guideHtml = await readFile(join(author, output, 'recipe-theming.zh.html'), 'utf8');
+      const guideHtml = await readFile(join(author, output, slug + '.zh.html'), 'utf8');
       assert.ok(
         guideHtml.includes('id="token-先行"') && guideHtml.includes('用 token 换主题'),
         guideHtml,
@@ -209,7 +216,7 @@ Done.
     assert.ok(
       index.some(
         (item: { href: string; lang: string }) =>
-          item.href === '/library/recipe-theming.zh.html' && item.lang === 'zh',
+          item.href === '/library/' + slug + '.zh.html' && item.lang === 'zh',
       ),
     );
     const search = JSON.parse(
@@ -267,7 +274,7 @@ Done.
       '--input-type=module',
       '-e',
       `
-    import { readFileSync } from 'node:fs';
+    import { readdirSync, readFileSync } from 'node:fs';
     import assert from 'node:assert/strict';
     const url = import.meta.resolve('acme-counter/agent-docs.json');
     const read = file => {
