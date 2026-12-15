@@ -506,42 +506,26 @@ export function generateElementModule(
                 '  if (!Array.isArray(styleLinks) || styleLinks.length === 0) throw new Error("OEIR_LEAF_MISSING_VALUE: styleLinks (the styled generated element received no declared stylesheet URLs; mixed generated-element/entry artifacts or a missing style-link carrier)");',
               ]
             : []),
+          `  const ${names.hostPropsVar} = ${names.hostPropsSeed}(${hostPropsSeedArguments});`,
           ...(propertyEmission.emitsHostAttributeSeed
-            ? [
-                `  const ${names.hostPropsVar} = ${names.hostPropsSeed}(${hostPropsSeedArguments});`,
-                `  const ${HOST_ATTRIBUTES_VAR} = ${names.hostPropsVar}.${HOST_ATTRIBUTES_KEY};`,
-                `  return ${names.ssrHostImport}({`,
-                `    tag: ${JSON.stringify(site.tag)},`,
-                `    root: ${JSON.stringify(hostWrapper.root)},`,
-                ...(delegatesFocus ? ['    dsd: { delegatesFocus: true },'] : []),
-                `    content: ${rootName}__ssr(${
-                  propertyEmission.usesPropsResolver
-                    ? `${names.propsResolver}(${names.descriptor}, ${names.hostPropsVar})`
-                    : names.hostPropsVar
-                }, ${NESTED_HOST_RECORD_ARG}),`,
-                '    ...(lightChildren === undefined ? {} : { lightChildren }),',
-                `    ...(attributes === undefined && ${HOST_ATTRIBUTES_VAR} === undefined ? {} : { attributes: ${HOST_ATTRIBUTES_VAR} === undefined ? attributes : ${HOST_ATTRIBUTES_VAR} }),`,
-                '    ...(styleLinks === undefined ? {} : { styleLinks }),',
-                '  });',
-                '}',
-              ]
-            : [
-                `  const ${names.hostPropsVar} = ${names.hostPropsSeed}(${hostPropsSeedArguments});`,
-                `  return ${names.ssrHostImport}({`,
-                `    tag: ${JSON.stringify(site.tag)},`,
-                `    root: ${JSON.stringify(hostWrapper.root)},`,
-                ...(delegatesFocus ? ['    dsd: { delegatesFocus: true },'] : []),
-                `    content: ${rootName}__ssr(${
-                  propertyEmission.usesPropsResolver
-                    ? `${names.propsResolver}(${names.descriptor}, ${names.hostPropsVar})`
-                    : names.hostPropsVar
-                }, ${NESTED_HOST_RECORD_ARG}),`,
-                '    ...(lightChildren === undefined ? {} : { lightChildren }),',
-                '    ...(attributes === undefined ? {} : { attributes }),',
-                '    ...(styleLinks === undefined ? {} : { styleLinks }),',
-                '  });',
-                '}',
-              ]),
+            ? [`  const ${HOST_ATTRIBUTES_VAR} = ${names.hostPropsVar}.${HOST_ATTRIBUTES_KEY};`]
+            : []),
+          `  return ${names.ssrHostImport}({`,
+          `    tag: ${JSON.stringify(site.tag)},`,
+          `    root: ${JSON.stringify(hostWrapper.root)},`,
+          `    dsd: { ${delegatesFocus ? 'delegatesFocus: true, ' : ''}customElementRegistry: nestedHost?.scoped },`,
+          `    content: ${rootName}__ssr(${
+            propertyEmission.usesPropsResolver
+              ? `${names.propsResolver}(${names.descriptor}, ${names.hostPropsVar})`
+              : names.hostPropsVar
+          }, ${NESTED_HOST_RECORD_ARG}),`,
+          '    ...(lightChildren === undefined ? {} : { lightChildren }),',
+          propertyEmission.emitsHostAttributeSeed
+            ? `    ...(attributes === undefined && ${HOST_ATTRIBUTES_VAR} === undefined ? {} : { attributes: ${HOST_ATTRIBUTES_VAR} === undefined ? attributes : ${HOST_ATTRIBUTES_VAR} }),`
+            : '    ...(attributes === undefined ? {} : { attributes }),',
+          '    ...(styleLinks === undefined ? {} : { styleLinks }),',
+          '  });',
+          '}',
         ]),
     '',
   ].join('\n');

@@ -418,6 +418,7 @@ test('injected SSR registries isolate same-tag generated hosts, styles and dev r
     const [left, before] = await Promise.all(
       ['/a', '/b'].map(async (path) => (await server.request(path)).text()),
     );
+    expect(left.match(/shadowrootcustomelementregistry/g)).toHaveLength(2);
     expect(left).toContain('<p>First</p>');
     expect(left).toContain('/a.css');
     expect(before).toContain('/b.css');

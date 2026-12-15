@@ -126,6 +126,15 @@ export function assertGeneratedRootOptions(
         `delegatesFocus mismatch: descriptor ${String(delegatesFocus)}, existing root ${String(actual)}`,
     );
   }
+  // initialize() on the outer tree does not cross another shadow boundary.
+  // The owner supplies the outer registry. Never fill a deferred root globally.
+  if (root.customElementRegistry === null) {
+    const registry = root.host.customElementRegistry;
+    if (!registry || registry === root.ownerDocument.defaultView?.customElements) {
+      fail(SHELL_ROOT_OPTION_MISMATCH, explain && 'initialize the scoped registry before claim');
+    }
+    registry.initialize(root);
+  }
 }
 
 function attachRoot(

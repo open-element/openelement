@@ -1,3 +1,4 @@
+import { webkit } from 'playwright';
 import { expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
@@ -56,3 +57,64 @@ test('mount uses the projection registry through hostless children and later ins
   expect(pageErrors).toEqual([]);
   expect(result).toEqual([true, true, true]);
 });
+
+for (const [name, run] of [
+  ['chromium', withPage],
+  ['webkit', useGeneratedElementBrowser(webkit)],
+] as const) {
+  test(`${name} initializes deferred nested DSD before generated claim`, async () => {
+    const tag = 'oe-panel';
+    const compiled = compileGeneratedElementIfAdmitted(
+      `export const openElement = {root:'shadow'};
+       export default function Panel(){return <div><input/><x-sample>Readable</x-sample></div>}`,
+      '/proj/app/islands/panel.tsx',
+      { site: { tag, root: 'shadow' } },
+    );
+    const { result, pageErrors } = await run(await bundleTestIsland(compiled!), async (page) => {
+      const html = await page.evaluate(() => {
+        const { ssrHost } = (window as unknown as SsrIslandWindow).__oeTestIsland;
+        const expand = Object.assign(() => undefined, { scoped: true });
+        return Reflect.apply(ssrHost, undefined, [{}, undefined, undefined, undefined, expand]);
+      });
+      await page.setContent(
+        `<section><template shadowrootmode=open shadowrootcustomelementregistry>${html}</template></section>`.repeat(
+          2,
+        ),
+      );
+      return page.evaluate((tag) => {
+        const { Element } = (window as unknown as SsrIslandWindow).__oeTestIsland;
+        customElements.define('x-sample', class extends HTMLElement {});
+        return [...document.querySelectorAll('section')].map((section) => {
+          const outer = section.shadowRoot!;
+          const host = outer.querySelector(tag)!;
+          const root = host.shadowRoot!;
+          const first = root.querySelector('x-sample')!;
+          const input = root.querySelector('input')!;
+          input.value = 'typed';
+          const local = new CustomElementRegistry();
+          class Sample extends HTMLElement {
+            connectedCallback() {
+              this.className = 'claimed';
+            }
+          }
+          local.define('x-sample', Sample);
+          local.initialize(outer);
+          local.define(tag, class extends Element {});
+          local.upgrade(outer);
+          if (root.customElementRegistry !== local || first.className !== 'claimed') return false;
+          section.remove();
+          document.body.append(section);
+          return (
+            root.customElementRegistry === local &&
+            first instanceof Sample &&
+            root.querySelector('x-sample') === first &&
+            root.querySelector('input') === input &&
+            input.value === 'typed'
+          );
+        });
+      }, tag);
+    });
+    expect(pageErrors).toEqual([]);
+    expect(result).toEqual([true, true]);
+  });
+}

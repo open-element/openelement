@@ -127,7 +127,9 @@ describe('M09-2a authored delegatesFocus island (Chromium)', () => {
       'createDirectShadowElementClassWithProjection as __oe_createElementClass',
     );
     expect(compiledCode).toContain('delegatesFocus: true');
-    expect(compiledCode).toContain('dsd: { delegatesFocus: true },');
+    expect(compiledCode).toContain(
+      'dsd: { delegatesFocus: true, customElementRegistry: nestedHost?.scoped },',
+    );
     expect(compiledCode).toContain(
       'export function ProfileFocus__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
     );

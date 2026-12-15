@@ -122,7 +122,9 @@ function createNestedHostExpander(
   styleDestination: NestedStyleDestination = 'shadow',
 ): ((request: NestedHostRequest) => string | undefined | NestedHostFallback) | undefined {
   const admittedNested = new Set(options.ssrRenderableTags ?? []);
-  if (admittedNested.size === 0) return undefined;
+  // The host needs its DSD flag even when there are no nested admissions.
+  const scoped = options.registry !== undefined;
+  if (admittedNested.size === 0 && !scoped) return undefined;
   const nestedStyleSink = sharedStyleSink ?? createNestedStyleLinkSink();
   const expander = (request: NestedHostRequest): string | undefined | NestedHostFallback => {
     if (!admittedNested.has(request.tag)) return undefined;
@@ -143,7 +145,7 @@ function createNestedHostExpander(
   };
   // The enclosing producer reads the lifted sheets back off the expander it was
   // given, so the collector never widens the producer's signature.
-  return Object.assign(expander, { nestedStyleSink });
+  return Object.assign(expander, { nestedStyleSink, scoped });
 }
 
 /** Expand through the registered host producer or generated light-root constructor. */
