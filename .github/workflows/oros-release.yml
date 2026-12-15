@@ -124,7 +124,7 @@ jobs:
           test -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
           test "$EXPECTED_SHA" = "$GITHUB_SHA"
           test "$(git ls-remote --exit-code https://github.com/open-element/openelement.git refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          archive="candidate/openelement-oros-$INPUT_VERSION.tgz"
+          archive="./candidate/openelement-oros-$INPUT_VERSION.tgz"
           test -f "$archive"
           test ! -L "$archive"
           test "sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" = "$EXPECTED_INTEGRITY"
