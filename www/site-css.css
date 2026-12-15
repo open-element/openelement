@@ -190,8 +190,11 @@ html {
     padding-top: calc(44px + 1rem);
   }
 }
-:root[data-theme='dark'] pre.shiki { color-scheme: dark; }
-:root[data-theme='light'] pre.shiki { color-scheme: light; }
+/* Shiki's light-dark() tokens resolve on their declaration element, including
+   when the CSS optimizer lowers them to inherited custom properties. */
+:root { color-scheme: light dark; }
+:root[data-theme='dark'] { color-scheme: dark; }
+:root[data-theme='light'] { color-scheme: light; }
 
 /* Site-wide keyboard-focus baseline (light DOM). Every island that renders
    light roots — the layout shell, the search island — and every bare document
