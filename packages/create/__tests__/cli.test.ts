@@ -531,7 +531,16 @@ test.skipIf(!pnpmAvailable)(
         },
         devDependencies: { '@openelement/oros': '>=0.1.0' },
       });
-      for (const file of ['.gitignore', 'oros.config.mjs', 'docs/index.md', 'docs/guide.md'])
+      for (const file of [
+        '.gitignore',
+        'oros.config.mjs',
+        'docs/index.md',
+        'docs/guide.md',
+        'docs/api.md',
+        'docs/zh/index.md',
+        'docs/zh/guide.md',
+        'docs/zh/api.md',
+      ])
         expect(existsSync(join(docs, file)), file).toBeTruthy();
       expect(readFileSync(join(docs, 'docs/index.md'), 'utf8')).toContain('Welcome to my-docs');
       expect(existsSync(join(docs, 'app'))).toBe(false);

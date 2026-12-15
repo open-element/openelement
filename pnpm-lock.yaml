@@ -631,9 +631,6 @@ importers:
       '@zag-js/vanilla':
         specifier: 1.43.3
         version: 1.43.3
-      shiki:
-        specifier: ^4.5.0
-        version: 4.5.0
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3

@@ -92,7 +92,10 @@ Done.
     );
   cli('init');
   const config = join(starter, 'oros.config.mjs');
-  await writeFile(config, (await readFile(config, 'utf8')).replace("base:'/'", "base:'/library/'"));
+  await writeFile(
+    config,
+    (await readFile(config, 'utf8')).replace("base: '/'", "base: '/library/'"),
+  );
   assert.throws(() => cli('init'));
   cli('build');
   const first = await readFile(join(starter, 'dist/index.html'), 'utf8');
@@ -115,10 +118,15 @@ Done.
   await assert.rejects(readFile(join(starter, 'dist/ß.html')), { code: 'ENOENT' });
   await rm(join(starter, 'docs/ß.md'));
   const intro = join(starter, 'docs/index.md');
+  const starterGuide = join(starter, 'docs/guide.md');
+  const before = await readFile(starterGuide, 'utf8');
   await rename(intro, join(starter, 'docs/INDEX.md'));
+  assert.throws(() => cli('build'), { stderr: /unknown target/ });
+  await writeFile(starterGuide, before.replace('./index.md', './INDEX.md'));
   assert.throws(() => cli('build'), { stderr: /conflicting output names/ });
   await readFile(join(starter, 'dist/index.html'));
   await rename(join(starter, 'docs/INDEX.md'), intro);
+  await writeFile(starterGuide, before);
   await rename(join(starter, 'docs'), join(starter, 'guide'));
   await writeFile(config, "export default {input:['guide/**/*.md'],base:'/lib/',search:false};");
   {

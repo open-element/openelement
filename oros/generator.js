@@ -99,8 +99,7 @@ async function site(entries, options) {
 }
 
 async function createPainter() {
-  const { createHighlighter, createCssVariablesTheme } = await import('shiki');
-  const { highlightClasses } = await import('./highlight.js');
+  const { createCodeHighlighter } = await import('./highlight.js');
   const languages = new Map(
     Object.entries({
       sh: 'Terminal',
@@ -115,19 +114,12 @@ async function createPainter() {
       shell: 'Terminal',
     }),
   );
-  const theme = createCssVariablesTheme({ variablePrefix: '--shiki-' });
-  const highlighter = await createHighlighter({
-    themes: [theme],
-    langs: [...languages.keys()],
-  });
-
+  const highlighter = await createCodeHighlighter([...languages.keys()]);
   return {
-    dispose: () => highlighter.dispose(),
+    dispose: highlighter.dispose,
     highlight(code, lang, fallback) {
       const label = languages.get(lang) ?? 'Code';
-      const html = languages.has(lang)
-        ? highlighter.codeToHtml(code, { lang, theme, transformers: [highlightClasses] })
-        : fallback;
+      const html = languages.has(lang) ? highlighter.render(code, lang) : fallback;
       return `<figure class="sample${label === 'Terminal' ? ' terminal' : ''}"><figcaption>${label}</figcaption>${html}</figure>`;
     },
   };

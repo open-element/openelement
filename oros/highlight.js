@@ -56,3 +56,21 @@ export const highlightClasses = {
     );
   },
 };
+
+// Use the same engine, theme and HTML policy for sites and embedded articles.
+// Callers processing trusted repository snippets may opt out of Shiki's timeout.
+export async function createCodeHighlighter(langs, tokenizeTimeLimit) {
+  const { createHighlighter, createCssVariablesTheme, createJavaScriptRegexEngine } =
+    await import('shiki');
+  const theme = createCssVariablesTheme({ variablePrefix: '--shiki-' });
+  const engine = await createHighlighter({
+    themes: [theme],
+    langs,
+    engine: createJavaScriptRegexEngine(),
+  });
+  return {
+    dispose: () => engine.dispose(),
+    render: (code, lang) =>
+      engine.codeToHtml(code, { lang, theme, tokenizeTimeLimit, transformers: [highlightClasses] }),
+  };
+}

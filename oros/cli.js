@@ -16,24 +16,10 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
   if (existsSync(config) || existsSync('docs'))
     throw Error('Oros: keep existing docs and oros.config.mjs. Run oros build instead.');
   await mkdir('docs/zh', { recursive: true });
-  const example = '\n\n```js\nexport const count = value => value + 1;\n```\n';
-  for (const [dir, lang, title, guide, api] of [
-    ['', 'en', 'Counter', 'Try the [API](./api.md).', 'Add one to a number.'],
-    ['zh/', 'zh', '计数器', '试试 [API](./api.md)。', '给一个数字加一。'],
-  ]) {
-    const page = (key, body) =>
-      writeFile(
-        'docs/' + dir + key + '.md',
-        `---\nlang: ${lang}\ntranslationKey: ${key}\norder: ${key === 'index' ? 1 : 2}\n---\n\n${body}`,
-        { flag: 'wx' },
-      );
-    await page('index', '# ' + title + '\n\n' + guide + '\n');
-    await page('api', '# API\n\n## count\n\n' + api + example);
-  }
-  await writeFile(config, "export default {title:'Counter', base:'/', search:true};\n", {
-    flag: 'wx',
-  });
-  console.log('Created docs and oros.config.mjs. Run oros dev.');
+  const { starter } = await import('./starter.js');
+  for (const [file, content] of Object.entries(starter()))
+    await writeFile(file, content, { flag: 'wx' });
+  console.log('Created docs and oros.config.mjs. Run npx oros dev.');
 } else {
   const options = existsSync(config) ? (await import(pathToFileURL(config))).default : {};
   const { input = ['docs/**/*.md'], output = 'dist', base = '/' } = options;

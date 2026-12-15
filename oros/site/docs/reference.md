@@ -50,6 +50,15 @@ Both builders accept `language(path)`, `headingId(label, usedIds)`, `sectionAnch
 
 A `highlight(code, language, escapedBlock)` callback can return highlighted HTML. Escape source text. For unknown languages return the third argument unchanged. Treat callbacks as executable build code and keep them out of contributed documents.
 
+## createCodeHighlighter
+
+For a custom shell, import `createCodeHighlighter` from `@openelement/oros/highlight`.
+Use `const painter = await createCodeHighlighter(['html', 'ts'])` once per build.
+Call `painter.render(code, 'html')` for a loaded language and `painter.dispose()`
+when finished. Include `@openelement/oros/highlight.css` in the shell.
+The optional second argument sets the tokenization timeout in milliseconds.
+Keep the default for external input. Zero removes the timeout for trusted snippets.
+
 ## indexSite
 
 If a host writes the final pages, call `await indexSite('dist')` from the generator subpath. Pagefind reads the base URL from its script location. The returned object maps languages to `hash`, `wasm` and `page_count`. Reserve the `pagefind/` directory for index files.

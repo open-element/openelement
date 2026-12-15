@@ -91,10 +91,11 @@ async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
       `import { createHonoAdapter } from '@openelement/router/hono';
 import { createRouteMiddleware } from '@openelement/router/http';
 let cancelled = 0;
+const stream = () => new ReadableStream({ cancel() { cancelled++; } });
 const route = createRouteMiddleware([{ path: '/base/item', handlers: {
   POST: request => request.formData().then(data => new Response(String(data.get('name')))),
  } }], {
-  methodNotAllowed: (_, allow) => new Response(new ReadableStream({ cancel() { cancelled++; } }),
+  methodNotAllowed: (_, allow) => new Response(stream(),
     { status: 405, headers: { Allow: allow.join(', ') } }),
 });
 const direct = await route(new Request('https://example.org/base/item', { method: 'HEAD' }),
@@ -102,12 +103,15 @@ const direct = await route(new Request('https://example.org/base/item', { method
 if (direct.status !== 405 || direct.body || cancelled !== 1) throw new Error('direct HEAD cleanup');
 cancelled = 0;
 const app = await createHonoAdapter((request, env) =>
-  route(request, () => Promise.resolve(new Response(String(env?.host)))));
+  route(request, async () => new Response(request.method === 'HEAD' ? stream() : String(env?.host))));
 const send = (path: string, init?: RequestInit) =>
   app.fetch(new Request('https://example.org/base/' + path, init), { host: 'bound' });
 if (await (await send('other')).text() !== 'bound') throw new Error('missing binding');
 const head = await send('item', { method: 'HEAD' });
 if (cancelled !== 1 || head.status !== 405 || head.headers.get('allow') !== 'POST' || head.body) throw new Error('HEAD mismatch');
+cancelled = 0;
+const fallback = await send('other', { method: 'HEAD' });
+if (cancelled !== 1 || fallback.status !== 200 || fallback.body) throw new Error('raw HEAD cleanup');
 const post = await send('item', { method: 'POST', body: new URLSearchParams({ name: 'ok' }) });
 if (await post.text() !== 'ok') throw new Error('POST mismatch');
 `,

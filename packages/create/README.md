@@ -45,6 +45,7 @@ npm run dev
 ```
 
 Omit the project name to use `my-docs`, or replace it with your own name.
+The project includes an English and Chinese guide, an API example and search.
 In the new project, edit `./docs/index.md` and save to see the page reload. Run `npm run build`
 and `npm run preview` to check the static site, or `npm run manual` to
 generate an offline index. The only direct dependency is `@openelement/oros`.

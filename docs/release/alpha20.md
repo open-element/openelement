@@ -1172,3 +1172,42 @@ both real template manifests using the existing manifest readers. The
 This removes five net lines, bringing the total to 423,554 and existing
 scope to 422,438 after the shared charge. Repeat full qualification on
 the corrected commit. No public release or tag change has occurred.
+
+### Bootstrapping review after d00ac0441
+
+[Full CI](https://github.com/open-element/openelement/actions/runs/49521047244)
+passed 13 jobs, plus Base and CodeQL, before these corrections. The local
+suite reported 6,405 passing tests and two skipped. The two earlier CSS
+startup timeouts and one 15-second website timeout warrant observation.
+The focused CSS suite passed 16/16 with Playwright logging and the website
+suite passed 349/349 on its own. Repeat on the combined candidate.
+
+Three independent reviews found the following gaps.
+
+- Create and init had diverged. Both now ship the same starter module.
+  The loopback npm trial produced six pages, two search languages,
+  highlighted API examples and ten manual sections from one dependency.
+  Create passed 66 tests. The new guide backlink exposed the stale link
+  before the case collision, so the packed test verifies both failures.
+  Configure package exports before generating the manual. Both translations
+  now follow that order. The Oros archive rebuilt its eight pages.
+- The website and Oros used independent Shiki versions and construction
+  paths. Oros now owns the renderer. The website supplies its grammar
+  policy and deterministic time limit. All three highlighter tests and
+  nine generators passed with no changed website data.
+- A raw Hono HEAD handler leaked a stream even with routed responses
+  already fixed. Both Hono 4.13.16 and 5.0.0 cancelled zero times before
+  and once after the adapter change. Recheck the installed path.
+- **Hold** for the first scoped root introduced by a POST 422. Chromium
+  and WebKit followed the response with a GET that lost the errors for
+  both full and matching-region submissions. Firefox kept the errors.
+  Neither reissuing POST nor an unsafe cross-document root transfer is
+  acceptable. The current-page guard alone cannot predict the next root.
+
+At this checkpoint the inventory has 2,077 files and 17,175,836 bytes,
+238,706 test lines and 184,875 other lines. Of 423,581 lines, deduct
+2,140 Oros lines and charge back 1,000 shared website lines. This gives
+422,441, 147 below Alpha19 and 39 below main. Even charging all 36 new
+starter lines to Create yields 422,477. Reconcile the extra Quote
+overrides and shared template distribution before accepting maintenance
+savings. The protected main workflow and npm trust remain unverified.

@@ -50,6 +50,14 @@ for (const { path, outline } of articles) {
 
 `highlight(code, language, escapedBlock)` 回调可以返回高亮后的 HTML。请转义源文本。遇到不认识的语言时，原样返回第三个参数。回调是可执行的构建代码，请勿从投稿文档中读取。
 
+## createCodeHighlighter
+
+自定义布局时，从 `@openelement/oros/highlight` 导入 `createCodeHighlighter`。
+在一次构建中复用 `const painter = await createCodeHighlighter(['html', 'ts'])`。
+对已加载的语言调用 `painter.render(code, 'html')`，结束后调用 `painter.dispose()`。
+在布局中引入 `@openelement/oros/highlight.css`。第二个参数可设置分词超时毫秒数。
+外部内容请保留默认值。仅对可信代码片段使用零来取消超时限制。
+
 ## indexSite
 
 如果由其他工具输出最终页面，从生成器子路径导入并调用 `await indexSite('dist')`。Pagefind 通过脚本所在位置推断部署路径。返回对象按语言列出 `hash`、`wasm` 和 `page_count`。请为索引文件预留 `pagefind/` 目录。

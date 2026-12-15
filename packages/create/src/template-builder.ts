@@ -149,9 +149,6 @@ const OROS_FILES = [
   ['gitignore.tmpl', '.gitignore'],
   ['.node-version', '.node-version'],
   ['oros/package.json.tmpl', 'package.json'],
-  ['oros/config.mjs.tmpl', 'oros.config.mjs'],
-  ['oros/index.md', 'docs/index.md'],
-  ['oros/guide.md', 'docs/guide.md'],
 ] as const;
 
 export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
@@ -236,6 +233,14 @@ export async function buildTemplates(
     }),
   );
   const out = Object.fromEntries(entries);
+  if (template === 'oros') {
+    // The release packer stages the same module shipped by the Oros CLI.
+    const source = import.meta.filename.endsWith('.ts')
+      ? new URL('../../../oros/starter.js', import.meta.url)
+      : new URL('oros/starter.js', templatesBase);
+    const { starter } = await import(source.href);
+    Object.assign(out, starter(projectName));
+  }
   // Code-unit comparison (not localeCompare): deterministic across host
   // locales and matches the test's toSorted() expectation, including
   // uppercase targets like README.md.

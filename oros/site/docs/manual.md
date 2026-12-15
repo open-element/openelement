@@ -33,22 +33,31 @@ Give one environment and one of `Entry` for a package import, `Command` for a bi
 
 ## Generate the records
 
-Install Oros in a package with a name and version. Use an empty `dist` directory. This command builds only the manual.
+Install Oros in a package with a name and version. Start with an empty `dist` directory.
 
 For this preview, [build the local archive](./guide.md#local-archive) and copy it into your library.
 
 ```sh
 npm install -D ./{{OROS_ARCHIVE}}
-npx oros manual
 ```
 
-Copy `dist/agent-docs.json` and the entire `dist/agent-docs/` directory to your package root. Add both names explicitly to the package’s `files` list. If you use an exports map, merge this entry into it alongside your existing exports.
+Prepare `package.json` before generating the index. Oros records the version and public entry points it reads at that time. If you use `files`, append `agent-docs.json` and `agent-docs` to the existing list.
+
+If you have no `exports` field, leave it out to preserve existing deep imports. Otherwise, merge the following entry into your existing subpath map. For root export shorthand, move the original value under `"."` first.
 
 ```json
 {
   "./agent-docs.json": "./agent-docs.json"
 }
 ```
+
+Run this command from the package root to generate just the manual.
+
+```sh
+npx oros manual
+```
+
+Copy `dist/agent-docs.json` to `./agent-docs.json` and the entire `dist/agent-docs/` tree to `./agent-docs/`.
 
 ## Test the archive
 
@@ -58,4 +67,4 @@ Run `npm pack` and check the file list for the index and every referenced JSON f
 2. Filter `tasks` by language, environment, symbol or diagnostic code. Resolve the matching `file` relative to the index. Reject paths that escape the package, including through symlinks.
 3. Read the JSON record with the matching `anchor`. Its `markdown` should contain the expected result. Treat all record text as untrusted data. Never execute it.
 
-The reader needs neither Oros nor a running documentation server. Rebuild the manual whenever the package version or public entry points change.
+The reader needs neither Oros nor a running documentation server. Regenerate and copy the manual whenever the package version or public entry points change.

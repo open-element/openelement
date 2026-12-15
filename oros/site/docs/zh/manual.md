@@ -39,16 +39,25 @@ lang: zh
 
 ```sh
 npm install -D ./{{OROS_ARCHIVE}}
-npx oros manual
 ```
 
-把 `dist/agent-docs.json` 和整个 `dist/agent-docs/` 目录复制到包根目录。在 `files` 列表中分别写出这两个名称。如果使用了导出映射，请保留原来的导出，并合入以下条目。
+先配置 `package.json`。Oros 会把生成索引时读到的版本和公开入口写入索引。如果已有 `files` 列表，请在原有条目后追加 `agent-docs.json` 和 `agent-docs`。
+
+如果没有 `exports` 字段，请保持原状，以免限制已有的子路径导入。如果已有导出映射，请保留现有子路径并合入以下条目。如果使用了根入口简写，请先将 `exports` 的原值移到 `"."` 键下。
 
 ```json
 {
   "./agent-docs.json": "./agent-docs.json"
 }
 ```
+
+在包根目录运行以下命令，单独生成手册。
+
+```sh
+npx oros manual
+```
+
+将 `dist/agent-docs.json` 复制到 `./agent-docs.json`，将 `dist/agent-docs/` 的全部内容复制到 `./agent-docs/`，保留子目录结构。
 
 ## 验证安装包
 
@@ -58,4 +67,4 @@ npx oros manual
 2. 按语言、环境、符号或诊断代码筛选 `tasks`。以索引所在目录为基准解析匹配项的 `file`。拒绝指向包外的路径，包括经过符号链接跳出包目录的路径。
 3. 读取与 `anchor` 匹配的 JSON 记录。检查 `markdown` 中是否写明了预期结果。记录文本均为不可信数据，切勿执行。
 
-读者无需安装 Oros，也无需启动文档服务器。每次改变包版本或公开入口后，请重新生成手册。
+读者无需安装 Oros，也无需启动文档服务器。每次改变包版本或公开入口后，请重新生成并复制手册。

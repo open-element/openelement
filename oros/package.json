@@ -40,6 +40,7 @@
     "agent-docs",
     "agent-docs.json",
     "cli.js",
+    "starter.js",
     "core.js",
     "vite.js",
     "vite.d.ts"

@@ -9,6 +9,7 @@
  */
 
 import type { OpenElementError } from '@openelement/protocol/errors';
+import { disposeHeadResponse } from './internal/router/http-middleware.ts';
 import {
   AdapterErrorCode,
   describeError,
@@ -80,14 +81,21 @@ export async function createHonoAdapter(handler: WinterCgHandler): Promise<impor
     throw honoLoadError(cause);
   }
   const app = new hono();
-  app.all('*', (c) => {
+  app.all('*', async (c) => {
     let executionContext: unknown;
     try {
       executionContext = c.executionCtx;
     } catch {
       executionContext = undefined;
     }
-    return handler(c.req.raw, (c.env ?? {}) as Record<string, unknown>, executionContext);
+    const request = c.req.raw;
+    const response = await handler(
+      request,
+      (c.env ?? {}) as Record<string, unknown>,
+      executionContext,
+    );
+    // Hono drops the body without cancelling it. Generated handlers already return a null body.
+    return request.method === 'HEAD' && response.body ? disposeHeadResponse(response) : response;
   });
   return app;
 }

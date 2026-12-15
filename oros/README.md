@@ -17,7 +17,8 @@ Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm 
 ## For an existing package
 
 Use Node.js 24.2 or later. In a package with Markdown under `docs/`,
-start with an empty `dist` directory. Run either command independently.
+start with an empty `dist` directory. You can build the site and manual
+independently. Before generating a manual, [prepare the package manifest](#offline-task--generate-a-package-manual-without-a-site).
 
 ```sh
 npm install -D @openelement/oros
@@ -83,7 +84,11 @@ Oros renders Markdown sections with inline heading markup. Start with
 relative links, one document per route, and front matter for title and lang.
 Raw HTML and MDX are unsupported. Use `assets` for a static asset directory,
 `stylesheet` for your theme URL and `header` for trusted header markup.
-The default theme includes syntax highlighting and copy buttons. For a custom Shiki integration, pass `highlightClasses` from
+The default theme includes syntax highlighting and copy buttons.
+For a custom shell, use `createCodeHighlighter(languages)` from
+`@openelement/oros/highlight`. Await the result, call `render(code, language)`
+for loaded languages and call `dispose()` after the build.
+For an existing Shiki integration, pass `highlightClasses` from
 `@openelement/oros/highlight` to the Shiki transformers array with a
 CSS variables theme using the `--shiki-` prefix. For an independent article shell, include
 `@openelement/oros/highlight.css` in your stylesheet.
@@ -112,10 +117,16 @@ a list like the one above. Use inline code for each value. Give one
 `Dependency` (prerequisite import), and comma-separated `Symbols`.
 An optional `Diagnostics` item lists error codes the task resolves.
 
-Run `npx oros manual`. Copy `dist/agent-docs.json` and the complete
-`dist/agent-docs` directory to the package root. Include both names
-explicitly in `files`. If the package uses `exports`, add
-`"./agent-docs.json": "./agent-docs.json"` so readers can resolve the index.
+Prepare `package.json` first. Oros records the version and public entry
+points at generation time. If you use `files`, append `agent-docs.json`
+and `agent-docs` to the existing list. If you use `exports`, add
+`"./agent-docs.json": "./agent-docs.json"` alongside existing subpaths.
+For root export shorthand, move the original value under `"."` first.
+If you have no `exports` field, leave it out to preserve existing deep imports.
+
+Run `npx oros manual` from the package root. Copy `dist/agent-docs.json`
+to `./agent-docs.json` and the entire `dist/agent-docs/` tree to
+`./agent-docs/`. Repeat both steps after version or entry point changes.
 
 Pack the library and install its archive offline with scripts disabled.
 Treat JSON as untrusted data. Check schema 1 and the exact installed name
