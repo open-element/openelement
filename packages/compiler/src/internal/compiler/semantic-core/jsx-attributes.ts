@@ -27,6 +27,7 @@
  */
 
 import ts from 'typescript';
+import { isBindingWrite, isValueIdentifier } from './expression-refusals.ts';
 import { type EvaluationMode, type ResolvedModule } from './scope-resolution.ts';
 import type { FunctionExpressionRef, FunctionModelAttribute } from './function-frontend.ts';
 import {
@@ -276,11 +277,64 @@ function expandSpread(
     return refuse(
       argument,
       `the spread source '${argument.text}' has no statically determinable key set: use a setup ` +
-        'const with static property names and the same keys in each conditional arm ' +
+        'const that never escapes or mutates, with static property names and the same keys in each conditional arm ' +
         '(no methods, accessors, computed names or nested spreads)',
     );
   }
   return { expression: argument, keys, node: property };
+}
+
+/** A write or escape through any alias invalidates every possible source. */
+function unstableSpreadBindings(body: ts.Block, resolved: ResolvedModule): Set<number> {
+  const unstable = new Set<number>();
+  const sources = new Map<number, number[]>();
+  function inspect(node: ts.Node): void {
+    if (ts.isTypeNode(node)) return;
+    if (!ts.isIdentifier(node) || !isValueIdentifier(node)) return ts.forEachChild(node, inspect);
+    const binding = resolved.resolveIdentifier(node);
+    if (binding?.origin.form !== 'local') return;
+    const id = binding.declarationSpan.start;
+    let value: ts.Expression = node;
+    while (true) {
+      const parent = value.parent;
+      if (ts.isExpression(parent) && unwrap(parent) !== parent) value = parent;
+      else if (ts.isConditionalExpression(parent) && parent.condition !== value) value = parent;
+      else break;
+    }
+    const use = value.parent;
+    if (ts.isJsxSpreadAttribute(use) || ts.isSpreadAssignment(use)) return;
+    if (
+      ts.isVariableDeclaration(use) &&
+      ts.isIdentifier(use.name) &&
+      ts.isVariableDeclarationList(use.parent) &&
+      use.parent.flags & ts.NodeFlags.Const
+    ) {
+      const alias = use.name.getStart();
+      sources.set(alias, [...(sources.get(alias) ?? []), id]);
+      return;
+    }
+    if (
+      (ts.isPropertyAccessExpression(use) || ts.isElementAccessExpression(use)) &&
+      use.expression === value &&
+      !isBindingWrite(use)
+    ) {
+      // A method can mutate its receiver, even when its return value is unused.
+      let member: ts.Expression = use;
+      while (ts.isExpression(member.parent) && unwrap(member.parent) !== member)
+        member = member.parent;
+      const parent = member.parent;
+      if (
+        !(ts.isCallExpression(parent) && parent.expression === member) &&
+        !(ts.isTaggedTemplateExpression(parent) && parent.tag === member)
+      )
+        return;
+    }
+    unstable.add(id);
+  }
+  inspect(body);
+  // Set iteration also visits entries added while tracing transitive aliases.
+  for (const alias of unstable) for (const id of sources.get(alias) ?? []) unstable.add(id);
+  return unstable;
 }
 
 /**
@@ -291,6 +345,7 @@ function expandSpread(
 function localSpreadKeys(host: JsxAttributeHost, start: number): string[] | undefined {
   const body = host.componentNode?.body;
   if (!body || !ts.isBlock(body)) return;
+  const unstable = unstableSpreadBindings(body, host.resolved);
   const locals = new Map<number, string[]>();
   function keys(expression: ts.Expression): string[] | undefined {
     const value = unwrap(expression);
@@ -320,6 +375,7 @@ function localSpreadKeys(host: JsxAttributeHost, start: number): string[] | unde
       if (!immutable && !ts.isObjectLiteralExpression(declaration.initializer)) continue;
       const names = keys(declaration.initializer);
       const position = declaration.name.getStart(host.sourceFile);
+      if (unstable.has(position)) continue;
       if (position === start) return names;
       if (immutable && names) locals.set(position, names);
     }

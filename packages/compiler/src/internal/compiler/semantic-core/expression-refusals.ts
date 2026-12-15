@@ -91,7 +91,13 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
 
 /** Follow a binding through transparent wrappers and nested assignment patterns.
  * A member access ends the walk: writing obj.value never rebinds obj. */
-export function isBindingWrite(target: ts.Identifier | ts.BinaryExpression): boolean {
+export function isBindingWrite(
+  target:
+    | ts.Identifier
+    | ts.BinaryExpression
+    | ts.PropertyAccessExpression
+    | ts.ElementAccessExpression,
+): boolean {
   let throughAggregate = false;
   for (let child: ts.Node = target; child.parent; child = child.parent) {
     const parent = child.parent;
