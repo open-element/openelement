@@ -1,4 +1,5 @@
 /** Qualify a published subset in a fresh npm consumer outside the checkout. */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,13 +28,7 @@ export async function qualifyPublishedSubset(
     await writeFile(join(cwd, 'package.json'), JSON.stringify({ private: true, dependencies }));
     const result = await install(
       'npm',
-      [
-        'install',
-        '--ignore-scripts',
-        '--no-audit',
-        '--no-fund',
-        '--registry=https://registry.npmjs.org',
-      ],
+      ['install', ...CONSUMER_NPM_FLAGS, '--registry=https://registry.npmjs.org'],
       cwd,
     );
     if (!result.success) throw new Error(`published subset npm install failed:\n${result.output}`);

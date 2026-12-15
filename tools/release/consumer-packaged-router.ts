@@ -14,6 +14,7 @@
  * URLPattern types are Router-owned per `route-table.ts`, not a DOM-lib
  * version assumption.
  */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
 import { runProcess } from './consumer-packaged-shared.ts';
@@ -74,7 +75,7 @@ async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
       2,
     ),
   );
-  await run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], tmp);
+  await run('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
   const manifest = JSON.parse(
     await readFile(join(tmp, 'node_modules/@openelement/router/package.json'), 'utf8'),
   );
@@ -234,7 +235,7 @@ const context = createRequestContext({
 if (context.path !== '/items/42') throw new Error('request context failed');
 `,
   );
-  await run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], tmp);
+  await run('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
   if (!existsSync(join(tmp, 'node_modules/@openelement/element'))) {
     throw new Error('Framework Mode root did not install the declared Element peer');
   }

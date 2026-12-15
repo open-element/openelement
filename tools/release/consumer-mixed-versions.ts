@@ -1,4 +1,5 @@
 /** Exercise npm resolution before newer framework releases exist. Only scratch provider versions change. */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -62,14 +63,7 @@ async function probe(upgraded: string[], framework: boolean) {
     );
     await runConsumerOrThrow(
       'npm',
-      [
-        'install',
-        '--prefer-offline',
-        '--install-links',
-        '--ignore-scripts',
-        '--no-audit',
-        '--no-fund',
-      ],
+      ['install', '--prefer-offline', '--install-links', ...CONSUMER_NPM_FLAGS],
       root,
     );
 

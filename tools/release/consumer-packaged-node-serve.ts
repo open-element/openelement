@@ -17,6 +17,7 @@
  * cli/start, so plain node (or bun) boots the Nitro server entry built from
  * the packed app via the packed @openelement/router/nitro-mount.
  */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -109,7 +110,7 @@ try {
   // without --legacy-peer-deps; a peer conflict fails closed here.
   const install = await run(
     'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
+    ['install', ...CONSUMER_NPM_FLAGS],
     tmp,
     { NPM_CONFIG_CACHE: join(tmp, '.npm-cache') },
     INSTALL_TIMEOUT_MS,

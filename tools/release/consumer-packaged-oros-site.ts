@@ -1,4 +1,5 @@
 /** Bootstrap the independent Oros site from an archive outside the monorepo. */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { cp, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -21,9 +22,7 @@ try {
     'npm',
     [
       'install',
-      '--ignore-scripts',
-      '--no-fund',
-      '--no-audit',
+      ...CONSUMER_NPM_FLAGS,
       packed,
       '@fontsource-variable/inter@5.3.0',
       '@fontsource-variable/jetbrains-mono@5.3.0',

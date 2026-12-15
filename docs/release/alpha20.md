@@ -1757,3 +1757,43 @@ files contain 423,583 lines and 17,175,869 bytes. Subtract 2,436 Oros lines
 and restore 1,121 shared lines for 422,268, down 320 against Alpha19 and
 212 against main. The six packages retain 116,809 production lines.
 Recheck the archive hashes and rerun the combined gates on the next SHA.
+
+### Integration and consumer installation review
+
+[Full CI for 6aeb11c7b](https://github.com/open-element/openelement/actions/runs/49589544788)
+passed all 13 jobs. Local verify had 6,431 unit passes and two skips.
+One Firefox navigation timed out. The 15 focused repeats and the resumed
+264-case browser run passed at the original timeout. The remaining verify
+steps and all three release checks passed, including 1,323 website cases.
+
+[Full CI for 4700dd4ed](https://github.com/open-element/openelement/actions/runs/49593487342)
+passed all 13 jobs on attempt one. The bilingual documentation changes
+preserved all seven archive digests. The two builds produced 64 official
+site sitemap entries and eight Oros entries matching canonical URLs.
+The official site had 192 reciprocal language links and excluded both
+error pages. Oros keeps language alternates in HTML. The reader matrix
+passed 108 checks and 34 axe scans.
+
+Independent review found two further consolidations against Alpha19.
+
+- Nine consumer files repeated the same npm policy in 13 commands.
+  consumer-npm.ts owns the three flags. The offline manual test also
+  consumes them and retains its offline and silent options.
+- published-consumer-qualification-runner.ts now has one installation
+  sequence for production and runtime-only starters. Each still has
+  its own directory, manifest, report label and dependency assertions.
+  A simulated command replay matched the previous steps on success
+  and on failure of either install.
+
+Eight focused files passed 58 tests. A clean offline npm consumer
+installed the published Element 1.0.0-alpha.19. Counting both removals
+and the TypeScript diagnostic policy gives 50 retirements against at
+least 49 additions, excluding the pending dev peer credit. The sample
+supports a decrease but does not bound all additions.
+
+The consumer change removes 27 net lines. The 2,085 files contain
+238,307 test lines and 185,249 other lines, totaling 423,556 lines
+and 17,175,818 bytes. Exclude 2,436 Oros lines and restore the 1,121
+shared lines for 422,241, down 347 from Alpha19 and 239 from main.
+The six packages retain 116,809 production lines. Qualify the changed
+consumer harness on the integrated SHA before promotion.

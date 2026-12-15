@@ -1,3 +1,4 @@
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { startConsumerProcess } from './consumer-process-tree.ts';
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ const author = join(root, 'library');
 const reader = join(root, 'reader');
 const product = resolve(import.meta.dirname, '../..', OROS_DIR);
 function npm(cwd: string, ...args: string[]) {
-  return execFileSync('npm', ['--ignore-scripts', '--no-audit', '--no-fund', ...args], {
+  return execFileSync('npm', [...CONSUMER_NPM_FLAGS, ...args], {
     cwd,
     encoding: 'utf8',
   }).trim();

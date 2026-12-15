@@ -1,3 +1,4 @@
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { nativeScopedDsd } from '../lib/scoped-dsd-probe.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -195,9 +196,7 @@ async function proveReact(tmp: string) {
     [
       'install',
       '--no-save',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
+      ...CONSUMER_NPM_FLAGS,
       `vite@${ROOT_DEV_PINS.vite}`,
       `react@${react}`,
       `react-dom@${react}`,

@@ -10,6 +10,7 @@
  * registers and upgrades from plain HTML.
  */
 
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { strict as assert } from 'node:assert/strict';
 import { cp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -54,14 +55,7 @@ export async function runPackedElementCompileLegs(
   await writeFile(manifestPath, JSON.stringify(manifest));
   await runConsumerOrThrow(
     'npm',
-    [
-      'install',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
-      '--fetch-retries=1',
-      '--fetch-timeout=30000',
-    ],
+    ['install', ...CONSUMER_NPM_FLAGS, '--fetch-retries=1', '--fetch-timeout=30000'],
     author,
   );
   assert(

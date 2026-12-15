@@ -1,4 +1,5 @@
 /** Packed UI consumer: fresh TypeScript project installs the UI tarball and typechecks. */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { proveUiBrowser } from './consumer-packaged-ui-browser.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
@@ -36,12 +37,10 @@ try {
       },
     }),
   );
-  const install = await runConsumer(
-    'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
-    tmp,
-    { env: { NPM_CONFIG_CACHE: join(tmp, '.npm-cache') }, timeoutMs: INSTALL_TIMEOUT_MS },
-  );
+  const install = await runConsumer('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp, {
+    env: { NPM_CONFIG_CACHE: join(tmp, '.npm-cache') },
+    timeoutMs: INSTALL_TIMEOUT_MS,
+  });
   if (!install.success) throw new Error(`Packed UI installation failed:\n${install.output}`);
   console.log(
     'PASS packaged-ui install — UI + element tarballs installed under an empty npm cache',

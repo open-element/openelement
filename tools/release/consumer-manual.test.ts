@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { verifyManual } from './pack-surface-scan.ts';
 
 test(
@@ -14,11 +15,10 @@ test(
     const nested = join(root, 'nested');
     const author = join(root, 'author');
     const npm = (cwd: string, ...args: string[]) =>
-      execFileSync(
-        'npm',
-        [...args, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--silent'],
-        { cwd, encoding: 'utf8' },
-      ).trim();
+      execFileSync('npm', [...args, '--offline', ...CONSUMER_NPM_FLAGS, '--silent'], {
+        cwd,
+        encoding: 'utf8',
+      }).trim();
     try {
       mkdirSync(author);
       mkdirSync(nested);

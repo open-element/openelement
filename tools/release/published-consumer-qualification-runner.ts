@@ -7,6 +7,7 @@
  * a platform-specific command fails.
  */
 
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -89,27 +90,21 @@ export async function qualificationMain(args: readonly string[]): Promise<void> 
       await runStep('install starter dependencies', 'pnpm', ['install'], starter);
       await assertPublishedStarterInstall(starter, options.version, release, 'development');
 
-      const production = join(root, 'starter-production');
-      await mkdir(production);
-      await writeFile(join(production, 'package.json'), manifest);
-      await runStep(
-        'install production starter dependencies',
-        'npm',
-        ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
-        production,
-      );
-      await assertPublishedStarterInstall(production, options.version, release, 'production');
-
-      const runtimeOnly = join(root, 'starter-runtime-only');
-      await mkdir(runtimeOnly);
-      await writeFile(join(runtimeOnly, 'package.json'), runtimeOnlyStarterManifest(manifest));
-      await runStep(
-        'install runtime-only starter dependencies',
-        'npm',
-        ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
-        runtimeOnly,
-      );
-      await assertPublishedStarterInstall(runtimeOnly, options.version, release, 'runtime-only');
+      for (const mode of ['production', 'runtime-only'] as const) {
+        const dir = join(root, `starter-${mode}`);
+        await mkdir(dir);
+        await writeFile(
+          join(dir, 'package.json'),
+          mode === 'production' ? manifest : runtimeOnlyStarterManifest(manifest),
+        );
+        await runStep(
+          `install ${mode} starter dependencies`,
+          'npm',
+          ['install', '--omit=dev', ...CONSUMER_NPM_FLAGS],
+          dir,
+        );
+        await assertPublishedStarterInstall(dir, options.version, release, mode);
+      }
       for (const task of ['typecheck', 'test', 'build']) {
         await runStep(`starter ${task}`, 'pnpm', ['run', task], starter);
       }
@@ -135,7 +130,7 @@ export async function qualificationMain(args: readonly string[]): Promise<void> 
       await runStep(
         'install Element-only Node ESM dependencies',
         'npm',
-        ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
+        ['install', ...CONSUMER_NPM_FLAGS],
         elementConsumer,
       );
       await runStep('Node ESM Element-only execution', 'node', ['smoke.mjs'], elementConsumer);
@@ -151,7 +146,7 @@ export async function qualificationMain(args: readonly string[]): Promise<void> 
       await runStep(
         'install Node ESM public runtime dependencies',
         'npm',
-        ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
+        ['install', ...CONSUMER_NPM_FLAGS],
         nodeConsumer,
       );
       await runStep('Node ESM public runtime execution', 'node', ['smoke.mjs'], nodeConsumer);

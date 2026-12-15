@@ -4,6 +4,7 @@
  * entry. Run with and without Vite discovery so a late optimizer reload cannot
  * hide a split signal engine.
  */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -253,11 +254,7 @@ async function verifyVite(
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, content);
     }
-    const install = await runProcess(
-      'npm',
-      ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
-      root,
-    );
+    const install = await runProcess('npm', ['install', ...CONSUMER_NPM_FLAGS], root);
     assert.equal(install.success, true, install.output);
     await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), 'dev signal', {
       requiredPackages: [...Object.keys(dependencies), 'vite'],

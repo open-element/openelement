@@ -7,6 +7,7 @@
  * throws when any cell failed.
  */
 
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { createHash } from 'node:crypto';
 import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -97,14 +98,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
 
       const install = await runProcess(
         'npm',
-        [
-          'install',
-          '--ignore-scripts',
-          '--no-audit',
-          '--no-fund',
-          '--package-lock',
-          '--lockfile-version=3',
-        ],
+        ['install', ...CONSUMER_NPM_FLAGS, '--package-lock', '--lockfile-version=3'],
         tmp,
         { timeoutMs: BUILD_TIMEOUT_MS },
       );

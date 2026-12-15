@@ -8,6 +8,7 @@
  * scaffolds the canonical starter through the packed @openelement/create CLI.
  */
 
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import { tmpdir } from 'node:os';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -76,7 +77,7 @@ export async function preparePackedStarter(
   );
   const install = await runConsumer(
     'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-timeout=300000'],
+    ['install', ...CONSUMER_NPM_FLAGS, '--fetch-timeout=300000'],
     scaffoldHost,
     { timeoutMs: NPM_INSTALL_TIMEOUT_MS, env: npmEnv },
   );

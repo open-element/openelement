@@ -1,4 +1,5 @@
 /** Build the official site with installed products and no framework source tree. */
+import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -170,7 +171,7 @@ try {
     join(root, 'package.json'),
     JSON.stringify({ private: true, type: 'module', dependencies }),
   );
-  await run(root, 'npm', 'install', '--ignore-scripts', '--no-audit', '--no-fund');
+  await run(root, 'npm', 'install', ...CONSUMER_NPM_FLAGS);
   for (const generator of ['content-data', 'article-routes', 'nav'])
     await run(root, process.execPath, 'www/tools/generate-site-' + generator + '.ts');
   for (const step of descriptorSteps(SITE_OUTPUT)) {
