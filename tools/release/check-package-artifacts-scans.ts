@@ -17,7 +17,6 @@ import {
   FORBIDDEN_LEGACY_SOURCE_PATTERNS,
   HOST_PATTERNS,
   HOST_TOOLING_PATH_ALLOWLIST,
-  MODULE_SCAN_EXTENSIONS,
   NODE_FREE_PACKAGES,
   PUBLISH_SURFACE_EXTENSIONS,
   RETIRED_HOST_PATTERNS,
@@ -133,10 +132,6 @@ function extension(path: string): string {
   return idx === -1 ? '' : path.slice(idx);
 }
 
-function isModuleScanPath(path: string): boolean {
-  return MODULE_SCAN_EXTENSIONS.has(extension(path)) || path.endsWith('.d.ts');
-}
-
 /**
  * The published Custom Elements Manifest (CEM) contract for @openelement/ui:
  * the tarball must contain `custom-elements.json` and its bytes must equal the
@@ -200,56 +195,42 @@ function dependencyName(specifier: string): string | null {
   return bare.split('/')[0].split('@')[0];
 }
 
-function manifestImportViolations(
+function scanImports(
   packageName: string,
-  packageRoot: string,
-  packageJson: Record<string, unknown>,
-): ArtifactViolation[] {
-  const declared = new Set<string>([
-    packageName,
-    ...Object.keys((packageJson.dependencies as Record<string, string>) ?? {}),
-    ...Object.keys((packageJson.peerDependencies as Record<string, string>) ?? {}),
-    ...Object.keys((packageJson.optionalDependencies as Record<string, string>) ?? {}),
-  ]);
-  const violations: ArtifactViolation[] = [];
-  for (const entry of readdirSync(packageRoot, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    const entryPath = `${entry.parentPath}/${entry.name}`;
-    const relative = entryPath.slice(packageRoot.length + 1);
-    // Prune installed dependency trees inside the extracted package.
-    if (relative.split('/').includes('node_modules')) continue;
-    if (!isModuleScanPath(relative)) continue;
-    const source = readFileSync(entryPath, 'utf8');
-    for (const { value, line } of extractStaticModuleSpecifiers(source, relative)) {
-      const specifierForm = findNonNpmRegistrySpecifier(value);
-      if (specifierForm !== null) {
-        violations.push({
-          path: `${packageName}/${relative}`,
-          line,
-          message:
-            `non-npm registry specifier '${value}' (form '${specifierForm}') is forbidden; ` +
-            'npm is the only public registry',
-        });
-        continue;
-      }
-      const name = dependencyName(value);
-      if (!name || declared.has(name)) continue;
+  relative: string,
+  source: string,
+  declared: ReadonlySet<string>,
+  violations: ArtifactViolation[],
+): void {
+  for (const { value, line } of extractStaticModuleSpecifiers(source, relative)) {
+    const specifierForm = findNonNpmRegistrySpecifier(value);
+    if (specifierForm !== null) {
       violations.push({
         path: `${packageName}/${relative}`,
         line,
-        message: `external import '${value}' is absent from package dependencies or peers`,
+        message:
+          `non-npm registry specifier '${value}' (form '${specifierForm}') is forbidden; ` +
+          'npm is the only public registry',
       });
+      continue;
     }
+    const name = dependencyName(value);
+    if (!name || declared.has(name)) continue;
+    violations.push({
+      path: `${packageName}/${relative}`,
+      line,
+      message: `external import '${value}' is absent from package dependencies or peers`,
+    });
   }
-  return violations;
 }
 
 function pushPackageJsonViolations(
   packageName: string,
-  packageJsonPath: string,
+  manifest: string,
   violations: ArtifactViolation[],
-): Record<string, unknown> {
-  const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as Record<string, unknown>;
+) {
+  const packageJson = JSON.parse(manifest) as Record<string, unknown>;
+  const declared = new Set([packageName]);
   if (packageJson.type !== 'module') {
     violations.push({
       path: `${packageName}/package.json`,
@@ -274,6 +255,7 @@ function pushPackageJsonViolations(
     for (const [key, value] of Object.entries(
       (packageJson[section] as Record<string, string>) ?? {},
     )) {
+      declared.add(key);
       const input = findNonNpmRegistryInput(key, value);
       if (input === null) continue;
       const detail =
@@ -286,91 +268,58 @@ function pushPackageJsonViolations(
       });
     }
   }
-  return packageJson;
+  return { packageJson, declared };
 }
-
-type HostPolicy = 'runtime-free' | 'retired-host-free' | 'none';
 
 /**
  * Runtime-free packages: the request-time runtime face always scans strict,
  * confirmed host tooling scans with no host patterns, and everything else
- * stays fail-closed strict. No retained package resolves to 'none' outside
+ * stays fail-closed strict. No retained package skips all host patterns outside
  * the router host-tooling allowlist below: create's packed CLI bars the
  * retired host API only.
  */
-function hostPolicyFor(packageName: string, relative: string): HostPolicy {
+function hostPatternsFor(packageName: string, relative: string) {
   if (!RUNTIME_FREE_PACKAGES.has(packageName)) {
-    return NODE_FREE_PACKAGES.has(packageName) ? 'retired-host-free' : 'none';
+    return NODE_FREE_PACKAGES.has(packageName) ? RETIRED_HOST_PATTERNS : [];
   }
-  if (RUNTIME_SURFACE_PATHS[packageName]?.test(relative)) return 'runtime-free';
-  if (HOST_TOOLING_PATH_ALLOWLIST[packageName]?.test(relative)) return 'none';
-  return 'runtime-free';
+  if (RUNTIME_SURFACE_PATHS[packageName]?.test(relative)) return HOST_PATTERNS;
+  return HOST_TOOLING_PATH_ALLOWLIST[packageName]?.test(relative) ? [] : HOST_PATTERNS;
 }
 
 function scanRuntimeFile(
-  root: string,
-  path: string,
   packageName: string,
-  hostPolicy: HostPolicy,
-): ArtifactViolation[] {
-  const violations: ArtifactViolation[] = [];
-  const relative = path.slice(root.length + 1);
-
-  if (extension(relative) === '.cjs') {
-    violations.push({
-      path: `${packageName}/${relative}`,
-      message: 'CommonJS .cjs artifact is not allowed',
-    });
+  relative: string,
+  text: string,
+  violations: ArtifactViolation[],
+): void {
+  const path = `${packageName}/${relative}`;
+  if (relative.endsWith('.cjs')) {
+    violations.push({ path, message: 'CommonJS .cjs artifact is not allowed' });
   }
 
-  const text = readFileSync(path, 'utf8');
   const firstCodeLine = text.split('\n').find((l) => l.trim() !== '') ?? '';
-  const hostScanAllowed = !firstCodeLine.trim().startsWith('// retired-host-api-free:ignore');
+  const patterns = firstCodeLine.trim().startsWith('// retired-host-api-free:ignore')
+    ? CJS_PATTERNS
+    : [...CJS_PATTERNS, ...hostPatternsFor(packageName, relative)];
   const lines = stripComments(text).split('\n');
-  const hostPatterns =
-    hostPolicy === 'runtime-free'
-      ? HOST_PATTERNS
-      : hostPolicy === 'retired-host-free'
-        ? RETIRED_HOST_PATTERNS
-        : [];
-
   for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-
-    for (const [pattern, message] of CJS_PATTERNS) {
-      if (pattern.test(line)) {
-        violations.push({
-          path: `${packageName}/${relative}`,
-          message,
-          line: index + 1,
-        });
-      }
-    }
-
-    if (hostScanAllowed) {
-      for (const [pattern, message] of hostPatterns) {
-        if (pattern.test(line)) {
-          violations.push({
-            path: `${packageName}/${relative}`,
-            message,
-            line: index + 1,
-          });
-        }
-      }
+    for (const [pattern, message] of patterns) {
+      if (pattern.test(lines[index])) violations.push({ path, message, line: index + 1 });
     }
   }
-
-  return violations;
 }
 
 export function scanExtractedPackage(packageName: string, packageRoot: string): PackageScanResult {
+  const manifest = readFileSync(`${packageRoot}/package.json`, 'utf8');
+  // Keep diagnostic order (manifest, imports, file policy, UI notices) across one inventory.
   const violations: ArtifactViolation[] = [];
-  const packageJson = pushPackageJsonViolations(
+  const manifestAndImports: ArtifactViolation[] = [];
+  const residue: ArtifactViolation[] = [];
+  const { packageJson, declared } = pushPackageJsonViolations(
     packageName,
-    `${packageRoot}/package.json`,
-    violations,
+    manifest,
+    manifestAndImports,
   );
-  violations.push(...manifestImportViolations(packageName, packageRoot, packageJson));
 
   const forbiddenPaths = FORBIDDEN_LEGACY_PATHS[packageName] ?? [];
   const forbiddenSourcePatterns = FORBIDDEN_LEGACY_SOURCE_PATTERNS[packageName] ?? [];
@@ -394,15 +343,18 @@ export function scanExtractedPackage(packageName: string, packageRoot: string): 
         message: 'dead v0.43 residue must not be published (#1273)',
       });
     }
-    if (PUBLISH_SURFACE_EXTENSIONS.has(extension(entryPath))) {
-      violations.push(
-        ...findPublishSurfaceViolations(packageName, relative, readFileSync(entryPath, 'utf8')),
-      );
+    const ext = extension(relative);
+    let source = relative === 'package.json' ? manifest : undefined;
+    const text = () => (source ??= readFileSync(entryPath, 'utf8'));
+    if (RUNTIME_EXTENSIONS.has(ext) || relative.endsWith('.d.ts'))
+      scanImports(packageName, relative, text(), declared, manifestAndImports);
+    if (PUBLISH_SURFACE_EXTENSIONS.has(ext)) {
+      violations.push(...findPublishSurfaceViolations(packageName, relative, text()));
     }
-    if (forbiddenSourcePatterns.length > 0 && SOURCE_SCAN_EXTENSIONS.has(extension(entryPath))) {
-      const text = stripComments(readFileSync(entryPath, 'utf8'));
+    if (forbiddenSourcePatterns.length > 0 && SOURCE_SCAN_EXTENSIONS.has(ext)) {
+      const code = stripComments(text());
       for (const [pattern, message] of forbiddenSourcePatterns) {
-        if (pattern.test(text)) {
+        if (pattern.test(code)) {
           violations.push({ path: `${packageName}/${relative}`, message });
         }
       }
@@ -421,10 +373,21 @@ export function scanExtractedPackage(packageName: string, packageRoot: string): 
         message: 'internal test and fixture files must not be published',
       });
     }
-    if (!RUNTIME_EXTENSIONS.has(extension(entryPath))) continue;
-    violations.push(
-      ...scanRuntimeFile(packageRoot, entryPath, packageName, hostPolicyFor(packageName, relative)),
-    );
+    if (RUNTIME_EXTENSIONS.has(ext)) scanRuntimeFile(packageName, relative, text(), violations);
+    // @openelement/ui retired its inline Open Props redistribution (#1504): no
+    // upstream declarations or notices may ship. Fail closed on the upstream
+    // markers themselves, not on a file list, so any re-entry path (sources,
+    // docs, notices, manifest) is caught.
+    if (packageName === '@openelement/ui' && UPSTREAM_RESIDUE_EXTENSIONS.has(ext)) {
+      for (const marker of UPSTREAM_RESIDUE_MARKERS) {
+        if (marker.test(text())) {
+          residue.push({
+            path: `${packageName}/${relative}`,
+            message: `retired third-party redistribution marker ${marker} must not ship (#1504)`,
+          });
+        }
+      }
+    }
   }
 
   if (packageName === '@openelement/router') {
@@ -438,24 +401,7 @@ export function scanExtractedPackage(packageName: string, packageRoot: string): 
     }
   }
 
-  // @openelement/ui retired its inline Open Props redistribution (#1504): no
-  // upstream declarations or notices may ship. Fail closed on the upstream
-  // markers themselves, not on a file list, so any re-entry path (sources,
-  // docs, notices, manifest) is caught.
-  if (packageName === '@openelement/ui') {
-    for (const relative of files) {
-      if (!UPSTREAM_RESIDUE_EXTENSIONS.has(extension(relative))) continue;
-      const text = readFileSync(`${packageRoot}/${relative}`, 'utf8');
-      for (const marker of UPSTREAM_RESIDUE_MARKERS) {
-        if (marker.test(text)) {
-          violations.push({
-            path: `${packageName}/${relative}`,
-            message: `retired third-party redistribution marker ${marker} must not ship (#1504)`,
-          });
-        }
-      }
-    }
-  }
+  violations.push(...residue);
 
   // Every object-form export that serves JavaScript must serve a matching
   // declaration file: publint/attw catch most of this, but an explicit
@@ -489,7 +435,7 @@ export function scanExtractedPackage(packageName: string, packageRoot: string): 
     }
   }
 
-  return { packageName, violations };
+  return { packageName, violations: manifestAndImports.concat(violations) };
 }
 
 /**

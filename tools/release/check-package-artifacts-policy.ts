@@ -154,22 +154,17 @@ export const FORBIDDEN_LEGACY_SOURCE_PATTERNS: Record<string, ReadonlyArray<[Reg
   ],
 };
 
-export const SOURCE_SCAN_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs']);
+export const SOURCE_SCAN_EXTENSIONS = new Set(['.ts', '.tsx', ...RUNTIME_EXTENSIONS]);
 // Text surfaces that could carry a retired inline third-party redistribution
 // (#1504): code, declarations, docs, notices, styles, manifests.
 export const UPSTREAM_RESIDUE_EXTENSIONS = new Set([
-  '.ts',
-  '.tsx',
-  '.js',
-  '.mjs',
-  '.cjs',
+  ...SOURCE_SCAN_EXTENSIONS,
   '.css',
   '.json',
   '.md',
   '.txt',
 ]);
 export const UPSTREAM_RESIDUE_MARKERS = [/open[-_]?props/i, /argyle/i];
-export const MODULE_SCAN_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.d.ts']);
 
 /**
  * Publish-surface text scan (#1633, owner ruling 2026-10-09): three classes of
@@ -187,9 +182,7 @@ export const PUBLISH_SURFACE_EXTENSIONS = new Set([
   '.txt',
   '.css',
   '.html',
-  '.js',
-  '.mjs',
-  '.cjs',
+  ...RUNTIME_EXTENSIONS,
 ]);
 
 /**
