@@ -21,6 +21,7 @@ import {
 } from '../repo/starter-pnpm-config.ts';
 import {
   consumerPnpmOverridesYaml,
+  packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
 import {
@@ -55,9 +56,7 @@ export async function preparePackedStarter(
   };
   // Pin both direct and transitive dependencies before npm resolves the
   // unpublished versions. Passing tarballs on the command line can hit EOVERRIDE.
-  const pinnedTarballs = Object.fromEntries(
-    tarballs.map(({ name, path }) => [name, `file:${path}`]),
-  );
+  const pinnedTarballs = packedFileSpecs(tarballs);
   // Keep the CLI host beside the app trees so node cannot resolve a missing
   // application dependency through this host's broader SDK installation.
   const scaffoldHost = join(tmp, 'scaffold-host');

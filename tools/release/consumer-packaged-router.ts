@@ -14,34 +14,21 @@
  * URLPattern types are Router-owned per `route-table.ts`, not a DOM-lib
  * version assumption.
  */
+import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
-import { assertPackedTarballsFresh, runProcess } from './consumer-packaged-shared.ts';
+import { runProcess } from './consumer-packaged-shared.ts';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { readPackages } from '../lib/package-graph.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
 
-const repoRoot = resolve(import.meta.dirname!, '../..');
-const packages = await readPackages();
-const router = packages.find((pkg) => pkg.name === '@openelement/router');
-const element = packages.find((pkg) => pkg.name === '@openelement/element');
-const protocol = packages.find((pkg) => pkg.name === '@openelement/protocol');
-const compiler = packages.find((pkg) => pkg.name === '@openelement/compiler');
-if (!router) throw new Error('@openelement/router is missing from the package graph');
-if (!element) throw new Error('@openelement/element is missing from the package graph');
-if (!protocol) throw new Error('@openelement/protocol is missing from the package graph');
-if (!compiler) throw new Error('@openelement/compiler is missing from the package graph');
-const routerTarball = join(repoRoot, tarballPath(router));
-const elementTarball = join(repoRoot, tarballPath(element));
-const protocolTarball = join(repoRoot, tarballPath(protocol));
-const compilerTarball = join(repoRoot, tarballPath(compiler));
-for (const tarball of [routerTarball, elementTarball, protocolTarball, compilerTarball]) {
-  if (!existsSync(tarball))
-    throw new Error(`Missing ${tarball}; run pnpm --dir tools/release run pack:dry-run first`);
-}
-await assertPackedTarballsFresh([routerTarball, elementTarball, protocolTarball, compilerTarball]);
+const tarballs = await resolvePackedAppTarballs([
+  '@openelement/router',
+  '@openelement/element',
+  '@openelement/protocol',
+  '@openelement/compiler',
+]);
+const [router, , protocol, compiler] = tarballs;
 
 async function run(command: string, args: string[], cwd: string): Promise<string> {
   const result = await runProcess(command, args, cwd);
@@ -69,7 +56,7 @@ async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
         private: true,
         type: 'module',
         dependencies: {
-          '@openelement/router': `file:${routerTarball}`,
+          '@openelement/router': `file:${router.path}`,
           ...(hono && { hono }),
         },
         devDependencies: { typescript: '5.9.3' },
@@ -79,8 +66,8 @@ async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
         // packed manifest) — overrides redirect only those two, installing
         // nothing by themselves.
         overrides: {
-          '@openelement/protocol': `file:${protocolTarball}`,
-          '@openelement/compiler': `file:${compilerTarball}`,
+          '@openelement/protocol': `file:${protocol.path}`,
+          '@openelement/compiler': `file:${compiler.path}`,
         },
       },
       null,
@@ -92,7 +79,7 @@ async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
     await readFile(join(tmp, 'node_modules/@openelement/router/package.json'), 'utf8'),
   );
   if (
-    manifest.peerDependencies?.hono !== router?.importValues.hono ||
+    manifest.peerDependencies?.hono !== router.importValues.hono ||
     !manifest.peerDependenciesMeta?.hono?.optional
   ) {
     throw new Error('Packed optional Hono peer differs from Router source');
@@ -206,13 +193,7 @@ async function frameworkRootConsumer(tmp: string): Promise<void> {
         name: 'openelement-router-root-consumer',
         private: true,
         type: 'module',
-        dependencies: {
-          '@openelement/router': `file:${routerTarball}`,
-          '@openelement/element': `file:${elementTarball}`,
-          // #1557 transitive workspace pins, satisfied from local tarballs.
-          '@openelement/protocol': `file:${protocolTarball}`,
-          '@openelement/compiler': `file:${compilerTarball}`,
-        },
+        dependencies: packedFileSpecs(tarballs),
         devDependencies: { typescript: '5.9.3' },
       },
       null,

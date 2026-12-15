@@ -42,6 +42,7 @@ import {
 import {
   consumerScripts,
   consumerTsConfig,
+  packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
 
@@ -68,9 +69,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
   let start: SessionOutcome | undefined;
   try {
     await cells.cell('install', [], async () => {
-      const pinnedTarballs = Object.fromEntries(
-        tarballs.map(({ name, path }) => [name, `file:${path}`]),
-      );
+      const pinnedTarballs = packedFileSpecs(tarballs);
       writeFileSync(
         join(tmp, 'package.json'),
         formatJson({

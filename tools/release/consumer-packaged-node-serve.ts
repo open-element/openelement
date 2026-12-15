@@ -17,22 +17,21 @@
  * cli/start, so plain node (or bun) boots the Nitro server entry built from
  * the packed app via the packed @openelement/router/nitro-mount.
  */
+import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
 import {
   DEV_SERVER_DEPENDENCY_OVERRIDES,
   DEV_SERVER_STARTER_PIN,
 } from '../../packages/create/src/version.ts';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import { NITRO_VERSION } from './nitro-compatibility.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
-  assertPackedTarballsFresh,
   reservePort,
   runProcess,
 } from './consumer-packaged-shared.ts';
@@ -43,7 +42,6 @@ import {
   checkPublishOutput,
 } from '../../packages/router/src/vite/internal/publish-manifest.ts';
 
-const repoRoot = resolve(import.meta.dirname!, '../..');
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const BUILD_TIMEOUT_MS = 10 * 60_000;
 const SERVER_READY_TIMEOUT_MS = 60_000;
@@ -63,39 +61,12 @@ function run(
   return runProcess(command, args, cwd, { timeoutMs, env });
 }
 
-const routerTarball = join(
-  repoRoot,
-  'packages',
-  'router',
-  `openelement-router-${PACKAGE_VERSION}.tgz`,
-);
-const elementTarball = join(
-  repoRoot,
-  'packages',
-  'element',
-  `openelement-element-${PACKAGE_VERSION}.tgz`,
-);
-const protocolTarball = join(
-  repoRoot,
-  'packages',
-  'protocol',
-  `openelement-protocol-${PACKAGE_VERSION}.tgz`,
-);
-const compilerTarball = join(
-  repoRoot,
-  'packages',
-  'compiler',
-  `openelement-compiler-${PACKAGE_VERSION}.tgz`,
-);
-for (const tarball of [routerTarball, elementTarball, protocolTarball, compilerTarball]) {
-  if (!existsSync(tarball)) {
-    throw new Error(
-      `Missing packed release artifact: ${tarball} (run \`pnpm --dir tools/release run pack:dry-run\` first)`,
-    );
-  }
-}
-await assertPackedTarballsFresh([routerTarball, elementTarball, protocolTarball, compilerTarball]);
-
+const tarballs = await resolvePackedAppTarballs([
+  '@openelement/router',
+  '@openelement/element',
+  '@openelement/protocol',
+  '@openelement/compiler',
+]);
 const tmp = await mkdtemp(join(tmpdir(), `openelement-packed-serve-${runtime}-`));
 try {
   // The Node leg also runs Vite dev. npm leaves the router's optional peer
@@ -115,10 +86,7 @@ try {
       private: true,
       type: 'module',
       dependencies: {
-        '@openelement/router': `file:${routerTarball}`,
-        '@openelement/element': `file:${elementTarball}`,
-        '@openelement/protocol': `file:${protocolTarball}`,
-        '@openelement/compiler': `file:${compilerTarball}`,
+        ...packedFileSpecs(tarballs),
         vite: VITE_DEV_PIN,
         hono: '4.13.16',
         nitro: NITRO_VERSION,
@@ -130,10 +98,7 @@ try {
       // every transitive framework edge resolves to the same tarball under
       // test instead of an absent or already-published registry copy.
       overrides: {
-        '@openelement/router': '$@openelement/router',
-        '@openelement/element': '$@openelement/element',
-        '@openelement/protocol': '$@openelement/protocol',
-        '@openelement/compiler': '$@openelement/compiler',
+        ...Object.fromEntries(tarballs.map(({ name }) => [name, `$${name}`])),
         ...(runtime === 'node' && { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES }),
       },
     }),

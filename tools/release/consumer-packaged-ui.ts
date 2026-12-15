@@ -1,46 +1,27 @@
 /** Packed UI consumer: fresh TypeScript project installs the UI tarball and typechecks. */
 import { proveUiBrowser } from './consumer-packaged-ui-browser.ts';
+import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
 import {
   assertConsumerDoesNotResolveIntoRepository,
-  assertPackedTarballsFresh,
   runConsumer,
   walkPackedDeclarations,
 } from './consumer-packaged-shared.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
 import { cssExportSubpaths } from './check-package-artifacts-scans.ts';
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 
-const repoRoot = resolve(import.meta.dirname!, '../..');
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
 const TYPES_TIMEOUT_MS = 5 * 60_000;
 
-const uiTarball = join(repoRoot, 'packages', 'ui', `openelement-ui-${PACKAGE_VERSION}.tgz`);
-const elementTarball = join(
-  repoRoot,
-  'packages',
-  'element',
-  `openelement-element-${PACKAGE_VERSION}.tgz`,
-);
-const protocolTarball = join(
-  repoRoot,
-  'packages',
-  'protocol',
-  `openelement-protocol-${PACKAGE_VERSION}.tgz`,
-);
-for (const tarball of [uiTarball, elementTarball, protocolTarball]) {
-  if (!existsSync(tarball)) {
-    throw new Error(
-      `Missing packed release artifact: ${tarball} (run \`pnpm --dir tools/release run pack:dry-run\` first)`,
-    );
-  }
-}
-await assertPackedTarballsFresh([uiTarball, elementTarball, protocolTarball]);
-
+const tarballs = await resolvePackedAppTarballs([
+  '@openelement/ui',
+  '@openelement/element',
+  '@openelement/protocol',
+]);
 const tmp = await mkdtemp(join(tmpdir(), 'openelement-packaged-ui-'));
 try {
   writeFileSync(
@@ -50,10 +31,7 @@ try {
       private: true,
       type: 'module',
       dependencies: {
-        '@openelement/ui': `file:${uiTarball}`,
-        '@openelement/element': `file:${elementTarball}`,
-        // element's #1557 transitive workspace pin, satisfied locally.
-        '@openelement/protocol': `file:${protocolTarball}`,
+        ...packedFileSpecs(tarballs),
         typescript: ROOT_DEV_PINS.typescript,
       },
     }),
