@@ -25,7 +25,13 @@ Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm 
 
 Start with Node.js 24.2+, a `package.json` and an empty `dist` directory.
 
-For this preview, [build the local archive](./guide.md#local-archive) and copy it into your library.
+Once Oros 0.1.0 is on npm, install it as your only documentation dependency.
+
+```sh
+npm install -D @openelement/oros
+```
+
+For an unpublished preview, [build the local archive](./guide.md#local-archive), copy it to the project directory and use this command instead.
 
 ```sh
 npm install -D ./{{OROS_ARCHIVE}}

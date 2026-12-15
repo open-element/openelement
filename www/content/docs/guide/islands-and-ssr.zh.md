@@ -93,6 +93,28 @@ export default function ProfileCounter(props: { label: string }) {
 
 upgrade 本身是浏览器的 Custom Element 机制。编译生成的服务端渲染器输出 Declarative Shadow DOM。浏览器定义生成元素之后，claim 函数会把模板声明的处理器绑定到现有 DOM。attribute-backed 值来自 sidecar 的 `properties` 声明。不会重建树，不会用字符串查找绑定，也不会从 attribute 合成事件。
 
+**Alpha20 预览 · 局部自定义元素注册表。** 两个 island 可以为同一个 `<x-card>` 标签选择不同的构造器。假设 `app/card.ts` 导出了 `Card` 类，且该模块及其依赖都不会自动全局注册元素。在 `app/islands/account-panel.tsx` 中写入以下内容。
+
+```tsx
+import { defineIslandConfig } from '@openelement/router';
+import { Card } from '../card.ts';
+
+export const openElement = defineIslandConfig({
+  root: 'shadow',
+  hydrate: 'load',
+  ssr: true,
+  scopedElements: { 'x-card': Card },
+});
+
+export default function Panel() {
+  return <x-card>账户详情</x-card>;
+}
+```
+
+`scopedElements` 需要单个 `root: 'shadow'` 宿主，映射值必须是静态导入的构造器。浏览器支持局部注册表和声明式 Shadow DOM 延迟升级时，每个实例都会获得独立的原生注册表，重新连接时继续使用它。禁用脚本后仍可阅读服务端输出的文字。
+
+缺少隔离能力时，Router 会保留可读内容并报告激活失败。外部脚本若全局注册同名标签，浏览器仍可能升级这些元素。无法排除这种脚本时，请使用普通 HTML 或独立文档。
+
 ## 迟到宿主
 
 已声明 island 的宿主不必在页面的 ready 扫描时就已存在。第三方组件、另一个 island 的渲染、或应用在一次异步请求后运行的代码，都可能在之后创建它——在 open shadow root 内，或在 light DOM 里。只要本页仍有「已声明但工厂尚未被消费」的 island，调度器就会按有界预算重跑同一套页面范围扫描：每个 3000 ms 窗口最多 6 次尝试，最多 3 个窗口且只有 island 模块仍在加载时才续期，并在每次探测入口与每个续窗入口检查 9000 ms 绝对上限。因此被挂起或节流的页面无法在上限之后才激活宿主。预算内找到的宿主会沿其声明的策略激活，并触发同样的 `open:ready` 事件；调度器只是重新询问宿主是否存在，真正做出激活决定的仍然只有 `load()` 的宿主门——「页面永远到不了的 island 永远不会被拉取」这条承诺不变。

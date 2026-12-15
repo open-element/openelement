@@ -25,7 +25,13 @@ npm run dev
 
 在你的库目录中使用 Node.js 24.2 或更高版本，准备好 `package.json` 和空的 `dist` 目录。
 
-预览版请先[生成本地安装包](./guide.md#本地安装包)，将它复制到你的库目录。
+Oros 0.1.0 发布到 npm 后，在项目中安装一个开发依赖即可。
+
+```sh
+npm install -D @openelement/oros
+```
+
+试用未发布版本时，改用[本地安装包](./guide.md#本地安装包)。将它复制到项目目录后运行以下命令。
 
 ```sh
 npm install -D ./{{OROS_ARCHIVE}}

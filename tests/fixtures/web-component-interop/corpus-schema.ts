@@ -58,6 +58,7 @@ export interface InteropComponent {
 
 export interface InteropApplication {
   route: string;
+  scopedTag: string;
   fixtureTag: string;
   childHostTag: string;
   childHostId: string;
@@ -293,6 +294,7 @@ export interface BrowserEvidence {
   browser: BrowserName;
   /** The exact engine build reported by Playwright (LOCAL evidence, not CI identity). */
   browserVersion: string;
+  scopedRegistry: { creation: boolean; construction: boolean; dsdInitialization: boolean };
   childHost: boolean;
   components: BrowserComponentEvidence[];
   fresh: BrowserFreshComponentEvidence[];
@@ -494,6 +496,9 @@ export function validateCorpusConfig(raw: unknown): string[] {
   if (!isRecord(application)) {
     errors.push('corpus application must be an object');
   } else {
+    if (!validCustomElementTag(stringField(application, 'scopedTag'))) {
+      errors.push('corpus application.scopedTag must be a custom-element tag');
+    }
     for (const field of [
       'route',
       'fixtureTag',

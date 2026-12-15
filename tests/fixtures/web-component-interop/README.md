@@ -47,6 +47,27 @@ dependencies (Lit, FAST, Ionic) are consumed as pinned npm packages.
   presence, shadow root, upgrade order (constructor before connected),
   pre-upgrade identity and live-state preservation, plus fresh-DOM probes.
 
+## Native scoped registry control
+
+Before loading the app, the qualifier parses two plain HTML shadow trees
+using `application.scopedTag`. Each browser reports three separate observations
+under `browsers[engine].scopedRegistry` in the generated evidence.
+
+- `creation` checks that the browser can construct a registry.
+- `construction` checks the constructor returned by explicit scoped
+  `document.createElement` in two registries.
+- `dsdInitialization` checks deferred upgrade against a competing global
+  definition. One scope defines before initialization. The other defines
+  later and calls `upgrade(root)` explicitly. Both retain the same child,
+  input value, scoped style and composed event behavior after reconnection.
+
+The [shared capability check](../../../tools/lib/scoped-dsd-probe.ts) pins
+native support on Chromium and macOS WebKit. Without DSD support the
+control keeps readable content and avoids competing global registration.
+A false value records missing support even when fallback checks pass.
+The [Router tests](../../../packages/router/__tests__/scoped-owners.browser.test.ts)
+exercise application activation separately.
+
 ## Generated host slice (M09-3)
 
 Besides the two canonical placements, the corpus is hosted a third time by a

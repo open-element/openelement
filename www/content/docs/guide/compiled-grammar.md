@@ -8,7 +8,7 @@ section: 'Core'
 
 This guide covers modules that generate a native Custom Element. The default export defines the host component. Local and imported function components can compose inside it without registering their own tags. Unsupported constructs produce build diagnostics.
 
-The examples describe the local Alpha19 candidate. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, the candidate also accepts a plain `openElement` object.
+This guide uses Alpha19 as its baseline. Examples marked **Alpha20 preview** require the newer compiler. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, Alpha19 also accepts a plain `openElement` object.
 
 ## The laws
 
@@ -99,6 +99,8 @@ export function MyCard__ssrHost(props, lightChildren) { … }
 A component's inputs cross the typed `props` channel: every typed member must have a `properties` row in the sidecar, and every row must name a typed member. A locally written, non-generic object type can use a named record (`props: { start: number }`) or one-level destructuring. With simple destructuring (`{ start }: { start: number }`), member reads retain the existing live props semantics; a local initialized from one remains a setup snapshot.
 
 A pattern with rest, such as `{ label, ...rest }: { label: string; count: number }`, instead runs native destructuring once during setup. Both the named binding and `rest` are snapshots, and `rest` excludes `label`; subsequent property updates do not refresh either binding.
+
+**Alpha20 preview · Nested patterns.** For an object property `data` declared with `attribute: false`, you can write `{ data: { name: alias, title = alias.toUpperCase(), ...rest } }`. These bindings capture a snapshot during setup. The default runs only when `title` is `undefined`. Both `null` and the empty string keep their original values.
 
 Without rest, a matching string, number or boolean literal default keeps direct JSX reads live. For example, `{ count = 0 }: { count?: number }` starts at zero and `<span>{count}</span>` updates after a property write. A sidecar default takes precedence. With neither default, a required primitive starts at its type’s zero value, an optional string stays `undefined` until supplied, and an optional number or boolean fails the build.
 
@@ -294,6 +296,8 @@ export default function MyProfile() { return 'hello'; }
 ```
 
 Note what is *not* restricted here: a `const` computed from props before the guards is admitted (`const text = props.label + '!'`), and an arrow helper is admitted where a `function` declaration is not. The two lanes differ on purpose — the function frontend admits expression-shaped setup, not statement-shaped setup.
+
+**Alpha20 preview · Local helpers.** A returning branch or a list's `map` callback can declare a function with an early return. For example, declare `function display(value: string) { if (value) return value; return 'empty'; }` inside the branch and render `{display(props.label)}`. Pass reactive values explicitly. A list helper can also read the current callback's index.
 
 ## JSX composes by tag
 
@@ -512,7 +516,7 @@ In a keyed list, use `onClick={row.handler}` or an inline callback on a native e
 
 Intrinsic elements accept literals and six dynamic channels, `attribute`, `boolean`, `property`, `class`, `event` and `ref`. Use `class` for CSS classes. Strings and numbers become text, arrays flatten in order, and records contribute their truthy keys in sorted order. Values of `null`, `undefined` and `false` contribute no tokens. An empty result removes the attribute. Combining a literal `class` with a dynamic or spread-supplied `class` on the same element fails with `OEC9042`. Use a literal for `style`.
 
-A JSX spread is admitted only when its KEY SET is statically determinable at the
+In Alpha19 a JSX spread is admitted only when its KEY SET is statically determinable at the
 JSX site: the component's typed props record (`<input {...props} />`) or a
 component-local `const attrs = { … }` object literal (`<input {...attrs} />`).
 The spread lowers to explicit per-channel writes in source order, so SSR, claim
@@ -528,6 +532,26 @@ SSR bytes). An `attrs` spread is a setup SNAPSHOT: a later change to a member
 does not rewrite that attribute (use the typed `props` record for live values). Everything else refuses with the existing codes: a source whose keys cannot be proven (a call, an imported
 object, a destructured props member, a rest/namespace member), a computed,
 method or nested-spread object member, and the reserved `key`/`ref` channels.
+
+**Alpha20 preview · Conditional spreads.** The compiler can follow local aliases when both alternatives have the same keys. Here `attrs` captures the setup value and the later `title` always wins. Mutating the object through an alias triggers `OEC9042`.
+
+```tsx
+import { defineIslandConfig } from '@openelement/router';
+
+export const openElement = defineIslandConfig({
+  tag: 'proof-spread',
+  root: 'shadow',
+  hydrate: 'load',
+  properties: { active: { default: true } },
+});
+
+export default function Proof(props: { active: boolean }) {
+  const base = { title: 'first', id: 'one' };
+  const alias = base;
+  const attrs = props.active ? alias : { title: 'other', id: 'two' };
+  return <p {...attrs} title="last">ok</p>;
+}
+```
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';

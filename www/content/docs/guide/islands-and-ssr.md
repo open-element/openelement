@@ -94,6 +94,28 @@ The default export is a function component. The `defineIslandConfig` sidecar dec
 
 The upgrade itself is the browser's Custom Element mechanism. The compiled server renderer produces Declarative Shadow DOM. Once the browser defines the generated element, the claim function binds the template's handlers to the existing DOM. Attribute-backed values come from the sidecar's `properties` declarations. No tree is rebuilt, no binding is discovered by string lookup, and no event is synthesized from an attribute.
 
+**Alpha20 preview · Scoped custom element registries.** Two islands can use different constructors for the same `<x-card>` tag. Suppose `app/card.ts` exports a `Card` class and neither the module nor its dependencies register elements globally. In `app/islands/account-panel.tsx`, write the following.
+
+```tsx
+import { defineIslandConfig } from '@openelement/router';
+import { Card } from '../card.ts';
+
+export const openElement = defineIslandConfig({
+  root: 'shadow',
+  hydrate: 'load',
+  ssr: true,
+  scopedElements: { 'x-card': Card },
+});
+
+export default function Panel() {
+  return <x-card>Account details</x-card>;
+}
+```
+
+`scopedElements` requires a single `root: 'shadow'` owner and statically imported constructors. When the browser supports scoped registries and deferred upgrade in declarative shadow roots, each instance gets its own native registry and reuses it on reconnect. The server-rendered text stays readable with scripts disabled.
+
+If isolation is unavailable, Router preserves the content and reports the activation failure. A third-party script that registers the same tag globally can still cause the browser to upgrade those elements. Use ordinary HTML or a separate document if you cannot exclude such scripts.
+
 ## Late hosts
 
 A declared island's host does not have to exist when the page's ready scan runs. A third-party component, another island's render, or application code after an async fetch may create it later — inside an open shadow root or in the light DOM. While this page still has a declared island whose factory nobody has consumed, the scheduler re-runs the same page-scope scan on a bounded schedule: at most six attempts per 3000 ms window, at most three windows renewed only by island-module load activity, and a 9000 ms absolute cap checked at every probe entry and every continuation window. A suspended or throttled page therefore cannot activate a host past the cap. A host found inside the budget activates through its declared strategy and fires the same `open:ready` event; the scheduler only re-asks for the host, so `load()`'s host gate — and with it "an island a page never reaches is never fetched" — stays the only activation decision.

@@ -35,7 +35,13 @@ lang: zh
 
 在声明了名称和版本的包目录中安装 Oros。使用空的 `dist` 目录暂存手册，无需构建网站。
 
-预览版请先[生成本地安装包](./guide.md#本地安装包)，将它复制到你的库目录。
+Oros 0.1.0 发布到 npm 后，在项目中安装一个开发依赖即可。
+
+```sh
+npm install -D @openelement/oros
+```
+
+试用未发布版本时，改用[本地安装包](./guide.md#本地安装包)。将它复制到项目目录后运行以下命令。
 
 ```sh
 npm install -D ./{{OROS_ARCHIVE}}

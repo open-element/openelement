@@ -1372,3 +1372,48 @@ lines the existing scope is 422,052, down 536 from Alpha19 and 428 from
 main. Combined growth is 740. The maintenance sample is 31 retirements
 against at least 30 additions. Audit outstanding obligations and repeat
 qualification on the combined commit before deciding release readiness.
+
+### Independent acceptance at a1f13b61f and review follow-up
+
+Local verify completed all 22 steps. The installed site matched 66 pages
+and verified 294 public files. Coverage passed with 6,417 tests and two
+skips (packages 86.51% lines, 80.37% branches, 85.80% functions). The
+[base workflow](https://github.com/open-element/openelement/actions/runs/49542132036)
+and [CodeQL](https://github.com/open-element/openelement/actions/runs/49542131830)
+passed. [Full qualification](https://github.com/open-element/openelement/actions/runs/49542166559)
+recorded a Firefox timeout setting an empty target in continuation-regression.
+The diagnostic trace run passed 126 tests and a local five-round repeat
+passed 15 of 15 cases at the original timeout. The macOS job was cancelled
+for hosted runner capacity. Local release checks were still running at
+this checkpoint. Retain the failures and qualify the revised commit.
+
+- The npm create journey took 7m12s with an empty cache and a separate
+  900-second observation window. It used staged project tarballs over
+  loopback and public dependencies. The 360-second trials above remain
+  timeouts. All seven archive hashes and manual manifests matched.
+- Node 24.18.0 and Deno 2.9.7 passed 312 host observations without Hono,
+  with 5.0.0 and with 5.0.3. Five Deno disconnects each cancelled once.
+  Strict declarations, Vite dev and the documented context bridge passed.
+  External TSX consumers passed fresh creation, claim, Router and built
+  HTML with and without scripts on three engines. Sparse props failed
+  explicitly as expected. Seven alternating SSR samples per version and
+  the SSG replay retained zero scripts for native and static examples.
+- SaaS 2d4c70d32 passed 270 tests per distribution, 48 browser routes,
+  roles and disposable PostgreSQL. Script growth remained 1,838 bytes raw
+  and 603 gzip. Hosted Supabase was outside that proof.
+
+Independent review found a gap in the interop corpus and outdated
+author guidance. The revised corpus passed its full local qualification.
+See the [runtime capability matrix](../integrations/web-components-interop.md).
+Both languages now identify Alpha20 preview syntax and scoped fallback.
+The Oros guides distinguish registry installation from local preview and
+the later Create template. The installed archive rebuilt all eight pages.
+Exact published pairs, protected main qualification and trust setup remain
+open. Recheck both sites and both external journeys after publication.
+
+Tree f4c230b3c has 423,439 lines in 2,082 files (238,167 tests, 185,272
+other lines, 17,170,504 bytes). Removing 2,392 Oros lines and charging back
+1,116 shared lines leaves 422,163, down 425 from Alpha19 and 317 from main.
+Combined growth is 851 lines. The added coverage measures three capabilities
+within the existing interop harness. Review its ongoing cost with the whole
+inventory before signing off on maintenance and complexity.

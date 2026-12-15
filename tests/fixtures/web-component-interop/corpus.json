@@ -3,6 +3,7 @@
   "cem": "compiler-output.cem.json",
   "application": {
     "route": "/",
+    "scopedTag": "interop-scoped-probe",
     "fixtureTag": "interop-fixture",
     "childHostTag": "interop-child-host",
     "childHostId": "children",

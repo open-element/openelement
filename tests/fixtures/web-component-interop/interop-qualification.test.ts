@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { validateCemManifest } from './corpus-schema.ts';
+import { validateCemManifest, validateCorpusConfig } from './corpus-schema.ts';
 import { loadInteropCorpus } from './qualify.ts';
 
 const fixtureRoot = new URL('./', import.meta.url);
@@ -7,6 +7,10 @@ const fixtureRoot = new URL('./', import.meta.url);
 test('interop corpus covers the four framework origins and every required probe', async () => {
   const corpus = await loadInteropCorpus(fixtureRoot);
 
+  const invalidTag = { ...corpus.application, scopedTag: 'div' };
+  expect(validateCorpusConfig({ ...corpus, application: invalidTag })).toContain(
+    'corpus application.scopedTag must be a custom-element tag',
+  );
   expect(corpus.components.map((component) => component.framework)).toEqual([
     'native',
     'lit',

@@ -57,6 +57,7 @@ try {
       const commands = findElements(html, 'pre').flatMap(({ content }) =>
         content.replace(/<[^>]+>/g, '').split('\n'),
       );
+      assert.ok(commands.includes('npm install -D @openelement/oros'), href);
       assert.ok(commands.includes(`npm install -D ./${basename(packed)}`), href);
     }
     const ids = tags.flatMap((tag) => (tag.attributes.has('id') ? [tag.attributes.get('id')] : []));

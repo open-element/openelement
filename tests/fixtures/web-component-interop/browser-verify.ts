@@ -6,6 +6,7 @@
  * are their own modules so this one holds orchestration and assertions only.
  */
 import { launchQualifyBrowser } from '../../lib/qualify-harness/drive-chromium.ts';
+import { probeScopedRegistry } from './scoped-registry.ts';
 import { installGeneratedHostCapture } from './browser-host-capture.ts';
 import { runBrowserProbeScript } from './browser-probe-script.ts';
 import { GENERATED_HOST_CLIENT_ONLY_REASON } from './corpus-schema.ts';
@@ -21,6 +22,7 @@ export async function verifyBrowser(
     const page = await session.browser.newPage();
     session.watchPageErrors(page);
     const pageErrors = session.pageErrors;
+    const scopedRegistry = await probeScopedRegistry(page, corpus.application.scopedTag);
     // M11 new-host claim: snapshot the parser-adopted DSD shadow root BEFORE the
     // generated island client entry defines/upgrades the host. This is the one
     // pre-definition window the claim assertion can compare against.
@@ -325,6 +327,7 @@ export async function verifyBrowser(
     return {
       browser: browserName,
       browserVersion: await session.browser.version(),
+      scopedRegistry,
       childHost: observed.childHost,
       components: observed.components,
       fresh: observed.fresh,
