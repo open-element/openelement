@@ -34,24 +34,74 @@ async function verifyDocumentation(output: string) {
       const browser = await engine.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+        page.setDefaultTimeout(8000);
         await page.goto(server.origin + '/zh/guide.html');
-        await page.locator('.oros-search').click();
+        const sidebar = await page.locator('.oros-pages').elementHandle();
+        const sameDocument = async (path: string) => {
+          await page.waitForFunction((path) => {
+            const current = document.querySelector<HTMLAnchorElement>(
+              '.oros-pages a[aria-current="page"]',
+            );
+            return current?.pathname === path;
+          }, path);
+          assert.ok(
+            await sidebar.evaluate((node) => node === document.querySelector('.oros-pages')),
+          );
+          assert.equal(
+            await page.evaluate(() =>
+              document.querySelector('link[rel="canonical"]')?.getAttribute('href'),
+            ),
+            'https://oros.openelement.org' + path,
+          );
+        };
+        await page.locator('.oros-pages summary').click();
+        await page.locator('.oros-pages a[href="/zh/manual.html"]').click({ noWaitAfter: true });
+        await sameDocument('/zh/manual.html');
+        await page.evaluate(() => history.back());
+        await sameDocument('/zh/guide.html');
+        await page.evaluate(() => history.forward());
+        await sameDocument('/zh/manual.html');
+        await page.evaluate(() => history.back());
+        await sameDocument('/zh/guide.html');
+        await page.locator('pagefind-modal-trigger button').click();
         const input = page.getByRole('searchbox');
         await input.press('Enter');
         assert.ok(await input.isVisible());
         await input.fill('npm pack');
-        await input.press('Enter');
-        await page.waitForURL('**/zh/manual.html#*');
-        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#验证安装包');
-        await page.keyboard.press('Control+k');
-        await input.fill('missing');
-        await input.press('Escape');
-        assert.ok(await page.locator('.oros-search:focus').count());
-        await page.keyboard.press('Control+k');
-        await input.fill('安装');
-        await input.press('Enter');
-        await page.waitForURL('**/zh/#*');
-        assert.equal(decodeURIComponent(new URL(page.url()).hash), '#安装预览版');
+        const result = (name: string) =>
+          page.locator('pagefind-results a').filter({ hasText: name }).first();
+        await page.locator('pagefind-results a').first().waitFor();
+        await input.press('ArrowDown');
+        assert.ok(await page.locator('pagefind-results a:focus').count());
+        await result('验证安装包').press('Enter', { noWaitAfter: true });
+        await sameDocument('/zh/manual.html');
+        assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#验证安装包');
+        // Locator auto-wait can wait for a document load after an intercepted
+        // WebKit navigation. Observe the actual focus and drive the keyboard.
+        const search = async (query: string) => {
+          await page.keyboard.press('ControlOrMeta+k');
+          await page.waitForFunction(() => document.activeElement?.matches('input[type=search]'));
+          await page.keyboard.press('ControlOrMeta+a');
+          await page.keyboard.insertText(query);
+        };
+        await search('missing');
+        await page.waitForFunction(() =>
+          document.querySelector('pagefind-summary')?.textContent?.includes('missing'),
+        );
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() =>
+          document.activeElement?.matches('pagefind-modal-trigger button'),
+        );
+        await search('安装');
+        const section = await page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLAnchorElement>('pagefind-results a')].find((item) =>
+            item.textContent?.includes('安装预览版'),
+          ),
+        );
+        await section.evaluate((link) => link.focus());
+        await page.keyboard.press('Enter');
+        await sameDocument('/zh/index.html');
+        assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#安装预览版');
         await page.evaluate(() => {
           Object.defineProperty(navigator, 'clipboard', {
             value: {
@@ -59,7 +109,7 @@ async function verifyDocumentation(output: string) {
             },
           });
         });
-        await page.locator('.oros-copy').first().click();
+        await page.evaluate(() => document.querySelector<HTMLButtonElement>('.oros-copy')!.click());
         assert.equal(
           await page.evaluate(() => window.getSelection()?.toString()),
           'node oros/stage.js .',
@@ -75,13 +125,24 @@ async function verifyDocumentation(output: string) {
           .waitFor({ state: 'attached' });
         const bar = await toc.locator('summary').boundingBox();
         assert.ok(bar && bar.y >= 60 && bar.y + bar.height <= 128);
-        await page.locator('.oros-search').click();
+        await page.locator('pagefind-modal-trigger button').click();
         await input.fill('npx');
-        await page.locator('a[data-result]').first().waitFor();
-        assert.doesNotMatch(await page.locator('.oros-finder ul').innerText(), /Terminalnpx/i);
+        await page.locator('pagefind-results a').first().waitFor();
+        assert.doesNotMatch(await page.locator('pagefind-results').innerText(), /Terminalnpx/i);
+        const desktop = await browser.newPage();
+        desktop.setDefaultTimeout(8000);
+        await desktop.goto(server.origin + '/reference.html');
+        await desktop.evaluate(() => scrollTo(0, 900));
+        assert.ok(await desktop.evaluate(() => scrollY > 0));
+        await desktop.locator('.oros-pages a[href="/guide.html"]').click({ noWaitAfter: true });
+        await desktop.waitForFunction(
+          () =>
+            document.querySelector('.oros-pages a[aria-current="page"]')?.getAttribute('href') ===
+              '/guide.html' && scrollY === 0,
+        );
         const plain = await browser.newPage({ javaScriptEnabled: false });
         await plain.goto(server.origin);
-        assert.equal(await plain.locator('.oros-search').isVisible(), false);
+        assert.equal(await plain.locator('pagefind-modal-trigger button').isVisible(), false);
         await plain.locator('.oros-pages a[href="/guide.html"]').click();
         await plain.waitForURL('**/guide.html');
         assert.ok(await plain.locator('main pre').first().isVisible());

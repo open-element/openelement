@@ -1797,3 +1797,20 @@ and 17,175,818 bytes. Exclude 2,436 Oros lines and restore the 1,121
 shared lines for 422,241, down 347 from Alpha19 and 239 from main.
 The six packages retain 116,809 production lines. Qualify the changed
 consumer harness on the integrated SHA before promotion.
+
+### Oros rendering and navigation follow-up
+
+The original site checks allowed a full document load for every chapter.
+Doc Kit Core supplies metadata. Element server TSX now renders the shell,
+site header and reference views. Router owns same-language chapter navigation
+where Navigation API and URLPattern are available. Oros loads the generated
+HTML and updates the article, outline and metadata. Cross-language links and
+no-script visits use native navigation. Pagefind Component UI owns search.
+
+The local archive built eight Oros pages. Chromium, Firefox and WebKit
+preserved the sidebar node across navigation and history traversal. Search,
+scroll reset and no-script navigation passed. The installed openElement
+website matched all 66 workspace pages for routes, canonicals, alternates
+and IDs. Two local packs had identical SHA-512 digests. The patch before
+this note adds 433 net lines including tests and the lockfile. Requalify
+the merged commit before the independent Oros release.

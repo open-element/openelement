@@ -27,27 +27,12 @@ export function buildSite(
     output?: string;
     base?: string;
     search?: boolean;
-    /** Partial UI translations by BCP 47 locale. Result labels accept {{count}}. */
+    /** Partial UI translations by BCP 47 locale. Pagefind localizes its own dialog. */
     labels?: Record<
       string,
       Partial<
         Record<
-          | 'pages'
-          | 'toc'
-          | 'skip'
-          | 'neighbors'
-          | 'search'
-          | 'close'
-          | 'navigate'
-          | 'open'
-          | 'copy'
-          | 'copied'
-          | 'copyFailed'
-          | 'browse'
-          | 'searching'
-          | 'empty'
-          | 'unavailable'
-          | `results_${'one' | 'two' | 'few' | 'many' | 'other'}`,
+          'pages' | 'toc' | 'skip' | 'neighbors' | 'search' | 'copy' | 'copied' | 'copyFailed',
           string
         >
       >
@@ -56,6 +41,9 @@ export function buildSite(
     origin?: string;
     assets?: string;
     stylesheet?: string;
+    /** Trusted classic scripts from assets, e.g. ['/preference.js']. Use root-relative .js URLs
+     * including the site base. Scripts run in order at the end of the body before DOMContentLoaded. */
+    scripts?: readonly string[];
     /** Trusted build code returning the contents of the site header. */
     header?: (page: { lang: string; title: string; href: string }) => string;
   },

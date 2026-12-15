@@ -66,12 +66,13 @@ export async function indexSite(root, base = '/') {
   for (const [name, data] of files) await emit(output, name, data);
   for (const path of await readdir(output, { recursive: true })) {
     const key = path.replaceAll('\\', '/');
-    if (ui.test(key) || (stale.test(key) && !files.has(key))) await rm(join(output, path));
+    if ((ui.test(key) || stale.test(key)) && !files.has(key)) await rm(join(output, path));
   }
   return languages;
 }
 
 export async function searchFiles(paths, read, base = '/') {
+  let embedded = false;
   checkBase(base);
   const { createIndex, close } = await import('pagefind');
   const { index, errors } = await createIndex();
@@ -79,6 +80,7 @@ export async function searchFiles(paths, read, base = '/') {
     if (!index) throw Error('Pagefind: ' + errors.join(', '));
     for (const sourcePath of paths) {
       const html = await read(sourcePath);
+      embedded ||= html.includes('<pagefind-modal-trigger');
       const content = separateAdjacentText(html.replace(/<\/?template[^>]*>/g, ''));
       // A separately hosted index can name a content prefix. Co-located sites
       // leave it empty because Pagefind already infers it from the script URL.
@@ -89,9 +91,16 @@ export async function searchFiles(paths, read, base = '/') {
     const result = await index.getFiles();
     if (result.errors.length) throw Error('Pagefind: ' + result.errors.join(', '));
     const files = new Map(
-      result.files.filter((file) => !ui.test(file.path)).map((file) => [file.path, file.content]),
+      result.files
+        .filter(
+          (file) =>
+            !ui.test(file.path) || (embedded && file.path.startsWith('pagefind-component-ui.')),
+        )
+        .map((file) => [file.path, file.content]),
     );
-    for (const name of ['pagefind-entry.json', 'pagefind.js', 'pagefind-worker.js']) {
+    const required = ['pagefind-entry.json', 'pagefind.js', 'pagefind-worker.js'];
+    if (embedded) required.push('pagefind-component-ui.css', 'pagefind-component-ui.js');
+    for (const name of required) {
       if (!files.get(name)?.length) throw Error('Pagefind: missing ' + name);
     }
     const entry = JSON.parse(new TextDecoder().decode(files.get('pagefind-entry.json')));

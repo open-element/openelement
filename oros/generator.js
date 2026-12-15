@@ -1,3 +1,5 @@
+import { Caption, Sample } from './dist/shell.js';
+import { trustedHtml } from '@openelement/element/html';
 import { indexSite } from './search.js';
 export { indexSite };
 import { metadata, getConfig, defaultInput } from './core.js';
@@ -128,8 +130,10 @@ async function createPainter() {
     highlight(code, lang, fallback) {
       const label = languages.get(lang) ?? 'Code';
       const html = languages.has(lang) ? highlighter.render(code, lang) : fallback;
-      return `<figure class="sample${label === 'Terminal' ? ' terminal' : ''}"><figcaption data-pagefind-ignore>${label}</figcaption>
-${html}</figure>`;
+      return Sample({
+        classes: label === 'Terminal' ? 'sample terminal' : 'sample',
+        content: trustedHtml(Caption({ label }) + html),
+      });
     },
   };
 }

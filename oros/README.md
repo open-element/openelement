@@ -2,6 +2,16 @@
 
 Build a static documentation site and an offline npm manual from Markdown.
 
+Doc Kit Core supplies the content metadata. OpenElement renders the site layout
+and API reference from TSX at build time. On browsers with the Navigation API
+and URLPattern, OpenElement Router keeps the sidebar in place when switching
+chapters in the same language. Each chapter also works as a direct HTML link
+without JavaScript. Pagefind provides the search index and search dialog.
+
+For Markdown-only offline manuals, you can skip the optional React packages
+with `npm install -D --omit=optional @openelement/oros`. Use a regular install
+for trusted MDX modules and components.
+
 ## Create a documentation site
 
 Once the Alpha20 generator and Oros 0.1.0 are available on npm, run

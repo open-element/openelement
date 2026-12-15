@@ -6,6 +6,8 @@ First release candidate for library authors. Generate static HTML, a bilingual
 site or offline package records from Doc Kit Core metadata. The site and CLI
 share article rendering, navigation, heading IDs and the machine index.
 One install provides init, dev, build, preview and manual commands.
+Element renders the TSX layout and reference pages. Router enhances chapter
+links in supported browsers. Search uses Pagefind's Component UI.
 The Vite plugin watches content on an existing Router development server.
 The reference target renders structured API and diagnostic records.
 
