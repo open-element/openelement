@@ -83,20 +83,25 @@ export function createHttpRouteMiddleware(
     const match = table.match(url);
     if (!match) return next();
     const { route } = match;
+    const finish = (response: Response) =>
+      request.method === 'HEAD' ? disposeHeadResponse(response) : response;
     let handlers: readonly HttpHandler[];
     if ('handlers' in route) {
       handlers = route.handlers;
     } else {
       const resolution = resolveRouteMethod(match, request.method);
       if (resolution.kind === 'method-not-allowed') {
-        if (options.methodNotAllowed) return options.methodNotAllowed(request, resolution.allow);
-        return new Response('Method Not Allowed', {
-          status: 405,
-          headers: {
-            'Content-Type': 'text/plain; charset=UTF-8',
-            Allow: resolution.allow.join(', '),
-          },
-        });
+        return finish(
+          options.methodNotAllowed
+            ? await options.methodNotAllowed(request, resolution.allow)
+            : new Response('Method Not Allowed', {
+                status: 405,
+                headers: {
+                  'Content-Type': 'text/plain; charset=UTF-8',
+                  Allow: resolution.allow.join(', '),
+                },
+              }),
+        );
       }
       handlers = route.dispatch.get(resolution.method)!;
     }
@@ -105,8 +110,7 @@ export function createHttpRouteMiddleware(
       searchParams: match.searchParams,
       url,
     };
-    const response = await runHandlers(handlers, request, context, next);
-    return request.method === 'HEAD' ? disposeHeadResponse(response) : response;
+    return finish(await runHandlers(handlers, request, context, next));
   };
   return Object.assign(dispatch, { matchRouteId: (url: URL) => table.match(url)?.id });
 }
