@@ -51,7 +51,11 @@ test('packed native islands preserve authored exports and deliver the manifest h
       "export { ProbeCardElement, ProbeCard__ssrHost } from './card.generated.js'",
     );
     expect(compiledArtifactClassCandidates(entry, 'src/card.js')).toEqual(['grid']);
-    expect(await readFile(join(packed, 'src/card.d.ts'), 'utf8')).toBe(types);
+    const declaration = await readFile(join(packed, 'src/card.d.ts'), 'utf8');
+    expect(declaration.startsWith(types)).toBe(true);
+    expect(declaration).toContain('export declare class ProbeCardElement extends HTMLElement');
+    expect(declaration).toContain('export interface ProbeCardElement extends ElementProps');
+    expect(declaration).not.toContain('__ssrHost');
     const compiled = await readFile(join(packed, 'src/card.generated.js'), 'utf8');
     expect(compiled).toContain('export function ProbeCard__ssrHost');
     expect(compiled).toContain(' as ProbeCardElement');

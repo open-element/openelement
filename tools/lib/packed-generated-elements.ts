@@ -52,7 +52,7 @@ export async function writePackedGeneratedElements(
     await appendFile(
       entryJs.replace(/\.js$/, '.d.ts'),
       `\nexport declare class ${className} extends HTMLElement {}\n` +
-        `type ElementProps = Parameters<typeof import('./${basename(entryJs)}').default>[0];\n` +
+        `type ElementProps = Parameters<typeof import('./${basename(entryJs)}').default> extends [infer Props, ...unknown[]] ? Props : {};\n` +
         `export interface ${className} extends ElementProps {}\n`,
     );
     const footer = encodeCompiledArtifactClassCandidates(compiled.classCandidates);
