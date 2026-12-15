@@ -344,15 +344,6 @@ function slotProbe(records: BuildPassProbe[]): Plugin {
   };
 }
 
-/** Wait until predicate() holds; fails the test after ~15 s (real rebuilds). */
-async function waitForRealBuild(predicate: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
-  }
-}
-
 async function writeBuildFixture(): Promise<{ root: string; entry: string }> {
   const root = await mkdtemp(join(tmpdir(), 'oe-mdx-slot-build-'));
   const entry = join(root, 'entry.js');
@@ -363,7 +354,7 @@ async function writeBuildFixture(): Promise<{ root: string; entry: string }> {
 test('a real Vite build --watch rebuild re-arms the lowering for every pass (RK-07 D1)', async () => {
   const { root, entry } = await writeBuildFixture();
   const records: BuildPassProbe[] = [];
-  const watcher = (await build({
+  const watcher = await build({
     root,
     configFile: false,
     logLevel: 'silent',
@@ -373,13 +364,23 @@ test('a real Vite build --watch rebuild re-arms the lowering for every pass (RK-
       watch: {},
       rollupOptions: { input: entry },
     },
-  })) as unknown as { close: () => Promise<void> };
+  });
+  if (!('on' in watcher)) throw Error('Vite did not return a watcher');
   try {
-    // Pass 1: the initial build.
-    await waitForRealBuild(() => records.length >= 1, 'the initial build pass');
-    // A real rebuild: touch the watched entry so Vite runs buildStart again.
+    // buildStart precedes dependency discovery. Editing the entry then can
+    // race its first read and leave the watcher with no change to report.
+    let completed = 0;
+    const errors: unknown[] = [];
+    watcher.on('event', (event) => {
+      if (event.code === 'ERROR') errors.push(event.error);
+      if (event.code === 'END') completed++;
+    });
+    const waitForPass = (pass: number) =>
+      vi.waitFor(() => expect(completed).toBeGreaterThanOrEqual(pass), { timeout: 15_000 });
+    await waitForPass(1);
     await writeFile(entry, 'export const probe = 2;\n', 'utf8');
-    await waitForRealBuild(() => records.length >= 2, 'the watched rebuild pass');
+    await waitForPass(2);
+    expect(errors).toEqual([]);
   } finally {
     await watcher.close().catch(() => {});
     await rm(root, { recursive: true, force: true });
