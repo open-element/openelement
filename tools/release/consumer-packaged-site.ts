@@ -74,9 +74,9 @@ async function verifyDocumentation(output: string) {
         await page.locator('pagefind-results a').first().waitFor();
         await input.press('ArrowDown');
         assert.ok(await page.locator('pagefind-results a:focus').count());
-        await result('验证安装包').press('Enter', { noWaitAfter: true });
+        await result('验证归档文件').press('Enter', { noWaitAfter: true });
         await sameDocument('/zh/manual.html');
-        assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#验证安装包');
+        assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#验证归档文件');
         // Locator auto-wait can wait for a document load after an intercepted
         // WebKit navigation. Observe the actual focus and drive the keyboard.
         const search = async (query: string) => {
@@ -97,13 +97,16 @@ async function verifyDocumentation(output: string) {
         await page.waitForFunction(() => {
           const section = [
             ...document.querySelectorAll<HTMLAnchorElement>('pagefind-results a'),
-          ].find((item) => item.textContent?.includes('安装预览版'));
+          ].find((item) => item.textContent?.includes('在已有项目中安装 Oros'));
           section?.focus();
           return section && document.activeElement === section;
         });
         await page.keyboard.press('Enter');
         await sameDocument('/zh/index.html');
-        assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#安装预览版');
+        assert.equal(
+          await page.evaluate(() => decodeURIComponent(location.hash)),
+          '#在已有项目中安装-oros',
+        );
         await page.evaluate(() => {
           Object.defineProperty(navigator, 'clipboard', {
             value: {
@@ -114,7 +117,7 @@ async function verifyDocumentation(output: string) {
         await page.evaluate(() => document.querySelector<HTMLButtonElement>('.oros-copy')!.click());
         assert.equal(
           await page.evaluate(() => window.getSelection()?.toString()),
-          'node oros/stage.js .',
+          'npm create @openelement@latest my-docs -- --template oros\ncd my-docs\nnpm run dev',
         );
         await page.goto(server.origin + '/zh/reference.html#buildsite');
         const toc = page.locator('.oros-outline');

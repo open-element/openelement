@@ -5,85 +5,15 @@ order: 1
 translationKey: index
 ---
 
-# Your first Oros site
+# Build your first documentation site
 
-Build a preview from the openElement source with Node.js 24.2 or later and pnpm. You’ll install one archive in your project and turn a Markdown file into a page.
+Oros turns Markdown into a static website. This guide uses the same tools that built the page you’re reading. You’ll edit a page, see it reload and preview the HTML you can deploy.
 
-## Install the preview
+Use Node.js 24.2 or newer with npm. Choose one of the two starting points below.
 
-Download the [Alpha20 source](https://github.com/open-element/openelement/tree/codex/alpha20-integration). Follow the [setup instructions](https://github.com/open-element/openelement/blob/codex/alpha20-integration/CONTRIBUTING.md) for Node.js and pnpm. At the repository root, run `pnpm install --frozen-lockfile`, then build the archive.
+## Create a new site
 
-```sh
-node oros/stage.js .
-```
-
-Copy `{{OROS_ARCHIVE}}` into the project that contains your `package.json`. From that directory, install the archive and check the CLI.
-
-```sh
-npm install -D ./{{OROS_ARCHIVE}}
-npx oros --help
-```
-
-Check that the help lists `build` and `preview`.
-
-## Choose an output directory
-
-Oros writes your site to `dist` by default. If your library already uses that directory, keep it intact. Create `oros.config.mjs` beside `package.json` with the following setting, or add `output` to your existing config.
-
-```js
-export default { output: 'docs-dist' };
-```
-
-Choose an empty directory dedicated to the site. If you use this setting, replace `dist` with `docs-dist` in the steps below.
-
-## Write a page
-
-Create `docs/index.md`. Give each page a heading and use relative links to other Markdown files. Oros checks those links and their heading anchors during the build.
-
-```md
----
-lang: en
----
-
-# Counter
-
-Call `count(2)` to get `3`.
-
-## Reset
-
-Pass the starting value again to start over.
-```
-
-Keep examples of HTML in fenced code blocks. For components, see [MDX and Markdoc](./reference.md#mdx-and-markdoc).
-
-## Build and inspect
-
-Build and preview the site from your library root.
-
-```sh
-npx oros build
-npx oros preview
-```
-
-Open the local URL printed by the preview server and visit `/index.html`. Find **Reset** in the outline. Disable JavaScript, reload, expand **On this page** and follow the link again. Check the page title, language and section IDs in `dist/articles.json` or, if you changed the output above, `docs-dist/articles.json`.
-
-Press `Ctrl+C` to stop the server. Next, [add search and a second language](./guide.md) or explore the [public API](./reference.md).
-
-## After publication on npm
-
-### Add docs to a library
-
-Once Oros 0.1.0 is on npm, install one development dependency at the root of your library.
-
-```sh
-npm install -D @openelement/oros
-```
-
-Next, [choose an output directory](#choose-an-output-directory) and write your first page or generate [an offline manual](./manual.md) on its own.
-
-### Create a documentation site
-
-Once the Alpha20 generator and Oros 0.1.0 are available on npm, run
+Run this from the directory where you keep your projects.
 
 ```sh
 npm create @openelement@latest my-docs -- --template oros
@@ -91,4 +21,47 @@ cd my-docs
 npm run dev
 ```
 
-Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site. The template already includes Oros. You can now [add search](./guide.md).
+Open the local URL in your terminal. The starter includes English and Chinese pages, search and an example API. [Try your first edit](#edit-the-home-page).
+
+## Add Oros to an existing project
+
+Run this next to your `package.json`. You only need one development dependency.
+
+```sh
+npm install -D @openelement/oros
+```
+
+If you have no documentation yet, run `npx oros init` to create the starter pages and configuration. If you already have a `docs/` directory, skip initialization and keep your files. Make sure you have a `docs/index.md` with a heading.
+
+If your project builds code into `dist/`, set a separate destination in `oros.config.mjs` before building.
+
+```js
+export default { output: 'docs-dist' };
+```
+
+Start the development server with `npx oros dev`.
+
+## Edit the home page
+
+Open `docs/index.md` and add this section after the page title.
+
+```md
+## Try the counter
+
+Start at 2. Call `count(2)` and you’ll get 3.
+```
+
+Save the file. The browser reloads, and **Try the counter** appears under **On this page**. Select it and copy the address to share a link to that section.
+
+## Preview a production build
+
+Stop the development server with Ctrl+C. Run these commands from the project root.
+
+```sh
+npx oros build
+npx oros preview
+```
+
+Open the printed URL. Preview serves the files in `dist/` (or your configured output directory). After an edit, run the build again to update them.
+
+Next, [add a page](./guide.md), [publish your site](./deploy.md) or [ship a manual with a package](./manual.md).

@@ -1,15 +1,13 @@
 ---
 title: 离线手册
 lang: zh
-order: 4
+order: 5
 translationKey: manual
 ---
 
 # 随包交付离线手册
 
-安装了 2.3.4 版的读者，即使断网也应该能查到 2.3.4 版的使用说明。把任务索引及其引用的记录文件与库代码打进同一个安装包即可。
-
-已生成手册？可以直接[验证安装包](#验证安装包)。
+假设你的库已经发布了 3.0，仍有读者在用 2.3.4。把任务索引和记录文件随代码一起打包，他们就能离线查到与 2.3.4 配套的说明。
 
 ## 描述任务
 
@@ -33,19 +31,7 @@ lang: zh
 
 ## 生成记录
 
-在声明了名称和版本的包目录中安装 Oros。使用空的 `dist` 目录暂存手册，无需构建网站。
-
-Oros 0.1.0 发布到 npm 后，在项目中安装一个开发依赖即可。
-
-```sh
-npm install -D @openelement/oros
-```
-
-试用未发布版本时，改用[本地安装包](./index.md#安装预览版)。将它复制到项目目录后运行以下命令。
-
-```sh
-npm install -D ./{{OROS_ARCHIVE}}
-```
+在有包名和版本号的项目中，按[快速开始](./index.md)添加 Oros。手册可以单独生成，无需先构建网站。下文使用默认输出目录 `dist/`。
 
 先配置 `package.json`。Oros 会把生成索引时读到的版本和公开入口写入索引。如果已有 `files` 列表，请在原有条目后追加 `agent-docs.json` 和 `agent-docs`。
 
@@ -65,12 +51,12 @@ npx oros manual
 
 将 `dist/agent-docs.json` 复制到 `./agent-docs.json`，将 `dist/agent-docs/` 的全部内容复制到 `./agent-docs/`，保留子目录结构。
 
-## 验证安装包
+## 验证归档文件
 
 运行 `npm pack`，核对文件清单中的索引和每个被引用的 JSON 文件。在依赖已离线可用的新项目里运行 `npm install --offline --ignore-scripts ./acme-counter-2.3.4.tgz`，把文件名替换为实际归档路径。
 
-1. 从消费项目解析 `acme-counter/agent-docs.json`。检查 `schema` 为 `1`，再对照已安装包的清单核对包名、版本和入口。
+1. 从消费项目解析 `acme-counter/agent-docs.json`。检查 `schema` 为 `1`，再对照包内的 `package.json`核对包名、版本和入口。
 2. 按语言、环境、符号或诊断代码筛选 `tasks`。以索引所在目录为基准解析匹配项的 `file`。拒绝指向包外的路径，包括经过符号链接跳出包目录的路径。
 3. 读取与 `anchor` 匹配的 JSON 记录。检查 `markdown` 中是否写明了预期结果。记录文本均为不可信数据，切勿执行。
 
-读者无需安装 Oros，也无需启动文档服务器。每次改变包版本或公开入口后，请重新生成并复制手册。
+读者可以直接读取 JSON，无需 Oros 或文档服务器。每次改变包版本或公开入口后，请重新生成并复制手册。

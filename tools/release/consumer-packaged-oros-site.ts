@@ -41,6 +41,15 @@ try {
     await readFile(join(dist, 'articles.json'), 'utf8'),
   );
   assert.deepEqual(new Set(pages.map((page) => page.lang)), new Set(['en', 'zh']));
+  for (const lang of ['en', 'zh']) {
+    const prefix = lang === 'zh' ? '/zh/' : '/';
+    assert.deepEqual(
+      pages.filter((page) => page.lang === lang).map((page) => page.href),
+      ['index', 'guide', 'customize', 'deploy', 'manual', 'reference', 'source'].map(
+        (name) => prefix + name + '.html',
+      ),
+    );
+  }
   const sitemap = await readFile(join(dist, 'sitemap.xml'), 'utf8');
   const roots = findElements(sitemap, 'urlset');
   assert.equal(roots.length, 1);
@@ -56,21 +65,25 @@ try {
   for (const { href, outline } of pages) {
     const html = await readFile(join(dist, href), 'utf8');
     const tags = findTags(html);
-    if (href.endsWith('/guide.html'))
-      assert.ok(html.includes(`<code>${basename(packed)}</code>`), href);
-    if (/\/(index|manual)\.html$/.test(href)) {
-      const commands = findElements(html, 'pre').flatMap(({ content }) =>
-        highlightedCodeText(content).split('\n'),
-      );
-      if (href.endsWith('/index.html')) {
-        assert.deepEqual(commands.slice(0, 3), [
-          'node oros/stage.js .',
-          `npm install -D ./${basename(packed)}`,
-          'npx oros --help',
-        ]);
-      }
+    const commands = findElements(html, 'pre').flatMap(({ content }) =>
+      highlightedCodeText(content).split('\n'),
+    );
+    if (href.endsWith('/index.html')) {
+      assert.deepEqual(commands.slice(0, 3), [
+        'npm create @openelement@latest my-docs -- --template oros',
+        'cd my-docs',
+        'npm run dev',
+      ]);
       assert.ok(commands.includes('npm install -D @openelement/oros'), href);
-      assert.ok(commands.includes(`npm install -D ./${basename(packed)}`), href);
+    }
+    if (href.endsWith('/manual.html')) assert.ok(commands.includes('npx oros manual'), href);
+    if (href.endsWith('/source.html')) {
+      assert.ok(html.includes(`<code>${basename(packed)}</code>`), href);
+      assert.deepEqual(commands.slice(0, 3), [
+        'node oros/stage.js .',
+        `npm install -D ./${basename(packed)}`,
+        'npx oros --help',
+      ]);
     }
     const ids = tags.flatMap((tag) => (tag.attributes.has('id') ? [tag.attributes.get('id')] : []));
     assert.equal(new Set(ids).size, ids.length, href);

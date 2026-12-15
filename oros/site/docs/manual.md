@@ -1,7 +1,7 @@
 ---
 title: Offline manuals
 lang: en
-order: 4
+order: 5
 translationKey: manual
 ---
 
@@ -33,19 +33,7 @@ Give one environment and one of `Entry` for a package import, `Command` for a bi
 
 ## Generate the records
 
-Install Oros in a package with a name and version. Start with an empty `dist` directory.
-
-Once Oros 0.1.0 is on npm, install it as your only documentation dependency.
-
-```sh
-npm install -D @openelement/oros
-```
-
-For an unpublished preview, [build the local archive](./index.md#install-the-preview), copy it to the project directory and use this command instead.
-
-```sh
-npm install -D ./{{OROS_ARCHIVE}}
-```
+Follow [Get started](./index.md) to add Oros to a package with a name and version. You can generate the manual without building a website. These steps use the default output directory, `dist/`.
 
 Prepare `package.json` before generating the index. Oros records the version and public entry points it reads at that time. If you use `files`, append `agent-docs.json` and `agent-docs` to the existing list.
 
