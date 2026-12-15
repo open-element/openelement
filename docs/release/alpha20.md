@@ -1256,3 +1256,15 @@ savings. The protected main workflow and npm trust remain unverified.
   below both. Production sources in the six packages increased by 203
   lines. The full inventory grew by 818 lines including Oros. Refresh the
   maintenance inventory and rerun full qualification before promotion.
+
+### Frozen installation after removing the second MDX bundler
+
+a58cc031b passed the local pre-push hook, seven offline manual trials at
+the package level, the npm create loopback replay and the two-distribution
+SaaS replay with disposable PostgreSQL. CodeQL passed. Full run 49529778564
+and base CI failed at installation. The lock still attached esbuild 0.28.2
+to Vite as an optional peer after removing that dependency. Local installs
+with ignored scripts missed ERR_PNPM_IGNORED_BUILDS. Resolve the current
+manifests against the pre-change lock, keep the build allowlist unchanged
+and use pnpm install --frozen-lockfile for candidate qualification. The
+previous results do not establish acceptance for the new dependency tree.
