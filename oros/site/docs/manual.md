@@ -38,7 +38,7 @@ Install Oros in a package with a name and version. Use an empty `dist` directory
 For this preview, [build the local archive](./guide.md#local-archive) and copy it into your library.
 
 ```sh
-npm install -D ./openelement-oros-0.1.0.tgz
+npm install -D ./{{OROS_ARCHIVE}}
 npx oros manual
 ```
 

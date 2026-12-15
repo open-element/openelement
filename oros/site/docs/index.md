@@ -16,7 +16,7 @@ Start with Node.js 24.2+, a `package.json` and an empty `dist` directory.
 For this preview, [build the local archive](./guide.md#local-archive) and copy it into your library.
 
 ```sh
-npm install -D ./openelement-oros-0.1.0.tgz
+npm install -D ./{{OROS_ARCHIVE}}
 ```
 
 Oros uses Doc Kit Core to read Markdown and openElement to render HTML. You can also generate [an offline manual](./manual.md) on its own.

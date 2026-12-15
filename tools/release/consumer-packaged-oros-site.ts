@@ -1,10 +1,10 @@
 /** Bootstrap the independent Oros site from an archive outside the monorepo. */
 import { cp, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { findTags } from '../lib/built-html.ts';
+import { findElements, findTags } from '../lib/built-html.ts';
 
 const root = resolve(import.meta.dirname, '../..');
 const source = join(root, 'oros/site');
@@ -37,7 +37,16 @@ try {
   );
   assert.deepEqual(new Set(pages.map((page) => page.lang)), new Set(['en', 'zh']));
   for (const { href, outline } of pages) {
-    const tags = findTags(await readFile(join(dist, href), 'utf8'));
+    const html = await readFile(join(dist, href), 'utf8');
+    const tags = findTags(html);
+    if (href.endsWith('/guide.html'))
+      assert.ok(html.includes(`<code>${basename(packed)}</code>`), href);
+    if (/\/(index|manual)\.html$/.test(href)) {
+      const commands = findElements(html, 'pre').flatMap(({ content }) =>
+        content.replace(/<[^>]+>/g, '').split('\n'),
+      );
+      assert.ok(commands.includes(`npm install -D ./${basename(packed)}`), href);
+    }
     const ids = tags.flatMap((tag) => (tag.attributes.has('id') ? [tag.attributes.get('id')] : []));
     assert.equal(new Set(ids).size, ids.length, href);
     assert.equal(tags.filter((tag) => tag.name === 'h1').length, 1, href);

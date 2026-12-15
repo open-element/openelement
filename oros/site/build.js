@@ -1,4 +1,5 @@
 import { buildSite } from '@openelement/oros/generator';
+import oros from '@openelement/oros/agent-docs.json' with { type: 'json' };
 import { copyFile, cp, mkdtemp, rm } from 'node:fs/promises';
 import { header } from './header.js';
 
@@ -14,6 +15,8 @@ try {
     await copyFile(new URL('LICENSE', font), assets + '/' + family + '.txt');
   }
   await buildSite({
+    transformText: (text) =>
+      text.replaceAll('{{OROS_ARCHIVE}}', `openelement-oros-${oros.version}.tgz`),
     title: 'Oros by openElement',
     origin: 'https://oros.openelement.org',
     assets,

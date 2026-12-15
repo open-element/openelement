@@ -38,7 +38,7 @@ lang: zh
 预览版请先[生成本地安装包](./guide.md#本地安装包)，将它复制到你的库目录。
 
 ```sh
-npm install -D ./openelement-oros-0.1.0.tgz
+npm install -D ./{{OROS_ARCHIVE}}
 npx oros manual
 ```
 

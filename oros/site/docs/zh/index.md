@@ -16,7 +16,7 @@ translationKey: index
 预览版请先[生成本地安装包](./guide.md#本地安装包)，将它复制到你的库目录。
 
 ```sh
-npm install -D ./openelement-oros-0.1.0.tgz
+npm install -D ./{{OROS_ARCHIVE}}
 ```
 
 只需安装 Oros。它会用 Doc Kit Core 读取 Markdown，用 openElement 生成 HTML。只想随库发布文档？可以单独生成[离线手册](./manual.md)。

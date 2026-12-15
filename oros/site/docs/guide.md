@@ -85,4 +85,4 @@ From an openElement checkout with dependencies installed, run this at the reposi
 node oros/stage.js .
 ```
 
-Copy `openelement-oros-0.1.0.tgz` from the repository root to your library. Return to the library directory and run the install command for [a site](./index.md#install-the-build-tools) or [an offline manual](./manual.md#generate-the-records).
+Copy `{{OROS_ARCHIVE}}` from the repository root to your library. Return to the library directory and run the install command for [a site](./index.md#install-the-build-tools) or [an offline manual](./manual.md#generate-the-records).
