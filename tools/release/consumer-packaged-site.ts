@@ -70,6 +70,12 @@ async function verifyDocumentation(output: string) {
         await sameDocument('/zh/start.html');
         await page.evaluate(() => history.go(-2));
         await sameDocument('/zh/guide.html');
+        assert.match(
+          await page.evaluate(
+            () => document.querySelector('.oros-pages summary')!.textContent ?? '',
+          ),
+          /页面与导航/,
+        );
         await page.locator('.oros-pages summary').click();
         await page.locator('.oros-pages a[href="/zh/manual.html"]').click({ noWaitAfter: true });
         await sameDocument('/zh/manual.html');
@@ -171,6 +177,14 @@ async function verifyDocumentation(output: string) {
         assert.notEqual(light, dark);
         assert.equal(await trigger.evaluate(background), dark);
         await trigger.click();
+        await desktop.getByRole('searchbox').fill('Oros');
+        await desktop.locator('pagefind-results a[href="/reference.html"]').first().waitFor();
+        assert.equal(
+          await desktop
+            .locator('pagefind-results a[href="/reference.html#oros-api-reference"]')
+            .count(),
+          0,
+        );
         await desktop.getByRole('searchbox').fill('indexSite');
         await desktop.locator('pagefind-results a').first().waitFor();
         assert.equal(await desktop.locator('dialog[open]').evaluate(background), dark);

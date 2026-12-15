@@ -25,6 +25,7 @@ translationKey: reference
 | `stylesheet` | 页面加载的样式表 URL。 |
 | `scripts` | 按顺序加载的本地脚本路径数组，例如 `['/library/theme.js']`。把文件放在资源目录里，路径要包含 `base`。 |
 | `header` | 接收 `lang`、`title` 和 `href` 并返回 HTML 的可信函数。 |
+| `alignedSections` | 译文章节顺序相同时可设为 `true`。切换语言时优先匹配相同 ID，目录等长时再按位置匹配。 |
 | `search` | 设为 `true` 时，使用 Pagefind 为输出内容建立索引。 |
 
 参考[搜索与主题](./customize.md)中的完整配置。设置 `origin` 后还会生成[站点地图](./deploy.md)。

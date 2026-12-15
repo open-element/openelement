@@ -2,9 +2,14 @@
 import { createRouter } from '@openelement/router/router/client';
 
 const chapters = document.querySelector('.oros-pages');
+const chapterSummary = chapters.querySelector('summary');
+const chapterLabel = chapterSummary.textContent;
 const desktop = matchMedia('(min-width: 50.001rem)');
 const adaptChapters = () => {
   chapters.open = desktop.matches;
+  const page = chapters.querySelector('[aria-current]')?.textContent;
+  chapterSummary.textContent =
+    desktop.matches || !page ? chapterLabel : chapterLabel + ' · ' + page;
 };
 adaptChapters();
 desktop.addEventListener('change', adaptChapters);

@@ -19,7 +19,7 @@ node oros/stage.js .
 
 Copy `{{OROS_ARCHIVE}}` into a separate test project with its own `package.json`.
 
-## Check the package
+## Check the Oros CLI package
 
 Run these commands in the test project.
 

@@ -9,7 +9,7 @@ translationKey: manual
 
 A reader with version 2.3.4 of your library should find instructions for 2.3.4, even without a network connection. Put the task index and the records it points to in the same tarball as your code.
 
-Already generated a manual? [Test the archive](#test-the-archive).
+Already generated a manual? [Test your npm package](#test-your-npm-package).
 
 ## Describe a task
 
@@ -53,7 +53,7 @@ npx oros manual
 
 Copy `dist/agent-docs.json` to `./agent-docs.json` and the entire `dist/agent-docs/` tree to `./agent-docs/`.
 
-## Test the archive
+## Test your npm package
 
 Run `npm pack` and check the file list for the index and every referenced JSON file. In a fresh consumer with dependencies available offline, install the archive using `npm install --offline --ignore-scripts ./acme-counter-2.3.4.tgz`. Substitute the actual archive path.
 

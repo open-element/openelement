@@ -25,6 +25,7 @@ Choose a package subpath for the work your build performs. Use `@openelement/oro
 | `stylesheet` | URL of the stylesheet to load. |
 | `scripts` | Ordered local scripts such as `['/library/theme.js']`. Put the files in the assets directory and include `base` in each URL. |
 | `header` | Trusted function receiving `lang`, `title` and `href` and returning HTML. |
+| `alignedSections` | Set to `true` for translations with matching section order. Language links match IDs first, then use position if the outlines have equal length. |
 | `search` | Set to `true` to index the output with Pagefind. |
 
 See [Search and themes](./customize.md) for a complete configuration. Set `origin` to generate a [sitemap](./deploy.md).

@@ -30,4 +30,4 @@ Requires Node.js 24.2 or later and npm
 
   Give coding agents examples that match the installed package version, even offline.
 
-  [Create a manual](./manual.md) · [Test the archive](./manual.md#test-the-archive)
+  [Create a manual](./manual.md) · [Test your npm package](./manual.md#test-your-npm-package)
