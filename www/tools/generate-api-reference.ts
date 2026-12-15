@@ -155,6 +155,7 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
       hydrate: String(openElement.hydrate ?? ''),
       status: String(openElement.status ?? ''),
       module: String(openElement.module ?? ''),
+      propertyOnly: (declaration.propertyOnly ?? []) as unknown[],
       attributes: (declaration.attributes ?? []) as unknown[],
       events: (declaration.events ?? []) as unknown[],
       slots: (declaration.slots ?? []) as unknown[],

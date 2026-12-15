@@ -3101,6 +3101,8 @@ open-registry-lookup button[type='submit']:focus-visible {
   }
 
   .page-reference .ref-element-details {
+    & > span:has(b:empty) { display: none; }
+
     grid-column: 1 / -1;
     display: grid;
     gap: calc(var(--spacing) * 2);

@@ -71,6 +71,8 @@ export interface ApiElementItem {
   module: string;
   /** Locale label shown only for manifest status 'experimental'; else empty. */
   status: string;
+  properties: string;
+  propertiesLabel: string;
   attributes: string;
   events: string;
   slots: string;
@@ -363,7 +365,8 @@ function detailLine(details: readonly GeneratedElementDetail[]): string {
     .map((detail) => {
       const name = detail.name === '' ? '(default)' : (detail.name ?? '');
       const type = typeof detail.type === 'string' && detail.type !== '' ? `: ${detail.type}` : '';
-      const fallback = typeof detail.default === 'string' ? ` = ${detail.default}` : '';
+      const initial = detail.type === 'string' ? JSON.stringify(detail.default) : detail.default;
+      const fallback = typeof initial === 'string' ? ` = ${initial}` : '';
       const description =
         typeof detail.description === 'string' && detail.description !== ''
           ? ` — ${brandProse(detail.description)}`
@@ -374,13 +377,7 @@ function detailLine(details: readonly GeneratedElementDetail[]): string {
 }
 
 /** Per-element detail rows from the generated compiler-manifest records. */
-function projectElementEntries(labels: {
-  attributes: string;
-  events: string;
-  slots: string;
-  parts: string;
-  experimental: string;
-}): ApiElementItem[] {
+function projectElementEntries(labels: (typeof content)[Locale]): ApiElementItem[] {
   return apiReference.elements.map((element) => ({
     key: element.anchor,
     anchor: element.anchor,
@@ -390,15 +387,17 @@ function projectElementEntries(labels: {
     layer: element.layer,
     hydrate: element.hydrate,
     module: element.module,
-    status: element.status === 'experimental' ? labels.experimental : '',
+    status: element.status === 'experimental' ? labels.experimentalLabel : '',
+    properties: detailLine(element.propertyOnly),
+    propertiesLabel: element.propertyOnly.length ? labels.propertiesLabel : '',
     attributes: detailLine(element.attributes),
     events: detailLine(element.events),
     slots: detailLine(element.slots),
     cssParts: detailLine(element.cssParts),
-    attributesLabel: labels.attributes,
-    eventsLabel: labels.events,
-    slotsLabel: labels.slots,
-    partsLabel: labels.parts,
+    attributesLabel: element.attributes.length ? labels.attributesLabel : '',
+    eventsLabel: element.events.length ? labels.eventsLabel : '',
+    slotsLabel: element.slots.length ? labels.slotsLabel : '',
+    partsLabel: element.cssParts.length ? labels.partsLabel : '',
   }));
 }
 
@@ -436,8 +435,10 @@ const content = {
     changelogLabel: 'See published versions in the changelog',
     s4Index: '05 / element reference',
     s4Title: 'Custom elements',
-    s4Copy: 'Check the attributes, events, slots and CSS parts of each @openelement/ui element.',
-    attributesLabel: 'Attributes',
+    s4Copy:
+      'Check the attributes, properties, events, slots and CSS parts of each @openelement/ui element.',
+    attributesLabel: 'HTML attributes',
+    propertiesLabel: 'JS-only properties',
     eventsLabel: 'Events',
     slotsLabel: 'Slots',
     partsLabel: 'CSS parts',
@@ -488,7 +489,8 @@ const content = {
     s4Index: '05 / 元素参考',
     s4Title: '自定义元素',
     s4Copy: '查看 @openelement/ui 各组件的属性、事件、插槽和 CSS parts。',
-    attributesLabel: '属性',
+    attributesLabel: 'HTML 属性',
+    propertiesLabel: '仅限 JS 的属性',
     eventsLabel: '事件',
     slotsLabel: '插槽',
     partsLabel: 'CSS parts',
@@ -694,6 +696,10 @@ export function ReferencePage(props: {
                     {element.attributes}
                   </span>
                   <span>
+                    <b>{element.propertiesLabel}</b>
+                    {element.properties}
+                  </span>
+                  <span>
                     <b>{element.eventsLabel}</b>
                     {element.events}
                   </span>
@@ -782,13 +788,7 @@ export default definePage(ReferencePage, {
       s4Index: t.s4Index,
       s4Title: t.s4Title,
       s4Copy: t.s4Copy,
-      elementEntries: projectElementEntries({
-        attributes: t.attributesLabel,
-        events: t.eventsLabel,
-        slots: t.slotsLabel,
-        parts: t.partsLabel,
-        experimental: t.experimentalLabel,
-      }),
+      elementEntries: projectElementEntries(t),
       locale: resolved,
     };
   },

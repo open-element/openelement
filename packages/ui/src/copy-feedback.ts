@@ -23,11 +23,11 @@ type CopyFeedbackState = {
 const state = createHostStateScope<CopyFeedbackState>('copy-feedback');
 
 /** Arm the reset for `host`, replacing a pending one. */
-export function scheduleCopyReset(host: HTMLElement): void {
+export function scheduleCopyReset(host: HTMLElement, idle: string): void {
   cancelCopyReset(host);
   const timer = setTimeout(() => {
     state.write(host, 'resetTimer', undefined);
-    (host as CopyHost).copyLabel = 'Copy';
+    (host as CopyHost).copyLabel = idle;
   }, CODE_BLOCK_CONSTANTS.copyFeedbackMs);
   state.write(host, 'resetTimer', timer);
 }

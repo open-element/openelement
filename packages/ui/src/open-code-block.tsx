@@ -58,12 +58,13 @@ type CopyHost = HTMLElement & { copyLabel: string };
 
 /** Code block with a copy button. */
 function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
+  const idle = 'Copy';
   const chinese = signal(false);
   // Preserve the public property values while presenting one accessible label.
   const translatedLabel = computed(() =>
     !chinese.value
       ? props.copyLabel
-      : props.copyLabel === 'Copy'
+      : props.copyLabel === idle
         ? '复制'
         : props.copyLabel === 'Copied!'
           ? '已复制'
@@ -76,7 +77,7 @@ function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
   onConnect((env) => {
     connection.signal = env.signal;
     const host = env.host as CopyHost;
-    if (host.copyLabel === 'Copied!' || host.copyLabel === 'Failed') scheduleCopyReset(host);
+    if (host.copyLabel === 'Copied!' || host.copyLabel === 'Failed') scheduleCopyReset(host, idle);
     globalThis.queueMicrotask(() => {
       if (env.signal.aborted) return;
       const language =
@@ -100,7 +101,7 @@ function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
     const report = (label: string) => {
       if (!signal || signal.aborted || sequence !== connection.sequence) return;
       const element = host as CopyHost;
-      if (element.copyLabel === label) scheduleCopyReset(host);
+      if (element.copyLabel === label) scheduleCopyReset(host, idle);
       else element.copyLabel = label;
     };
     try {
@@ -124,13 +125,13 @@ function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
     if (env.value === 'Copied!') {
       env.states.add('copied');
       env.states.delete('failed');
-      scheduleCopyReset(env.host);
+      scheduleCopyReset(env.host, idle);
       return;
     }
     if (env.value === 'Failed') {
       env.states.add('failed');
       env.states.delete('copied');
-      scheduleCopyReset(env.host);
+      scheduleCopyReset(env.host, idle);
       return;
     }
     // Back to the idle label (the feedback reset, or a host write): clear both
