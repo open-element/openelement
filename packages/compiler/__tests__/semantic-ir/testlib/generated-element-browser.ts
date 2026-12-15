@@ -26,16 +26,12 @@ export function useGeneratedElementBrowser(engine: BrowserType = chromium) {
     code: string,
     run: (page: Page) => Promise<Result>,
   ): Promise<{ result: Result; pageErrors: string[] }> {
-    const page = await browser.newPage();
+    await using page = await browser.newPage();
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
-    try {
-      await page.addScriptTag({ content: code });
-      const result = await run(page);
-      return { result, pageErrors };
-    } finally {
-      await page.close();
-    }
+    await page.addScriptTag({ content: code });
+    const result = await run(page);
+    return { result, pageErrors };
   };
 }
 
@@ -59,3 +55,14 @@ export function useBrowserPages() {
     return (await browser).newPage();
   };
 }
+
+/** Install after loading the module so only the test itself contributes to the probe. */
+export const SHADOW_PROBE = `
+  window.__oeProbe = { attachShadowCalls: 0 };
+  const originalAttach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (init) {
+    window.__oeProbe.attachShadowCalls += 1;
+    return originalAttach.call(this, init);
+  };
+  window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+`;

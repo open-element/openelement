@@ -6,12 +6,14 @@
  * once. Extracted verbatim.
  */
 
+import { SHADOW_PROBE } from './testlib/generated-element-browser.ts';
 import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
+import type { FunctionModelModule } from '../../src/internal/compiler/semantic-core/function-model.ts';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
@@ -221,21 +223,11 @@ export async function buildBundle(dir: string, modules: readonly BundleModule[])
   return file;
 }
 
-export const PAGE_SETUP = `
-  window.__oeProbe = { attachShadowCalls: 0 };
-  const originalAttach = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function (init) {
-    window.__oeProbe.attachShadowCalls += 1;
-    return originalAttach.call(this, init);
-  };
-  window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));
-`;
-
 export async function openPage(): Promise<Page> {
   const page = await browser.newPage();
   await page.setContent('<!doctype html><html><body></body></html>');
   await page.addScriptTag({ path: bundleFile });
-  await page.addScriptTag({ content: PAGE_SETUP });
+  await page.addScriptTag({ content: SHADOW_PROBE });
   return page;
 }
 

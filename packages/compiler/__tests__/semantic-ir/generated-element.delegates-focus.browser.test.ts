@@ -3,17 +3,12 @@
  * shadow template. The browser parser supplies the shadow root the island adopts.
  */
 
-import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
-import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { describe, expect, test } from 'vitest';
+import {
+  ISLANDS_DIR,
+  useAuthoredShadowIsland,
+} from './generated-element.shadow-authoring-testlib.ts';
 
-const ISLANDS_DIR = 'app/islands';
 const ISLAND_ID = `${ISLANDS_DIR}/profile-focus.tsx`;
 
 const ISLAND_SOURCE =
@@ -40,97 +35,20 @@ declare global {
   }
 }
 
-let browser: Browser;
-let tempDir = '';
-let bundleFile = '';
-let compiledCode = '';
-let tag = '';
-
-interface BundleResult {
-  readonly file: string;
-  readonly moduleIds: readonly string[];
-}
-
-/** Real Vite build of the real emitted module plus the real shell. */
-async function buildBundle(dir: string, islandModule: string): Promise<BundleResult> {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-
-  const leaf = join(dir, 'island.js');
-  const entry = join(dir, 'entry.ts');
-  writeFileSync(leaf, islandModule);
-  writeFileSync(
-    entry,
-    [
-      `export { default as GeneratedElement, ProfileFocus__ssr, ProfileFocus__ssrHost, createProfileFocusRecipe } from './island.js';`,
-      `export { createGeneratedElementClass, serializeGeneratedElementHtml } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  const chunk = await buildGeneratedChunk(dir, entry, '__oeFocus');
-  const file = join(dir, 'focus.js');
-  writeFileSync(file, chunk.code);
-  return { file, moduleIds: (chunk.moduleIds ?? []).map((id) => id.replaceAll('\\', '/')) };
-}
-
-/**
- * The page-side observation harness. Plain JavaScript on purpose: it is
- * injected as an untransformed script tag, unlike the `page.evaluate`
- * callbacks, which the test transform has already stripped of types.
- */
-const PAGE_SETUP = `
-  window.__oeProbe = { attachShadowCalls: 0 };
-  const originalAttach = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function (init) {
-    window.__oeProbe.attachShadowCalls += 1;
-    return originalAttach.call(this, init);
-  };
-  window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));
-  window.__oeObserve = (target) => {
-    const records = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(target, { subtree: true, childList: true, characterData: true, attributes: true });
-    return { records, stop: () => { records.push(...observer.takeRecords()); observer.disconnect(); } };
-  };
-`;
-
-async function openPage(): Promise<Page> {
-  const page = await browser.newPage();
-  await page.setContent('<!doctype html><html><body></body></html>');
-  await page.addScriptTag({ path: bundleFile });
-  await page.addScriptTag({ content: PAGE_SETUP });
-  return page;
-}
-
-beforeAll(async () => {
-  tempDir = mkdtempSync(join(tmpdir(), 'oe-m09-focus-'));
-  // The ONE host site fact producer: path-derived tag; the lane reads the
-  // root and the focus fact from the authored sidecar.
-  const site = createGeneratedElementSiteResolver(ISLANDS_DIR)(ISLAND_ID);
-  expect(site).not.toBeNull();
-  tag = site!.tag;
-  const compiled = compileGeneratedElementIfAdmitted(ISLAND_SOURCE, ISLAND_ID, { site: site! });
-  expect(compiled).not.toBeNull();
-  compiledCode = compiled!.code;
-  bundleFile = (await buildBundle(tempDir, compiledCode)).file;
-  browser = await chromium.launch();
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  if (tempDir !== '') rmSync(tempDir, { recursive: true, force: true });
-});
+const island = useAuthoredShadowIsland(ISLAND_ID, ISLAND_SOURCE, 'ProfileFocus', '__oeFocus');
+const { tag, openPage } = island;
 
 describe('M09-2a authored delegatesFocus island (Chromium)', () => {
   test('the lane + emitter own the focus fact (Node half)', () => {
     expect(tag).toBe('profile-focus');
-    expect(compiledCode).toContain(
+    expect(island.code).toContain(
       'createDirectShadowElementClassWithProjection as __oe_createElementClass',
     );
-    expect(compiledCode).toContain('delegatesFocus: true');
-    expect(compiledCode).toContain(
+    expect(island.code).toContain('delegatesFocus: true');
+    expect(island.code).toContain(
       'dsd: { delegatesFocus: true, customElementRegistry: nestedHost?.scoped },',
     );
-    expect(compiledCode).toContain(
+    expect(island.code).toContain(
       'export function ProfileFocus__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
     );
   });
@@ -309,7 +227,14 @@ describe('M09-2a authored delegatesFocus island (Chromium)', () => {
         customElements.define(noFocusTag, NoFocus);
         const frame = document.createElement('div');
         frame.setHTMLUnsafe(hostHtml);
-        const host = frame.firstElementChild as HTMLElement;
+        const host = frame.firstElementChild;
+        if (
+          !(host instanceof NoFocus) ||
+          !('connectedCallback' in host) ||
+          typeof host.connectedCallback !== 'function'
+        ) {
+          throw new Error('The shadow parser must upgrade the host before connection');
+        }
         const adopted = {
           root: host.shadowRoot !== null,
           delegatesFocus: host.shadowRoot?.delegatesFocus ?? null,

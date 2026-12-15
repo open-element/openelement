@@ -1326,3 +1326,49 @@ retired against at least 30 added before the following work.
 - Tree 137cce0fb has 423,420 lines. Excluding 2,392 Oros lines and charging
   back 1,116 shared lines yields 422,144, 444 below Alpha19 and 336 below
   main. Requalify the changed tree and review remaining maintenance costs.
+
+### Qualification at 9eafbb282 and shared island probes
+
+[Full CI](https://github.com/open-element/openelement/actions/runs/49535237543)
+passed 13 jobs. [Base CI](https://github.com/open-element/openelement/actions/runs/49535251776)
+and [CodeQL](https://github.com/open-element/openelement/actions/runs/49535251726)
+passed on the same commit. Local verify passed 22 steps, including 6,416
+tests with two skips and the 66-page installed-site comparison. Local
+release:check failed in coverage. A 901-second idle sleep overlapped
+timeouts of 901,915 and 901,493 ms in guard-locals and imported-props.
+Both files passed all 50 cases with coverage on replay. The earlier
+eaa3f4710 release check passed separately. Neither replaces a complete
+release check on the next candidate.
+
+The Oros archive built its eight pages. The initial Firefox search wait
+expired during the interrupted run. At the same 12-second limit a replay
+passed 108 browser checks and 34 Chromium axe scans. Offline readers,
+version drift and single-package init passed. Two additional fresh npm
+create attempts exceeded the 360-second observation window. The second
+logged successful fetches for 228 of 230 external archives. Rolldown's
+macOS binding and SWC HTML WASM were still outstanding. Keep a separate
+cold-install result and distinguish locally served project tarballs from
+public npm releases.
+
+Independent review credits the previous diagnostic and style changes
+with two retirements. Three more remove duplicated obligations here.
+
+- The authored focus and properties fixtures use bundleSsrIsland through
+  the shadow-authoring helper. Neither owns temporary modules or a Vite
+  shell path. Both still run the compiled class and real SSR producers.
+- Shadow authoring and event/ref share the attachShadow probe. Mutation
+  observation remains specific to the shadow suites. No second credit
+  for page disposal. Eleven browser suites passed 84 cases.
+- Router's scanner and defineIslandConfig share explicit attribute
+  screening and per-table channel ownership. Source readers still reject
+  repeated property keys. Object.entries already supplies unique keys.
+  Three suites passed 64 cases, including the reviewer-requested checks
+  for the precise collision key and both accepted attribute mappings.
+
+Tree 478dc6414 has 2,081 files and 423,328 lines (238,057 test lines,
+185,271 other lines, 17,165,495 bytes). Production package sources remain
+116,846 lines. After excluding 2,392 Oros lines and restoring 1,116 shared
+lines the existing scope is 422,052, down 536 from Alpha19 and 428 from
+main. Combined growth is 740. The maintenance sample is 31 retirements
+against at least 30 additions. Audit outstanding obligations and repeat
+qualification on the combined commit before deciding release readiness.

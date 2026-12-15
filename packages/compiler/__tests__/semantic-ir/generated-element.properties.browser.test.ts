@@ -3,17 +3,12 @@
  * property precedence through a real generated element and its server host bytes.
  */
 
-import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
-import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { describe, expect, test } from 'vitest';
+import {
+  ISLANDS_DIR,
+  useAuthoredShadowIsland,
+} from './generated-element.shadow-authoring-testlib.ts';
 
-const ISLANDS_DIR = 'app/islands';
 const ISLAND_ID = `${ISLANDS_DIR}/counter-card.tsx`;
 
 const ISLAND_SOURCE =
@@ -52,83 +47,19 @@ declare global {
   }
 }
 
-let browser: Browser;
-let tempDir = '';
-let bundleFile = '';
-let compiledCode = '';
-let tag = '';
-
-async function buildBundle(dir: string, islandModule: string): Promise<string> {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-
-  const leaf = join(dir, 'island.js');
-  const entry = join(dir, 'entry.ts');
-  writeFileSync(leaf, islandModule);
-  writeFileSync(
-    entry,
-    [
-      `export { default as GeneratedElement, CounterCard__ssr, CounterCard__ssrHost, createCounterCardRecipe } from './island.js';`,
-      `export { createGeneratedElementClass, serializeGeneratedElementHtml } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  const chunk = await buildGeneratedChunk(dir, entry, '__oeProps');
-  const file = join(dir, 'props.js');
-  writeFileSync(file, chunk.code);
-  return file;
-}
-
-const PAGE_SETUP = `
-  window.__oeProbe = { attachShadowCalls: 0 };
-  const originalAttach = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function (init) {
-    window.__oeProbe.attachShadowCalls += 1;
-    return originalAttach.call(this, init);
-  };
-  window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));
-  window.__oeObserve = (target) => {
-    const records = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(target, { subtree: true, childList: true, characterData: true, attributes: true });
-    return { records, stop: () => { records.push(...observer.takeRecords()); observer.disconnect(); } };
-  };
-`;
-
-async function openPage(): Promise<Page> {
-  const page = await browser.newPage();
-  await page.setContent('<!doctype html><html><body></body></html>');
-  await page.addScriptTag({ path: bundleFile });
-  await page.addScriptTag({ content: PAGE_SETUP });
-  return page;
-}
-
-beforeAll(async () => {
-  tempDir = mkdtempSync(join(tmpdir(), 'oe-m09-props-'));
-  const site = createGeneratedElementSiteResolver(ISLANDS_DIR)(ISLAND_ID);
-  expect(site).not.toBeNull();
-  tag = site!.tag;
-  const compiled = compileGeneratedElementIfAdmitted(ISLAND_SOURCE, ISLAND_ID, { site: site! });
-  expect(compiled).not.toBeNull();
-  compiledCode = compiled!.code;
-  bundleFile = await buildBundle(tempDir, compiledCode);
-  browser = await chromium.launch();
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  if (tempDir !== '') rmSync(tempDir, { recursive: true, force: true });
-});
+const island = useAuthoredShadowIsland(ISLAND_ID, ISLAND_SOURCE, 'CounterCard', '__oeProps');
+const { tag, openPage } = island;
 
 describe('M09-2b primitive property metadata (Chromium)', () => {
   test('the lane emits the cross-checked rows (Node half)', () => {
     expect(tag).toBe('counter-card');
-    expect(compiledCode).toContain(
+    expect(island.code).toContain(
       '{ name: "count", attribute: "count", type: "number", reflect: true, default: 0 },',
     );
-    expect(compiledCode).toContain(
+    expect(island.code).toContain(
       '{ name: "label", attribute: "label", type: "string", reflect: false, default: "untitled" },',
     );
-    expect(compiledCode).toContain(
+    expect(island.code).toContain(
       '{ name: "padding", attribute: null, type: "number", reflect: false, default: 0 },',
     );
   });

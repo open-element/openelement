@@ -3,14 +3,16 @@
  *
  * Split out of `generated-element.shadow-authoring.browser.test.ts` (Alpha18
  * wave 3b): the authored island sources, Vite bundle builder and page bootstrap
- * live here once. Extracted verbatim.
+ * live here once.
  */
 
-import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
+import { SHADOW_PROBE, useBrowserPages } from './testlib/generated-element-browser.ts';
+import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
+import { bundleSsrIsland, buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect } from 'vitest';
+import { beforeAll, expect } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { type NestedHostExpander } from '../../../element/src/internal/compiled/runtime/nested-host.ts';
@@ -171,14 +173,7 @@ export function siteFor(id: string): { tag: string } {
   return site!;
 }
 
-export const PAGE_SETUP = `
-  window.__oeProbe = { attachShadowCalls: 0 };
-  const originalAttach = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function (init) {
-    window.__oeProbe.attachShadowCalls += 1;
-    return originalAttach.call(this, init);
-  };
-  window.__oeTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const PAGE_SETUP = `${SHADOW_PROBE}
   window.__oeObserve = (target) => {
     const records = [];
     const observer = new MutationObserver((list) => records.push(...list));
@@ -187,10 +182,44 @@ export const PAGE_SETUP = `
   };
 `;
 
+export function useAuthoredShadowIsland(
+  id: string,
+  source: string,
+  name: string,
+  globalName: string,
+) {
+  const newPage = useBrowserPages();
+  const site = siteFor(id);
+  let code: string;
+  let bundle: string;
+  beforeAll(async () => {
+    const compiled = compileGeneratedElementIfAdmitted(source, id, { site });
+    expect(compiled).not.toBeNull();
+    code = compiled!.code;
+    bundle = await bundleSsrIsland(compiled!, globalName, 'iife', [
+      `export { default as GeneratedElement, ${name}__ssr, ${name}__ssrHost, create${name}Recipe } from './island.js';`,
+      `export { createGeneratedElementClass, serializeGeneratedElementHtml } from '${GENERATED_ELEMENT_SHELL_SPECIFIER}';`,
+    ]);
+  }, 180_000);
+
+  return {
+    tag: site.tag,
+    get code() {
+      return code;
+    },
+    async openPage() {
+      return preparePage(await newPage(chromium), { content: bundle });
+    },
+  };
+}
+
 export async function openPage(): Promise<Page> {
-  const page = await browser.newPage();
+  return preparePage(await browser.newPage(), { path: bundleFile });
+}
+
+async function preparePage(page: Page, script: { path: string } | { content: string }) {
   await page.setContent('<!doctype html><html><body></body></html>');
-  await page.addScriptTag({ path: bundleFile });
+  await page.addScriptTag(script);
   await page.addScriptTag({ content: PAGE_SETUP });
   return page;
 }
