@@ -19,6 +19,7 @@ import {
   type LeafEmissionContext,
   type ModuleImportContext,
   CLAIM_SUFFIX,
+  MOUNT_HOST,
   MOUNT_SUFFIX,
   SSR_SUFFIX,
   fragmentLineCount,
@@ -233,10 +234,18 @@ export function generateLeafModule(
   // call that omits the option cannot inherit the previous call's targets (a
   // call site without its header import row is an invalid module, verifier F2),
   // and no module-level registry can be observed across generations.
-  const { cycle, inheritedNamespace } = analyzeMountGraph(module, options.recipeModule);
+  const { cycle, inheritedNamespace, usesRegistry } = analyzeMountGraph(
+    module,
+    options.recipeModule,
+  );
   if (cycle !== null) return refusedModule([cycle]);
   const emission: LeafEmissionContext = {
     inheritedNamespace,
+    // An external component's mount body is opaque to the consuming module.
+    registryField:
+      usesRegistry || options.externalComponents?.size
+        ? `, customElementRegistry: ${MOUNT_HOST}.customElementRegistry`
+        : '',
     imports: importContext,
     externalComponents:
       options.externalComponents === undefined

@@ -32,36 +32,37 @@ function collectMountEdges(
   component: FunctionModelComponent,
   nodes: readonly FunctionModelNode[],
   edges: MountEdge[],
-  inherited: Set<string>,
+  facts: { inherited: Set<string>; usesRegistry: boolean },
   underSvg = false,
 ): void {
   for (const node of nodes) {
     switch (node.kind) {
       case 'component-ref':
-        if (underSvg) inherited.add(`c:${node.name}`);
+        if (underSvg) facts.inherited.add(`c:${node.name}`);
         edges.push({ to: `c:${node.name}`, span: node.span });
         break;
       case 'insertion-site':
-        if (underSvg) inherited.add(`r:${component.name}:${node.recipeId}`);
+        if (underSvg) facts.inherited.add(`r:${component.name}:${node.recipeId}`);
         edges.push({ to: `r:${component.name}:${node.recipeId}`, span: node.span });
         break;
       case 'element':
       case 'fragment':
+        if (node.kind === 'element' && node.tag.includes('-')) facts.usesRegistry = true;
         collectMountEdges(
           component,
           node.children,
           edges,
-          inherited,
+          facts,
           underSvg || (node.kind === 'element' && node.tag === 'svg'),
         );
         break;
       case 'condition':
-        collectMountEdges(component, node.consequent, edges, inherited, underSvg);
+        collectMountEdges(component, node.consequent, edges, facts, underSvg);
         if (node.alternate !== null)
-          collectMountEdges(component, node.alternate, edges, inherited, underSvg);
+          collectMountEdges(component, node.alternate, edges, facts, underSvg);
         break;
       case 'list':
-        collectMountEdges(component, node.template, edges, inherited, underSvg);
+        collectMountEdges(component, node.template, edges, facts, underSvg);
         break;
       default:
         // text / dynamic-text carry no mount edges. A children projection is
@@ -93,8 +94,10 @@ export function analyzeMountGraph(
 ): {
   cycle: IrDiagnostic | null;
   inheritedNamespace: ReadonlySet<string>;
+  usesRegistry: boolean;
 } {
   const inherited = new Set<string>();
+  const facts = { inherited, usesRegistry: false };
   const edges = new Map<string, MountEdge[]>();
   const labels = new Map<string, string>();
   const addNode = (key: string, label: string, collected: MountEdge[]): void => {
@@ -104,11 +107,11 @@ export function analyzeMountGraph(
   for (const component of module.components) {
     if (recipeModule) inherited.add(`c:${component.name}`);
     const componentEdges: MountEdge[] = [];
-    collectMountEdges(component, component.roots, componentEdges, inherited);
+    collectMountEdges(component, component.roots, componentEdges, facts);
     addNode(`c:${component.name}`, component.name, componentEdges);
     for (const recipe of component.recipes) {
       const recipeEdges: MountEdge[] = [];
-      collectMountEdges(component, [recipe.target], recipeEdges, inherited);
+      collectMountEdges(component, [recipe.target], recipeEdges, facts);
       addNode(`r:${component.name}:${recipe.id}`, `${component.name}${recipe.id}`, recipeEdges);
     }
   }
@@ -187,5 +190,5 @@ export function analyzeMountGraph(
     cycle = visit(key);
     if (cycle !== null) break;
   }
-  return { cycle, inheritedNamespace: inherited };
+  return { cycle, inheritedNamespace: inherited, usesRegistry: facts.usesRegistry };
 }

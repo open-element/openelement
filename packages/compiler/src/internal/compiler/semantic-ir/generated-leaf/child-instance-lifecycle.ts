@@ -91,6 +91,7 @@ export function emitChildInstance(
   if (external) registerExternalComponentUse(state.emission, external);
   const code = namespaceCode(context, state.hostVar);
   const namespace = code ? `, ns: ${code}` : '';
+  const registry = state.emission.registryField;
   const { propsExpr, hostFields } = props;
   const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
   const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
@@ -122,13 +123,13 @@ export function emitChildInstance(
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
     push(
       state,
-      `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)}${namespace} };`,
+      `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)}${namespace}${registry} };`,
       span,
     );
   } else {
     push(
       state,
-      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${namespace} };`,
+      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${namespace}${registry} };`,
       span,
     );
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);

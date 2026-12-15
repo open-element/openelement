@@ -135,7 +135,9 @@ export function emitNode(
       !node.tag.includes('-') &&
       !node.attributes.some((attribute) => attribute.name.toLowerCase() === 'is');
     const doc = state.helpers.global('document');
-    const createHtml = `${doc}.createElement(${JSON.stringify(node.tag)})`;
+    // The mount host already carries the native ElementCreationOptions field.
+    const options = node.tag.includes('-') ? `, ${state.hostVar}` : '';
+    const createHtml = `${doc}.createElement(${JSON.stringify(node.tag)}${options})`;
     const createSvg = `${doc}.createElementNS(${JSON.stringify(SVG_NAMESPACE)}, ${JSON.stringify(svgLocalName(node.tag))})`;
     const create =
       current === 'svg'
