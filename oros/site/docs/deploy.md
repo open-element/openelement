@@ -5,7 +5,7 @@ order: 4
 translationKey: deploy
 ---
 
-# Publish your site
+# Deploy your documentation site
 
 Your host needs the generated files. It can serve them from any static web server. For example, this site serves its English home page at [the root URL](https://oros.openelement.org/) and its Chinese translation at [/zh/](https://oros.openelement.org/zh/).
 
@@ -44,13 +44,13 @@ For an existing project use `npx oros build` and the directory named by `output`
 
 Suppose your main site publishes `public/` at the domain root and your docs live in a separate project. Copy the **contents** of the docs build into the main site’s `public/library/`. Keep the file layout intact and leave out the enclosing `dist` directory.
 
-| File in the docs project | Public path |
-| --- | --- |
-| `dist/index.html` | `/library/` |
-| `dist/guide.html` | `/library/guide.html` |
-| `dist/pagefind/pagefind-entry.json` | `/library/pagefind/pagefind-entry.json` |
+After uploading, open each address in a new tab.
 
-Open the second URL directly in a new tab. You should see the starter’s **Preview the site** page. If you see your main site’s home page, check for a catch-all rewrite. Serve existing static files before applying the fallback route.
+1. **Home page** — `/library/` should show the contents of `dist/index.html`.
+2. **Article** — `/library/guide.html` maps to `dist/guide.html`. In the unmodified starter, the heading is **Preview the site**.
+3. **Search index** — Open `/library/pagefind/pagefind-entry.json`. Check that the response is JSON and that `languages` includes `en`.
+
+If you see your main site’s home page, check for a catch-all rewrite. Serve existing static files before applying the fallback route.
 
 ## Check the sitemap
 

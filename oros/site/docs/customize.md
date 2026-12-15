@@ -5,7 +5,7 @@ order: 3
 translationKey: customize
 ---
 
-# Help readers find a page
+# Configure search and themes
 
 Try searching for **Reset** after [adding the reset page](./guide.md). The starter already enables search. For an existing site, add `search: true` to the default export in `oros.config.mjs`.
 

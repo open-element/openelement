@@ -5,7 +5,7 @@ order: 4
 translationKey: deploy
 ---
 
-# 发布文档站
+# 部署文档站
 
 构建完成后，把生成的文件交给静态托管服务就能上线。以本站为例，[英文首页](https://oros.openelement.org/)放在根目录，[中文首页](https://oros.openelement.org/zh/)放在 `/zh/` 下。
 
@@ -44,13 +44,13 @@ npx oros preview
 
 假设主站已经把 `public/` 发布到域名根目录，文档项目就在主站旁边。把构建产物复制到主站的 `public/library/`，保留文件之间的相对位置。不要把整个 `dist` 文件夹再套进去。
 
-| 文档项目里的文件 | 读者访问的路径 |
-| --- | --- |
-| `dist/index.html` | `/library/` |
-| `dist/zh/guide.html` | `/library/zh/guide.html` |
-| `dist/pagefind/pagefind-entry.json` | `/library/pagefind/pagefind-entry.json` |
+上传后，在新标签页里逐一打开这三个地址。
 
-在新标签页直接打开第二个地址，应该能看到中文的「预览站点」。如果显示主站首页，检查主站是否把所有请求都重写到了首页。让服务器优先返回已存在的静态文件，再处理主站的兜底路由。
+1. **首页** `/library/` 应该显示 `dist/index.html` 的内容。
+2. **文章** `/library/zh/guide.html` 对应 `dist/zh/guide.html`。如果使用未修改的模板，页面标题是「预览站点」。
+3. **搜索索引** 打开 `/library/pagefind/pagefind-entry.json`。确认返回的是 JSON，并查看 `languages` 里是否有 `zh`。
+
+如果显示主站首页，检查主站是否把所有请求都重写到了首页。让服务器优先返回已存在的静态文件，再处理主站的兜底路由。
 
 ## 检查站点地图
 

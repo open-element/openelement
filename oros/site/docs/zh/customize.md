@@ -5,7 +5,7 @@ order: 3
 translationKey: customize
 ---
 
-# 让读者找到刚写的页面
+# 配置搜索与主题
 
 [添加页面](./guide.md)后，试着搜索「重置」。模板默认开启搜索。已有站点可以在 `oros.config.mjs` 的默认导出里加上 `search: true`。
 
