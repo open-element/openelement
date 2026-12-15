@@ -135,3 +135,21 @@ manifest; the per-component JSDoc is the source of truth for those.
 ## License
 
 MIT
+
+## Offline task — Set a code block copy label
+
+Start with readable HTML such as
+`<open-code-block><pre><code>sample</code></pre></open-code-block>`.
+Use a browser module with the package imports resolved.
+
+```js
+import { OpenCodeBlockElement } from '@openelement/ui/open-code-block';
+customElements.define('open-code-block', OpenCodeBlockElement);
+const block = document.querySelector('open-code-block');
+block.copyLabel = 'Copy sample';
+```
+
+Check the copy button and verify the code remains selectable. Setting a
+`copyLabel` attribute has no effect. See the property in `custom-elements.json`.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

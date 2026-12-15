@@ -97,3 +97,23 @@ and arbitrary third-party engines are not promised.
 ## License
 
 MIT
+
+## Offline task — Register a prebuilt element in a browser
+
+Import the constructor from the component library. For example, with the
+matching UI package installed, use the following module.
+
+```js
+import { OpenCodeBlockElement } from '@openelement/ui/open-code-block';
+customElements.define('open-code-block', OpenCodeBlockElement);
+```
+
+When two libraries share a tag, give each shadow tree its own
+`new CustomElementRegistry()`. Call `registry.define(tag, Constructor)`
+and pass `{ mode: 'open', customElementRegistry: registry }` to
+`attachShadow`. Check that each element's constructor matches its library
+and that the global definition is unchanged. A second definition in one
+registry throws. If scoped registries are unavailable, keep readable
+fallback HTML and avoid registering the competing definitions globally.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

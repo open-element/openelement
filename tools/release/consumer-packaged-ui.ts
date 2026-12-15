@@ -163,7 +163,7 @@ if (manifest.packageName !== '@openelement/ui') throw new Error('unexpected UI m
   // scan and attw run apply (check-package-artifacts.ts cssExportSubpaths).
   const cssSubpaths = new Set(cssExportSubpaths(pkgJson.exports));
   for (const [subpath, conditions] of Object.entries(pkgJson.exports ?? {})) {
-    if (cssSubpaths.has(subpath)) continue;
+    if (cssSubpaths.has(subpath) || subpath === './agent-docs.json') continue;
     const cond = conditions as Record<string, string>;
     const typesTarget = cond.types;
     if (typeof typesTarget !== 'string') {

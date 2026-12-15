@@ -314,3 +314,40 @@ export function decodeText(data: Uint8Array): string | null {
     return null;
   }
 }
+
+/** Check installed-reference data as inert JSON. Only read package-local records. */
+export function verifyManual(read: (file: string) => string | undefined): void {
+  function json(file: string) {
+    const text = read(file);
+    if (!text) throw new Error(`Missing manual input: ${file}`);
+    return JSON.parse(text);
+  }
+  const pkg = json('package.json');
+  const key = './agent-docs.json';
+  const index = json('agent-docs.json');
+  if (index?.schema !== 1) throw new Error('Unsupported agent manual schema');
+  if (index.name !== pkg.name || index.version !== pkg.version)
+    throw new Error('Stale agent manual identity');
+  const imports = Object.keys(pkg.exports).filter((name) => name !== key && pkg.exports[name]);
+  if (pkg.exports[key] !== key || JSON.stringify(index.imports) !== JSON.stringify(imports))
+    throw new Error('Stale agent manual exports');
+  if (!Array.isArray(index.tasks) || !index.tasks.length) throw new Error('Missing manual tasks');
+  for (const task of index.tasks) {
+    if (
+      typeof task?.file !== 'string' ||
+      !/^agent-docs(?:\/[\p{L}\p{N}_-][\p{L}\p{N}_.-]*)+\.json$/u.test(task.file) ||
+      typeof task.title !== 'string' ||
+      typeof task.lang !== 'string'
+    )
+      throw new Error('Invalid manual task or path');
+    const records = json(task.file);
+    if (
+      !Array.isArray(records) ||
+      !records.length ||
+      records.some(
+        (record) => typeof record?.title !== 'string' || typeof record.markdown !== 'string',
+      )
+    )
+      throw new Error(`Invalid manual records: ${task.file}`);
+  }
+}

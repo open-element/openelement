@@ -59,17 +59,21 @@ export async function packPackage(
     // preserves the published exports shape (types+import+default over src/*.js).
     const pkgRoot = `${archiveRoot}/package`;
     mkdirSync(pkgRoot, { recursive: true });
+    const manifest = synthesizedPackedManifest(pkg);
+    Object.assign(manifest.exports as object, { './agent-docs.json': './agent-docs.json' });
     assembleVpPackageTree({
       pkg,
       sourceDir: pkg.dir,
       distDir,
       outDir: pkgRoot,
-      manifest: synthesizedPackedManifest(pkg),
+      manifest,
       notIgnored: await notIgnoredFiles(pkg.dir),
       publishInclude: sourceManifest.publish?.include ?? [],
       publishExclude: sourceManifest.publish?.exclude ?? [],
     });
     await writePackedGeneratedElements(pkg, pkgRoot);
+    const { stageManual } = await import(new URL('../../oros/stage.mjs', import.meta.url).href);
+    await stageManual(pkgRoot, manifest);
     const pkgJsonPath = `${pkgRoot}/package.json`;
     const rawManifest = await hashFileTree(archiveRoot);
     const rawPackageJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as Record<string, unknown>;
@@ -141,6 +145,10 @@ export async function packPackage(
     const typeRoots: string[] = [];
     let publicDeclarations = 0;
     for (const [subpath, conditions] of Object.entries(packedExports)) {
+      if (subpath === './agent-docs.json' && conditions === subpath) {
+        await stat(join(pkgRoot, subpath));
+        continue;
+      }
       const types = (conditions as { types?: unknown } | null)?.types;
       if (typeof types !== 'string' || !types.startsWith('./')) {
         const defaultTarget = (conditions as { default?: unknown } | null)?.default;

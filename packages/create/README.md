@@ -147,3 +147,14 @@ published workspace packages when a project needs them.
 ## License
 
 MIT
+
+## Offline task — Build a starter
+
+Use Node and npm in an empty parent directory. With this package installed,
+run `npm exec --offline -- create-openelement my-app`. The scaffolder installs
+project dependencies, so a fresh dependency cache requires network access.
+If the destination exists, choose an unused directory. In the generated
+directory run `npm run build` and verify that the output includes the home
+page. Check the requirements in the installed README before retrying.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

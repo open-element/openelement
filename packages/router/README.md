@@ -239,3 +239,22 @@ For qualified request-time deployment targets, see [Nitro deploy mount](#nitro-d
 ## License
 
 MIT
+
+## Offline task — Diagnose a Fetch method mismatch
+
+Use a host with Request and Response. No Hono installation is needed.
+
+```js
+import { createRouteMiddleware } from '@openelement/router/http';
+const route = createRouteMiddleware([
+  { path: '/submit', handlers: { POST: () => new Response('saved') } },
+]);
+const response = await route(new Request('https://example.org/submit', { method: 'HEAD' }),
+  () => Promise.resolve(new Response(null, { status: 404 })));
+console.log(response.status, response.headers.get('Allow'), response.body);
+```
+
+Expect 405, POST and null. A 404 indicates an unmatched path. Submit a POST
+to the same URL and check for status 200 and the text `saved`.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.

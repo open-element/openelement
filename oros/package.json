@@ -6,10 +6,15 @@
   "type": "module",
   "exports": {
     "./generator": "./generator.mjs",
-    "./manual": "./manual.mjs"
+    "./manual": "./manual.mjs",
+    "./agent-docs.json": "./agent-docs.json"
   },
   "files": [
-    "*.mjs"
+    "generator.mjs",
+    "manual.mjs",
+    "pages.mjs",
+    "agent-docs",
+    "agent-docs.json"
   ],
   "peerDependencies": {
     "@doc-kit/core": "^1.4.1",

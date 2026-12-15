@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { verifyManual } from './pack-surface-scan.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,7 +21,10 @@ function npm(cwd: string, ...args: string[]) {
 try {
   await mkdir(join(author, 'docs/zh'), { recursive: true });
   await mkdir(reader);
-  const archive = npm(product, 'pack', '--silent', '--pack-destination', root);
+  const archive = execFileSync(process.execPath, [join(product, 'stage.mjs'), root], {
+    cwd: resolve(product, '..'),
+    encoding: 'utf8',
+  }).trim();
   const manifest = {
     name: 'acme-counter',
     version: '2.3.4',
@@ -37,6 +42,9 @@ try {
     '@doc-kit/cli@1.1.3',
     '@doc-kit/core@1.4.1',
     '@openelement/element@1.0.0-alpha.19',
+  );
+  verifyManual((path) =>
+    readFileSync(join(author, 'node_modules/@openelement/oros', path), 'utf8'),
   );
   for (const [dir, lang, title] of [
     ['', 'en', 'Welcome'],

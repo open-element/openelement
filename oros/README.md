@@ -22,3 +22,16 @@ This proof renders Markdown sections with plain text headings. Start with
 relative links, one document per route, and front matter for title and lang.
 Raw HTML and MDX are unsupported. It does not yet provide a site layout,
 Router delivery, asset copying or structured symbol and diagnostic lookup.
+
+## Offline task — Generate a package manual without a site
+
+Install Doc Kit CLI 1.1.3 and Core 1.4.1 with Oros as build dependencies.
+From a package with a name, version and Markdown under `docs/`, run
+`doc-kit generate -i 'docs/**/*.md' -t @openelement/oros/manual -o dist`.
+Copy the index and records to the package root before packing. Include
+both `agent-docs.json` and `agent-docs` in the files list. A wildcard can
+omit the records. Install the tarball offline with scripts disabled and
+verify that the index version and every referenced file match the archive.
+The reader needs neither Oros nor Element.
+
+The installed `./agent-docs.json` index links to this task for the exact package version.
