@@ -24,7 +24,11 @@ npm install -D ./{{OROS_ARCHIVE}}
 npx oros --help
 ```
 
-确认帮助里列出了 `build` 和 `preview`。Oros 默认将站点写入 `dist`。如果你的库已经在用这个目录，请保留原有文件。在 `package.json` 旁新建 `oros.config.mjs` 并写入以下配置。已有配置时，只需添加 `output` 字段。
+确认帮助里列出了 `build` 和 `preview`。
+
+## 选择输出目录
+
+Oros 默认将站点写入 `dist`。如果你的库已经在用这个目录，请保留原有文件。在 `package.json` 旁新建 `oros.config.mjs` 并写入以下配置。已有配置时，只需添加 `output` 字段。
 
 ```js
 export default { output: 'docs-dist' };
@@ -58,11 +62,12 @@ lang: zh
 
 ```sh
 npx oros build
+npx oros preview
 ```
 
-确认输出包含 `/index.html`。打开 `dist/index.html` 阅读页面，在大纲里找到**重置**。查看 `dist/articles.json`，核对标题、语言与章节 ID。
+在浏览器中打开终端显示的本地地址，访问 `/index.html`。在本页目录里找到**重置**，禁用 JavaScript 后刷新，展开**本页目录**，确认链接仍能跳转。在 `dist/articles.json` 里核对标题、语言与章节 ID。如果采用了上面的独立目录配置，请查看 `docs-dist/articles.json`。
 
-接着用静态 HTTP 服务器把 `dist` 挂载到根路径，禁用 JavaScript 后测试导航。下一步可以[添加搜索和第二种语言](./guide.md)，或查阅[公开 API](./reference.md)。
+按 `Ctrl+C` 停止预览。下一步可以[添加搜索和第二种语言](./guide.md)，或查阅[公开 API](./reference.md)。
 
 ## 发布到 npm 后
 
@@ -74,7 +79,7 @@ Oros 0.1.0 发布到 npm 后，在已有库的根目录安装这一个开发依�
 npm install -D @openelement/oros
 ```
 
-接下来[写一个页面](#写一个页面)。只想随库发布文档？可以单独生成[离线手册](./manual.md)。
+接下来[选择输出目录](#选择输出目录)，再写第一页。只想随库发布文档？可以单独生成[离线手册](./manual.md)。
 
 ### 新建文档站
 

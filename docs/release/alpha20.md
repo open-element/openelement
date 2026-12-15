@@ -1563,3 +1563,34 @@ public availability. The first full hosted test job in run 49561483597
 timed out after 60 seconds in Firefox with JavaScript disabled in
 dev-authored-css.test.ts. GET / returned 200 in 1 ms. All four Firefox
 cases passed three consecutive local runs. The cause remains unresolved.
+
+### Preview setup and release checks after 07b736116
+
+Local release:check at 8bb6618b7 completed all three steps, including
+1,323 website browser tests. The hosted full run passed 12 of 13 jobs
+on its first attempt. Only the failed test job was requested again.
+
+At 07b736116 four checkers share checkerRootArg. Independent review
+confirmed 24 comparisons including the first inline argument, relative
+paths and the empty value. Count one retirement against Alpha19 and
+main. The Alpha19 sample now has 44 retirements versus at least 43
+additions. Main already included the shared npm wait, the npm tool
+version and the extended integrity delay. Exclude them on both sides of
+a main comparison. The inventory still needs full-release review.
+
+The retry tests cover an archive first available after 300 seconds and
+one at the final 410-second attempt. Both must verify before tag writes.
+Six focused suites passed 125 tests. The local unit run passed 6,425
+with two skips. The code inventory has 423,538 lines across 2,084 files
+and 17,176,173 bytes, including 238,253 test lines. Restoring the shared
+1,121 lines after excluding 2,436 Oros lines leaves 422,223, down 365
+against Alpha19 and 257 against main. Gross growth is 950 lines.
+
+The independent design read scored 37/40. The Chinese API identifier now
+fits the desktop outline. Both reviewers reproduced missing root-relative
+assets when opening the example via file URLs. The follow-up instructions
+use the preview server and explain native disclosure without JavaScript.
+On Node 24.18.0 the two Markdown samples built with both default and
+alternate output. Chromium followed the section link with JavaScript on
+and off in all eight combinations. The alternate build retained a marker
+in dist. Repeat design and integrated acceptance on the combined revision.

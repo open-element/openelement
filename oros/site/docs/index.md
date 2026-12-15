@@ -24,13 +24,17 @@ npm install -D ./{{OROS_ARCHIVE}}
 npx oros --help
 ```
 
-Check that the help lists `build` and `preview`. Oros writes your site to `dist` by default. If your library already uses that directory, keep it intact. Create `oros.config.mjs` beside `package.json` with the following setting, or add `output` to your existing config.
+Check that the help lists `build` and `preview`.
+
+## Choose an output directory
+
+Oros writes your site to `dist` by default. If your library already uses that directory, keep it intact. Create `oros.config.mjs` beside `package.json` with the following setting, or add `output` to your existing config.
 
 ```js
 export default { output: 'docs-dist' };
 ```
 
-Use `docs-dist` wherever the steps below mention `dist`. Choose an empty directory dedicated to the site.
+Choose an empty directory dedicated to the site. If you use this setting, replace `dist` with `docs-dist` in the steps below.
 
 ## Write a page
 
@@ -54,15 +58,16 @@ Keep examples of HTML in fenced code blocks. For components, see [MDX and Markdo
 
 ## Build and inspect
 
-From the root of your library, run this command.
+Build and preview the site from your library root.
 
 ```sh
 npx oros build
+npx oros preview
 ```
 
-Look for `/index.html` in the output and open `dist/index.html` to read the page. The heading **Reset** should appear in the outline. Check `dist/articles.json` for the page title, language and section IDs.
+Open the local URL printed by the preview server and visit `/index.html`. Find **Reset** in the outline. Disable JavaScript, reload, expand **On this page** and follow the link again. Check the page title, language and section IDs in `dist/articles.json` or, if you changed the output above, `docs-dist/articles.json`.
 
-Serve `dist` at the root of a static HTTP server to test navigation with JavaScript disabled. Next, [add search and a second language](./guide.md) or explore the [public API](./reference.md).
+Press `Ctrl+C` to stop the server. Next, [add search and a second language](./guide.md) or explore the [public API](./reference.md).
 
 ## After publication on npm
 
@@ -74,7 +79,7 @@ Once Oros 0.1.0 is on npm, install one development dependency at the root of you
 npm install -D @openelement/oros
 ```
 
-Next, [write a page](#write-a-page) or generate [an offline manual](./manual.md) on its own.
+Next, [choose an output directory](#choose-an-output-directory) and write your first page or generate [an offline manual](./manual.md) on its own.
 
 ### Create a documentation site
 
