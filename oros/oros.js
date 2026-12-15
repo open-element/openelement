@@ -120,7 +120,7 @@ if (dialog) {
     event.preventDefault();
     if (!input.value.trim()) return;
     submitted = request;
-    list.querySelector('a')?.click();
+    list.querySelector('a[data-result]')?.click();
   };
   input.oninput = async () => {
     const id = ++request;
@@ -165,6 +165,7 @@ if (dialog) {
           : 'No results in this language. Try fewer words or switch languages.';
       for (const page of hits) {
         const link = document.createElement('a');
+        link.dataset.result = '';
         link.href = page.url;
         link.textContent = page.title || page.url;
         if (page.context) {
@@ -190,10 +191,12 @@ if (dialog) {
       }
       if (dialog.open && submitted === id) list.querySelector('a')?.click();
     } catch {
-      if (id === request)
-        status.textContent = zh
-          ? '搜索不可用，请浏览目录。'
-          : 'Search unavailable. Browse the contents.';
+      if (id !== request) return;
+      list.replaceChildren();
+      showTopics();
+      status.textContent = zh
+        ? '搜索不可用，请浏览以下目录。'
+        : 'Search unavailable. Browse the topics below.';
     }
   };
 }
