@@ -26,6 +26,10 @@ Oros 用 Pagefind 在本地生成索引。上线时，记得把整个 `pagefind/
 
 如果你的路由器还会生成其他页面，先关闭 Oros 的搜索选项。等全部页面写入后，再调用一次 [indexSite](./reference.md#indexsite)。
 
+## 设置独立首页
+
+在 `docs/index.md` 顶部的两行 `---` 之间加上 `layout: home`。首页会隐藏侧栏、页内目录和前后翻页链接。在正文中写 `[阅读指南](./guide.md)`，让读者能进入教程。多语言站点可以在每种语言的 `index.md` 中分别设置。
+
 ## 定制默认主题
 
 Oros 已经包含 Vite 和 Tailwind CSS。在 `oros.config.mjs` 旁新建 `theme.css`，引用默认主题的颜色和间距。下面的样式会让正文链接的下划线加粗，并与文字拉开距离。

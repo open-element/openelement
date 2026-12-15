@@ -55,6 +55,21 @@ async function verifyDocumentation(output: string) {
             'https://oros.openelement.org' + path,
           );
         };
+        await page.evaluate(() =>
+          document.querySelector<HTMLAnchorElement>('header a.brand')!.focus(),
+        );
+        await page.keyboard.press('Enter');
+        await sameDocument('/zh/index.html');
+        assert.ok(
+          await page.evaluate(() => !document.querySelector('.oros-pages')!.checkVisibility()),
+        );
+        await page.evaluate(() =>
+          document.querySelector<HTMLAnchorElement>('main a[href="/zh/start.html"]')!.focus(),
+        );
+        await page.keyboard.press('Enter');
+        await sameDocument('/zh/start.html');
+        await page.evaluate(() => history.go(-2));
+        await sameDocument('/zh/guide.html');
         await page.locator('.oros-pages summary').click();
         await page.locator('.oros-pages a[href="/zh/manual.html"]').click({ noWaitAfter: true });
         await sameDocument('/zh/manual.html');
@@ -104,7 +119,7 @@ async function verifyDocumentation(output: string) {
           return section && document.activeElement === section;
         });
         await page.keyboard.press('Enter');
-        await sameDocument('/zh/index.html');
+        await sameDocument('/zh/start.html');
         assert.equal(
           await page.evaluate(() => decodeURIComponent(location.hash)),
           '#在已有项目中安装-oros',
@@ -193,6 +208,10 @@ async function verifyDocumentation(output: string) {
         const plain = await browser.newPage({ javaScriptEnabled: false });
         await plain.goto(server.origin);
         assert.equal(await plain.locator('pagefind-modal-trigger button').isVisible(), false);
+        assert.ok(await plain.locator('.oros-home').isVisible());
+        assert.ok(await plain.locator('.oros-pages').isHidden());
+        await plain.locator('main a[href="/start.html"]').click();
+        await plain.waitForURL('**/start.html');
         await plain.locator('.oros-pages a[href="/guide.html"]').click();
         await plain.waitForURL('**/guide.html');
         assert.ok(await plain.locator('main pre').first().isVisible());

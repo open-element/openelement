@@ -7,7 +7,7 @@ translationKey: source
 
 # Test an unpublished Oros change
 
-For contributors who need to try a local change in another project. For a new documentation site, follow [Get started](./index.md).
+For contributors who need to try a local change in another project. For a new documentation site, follow [Get started](./start.md).
 
 ## Pack the source
 

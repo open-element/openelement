@@ -1853,3 +1853,15 @@ Still required for Oros are owner approval for PR 1911, green checks,
 qualification and rehearsal on merged main, protected release approval,
 registry installation and the production site deployment. Reconcile PR 1910
 with the merged package before its final checks.
+
+### Oros homepage and build stack
+
+The package branch at `c94139d3c` adds a Markdown `layout: home` option.
+The bilingual site now has 16 pages. The root pages introduce Oros and
+link to the getting-started guides at `/start.html` and `/zh/start.html`.
+The archive built both locales outside the workspace. The Vite and Tailwind
+consumer boundaries are documented in [the release guide](oros.md).
+A concurrent Doc Kit rehearsal exposed a race between file scans and temporary
+volume probes. The package serializes those checks within one process.
+The external library, offline manual and 32 concurrent probe checks passed.
+Registry installation and production deployment still depend on publication.

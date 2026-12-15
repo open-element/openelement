@@ -26,6 +26,10 @@ Oros uses Pagefind to build the index locally. Upload the whole `pagefind/` dire
 
 If your own router writes more pages after Oros runs, leave search off during the first build. Call [indexSite](./reference.md#indexsite) once after the last page is written.
 
+## Give your site a home page
+
+Add `layout: home` between the two `---` lines at the top of `docs/index.md`. This hides the sidebar, outline and previous and next links. Write `[Read the guide](./guide.md)` in the body so readers can enter the tutorial. Repeat for each language’s `index.md`.
+
 ## Customize the default theme
 
 Oros includes Vite and Tailwind CSS. Create `theme.css` next to `oros.config.mjs`. Reference the default theme to use its colors and spacing. Try a thicker underline with more space below each link.

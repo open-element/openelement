@@ -48,7 +48,7 @@ try {
     const prefix = lang === 'zh' ? '/zh/' : '/';
     assert.deepEqual(
       pages.filter((page) => page.lang === lang).map((page) => page.href),
-      ['index', 'guide', 'customize', 'deploy', 'manual', 'reference', 'source'].map(
+      ['index', 'start', 'guide', 'customize', 'deploy', 'manual', 'reference', 'source'].map(
         (name) => prefix + name + '.html',
       ),
     );
@@ -72,6 +72,10 @@ try {
       highlightedCodeText(content).split('\n'),
     );
     if (href.endsWith('/index.html')) {
+      assert.match(html, /class="oros-home"/);
+      assert.doesNotMatch(html, /class="oros-(neighbors|outline)"/);
+    }
+    if (href.endsWith('/start.html')) {
       assert.deepEqual(commands.slice(0, 3), [
         'npm create @openelement@latest my-docs -- --template oros',
         'cd my-docs',

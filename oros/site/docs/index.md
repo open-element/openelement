@@ -1,67 +1,31 @@
 ---
-title: Get started
+title: Home
 lang: en
-order: 1
+layout: home
+order: 0
 translationKey: index
 ---
 
-# Build your first documentation site
+# One set of docs, two ways to read it
 
-Oros turns Markdown into a static website. This guide uses the same tools that built the page you’re reading. You’ll edit a page, see it reload and preview the HTML you can deploy.
+Oros turns Markdown into a searchable website and an offline manual that travels with your npm package.
 
-Use Node.js 24.2 or newer with npm. Choose one of the two starting points below.
+[Get started](./start.md) [Explore the API](./reference.md)
 
-## Create a new site
+- **Write your first example**
 
-Run this from the directory where you keep your projects.
+  Add a code sample, link to a section and give readers a second language to choose from.
 
-```sh
-npm create @openelement@latest my-docs -- --template oros
-cd my-docs
-npm run dev
-```
+  [Add a page](./guide.md)
 
-Open the local URL in your terminal. The starter includes English and Chinese pages, search and an example API. [Try your first edit](#edit-the-home-page).
+- **Help readers find answers**
 
-## Add Oros to an existing project
+  Pagefind ships the search index with your static pages. You can host both without a search server.
 
-Run this next to your `package.json`. You only need one development dependency.
+  [Set up search and themes](./customize.md)
 
-```sh
-npm install -D @openelement/oros
-```
+- **Ship a manual with your code**
 
-If you have no documentation yet, run `npx oros init` to create the starter pages and configuration. If you already have a `docs/` directory, skip initialization and keep your files. Make sure you have a `docs/index.md` with a heading.
+  Give coding agents offline instructions that match the exact package version a developer installed.
 
-If your project builds code into `dist/`, set a separate destination in `oros.config.mjs` before building.
-
-```js
-export default { output: 'docs-dist' };
-```
-
-Start the development server with `npx oros dev`.
-
-## Edit the home page
-
-Open `docs/index.md` and add this section after the page title.
-
-```md
-## Try the counter
-
-Start at 2. Call `count(2)` and you’ll get 3.
-```
-
-Save the file. The browser reloads, and **Try the counter** appears under **On this page**. Select it and copy the address to share a link to that section.
-
-## Preview a production build
-
-Stop the development server with Ctrl+C. Run these commands from the project root.
-
-```sh
-npx oros build
-npx oros preview
-```
-
-Open the printed URL. Preview serves the files in `dist/` (or your configured output directory). After an edit, run the build again to update them.
-
-Next, [add a page](./guide.md), [publish your site](./deploy.md) or [ship a manual with a package](./manual.md).
+  [Build an offline manual](./manual.md)

@@ -50,9 +50,16 @@ export function Chapters(p: {
   );
 }
 
-export function Article(p: { content: TrustedHtml }) {
+export function Article(p: { content: TrustedHtml; layout?: string }) {
   return (
-    <main id='oros-content' tabindex='-1' data-pagefind-body innerHTML={p.content} trustedHtml />
+    <main
+      class={p.layout}
+      id='oros-content'
+      tabindex='-1'
+      data-pagefind-body
+      innerHTML={p.content}
+      trustedHtml
+    />
   );
 }
 

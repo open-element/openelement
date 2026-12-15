@@ -7,7 +7,7 @@ translationKey: guide
 
 # Add a page to the sidebar
 
-Each document becomes a page. Give it a title and a position in the sidebar, then link to it from the home page. You can follow this example in the [starter](./index.md).
+Each document becomes a page. Give it a title and a position in the sidebar, then link to it from the home page. You can follow this example in the [starter](./start.md).
 
 ## Create a page
 
