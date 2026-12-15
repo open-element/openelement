@@ -44,9 +44,10 @@ export function Actions(p: { theme: string; source: string }) {
 export function SearchHelp(p: { empty: string; slow: string; retry: string }) {
   return (
     <template id='search-help'>
-      <p class='search-empty'>{p.empty}</p>
-      <p class='search-slow' role='status'>
-        {p.slow} <button type='button'>{p.retry}</button>
+      <p class='search-help' role='status'>
+        <span class='search-empty'>{p.empty}</span>
+        <span class='search-slow'>{p.slow}</span>
+        <button type='button'>{p.retry}</button>
       </p>
     </template>
   );
@@ -58,8 +59,8 @@ export function header({ lang }: { lang: string }) {
     Identity({ home: zh ? '/zh/' : '/' }) +
     SearchHelp({
       empty: zh
-        ? '试试更短的关键词，或切换到英文文档再搜索。'
-        : 'Try fewer words or switch to the Chinese docs.',
+        ? '试试更短的关键词，或切换到英文文档。如果刚才网络中断，索引可能没有加载完整。'
+        : 'Try fewer words or switch to the Chinese docs. A dropped connection can also leave the index incomplete.',
       slow: zh
         ? '搜索仍未完成。检查网络后刷新页面，或关闭搜索，从目录继续阅读。'
         : 'Still searching? Check your connection and reload, or close search to browse the sidebar.',

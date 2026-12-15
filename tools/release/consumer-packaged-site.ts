@@ -169,19 +169,27 @@ async function verifyDocumentation(output: string) {
             document.querySelector('.oros-pages a[aria-current="page"]')?.getAttribute('href') ===
               '/guide.html' && scrollY === 0,
         );
-        const offline = await browser.newPage({ viewport: { width: 390, height: 780 } });
-        offline.setDefaultTimeout(8000);
-        await offline.route('**/pagefind-entry.json*', (request) => request.abort());
-        await offline.goto(server.origin + '/zh/index.html');
-        await offline.locator('pagefind-modal-trigger button').click();
-        await offline.getByRole('searchbox').fill('部署');
-        const reload = offline.getByRole('button', { name: '刷新页面' });
-        await reload.waitFor();
-        await offline.unrouteAll();
-        await Promise.all([offline.waitForEvent('load'), reload.click()]);
-        await offline.locator('pagefind-modal-trigger button').click();
-        await offline.getByRole('searchbox').fill('部署');
-        await offline.locator('pagefind-results a[href="/zh/deploy.html"]').first().waitFor();
+        for (const resource of ['**/pagefind-entry.json*', '**/*.pf_index']) {
+          const offline = await browser.newPage({ viewport: { width: 390, height: 780 } });
+          offline.setDefaultTimeout(8000);
+          await offline.route(resource, (request) => request.abort());
+          await offline.goto(server.origin + '/zh/index.html');
+          await offline.locator('pagefind-modal-trigger button').click();
+          await offline.getByRole('searchbox').fill('部署');
+          const reload = offline.getByRole('button', { name: '刷新页面' });
+          await reload.waitFor();
+          const help = offline.locator('.search-help');
+          assert.match(
+            await help.innerText(),
+            resource.endsWith('pf_index') ? /索引可能没有加载完整/ : /搜索仍未完成/,
+          );
+          await offline.unrouteAll();
+          await Promise.all([offline.waitForEvent('load'), reload.click()]);
+          await offline.locator('pagefind-modal-trigger button').click();
+          await offline.getByRole('searchbox').fill('部署');
+          await offline.locator('pagefind-results a[href="/zh/deploy.html"]').first().waitFor();
+          await offline.close();
+        }
         const plain = await browser.newPage({ javaScriptEnabled: false });
         await plain.goto(server.origin);
         assert.equal(await plain.locator('pagefind-modal-trigger button').isVisible(), false);
