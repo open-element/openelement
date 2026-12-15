@@ -280,3 +280,42 @@ an actual registry download with the same version and SHA-512. The first
 registry probe returned E404. Neither publication nor trusted publishing
 has been confirmed. Starter watch and preview, release evidence on the
 combined candidate and whole-system cost comparisons remain open.
+
+## Reading and authoring checkpoint following 505699aa6
+
+The Starlight-inspired shared theme retains the openElement font families
+and mark. The final local Impeccable design critique was 40/40. The
+technical audit was 20/20, including 32 axe scans without violations,
+176 visible focus movements in landscape and 80 touch layouts. Nine
+source detector findings concern the chosen Inter font or its parsing.
+Six viewport scans were empty. These samples exclude physical phones,
+screen readers and field data. Three Playwright engines checked both
+languages, keyboard results, dismissal, restored focus and navigation
+without scripts. The site guide gained more starter instructions later.
+
+505699aa6 totaled 424,291 lines across 2,071 files, including 1,874 Oros
+lines. The remaining 422,417 were 171 below Alpha19 and 63 below main.
+The fresh clone passed seven checks and built production HTML. Verify
+stopped at step 5 with 6,389 passed, one failed and two skipped. The
+standalone index test needs an explicit content prefix. Restore that
+option for standalone indexing, keeping co-located Pagefind URLs relative.
+All 347 website tests passed after the change with the original test intact.
+
+- A new npm library installed one archive and ran init, build, manual,
+  preview and dev. Preview matched the built HTML byte for byte and a
+  missing page returned 404. Chromium found the API section under both
+  / and /lib/. Adding, breaking, correcting and deleting Markdown in dev
+  gave a new route, error overlay, recovery and removal under both bases.
+- An isolated website copy under the Router development server served
+  the edited guide and recovered after invalid HTML. The two successful
+  edits logged 55 page reload messages before conditional output writes
+  and two afterwards. The new Vite plugin uses the existing server watcher.
+  Configuration changes require restarting dev.
+- Workspace 2d4c70d32352 installed local framework archives in isolation.
+  Its 270 tests, typecheck, 25 migration digests and 13-page build passed.
+  Local navigation, sign-in markup and notes persistence worked on all
+  three engines. Four authenticated routes returned 500 without Supabase
+  settings in both the Alpha19 control and candidate. Both exceed the app's
+  120 KiB aggregate JS budget. Raw JS went from 141,201 to 143,065 bytes,
+  gzip level 9 from 46,867 to 47,433. This is a regression to investigate.
+  Match archive digests before attributing this result to a later commit.

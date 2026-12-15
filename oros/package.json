@@ -19,7 +19,8 @@
     "./highlight": "./highlight.mjs",
     "./highlight.css": "./highlight.css",
     "./manual": "./manual.mjs",
-    "./agent-docs.json": "./agent-docs.json"
+    "./agent-docs.json": "./agent-docs.json",
+    "./vite": "./vite.mjs"
   },
   "files": [
     "CHANGELOG.md",
@@ -39,7 +40,9 @@
     "agent-docs",
     "agent-docs.json",
     "cli.mjs",
-    "core.mjs"
+    "core.mjs",
+    "vite.mjs",
+    "vite.d.mts"
   ],
   "peerDependencies": {
     "@doc-kit/core": ">=1.4.1"
@@ -55,7 +58,8 @@
     "pagefind": ">=1.5.2",
     "semver": ">=7.8.5",
     "unist-util-visit": ">=5.0.0",
-    "shiki": ">=4.5.0"
+    "shiki": ">=4.5.0",
+    "vite": ">=8.1.6"
   },
   "bin": {
     "oros": "./cli.mjs"

@@ -1,7 +1,8 @@
 /** Derive article page modules and their test inventory from localized content. */
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readIfPresent } from './lib/generated-files.ts';
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { collectionData } from '../app/data/articles.ts';
 import { articleCollections } from '../content-collections.ts';
@@ -227,14 +228,6 @@ export function managedDirectories(): Map<string, number> {
   return dirs;
 }
 
-async function readIfPresent(path: string): Promise<string | undefined> {
-  try {
-    return await readFile(path, 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Write or check every planned artifact. Only runs as the entry module: the
  * file also exports its pure rules for tests, and importing them must never
@@ -310,15 +303,15 @@ async function main(): Promise<void> {
     }
     console.log(`article routes check passed (${routes.length} article(s)).`);
   } else {
-    for (const [rel, content] of expected) {
+    for (const rel of drift) {
       const path = join(siteRoot, rel);
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, content);
+      await writeFile(path, expected.get(rel)!);
     }
     for (const rel of stale) await rm(join(siteRoot, rel));
     console.log(
-      `article routes written: ${routes.length} article(s) -> ${routes.length} route module(s) ` +
-        `and the route table${stale.length > 0 ? `; ${stale.length} stale file(s) removed` : ''}.`,
+      `article routes checked: ${routes.length} article(s) -> ${routes.length} route module(s) ` +
+        `and the route table, ${drift.length} updated${stale.length > 0 ? `; ${stale.length} stale file(s) removed` : ''}.`,
     );
   }
 }

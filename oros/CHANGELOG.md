@@ -5,6 +5,8 @@
 First release candidate for library authors. Generate static HTML, a bilingual
 site or offline package records from Doc Kit Core metadata. The site and CLI
 share article rendering, navigation, heading IDs and the machine index.
+One install provides init, dev, build, preview and manual commands.
+The Vite plugin watches content on an existing Router development server.
 The reference target renders structured API and diagnostic records.
 
 Requires Node.js 24.2 or later for generation. The HTML target uses Element.

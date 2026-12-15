@@ -49,7 +49,14 @@ export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
     publishConfig !== undefined
   )
     throw Error('Oros requires its canonical repository and no publishConfig overrides');
-  for (const key of ['./generator', './manual', './reference', './highlight', './highlight.css']) {
+  for (const key of [
+    './generator',
+    './manual',
+    './reference',
+    './vite',
+    './highlight',
+    './highlight.css',
+  ]) {
     if (typeof exports[key] !== 'string' || !read(exports[key].slice(2))) {
       throw new Error(`Oros archive is missing ${key}`);
     }

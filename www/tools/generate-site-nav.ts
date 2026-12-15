@@ -28,10 +28,10 @@
  * `--check` regenerates in memory and fails on drift. The module is generated
  * (gitignored) and rebuilt before the site build.
  */
+import { syncModules } from './lib/generated-files.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
-import process from 'node:process';
+import { readdir, readFile } from 'node:fs/promises';
 import { collectionData } from '../app/data/articles.ts';
 import { fileToRoutePath } from '../lib/route-path.ts';
 import { articleCollections } from '../content-collections.ts';
@@ -301,23 +301,4 @@ if (staleZhKeys.length > 0) {
 }
 
 const generated = render(sections, routes);
-const check = process.argv.slice(2).includes('--check');
-
-if (check) {
-  let current = '';
-  try {
-    current = await readFile(outFile, 'utf8');
-  } catch {
-    // Missing file is drift; fall through to the mismatch path.
-  }
-  if (current !== generated) {
-    console.error(
-      'site nav drift: regenerate with pnpm --filter @openelement/www run generate:nav',
-    );
-    process.exit(1);
-  }
-  console.log('site nav check passed.');
-} else {
-  await writeFile(outFile, generated);
-  console.log(`site nav written: ${routes.length} routes, ${sections.size} sections.`);
-}
+await syncModules('nav', new Map([[outFile, generated]]));

@@ -267,6 +267,9 @@ importers:
       unist-util-visit:
         specifier: '>=5.0.0'
         version: 5.1.0
+      vite:
+        specifier: '>=8.1.6'
+        version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
 
   packages/compiler:
     dependencies:

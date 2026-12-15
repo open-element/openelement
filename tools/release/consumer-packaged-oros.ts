@@ -78,6 +78,26 @@ Done.
     npm(author, 'exec', '--offline', '--', 'oros', command);
   await readFile(join(author, 'dist/start.html'));
   await readFile(join(author, 'dist/agent-docs/start.json'));
+  // Scaffold beside the existing docs. Re-running init must preserve edits.
+  const starter = join(author, 'starter');
+  await mkdir(starter);
+  const cli = (command: string) =>
+    execFileSync(
+      process.execPath,
+      [join(author, 'node_modules/@openelement/oros/cli.mjs'), command],
+      { cwd: starter, stdio: 'pipe' },
+    );
+  cli('init');
+  const config = join(starter, 'oros.config.mjs');
+  await writeFile(config, (await readFile(config, 'utf8')).replace("base:'/'", "base:'/library/'"));
+  assert.throws(() => cli('init'));
+  cli('build');
+  const first = await readFile(join(starter, 'dist/index.html'), 'utf8');
+  assert.ok(
+    first.includes('href="/library/zh/index.html"') && first.includes('src="/library/oros.js"'),
+  );
+  assert.ok((await readFile(join(starter, 'dist/api.html'), 'utf8')).includes('class="shiki'));
+  await readFile(join(starter, 'dist/pagefind/pagefind-entry.json'));
   // An existing Doc Kit project can also compose the targets with JSON.
   npm(author, 'install', '-D', '@doc-kit/cli@1.1.3', '@doc-kit/core@1.4.1');
   const generate = () =>

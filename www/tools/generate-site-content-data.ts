@@ -15,13 +15,14 @@
  *
  * `--check` regenerates in memory and fails on drift.
  */
+import { syncModules } from './lib/generated-files.ts';
 import { loadCollections, writeCollectionDataModule } from '../lib/content.ts';
 import { highlightSiteCode } from '../lib/markdown.ts';
 import { quickstartCommandCount } from '../lib/quickstart.ts';
 import { parseNpmTagObservation } from '../lib/npm-tag-observation.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 
 const siteRoot = fileURLToPath(new URL('../../www/', import.meta.url));
@@ -285,26 +286,4 @@ export const contentMeta: Record<string, { en: string; zh: string }> = ${JSON.st
 `,
 );
 
-if (process.argv.slice(2).includes('--check')) {
-  const drifted: string[] = [];
-  for (const [path, expected] of outputs) {
-    let current = '';
-    try {
-      current = await readFile(path, 'utf8');
-    } catch {
-      // Missing file is drift; fall through to the mismatch path.
-    }
-    if (current !== expected) drifted.push(path);
-  }
-  if (drifted.length > 0) {
-    console.error(
-      'site content data drift: regenerate with pnpm --filter @openelement/www run generate:content',
-    );
-    for (const path of drifted) console.error(`  ${path}`);
-    process.exit(1);
-  }
-  console.log('site content data check passed.');
-} else {
-  for (const [path, output] of outputs) await writeFile(path, output);
-  console.log(`site content data written: ${outputs.size} modules.`);
-}
+await syncModules('content', outputs);

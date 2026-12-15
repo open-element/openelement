@@ -9,6 +9,25 @@ translationKey: guide
 
 Give a reader who switches languages the same page in translation. Then add a header and a search index without making navigation depend on JavaScript.
 
+## Start from the example
+
+For a new project without a `docs` directory, install Oros and run
+`npx oros init`. It creates English and Chinese pages, an API example
+and one `oros.config.mjs`. Existing files stay untouched.
+
+Run `npx oros dev` to edit Markdown. If a link breaks, correct the target
+and save again. The preview reloads after a successful build. Set
+`base` in the configuration to your deployment directory, such as
+`/library/`. Restart dev after changing the config.
+
+```sh
+npx oros build
+npx oros preview
+```
+
+Preview serves your last build. Stop it with Ctrl+C. The remaining
+instructions show how to configure an existing project.
+
 ## Pair the pages
 
 Start with the [first site](./index.md). Replace the front matter above the first heading of `docs/index.md`.

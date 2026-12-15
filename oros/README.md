@@ -10,6 +10,30 @@ npx oros build
 npx oros manual
 ```
 
+For a new project, `npx oros init` writes bilingual Markdown, an API
+example and one `oros.config.mjs`. It refuses to overwrite an existing
+docs directory or config. Add the following scripts to your project.
+
+```json
+{
+  "scripts": {
+    "dev": "oros dev",
+    "build": "oros build",
+    "preview": "oros preview",
+    "manual": "oros manual"
+  }
+}
+```
+
+The default export of `oros.config.mjs` takes the same options as
+`buildSite`. Set `base: '/library/'` for a nested deployment. Dev watches
+`docs/` and the configured asset directory, rebuilding into a temporary
+directory. Restart dev after changing the configuration. Preview serves
+the last build. The manual command shares the input and output settings.
+With Router, add `watchContent(paths, rebuild)` from
+`@openelement/oros/vite` alongside `openElement()` in the Vite plugins.
+The async rebuild callback generates the host's content modules on edits.
+
 If your project already uses the Doc Kit CLI, you can add both targets
 alongside JSON. Use a compatible shared Core (>=1.4.1).
 

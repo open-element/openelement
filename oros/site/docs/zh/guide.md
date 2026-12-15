@@ -9,6 +9,19 @@ translationKey: guide
 
 让读者切换语言后仍能读到同一篇文档，再添加页头和搜索索引。即使 JavaScript 不可用，页面之间也应该能正常跳转。
 
+## 从示例开始
+
+如果新项目还没有 `docs` 目录，安装 Oros 后运行 `npx oros init`。它会生成中英文页面、API 示例和一份 `oros.config.mjs`，保留已有文件。
+
+运行 `npx oros dev` 后编辑 Markdown。如果链接有误，修正后再次保存，构建成功后页面会自动刷新。把配置中的 `base` 设为部署目录，例如 `/library/`。修改配置后重启开发服务器。
+
+```sh
+npx oros build
+npx oros preview
+```
+
+预览使用最近一次构建的产物。按 Ctrl+C 停止。下面介绍如何在已有项目中配置双语文档。
+
 ## 配对译文
 
 接着[第一个站点](./index.md)的示例，将 `docs/index.md` 首个标题之前的元数据替换为以下内容，并把正文改为英文。

@@ -50,7 +50,8 @@ const ui = /^pagefind-(?:(?:modular|component)-)?ui\.(?:css|js)$/;
 const stale =
   /^(?:fragment\/[^/]+\.pf_fragment|index\/[^/]+\.pf_index|pagefind\.[^/]+\.pf_meta|wasm\.[^/]+\.pagefind)$/;
 
-export async function indexSite(root) {
+export async function indexSite(root, base = '/') {
+  if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw Error('Oros: expected a root-relative base directory');
   const { createIndex, close } = await import('pagefind');
   const { index, errors } = await createIndex();
   try {
@@ -65,8 +66,9 @@ export async function indexSite(root) {
       const sourcePath = relative(root, path).replaceAll('\\', '/');
       const html = await readFile(path, 'utf8');
       const content = separateAdjacentText(html.replace(/<\/?template[^>]*>/g, ''));
-      // Pagefind derives the deployment base from its script URL in the browser.
-      const result = await index.addHTMLFile({ sourcePath, content });
+      // A separately hosted index can name a content prefix. Co-located sites
+      // leave it empty because Pagefind already infers it from the script URL.
+      const result = await index.addHTMLFile({ sourcePath: base.slice(1) + sourcePath, content });
       if (result.errors.length) throw Error(path + ': ' + result.errors.join(', '));
     }
     // getFiles resolves complete bytes. No staging tree or copy-completion polling.

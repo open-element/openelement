@@ -40,4 +40,5 @@ declare const generator: {
 export default generator;
 export function indexSite(
   root: string,
+  base?: string,
 ): Promise<Record<string, { hash: string; wasm: string | null; page_count: number }>>;
