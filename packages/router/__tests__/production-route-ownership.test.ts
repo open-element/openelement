@@ -12,6 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Hono } from 'hono';
+import { createHonoAdapter } from '../src/hono-adapter.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { reservePort, runProcess } from '../../../tools/release/consumer-packaged-process.ts';
 import {
@@ -115,6 +117,10 @@ export default {
 export const getStaticPaths = () => [{ slug: 'pinned' }, { slug: 'other' }];
 export function News() { return <main>Generated news</main>; }
 export default definePage(News);`,
+  );
+  await write(
+    'app/routes/api/context.ts',
+    `export default ({ env, platform }) => Response.json([env.DEPLOY, platform?.props?.region]);`,
   );
   await write(
     'app/routes/api/items/[id].ts',
@@ -224,6 +230,7 @@ test('oe build keeps file APIs private and dispatches them through the Nitro ent
       paramNames: [],
       hasAction,
     })),
+    { path: '/api/context', filePath: 'api/context.ts' },
     { path: '/api/items/:id', filePath: 'api/items/[id].ts' },
   ]);
   await expect(stat(join(root, 'dist-public/server'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -231,6 +238,24 @@ test('oe build keeps file APIs private and dispatches them through the Nitro ent
   const send: Send = (path, init) => fetch(`${origins.build}${path}`, init);
   await checkApi(send);
   await checkPageOwners(send);
+});
+
+test('the Hono mount forwards host context through the composed production entry', async () => {
+  const { openElementHandler } = await import(
+    pathToFileURL(join(root, 'dist/server/entry.js')).href
+  );
+  const child = await createHonoAdapter((request, env, platform) =>
+    openElementHandler(request, { env, platform }),
+  );
+  const app = new Hono().route('/api', child);
+  const response = await app.fetch(
+    new Request('https://app.test/api/context'),
+    { DEPLOY: 'live' },
+    { props: { region: 'east' }, waitUntil() {}, passThroughOnException() {} },
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get('x-fixture-middleware')).toBe('inner, outer');
+  expect(await response.json()).toEqual(['live', 'east']);
 });
 
 async function bootProductionServer(disableCsrf = false) {

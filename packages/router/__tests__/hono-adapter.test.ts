@@ -1,10 +1,7 @@
 /**
  * Unit tests for the single Hono adapter (#1560): the one opt-in seam that
- * resolves the optional `hono` peer. The generated entry's default export and
- * `openElementHandler` satisfy WinterCgHandler directly, so mounting must be
- * pure per-request delegation — the raw request, the host env, and (when the
- * host runtime provides one) the execution context, with no dialect
- * translation in either direction.
+ * resolves the optional `hono` peer. The production route fixture separately
+ * covers the context bridge from these arguments to the generated handler.
  */
 import { expect, test } from 'vitest';
 import { createHonoAdapter } from '../src/hono-adapter.ts';

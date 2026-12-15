@@ -3,18 +3,9 @@
  *
  * The #152 product-router positioning, restored: Hono is an OPTIONAL HTTP
  * adapter, not the generated entry's composition engine. The generated
- * server entry speaks only the dialect-free WinterCG shape
- * `(request, env?, platform?) => Promise<Response>`; this module is the one
- * opt-in seam for consumers that mount their server inside a Hono app
- * (a Hono `route()` mount, `@hono/node-server` hosting, an existing Hono
- * middleware tree). `hono` is an optional peer: importing this module is
- * the only thing that resolves it, and a consumer that never opts in never
- * needs it installed.
- *
- * The adapter is intentionally thin — P1: Hono's own `app.fetch` IS the
- * WinterCG shape, so mounting is a per-request delegation, not a dialect
- * translation. The generated entry's default export and its
- * `openElementHandler` both satisfy {@linkcode WinterCgHandler} directly.
+ * server entry exposes a composed handler with a single context object.
+ * Pass it through the explicit context bridge shown below. Browser and
+ * non-Hono consumers do not load the optional peer.
  */
 
 import type { OpenElementError } from '@openelement/protocol/errors';
@@ -26,7 +17,7 @@ import {
   serveError,
 } from './internal/error-codes.ts';
 
-/** The WinterCG request handler the generated entries export. */
+/** The three-argument Fetch handler accepted by the Hono adapter. */
 export type WinterCgHandler = (
   request: Request,
   env?: Record<string, unknown>,
@@ -62,14 +53,16 @@ function honoLoadError(cause: unknown): OpenElementError {
 /**
  * Wraps a WinterCG handler in a Hono app: every method and path delegates
  * to the handler with the host's env binding and — when the host runtime
- * provides one — its execution context. The generated entry's
- * `openElementRuntimeAdapter` and default export plug in unmodified:
+ * provides one — its execution context. Use the generated entry's named
+ * handler to include `middleware.use`. It takes one context object as its
+ * second argument. The default export is an app object.
  *
  * ```ts
  * import { createHonoAdapter } from '@openelement/router/hono';
- * import openElement from './dist/server/entry.js';
- * const app = await createHonoAdapter(openElement);
- * export default app;
+ * import { openElementHandler } from './dist/server/entry.js';
+ * export default await createHonoAdapter((request, env, platform) =>
+ *   openElementHandler(request, { env, platform }),
+ * );
  * ```
  *
  * @throws a classifiable `OpenElementError`. A missing optional `hono` peer

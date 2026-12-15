@@ -101,6 +101,26 @@ policy). `hono` is an optional peer: the one adapter,
 WinterCG handler inside a consumer's own Hono app and is the only module
 that resolves it. With Hono 5 or later installed, the returned app exposes the peer’s typed `fetch` method.
 
+### Mount a generated server in Hono
+
+After `oe build`, import the named handler from the request-time bundle.
+It runs the configured `middleware.use` chain and accepts a single context
+object. Forward both Hono arguments into that object to preserve environment
+bindings and the host execution context.
+
+```js
+import { createHonoAdapter } from '@openelement/router/hono';
+import { openElementHandler } from './dist/server/entry.js';
+
+export default await createHonoAdapter((request, env, platform) =>
+  openElementHandler(request, { env, platform }),
+);
+```
+
+The default export of `entry.js` is an app object. Calling its `.fetch`
+directly bypasses the outer fetch middleware. Existing three-argument Fetch
+handlers can be passed directly to `createHonoAdapter`.
+
 ## Lifecycle CLI
 
 Generated applications build and serve through the `openelement` bin this
