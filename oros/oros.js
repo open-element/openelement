@@ -51,7 +51,9 @@ function enhanceArticle(signal) {
     };
     let active;
     const markSection = () => {
-      const end = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+      const end =
+        window.scrollY > 0 &&
+        window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
       const current = end
         ? links.at(-1)
         : links[
@@ -63,10 +65,7 @@ function enhanceArticle(signal) {
       if (summary.textContent !== label) summary.textContent = label;
       if (current === active) return;
       for (const link of translations) {
-        link.hash =
-          current && link.dataset.sections.split(' ').includes(current.hash.slice(1))
-            ? current.hash
-            : '';
+        link.hash = link.dataset.sections.split(' ')[links.indexOf(current)] ?? '';
       }
       active?.removeAttribute('aria-current');
       current?.setAttribute('aria-current', 'location');

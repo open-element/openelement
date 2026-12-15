@@ -27,6 +27,8 @@ export function buildSite(
     output?: string;
     base?: string;
     search?: boolean;
+    /** Match translated sections by position when outlines have the same length and IDs differ. */
+    alignedSections?: boolean;
     /** Partial UI translations by BCP 47 locale. Pagefind localizes its own dialog. */
     labels?: Record<
       string,
