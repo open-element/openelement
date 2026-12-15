@@ -14,15 +14,10 @@ import {
   type FunctionModelComponent,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import {
-  componentProjectsChildren,
-  lightSlotAnchorsEnabled,
-  ssrSlotAnchorOrdinals,
-} from './structure.ts';
+import { lightSlotAnchorsEnabled, ssrSlotAnchorOrdinals } from './structure.ts';
 import { SSR_SUFFIX, type LeafEmissionContext } from './emission.ts';
 import { emitDynamicSsrFunction } from './server-producer.ts';
-import type { SsrEmission } from './server-state.ts';
-import { failedSsr, ssrEmitState } from './server-state.ts';
+import { createEmitState, failedSsr, type SsrEmission } from './component-state.ts';
 import { staticSsrDirectory, staticSsrExpression } from './server-static.ts';
 
 /**
@@ -82,15 +77,7 @@ export function emitSsrFunction(
   // emission site is reached at all.
   // The static walk can refuse a later node after emitting earlier fragments.
   const staticHelpers = new EmissionHelpers();
-  const state = ssrEmitState(
-    component,
-    file,
-    component.propsParam,
-    componentByName,
-    emission,
-    componentProjectsChildren(component),
-    staticHelpers,
-  );
+  const state = createEmitState(component, file, componentByName, emission, staticHelpers, 'ssr');
   const enabled = lightSlotAnchorsEnabled(state, lightRoot);
   if (state.diagnostics.length > 0) return failedSsr(state);
   // The SSR producers INLINE conditions and list templates (mount/claim emit

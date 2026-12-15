@@ -63,10 +63,15 @@ export function recipeMap(component: FunctionModelComponent): Map<string, Functi
   return new Map(component.recipes.map((recipe) => [recipe.id, recipe] as const));
 }
 
-export function declaredRecipeIdSet(component: FunctionModelComponent): Set<string> {
+export function declaredRecipeIdSet(
+  component: FunctionModelComponent,
+  names?: Set<string>,
+): Set<string> {
   const ids = new Set<string>();
   for (const resource of component.resources) {
-    if (resource.recipeId !== null) ids.add(resource.recipeId);
+    if (resource.recipeId === null) continue;
+    ids.add(resource.recipeId);
+    names?.add(resource.name);
   }
   return ids;
 }

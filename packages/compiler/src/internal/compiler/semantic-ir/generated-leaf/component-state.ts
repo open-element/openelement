@@ -1,22 +1,14 @@
-/**
- * The SSR emission record and the `EmitState` it is built from.
- *
- * Split from `server-emission.ts` (Alpha18 L1): every SSR producer returns the
- * same four-field record (`lines`/`diagnostics`/`segments`/`placements`), and
- * `ssrEmitState` is the one constructor of the state the producers write into.
- * The mount-only fields stay inert here; keeping the constructor beside the
- * record makes that contract explicit in one place.
- */
-
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
-import { declaredRecipeIdSet, textSlotOrdinals } from './structure.ts';
+import { componentProjectsChildren, declaredRecipeIdSet, textSlotOrdinals } from './structure.ts';
 import {
   type LeafEmissionContext,
   type ExpressionPlacement,
   type EmitState,
+  type RetentionPlan,
+  INTERNAL_PREFIX,
   MOUNT_SCOPE,
   MOUNT_HOST,
   SSR_CHILDREN_RENDER,
@@ -40,19 +32,30 @@ export interface SsrEmission {
   readonly placements: readonly ExpressionPlacement[];
 }
 
-/**
- * A fresh `EmitState` for SSR. SSR uses only the expression placement/segment
- * machinery and the binding declaration; the mount-only fields stay inert.
- */
-export function ssrEmitState(
+type EmitPhase =
+  | 'ssr'
+  | ({
+      retention: RetentionPlan | null;
+      crossModuleChildren: boolean;
+      projectionOwnState: boolean;
+    } & (
+      | { kind: 'mount'; claimable: boolean }
+      | { kind: 'claim'; sharedCursor: boolean; styleLinkPrefix: boolean }
+    ));
+
+/** Each phase owns fresh output buffers, bindings, counters and recipe maps. */
+export function createEmitState(
   component: FunctionModelComponent,
   file: string,
-  propsName: string | null,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
   emission: LeafEmissionContext,
-  projectsChildren: boolean,
   helpers: EmissionHelpers,
+  phase: EmitPhase,
 ): EmitState {
+  const client = phase === 'ssr' ? null : phase;
+  const retention = client?.retention ?? null;
+  const projectsChildren = componentProjectsChildren(component);
+  const recipeNames = new Set<string>();
   return {
     component,
     emission,
@@ -67,43 +70,43 @@ export function ssrEmitState(
     hostBindings: new Set(),
     localResources: new Set(),
     counter: { value: 0 },
-    propsName,
+    propsName: component.propsParam,
     requiresPropsChanged: false,
     segments: [],
     placements: [],
     segmentKeys: new Set(),
     scopeVar: MOUNT_SCOPE,
     hostVar: MOUNT_HOST,
-    // Composition SSR consumes the SAME model links the mount/claim use: the
-    // component map for a component reference and the declared recipe ids for
-    // an insertion site. It never re-derives them.
     componentByName,
-    declaredRecipeIds: declaredRecipeIdSet(component),
-    recipeNames: new Set(),
+    declaredRecipeIds: declaredRecipeIdSet(
+      component,
+      client?.kind === 'mount' ? recipeNames : undefined,
+    ),
+    recipeNames,
     recipeVars: new Map(),
     entryNames: new Set(),
     refreshStack: [],
     listDepth: 0,
     recipeDepth: 0,
-    childrenRecipeVar: null,
+    childrenRecipeVar: client && projectsChildren ? `${INTERNAL_PREFIX}childrenRecipe` : null,
     ssrRecipeVars: new Map(),
-    ssrChildrenRenderVar: projectsChildren ? SSR_CHILDREN_RENDER : null,
+    ssrChildrenRenderVar: !client && projectsChildren ? SSR_CHILDREN_RENDER : null,
     directorySource: `${file}#${component.name}`,
-    claimCursorShared: false,
-    claimStyleLinkPrefix: false,
+    claimCursorShared: client?.kind === 'claim' && client.sharedCursor,
+    claimStyleLinkPrefix: client?.kind === 'claim' && client.styleLinkPrefix,
     claimAdoptedVar: null,
     claimActivationVar: null,
-    emitDirectoryMarkers: false,
-    emitTextBoundaries: true,
+    emitDirectoryMarkers: client?.kind === 'mount' && client.claimable,
+    emitTextBoundaries: client?.kind !== 'mount' || client.claimable,
     textOrdinals: textSlotOrdinals(component.roots),
     claimEntry: null,
-    // SSR producers never mount a logical instance: no ledger text.
-    retention: null,
-    retainBody: false,
-    leafBody: false,
-    retainsChildren: false,
+    retention,
+    retainBody: retention?.rootName === component.name,
+    leafBody: retention?.leafBodies.has(component.name) === true,
+    retainsChildren: retention?.retainingBodies.has(component.name) === true,
     claimTimeRecipeDepth: 0,
-    crossModuleChildren: false,
+    crossModuleChildren: client?.crossModuleChildren ?? false,
+    projectionOwnState: client?.projectionOwnState ?? false,
   };
 }
 

@@ -17,6 +17,7 @@
  * (entry -> families, walk -> contract/shared primitives only).
  */
 
+import { createEmitState } from './component-state.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
@@ -43,13 +44,10 @@ import {
 import { collectComponentLocals } from './resource-locals.ts';
 import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
 import {
-  textSlotOrdinals,
   staticElementDirectory,
   type ClaimContext,
   assertTextBoundaryContext,
   componentClaimable,
-  componentProjectsChildren,
-  declaredRecipeIdSet,
 } from './structure.ts';
 import {
   emitSetupAlias,
@@ -182,57 +180,15 @@ export function emitClaimFunction(
   const context = inherited ? 'inherited' : 'html';
   const rootDirectory = inherited ? null : staticElementDirectory(component.roots);
   const useShared = sharedClaimCursor && rootDirectory === null;
-  const projectsChildren = componentProjectsChildren(component);
   const propsName = component.propsParam;
-  const state: EmitState = {
-    component,
-    emission,
-    helpers,
-    usesPropSelector: false,
-    lines: [],
-    physicalLine: 0,
-    indent: 1,
-    diagnostics: [],
-    requiredBindings: new Set(),
-    requiredProps: new Set(),
-    hostBindings: new Set(),
-    localResources: new Set(),
-    counter: { value: 0 },
-    propsName,
-    requiresPropsChanged: false,
-    segments: [],
-    placements: [],
-    segmentKeys: new Set(),
-    scopeVar: MOUNT_SCOPE,
-    hostVar: MOUNT_HOST,
-    componentByName,
-    declaredRecipeIds: declaredRecipeIdSet(component),
-    recipeNames: new Set(),
-    recipeVars: new Map(),
-    entryNames: new Set(),
-    refreshStack: [],
-    listDepth: 0,
-    recipeDepth: 0,
-    childrenRecipeVar: projectsChildren ? `${INTERNAL_PREFIX}childrenRecipe` : null,
-    ssrRecipeVars: new Map(),
-    ssrChildrenRenderVar: null,
-    directorySource: `${file}#${component.name}`,
-    claimCursorShared: useShared,
-    claimStyleLinkPrefix: claimStyleLinkPrefix && rootComponent,
-    claimAdoptedVar: null,
-    claimActivationVar: null,
-    emitDirectoryMarkers: false,
-    emitTextBoundaries: true,
-    textOrdinals: textSlotOrdinals(component.roots),
-    claimEntry: null,
+  const state = createEmitState(component, file, componentByName, emission, helpers, {
+    kind: 'claim',
+    sharedCursor: useShared,
+    styleLinkPrefix: claimStyleLinkPrefix && rootComponent,
     retention,
-    retainBody: retention !== null && retention.rootName === component.name,
-    leafBody: retention?.leafBodies.has(component.name) === true,
-    retainsChildren: retention?.retainingBodies.has(component.name) === true,
-    claimTimeRecipeDepth: 0,
     crossModuleChildren,
     projectionOwnState,
-  };
+  });
   if (!assertTextBoundaryContext(state, component.roots)) {
     return {
       lines: [],

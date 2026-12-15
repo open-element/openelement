@@ -29,7 +29,6 @@ import {
   type SlotAnchors,
   normalizeTextRuns,
   textSlotOrdinals,
-  componentProjectsChildren,
   referencedRecipeIds,
   assertTextBoundaryContext,
   treeHasComposition,
@@ -68,8 +67,7 @@ import {
   emitContextProviders,
   SSR_CONTEXT_PARAM,
 } from './instance-emission.ts';
-import type { SsrEmission } from './server-state.ts';
-import { failedSsr, ssrEmitState } from './server-state.ts';
+import { createEmitState, failedSsr, type SsrEmission } from './component-state.ts';
 import { emitDynamicSsrNodes } from './server-walk.ts';
 import { emitDynamicSsrElement } from './server-element.ts';
 import { type SsrNodeHandlers, type SsrNodeWalk } from './server-walk-contract.ts';
@@ -329,17 +327,9 @@ export function emitDynamicSsrFunction(
   ssrPropsSource: string | null = null,
 ): SsrEmission | null {
   const propsName = component.propsParam;
-  const projectsChildren = componentProjectsChildren(component);
   const composition = treeHasComposition(component.roots);
-  const state = ssrEmitState(
-    component,
-    file,
-    propsName,
-    componentByName,
-    emission,
-    projectsChildren,
-    helpers,
-  );
+  const state = createEmitState(component, file, componentByName, emission, helpers, 'ssr');
+  const projectsChildren = state.ssrChildrenRenderVar !== null;
   state.crossModuleChildren = crossModuleChildren;
   if (elementRootBinding) state.elementRootBinding = true;
   if (!assertTextBoundaryContext(state, component.roots)) return failedSsr(state);
