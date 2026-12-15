@@ -86,9 +86,14 @@ async function verifyDocumentation(output: string) {
           await page.keyboard.insertText(query);
         };
         await search('missing');
-        await page.waitForFunction(() =>
-          document.querySelector('pagefind-summary')?.textContent?.includes('missing'),
-        );
+        await page.waitForFunction(() => {
+          const empty = document.querySelector('.pf-results[aria-busy="false"]:empty');
+          return (
+            empty &&
+            document.querySelector('pagefind-summary')?.textContent?.includes('missing') &&
+            getComputedStyle(empty, '::after').content.includes('试试更短的关键词')
+          );
+        });
         await page.keyboard.press('Escape');
         await page.waitForFunction(() =>
           document.activeElement?.matches('pagefind-modal-trigger button'),

@@ -31,6 +31,12 @@
 .actions > :hover, .oros-copy:hover { color: var(--accent); background: var(--wash) }
 .sun, [data-theme="dark"] .moon { display: none }
 [data-theme="dark"] .sun { display: inline }
+/* Keep the matching passage next to its heading, once per result. */
+pagefind-results .pf-result:has(.pf-heading-chip) .pf-result-excerpt { display: none !important }
+pagefind-results :is(.pf-result-excerpt, .pf-heading-excerpt) {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
 header [hreflang] { gap: .65rem }
 header [hreflang]::before { content: ""; height: 1.3rem; border-left: 1px solid var(--edge) }
 
@@ -44,4 +50,13 @@ header [hreflang]::before { content: ""; height: 1.3rem; border-left: 1px solid 
   .brand { font-size: 1.24rem; gap: .35rem }
   .brand::before { width: 1.7rem }
   header [hreflang] { gap: .35rem; font-size: .8125rem }
+}
+
+pagefind-modal-body:has(.pf-summary:not(:empty)) .pf-results[aria-busy="false"]:empty::after {
+  content: "Try fewer words or switch to the Chinese docs.";
+  color: var(--text);
+  font-size: .9rem;
+}
+:lang(zh) pagefind-modal-body:has(.pf-summary:not(:empty)) .pf-results[aria-busy="false"]:empty::after {
+  content: "试试更短的关键词，或切换到英文文档再搜索。";
 }
