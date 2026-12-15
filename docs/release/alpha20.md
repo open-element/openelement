@@ -812,3 +812,81 @@ Three consecutive focused runs passed all ten cases.
 
 Next run verify, release checks and retry-free browser validation from
 the combined revision. Prior green subsets are diagnostic evidence only.
+
+### Hosted platform corrections after 62722b614
+
+Local verify completed 22 steps and release:check completed all three
+groups including 52 release steps, packed publication dry runs and the
+installed site. The 664 root files passed 6,402 cases with two skips.
+The site passed 348 unit cases and 1,323 browser cases without a retry.
+Coverage passed. The size gate found zero files above the ceilings.
+A repeat of the seven-round external measurements with the same archive
+hashes used Node 26.15 and Chromium 147.0.7727.15. At 100 instances the
+native path retained 5,200 bytes, 96 gzip and zero markers. Live SSR
+medians were 691 and 698 thousand instances per second, Alpha19 then
+candidate. The six-component unified timing was 7.7 and 7.8 ms.
+Samples overlapped. No general speedup is claimed.
+
+[Base CI](https://github.com/open-element/openelement/actions/runs/49493743904)
+and [Full CI](https://github.com/open-element/openelement/actions/runs/49494884492)
+exposed failures despite local success. Retain the failed runs.
+
+- Linux WebKit reported no shadow registry. The Router and packed UI
+  tests incorrectly assumed every WebKit port behaved like macOS.
+  8960af65e probes the platform independently, pins native support on
+  Chromium and macOS WebKit and checks readable fallback elsewhere.
+  The compiler now also exercises Firefox. Three local files passed
+  27 cases and the installed UI passed three engines and React.
+- A history traversal can expose the destination URL while the old
+  document is still live. 71d198272 waits for enhancement and load,
+  checks the submit stayed in the same document and requires two new
+  document identities on traversal. Three repetitions per engine passed.
+- Hosted macOS stalled after resolving the dev signal locator. The
+  packed test now checks, removes and reconnects the unique host in one
+  page task. All twelve local cases passed with the existing deadline.
+  Neither timeout has been conclusively reproduced on the hosted runner.
+
+### Maintenance reconciliation at 71d198272
+
+The existing exercises improved from 9/13/10 to 8/12/8. Including the
+independent Oros patch still costs 10/14/11. The earlier patch exercise
+missed six manual version stamps. Building the examples from the installed
+version removes those edits. Keep qualification, protected publication
+and registry replay in the combined comparison.
+
+The following retirement groups supplement the first inventory. Count
+a shared behavior once regardless of how many files used to repeat it.
+
+| Retired work | Remaining owner and consumer proof |
+| --- | --- |
+| Separate WCAG scan and report policies | www/e2e/axe.ts, homepage and bilingual search and article suites |
+| Independent module drift and write loops | syncModules, five generator checks and missing/stale output probe |
+| Separate header pass over the partial publication | sitemap seal, installed site publication validation |
+| Second HTML attribute scan and rewrite | Oros article tree, bilingual links and anchors |
+| Handwritten content type projection | projectArticle return type, routes typecheck |
+| Article route prop list copy | route generator spread, generated route tests |
+| Second production archive inventory | artifact scanner, packed bad-member fixtures |
+| Optional marked fallback in the old article loader | Doc Kit article pipeline, clean and incremental builds |
+| Serialized API search projection | link checker over package and element data, 866 anchors per locale |
+
+The thirteen earlier retirements cover the UI decorator scan, timer reset
+literal, compiler initialization copies, repeated projection checks,
+Hono mock and peer reconstruction, archive extraction, fixture inventory,
+navigation parsing and sorting, blog projection, Pagefind staging and
+process polling. The nineteen additions cover four scoped ownership
+obligations, three TSX binding and capture rules, UI constructors, mixed
+installs and ten Oros responsibilities (scaffold, watcher, output ownership,
+self-site, manual schema, archive identity, renderer, qualification,
+protected upload and postcheck). Count the public Router static finalizer
+and the cross-port browser capability probe as additional obligations.
+That sample gives 22 retired and 21 added. The small margin depends on
+the independence of the old optional fallback. Keep the whole-system
+verdict open for independent review. The two site builds now share their
+output sequence. This avoids adding a duplicate workflow.
+
+Inventory at 71d198272 is 2,075 files, 239,597 test lines and 184,893
+other lines, 424,490 total and 17,209,599 bytes. The 116,851 non-test
+package source lines are 192 above Alpha19. Removing 2,102 Oros lines
+leaves 422,388, down 200 from Alpha19 and 92 from main. Adding back the
+110 known transferred lines leaves 90 saved since Alpha19 and 18 added
+since main. Repeat the full gates after these test-only corrections.
