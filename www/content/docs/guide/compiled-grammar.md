@@ -10,6 +10,19 @@ This guide covers modules that generate a native Custom Element. The default exp
 
 This guide uses Alpha19 as its baseline. Examples marked **Alpha20 preview** require the newer compiler. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, Alpha19 also accepts a plain `openElement` object.
 
+## Moving TSX from Alpha19 to Alpha20
+
+TypeScript checks the types. The component compiler also needs to determine which DOM updates to emit. These four cases failed to compile in Alpha19 and work in the Alpha20 preview.
+
+| What you can write | What to expect |
+| --- | --- |
+| Nested object parameters with aliases, defaults and rest | Setup reads the values once. A default runs only for `undefined`. |
+| An intrinsic JSX spread through a local conditional alias | Both branches must expose the same keys. Later attributes win. |
+| A local helper with an early return inside a returning branch | Pass reactive values as arguments so updates reach the helper. |
+| A function declared inside a list mapper | It can capture the current row index, including after a keyed reorder. |
+
+Use direct reads such as `props.label` when a property can change after setup. A destructured snapshot or an object copied during setup keeps its original values. A sparse array can be a client update, but a server property seed must survive JSON serialization. Fill missing entries before sending it to the browser.
+
 ## The laws
 
 | Law | The compiler admits | The compiler rejects |

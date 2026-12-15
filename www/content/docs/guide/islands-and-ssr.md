@@ -114,6 +114,10 @@ export default function Panel() {
 
 `scopedElements` requires a single `root: 'shadow'` owner and statically imported constructors. When the browser supports scoped registries and deferred upgrade in declarative shadow roots, each instance gets its own native registry and reuses it on reconnect. The server-rendered text stays readable with scripts disabled.
 
+To use a second card implementation, import its constructor in a different shadow island and map the same local tag there. Give the two outer islands distinct tags. Only the child name is local. The server preserves the child's HTML attributes and content. Router loads its constructor when the owning island activates.
+
+Check the actual shadow root in each target browser. In the Alpha20 tests, Chromium 147 and macOS WebKit 26.4 upgraded the local children in place. Firefox 148 and the tested Linux WebKit build showed the readable fallback. Editing a constructor in development reloads the page because a native definition cannot be replaced.
+
 If isolation is unavailable, Router preserves the content and reports the activation failure. A third-party script that registers the same tag globally can still cause the browser to upgrade those elements. Use ordinary HTML or a separate document if you cannot exclude such scripts.
 
 ## Late hosts

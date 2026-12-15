@@ -27,7 +27,22 @@ translationKey: reference
 
 完整配置见[站点指南](./guide.md)。
 
-配置 `origin` 后，Oros 用每页的规范链接生成 `sitemap.xml`。通过 `labels` 覆盖界面文案。例如 `labels: { ar: { search: 'بحث' } }` 会用于 `ar-EG` 页面。未指定的词条先查找基础语言，再回退到英文。页面的 `lang` 决定阅读方向，代码保持从左到右。
+### 发布站点地图
+
+假设文档部署在 `https://docs.example.com/library/`，在 `oros.config.mjs` 中配置以下两个字段，然后运行 `npx oros build`。
+
+```js
+export default {
+  origin: 'https://docs.example.com',
+  base: '/library/',
+};
+```
+
+`origin` 只写协议和域名，末尾不要加斜杠。使用默认输出目录时，将 `dist/` 里的内容部署到 `/library/`。打开 `https://docs.example.com/library/sitemap.xml`，核对每个地址是否与页面的规范链接一致。原文与译文各占一条记录，语言切换链接写在页面 HTML 中。本地构建时省略 `origin` 即可跳过站点地图。
+
+### 语言与阅读方向
+
+通过 `labels` 覆盖界面文案。例如 `labels: { ar: { search: 'بحث' } }` 会用于 `ar-EG` 页面。未指定的词条先查找基础语言，再回退到英文。页面的 `lang` 决定阅读方向，代码保持从左到右。
 
 ### MDX 与 Markdoc
 
