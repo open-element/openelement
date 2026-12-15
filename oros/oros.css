@@ -128,12 +128,27 @@ kbd, .oros-finder button {
   color: var(--ink);
   display: block;
   text-decoration: none;
-  font-weight: 540;
-  padding: .65rem;
+  position: relative;
+  font-weight: 600;
+  padding: .7rem 2.2rem .7rem .8rem;
+  overflow-wrap: anywhere;
   border-radius: .5rem;
 }
 .oros-finder small { display: block; font-size: .8rem; font-weight: 400; color: var(--muted) }
-.oros-finder a::after { content: "↵"; float: right; color: var(--accent); visibility: hidden }
+.oros-finder a span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: .2rem;
+  font-size: .875rem;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--text);
+}
+.oros-finder mark { color: var(--accent); background: transparent; font-weight: 650 }
+.oros-finder a:focus-visible { outline-offset: -2px }
+.oros-finder a::after { content: "↵"; position: absolute; top: .8rem; right: .85rem; color: var(--accent); visibility: hidden }
 .oros-finder a:is(:hover,:focus-visible) { background: var(--wash); color: var(--accent) }
 .oros-finder a:is(:hover,:focus-visible)::after { visibility: visible }
 

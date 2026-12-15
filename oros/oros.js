@@ -146,14 +146,15 @@ if (dialog) {
           page.sub_results?.length
             ? page.sub_results.map((section) => ({
                 url: section.url,
-                exact: exact(section.excerpt),
+                excerpt: section.excerpt,
                 title: section.title || page.meta.title,
                 context:
                   section.title && section.title !== page.meta.title ? page.meta.title : undefined,
               }))
-            : [{ url: page.url, title: page.meta.title, exact: exact(page.excerpt) }],
+            : [{ url: page.url, title: page.meta.title, excerpt: page.excerpt }],
         )
-        .sort((a, b) => Number(b.exact) - Number(a.exact))
+        .map((hit) => ({ ...hit, rank: Number(exact(hit.excerpt)) }))
+        .sort((a, b) => b.rank - a.rank)
         .slice(0, 8);
       status.textContent = hits.length
         ? zh
@@ -170,6 +171,18 @@ if (dialog) {
           const context = document.createElement('small');
           context.textContent = page.context;
           link.prepend(context);
+        }
+        if (page.excerpt) {
+          // Treat indexed prose as text. Only Pagefind's match delimiters affect layout.
+          const snippet = document.createElement('span');
+          for (const [index, text] of page.excerpt.split(/<\/?mark>/).entries()) {
+            if (index % 2) {
+              const match = document.createElement('mark');
+              match.textContent = text;
+              snippet.append(match);
+            } else snippet.append(text);
+          }
+          link.append(snippet);
         }
         const row = document.createElement('li');
         row.append(link);
