@@ -6,11 +6,7 @@
  * (#1414): usage output, the guides and the homepage all render that one
  * string, so the documented command cannot drift from the shipped flags.
  *
- * One template (#1530): the showcase starter — a static-first landing page
- * with two islands, a fully static About page, and an /api/ping server route.
- * There is nothing to ask: a bare run scaffolds that template, and every
- * behavior is a flag with a default, so CI and packed consumers run without a
- * prompt and a TTY run is identical to a piped one.
+ * The default showcase and the Oros documentation site both run without prompts.
  *
  * Post-scaffold lifecycle: git init (default, skipped when the target already
  * lives inside a repository), dependency install with the INVOKING package
@@ -55,8 +51,7 @@ import {
 } from './pm.ts';
 import { CREATE_VERSION } from './version.ts';
 
-/** The one scaffold template (#1530). `-t/--template` pins it non-interactively. */
-const TEMPLATE_NAME = 'showcase';
+const DEFAULT_TEMPLATE = 'showcase';
 
 /** The positional that means "scaffold into the current directory". */
 const IN_PLACE_TARGET = '.';
@@ -202,10 +197,11 @@ function printUsage(): void {
   console.log(`Usage (Alpha): ${createInstallCommand()}`);
   console.log('(a versionless install resolves latest — the current 1.0 line)');
   console.log(
-    `  <project-name>          target directory: new or empty (default template: ${TEMPLATE_NAME})`,
+    `  <project-name>          target directory: new or empty (default template: ${DEFAULT_TEMPLATE})`,
   );
   console.log('                          "." scaffolds into the current directory');
-  console.log(`  -t, --template <name>   scaffold template (default: ${TEMPLATE_NAME})`);
+  console.log(`  -t, --template <name>   showcase or oros (default: ${DEFAULT_TEMPLATE})`);
+  console.log('                          oros defaults to my-docs when the name is omitted');
   console.log('  --install / --no-install');
   console.log(
     '                          install dependencies after scaffolding (default: install)',
@@ -215,17 +211,9 @@ function printUsage(): void {
   console.log('  -h, --help              show this help');
 }
 
-/**
- * Resolve the template. One template ships (#1530), so there is nothing to
- * ask: `-t/--template` names it explicitly (an unknown value fails with the
- * available name), and a bare run takes that same default — on a TTY exactly
- * as under CI.
- */
-function resolveTemplate(flag: string | undefined): string {
-  if (flag !== undefined && flag !== TEMPLATE_NAME) {
-    fail(`Unknown template "${flag}". The available template is: ${TEMPLATE_NAME}.`);
-  }
-  return TEMPLATE_NAME;
+function resolveTemplate(flag = DEFAULT_TEMPLATE): 'showcase' | 'oros' {
+  if (flag === DEFAULT_TEMPLATE || flag === 'oros') return flag;
+  fail(`Unknown template "${flag}". Choose showcase or oros.`);
 }
 
 interface TargetPlan {
@@ -346,45 +334,32 @@ function findEnclosingRepository(startDir: string): string | null {
   return null;
 }
 
-/**
- * The boxed end-of-run handoff: where to go, what to run, where to read, and
- * which generator version produced the scaffold. The version line is load
- * bearing: a cached `npm exec` / `npx` run resolves whatever copy it first
- * downloaded, so the box is the one place a stale generator announces itself
- * (#1634). The framework's packed-starter qualification asserts the line on
- * the packed artifact.
- *
- * An install that did not run leaves the project without dependencies, so the
- * box then names the install command FIRST — spelled for the manager this run
- * resolved (the invoking wrapper, else the first probe hit, else npm when the
- * host had nothing at all) — and the dev command second. Both spellings come
- * from ./pm.ts, the one source the documented quickstarts are asserted
- * against.
- */
-interface HandoffOptions {
-  /** True when `--no-install` skipped the dependency install. */
-  installSkipped: boolean;
-  /** True when `--start` is about to boot the dev server. */
-  startRequested: boolean;
-}
-
+// Show the generator version so a stale npm exec cache is visible (#1634).
 function printHandoff(
   plan: TargetPlan,
   pm: PackageManager | null,
-  { installSkipped, startRequested }: HandoffOptions,
+  { template, install, start }: CliFlags,
 ): void {
-  const lines = ['openElement project ready', `(@openelement/create ${CREATE_VERSION})`, ''];
+  const lines = [
+    template === 'oros' ? 'Oros site ready' : 'openElement project ready',
+    `(@openelement/create ${CREATE_VERSION})`,
+    '',
+  ];
   // `.` is already the working directory: a `cd .` line is noise, so the box
   // only names the destination when it is a subdirectory.
   if (!plan.inPlace) lines.push(`cd ${plan.label}`);
   // A skipped install is the first thing the reader has to do; `pm` is the
   // manager this host would have used (or null when it has none, which falls
   // back to npm's universal spelling).
-  if (installSkipped) {
+  if (install === false) {
     lines.push(`${installDependenciesCommand(pm)}      # install dependencies`);
   }
-  lines.push(`${devCommand(pm)}      # start the dev server`, '', `Docs: ${DOCS_URL}`);
-  if (startRequested) {
+  lines.push(
+    `${devCommand(pm)}      # start the dev server`,
+    '',
+    template === 'oros' ? 'Edit docs/index.md to get started.' : `Docs: ${DOCS_URL}`,
+  );
+  if (start) {
     lines.push('', 'The dev server is starting — press Ctrl-C to stop it.');
   }
   const width = Math.max(...lines.map((line) => line.length));
@@ -417,7 +392,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const name = flags.name;
+  const name = flags.name ?? (flags.template === 'oros' ? 'my-docs' : undefined);
   if (!name) {
     console.error('error: a project name is required.');
     console.error('');
@@ -433,7 +408,7 @@ async function main(): Promise<void> {
 
   try {
     await mkdir(plan.directory, { recursive: true });
-    const TPL = await buildTemplates(v, plan.projectName);
+    const TPL = await buildTemplates(v, plan.projectName, template);
     for (const [path, content] of Object.entries(TPL)) {
       const fullPath = joinPosix(plan.directory, path);
       await mkdir(dirnameOf(fullPath), { recursive: true });
@@ -517,14 +492,7 @@ async function main(): Promise<void> {
     }
   }
 
-  // With --no-install the box has to teach the install step it skipped: name
-  // the manager this run resolves (the invoking wrapper first, then the four
-  // probes in order) so the printed command produces the lockfile the user's
-  // next install follows — and matches how they invoked the generator.
-  printHandoff(plan, flags.install === false ? resolvePackageManager() : pm, {
-    installSkipped: flags.install === false,
-    startRequested: flags.start,
-  });
+  printHandoff(plan, pm ?? resolvePackageManager(), flags);
 
   if (flags.start) {
     // --start + --no-install already failed at parse time, so this guard only

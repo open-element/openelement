@@ -1,6 +1,21 @@
 # Oros by openElement
 
 Build a static documentation site and an offline npm manual from Markdown.
+
+## Create a documentation site
+
+Once the Alpha20 generator and Oros 0.1.0 are available on npm, run
+
+```sh
+npm create @openelement@latest my-docs -- --template oros
+cd my-docs
+npm run dev
+```
+
+Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
+
+## For an existing package
+
 Use Node.js 24.2 or later. In a package with Markdown under `docs/`,
 start with an empty `dist` directory. Run either command independently.
 
@@ -10,7 +25,7 @@ npx oros build
 npx oros manual
 ```
 
-For a new project, `npx oros init` writes bilingual Markdown, an API
+In a package without docs, `npx oros init` writes bilingual Markdown, an API
 example and one `oros.config.mjs`. It refuses to overwrite an existing
 docs directory or config. Add the following scripts to your project.
 

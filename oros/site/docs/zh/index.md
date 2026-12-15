@@ -9,6 +9,18 @@ translationKey: index
 
 把 Markdown 构建成 HTML。检查第一个页面后，再[添加搜索](./guide.md)。
 
+## 新建文档站
+
+Alpha20 脚手架与 Oros 0.1.0 均发布到 npm 后，可用以下命令创建项目。
+
+```sh
+npm create @openelement@latest my-docs -- --template oros
+cd my-docs
+npm run dev
+```
+
+编辑 `docs/index.md` 并保存，浏览器会自动刷新。运行 `npm run build` 和 `npm run preview` 检查静态站点。
+
 ## 安装构建工具
 
 在你的库目录中使用 Node.js 24.2 或更高版本，准备好 `package.json` 和空的 `dist` 目录。

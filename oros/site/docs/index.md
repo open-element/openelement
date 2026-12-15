@@ -9,6 +9,18 @@ translationKey: index
 
 Turn Markdown into HTML. After checking your first page, [add search](./guide.md).
 
+## Create a documentation site
+
+Once the Alpha20 generator and Oros 0.1.0 are available on npm, run
+
+```sh
+npm create @openelement@latest my-docs -- --template oros
+cd my-docs
+npm run dev
+```
+
+Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
+
 ## Install the build tools
 
 Start with Node.js 24.2+, a `package.json` and an empty `dist` directory.

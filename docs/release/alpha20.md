@@ -1128,3 +1128,36 @@ status 200 and the new load event. The two revised tests passed 18 cases
 across three engines and three runs without retries. The six additional
 test lines bring gross and adjusted counts to 423,555 and 422,439.
 Re-run full gates on this new revision. The prior results are diagnostic.
+
+### Oros starter after 9dba73f40
+
+[Full CI](https://github.com/open-element/openelement/actions/runs/49514546173)
+passed all 13 jobs on 9dba73f40. Local verify passed 22 steps. These
+results predate the new template.
+
+The existing Create CLI now accepts `--template oros`. A bare app still
+uses showcase. A separate read-only review found no default regression
+and called for an actual npm invocation beyond the unpacked CLI test.
+In a fresh directory with the first-party scope served from candidate
+archives on loopback, run the following with Node 24 and npm 11.
+
+```sh
+npm create @openelement@latest my-docs -- --template oros
+cd my-docs
+npm ls --depth=0
+npm run dev
+```
+
+The single direct dependency installed automatically. Editing the home
+heading changed the served HTML. After stopping dev, both `npm run build`
+and `npm run manual` passed. Preview served the edited page and the
+manual indexed four sections. Repeating creation from the parent without
+a name refused the occupied my-docs directory. The 66 Create tests passed.
+The isolated Oros site build caught a broken installation anchor. Retaining
+the original headings restored all eight pages. Repeat against public
+tags only after both releases. The local registry does not prove public
+availability. Requalify the combined candidate.
+
+The implementation adds four counted lines net including tests and
+templates. Of 423,559 lines, 422,443 remain after charging the shared
+986 lines back to existing scope, 145 below Alpha19 and 37 below main.

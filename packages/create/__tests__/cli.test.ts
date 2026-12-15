@@ -514,6 +514,27 @@ test.skipIf(!pnpmAvailable)(
       const createTarball = join(packageDir, `openelement-create-${CREATE_VERSION}.tgz`);
       const unpackCreate = spawnSync('tar', ['-xzf', createTarball, '-C', tmpRoot]);
       expect(unpackCreate.status, unpackCreate.stderr.toString()).toEqual(0);
+      const cli = join(tmpRoot, 'package', 'src', 'cli.js');
+      const docs = join(tmpRoot, 'my-docs');
+      const stdout = await runCreateOk(cli, tmpRoot, '--template', 'oros', '--no-install');
+      expect(stdout).toContain('Edit docs/index.md');
+      expect(JSON.parse(readFileSync(join(docs, 'package.json'), 'utf8'))).toEqual({
+        name: 'my-docs',
+        version: '0.0.0',
+        private: true,
+        type: 'module',
+        scripts: {
+          dev: 'oros dev',
+          build: 'oros build',
+          preview: 'oros preview',
+          manual: 'oros manual',
+        },
+        devDependencies: { '@openelement/oros': '>=0.1.0' },
+      });
+      for (const file of ['.gitignore', 'oros.config.mjs', 'docs/index.md', 'docs/guide.md'])
+        expect(existsSync(join(docs, file)), file).toBeTruthy();
+      expect(readFileSync(join(docs, 'docs/index.md'), 'utf8')).toContain('Welcome to my-docs');
+      expect(existsSync(join(docs, 'app'))).toBe(false);
       // Skip dependency installation so the assertions inspect the shipped template.
       await runCreateOk(
         join(tmpRoot, 'package', 'src', 'cli.js'),
