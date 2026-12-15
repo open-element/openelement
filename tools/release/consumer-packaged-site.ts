@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { dryRunOros } from './oros-dry-run.ts';
+import { tarballPath } from '../lib/npm-tarball.ts';
+import { OROS_DIR } from '../lib/release-roster.ts';
 import { findTags } from '../lib/built-html.ts';
 import { repoRoot, runConsumer } from './consumer-packaged-process.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
@@ -39,7 +42,15 @@ async function inventory(dir: string) {
 }
 
 try {
-  const oros = await run(repoRoot, process.execPath, 'oros/stage.mjs', root);
+  const oros = tarballPath({ ...(await dryRunOros(repoRoot)), dir: join(repoRoot, OROS_DIR) });
+  const built = await runConsumer(
+    process.execPath,
+    ['tools/release/consumer-packaged-oros-site.ts'],
+    repoRoot,
+    { env: { OROS_ARCHIVE: oros }, timeoutMs: 300_000 },
+  );
+  if (!built.success) throw Error(built.output);
+  console.log(built.output);
   // The release ledger, reference and diagnostic data are editorial inputs.
   // Regenerate content, navigation and routes against installed packages.
   for (const path of [
@@ -61,7 +72,7 @@ try {
     ...pkg.dependencies,
     ...pkg.devDependencies,
     ...packedFileSpecs(packages),
-    '@openelement/oros': 'file:./' + oros,
+    '@openelement/oros': 'file:' + oros,
     semver: devDependencies.semver,
   };
   await writeFile(

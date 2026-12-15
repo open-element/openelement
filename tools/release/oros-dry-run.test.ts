@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { inc } from 'semver';
 import { expect, test } from 'vitest';
+import { prereleaseChannel } from '../lib/version.ts';
 import { OROS_DIR, PACKAGE_VERSION } from '../lib/release-roster.ts';
 import { dryRunOros } from './oros-dry-run.ts';
 
@@ -18,10 +19,28 @@ test('Oros prepares a patch and a coincident version without a framework checkou
     await symlink(join(source, 'node_modules'), join(dir, 'node_modules'), 'junction');
     const manifest = join(dir, 'package.json');
     const pkg = JSON.parse(await readFile(manifest, 'utf8'));
-    for (const version of [inc(pkg.version.split('-')[0], 'patch'), PACKAGE_VERSION]) {
+    for (const version of [inc(pkg.version.split('-')[0], 'patch')!, PACKAGE_VERSION]) {
       await writeFile(manifest, JSON.stringify({ ...pkg, version }));
       await writeFile(join(dir, 'CHANGELOG.md'), '## ' + version);
-      const receipt = await dryRunOros(root);
+      const dispatch = {
+        GITHUB_OUTPUT: join(root, 'output-' + version),
+        OPERATION: 'dry-run',
+        INPUT_VERSION: version,
+        INPUT_TAG: prereleaseChannel(version) ?? 'latest',
+      };
+      for (const mismatch of [
+        { INPUT_TAG: 'wrong' },
+        { INPUT_VERSION: '0.0.0-invalid' },
+        { OPERATION: '' },
+      ]) {
+        await expect(dryRunOros(root, { ...dispatch, ...mismatch })).rejects.toThrow(
+          'explicit Oros',
+        );
+      }
+      const receipt = await dryRunOros(root, dispatch);
+      const output = await readFile(dispatch.GITHUB_OUTPUT, 'utf8');
+      expect(output).toContain('integrity=' + receipt.integrity);
+      expect(output).toContain('published=false');
       expect(receipt).toMatchObject({
         name: pkg.name,
         version,
