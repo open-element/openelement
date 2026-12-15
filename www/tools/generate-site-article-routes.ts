@@ -141,17 +141,7 @@ import {
 import { ArticleRouteView } from '../../site-ui/article-route-view.tsx';
 
 export function ${pageComponentName}(props: ArticleViewProps) {
-  return (
-    <ArticleRouteView
-      articleHidden={props.articleHidden}
-      metadata={props.metadata}
-      navigation={props.navigation}
-      railItems={props.railItems}
-      locale={props.locale}
-      articleHtml={props.articleHtml}
-      notFoundRows={props.notFoundRows}
-    />
-  );
+  return <ArticleRouteView {...props} />;
 }
 
 export default definePage(${pageComponentName}, {

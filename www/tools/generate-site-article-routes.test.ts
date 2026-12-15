@@ -168,7 +168,7 @@ test('article routes: the emitted modules name their content source', () => {
   // presentation to the shared ArticleRouteView server component.
   expect(routeModule).toContain('export function DsdPage(props: ArticleViewProps)');
   expect(routeModule).toContain('<ArticleRouteView');
-  expect(routeModule).toContain('articleHtml={props.articleHtml}');
+  expect(routeModule).toContain('<ArticleRouteView {...props} />');
   expect(routeModule).not.toContain('open-article-view');
   expect(routeModule).not.toContain('@element(');
   expect(routeModule).not.toContain('extends OpenElement');
