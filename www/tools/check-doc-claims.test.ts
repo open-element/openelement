@@ -239,9 +239,10 @@ describe('commands', () => {
     ).toEqual([]);
   });
 
-  test('standalone example scripts come from its real manifest', () => {
+  test('example and starter scripts come from their real manifests', () => {
     const scripts = readAuthorities().templateScripts;
     expect(scripts.has('preview')).toBe(true);
+    expect(scripts.has('manual')).toBe(true);
     expect(scripts.has('nonexistent-example-command')).toBe(false);
   });
 

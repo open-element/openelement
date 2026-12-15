@@ -1161,3 +1161,14 @@ availability. Requalify the combined candidate.
 The implementation adds four counted lines net including tests and
 templates. Of 423,559 lines, 422,443 remain after charging the shared
 986 lines back to existing scope, 145 below Alpha19 and 37 below main.
+
+### Documentation verification after 6d55a202d
+
+[Hosted lint](https://github.com/open-element/openelement/actions/runs/49519007650/job/152453293673)
+caught three claims in the new Create quickstart. The generated project
+path must be relative to its own root. Collect versions and scripts from
+both real template manifests using the existing manifest readers. The
+59-file check now recognizes the Oros dependency floor and manual script.
+This removes five net lines, bringing the total to 423,554 and existing
+scope to 422,438 after the shared charge. Repeat full qualification on
+the corrected commit. No public release or tag change has occurred.
