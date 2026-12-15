@@ -61,6 +61,7 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
         });
       };
       const paths = input.map(globParent);
+      if (options.theme) paths.push(options.theme);
       if (options.assets) paths.push(options.assets);
       const server = await createServer({
         ...shared,

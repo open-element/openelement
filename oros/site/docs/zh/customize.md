@@ -26,29 +26,29 @@ Oros 用 Pagefind 在本地生成索引。上线时，记得把整个 `pagefind/
 
 如果你的路由器还会生成其他页面，先关闭 Oros 的搜索选项。等全部页面写入后，再调用一次 [indexSite](./reference.md#indexsite)。
 
-## 加载自己的样式表
+## 定制默认主题
 
-新建 `public/theme.css`。先试试改变正文链接下划线的间距和粗细。
+Oros 已经包含 Vite 和 Tailwind CSS。在 `oros.config.mjs` 旁新建 `theme.css`，引用默认主题的颜色和间距。下面的样式会让正文链接的下划线加粗，并与文字拉开距离。
 
 ```css
+@reference "oros-theme";
+
 main a {
-  text-underline-offset: 0.2em;
-  text-decoration-thickness: 2px;
+  @apply decoration-2 underline-offset-4;
 }
 ```
 
-在配置里指定资源目录和样式表。下面的例子把网站部署在域名根目录，并按页面语言显示站点名。
+在配置中指定主题文件，并按页面语言显示站点名。
 
 ```js
 export default {
   title: 'Counter',
   search: true,
-  assets: 'public',
-  stylesheet: '/theme.css',
+  theme: './theme.css',
   header: ({ lang }) => lang === 'zh' ? '计数器' : 'Counter',
 };
 ```
 
-Oros 会把 `public/` 下的全部文件复制到输出目录，只放可以公开的资源。页头函数直接返回 HTML，插入外部数据前请先转义。
+重启开发服务器，修改 `theme.css` 并保存，查看链接的变化。构建时，Vite 会把样式编译到 `dist/oros.css`。已有可直接加载的样式表时，用 `stylesheet` 指定它的 URL。页头函数返回 HTML，插入外部数据前请先转义。
 
 想看本站如何加载字体和自定义页头，可以打开[本站构建脚本](https://github.com/open-element/openelement/blob/main/oros/site/build.js)。接下来就可以[部署站点](./deploy.md)了。

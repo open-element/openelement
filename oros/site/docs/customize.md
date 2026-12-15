@@ -26,29 +26,29 @@ Oros uses Pagefind to build the index locally. Upload the whole `pagefind/` dire
 
 If your own router writes more pages after Oros runs, leave search off during the first build. Call [indexSite](./reference.md#indexsite) once after the last page is written.
 
-## Use your own stylesheet
+## Customize the default theme
 
-Create `public/theme.css`. Try changing the underline on links in the article.
+Oros includes Vite and Tailwind CSS. Create `theme.css` next to `oros.config.mjs`. Reference the default theme to use its colors and spacing. Try a thicker underline with more space below each link.
 
 ```css
+@reference "oros-theme";
+
 main a {
-  text-underline-offset: 0.2em;
-  text-decoration-thickness: 2px;
+  @apply decoration-2 underline-offset-4;
 }
 ```
 
-Add the following options to your configuration. This example serves the site at the domain root.
+Set the theme entry and choose a site name for each language.
 
 ```js
 export default {
   title: 'Counter',
   search: true,
-  assets: 'public',
-  stylesheet: '/theme.css',
+  theme: './theme.css',
   header: ({ lang }) => lang === 'zh' ? '计数器' : 'Counter',
 };
 ```
 
-Oros copies everything in `public/` into the output directory. Only put public files there. The header function returns HTML, so escape any text you insert from outside your code.
+Restart the dev server. Edit and save `theme.css` to see the links change. Vite compiles the styles into `dist/oros.css`. For an existing stylesheet, set `stylesheet` to its URL. The header returns HTML, so escape any external text you insert.
 
 See [this site's build script](https://github.com/open-element/openelement/blob/main/oros/site/build.js) for a custom header and local fonts. Ready to [deploy](./deploy.md)?

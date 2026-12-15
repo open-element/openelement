@@ -40,6 +40,9 @@ export function buildSite(
     title?: string;
     origin?: string;
     assets?: string;
+    /** Local CSS entry compiled with the default theme by Vite and Tailwind. */
+    theme?: string;
+    /** Additional stylesheet URL linked as-is. */
     stylesheet?: string;
     /** Trusted classic scripts from assets, e.g. ['/preference.js']. Use root-relative .js URLs
      * including the site base. Scripts run in order at the end of the body before DOMContentLoaded. */

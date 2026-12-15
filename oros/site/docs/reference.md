@@ -21,6 +21,7 @@ Choose a package subpath for the work your build performs. Use `@openelement/oro
 | `title` | Site name for the shared page layout. |
 | `origin` | Absolute site origin for canonical links. |
 | `assets` | Directory whose contents are copied to the output. |
+| `theme` | Local CSS file compiled with the default theme by Vite and Tailwind. |
 | `stylesheet` | URL of the stylesheet to load. |
 | `scripts` | Ordered local scripts such as `['/library/theme.js']`. Put the files in the assets directory and include `base` in each URL. |
 | `header` | Trusted function receiving `lang`, `title` and `href` and returning HTML. |

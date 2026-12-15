@@ -1,0 +1,62 @@
+@reference "oros-theme";
+
+@font-face {
+  font-family: "Inter Variable";
+  src: url("/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  src: url("/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+.identity, .brand, .publisher, .actions, .actions a, .actions button:not([hidden]) {
+  @apply flex items-center min-h-11;
+}
+.identity { @apply gap-2; width: calc(var(--rail) - 2rem) }
+.brand { @apply text-2xl font-bold tracking-tighter gap-2 text-ink }
+.brand::before {
+  content: "";
+  @apply size-8 bg-accent;
+  mask: url(/mark.svg) center / contain no-repeat;
+}
+.publisher { @apply text-sm text-muted }
+.publisher:hover, header [hreflang]:hover { @apply underline }
+.actions { @apply order-1 ms-auto }
+.actions > * { @apply w-11 justify-center rounded-lg }
+.actions > :hover, .oros-copy:hover { @apply text-accent bg-wash }
+.sun, [data-theme="dark"] .moon { @apply hidden }
+[data-theme="dark"] .sun { @apply inline }
+header [hreflang] { @apply gap-2 }
+header [hreflang]::before { content: ""; @apply h-5; border-inline-start: 1px solid var(--edge) }
+
+@media (max-width: 50rem) {
+  .publisher { @apply hidden }
+  .identity { @apply w-auto me-auto }
+  .actions { @apply m-0 }
+}
+@media (max-width: 23rem) {
+  header { @apply px-2 gap-0 whitespace-nowrap }
+  .brand { @apply text-xl gap-1 }
+  .brand::before { @apply w-7 }
+  header [hreflang] { @apply gap-1 text-sm }
+}
+/* The Pagefind dialog owns search state and the input. */
+.search-help { @apply hidden my-3 mx-4 text-body text-sm }
+pagefind-modal-body:has(.pf-summary:not(:empty)):has(.pf-results[aria-busy="false"]:empty) .search-help { display: block }
+pagefind-modal-body:has(.pf-results[aria-busy="false"]) .search-slow,
+pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-empty { display: none }
+pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-help {
+  display: block;
+  animation: reveal-help 0s 3s backwards;
+}
+@keyframes reveal-help { from { visibility: hidden } to { visibility: visible } }
+.search-help button { @apply text-accent underline cursor-pointer min-h-11; font: inherit }
+.oros-pages a:is([href$="/deploy.html"], [href$="/reference.html"]) { margin-block-start: 1rem }
+
+@media (max-width: 28rem) {
+  .terminal .line { display: inline-block; width: 100%; padding-inline-start: 2ch; text-indent: -2ch }
+  .terminal .line > span { text-indent: 0 }
+}

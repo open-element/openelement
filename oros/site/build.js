@@ -20,7 +20,7 @@ try {
     title: 'Oros by openElement',
     origin: 'https://oros.openelement.org',
     assets,
-    stylesheet: '/theme.css',
+    theme: 'theme.css',
     scripts: ['/preference.js'],
     header,
     sectionAnchor: (lang, heading) =>

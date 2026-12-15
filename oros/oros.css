@@ -1,3 +1,25 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "./highlight.css";
+
+/* Keep the public color variables overridable by a site's own theme. */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-body: var(--text);
+  --color-muted: var(--muted);
+  --color-rule: var(--line);
+  --color-chrome: var(--chrome);
+  --color-edge: var(--edge);
+  --color-accent: var(--accent);
+  --color-wash: var(--wash);
+  --color-caption: var(--caption);
+  --color-code: var(--surface-code);
+  --color-key: var(--key);
+  --color-on-key: var(--on-key);
+  --font-sans: "Inter Variable", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+}
+
 :root {
   color-scheme: light dark;
   --paper: light-dark(#fff, #111219);
@@ -5,8 +27,8 @@
   --text: light-dark(#343743, #d9dbe6);
   --muted: light-dark(#585e70, #aeb3c5);
   --line: light-dark(#e1e4ed, #303340);
-  --shadow: rgb(10 15 43 / .25);
-  --scrim: rgb(10 14 38 / .43);
+  --shadow: rgb(10 15 43 / 25%);
+  --scrim: rgb(10 14 38 / 43%);
   --caption: light-dark(#edf0f7, #222533);
   --chrome: light-dark(#f6f7fb, #191b25);
   --edge: light-dark(#cbd0df, #454a5e);
@@ -16,50 +38,36 @@
   --on-key: light-dark(#fff, #121631);
   --surface-code: light-dark(#f7f8fc, #181a23);
   --surface-code-foreground: var(--text);
-  --mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
   --rail: clamp(15rem, 21vw, 19rem);
   --gutter: clamp(1rem, 3vw, 3rem);
-  font: 100%/1.7 "Inter Variable", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
-  -webkit-font-smoothing: antialiased;
-  background: var(--paper);
-  color: var(--text);
-  accent-color: var(--accent);
-  --anchor-offset: 5.5rem;
+  --anchor-offset: --spacing(22);
+  @apply bg-paper text-body accent-accent font-sans leading-relaxed antialiased;
 }
 :root[data-theme="light"] { color-scheme: light }
 :root[data-theme="dark"] { color-scheme: dark }
-:root:has(dialog[open]) { overflow: hidden }
-* { box-sizing: border-box }
+:root:has(dialog[open]) { @apply overflow-hidden }
+* { @apply box-border }
 .oros-layout :is([id], :focus) { scroll-margin-top: var(--anchor-offset) }
-body { margin: 0; overflow-wrap: anywhere }
-a { color: var(--accent); text-underline-offset: .2em }
-a:hover { text-decoration-thickness: 2px }
-::selection { color: var(--on-key); background: var(--key) }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
-button, input { font: inherit; color: inherit; background: transparent; border: 0 }
-button, summary { cursor: pointer }
-button { padding: 0 }
-.skip { position: fixed; z-index: 3; top: .5rem; inset-inline-start: 1rem; background: var(--paper); padding: .6rem 1rem }
-.skip:not(:focus) { transform: translateY(-160%) }
+body { @apply m-0 wrap-anywhere }
+a { @apply text-accent underline-offset-4 hover:decoration-2 }
+::selection { @apply text-on-key bg-key }
+:focus-visible { @apply outline-2 outline-solid outline-accent outline-offset-2 }
+button, input { @apply bg-transparent border-0 text-inherit; font: inherit }
+button, summary { @apply cursor-pointer }
+button { @apply p-0 }
+.skip { @apply fixed z-10 top-2 start-4 bg-paper py-2 px-4 }
+.skip:not(:focus) { @apply -translate-y-20 }
 
 header {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  height: 4rem;
-  padding: 0 1.5rem;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--chrome);
+  @apply sticky top-0 z-2 flex items-center gap-2 h-16 px-6 bg-chrome;
   border-bottom: 1px solid var(--line);
 }
-header a { text-decoration: none; color: var(--text) }
-header [hreflang] { order: 1; min-width: 44px; display: flex; align-items: center; min-height: 44px; justify-content: center; font-size: .875rem }
+header a { @apply no-underline text-body }
+header [hreflang] { @apply order-1 min-w-11 min-h-11 flex items-center justify-center text-sm }
 pagefind-modal-trigger:not(:defined), pagefind-modal:not(:defined) { display: none }
-/* Pagefind resets each custom element with all: initial. Restore the reader's scheme. */
+/* Pagefind resets each custom element with all: initial. */
 header pagefind-modal-trigger, body pagefind-modal, pagefind-modal * { color-scheme: inherit !important }
-header pagefind-modal-trigger { margin-inline-end: auto; width: min(32vw, 23rem) }
+header pagefind-modal-trigger { @apply me-auto; width: min(32vw, 23rem) }
 body {
   --pf-text: var(--ink);
   --pf-text-secondary: var(--text);
@@ -74,160 +82,130 @@ body {
   --pf-skeleton: var(--chrome);
   --pf-skeleton-shine: var(--caption);
   --pf-modal-backdrop: var(--scrim);
-  --pf-border-radius: .55rem;
-  --pf-result-title-font-size: .975rem;
-  --pf-result-excerpt-font-size: .9rem;
-  --pf-input-height: 44px;
+  --pf-border-radius: var(--radius-lg);
+  --pf-result-title-font-size: var(--text-base);
+  --pf-result-excerpt-font-size: var(--text-sm);
+  --pf-input-height: --spacing(11);
 }
 
 .oros-layout {
-  display: grid;
+  @apply grid items-start;
   grid-template-columns: var(--rail) minmax(0, 53rem) minmax(16rem,1fr);
-  align-items: start;
 }
 .oros-pages, .oros-outline {
-  position: sticky;
-  top: 4rem;
-  padding: 1.5rem;
-  max-height: calc(100dvh - 4rem);
-  overflow: auto;
-  font-size: .9rem;
+  @apply sticky top-16 p-6 overflow-auto text-sm;
+  max-height: calc(100dvh - --spacing(16));
 }
-.oros-pages { border-inline-end: 1px solid var(--line); height: calc(100dvh - 4rem) }
-.oros-outline { grid-column: 3; grid-row: 1; padding-inline-start: 1.75rem; font-size: .86rem }
-summary { color: var(--ink); font-weight: 650; font-size: 1rem; list-style: none; line-height: 2.4rem }
+.oros-pages { border-inline-end: 1px solid var(--line); height: calc(100dvh - --spacing(16)) }
+.oros-outline { @apply col-start-3 row-start-1 ps-7 }
+summary { @apply text-ink font-semibold text-base list-none leading-10 }
 summary::-webkit-details-marker { display: none }
 summary::after {
   content: "";
-  float: inline-end;
-  width: .42rem;
-  height: .42rem;
-  margin: .85rem .4rem 0;
+  @apply float-end size-2 mx-2 mt-4 -rotate-45;
   border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(-45deg);
+  border-width: 0 2px 2px 0;
 }
-:dir(rtl):not([open]) > summary::after { transform: rotate(135deg) }
-[open] > summary::after { transform: rotate(45deg) }
-.oros-pages nav, .oros-outline nav { display: grid; gap: .15rem; margin-top: .35rem }
+:dir(rtl):not([open]) > summary::after { @apply rotate-135 }
+[open] > summary::after { @apply rotate-45 }
+.oros-pages nav, .oros-outline nav { @apply grid gap-1 mt-1 }
 .oros-pages a, .oros-outline a {
-  text-decoration: none;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  line-height: 1.45;
-  padding: .5rem .8rem;
-  border-radius: .4rem;
+  @apply flex items-center py-2 px-3 rounded-md leading-normal no-underline text-muted;
+  @apply hover:text-accent hover:bg-wash;
 }
-.oros-pages a:hover, .oros-outline a:hover { color: var(--accent); background: var(--wash) }
-.oros-pages a[aria-current] { background: var(--key); color: var(--on-key); font-weight: 560 }
-.oros-outline a { padding: .32rem .65rem }
-.oros-outline [data-depth="3"] { padding-inline-start: 1.5rem }
-.oros-outline a[aria-current] { color: var(--accent); font-weight: 600 }
-.oros-neighbors { grid-column: 2; display: flex; margin: 2.75rem var(--gutter) 5rem; gap: 1rem }
-.oros-neighbors a { text-decoration: none; display: flex; align-items: center; gap: .6rem; min-height: 44px }
-.oros-neighbors a:hover { text-decoration: underline }
-[rel="next"] { margin-inline-start: auto }
-[rel="next"]::after { content: "→" }
-[rel="prev"]::before { content: "←" }
-[rel="next"]:dir(rtl)::after { content: "←" }
-[rel="prev"]:dir(rtl)::before { content: "→" }
+.oros-pages a[aria-current] { @apply bg-key text-on-key font-semibold }
+.oros-outline a { @apply py-1 px-2 }
+.oros-outline [data-depth="3"] { @apply ps-6 }
+.oros-outline a[aria-current] { @apply text-accent font-semibold }
+.oros-neighbors { @apply col-start-2 flex mt-11 mx-(--gutter) mb-20 gap-4 }
+.oros-neighbors a { @apply no-underline flex items-center gap-2 min-h-11 hover:underline }
+[rel="next"] { @apply ms-auto }
+[rel="next"]::after, [rel="prev"]:dir(rtl)::before { content: "→" }
+[rel="prev"]::before, [rel="next"]:dir(rtl)::after { content: "←" }
 
 main {
-  min-width: 0;
-  padding: 2.6rem var(--gutter) 0;
+  @apply min-w-0 pt-10 px-(--gutter);
   border-inline-end: 1px solid var(--line);
 }
-h1, h2, h3 { color: var(--ink); text-wrap: balance; font-weight: 660; letter-spacing: -.028em }
-h1 { margin: 0 calc(-1 * var(--gutter)) 1.5rem; padding: 0 var(--gutter) 2rem; font-size: 2.7rem; line-height: 1.12; border-bottom: 1px solid var(--line) }
-main p, main li { text-wrap: pretty }
-main h2 { font-size: 1.88rem; line-height: 1.24; margin: 2.25rem 0 1rem }
-main h3 { font-size: 1.35rem; margin: 2rem 0 .75rem }
-.heading-anchor { display: inline-grid; vertical-align: middle; width: 1.7rem; height: 1.7rem; place-items: center; text-decoration: none }
-.heading-anchor::after { content: "#"; font: 500 1.15rem var(--mono) }
+h1, h2, h3 { @apply text-ink text-balance font-bold tracking-tight }
+h1 {
+  @apply mt-0 -mx-(--gutter) mb-6 px-(--gutter) pb-8 text-4xl leading-tight;
+  border-bottom: 1px solid var(--line);
+}
+main p, main li { @apply text-pretty }
+main h2 { @apply text-3xl leading-tight mt-9 mb-4 }
+main h3 { @apply text-xl mt-8 mb-3 }
+.heading-anchor { @apply inline-grid align-middle size-7 place-items-center no-underline }
+.heading-anchor::after { content: "#"; @apply font-mono font-medium text-lg }
 @media (hover: hover) {
-  :is(h2,h3):not(:hover,:focus-within,:target) .heading-anchor { opacity: 0 }
+  :is(h2,h3):not(:hover,:focus-within,:target) .heading-anchor { @apply opacity-0 }
 }
 code, pre, kbd, .sample figcaption::before { direction: ltr; unicode-bidi: isolate }
-code, pre { font: .875rem/1.65 var(--mono) }
-:not(pre) > code { color: var(--ink); background: var(--chrome); padding: .1em .3em; border-radius: .24rem }
-pre, table { display: block; max-width: 100%; overflow: auto; margin: 1.25rem 0 }
-table { border-collapse: collapse }
-th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: start }
-th { background: var(--chrome) }
-.sample { margin: 1.25rem 0; border-radius: .55rem; border: 1px solid var(--edge); background: var(--surface-code) }
+code, pre { @apply text-sm leading-relaxed font-mono }
+:not(pre) > code { @apply text-ink bg-chrome px-1 rounded-sm }
+pre, table { @apply block max-w-full overflow-auto my-5 }
+table { @apply border-collapse }
+th, td { @apply p-3 text-start; border-bottom: 1px solid var(--line) }
+th { @apply bg-chrome }
+.sample { @apply my-5 mx-0 rounded-lg bg-code; border: 1px solid var(--edge) }
 .sample figcaption {
-  display: flex;
-  align-items: center;
-  padding-inline: 1rem .25rem;
-  height: 2.65rem;
-  font: 540 .8rem "Inter Variable", system-ui, sans-serif;
-  color: var(--muted);
-  background: var(--caption);
+  @apply flex items-center ps-4 pe-1 h-11 font-medium text-sm text-muted bg-caption rounded-t-lg;
   border-bottom: 1px solid var(--line);
-  border-radius: .55rem .55rem 0 0;
 }
-.sample figcaption::before { content: "</>"; color: var(--accent); font: 600 1rem var(--mono); margin-inline-end: .6rem }
+.sample figcaption::before { content: "</>"; @apply text-accent font-semibold text-base font-mono me-2 }
 .sample.terminal figcaption::before { content: "›_" }
-.sample pre { margin: 0; padding: 1rem; border-radius: 0 0 .55rem .55rem; tab-size: 2 }
+.sample pre { @apply m-0 p-4 rounded-b-lg; tab-size: 2 }
 .oros-copy {
-  min-width: 44px;
-  min-height: 40px;
-  margin-inline-start: auto;
-  padding: 0 .6rem;
-  border-radius: .4rem;
-  font-size: .8125rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .45rem;
+  @apply min-w-11 min-h-10 ms-auto px-2 rounded-md text-sm;
+  @apply flex items-center justify-center gap-2;
 }
 .oros-copy::after {
   content: "";
-  width: 1.1rem;
-  height: 1.1rem;
-  background: currentColor;
+  @apply size-4 bg-current;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='8' y='8' width='13' height='13' rx='2.5'/%3E%3Cpath d='M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1'/%3E%3C/svg%3E") center / contain;
 }
-.oros-copy span:empty { display: none }
-.oros-copy:has(span:not(:empty)) { color: var(--accent) }
+.oros-copy span:empty { @apply hidden }
+.oros-copy:has(span:not(:empty)) { @apply text-accent }
 @media (max-width: 70rem) {
   .oros-layout { grid-template-columns: var(--rail) minmax(0,1fr) }
   .oros-pages { grid-row: 1 / span 3 }
-  .oros-outline { position: static; grid-column: 2; max-height: none; padding: .45rem var(--gutter); border-bottom: 1px solid var(--line) }
-  :root:has(.oros-outline.enhanced) { --anchor-offset: 8rem }
-  .oros-outline.enhanced { position: sticky; z-index: 1; background: var(--paper); max-height: calc(100dvh - 5rem) }
-  .oros-outline summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-  main { padding-top: 1.8rem; border: 0 }
+  .oros-outline { @apply static col-start-2 max-h-none py-2 px-(--gutter); border-bottom: 1px solid var(--line) }
+  :root:has(.oros-outline.enhanced) { --anchor-offset: --spacing(32) }
+  .oros-outline.enhanced { @apply sticky z-1 bg-paper; max-height: calc(100dvh - --spacing(20)) }
+  .oros-outline summary { @apply truncate }
+  main { @apply pt-7 border-0 }
 }
 @media (max-width: 50rem) {
-  header { padding-inline: 1rem; gap: .15rem }
-  header pagefind-modal-trigger { width: 44px; margin: 0 }
+  header { @apply px-4 gap-1 }
+  header pagefind-modal-trigger { @apply w-11 m-0 }
   header pagefind-modal-trigger :is(.pf-trigger-text, .pf-trigger-shortcut) { display: none !important }
-
-  .oros-layout { display: block }
-  .oros-pages, .oros-outline { position: static; min-height: 0; height: auto; max-height: none; padding: 0 1rem; border: 0; border-bottom: 1px solid var(--line) }
-  td:first-child > code:only-child { white-space: nowrap }
-  .oros-pages nav, .oros-outline nav { padding-bottom: .75rem }
-  summary { font-size: .9rem }
-  main { padding: 1.8rem 1rem 0 }
-  h1 { font-size: 2rem; margin-inline: -1rem; padding: 0 1rem 1.3rem }
-  main h2 { font-size: 1.55rem }
+  .oros-layout { @apply block }
+  .oros-pages, .oros-outline {
+    @apply static min-h-0 h-auto max-h-none py-0 px-4;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  td:first-child > code:only-child { @apply whitespace-nowrap }
+  .oros-pages nav, .oros-outline nav { @apply pb-3 }
+  summary { @apply text-sm leading-10 }
+  main { @apply pt-7 px-4 }
+  h1 { @apply text-3xl -mx-4 px-4 pb-5 }
+  main h2 { @apply text-2xl }
 }
 @media (max-width: 28rem) {
-  pre { white-space: pre-wrap }
-  pre .line > span { display: inline-block; max-width: 100%; vertical-align: top }
+  pre { @apply whitespace-pre-wrap }
+  pre .line > span { @apply inline-block max-w-full align-top }
 }
 @media (pointer: coarse), (max-width: 50rem) {
-  .oros-pages a, .oros-outline a, summary, .oros-copy, .sample figcaption { min-height: 44px }
-  .heading-anchor { width: 44px; height: 44px; margin-block: -.35rem }
+  .oros-pages a, .oros-outline a, summary, .oros-copy, .sample figcaption { @apply min-h-11 }
+  .heading-anchor { @apply size-11 -my-1 }
 }
 @media (prefers-reduced-motion: no-preference) {
-  button, nav a { transition: background-color 140ms ease, color 140ms ease }
+  button, nav a { @apply transition-colors }
 }
 @media print {
   :root, :root[data-theme] { color-scheme: light }
-  .oros-layout { display: block }
-  header, nav, details, .oros-copy, .heading-anchor { display: none }
-  pre { white-space: pre-wrap }
+  .oros-layout { @apply block }
+  header, nav, details, .oros-copy, .heading-anchor { @apply hidden }
+  pre { @apply whitespace-pre-wrap }
 }
