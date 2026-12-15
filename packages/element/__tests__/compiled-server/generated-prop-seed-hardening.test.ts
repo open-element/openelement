@@ -351,6 +351,14 @@ describe('producer: values the JSON seed cannot carry fail closed', () => {
     expect(valid.__oeHostAttributes).toEqual([[SEED, '{"items":[null]}']]);
   });
 
+  test('plain mutable rows retain their in-process identities', () => {
+    const items = ['first'];
+    const model = { items };
+    const seeded = seedGeneratedElementHostProperties(rows(), { items, model }, []);
+    expect(seeded.items).toBe(items);
+    expect(seeded.model).toBe(model);
+  });
+
   test('the host renders the same nested getter snapshot it sends for claim', () => {
     let reads = 0;
     const model = {

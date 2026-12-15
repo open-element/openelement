@@ -127,26 +127,33 @@ function jsonSnapshot(property: GeneratedElementProperty, value: unknown): unkno
     (typeof value === 'number' && Number.isFinite(value))
   )
     return value;
+  // Plain mutable inputs retain identity during SSR (including log arrays).
+  // Only use the parsed snapshot if reading the graph invoked an accessor.
+  const unencodable = () =>
+    new CompiledProgramValidationError(
+      'props',
+      `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
+        'value is not JSON-encodable, so the JSON seed cannot carry it faithfully.',
+    );
+  let snapshot = false;
   let encoded: string;
   try {
     encoded = JSON.stringify(value, function (this: unknown, key, item: unknown) {
+      const descriptor = Object.getOwnPropertyDescriptor(this, key);
+      if (descriptor?.get || (descriptor && descriptor.value !== item)) snapshot = true;
       if (Array.isArray(this) && item === undefined) {
         throw new CompiledProgramValidationError(
           'props',
           `${UNSEEDABLE_PROPERTY}: ${property.name} has a missing or undefined array index ${key}. JSON would replace it with null.`,
         );
       }
-      if (key && (typeof item === 'function' || typeof item === 'symbol')) throw new TypeError();
-      if (typeof item === 'number' && !Number.isFinite(item)) throw new TypeError();
+      if (key && (typeof item === 'function' || typeof item === 'symbol')) throw unencodable();
+      if (typeof item === 'number' && !Number.isFinite(item)) throw unencodable();
       return item;
     });
   } catch (error) {
     if (error instanceof CompiledProgramValidationError) throw error;
-    throw new CompiledProgramValidationError(
-      'props',
-      `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
-        'value is not JSON-encodable, so the JSON seed cannot carry it faithfully.',
-    );
+    throw unencodable();
   }
   if (encoded === undefined) {
     throw new CompiledProgramValidationError(
@@ -155,7 +162,7 @@ function jsonSnapshot(property: GeneratedElementProperty, value: unknown): unkno
         `value serializes to ${String(encoded)} under JSON; the seed would not round-trip.`,
     );
   }
-  return JSON.parse(encoded);
+  return snapshot ? JSON.parse(encoded) : value;
 }
 
 /**
