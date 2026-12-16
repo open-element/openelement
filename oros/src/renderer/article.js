@@ -1,17 +1,10 @@
-import { Caption, Sample } from './dist/shell.js';
-import { trustedHtml } from '@openelement/element/html';
-import { indexSite } from './search.js';
-export { indexSite };
-import { metadata, getConfig, defaultInput } from './core.js';
-import { writeSite } from './layout.js';
 import { toHast } from 'mdast-util-to-hast';
 import { toString } from 'mdast-util-to-string';
 import { visit } from 'unist-util-visit';
 import { defaultSchema, sanitize } from 'hast-util-sanitize';
 import { toHtml } from 'hast-util-to-html';
-import { pages } from './pages.js';
 
-function article(
+export function article(
   { path, lang, title, blocks, metadata, rendered },
   { sectionAnchor, normalizeHref, highlight } = {},
 ) {
@@ -96,63 +89,3 @@ function article(
       : blocks.some(({ depth }) => depth === 1),
   };
 }
-
-export async function buildArticles(input, options = {}) {
-  const entries = await metadata(input, options);
-  return pages(entries, '.html', options).map((page) => article(page, options));
-}
-
-async function site(entries, options) {
-  const reservedIds = ['oros-content', ...(options.reservedIds ?? [])];
-  const documents = pages(entries, '.html', { ...options, reservedIds });
-  const painter = options.highlight ? null : await createPainter();
-  try {
-    const highlight = options.highlight ?? painter.highlight;
-    const articles = documents.map((page) => article(page, { ...options, highlight }));
-    return await writeSite(articles, options);
-  } finally {
-    painter?.dispose();
-  }
-}
-
-async function createPainter() {
-  const { createCodeHighlighter } = await import('./highlight.js');
-  const languages = new Map(
-    Object.entries({
-      sh: 'Terminal',
-      js: 'JavaScript',
-      json: 'JSON',
-      md: 'Markdown',
-      yaml: 'YAML',
-      ts: 'TypeScript',
-      tsx: 'TSX',
-      css: 'CSS',
-      bash: 'Terminal',
-      shell: 'Terminal',
-    }),
-  );
-  const highlighter = await createCodeHighlighter([...languages.keys()]);
-  return {
-    dispose: highlighter.dispose,
-    highlight(code, lang, fallback) {
-      const label = languages.get(lang) ?? 'Code';
-      const html = languages.has(lang) ? highlighter.render(code, lang) : fallback;
-      return Sample({
-        classes: label === 'Terminal' ? 'sample terminal' : 'sample',
-        content: trustedHtml(Caption({ label }) + html),
-      });
-    },
-  };
-}
-
-export async function buildSite({ input = defaultInput, output = 'dist', ...options } = {}) {
-  return (await site(await metadata(input, options), { output, ...options })).index;
-}
-
-export default {
-  name: 'oros-html',
-  dependsOn: '@doc-kit/core/metadata',
-  async generate(entries) {
-    return (await site(entries, getConfig('oros-html'))).html;
-  },
-};

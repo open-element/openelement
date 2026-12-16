@@ -1,6 +1,7 @@
+import { checkOutput, emit } from './output.js';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { checkBase, checkOutput, emit } from './pages.js';
+import { checkBase } from './paths.js';
 
 const PRESERVE_TEXT_TAGS = new Set(['code', 'pre', 'script', 'style', 'textarea']);
 

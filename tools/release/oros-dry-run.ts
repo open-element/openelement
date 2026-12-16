@@ -32,7 +32,7 @@ export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
   if (!sections.find((section) => section.heading === version)?.notes) {
     throw new Error(`Missing oros/CHANGELOG.md entry for ${version}`);
   }
-  execFileSync(process.execPath, [join(dir, 'stage.js')], { cwd: root });
+  execFileSync(process.execPath, [join(dir, 'scripts/stage.js')], { cwd: root });
   const archive = tarballPath(pkg);
   const { candidate, read } = await readPackedArchive(pkg);
   const { integrity } = candidate;
@@ -52,8 +52,12 @@ export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
     './highlight',
     './highlight.css',
   ]) {
-    if (typeof exports[key] !== 'string' || !read(exports[key].slice(2))) {
+    const entry = exports[key]?.slice(2);
+    if (!entry || !read(entry)) {
       throw new Error(`Oros archive is missing ${key}`);
+    }
+    if (entry.endsWith('.js') && !read(entry.slice(0, -3) + '.d.ts')) {
+      throw new Error(`Oros archive is missing declarations for ${key}`);
     }
   }
   const output = execFileSync(

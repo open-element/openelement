@@ -1,11 +1,11 @@
+import { checkOutput, emit } from '../output.js';
 import { escapeHtml as text, trustedHtml, wrapInDocument } from '@openelement/element/html';
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { checkBase, checkOutput, emit } from './pages.js';
-import { cleanPath } from './clean-path.js';
+import { checkBase, cleanPath } from '../paths.js';
 import { siteLocale } from './locale.js';
-import { searchFiles } from './search.js';
+import { searchFiles } from '../search.js';
 
 import {
   Skip,
@@ -20,7 +20,7 @@ import {
   Article,
   Neighbors,
   Heading,
-} from './dist/shell.js';
+} from './shell.js';
 
 function canonicalUrl({ origin, cleanCanonicalUrls }, href) {
   return origin + (cleanCanonicalUrls ? cleanPath(href) : href);
@@ -141,7 +141,7 @@ async function buildTheme({ base = '/', theme }) {
     import('vite'),
     import('@tailwindcss/vite'),
   ]);
-  const entry = join(import.meta.dirname, 'oros.css');
+  const entry = join(import.meta.dirname, '../theme/oros.css');
   const input = theme ? { base: entry, theme } : { base: entry };
   const { output } = await build({
     base,
@@ -243,7 +243,7 @@ export async function writeSite(articles, options) {
   }
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
-  files.set('oros.js', await asset('dist/oros.js'));
+  files.set('oros.js', await asset('../oros.js'));
   files.set('oros.css', await buildTheme(options));
   const pendingScripts = new Set(scripts);
   if (assets) {

@@ -1,9 +1,9 @@
-import { metadata } from './core.js';
+import { metadata } from '../src/content/core.js';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { writeManual } from './manual.js';
+import { writeManual } from '../src/manual.js';
 
 // One Core run per packaging process. Keep configuration local to this build.
 let input;
@@ -14,7 +14,10 @@ async function sections() {
 
 export async function stageManual(root, manifest) {
   if (manifest.name === '@openelement/create')
-    await cp(new URL('./starter.js', import.meta.url), join(root, 'templates/oros/starter.js'));
+    await cp(
+      new URL('../src/starter.js', import.meta.url),
+      join(root, 'templates/oros/starter.js'),
+    );
   const entries = await (input ??= sections());
   const path =
     manifest.name === '@openelement/oros'
@@ -27,13 +30,12 @@ export async function stageManual(root, manifest) {
 
 // Pack from a clean staging directory, without requiring a previous Oros release.
 if (import.meta.main) {
-  const source = import.meta.dirname;
+  const source = resolve(import.meta.dirname, '..');
   const root = await mkdtemp(join(tmpdir(), 'oros-pack-'));
   try {
     const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
-    const { buildOros } = await import('./compile.js');
-    for (const file of ['README.md', 'LICENSE', ...manifest.files]) {
-      if (file.startsWith('dist/') || file === 'agent-docs' || file === 'agent-docs.json') continue;
+    const { buildOros } = await import('./build.js');
+    for (const file of ['README.md', 'LICENSE', 'CHANGELOG.md']) {
       await cp(join(source, file), join(root, file));
     }
     delete manifest.devDependencies;

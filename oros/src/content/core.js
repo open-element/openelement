@@ -1,6 +1,6 @@
 // The CLI and the standalone builder must share Doc Kit's configuration.
 import { satisfies } from 'semver';
-import manifest from './package.json' with { type: 'json' };
+import manifest from '../../package.json' with { type: 'json' };
 const expected = '@doc-kit/core ' + manifest.peerDependencies['@doc-kit/core'];
 let version;
 try {

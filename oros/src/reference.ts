@@ -1,9 +1,83 @@
 import { escapeHtml as text, trustedHtml } from '@openelement/element/html';
-import * as view from './dist/reference-view.js';
+import * as view from './renderer/reference-view.js';
+
+interface Link {
+  label: string;
+  href: string;
+}
+
+export interface ApiExport {
+  name: string;
+  anchor: string;
+  signature?: string;
+  summary?: string;
+  preview?: string;
+  link?: Link;
+  tags?: string;
+  source?: { path: string; line: number };
+  options?: readonly { name: string; type: string; required: boolean; description?: string }[];
+}
+
+export interface ApiPackage {
+  id: string;
+  name: string;
+  subpaths: readonly { label: string; exports: readonly ApiExport[] }[];
+}
+
+interface ReferenceOptions {
+  lang?: string;
+  sourceLang?: string;
+  requiredLabel?: string;
+  optionalLabel?: string;
+  sourceLabel?: string;
+  optionsLabel?: string;
+  unit?: string;
+  regionLabel?: string;
+  rootLabel?: string;
+  fullReference?: (entry: string) => string;
+  inline?: (text: string) => readonly (string | Link)[];
+  /** Optional controls stay hidden until the host enhances the list. */
+  controls?: {
+    hintId: string;
+    browse: string;
+    more: string;
+    top: string;
+    hint: string;
+    buttonClass?: string;
+    hintClass?: string;
+  };
+}
+
+export interface Diagnostic {
+  code: string;
+  message: string;
+  messageLabel?: string;
+  messageLang?: string;
+  sourceLabel?: { lang: string; label: string };
+  family?: string;
+  nextStep: string;
+  guide?: Link;
+  checkId?: string;
+  declaration?: Link & { code?: boolean };
+  details?: {
+    label: string;
+    variants: string;
+    lang?: string;
+    locationsLabel: string;
+    locations: readonly { path: string; line: number }[];
+  };
+}
+
+interface DiagnosticOptions {
+  heading?: { id: string; title: string; help: string };
+  nextStepLabel?: string;
+  checks?: { id: string; title: string };
+  back?: Link;
+}
 
 function anchors() {
-  const ids = new Set();
-  return (id) => {
+  const ids = new Set<string>();
+  return (id: string) => {
     if (typeof id !== 'string' || !/^[\p{L}\p{N}_.:-]+$/u.test(id) || ids.has(id))
       throw Error(`Oros: invalid or duplicate reference anchor #${id}`);
     ids.add(id);
@@ -11,7 +85,7 @@ function anchors() {
   };
 }
 
-function checkedUrl(href) {
+function checkedUrl(href: string) {
   if (
     typeof href !== 'string' ||
     !href ||
@@ -21,16 +95,21 @@ function checkedUrl(href) {
   return href;
 }
 
-function link({ href, label, code }) {
+function link({ href, label, code }: Link & { code?: boolean }) {
   return view.ReferenceLink({ href: checkedUrl(href), label, code, classes: 'underline' });
 }
 
 function optionLine(
-  options,
-  { requiredLabel = 'required', optionalLabel = 'optional', lang: pageLang, sourceLang },
+  options: NonNullable<ApiExport['options']>,
+  {
+    requiredLabel = 'required',
+    optionalLabel = 'optional',
+    lang: pageLang,
+    sourceLang,
+  }: ReferenceOptions,
 ) {
   return options
-    .map(({ name, type, required, description }) => {
+    .map(({ name, type, required, description = '' }) => {
       const marker = text(required ? requiredLabel : optionalLabel);
       const note =
         sourceLang && sourceLang !== pageLang
@@ -41,7 +120,10 @@ function optionLine(
     .join('; ');
 }
 
-export function renderApiReference(packages, config = {}) {
+export function renderApiReference(
+  packages: readonly ApiPackage[],
+  config: ReferenceOptions = {},
+): string {
   const {
     inline,
     controls,
@@ -53,20 +135,24 @@ export function renderApiReference(packages, config = {}) {
     fullReference = (entry) => `Full reference (${entry})`,
   } = config;
   const anchor = anchors();
-  const summary = (value) =>
+  const summary = (value: string) =>
     inline
       ? inline(value)
           .map((part) => (typeof part === 'string' ? text(part) : link(part)))
           .join('')
       : text(value);
   // Each re-export keeps its own searchable row and fragment, with one copy of identical notes.
-  const documented = new Map();
-  function row(pkg, entry, { anchor: id, preview, link: extra, tags, ...declaration }) {
+  const documented = new Map<string, { id: string; pkg: string; entry: string }>();
+  function row(
+    pkg: string,
+    entry: string,
+    { anchor: id, preview, link: extra, tags, ...declaration }: ApiExport,
+  ) {
     const { name, signature, source, options = [], summary: notes } = declaration;
     const brief = preview ?? notes;
     const hasNotes = notes && brief !== notes;
     const key = hasNotes || options.length ? JSON.stringify(declaration) : undefined;
-    const first = key && documented.get(key);
+    const first = key ? documented.get(key) : undefined;
     if (key && !first)
       documented.set(key, { id, pkg, entry: entry === 'root' ? rootLabel : entry });
     return view.ExportRow({
@@ -117,14 +203,16 @@ export function renderApiReference(packages, config = {}) {
 }
 
 export function renderDiagnostics(
-  records,
-  { heading, nextStepLabel = 'What to check', checks, back } = {},
-) {
+  records: readonly Diagnostic[],
+  { heading, nextStepLabel = 'What to check', checks, back }: DiagnosticOptions = {},
+): string {
   const anchor = anchors();
-  const shared = new Map();
+  const shared = new Map<string, { guide: Link; nextStep: string }>();
   const intro = heading
-    ? view.DiagnosticTitle({ id: anchor(heading.id), title: heading.title }) +
-      view.DiagnosticHelp(heading)
+    ? [
+        view.DiagnosticTitle({ id: anchor(heading.id), title: heading.title }),
+        view.DiagnosticHelp(heading),
+      ].join('')
     : '';
   const rows = records
     .map((record) => {

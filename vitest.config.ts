@@ -123,6 +123,9 @@ export default defineConfig({
         },
       },
       {
+        test: { name: 'oros', include: ['oros/__tests__/**/*.test.ts'] },
+      },
+      {
         test: { name: 'www', include: ['www/__tests__/**/*.test.ts', 'www/tools/**/*.test.ts'] },
       },
       {

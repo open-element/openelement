@@ -14,7 +14,7 @@ For contributors who need to try a local change in another project. For a new do
 Follow the [repository setup guide](https://github.com/open-element/openelement/blob/main/CONTRIBUTING.md) to install the workspace dependencies. From the repository root, run
 
 ```sh
-node oros/stage.js .
+node oros/scripts/stage.js .
 ```
 
 Copy `{{OROS_ARCHIVE}}` into a separate test project with its own `package.json`.

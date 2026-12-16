@@ -55,8 +55,8 @@ Use a nonnegative value, e.g. \`check(2)\`. Expect 2.
             '--input-type=module',
             '-e',
             `
-        import {metadata} from './core.js';
-        import { writeManual } from './manual.js';
+        import {metadata} from './src/content/core.js';
+        import { writeManual } from './src/manual.js';
         import { readFileSync } from 'node:fs';
         process.chdir(process.argv[1]);
         const entries = await metadata(['README.md']);

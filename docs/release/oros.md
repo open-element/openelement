@@ -27,7 +27,7 @@ node tools/release/consumer-packaged-oros-site.ts
 The rehearsal checks the staged exports, repository and installed manual,
 then compares npm's offline dry-run receipt with the archive SHA-512.
 Both consumers use that archive in clean directories. Their build dependencies
-need network access or a warm cache. The second build replaces `oros/site/dist`.
+need network access or a warm cache. The second build replaces `oros-site/dist`.
 The tests exercise independent and coincident versions in temporary copies
 and run the protected shell against simulated commands. No npm write occurs.
 
@@ -92,6 +92,22 @@ tags, move existing npm channels independently or deploy the website.
 
 ## Architecture and consumer checks
 
+Work in [the package](../../oros/src) for product changes and in
+[the Oros site](../../oros-site) for its own content, header and branding.
+The two sites import published package exports. Neither site imports the
+package source or runs its build scripts.
+
+- `src/content/` adapts Doc Kit sections, MDX and Markdoc into documents.
+- `src/renderer/` renders articles and the Element shell. The default Tailwind
+  theme lives in `src/theme/`.
+- `src/client/` enhances the static HTML. It shares URL rules with the
+  renderer through `src/paths.ts`.
+- `scripts/build.js` generates JavaScript and declarations in `dist/`.
+  `scripts/stage.js` builds in a clean directory and adds the offline manual.
+
+Run `pnpm --dir oros test` for package tests and `pnpm --dir oros run build`
+for local output. Use the archive checks below to test a candidate in a site.
+
 Doc Kit Core supplies metadata. Element renders the TSX shell and API pages
 as HTML. Router enhances compatible chapter links after the page loads.
 Pagefind indexes the generated pages and supplies its search UI.
@@ -116,12 +132,12 @@ the published archive with `--registry-oros`, then update both sites together.
 ```sh
 pnpm --filter @openelement/www --filter @openelement/oros-site update @openelement/oros
 pnpm --frozen-lockfile install
-pnpm --dir oros/site run build
+pnpm --dir oros-site run build
 pnpm --dir www run build
 ```
 
 Check both lockfile importers against the published version and integrity.
 Reject a workspace link. The reader site's header uses the repository's
 Element compiler at build time. The installed Oros package supplies the
-site generator. Deploy `oros/site/dist` and `www/dist-public` only after
+site generator. Deploy `oros-site/dist` and `www/dist-public` only after
 checking both production outputs. Never deploy an unpublished rehearsal.

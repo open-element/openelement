@@ -73,7 +73,9 @@ export async function packPackage(
       publishExclude: sourceManifest.publish?.exclude ?? [],
     });
     await writePackedGeneratedElements(pkg, pkgRoot);
-    const { stageManual } = await import(new URL('../../oros/stage.js', import.meta.url).href);
+    const { stageManual } = await import(
+      new URL('../../oros/scripts/stage.js', import.meta.url).href
+    );
     await stageManual(pkgRoot, { ...manifest, ...packedMetadata(pkg.name) });
     const pkgJsonPath = `${pkgRoot}/package.json`;
     const rawManifest = await hashFileTree(archiveRoot);

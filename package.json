@@ -29,7 +29,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "lint": "oxlint",
-    "typecheck": "pnpm -r --parallel --filter @openelement/protocol --filter @openelement/element --filter @openelement/compiler --filter @openelement/router --filter @openelement/create --filter @openelement/ui run typecheck",
+    "typecheck": "pnpm -r --parallel --filter @openelement/protocol --filter @openelement/element --filter @openelement/compiler --filter @openelement/router --filter @openelement/create --filter @openelement/ui --filter @openelement/oros run typecheck",
     "gate:release": "node tools/repo/gate.ts @openelement/tools-repo#gate:release @openelement/tools-release#gate:packed @openelement/tools-release#consumer:packaged-site",
     "verify:core": "node tools/repo/gate.ts @openelement/tools-repo#gate:source @openelement/tools-release#gate:packed",
     "prepare": "vp run --fail-if-no-match --filter @openelement/tools-repo hooks:install"

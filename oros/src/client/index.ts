@@ -1,0 +1,189 @@
+// Each control enhances already readable markup independently.
+import { cleanPath } from '../paths.ts';
+import { createRouter } from '@openelement/router/router/client';
+
+function enhanceCopy(layout: HTMLElement) {
+  const template = document.querySelector<HTMLTemplateElement>('template[data-copy]');
+  const copyButton = template?.content.querySelector('button');
+  if (!copyButton || !navigator.clipboard?.writeText || !layout.dataset.labels) return;
+  const labels: { copied: string; copyFailed: string } = JSON.parse(layout.dataset.labels);
+  for (const code of layout.querySelectorAll('main pre > code')) {
+    const pre = code.parentElement;
+    const button = copyButton.cloneNode(true) as HTMLButtonElement;
+    const feedback = button.querySelector('[role=status]');
+    if (!pre || !feedback) continue;
+    let timer: number;
+    button.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        feedback.textContent = labels.copied;
+      } catch {
+        window.getSelection()?.selectAllChildren(code);
+        feedback.textContent = labels.copyFailed;
+      }
+      clearTimeout(timer);
+      timer = window.setTimeout(() => (feedback.textContent = ''), 2500);
+    };
+
+    const caption = pre.previousElementSibling;
+    if (caption?.matches('figcaption')) caption.append(button);
+    else pre.before(button);
+  }
+}
+
+function enhanceOutline(signal: AbortSignal) {
+  const outline = document.querySelector<HTMLDetailsElement>('.oros-outline');
+  const summary = outline?.querySelector('summary');
+  if (!outline || !summary) return;
+  const wide = matchMedia('(min-width: 70.001rem)');
+  const links = Array.from(outline.querySelectorAll('a'));
+  const headings = links.map((link) =>
+    document.getElementById(decodeURIComponent(link.hash.slice(1))),
+  );
+  const translations = document.querySelectorAll<HTMLAnchorElement>('header a[data-sections]');
+
+  const title = summary.textContent;
+  outline.onclick = (event) => {
+    if (!wide.matches && event.target instanceof Element && event.target.closest('a'))
+      outline.open = false;
+  };
+  let active: HTMLAnchorElement | undefined;
+  const markSection = () => {
+    const end =
+      window.scrollY > 0 &&
+      window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    const index = end
+      ? links.length - 1
+      : headings.findLastIndex(
+          (heading) => heading && heading.getBoundingClientRect().top <= (wide.matches ? 100 : 144),
+        );
+    const current = links[index];
+    const label = wide.matches || !current ? title : title + ' · ' + current.textContent;
+    if (summary.textContent !== label) summary.textContent = label;
+    if (current === active) return;
+    for (const link of translations) {
+      link.hash = link.dataset.sections?.split(' ')[index] ?? '';
+    }
+    active?.removeAttribute('aria-current');
+    current?.setAttribute('aria-current', 'location');
+    active = current;
+  };
+  outline.classList.add('enhanced');
+  const adapt = () => {
+    outline.open = wide.matches;
+    markSection();
+  };
+  adapt();
+  wide.addEventListener('change', adapt, { signal });
+  window.addEventListener('scroll', markSection, { passive: true, signal });
+  window.addEventListener('load', markSection, { signal });
+}
+
+async function loadArticle(link: HTMLAnchorElement, signal: AbortSignal) {
+  const response = await fetch(link.href, { signal, mode: 'same-origin' });
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html'))
+    throw Error('Expected HTML');
+  const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+
+  const header = page.querySelector<HTMLElement>('body > header[data-header]');
+  const main = page.querySelector<HTMLElement>('.oros-layout > main#oros-content');
+  const current = page.querySelector<HTMLAnchorElement>('.oros-pages a[aria-current="page"]');
+  if (
+    page.documentElement.lang !== document.documentElement.lang ||
+    current?.pathname !== link.pathname ||
+    !header ||
+    !main
+  )
+    throw Error('Unexpected page');
+  return { link, page, header, main };
+}
+
+function replaceChildrenMatching(target: HTMLElement, source: HTMLElement, selector: string) {
+  target.querySelectorAll(selector).forEach((element) => element.remove());
+  target.append(...source.querySelectorAll(selector));
+}
+
+function enhanceSite(chapters: HTMLDetailsElement) {
+  const layout = chapters.parentElement;
+  const chapterSummary = chapters.querySelector('summary');
+  if (!layout || !chapterSummary) return;
+  const chapterLabel = chapterSummary.textContent;
+  const desktop = matchMedia('(min-width: 50.001rem)');
+  const adaptChapters = () => {
+    chapters.open = desktop.matches;
+    const page = chapters.querySelector('[aria-current]')?.textContent;
+    chapterSummary.textContent =
+      desktop.matches || !page ? chapterLabel : chapterLabel + ' · ' + page;
+  };
+  adaptChapters();
+  desktop.addEventListener('change', adaptChapters);
+
+  let article = new AbortController();
+  enhanceCopy(layout);
+  enhanceOutline(article.signal);
+
+  // Only routes in this language's generated navigation belong to this shell.
+  if (!window.navigation || !window.URLPattern) return;
+  const routes = [];
+  let pending: AbortController | undefined;
+  let next: Awaited<ReturnType<typeof loadArticle>> | undefined;
+  for (const link of chapters.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    const path = link.pathname;
+    const guard = async () => {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      try {
+        const page = await loadArticle(link, controller.signal);
+        if (controller.signal.aborted) return false;
+        next = page;
+        return true;
+      } catch {
+        if (!controller.signal.aborted) location.reload();
+        return false;
+      }
+    };
+    for (const address of new Set([path, cleanPath(path)])) {
+      routes.push({
+        path: address.replace(/[\\+*?{}():]/g, '\\$&'),
+        tagName: 'oros-article',
+        guard,
+      });
+    }
+  }
+  createRouter({
+    mode: 'history',
+    routes,
+    onChange() {
+      if (!next) return;
+      const { link, page, header: replacement, main } = next;
+      const header = document.querySelector<HTMLElement>('body > header[data-header]');
+      if (!header || !main.parentElement) return location.reload();
+      next = undefined;
+      article.abort();
+      document.title = page.title;
+
+      replaceChildrenMatching(
+        document.head,
+        page.head,
+        'link[rel=canonical],link[rel=alternate],meta[name=description]',
+      );
+
+      if (header.dataset.header === replacement.dataset.header)
+        replaceChildrenMatching(header, replacement, 'a[data-sections]');
+      else header.replaceWith(replacement);
+      chapters.querySelector('[aria-current]')?.removeAttribute('aria-current');
+      link.setAttribute('aria-current', 'page');
+      adaptChapters();
+      replaceChildrenMatching(layout, main.parentElement, ':scope > :not(.oros-pages)');
+      article = new AbortController();
+      enhanceCopy(layout);
+      enhanceOutline(article.signal);
+      if (navigation.transition?.navigationType === 'push' && !location.hash) scrollTo(0, 0);
+      main.focus({ preventScroll: true });
+    },
+  });
+}
+
+const chapters = document.querySelector<HTMLDetailsElement>('.oros-pages');
+if (chapters) enhanceSite(chapters);

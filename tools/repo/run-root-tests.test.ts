@@ -39,6 +39,7 @@ test('the root test axis is the resolved Node project set in config order', asyn
     'router',
     'create',
     'ui',
+    'oros',
     'www',
     'tools',
     'tests',

@@ -148,7 +148,7 @@ For an existing Shiki integration, pass `highlightClasses` from
 `@openelement/oros/highlight` to the Shiki transformers array with a
 CSS variables theme using the `--shiki-` prefix. For an independent article shell, include
 `@openelement/oros/highlight.css` in your stylesheet.
-See [the bilingual site build](https://github.com/open-element/openelement/tree/main/oros/site)
+See [the bilingual site build](https://github.com/open-element/openelement/tree/main/oros-site)
 for an example.
 
 Resolve `<package>/agent-docs.json` from the calling project, including

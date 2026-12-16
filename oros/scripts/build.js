@@ -1,0 +1,47 @@
+import { compileServerComponentModule } from '@openelement/compiler';
+import { execFileSync } from 'node:child_process';
+import { cp, rm, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { build, transformWithOxc } from 'vite';
+
+const product = join(import.meta.dirname, '..');
+
+async function compile(name) {
+  const file = name + '.tsx';
+  const source = await readFile(join(product, 'src/renderer', file), 'utf8');
+  const { code } = compileServerComponentModule(source, file);
+  return (await transformWithOxc(code, name + '.ts')).code;
+}
+
+// Only the bundled client and Element server views belong in the package.
+export async function buildOros(root) {
+  const out = join(root, 'dist');
+  await rm(out, { recursive: true, force: true });
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(import.meta.resolve('typescript/bin/tsc')), '--outDir', out],
+    { cwd: product, stdio: 'inherit' },
+  );
+  await rm(join(out, 'client'), { recursive: true, force: true });
+  await cp(join(product, 'src/theme'), join(out, 'theme'), { recursive: true });
+  for (const name of ['shell', 'reference-view'])
+    await writeFile(join(out, 'renderer', name + '.js'), await compile(name));
+
+  const [bundle] = await build({
+    root: product,
+    configFile: false,
+    envFile: false,
+    publicDir: false,
+    logLevel: 'silent',
+    build: {
+      lib: { entry: join(product, 'src/client/index.ts'), formats: ['es'] },
+      write: false,
+      license: true,
+    },
+  });
+  const [client, license] = bundle.output;
+  await writeFile(join(out, 'oros.js'), '/*!\n' + license.source + '\n*/\n' + client.code);
+}
+
+if (import.meta.main) await buildOros(product);
