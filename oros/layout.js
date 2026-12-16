@@ -54,6 +54,7 @@ function render(page, index, options, locale) {
       }),
     );
   const links = [{ rel: 'stylesheet', href: base + 'oros.css' }];
+  if (options.icon) links.push({ rel: 'icon', href: options.icon });
   if (stylesheet) links.push({ rel: 'stylesheet', href: stylesheet });
   const scripts = [
     ...options.scripts.map((src) => ({ src })),
@@ -128,6 +129,7 @@ function render(page, index, options, locale) {
   return wrapInDocument(body, {
     title: brand ? title + ' · ' + brand : title,
     lang,
+    meta: { description: page.description },
     links,
     scripts,
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
@@ -181,11 +183,10 @@ export async function writeSite(articles, options) {
   }
   if (origin && (!/^https?:\/\//.test(origin) || new URL(origin).origin !== origin))
     throw Error('Oros: expected a site origin without a path');
-  if (
-    stylesheet &&
-    !['https:', 'http:'].includes(new URL(stylesheet, 'https://oros.invalid').protocol)
-  )
-    throw Error('Oros: invalid stylesheet URL');
+  for (const [name, url] of Object.entries({ stylesheet, icon: options.icon })) {
+    if (url && !['https:', 'http:'].includes(new URL(url, 'https://oros.invalid').protocol))
+      throw Error('Oros: invalid ' + name + ' URL');
+  }
   const groups = new Set();
   const pages = articles
     .map((article) => {

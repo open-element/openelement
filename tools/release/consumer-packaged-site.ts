@@ -38,6 +38,9 @@ async function verifyDocumentation(output: string) {
         await page.goto(server.origin + '/zh/guide.html');
         const sidebar = await page.locator('.oros-pages').elementHandle();
         assert.ok(sidebar);
+        const description = page.locator('meta[name="description"]');
+        const guideDescription = await description.getAttribute('content');
+        assert.ok(guideDescription);
         const sameDocument = async (slug: string) => {
           const path = '/zh/' + (slug || 'index') + '.html';
           await page.waitForFunction((path) => {
@@ -46,6 +49,9 @@ async function verifyDocumentation(output: string) {
             );
             return current?.pathname === path;
           }, path);
+          const summary = await description.getAttribute('content');
+          assert.ok(summary);
+          assert.equal(summary === guideDescription, slug === 'guide');
           assert.ok(
             await sidebar.evaluate((node) => node === document.querySelector('.oros-pages')),
           );

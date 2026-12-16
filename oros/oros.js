@@ -143,7 +143,11 @@ if (window.navigation && window.URLPattern) {
         target.querySelectorAll(selector).forEach((element) => element.remove());
         target.append(...source.querySelectorAll(selector));
       };
-      update(document.head, page.head, 'link[rel=canonical],link[rel=alternate]');
+      update(
+        document.head,
+        page.head,
+        'link[rel=canonical],link[rel=alternate],meta[name=description]',
+      );
       const header = document.querySelector('header');
       const replacement = page.querySelector('header');
       if (header.dataset.header === replacement.dataset.header)

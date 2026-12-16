@@ -20,6 +20,7 @@ try {
     title: 'Oros by openElement',
     origin: 'https://oros.openelement.org',
     cleanCanonicalUrls: true,
+    icon: '/mark.svg',
     assets,
     theme: 'theme.css',
     scripts: ['/preference.js'],

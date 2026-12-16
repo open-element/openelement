@@ -74,7 +74,7 @@ pagefind-modal:has(.pf-error) .search-failure { @apply block }
 .oros-home::before {
   content: "";
   @apply col-start-2 row-start-1 row-span-4 w-full aspect-[6/5];
-  background: url(/handbook.svg) center / contain no-repeat;
+  background: url(./public/handbook.svg) center / contain no-repeat;
 }
 .oros-home h1 { @apply self-end text-8xl tracking-tighter leading-none }
 .oros-home > p { @apply m-0 }
