@@ -26,7 +26,8 @@ try {
   execFileSync('npm', ['install', ...CONSUMER_NPM_FLAGS], { cwd: tmp, stdio: 'inherit' });
   for (const view of ['shell', 'reference-view']) {
     const dist = join(tmp, 'node_modules/@openelement/oros/dist');
-    const matches = await Array.fromAsync(glob('**/' + view + '.js', { cwd: dist }));
+    const matches: string[] = [];
+    for await (const file of glob('**/' + view + '.js', { cwd: dist })) matches.push(file);
     assert.equal(matches.length, 1, view);
     const compiled = join(dist, matches[0]);
     assert.match(await readFile(compiled, 'utf8'), /from ['"]@openelement\/element\/server['"]/);
