@@ -33,4 +33,8 @@ export async function buildOros(root) {
   await writeFile(join(out, 'oros.js'), '/*!\n' + license.source + '\n*/\n' + client.code);
 }
 
-if (import.meta.main) await buildOros(import.meta.dirname);
+if (import.meta.main) {
+  if (process.argv[2] === '--site')
+    await writeFile(new URL('./site/header.js', import.meta.url), await compile('site/header'));
+  else await buildOros(import.meta.dirname);
+}

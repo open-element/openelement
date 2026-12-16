@@ -19,6 +19,7 @@ export interface Article {
   outline: { id: string; label: string; level: 2 | 3 }[];
   html: string;
   hasHeading: boolean;
+  description?: string;
 }
 export function buildArticles(input: string[], options?: ArticleOptions): Promise<Article[]>;
 export function buildSite(
@@ -41,6 +42,10 @@ export function buildSite(
     >;
     title?: string;
     origin?: string;
+    /** Site icon URL, including the base path. */
+    icon?: string;
+    /** Use directory and extensionless URLs in canonical links, language alternates and sitemap. */
+    cleanCanonicalUrls?: boolean;
     assets?: string;
     /** Local CSS entry compiled with the default theme by Vite and Tailwind. */
     theme?: string;

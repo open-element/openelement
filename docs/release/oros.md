@@ -105,3 +105,23 @@ with its own theme. The openElement site keeps its Router and Vite application
 and consumes Oros articles, API references and search. Run
 `node tools/release/consumer-packaged-site.ts` after packing the framework
 and Oros candidates. Repeat with `--registry-oros` after publishing.
+
+## Production site consumers
+
+Both site manifests depend on the registry version of `@openelement/oros`.
+The workspace lockfile pins the last published archive while the next
+candidate runs in isolated consumers. After the protected upload, verify
+the published archive with `--registry-oros`, then update both sites together.
+
+```sh
+pnpm --filter @openelement/www --filter @openelement/oros-site update @openelement/oros
+pnpm --frozen-lockfile install
+pnpm --dir oros/site run build
+pnpm --dir www run build
+```
+
+Check both lockfile importers against the published version and integrity.
+Reject a workspace link. The reader site's header uses the repository's
+Element compiler at build time. The installed Oros package supplies the
+site generator. Deploy `oros/site/dist` and `www/dist-public` only after
+checking both production outputs. Never deploy an unpublished rehearsal.

@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { checkBase, checkOutput, emit } from './pages.js';
+import { cleanPath } from './clean-path.js';
 import { siteLocale } from './locale.js';
 import { searchFiles } from './search.js';
 
@@ -20,6 +21,10 @@ import {
   Neighbors,
   Heading,
 } from './dist/shell.js';
+
+function canonicalUrl({ origin, cleanCanonicalUrls }, href) {
+  return origin + (cleanCanonicalUrls ? cleanPath(href) : href);
+}
 
 function render(page, index, options, locale) {
   const { title, lang, href, outline, html, hasHeading, group } = page;
@@ -49,6 +54,7 @@ function render(page, index, options, locale) {
       }),
     );
   const links = [{ rel: 'stylesheet', href: base + 'oros.css' }];
+  if (options.icon) links.push({ rel: 'icon', href: options.icon });
   if (stylesheet) links.push({ rel: 'stylesheet', href: stylesheet });
   const scripts = [
     ...options.scripts.map((src) => ({ src })),
@@ -60,11 +66,11 @@ function render(page, index, options, locale) {
   }
   if (origin) {
     links.push(
-      { rel: 'canonical', href: origin + href },
+      { rel: 'canonical', href: canonicalUrl(options, href) },
       ...translations.map((item) => ({
         rel: 'alternate',
         hreflang: item.lang,
-        href: origin + item.href,
+        href: canonicalUrl(options, item.href),
       })),
     );
   }
@@ -123,6 +129,7 @@ function render(page, index, options, locale) {
   return wrapInDocument(body, {
     title: brand ? title + ' · ' + brand : title,
     lang,
+    meta: { description: page.description },
     links,
     scripts,
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
@@ -176,11 +183,10 @@ export async function writeSite(articles, options) {
   }
   if (origin && (!/^https?:\/\//.test(origin) || new URL(origin).origin !== origin))
     throw Error('Oros: expected a site origin without a path');
-  if (
-    stylesheet &&
-    !['https:', 'http:'].includes(new URL(stylesheet, 'https://oros.invalid').protocol)
-  )
-    throw Error('Oros: invalid stylesheet URL');
+  for (const [name, url] of Object.entries({ stylesheet, icon: options.icon })) {
+    if (url && !['https:', 'http:'].includes(new URL(url, 'https://oros.invalid').protocol))
+      throw Error('Oros: invalid ' + name + ' URL');
+  }
   const groups = new Set();
   const pages = articles
     .map((article) => {
@@ -227,7 +233,9 @@ export async function writeSite(articles, options) {
     for (const [name, data] of index.files) files.set('pagefind/' + name, data);
   }
   if (origin) {
-    const urls = index.map(({ href }) => `  <url><loc>${text(origin + href)}</loc></url>`);
+    const urls = index.map(
+      ({ href }) => `  <url><loc>${text(canonicalUrl(options, href))}</loc></url>`,
+    );
     files.set(
       'sitemap.xml',
       `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,

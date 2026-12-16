@@ -38,13 +38,20 @@ async function verifyDocumentation(output: string) {
         await page.goto(server.origin + '/zh/guide.html');
         const sidebar = await page.locator('.oros-pages').elementHandle();
         assert.ok(sidebar);
-        const sameDocument = async (path: string) => {
+        const description = page.locator('meta[name="description"]');
+        const guideDescription = await description.getAttribute('content');
+        assert.ok(guideDescription);
+        const sameDocument = async (slug: string) => {
+          const path = '/zh/' + (slug || 'index') + '.html';
           await page.waitForFunction((path) => {
             const current = document.querySelector<HTMLAnchorElement>(
               '.oros-pages a[aria-current="page"]',
             );
             return current?.pathname === path;
           }, path);
+          const summary = await description.getAttribute('content');
+          assert.ok(summary);
+          assert.equal(summary === guideDescription, slug === 'guide');
           assert.ok(
             await sidebar.evaluate((node) => node === document.querySelector('.oros-pages')),
           );
@@ -52,14 +59,14 @@ async function verifyDocumentation(output: string) {
             await page.evaluate(() =>
               document.querySelector('link[rel="canonical"]')?.getAttribute('href'),
             ),
-            'https://oros.openelement.org' + path,
+            'https://oros.openelement.org/zh/' + slug,
           );
         };
         await page.evaluate(() =>
           document.querySelector<HTMLAnchorElement>('header a.brand')!.focus(),
         );
         await page.keyboard.press('Enter');
-        await sameDocument('/zh/index.html');
+        await sameDocument('');
         assert.ok(
           await page.evaluate(() => !document.querySelector('.oros-pages')!.checkVisibility()),
         );
@@ -67,9 +74,9 @@ async function verifyDocumentation(output: string) {
           document.querySelector<HTMLAnchorElement>('main a[href="./start.html"]')!.focus(),
         );
         await page.keyboard.press('Enter');
-        await sameDocument('/zh/start.html');
+        await sameDocument('start');
         await page.evaluate(() => history.go(-2));
-        await sameDocument('/zh/guide.html');
+        await sameDocument('guide');
         assert.match(
           await page.evaluate(
             () => document.querySelector('.oros-pages summary')!.textContent ?? '',
@@ -78,13 +85,13 @@ async function verifyDocumentation(output: string) {
         );
         await page.locator('.oros-pages summary').click();
         await page.locator('.oros-pages a[href="/zh/manual.html"]').click({ noWaitAfter: true });
-        await sameDocument('/zh/manual.html');
+        await sameDocument('manual');
         await page.evaluate(() => history.back());
-        await sameDocument('/zh/guide.html');
+        await sameDocument('guide');
         await page.evaluate(() => history.forward());
-        await sameDocument('/zh/manual.html');
+        await sameDocument('manual');
         await page.evaluate(() => history.back());
-        await sameDocument('/zh/guide.html');
+        await sameDocument('guide');
         await page.locator('pagefind-modal-trigger button').click();
         const input = page.getByRole('searchbox');
         await input.press('Enter');
@@ -96,7 +103,7 @@ async function verifyDocumentation(output: string) {
         await input.press('ArrowDown');
         assert.ok(await page.locator('pagefind-results a:focus').count());
         await result('验证归档文件').press('Enter', { noWaitAfter: true });
-        await sameDocument('/zh/manual.html');
+        await sameDocument('manual');
         assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), '#验证归档文件');
         // Locator auto-wait can wait for a document load after an intercepted
         // WebKit navigation. Observe the actual focus and drive the keyboard.
@@ -125,7 +132,7 @@ async function verifyDocumentation(output: string) {
           return section && document.activeElement === section;
         });
         await page.keyboard.press('Enter');
-        await sameDocument('/zh/start.html');
+        await sameDocument('start');
         assert.equal(
           await page.evaluate(() => decodeURIComponent(location.hash)),
           '#在已有项目中安装-oros',
@@ -255,6 +262,49 @@ async function verifyDocumentation(output: string) {
         assert.equal(
           await disconnected.locator('.pf-result-link').first().getAttribute('href'),
           '/zh/manual.html',
+        );
+        // Retry after Router has swapped the chapter. WebKit cannot fulfill 301 routes.
+        await disconnected.goto(server.origin + '/zh/');
+        await disconnected.evaluate(() =>
+          document.querySelector<HTMLAnchorElement>('main a[href="./start.html"]')!.focus(),
+        );
+        await disconnected.keyboard.press('Enter');
+        await disconnected.waitForFunction(
+          () =>
+            document.querySelector<HTMLAnchorElement>('.oros-pages a[aria-current]')?.pathname ===
+            '/zh/start.html',
+        );
+        if (engine !== webkit) {
+          await disconnected.route('**/zh/start.html', (route) =>
+            route.fulfill({ status: 301, headers: { location: '/zh/start' } }),
+          );
+        }
+        await disconnected.context().setOffline(true);
+        await disconnected.evaluate(() =>
+          document.querySelector<HTMLButtonElement>('.pf-trigger-btn')!.click(),
+        );
+        await disconnected.keyboard.insertText('npm 包');
+        await disconnected.waitForFunction(() =>
+          document.querySelector('.search-failure button')?.checkVisibility(),
+        );
+        await disconnected.context().setOffline(false);
+        await Promise.all([
+          disconnected.waitForEvent('load'),
+          disconnected.evaluate(() =>
+            document.querySelector<HTMLButtonElement>('.search-failure button')!.click(),
+          ),
+        ]);
+        await disconnected.locator('.pf-result-link[href="/zh/manual.html"]').waitFor();
+        assert.equal(await disconnected.getByRole('searchbox').inputValue(), 'npm 包');
+        assert.equal(
+          new URL(disconnected.url()).pathname,
+          engine === webkit ? '/zh/start.html' : '/zh/start',
+        );
+        assert.deepEqual(
+          await disconnected.evaluate(() =>
+            Object.keys(sessionStorage).filter((key) => key.startsWith('oros:retry:')),
+          ),
+          [],
         );
         await disconnected.close();
         const plain = await browser.newPage({ javaScriptEnabled: false });

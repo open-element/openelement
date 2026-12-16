@@ -19,18 +19,10 @@ try {
   await writeFile(join(tmp, 'header.js'), await compile('site/header'));
   for (const file of ['build.js', 'docs', 'public', 'theme.css'])
     await cp(join(source, file), join(tmp, file), { recursive: true });
-  await writeFile(join(tmp, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-  execFileSync(
-    'npm',
-    [
-      'install',
-      ...CONSUMER_NPM_FLAGS,
-      packed,
-      '@fontsource-variable/inter@5.3.0',
-      '@fontsource-variable/jetbrains-mono@5.3.0',
-    ],
-    { cwd: tmp, stdio: 'inherit' },
-  );
+  const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
+  manifest.devDependencies['@openelement/oros'] = 'file:' + packed;
+  await writeFile(join(tmp, 'package.json'), JSON.stringify(manifest));
+  execFileSync('npm', ['install', ...CONSUMER_NPM_FLAGS], { cwd: tmp, stdio: 'inherit' });
   for (const view of ['shell', 'reference-view']) {
     const compiled = join(tmp, 'node_modules/@openelement/oros/dist', view + '.js');
     assert.match(await readFile(compiled, 'utf8'), /from ['"]@openelement\/element\/server['"]/);
@@ -53,6 +45,10 @@ try {
       ),
     );
   }
+  assert.match(
+    await readFile(join(dist, 'robots.txt'), 'utf8'),
+    /^Sitemap: https:\/\/oros\.openelement\.org\/sitemap\.xml$/m,
+  );
   const sitemap = await readFile(join(dist, 'sitemap.xml'), 'utf8');
   const roots = findElements(sitemap, 'urlset');
   assert.equal(roots.length, 1);
@@ -68,6 +64,19 @@ try {
   for (const { href, outline } of pages) {
     const html = await readFile(join(dist, href), 'utf8');
     const tags = findTags(html);
+    const descriptions = tags.filter(
+      (tag) => tag.name === 'meta' && tag.attributes.get('name') === 'description',
+    );
+    assert.equal(descriptions.length, 1, href);
+    assert.ok(descriptions[0]!.attributes.get('content')?.trim(), href);
+    assert.ok(
+      tags.some(
+        (tag) =>
+          tag.name === 'link' &&
+          tag.attributes.get('rel') === 'icon' &&
+          tag.attributes.get('href') === '/mark.svg',
+      ),
+    );
     const commands = findElements(html, 'pre').flatMap(({ content }) =>
       highlightedCodeText(content).split('\n'),
     );
@@ -95,7 +104,10 @@ try {
     const ids = tags.flatMap((tag) => (tag.attributes.has('id') ? [tag.attributes.get('id')] : []));
     assert.equal(new Set(ids).size, ids.length, href);
     assert.equal(tags.filter((tag) => tag.name === 'h1').length, 1, href);
-    const canonical = 'https://oros.openelement.org' + href;
+    const path = href.slice(href.lastIndexOf('/') + 1, -'.html'.length);
+    const slug = path === 'index' ? '' : path;
+    const root = 'https://oros.openelement.org/';
+    const canonical = root + (href.startsWith('/zh/') ? 'zh/' : '') + slug;
     assert.deepEqual(
       tags
         .filter((tag) => tag.attributes.get('rel') === 'canonical')
@@ -103,10 +115,13 @@ try {
       [canonical],
     );
     assert.ok(canonicals.delete(canonical), href);
-    assert.equal(
-      tags.filter((tag) => tag.attributes.has('hreflang') && tag.name === 'link').length,
-      2,
-      href,
+    const alternates = tags.filter((tag) => tag.attributes.has('hreflang') && tag.name === 'link');
+    assert.equal(alternates.length, 2, href);
+    assert.deepEqual(
+      Object.fromEntries(
+        alternates.map(({ attributes }) => [attributes.get('hreflang'), attributes.get('href')]),
+      ),
+      { en: root + slug, zh: root + 'zh/' + slug },
     );
     for (const { id } of outline) assert.ok(ids.includes(id), id);
   }
@@ -118,13 +133,19 @@ try {
       '--input-type=module',
       '-e',
       `import { buildSite } from '@openelement/oros/generator';
-       await buildSite({ input: ['rtl.md'], output: 'rtl', labels: {
+       await buildSite({ input: ['rtl.md'], output: 'rtl', origin: 'https://example.org', labels: {
          ar: { pages: 'وثائق <tag>' }, 'ar-EG': { copy: 'نسخ "><img>' }
        } });`,
     ],
     { cwd: tmp },
   );
   const rtl = await readFile(join(tmp, 'rtl/rtl.html'), 'utf8');
+  assert.equal(
+    findTags(rtl)
+      .find((tag) => tag.attributes.get('rel') === 'canonical')
+      ?.attributes.get('href'),
+    'https://example.org/rtl.html',
+  );
   assert.equal(findElements(rtl, 'html')[0]?.attributes.get('dir'), 'rtl');
   assert.ok(rtl.includes('وثائق &lt;tag&gt;') && rtl.includes('نسخ '));
   assert.ok(rtl.includes('On this page') && rtl.includes('Copy manually'));

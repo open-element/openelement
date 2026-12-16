@@ -5,6 +5,7 @@ export { indexSite };
 import { metadata, getConfig, defaultInput } from './core.js';
 import { writeSite } from './layout.js';
 import { toHast } from 'mdast-util-to-hast';
+import { toString } from 'mdast-util-to-string';
 import { visit } from 'unist-util-visit';
 import { defaultSchema, sanitize } from 'hast-util-sanitize';
 import { toHtml } from 'hast-util-to-html';
@@ -83,6 +84,12 @@ function article(
     title,
     outline,
     metadata,
+    description:
+      typeof metadata.lede === 'string' && metadata.lede.trim()
+        ? metadata.lede.trim()
+        : toString(tree.children.find((node) => node.tagName === 'p'))
+            .replace(/\s+/g, ' ')
+            .trim() || title,
     html: toHtml(tree, { allowDangerousHtml: Boolean(highlight) }),
     hasHeading: rendered
       ? blocks.some((b) => b.depth === 1 && b.text)

@@ -1,5 +1,12 @@
 # Oros by openElement
 
+## 0.1.1
+
+Set `cleanCanonicalUrls: true` for hosts that redirect HTML files to clean
+URLs. Canonical links, language alternates and the sitemap share the same
+paths. Static files keep their original names. Pages now expose descriptions
+and support a site icon. Router updates the description on chapter changes.
+
 ## 0.1.0
 
 First release candidate for library authors. Generate static HTML, a bilingual

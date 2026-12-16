@@ -44,18 +44,20 @@
       results.querySelector('pagefind-summary').after(results.querySelector('.search-grouping'));
       // A failed dynamic import stays cached until navigation. Restore only
       // the query the reader explicitly asked to retry, once, in this tab.
-      const key = 'oros:retry:' + location.pathname;
+      // Router swaps the canonical link, and a reload may drop the .html suffix.
+      const retryKey = () => 'oros:retry:' + document.querySelector('link[rel="canonical"]').href;
       const retry = results.querySelector('.search-failure button');
       retry.onclick = () => {
         if (!navigator.onLine) return;
         try {
-          sessionStorage.setItem(key, modal.querySelector('input[type=search]').value);
+          sessionStorage.setItem(retryKey(), modal.querySelector('input[type=search]').value);
         } catch {
           // Storage can be disabled.
         }
         location.reload();
       };
       try {
+        const key = retryKey();
         const query = sessionStorage.getItem(key);
         if (query !== null) {
           sessionStorage.removeItem(key);

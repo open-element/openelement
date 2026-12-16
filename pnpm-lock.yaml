@@ -312,6 +312,21 @@ importers:
         specifier: '>=19.2.0'
         version: 19.3.1(react@19.3.1)
 
+  oros/site:
+    devDependencies:
+      '@fontsource-variable/inter':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@fontsource-variable/jetbrains-mono':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@openelement/element':
+        specifier: '>=1.0.0-alpha.20'
+        version: 1.0.0-alpha.20
+      '@openelement/oros':
+        specifier: '>=0.1.0'
+        version: 0.1.0(@doc-kit/core@1.4.1)(@types/node@26.5.0)(@types/react@19.3.4)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)
+
   packages/compiler:
     dependencies:
       '@csstools/css-tokenizer':
@@ -652,8 +667,8 @@ importers:
         specifier: 1.8.0
         version: 1.8.0
       '@openelement/oros':
-        specifier: workspace:*
-        version: link:../oros
+        specifier: '>=0.1.0'
+        version: 0.1.0(@doc-kit/core@1.4.1)(@types/node@26.5.0)(@types/react@19.3.4)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)
       '@playwright/test':
         specifier: 1.59.1
         version: 1.59.1
@@ -1035,8 +1050,23 @@ packages:
     resolution: {integrity: sha512-xndoTh2P1+pw9abobjf/iXlLM7qgXa/eyg73OGhDJHQIQx3SUNNm28AJcmT5Y+ErsEe/3BhAH//qCi68qTRgJw==}
     engines: {node: '>=24.2'}
 
+  '@openelement/element@1.0.0-alpha.20':
+    resolution: {integrity: sha512-Xvjc1PN8LHW+JmzIrs5fQpy4fRb2z92dSvmyb0wtLobpQwz8PxsoZDzH32y8yxt4D2Ej7FvKJNh0/z7qhx9t/w==}
+    engines: {node: '>=24.2'}
+
+  '@openelement/oros@0.1.0':
+    resolution: {integrity: sha512-WuQKXij+Qd8HFHProGck+Gb3nJDCS3Ypu0OxjH1SABQaE61wyDxrHCjt5fvMBhCAENyeuexjTprqAPSHbUO5+w==}
+    engines: {node: '>=24.2'}
+    hasBin: true
+    peerDependencies:
+      '@doc-kit/core': '>=1.4.1'
+
   '@openelement/protocol@1.0.0-alpha.19':
     resolution: {integrity: sha512-ZCEcgzKbVlBLD7NG7NKR0ezvmq4PvWSQkVmw1il/A97Kxwi5X2oDGuzDNxsfdsUod5cppg7E7cVh2aZKXTvpPg==}
+    engines: {node: '>=24.2'}
+
+  '@openelement/protocol@1.0.0-alpha.20':
+    resolution: {integrity: sha512-Q5Tm3qnHfkFVj3Pnh2slEafsjDWsNdJkX4dyrAEL8olJJpwi1z6JQiCxqXNTCFJOySQdlXcd6t5fdN/4zmdAlw==}
     engines: {node: '>=24.2'}
 
   '@openelement/url-pattern-list@0.6.7':
@@ -4159,39 +4189,56 @@ snapshots:
       '@modelcontextprotocol/core': 2.3.1
       zod: 4.6.6
 
-  '@napi-rs/nice-android-arm-eabi@1.1.1': {}
+  '@napi-rs/nice-android-arm-eabi@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-android-arm64@1.1.1': {}
+  '@napi-rs/nice-android-arm64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-darwin-arm64@1.1.1': {}
+  '@napi-rs/nice-darwin-arm64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-darwin-x64@1.1.1': {}
+  '@napi-rs/nice-darwin-x64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-freebsd-x64@1.1.1': {}
+  '@napi-rs/nice-freebsd-x64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-arm-gnueabihf@1.1.1': {}
+  '@napi-rs/nice-linux-arm-gnueabihf@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-arm64-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-arm64-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-arm64-musl@1.1.1': {}
+  '@napi-rs/nice-linux-arm64-musl@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-ppc64-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-ppc64-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-riscv64-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-riscv64-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-s390x-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-s390x-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-x64-gnu@1.1.1': {}
+  '@napi-rs/nice-linux-x64-gnu@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-linux-x64-musl@1.1.1': {}
+  '@napi-rs/nice-linux-x64-musl@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-openharmony-arm64@1.1.1': {}
+  '@napi-rs/nice-openharmony-arm64@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-win32-arm64-msvc@1.1.1': {}
+  '@napi-rs/nice-win32-arm64-msvc@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-win32-ia32-msvc@1.1.1': {}
+  '@napi-rs/nice-win32-ia32-msvc@1.1.1':
+    optional: true
 
-  '@napi-rs/nice-win32-x64-msvc@1.1.1': {}
+  '@napi-rs/nice-win32-x64-msvc@1.1.1':
+    optional: true
 
   '@napi-rs/nice@1.1.1':
     optionalDependencies:
@@ -4212,6 +4259,7 @@ snapshots:
       '@napi-rs/nice-win32-arm64-msvc': 1.1.1
       '@napi-rs/nice-win32-ia32-msvc': 1.1.1
       '@napi-rs/nice-win32-x64-msvc': 1.1.1
+    optional: true
 
   '@napi-rs/wasm-runtime@1.2.4(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)':
     dependencies:
@@ -4258,7 +4306,58 @@ snapshots:
       '@openelement/protocol': 1.0.0-alpha.19
       '@preact/signals-core': 1.14.4
 
+  '@openelement/element@1.0.0-alpha.20':
+    dependencies:
+      '@openelement/protocol': 1.0.0-alpha.20
+      '@preact/signals-core': 1.14.4
+
+  '@openelement/oros@0.1.0(@doc-kit/core@1.4.1)(@types/node@26.5.0)(@types/react@19.3.4)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)':
+    dependencies:
+      '@doc-kit/core': 1.4.1
+      '@markdoc/markdoc': 0.7.0(@types/react@19.3.4)(react@19.3.1)
+      '@mdx-js/mdx': 3.1.1
+      '@openelement/element': 1.0.0-alpha.19
+      '@tailwindcss/vite': 4.3.3(vite@8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
+      hast-util-from-html: 2.1.0
+      hast-util-sanitize: 5.0.2
+      hast-util-to-html: 9.0.7
+      hast-util-to-mdast: 10.1.4
+      i18next: 27.2.13(typescript@6.0.3)
+      mdast-util-gfm: 3.1.0
+      mdast-util-to-hast: 13.2.1
+      mdast-util-to-markdown: 2.2.6
+      mdast-util-to-string: 4.0.0
+      pagefind: 1.5.2
+      remark-gfm: 4.0.1
+      semver: 7.8.5
+      shiki: 4.6.1
+      tailwindcss: 4.3.3
+      unist-util-visit: 5.2.0
+      vite: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
+    optionalDependencies:
+      '@mdx-js/react': 3.1.1(@types/react@19.3.4)(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/node'
+      - '@types/react'
+      - '@vitejs/devtools'
+      - esbuild
+      - jiti
+      - less
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+      - tsx
+      - typescript
+      - yaml
+
   '@openelement/protocol@1.0.0-alpha.19': {}
+
+  '@openelement/protocol@1.0.0-alpha.20': {}
 
   '@openelement/url-pattern-list@0.6.7': {}
 
@@ -5833,6 +5932,10 @@ snapshots:
     optionalDependencies:
       typescript: 5.9.3
 
+  i18next@27.2.13(typescript@6.0.3):
+    optionalDependencies:
+      typescript: 6.0.3
+
   ignore@7.0.10: {}
 
   import-meta-resolve@4.2.0: {}
@@ -7079,8 +7182,7 @@ snapshots:
 
   type-level-regexp@0.1.17: {}
 
-  typescript@5.9.3:
-    optional: true
+  typescript@5.9.3: {}
 
   typescript@6.0.3: {}
 
