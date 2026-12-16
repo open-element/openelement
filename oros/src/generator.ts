@@ -1,0 +1,141 @@
+import { Caption, Sample } from './renderer/shell.js';
+import { trustedHtml } from '@openelement/element/html';
+import { metadata, getConfig, defaultInput } from './content/core.js';
+import { writeSite } from './renderer/layout.js';
+import { pages } from './content/pages.js';
+import { article } from './renderer/article.js';
+import { indexSite as index } from './search.js';
+
+export interface ArticleOptions {
+  /** Executes trusted modules at build time with Node.js privileges. */
+  mdx?: boolean | { components: Record<string, unknown> };
+  markdoc?: import('@markdoc/markdoc').Config;
+  reservedIds?: readonly string[];
+  headingId?: (label: string, usedIds: Set<string>) => string;
+  language?: (path: string) => string;
+  sectionAnchor?: (language: string, heading: string) => string;
+  normalizeHref?: (href: string) => string;
+  /** Trusted build code. Escape all interpolated content before returning HTML. */
+  highlight?: (code: string, language: string, escapedBlock: string) => string;
+  transformText?: (text: string) => string;
+}
+
+export interface Article {
+  path: string;
+  metadata: Readonly<Record<string, unknown>>;
+  title: string;
+  lang: string;
+  outline: { id: string; label: string; level: 2 | 3 }[];
+  html: string;
+  hasHeading: boolean;
+  description?: string;
+}
+
+export type SiteOptions = ArticleOptions & {
+  input?: string[];
+  output?: string;
+  base?: string;
+  search?: boolean;
+  /** Match translated sections by position when outlines have the same length and IDs differ. */
+  alignedSections?: boolean;
+  /** Partial UI translations by BCP 47 locale. Pagefind localizes its own dialog. */
+  labels?: Record<
+    string,
+    Partial<
+      Record<
+        'pages' | 'toc' | 'skip' | 'neighbors' | 'search' | 'copy' | 'copied' | 'copyFailed',
+        string
+      >
+    >
+  >;
+  title?: string;
+  origin?: string;
+  /** Site icon URL, including the base path. */
+  icon?: string;
+  /** Use directory and extensionless URLs in canonical links, language alternates and sitemap. */
+  cleanCanonicalUrls?: boolean;
+  assets?: string;
+  /** Local CSS entry compiled with the default theme by Vite and Tailwind. */
+  theme?: string;
+  /** Additional stylesheet URL linked as-is. */
+  stylesheet?: string;
+  /** Trusted classic scripts from assets, e.g. ['/preference.js']. Use root-relative .js URLs
+   * including the site base. Scripts run in order at the end of the body before DOMContentLoaded. */
+  scripts?: readonly string[];
+  /** Trusted build code returning the contents of the site header. */
+  header?: (page: { lang: string; title: string; href: string }) => string;
+};
+
+export const indexSite: (
+  root: string,
+  base?: string,
+) => Promise<Record<string, { hash: string; wasm: string | null; page_count: number }>> = index;
+
+export async function buildArticles(
+  input: string[],
+  options: ArticleOptions = {},
+): Promise<Article[]> {
+  const entries = await metadata(input, options);
+  return pages(entries, '.html', options).map((page) => article(page, options));
+}
+
+async function site(entries: unknown[], options: SiteOptions) {
+  const reservedIds = ['oros-content', ...(options.reservedIds ?? [])];
+  const documents = pages(entries, '.html', { ...options, reservedIds });
+  const painter = options.highlight ? null : await createPainter();
+  try {
+    const highlight = options.highlight ?? painter?.highlight;
+    const articles = documents.map((page) => article(page, { ...options, highlight }));
+    return await writeSite(articles, options);
+  } finally {
+    painter?.dispose();
+  }
+}
+
+async function createPainter() {
+  const { createCodeHighlighter } = await import('./highlight.js');
+  const languages = new Map(
+    Object.entries({
+      sh: 'Terminal',
+      js: 'JavaScript',
+      json: 'JSON',
+      md: 'Markdown',
+      yaml: 'YAML',
+      ts: 'TypeScript',
+      tsx: 'TSX',
+      css: 'CSS',
+      bash: 'Terminal',
+      shell: 'Terminal',
+    }),
+  );
+  const highlighter = await createCodeHighlighter([...languages.keys()]);
+  return {
+    dispose: highlighter.dispose,
+    highlight(code: string, lang: string, fallback: string) {
+      const label = languages.get(lang) ?? 'Code';
+      const html = languages.has(lang) ? highlighter.render(code, lang) : fallback;
+      return Sample({
+        classes: label === 'Terminal' ? 'sample terminal' : 'sample',
+        content: trustedHtml(Caption({ label }) + html),
+      });
+    },
+  };
+}
+
+export async function buildSite({
+  input = defaultInput,
+  output = 'dist',
+  ...options
+}: SiteOptions = {}): Promise<
+  (Pick<Article, 'title' | 'lang' | 'outline'> & { href: string; group: string })[]
+> {
+  return (await site(await metadata(input, options), { output, ...options })).index;
+}
+
+export default {
+  name: 'oros-html',
+  dependsOn: '@doc-kit/core/metadata',
+  async generate(entries: unknown[]): Promise<string[]> {
+    return (await site(entries, getConfig('oros-html'))).html;
+  },
+};

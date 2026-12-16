@@ -1,9 +1,10 @@
+import { checkOutput, emit } from './output.js';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { getConfig } from './core.js';
+import { getConfig } from './content/core.js';
 import { toMarkdown } from 'mdast-util-to-markdown';
 import { gfmToMarkdown } from 'mdast-util-gfm';
-import { checkOutput, pages, emit } from './pages.js';
+import { pages } from './content/pages.js';
 
 // Read only the labelled list on an opted-in section, never commands in examples.
 function describeTask(title, body) {

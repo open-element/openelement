@@ -28,7 +28,7 @@ try {
   await writeFile(join(author, 'public/old.txt'), 'first');
   const archive =
     process.env.OROS_ARCHIVE ??
-    execFileSync(process.execPath, [join(product, 'stage.js'), root], {
+    execFileSync(process.execPath, [join(product, 'scripts/stage.js'), root], {
       cwd: resolve(product, '..'),
       encoding: 'utf8',
     }).trim();
@@ -85,12 +85,14 @@ Done.
   // Scaffold beside the existing docs. Re-running init must preserve edits.
   const starter = join(author, 'starter');
   await mkdir(starter);
+  const productDir = join(author, 'node_modules/@openelement/oros');
+  const { bin } = JSON.parse(await readFile(join(productDir, 'package.json'), 'utf8'));
   const cli = (command: string) =>
-    execFileSync(
-      process.execPath,
-      [join(author, 'node_modules/@openelement/oros/cli.js'), command],
-      { cwd: starter, stdio: 'pipe', encoding: 'utf8' },
-    );
+    execFileSync(process.execPath, [join(productDir, bin.oros), command], {
+      cwd: starter,
+      stdio: 'pipe',
+      encoding: 'utf8',
+    });
   cli('init');
   const config = join(starter, 'oros.config.mjs');
   await writeFile(
@@ -213,7 +215,7 @@ export const count = 4
   {
     await using dev = await startConsumerProcess(
       process.execPath,
-      [join(author, 'node_modules/@openelement/oros/cli.js'), 'dev'],
+      [join(productDir, bin.oros), 'dev'],
       { cwd: starter },
     );
     const until = async (ready: () => boolean | Promise<boolean>) => {

@@ -55,4 +55,4 @@ export default {
 
 重启开发服务器，修改 `theme.css` 并保存，查看链接的变化。构建时，Vite 会把样式编译到 `dist/oros.css`。已有可直接加载的样式表时，用 `stylesheet` 指定它的 URL。页头函数返回 HTML，插入外部数据前请先转义。
 
-想看本站如何加载字体和自定义页头，可以打开[本站构建脚本](https://github.com/open-element/openelement/blob/main/oros/site/build.js)。接下来就可以[部署站点](./deploy.md)了。
+想看本站如何加载字体和自定义页头，可以打开[本站构建脚本](https://github.com/open-element/openelement/blob/main/oros-site/build.js)。接下来就可以[部署站点](./deploy.md)了。

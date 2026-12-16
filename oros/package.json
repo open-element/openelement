@@ -5,7 +5,7 @@
   "engines": {
     "node": ">=24.2"
   },
-  "description": "Oros by openElement \u2014 Doc Kit HTML and offline package manual targets",
+  "description": "Oros by openElement — Doc Kit HTML and offline package manual targets",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/open-element/openelement.git",
@@ -14,42 +14,19 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./generator": "./generator.js",
-    "./reference": "./reference.js",
-    "./highlight": "./highlight.js",
-    "./highlight.css": "./highlight.css",
-    "./manual": "./manual.js",
+    "./generator": "./dist/generator.js",
+    "./reference": "./dist/reference.js",
+    "./highlight": "./dist/highlight.js",
+    "./highlight.css": "./dist/theme/highlight.css",
+    "./manual": "./dist/manual.js",
     "./agent-docs.json": "./agent-docs.json",
-    "./vite": "./vite.js"
+    "./vite": "./dist/vite.js"
   },
   "files": [
     "CHANGELOG.md",
-    "generator.js",
-    "layout.js",
-    "clean-path.js",
-    "highlight.js",
-    "highlight.d.ts",
-    "highlight.css",
-    "dist/oros.js",
-    "dist/shell.js",
-    "dist/reference-view.js",
-    "oros.css",
-    "generator.d.ts",
-    "reference.js",
-    "reference.d.ts",
-    "manual.js",
-    "pages.js",
-    "search.js",
+    "dist",
     "agent-docs",
-    "agent-docs.json",
-    "cli.js",
-    "starter.js",
-    "core.js",
-    "vite.js",
-    "vite.d.ts",
-    "locale.js",
-    "formats.js",
-    "source.js"
+    "agent-docs.json"
   ],
   "peerDependencies": {
     "@doc-kit/core": ">=1.4.1"
@@ -77,15 +54,18 @@
     "vite": ">=8.1.6"
   },
   "scripts": {
-    "prepare": "node compile.js",
-    "build": "node compile.js"
+    "build": "node scripts/build.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --root .. --project oros"
   },
   "devDependencies": {
     "@openelement/compiler": "workspace:*",
-    "@openelement/router": "workspace:*"
+    "@openelement/router": "workspace:*",
+    "typescript": ">=6.0.3",
+    "@types/node": ">=24"
   },
   "bin": {
-    "oros": "./cli.js"
+    "oros": "./dist/cli.js"
   },
   "optionalDependencies": {
     "@mdx-js/react": ">=3.1.1",

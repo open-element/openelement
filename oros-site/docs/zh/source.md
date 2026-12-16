@@ -14,7 +14,7 @@ translationKey: source
 按[仓库开发指南](https://github.com/open-element/openelement/blob/main/CONTRIBUTING.md)准备工作区依赖，然后在仓库根目录运行以下命令。
 
 ```sh
-node oros/stage.js .
+node oros/scripts/stage.js .
 ```
 
 将生成的 `{{OROS_ARCHIVE}}` 复制到独立测试项目，和它的 `package.json` 放在一起。

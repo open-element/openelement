@@ -374,7 +374,7 @@ try {
   );
   if (!built.success) throw Error(built.output);
   console.log(built.output);
-  await verifyDocumentation(join(repoRoot, OROS_DIR, 'site/dist'));
+  await verifyDocumentation(join(repoRoot, 'oros-site/dist'));
   // The release ledger, reference and diagnostic data are editorial inputs.
   // Regenerate content, navigation and routes against installed packages.
   for (const path of [

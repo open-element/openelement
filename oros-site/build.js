@@ -1,13 +1,19 @@
+import { compileServerComponentModule } from '@openelement/compiler';
 import { buildSite } from '@openelement/oros/generator';
 import oros from '@openelement/oros/agent-docs.json' with { type: 'json' };
-import { copyFile, cp, mkdtemp, rm } from 'node:fs/promises';
-import { header } from './header.js';
+import { copyFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 
-const assets = await mkdtemp('site-assets-');
+const temp = await mkdtemp('.openElement-');
 try {
+  const source = await readFile('header.tsx', 'utf8');
+  const { code } = compileServerComponentModule(source, 'header.tsx');
+  await writeFile(temp + '/header.ts', code);
+  const { header } = await import('./' + temp + '/header.ts');
+
+  const assets = temp + '/assets';
   await cp('public', assets, { recursive: true });
   for (const family of ['inter', 'jetbrains-mono']) {
-    const font = new URL('./node_modules/@fontsource-variable/' + family + '/', import.meta.url);
+    const font = import.meta.resolve('@fontsource-variable/' + family + '/package.json');
     await copyFile(
       new URL('files/' + family + '-latin-wght-normal.woff2', font),
       assets + '/' + family + '.woff2',
@@ -31,5 +37,5 @@ try {
     search: true,
   });
 } finally {
-  await rm(assets, { recursive: true, force: true });
+  await rm(temp, { recursive: true, force: true });
 }

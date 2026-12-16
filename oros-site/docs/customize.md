@@ -55,4 +55,4 @@ export default {
 
 Restart the dev server. Edit and save `theme.css` to see the links change. Vite compiles the styles into `dist/oros.css`. For an existing stylesheet, set `stylesheet` to its URL. The header returns HTML, so escape any external text you insert.
 
-See [this site's build script](https://github.com/open-element/openelement/blob/main/oros/site/build.js) for a custom header and local fonts. Ready to [deploy](./deploy.md)?
+See [this site's build script](https://github.com/open-element/openelement/blob/main/oros-site/build.js) for a custom header and local fonts. Ready to [deploy](./deploy.md)?

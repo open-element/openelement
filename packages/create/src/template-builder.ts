@@ -236,7 +236,7 @@ export async function buildTemplates(
   if (template === 'oros') {
     // The release packer stages the same module shipped by the Oros CLI.
     const source = import.meta.filename.endsWith('.ts')
-      ? new URL('../../../oros/starter.js', import.meta.url)
+      ? new URL('../../../oros/src/starter.js', import.meta.url)
       : new URL('oros/starter.js', templatesBase);
     const { starter } = await import(source.href);
     Object.assign(out, starter(projectName));

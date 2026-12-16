@@ -1,6 +1,6 @@
 /** Bootstrap the independent Oros site from an archive outside the monorepo. */
 import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
-import { cp, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, glob, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -8,26 +8,30 @@ import assert from 'node:assert/strict';
 import { findElements, findTags, highlightedCodeText } from '../lib/built-html.ts';
 
 const root = resolve(import.meta.dirname, '../..');
-const source = join(root, 'oros/site');
+const source = join(root, 'oros-site');
 const tmp = await mkdtemp(join(tmpdir(), 'oros-site-'));
 try {
   const archive =
     process.env.OROS_ARCHIVE ??
-    execFileSync(process.execPath, ['oros/stage.js', tmp], { cwd: root, encoding: 'utf8' }).trim();
+    execFileSync(process.execPath, ['oros/scripts/stage.js', tmp], {
+      cwd: root,
+      encoding: 'utf8',
+    }).trim();
   const packed = resolve(tmp, archive);
-  const { compile } = await import('../../oros/compile.js');
-  await writeFile(join(tmp, 'header.js'), await compile('site/header'));
-  for (const file of ['build.js', 'docs', 'public', 'theme.css'])
+  for (const file of ['header.tsx', 'build.js', 'docs', 'public', 'theme.css'])
     await cp(join(source, file), join(tmp, file), { recursive: true });
   const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
   manifest.devDependencies['@openelement/oros'] = 'file:' + packed;
   await writeFile(join(tmp, 'package.json'), JSON.stringify(manifest));
   execFileSync('npm', ['install', ...CONSUMER_NPM_FLAGS], { cwd: tmp, stdio: 'inherit' });
   for (const view of ['shell', 'reference-view']) {
-    const compiled = join(tmp, 'node_modules/@openelement/oros/dist', view + '.js');
+    const dist = join(tmp, 'node_modules/@openelement/oros/dist');
+    const matches = await Array.fromAsync(glob('**/' + view + '.js', { cwd: dist }));
+    assert.equal(matches.length, 1, view);
+    const compiled = join(dist, matches[0]);
     assert.match(await readFile(compiled, 'utf8'), /from ['"]@openelement\/element\/server['"]/);
   }
-  execFileSync(process.execPath, ['build.js'], { cwd: tmp, stdio: 'inherit' });
+  execFileSync('npm', ['run', 'build'], { cwd: tmp, stdio: 'inherit' });
   const dist = join(tmp, 'dist');
   const css = await readFile(join(dist, 'oros.css'), 'utf8');
   assert.match(css, /\.identity[,{]/);
@@ -96,7 +100,7 @@ try {
     if (href.endsWith('/source.html')) {
       assert.ok(html.includes(`<code>${basename(packed)}</code>`), href);
       assert.deepEqual(commands.slice(0, 3), [
-        'node oros/stage.js .',
+        'node oros/scripts/stage.js .',
         `npm install -D ./${basename(packed)}`,
         'npx oros --help',
       ]);

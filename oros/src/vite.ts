@@ -1,15 +1,17 @@
 import { resolve, sep } from 'node:path';
 
+import type { Plugin } from 'vite';
+
 /** Run on the host Vite server, including when Router owns serving and HMR. */
-export function watchContent(paths, build) {
+export function watchContent(paths: string[], build: () => Promise<void>): Plugin {
   const roots = paths.map((path) => resolve(path));
   return {
     name: 'oros:content',
     apply: 'serve',
     configureServer(server) {
-      let timer;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       let pending = Promise.resolve();
-      const changed = (_, file) => {
+      const changed = (_: string, file: string) => {
         const path = resolve(file);
         if (!roots.some((root) => path === root || path.startsWith(root + sep))) return;
         clearTimeout(timer);

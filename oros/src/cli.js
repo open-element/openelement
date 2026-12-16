@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { checkBase } from './pages.js';
+import { checkBase } from './paths.js';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -23,7 +23,7 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
   console.log('Created docs and oros.config.mjs. Run npx oros dev.');
 } else {
   const options = existsSync(config) ? (await import(pathToFileURL(config))).default : {};
-  const { metadata, defaultInput, globParent } = await import('./core.js');
+  const { metadata, defaultInput, globParent } = await import('./content/core.js');
   const { input = defaultInput, output = 'dist', base = '/' } = options;
   checkBase(base);
   if (command === 'manual') {

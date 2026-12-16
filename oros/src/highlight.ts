@@ -1,3 +1,5 @@
+import type { ShikiTransformer } from 'shiki';
+
 // Repeated token spans use short selectors scoped under .shiki. Keep the
 // semantic palette variables shared by highlighted code and site themes.
 const TOKEN_COLOR_CLASSES = new Map([
@@ -22,7 +24,7 @@ const TOKEN_FONT_CLASSES = new Map([
   ['text-decoration:underline line-through', 'shiki-underline-strike'],
 ]);
 
-export const highlightClasses = {
+export const highlightClasses: ShikiTransformer = {
   pre(node) {
     if (
       node.properties.style !==
@@ -59,7 +61,10 @@ export const highlightClasses = {
 
 // Use the same engine, theme and HTML policy for sites and embedded articles.
 // Callers processing trusted repository snippets may opt out of Shiki's timeout.
-export async function createCodeHighlighter(langs, tokenizeTimeLimit) {
+export async function createCodeHighlighter(
+  langs: string[],
+  tokenizeTimeLimit?: number,
+): Promise<{ dispose(): void; render(code: string, lang: string): string }> {
   const { createHighlighter, createCssVariablesTheme, createJavaScriptRegexEngine } =
     await import('shiki');
   const theme = createCssVariablesTheme({ variablePrefix: '--shiki-' });
