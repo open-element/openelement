@@ -312,7 +312,9 @@ test.describe('search dialog coarse-pointer controls', () => {
         expect(brand).not.toBeNull();
         for (const action of actions) {
           await expect(action).toBeInViewport({ ratio: 1 });
-          const box = (await action.boundingBox())!;
+          // Firefox rounds the two edges independently in Playwright's boundingBox.
+          // Read the layout width directly to preserve the exact 44 CSS pixel minimum.
+          const box = await action.evaluate((el) => el.getBoundingClientRect().toJSON());
           expect(box.height).toBeGreaterThanOrEqual(44);
           expect(box.width).toBeGreaterThanOrEqual(44);
           expect(Math.abs(box.y + box.height / 2 - (brand!.y + brand!.height / 2))).toBeLessThan(1);
