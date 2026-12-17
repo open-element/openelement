@@ -19,7 +19,7 @@ const [
 ] = await Promise.all([
   import('../../src/internal/compiled/generated-element/shell.ts'),
   import('../../src/internal/compiled/runtime/recipe.ts'),
-  import('../../src/public-runtime.ts'),
+  import('../../src/index.ts'),
   import('../../src/internal/compiled/server/style-links.ts'),
   import('../../src/internal/compiled/runtime/nested-host.ts'),
   import('../../src/internal/compiled/runtime/markers.ts'),

@@ -15,7 +15,7 @@ import {
   trustedHtmlValue,
 } from './internal/core/security.ts';
 import { ssrPropertyOnlyNames } from './internal/compiled/server/host-attributes.ts';
-import { renderToString } from './public-runtime.ts';
+import { renderToString } from './internal/compiled/server/render-pipeline.ts';
 import { AuthoringErrorCode, frameworkError } from './internal/core/errors.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';

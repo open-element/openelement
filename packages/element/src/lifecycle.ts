@@ -21,7 +21,7 @@
  * graph for a binding the compiler then deletes. Importing from this subpath
  * instead keeps the authored import tree-shakeable: this module re-exports
  * the fail-closed stand-ins from `internal/core/compile-lifecycle.ts` (whose
- * only dependency is the error façade), so it reaches neither `public-surface`
+ * only dependency is the error façade), so it reaches neither the package root
  * nor `OpenElement` nor any executor entry.
  *
  * Calling an intrinsic at runtime still fails closed with the same identity as

@@ -133,21 +133,8 @@ test('the protocol contract declares exactly the four reconciled fields', () => 
 });
 
 test('the protocol type reaches the site through the element public surface', () => {
-  // The import in i18n.ts names `@openelement/element`, so the re-export chain
-  // protocol → element public-contracts → element root must be intact: a dropped
-  // link would fail the www typecheck late, but this pins the chain here.
-  const publicContracts = readFileSync(
-    new URL('../packages/element/src/public-contracts.ts', WWW_ROOT),
-    'utf8',
-  );
-  expect(publicContracts).toMatch(
-    /LocalePath,[\s\S]{0,400}from '@openelement\/protocol\/framework';/u,
-  );
-  const publicSurface = readFileSync(
-    new URL('../packages/element/src/public-surface.ts', WWW_ROOT),
-    'utf8',
-  );
-  expect(publicSurface).toMatch(/LocalePath,[\s\S]{0,400}from '\.\/public-contracts\.ts';/u);
+  const root = readFileSync(new URL('../packages/element/src/index.ts', WWW_ROOT), 'utf8');
+  expect(root).toMatch(/LocalePath,[\s\S]{0,400}from '@openelement\/protocol\/framework';/u);
 });
 
 test('no framework package implements locale-path normalization', () => {

@@ -46,7 +46,7 @@ const {
   serializeGeneratedElementHtml,
 } = await import('../../src/internal/compiled/generated-element/shell.ts');
 const { createRecipe } = await import('../../src/internal/compiled/runtime/recipe.ts');
-const { renderToString } = await import('../../src/public-runtime.ts');
+const { renderToString } = await import('../../src/index.ts');
 const { __ssr } = await import('../../src/server.ts');
 
 /** The wire attribute the shell owns. */

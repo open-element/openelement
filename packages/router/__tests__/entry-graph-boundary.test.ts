@@ -88,7 +88,6 @@ function walkModuleGraph(roots: string[]): { seen: Set<string>; parents: Map<str
 /** The compiled runtime kernel that the kernel-free leaves must never reach. */
 const KERNEL = [
   /packages\/element\/src\/index\.ts$/, // the runtime barrel
-  /packages\/element\/src\/public-runtime\.ts$/, // the compiled-runtime facade
   /packages\/element\/src\/internal\/compiled\//, // the Part Program kernel/serializer
   /packages\/element\/src\/internal\/signal\//, // the signal engine
 ];
