@@ -45,8 +45,7 @@ function readSitemapRoutes(): string[] {
   return routes;
 }
 
-/** Article collection bases mirrored from www/content-collections.ts. */
-const ARTICLE_COLLECTIONS = ['guide', 'architecture'] as const;
+import { collectionNames } from '../lib/article-collection-routes.ts';
 
 /**
  * Fail-closed drift check: every article source route ⊆ sitemap routes.
@@ -56,7 +55,7 @@ const ARTICLE_COLLECTIONS = ['guide', 'architecture'] as const;
  */
 function contentSourceDrift(sitemapRoutes: Set<string>): string[] {
   const failures: string[] = [];
-  for (const collection of ARTICLE_COLLECTIONS) {
+  for (const collection of collectionNames) {
     let files: string[];
     try {
       files = readdirSync(join(CONTENT_DIR, collection));

@@ -33,7 +33,7 @@ export const TEST_FILE_SPELLING = /\.(?:test|spec)\.(?:ts|tsx|mts|js|mjs|cjs)$/;
  */
 export const GUARD_SCRIPT_SPELLING = /(?:^|\/)(?:check-|consumer-packaged-)[a-z0-9-]+\.ts$/;
 
-export type SeamViolationKind =
+type SeamViolationKind =
   | 'registry-missing'
   | 'table-missing'
   | 'malformed-row'
@@ -103,7 +103,7 @@ export function gitTrackedPaths(root: string): Set<string> | undefined {
  * repo-relative spelling (no absolute, route or virtual-id forms), which is
  * what a citation of evidence looks like.
  */
-export function isIgnoreCandidate(token: string): boolean {
+function isIgnoreCandidate(token: string): boolean {
   if (!/^[A-Za-z0-9_.][A-Za-z0-9_@./-]*$/.test(token)) return false;
   return token.includes('/') || /\.(?:ts|tsx|mts|js|mjs|cjs|css|json|md|mdx|html|txt)$/.test(token);
 }
@@ -185,7 +185,7 @@ export function backtickedTokens(cell: string): string[] {
 
 /**
  * Whether a backticked token is a repository path worth resolving. Package
- * task specifiers (`@openelement/www#check:theme-tokens`), URLs and prose
+ * task specifiers (`tools/repo/check-site-theme-tokens.ts`), URLs and prose
  * fragments are not paths.
  */
 export function looksLikeRepoPath(token: string): boolean {

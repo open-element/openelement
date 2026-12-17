@@ -2,16 +2,15 @@
  * Which module-level features need a host channel forwarded: the context,
  * property-change, error-boundary, host-access and env-form lifecycle gates,
  * and the per-reference-site literal fields a retained child needs.
- *
- * Split out of `instance-emission.ts` (Alpha18 wave 5) as a verbatim move; the
- * entry re-exports this module's surface unchanged.
  */
 
 import type {
   FunctionModelComponent,
   FunctionModelComponentRef,
 } from '../../semantic-core/function-frontend.ts';
-import { type EmitState, ERROR_REPORT_PROPERTY, moduleUsesErrorBoundary } from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { ERROR_REPORT_PROPERTY } from './emission-names.ts';
+import { moduleUsesErrorBoundary } from './emission-features.ts';
 import {
   CONTEXT_SCOPE_PROPERTY,
   ERROR_HANDLER_PROPERTY,

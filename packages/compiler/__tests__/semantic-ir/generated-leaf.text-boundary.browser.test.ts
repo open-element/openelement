@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
-import { signal } from '../../../element/src/internal/signal/framework.ts';
+import { signal } from '../../../element/src/internal/signal/preact-engine.ts';
 import {
   SETUPSUITE_TIMEOUT,
   prepare,

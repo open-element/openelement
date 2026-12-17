@@ -19,7 +19,7 @@ at a path prefix.
 pnpm --dir tests/fixtures/router-static-only run build          # root build
 pnpm --dir tests/fixtures/router-static-only run check:zero-island
 pnpm --dir tests/fixtures/router-static-only run build:base-path
-pnpm --dir tests/fixtures/router-static-only run e2e            # both sets, Chromium
+pnpm --dir tests/fixtures/router-static-only run e2e:browsers --project=chromium            # both sets, Chromium
 pnpm --dir tests/fixtures/router-static-only run e2e:browsers   # both sets, all three engines
 pnpm --dir tests/fixtures/router-static-only run gate           # typecheck, both builds and full matrix
 ```

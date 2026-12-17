@@ -24,33 +24,27 @@ import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import { emitChildrenRecipeGuard } from './children-channel.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { type ExpressionPlacement, type RetentionPlan } from './emission-state.ts';
+import { type LeafEmissionContext } from './emission-context.ts';
 import {
-  type ExpressionPlacement,
-  type LeafEmissionContext,
-  type RetentionPlan,
   IDENTIFIER_PATTERN,
   MOUNT_HOST,
   TRANSACTION_VAR,
   INTERNAL_PREFIX,
-  diag,
-  push,
-  declareReads,
-  recordFor,
-} from './emission.ts';
+} from './emission-names.ts';
+import { diag, push } from './emission-text.ts';
+import { declareReads, recordFor } from './emission-dependencies.ts';
+import { componentClaimable } from './structure-claimability.ts';
+import { assertTextBoundaryContext } from './structure-text.ts';
+import { staticElementDirectory } from './structure-directory.ts';
+import { emissionNodes } from './structure-emission-view.ts';
+import { componentUsesContextIntrinsic } from './instance-context-emission.ts';
 import {
-  componentClaimable,
-  assertTextBoundaryContext,
-  staticElementDirectory,
-  emissionNodes,
-} from './structure.ts';
-import {
-  componentUsesContextIntrinsic,
   type AdmittedLifecycleHook,
   emitSetupAlias,
-  ROOT_SETUP_HOST_PROPERTY,
-  LEAF_SETUP_HOST_PROPERTY,
   emitJoinTransaction,
-} from './instance-emission.ts';
+} from './instance-replay.ts';
+import { ROOT_SETUP_HOST_PROPERTY, LEAF_SETUP_HOST_PROPERTY } from './instance-setup-contract.ts';
 import {
   emitRecipes,
   emitMountedDirectory,

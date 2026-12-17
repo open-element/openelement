@@ -20,24 +20,12 @@ vi.mock('typescript', async (importOriginal) => {
   return { ...original, default: guarded };
 });
 
+import { findAllNodes } from './testlib/semantic-fixture.ts';
 import ts from 'typescript';
 import { createExpressionRegistry } from '../../src/internal/compiler/semantic-core/expression-registry.ts';
 import { resolveModule } from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
 
 const FILE = '/proj/src/erasure-purity.tsx';
-
-function findAllNodes<T extends ts.Node>(
-  root: ts.Node,
-  predicate: (node: ts.Node) => node is T,
-): T[] {
-  const found: T[] = [];
-  const visit = (node: ts.Node): void => {
-    if (predicate(node)) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return found;
-}
 
 function lowerOne(expression: string): void {
   const source = `function Fixture(value, fn, items) { return ${expression}; }`;

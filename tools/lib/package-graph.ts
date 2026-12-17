@@ -272,7 +272,7 @@ export function topologicalSort(graph: Map<string, string[]>): string[] {
   return sorted;
 }
 
-export function sortPackages(packages: PackageInfo[]): PackageInfo[] {
+function sortPackages(packages: PackageInfo[]): PackageInfo[] {
   const byName = new Map(packages.map((pkg) => [pkg.name, pkg]));
   const order = topologicalSort(buildDependencyGraph(packages));
   return order.map((name) => byName.get(name)!);

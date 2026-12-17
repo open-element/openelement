@@ -26,9 +26,7 @@
  * Compiler package because the Compiler is the Router's dependency (the edge
  * never runs the other way): the Compiler's producer build
  * (`internal/compiler/component-package-build/installed-package.ts`) and the
- * Router (through its `vite/internal/package-identity.ts` façade, which
- * re-exports this module and keeps the per-build memo contract) both consume
- * it. The Router structural guard, the Compiler structural guard and the
+ * Router both consume it. The Router structural guard, the Compiler structural guard and the
  * repo-wide private-walk boundary assert that no second package-identity
  * implementation (and no ancestry loop) reappears.
  *

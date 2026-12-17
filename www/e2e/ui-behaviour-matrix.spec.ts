@@ -8,7 +8,7 @@
  * home page's code blocks) and `open-theme-toggle` (the layout chrome of every
  * page). `open-input`, `open-dialog` and `open-dropdown` are NOT rendered by
  * the Site — a green run here says nothing about them; their rows run against
- * the packed appliance's ui-lab (tools/release/consumer-packaged-ui-app.ts).
+ * the packed appliance's ui-lab (tools/release/consumer-packaged-starter.ts).
  *
  * A green run means every row that RAN passed. It does not mean every row ran
  * in every engine, and the executed-test count is a count of test instances

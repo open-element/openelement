@@ -21,7 +21,7 @@
  */
 
 import { expect, test } from 'vitest';
-import { effect, signal } from '../../src/internal/signal/framework.ts';
+import { effect, signal } from '../../src/internal/signal/preact-engine.ts';
 import { runBatched } from '../../src/internal/signal/preact-engine.ts';
 import { LifetimeScope } from '../../src/internal/compiled/lifetime-scope.ts';
 import {

@@ -35,7 +35,11 @@ import {
   describeError,
   PackageAdmissionErrorCode,
 } from '../../../internal/error-codes.ts';
-import { owningPackageName, owningPackageRoot, packageNameAt } from '../package-identity.ts';
+import {
+  owningPackageName,
+  owningPackageRoot,
+  packageNameAt,
+} from '@openelement/compiler/internal/package-identity';
 import { walkModuleGraph, type ModuleWalkResolver } from '../module-graph-walk.ts';
 import { readScannedSource } from '../scan-pass.ts';
 import { loadPackageManifest } from './island-scanner.ts';

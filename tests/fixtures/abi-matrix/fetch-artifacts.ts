@@ -27,7 +27,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { parseTarGz } from '../../../tools/repo/tarball-inspect.ts';
+import { parseTarGz } from '../../../tools/lib/tarball-inspect.ts';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -42,7 +42,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnCommandSync } from '../../../tools/repo/node-command.ts';
+import { spawnCommandSync } from '../../../tools/lib/node-command.ts';
 import {
   CACHE_DIR_NAME,
   CacheError,

@@ -1,9 +1,9 @@
 /** Qualify a published subset in a fresh npm consumer outside the checkout. */
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runWithOutput } from '../lib/process.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { assertPublicReleaseVersion } from '../lib/version.ts';
 

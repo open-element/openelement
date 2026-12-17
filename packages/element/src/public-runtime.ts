@@ -6,8 +6,9 @@ export {
   createContext,
   provideContext,
   releaseConsumedContext,
-} from './internal/core/index.ts';
-export type { Context, RenderError } from './internal/core/index.ts';
+} from './internal/core/signal-context.ts';
+export type { Context } from './internal/core/signal-context.ts';
+export type { RenderError } from './internal/core/errors.ts';
 export { assertValidTagName, isValidTagName } from './internal/core/tag-utils.ts';
 export { ERROR_PREFIX } from '@openelement/protocol/errors';
 export {
@@ -63,7 +64,7 @@ export { createLogger } from './internal/core/logger.ts';
 export type { Logger } from './internal/core/logger.ts';
 export type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 export { deepGetElementById, ensureDeepFragmentNavigation } from './internal/core/deep-fragment.ts';
-export { ensurePreHydrationClickCapture } from './internal/compiled/runtime/pre-upgrade-events.ts';
+export { ensurePreHydrationClickCapture } from './internal/compiled/runtime/pre-upgrade-capture.ts';
 
 export { renderToString } from './internal/compiled/server/render-pipeline.ts';
 export type {

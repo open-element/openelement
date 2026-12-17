@@ -36,7 +36,7 @@ import {
 } from '../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { analyzeModuleSemantics } from '../src/internal/compiler/semantic-core/module-analysis.ts';
 import { typescriptParser } from '../src/internal/compiler/semantic-core/parse-module.ts';
-import type { Lowering } from '../src/internal/compiler/semantic-core/lower-program.ts';
+import type { Lowering } from '../src/internal/compiler/semantic-core/lower-program-core.ts';
 
 const FILE = '/proj/app/server/card.tsx';
 

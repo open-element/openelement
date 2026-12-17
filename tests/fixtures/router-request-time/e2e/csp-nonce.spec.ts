@@ -11,7 +11,7 @@
  * Prerequisites:
  *   pnpm run build     (fixture-local)
  *
- * Run: pnpm run e2e -- csp-nonce
+ * Run: pnpm run e2e:browsers --project=chromium csp-nonce
  */
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';

@@ -209,9 +209,9 @@ export async function buildBundle(dir: string, modules: readonly BundleModule[])
 
   const entry = join(dir, 'entry.ts');
   const entryLines: string[] = [];
-  for (const module of modules) {
-    writeFileSync(join(dir, module.file), module.code);
-    entryLines.push(`export { ${module.exports.join(', ')} } from './${module.file}';`);
+  for (const item of modules) {
+    writeFileSync(join(dir, item.file), item.code);
+    entryLines.push(`export { ${item.exports.join(', ')} } from './${item.file}';`);
   }
   entryLines.push(
     `export { createGeneratedElementClass, serializeGeneratedElementHtml } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,

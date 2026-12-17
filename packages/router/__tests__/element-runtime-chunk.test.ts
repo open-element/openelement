@@ -37,7 +37,7 @@ test('static entry guard permits the resolved document-services closure and refu
   const packageRoot = '/app/node_modules/@openelement/element';
   const wrapper = '/router/src/element-document-services.js';
   const services = `${packageRoot}/src/document-services.js`;
-  const capture = `${packageRoot}/src/internal/compiled/runtime/pre-upgrade-events.js`;
+  const capture = `${packageRoot}/src/internal/compiled/runtime/pre-upgrade-capture.js`;
   const errors = '/app/node_modules/@openelement/protocol/src/errors.js';
   const generated = `${packageRoot}/src/internal/compiled/generated-element/direct-shadow.js`;
   const graph = new Map([
@@ -83,7 +83,7 @@ const GRAPH_ROUTER_PACKAGE_ROOT =
   'C:/app/node_modules/.pnpm/@openelement+router@1.0.0-acme_acme/node_modules/@openelement/router';
 const GRAPH_DOCUMENT_SERVICES_ROOT = `${GRAPH_ROUTER_PACKAGE_ROOT}/src/vite/internal/ssg/element-document-services.js`;
 const GRAPH_DOCUMENT_SERVICES = `${GRAPH_ELEMENT_PACKAGE_ROOT}/src/document-services.js`;
-const GRAPH_DOCUMENT_SERVICES_CAPTURE = `${GRAPH_ELEMENT_PACKAGE_ROOT}/src/internal/compiled/runtime/pre-upgrade-events.js`;
+const GRAPH_DOCUMENT_SERVICES_CAPTURE = `${GRAPH_ELEMENT_PACKAGE_ROOT}/src/internal/compiled/runtime/pre-upgrade-capture.js`;
 const GRAPH_DOCUMENT_SERVICES_REPLAY = `${GRAPH_ELEMENT_PACKAGE_ROOT}/src/internal/compiled/runtime/pre-upgrade-replay-hook.js`;
 const GRAPH_DOCUMENT_SERVICES_MODULES = new Map<string, readonly string[]>([
   [GRAPH_DOCUMENT_SERVICES_ROOT, [GRAPH_DOCUMENT_SERVICES]],

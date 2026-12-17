@@ -3,9 +3,11 @@ import { type SinkEntry } from './mount-sink.ts';
 
 import { type FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type EmitState, push, diag, MOUNT_SUFFIX } from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { push, diag } from './emission-text.ts';
+import { MOUNT_SUFFIX } from './emission-names.ts';
 import { emitChildInstance } from './child-instance-lifecycle.ts';
-import type { ElementContext } from './structure.ts';
+import type { ElementContext } from './structure-directory.ts';
 import { listComponentRefAdmitted } from './structure-claimability.ts';
 
 export function emitComponentRef(

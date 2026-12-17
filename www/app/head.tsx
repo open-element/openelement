@@ -17,13 +17,13 @@
  *   escaped) into its own application/ld+json element.
  *
  * Font delivery (H lane, superseding #1554): the faces are self-hosted. The
- * fontsource packages are www dependencies (www/site-fonts.ts pins the
+ * fontsource packages are www dependencies (www/openelement.config.ts pins the
  * versions and declares the stylesheets), their CSS compiles into the site's
  * linked Tailwind style bundle through the Tailwind
  * preset's declared sources (www/openelement.config.ts `tailwind.theme`), and
  * Vite emits each woff2 as a content-hashed same-origin asset beside it. This
  * head therefore carries no jsDelivr stylesheet or SRI. After the build,
- * www/tools/emit-reading-font-preloads.ts adds same-origin font preloads to
+ * Oros adds same-origin font preloads to
  * reading pages using the emitted Vite manifest. The #1554 CDN links were
  * render-blocking requests to a
  * third-party origin — on networks where that origin is unreachable (the

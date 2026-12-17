@@ -23,7 +23,7 @@ import {
   resolveViteServerComponentSource,
   serverComponentAdmissionTags,
 } from '../vite/internal/server-component-host.ts';
-import { serverRenderedStyleEdgesPlugin } from '../vite/internal/style-assets.ts';
+import { serverRenderedStyleEdgesPlugin } from '../vite/internal/style-assets-server-edges.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import { CHUNK_SIZE_WARNING_LIMIT_KB } from '../vite/internal/paths.ts';
 import { VIRTUAL_CLIENT_ENTRY_ID } from './build-client-plugins.ts';

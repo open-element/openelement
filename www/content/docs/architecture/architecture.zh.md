@@ -160,22 +160,22 @@ Compiler 生成渲染器和生命周期函数，Element 提供 Custom Element �
 
 ### 产物体积
 
-以下数字于 2026-12-14 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
+以下数字于 2026-12-17 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
 
 | 指标                  | 数值                                     |
 | ------------------- | -------------------------------------- |
 | 预渲染文档               | 66 个 HTML 文件                           |
 | `sitemap.xml` URL 数 | 64                                     |
-| 静态产物总量              | 8.6 MiB（9,018,960 B）                 |
+| 静态产物总量              | 8.8 MiB（9,224,723 B）                 |
 | island manifest     | 66 份——每页一份                             |
-| 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.3 MiB |
+| 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.4 MiB |
 
 ```bash
 # 先重新生成以下全部内容。
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,018,960 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,224,723 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # 每种语言 page_count 32
 find www/dist/pagefind/fragment -type f | wc -l  # 64
@@ -184,7 +184,7 @@ find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $
 
 ### Island bundle
 
-下表基于 2026-12-14 的同一次站点构建，列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
+下表基于 2026-12-14 的站点构建，列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
 
 | Chunk                         | 原始字节    | gzip -9 |
 | ----------------------------- | ------- | ------- |
@@ -226,7 +226,7 @@ done
 ```bash
 node --input-type=module <<'JS'
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { clientImportGraph, payloadClosure } from './tools/release/payload-closure.ts';
+import { clientImportGraph, payloadClosure } from './tools/lib/payload-closure.ts';
 
 const dist = 'www/dist';
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));

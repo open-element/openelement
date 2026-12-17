@@ -1,8 +1,5 @@
 /**
- * Setup-local emission for the generated leaf bodies (split from
- * `instance-emission.ts` to keep that grandfathered file inside its recorded
- * size and because "how one SetupLocal becomes emitted text" is a semantic seam
- * of its own).
+ * Setup-local emission for the generated leaf bodies.
  *
  * The retained root/leaf setup factories and the legacy per-phase bodies all
  * emit the SAME local vocabulary through this ONE function; A18-06 increment B
@@ -10,14 +7,13 @@
  */
 
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import type { EmitState } from './emission.ts';
+import type { EmitState } from './emission-state.ts';
 import type { SpanLike } from './emission-text.ts';
-import { MOUNT_PROPS, declareReads, push, pushParts, recordFor } from './emission.ts';
-import {
-  GENERATED_CONTEXT_SCOPE_RECORD,
-  HOST_ELEMENT_PROPERTY,
-  type SetupLocal,
-} from './instance-emission.ts';
+import { MOUNT_PROPS } from './emission-names.ts';
+import { declareReads, recordFor } from './emission-dependencies.ts';
+import { push, pushParts } from './emission-text.ts';
+import { GENERATED_CONTEXT_SCOPE_RECORD, HOST_ELEMENT_PROPERTY } from './instance-records.ts';
+import { type SetupLocal } from './instance-retention.ts';
 
 export function emitPropsPattern(state: EmitState): boolean {
   const pattern = state.component.propsPattern;

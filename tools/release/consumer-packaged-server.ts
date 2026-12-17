@@ -1,6 +1,6 @@
 /**
  * consumer-packaged-server.ts — the consumer lifecycle server of the
- * packed-artifact consumer harness (tools/release/consumer-packaged-shared.ts).
+ * packed-artifact consumer harness (tools/release/consumer-packaged-native.ts).
  *
  * Boots one long-running packed-app server (dev or cli/start) in its own
  * process group, waits for the first probe over the wire, asserts the
@@ -26,7 +26,7 @@ import { startConsumerProcess, waitForConsumerServer } from './consumer-process-
  * spelled this server lifecycle out twice (and drifted in the failure path);
  * this is the one implementation both now call.
  */
-export interface ConsumerServerExercise {
+interface ConsumerServerExercise {
   label: string;
   /**
    * Command + argv for one launch. The reserved port is passed in so servers
@@ -125,7 +125,7 @@ export function assertIncludes(haystack: string, needle: string, label: string):
   }
 }
 
-export function delay(ms: number): Promise<void> {
+function delay(ms: number): Promise<void> {
   return new Promise((resolveWait) => setTimeout(resolveWait, ms));
 }
 

@@ -81,17 +81,29 @@ export async function teardownSuite(): Promise<void> {
   if (scratch) await rm(scratch, { recursive: true, force: true });
 }
 
-export async function importEmitted(
-  code: string,
-  fileName: string,
-): Promise<Record<string, unknown>> {
+async function writeEmitted(code: string, fileName: string): Promise<string> {
   const js = ts.transpileModule(code, {
     fileName,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
   }).outputText;
   const file = join(scratch, `emitted-${serial++}.mjs`);
   await writeFile(file, js);
-  return (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+  return pathToFileURL(file).href;
+}
+
+export async function importEmitted(
+  code: string,
+  fileName: string,
+): Promise<Record<string, unknown>> {
+  return import(await writeEmitted(code, fileName));
+}
+
+export async function loadPage(code: string, terms?: string): Promise<(props: unknown) => string> {
+  const source = terms
+    ? code.replaceAll('./terms.tsx', await writeEmitted(terms, 'terms.tsx'))
+    : code;
+  const page = await importEmitted(source, 'page.tsx');
+  return page.Page as (props: unknown) => string;
 }
 
 export function islandSource(

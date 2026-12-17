@@ -55,15 +55,16 @@
 
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../repo/starter-pnpm-config.ts';
-import { ROOT_DEV_PINS, loadRootDevPin } from '../lib/root-dev-pins.ts';
+import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from './starter-pnpm-config.ts';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { join } from 'node:path';
 import {
   assertConsumerDoesNotResolveIntoRepository,
-  consumerPnpmOverridesYaml,
-  runConsumer,
-} from './consumer-packaged-shared.ts';
+  runProcess,
+  BUILD_TIMEOUT_MS,
+} from './consumer-packaged-process.ts';
 import {
+  consumerPnpmOverridesYaml,
   consumerDevPeers,
   packedFileSpecs,
   resolvePackedAppTarballs,
@@ -82,16 +83,11 @@ import {
   APP_CONFIG,
   VITE_CONFIG,
 } from './consumer-packaged-unocss-sources.ts';
-import { PROBE } from './consumer-packaged-unocss-probe.ts';
-import { PW_DEV_PROBE } from './consumer-packaged-unocss-dev-probe.ts';
-import { assertProbeTokenUniqueness } from './consumer-packaged-unocss-assertions.ts';
-import { devConsumptionSession } from './consumer-packaged-unocss-dev-session.ts';
 
-import {
-  BROWSER_TIMEOUT_MS,
-  BUILD_TIMEOUT_MS,
-  INSTALL_TIMEOUT_MS,
-} from './consumer-packaged-unocss-constants.ts';
+import { assertProbeTokenUniqueness } from './consumer-packaged-unocss-assertions.ts';
+import { devConsumptionSession, verifyUnoStyles } from './consumer-packaged-unocss-dev-session.ts';
+
+const INSTALL_TIMEOUT_MS = 5 * 60_000;
 
 async function main(): Promise<void> {
   const scratch = await mkdtemp(join(tmpdir(), 'openelement-packed-unocss-'));
@@ -134,7 +130,6 @@ async function main(): Promise<void> {
             typescript: ROOT_DEV_PINS.typescript,
           },
           devDependencies: {
-            '@playwright/test': loadRootDevPin('@playwright/test'),
             ...consumerDevPeers,
           },
           engines: { node: '>=24.2' },
@@ -195,8 +190,6 @@ async function main(): Promise<void> {
     await writeFile(join(app, 'app', 'components', 'probe-nested-page.tsx'), NESTED_PAGE, 'utf8');
     await writeFile(join(app, 'app', 'islands', 'probe-card.tsx'), CARD, 'utf8');
     await writeFile(join(app, 'app', 'islands', 'probe-card.css'), CARD_CSS, 'utf8');
-    await writeFile(join(app, 'pw-probe.mjs'), PROBE, 'utf8');
-    await writeFile(join(app, 'pw-dev-probe.mjs'), PW_DEV_PROBE, 'utf8');
 
     // The shadow-layout probes are only honest when the probe tokens are
     // unique: a utility or probe class the layout shares with the nested page
@@ -216,7 +209,7 @@ async function main(): Promise<void> {
       'app/islands/probe-card.css': CARD_CSS,
     });
 
-    const install = await runConsumer('pnpm', ['install', '--no-frozen-lockfile'], app, {
+    const install = await runProcess('pnpm', ['install', '--no-frozen-lockfile'], app, {
       timeoutMs: INSTALL_TIMEOUT_MS,
     });
     if (!install.success) throw new Error(`pnpm install failed:\n${install.output}`);
@@ -231,7 +224,7 @@ async function main(): Promise<void> {
     // UnoCSS and admits that package reaches the adapter's refusal, and the
     // refusal must be a CODE rather than a half-styled build — the claim the
     // repository's own fixture asserts in-process, here on a packed install.
-    const refused = await runConsumer('pnpm', ['exec', 'oe', 'build'], app, {
+    const refused = await runProcess('pnpm', ['exec', 'oe', 'build'], app, {
       timeoutMs: BUILD_TIMEOUT_MS,
     });
     if (refused.success) {
@@ -275,7 +268,7 @@ async function main(): Promise<void> {
     // The app defines `typecheck: tsc --noEmit` — the starter template's
     // documented surface — and a packed consumer that cannot typecheck its own
     // app against the packed declarations is broken however well it builds.
-    const typecheck = await runConsumer('pnpm', ['run', 'typecheck'], app, {
+    const typecheck = await runProcess('pnpm', ['run', 'typecheck'], app, {
       timeoutMs: INSTALL_TIMEOUT_MS,
     });
     if (!typecheck.success) {
@@ -285,7 +278,7 @@ async function main(): Promise<void> {
       'Phase T: the packed consumer typechecks (pnpm run typecheck) against the packed declarations.',
     );
 
-    const build = await runConsumer('pnpm', ['exec', 'oe', 'build'], app, {
+    const build = await runProcess('pnpm', ['exec', 'oe', 'build'], app, {
       timeoutMs: BUILD_TIMEOUT_MS,
     });
     if (!build.success) throw new Error(`packed build failed:\n${build.output}`);
@@ -315,22 +308,6 @@ async function main(): Promise<void> {
       );
     }
 
-    // The engine probes run against the packed `oe start`, on every engine.
-    const installBrowsers = await runConsumer(
-      'pnpm',
-      ['exec', 'playwright', 'install', '--with-deps', 'chromium', 'firefox', 'webkit'],
-      app,
-      { timeoutMs: INSTALL_TIMEOUT_MS },
-    );
-    if (!installBrowsers.success) {
-      // A machine that already carries the engines needs no download; only a
-      // real absence is a blocker.
-      const list = await runConsumer('pnpm', ['exec', 'playwright', '--version'], app, {
-        timeoutMs: 60_000,
-      });
-      if (!list.success) throw new Error(`playwright unavailable in the consumer:\n${list.output}`);
-    }
-
     // ── Phase D: real dev consumption ────────────────────────────────────────
     // The dev server over the packed router plugin, before `oe start`: the
     // mutative leg runs on the same tree the build read, and restores every
@@ -344,27 +321,7 @@ async function main(): Promise<void> {
       'start',
       () => [],
       app,
-      async (baseUrl) => {
-        const engineFailures: string[] = [];
-        for (const engine of ['chromium', 'firefox', 'webkit']) {
-          const probe = await runConsumer('node', ['pw-probe.mjs', baseUrl, engine], app, {
-            timeoutMs: BROWSER_TIMEOUT_MS,
-          });
-          if (!probe.success) {
-            engineFailures.push(`${engine}:\n${probe.output.slice(0, 4000)}`);
-          } else {
-            for (const line of probe.output.split('\n')) {
-              if (line.includes('PASS packed UnoCSS consumer')) console.log(line.trim());
-            }
-          }
-        }
-        if (engineFailures.length > 0) {
-          throw new Error(
-            `the packed UnoCSS engine matrix failed on ${engineFailures.length}/3 engines:\n` +
-              engineFailures.join('\n'),
-          );
-        }
-      },
+      (baseUrl) => verifyUnoStyles(app, baseUrl, 'unocss'),
     );
     console.log(
       'Packed UnoCSS consumer: install, typecheck, build, dev consumption, start and the ' +

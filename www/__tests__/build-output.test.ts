@@ -9,14 +9,14 @@ import { expect, test } from 'vitest';
 
 import { join } from 'node:path';
 import cem from '../../packages/ui/custom-elements.json' with { type: 'json' };
-import { installCommand } from '../app/data/_generated-install-command.ts';
+import { installCommand } from '../app/data/install.ts';
 import {
   DOC_FIGURE_GZIP_COMMAND,
   HOME_COUNTER_FIGURE,
   HOME_COUNTER_FIGURE_PLACEHOLDERS,
   homeKilobytes,
 } from '../app/data/home-measurements.ts';
-import { SITE_BUDGET } from '../site-budget.ts';
+import { SITE_BUDGET } from '../openelement.config.ts';
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import {
@@ -115,7 +115,7 @@ test('build output: artifact scan — no vendored highlighter, no CDN font refer
   //   #1552 — the vendored Prism runtime is gone (pages, pagefind sibling
   //     guard above): no vendor/prism tree and no prism-named file may ship.
   //   H lane (supersedes #1554) — fonts are self-hosted from the fontsource
-  //     npm packages (www/site-fonts.ts) through the linked style bundle:
+  //     npm packages (www/openelement.config.ts) through the linked style bundle:
   //     woff2 binaries ship under assets/ by design, but no artifact may
   //     reference the retired jsDelivr CDN, and no woff2 may sit outside the
   //     emitted assets tree (which is where the preset ships url() assets).
@@ -251,7 +251,7 @@ test('build output: the public snapshot includes Pagefind and the final Site met
   // The search island loads only /pagefind/pagefind.js; that entry plus its
   // worker and the entry manifest are the artifacts the runtime fetches. The
   // three UI bundles the pagefind service also copies are dead weight and
-  // must be filtered by the build (www/build-pagefind.ts).
+  // must be filtered by the build (oros/src/search.js).
   const emitted = readdirSync(pagefindDir);
   for (const required of ['pagefind.js', 'pagefind-worker.js', 'pagefind-entry.json']) {
     expect(
@@ -307,7 +307,7 @@ test('build output: client island JS stays within core budget and ships no showc
       ', ',
     )}`,
   ).toEqual([]);
-  // The one shared official-Site SLO (www/site-budget.ts) is enforced
+  // The one shared official-Site SLO (www/openelement.config.ts) is enforced
   // here and by the build manifest; exceeding it fails instead of warning.
   expect(
     oversizedIslands,
@@ -471,7 +471,6 @@ test('build output: island runtime is shared and preloaded only by pages that re
       'src/internal/core/deep-fragment.ts',
       'src/internal/compiled/runtime/pre-upgrade-capture.ts',
       'src/internal/compiled/runtime/pre-upgrade-event-path.ts',
-      'src/internal/compiled/runtime/pre-upgrade-events.ts',
       'src/internal/compiled/runtime/pre-upgrade-replay-hook.ts',
     ].map((file) => `${elementRoot}/${file}`),
   );

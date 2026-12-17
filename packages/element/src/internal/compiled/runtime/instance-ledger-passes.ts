@@ -1,11 +1,6 @@
 /**
  * The instance ledger's mount/claim pass bracket: begin/join one cross-ledger
  * transaction, then commit or abort the root and every joined member pass.
- *
- * Split out of `instance-ledger.ts` (Alpha18 wave-5 size pass); every
- * declaration below is the original file's text, moved verbatim. It reads the
- * bookkeeping core and the entry eviction from the retention module, so the
- * entry façade can re-export both without a cycle.
  */
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import {

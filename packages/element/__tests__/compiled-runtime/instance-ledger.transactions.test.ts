@@ -17,10 +17,12 @@ import {
   beginInstancePass,
   endInstancePass,
   joinInstancePass,
-  INSTANCE_LEDGER_STATE,
+} from '../../src/internal/compiled/runtime/instance-ledger-passes.ts';
+import { INSTANCE_LEDGER_STATE } from '../../src/internal/compiled/runtime/instance-ledger-core.ts';
+import {
   releaseRetainedChildren,
   retainChildInstance,
-} from '../../src/internal/compiled/runtime/instance-ledger.ts';
+} from '../../src/internal/compiled/runtime/instance-ledger-retention.ts';
 import { thrownBy, codedFailure } from './instance-ledger-testlib.ts';
 
 // ---- cross-ledger transaction (depth >= 2, 2026-11-21) --------------------

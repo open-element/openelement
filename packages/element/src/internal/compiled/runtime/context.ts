@@ -58,7 +58,7 @@ import {
   provideContext,
   releaseConsumedContext,
 } from '../../core/signal-context.ts';
-import { signal } from '../../signal/framework.ts';
+import { signal } from '../../signal/preact-engine.ts';
 import { subscribeSkippingInitialEmission } from '../../core/subscribe.ts';
 import { runAllKeepingFirstError } from '../first-error.ts';
 import type { Unsubscribe, WritableSignal } from '@openelement/protocol/signal';

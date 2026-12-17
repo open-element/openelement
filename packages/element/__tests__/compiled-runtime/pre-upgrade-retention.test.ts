@@ -31,7 +31,7 @@ const {
   preUpgradeRetainedRecordCount,
   releasePreUpgradeCapturesFor,
   replayPreUpgradeCaptures,
-} = await import('../../src/internal/compiled/runtime/pre-upgrade-events.ts');
+} = await import('../../src/internal/compiled/runtime/pre-upgrade-capture.ts');
 
 function asNode(host: FacadeElement): Node {
   return host as unknown as Node;

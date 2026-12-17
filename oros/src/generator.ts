@@ -55,6 +55,8 @@ export type SiteOptions = ArticleOptions & {
   /** Use directory and extensionless URLs in canonical links, language alternates and sitemap. */
   cleanCanonicalUrls?: boolean;
   assets?: string;
+  /** Additional public filenames mapped to local package assets, such as font files and licenses. */
+  assetFiles?: Record<string, URL>;
   /** Local CSS entry compiled with the default theme by Vite and Tailwind. */
   theme?: string;
   /** Additional stylesheet URL linked as-is. */

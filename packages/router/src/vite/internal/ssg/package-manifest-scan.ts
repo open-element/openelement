@@ -2,13 +2,12 @@
  * Package manifest discovery: the ONE `./manifest` loader, its classification and
  * the explicit `scanPackageManifests` severity policy derived from it.
  */
-import { readFileSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'pathe';
 import { describeError, errorCause } from '../../../internal/error-codes-helpers.ts';
 import { buildError, PackageIslandErrorCode } from '../../../internal/error-codes.ts';
 import { type OpenElementPackageManifest } from '../../framework.ts';
-import { installedPackageRoot } from '../package-identity.ts';
+import { installedPackageRoot } from '@openelement/compiler/internal/package-identity';
 import { importManifestModule } from './manifest-module-source.ts';
 
 const installedTypeScriptReason =
@@ -146,13 +145,10 @@ export async function loadPackageManifest(
           'unsupported ./manifest export. Use a single relative JS file or a flat node/import/default map',
       };
     }
-    // Preserve the app resolver's MODULE_NOT_FOUND cause for string exports.
-    if (!walked && typeof entry === 'string') {
-      return readManifestEntry(
-        createRequire(join(from, 'package.json')).resolve(`${pkg}/manifest`),
-      );
-    }
-    const path = join(packageRoot, target);
+    // The export already selected a file. Read that exact target so a missing
+    // file reports its path. Resolve workspace links before classifying TS.
+    const declared = join(packageRoot, target);
+    const path = walked ? declared : realpathSync(declared);
     if (isInstalledTypeScriptEntry(path)) {
       const staged = join(packageRoot, 'manifest.js');
       if (walked && statSync(staged, { throwIfNoEntry: false }))

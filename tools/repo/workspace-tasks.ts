@@ -1,23 +1,5 @@
-/**
- * Canonical workspace + task discovery for repo-wide tooling doctrine.
- *
- * One owner for two facts that were previously copied per tool:
- *   - which workspaces exist: derived from the root `pnpm-workspace.yaml`
- *     `packages` globs (the real workspace config), never a hand-maintained
- *     array;
- *   - which scripts are generators vs build-artifact emitters: derived from
- *     each workspace's package.json scripts (a script referenced by a
- *     `generate:*` script is a generator — its output may be tracked or
- *     Git-ignored; a script named `emit-*.ts` referenced by any script is an
- *     emitter).
- *
- * Consumers: generate-all.ts (runs every generator script) and
- * check-generator-gates.ts (enforces the per-class wiring rules). This
- * module is neutral: it reads files, never exits.
- */
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
-import fastGlob from 'fast-glob';
+import { glob as globPaths, readFile, realpath, stat } from 'node:fs/promises';
 import { parse } from 'yaml';
 
 export interface WorkspaceTasks {
@@ -27,14 +9,6 @@ export interface WorkspaceTasks {
   name?: string;
   dir: string;
   tasks: Record<string, string>;
-}
-
-export interface ScriptEntry {
-  workspace: string;
-  /** Script key that references the file. */
-  taskKey: string;
-  /** Workspace-relative script path as written in the script command. */
-  script: string;
 }
 
 interface WorkspaceGlobs {
@@ -49,7 +23,7 @@ interface WorkspaceGlobs {
  * must exist, because a silently missing membership list would make every
  * downstream consumer miss the same workspaces.
  */
-export async function readWorkspaceGlobs(repoRoot: string): Promise<WorkspaceGlobs> {
+async function readWorkspaceGlobs(repoRoot: string): Promise<WorkspaceGlobs> {
   const rootDir = resolve(repoRoot);
   const shown = relative(rootDir, join(rootDir, 'pnpm-workspace.yaml')) || '.';
   let text: string;
@@ -91,12 +65,6 @@ export async function readWorkspaceGlobs(repoRoot: string): Promise<WorkspaceGlo
   return { include, exclude };
 }
 
-/**
- * Expand one workspace glob ('packages/*', 'www', ...) against the root with
- * fast-glob, the matcher pnpm's own workspace finder uses. Directory-only,
- * dot-entries never match (packages/.DS_Store is a file, not a workspace) —
- * the pnpm workspace-glob conventions.
- */
 async function expandGlob(rootDir: string, glob: string): Promise<string[]> {
   // The workspace manifest stays restricted to the documented shape: plain
   // paths or single-level '*' globs ('**' would sweep unmanaged trees).
@@ -109,7 +77,10 @@ async function expandGlob(rootDir: string, glob: string): Promise<string[]> {
   if (glob.includes('**') || segments.filter((part) => part.includes('*')).length !== 1) {
     throw new Error(`workspace glob '${glob}': only single-level '*' globs are supported`);
   }
-  const hits = await fastGlob(glob, { cwd: rootDir, onlyDirectories: true, dot: false });
+  const hits: string[] = [];
+  for await (const hit of globPaths(glob, { cwd: rootDir })) {
+    if ((await stat(join(rootDir, hit))).isDirectory()) hits.push(hit.split(sep).join('/'));
+  }
   return hits.sort();
 }
 
@@ -233,80 +204,4 @@ async function readConfigObject(
     throw new Error(`${label}: ${shown} must contain a JSON object`);
   }
   return parsed as Record<string, unknown>;
-}
-
-/** The last `.ts` path a script command references, if any. */
-export function scriptInCommand(command: string): string | undefined {
-  // The LAST `.ts` argument: commands may route through run-in.ts first.
-  const matches = [...command.matchAll(/(?:^|\s)([A-Za-z0-9._/-]+\.ts)(?=\s|$)/g)];
-  return matches.at(-1)?.[1];
-}
-
-/** Generator scripts: those referenced by a `generate:*` script (the output may be tracked or Git-ignored). */
-export function generatorEntries(workspaces: readonly WorkspaceTasks[]): ScriptEntry[] {
-  const entries: ScriptEntry[] = [];
-  for (const ws of workspaces) {
-    for (const [taskKey, command] of Object.entries(ws.tasks)) {
-      if (!taskKey.startsWith('generate:') || taskKey === 'generate:all') continue;
-      const script = scriptInCommand(command);
-      if (script) entries.push({ workspace: ws.workspace, taskKey, script });
-    }
-  }
-  return entries;
-}
-
-/** Build-artifact emitters: `emit-*.ts` scripts referenced by any script. */
-export function emitterEntries(workspaces: readonly WorkspaceTasks[]): ScriptEntry[] {
-  const entries: ScriptEntry[] = [];
-  for (const ws of workspaces) {
-    for (const [taskKey, command] of Object.entries(ws.tasks)) {
-      const script = scriptInCommand(command);
-      if (script && /(^|\/)emit-[a-z0-9-]+\.ts$/.test(script)) {
-        entries.push({ workspace: ws.workspace, taskKey, script });
-      }
-    }
-  }
-  return entries;
-}
-
-/**
- * Every `generate-*.ts` / `emit-*.ts` script physically present in a
- * workspace's script locations: the workspace root (flat tool dirs like
- * tools/repo) and its `tools/` tree. Used for orphan detection — a script
- * that no task references is an unowned mechanism.
- */
-export async function discoverScriptFiles(
-  workspaces: readonly WorkspaceTasks[],
-): Promise<Array<{ workspace: string; script: string; abs: string }>> {
-  const out: Array<{ workspace: string; script: string; abs: string }> = [];
-  const isCandidate = (name: string) =>
-    name.endsWith('.ts') &&
-    !name.endsWith('.test.ts') &&
-    (name.startsWith('generate-') || name.startsWith('emit-')) &&
-    name !== 'generate-all.ts';
-  for (const ws of workspaces) {
-    const locations = [ws.dir, join(ws.dir, 'tools')];
-    for (const [index, dir] of locations.entries()) {
-      try {
-        await stat(dir);
-      } catch {
-        continue;
-      }
-      // The package dir itself is scanned one level deep (its own scripts),
-      // a tools/ subdirectory recursively.
-      const maxDepth = index === 0 ? 1 : Infinity;
-      for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
-        if (entry.isDirectory() || !entry.name.endsWith('.ts')) continue;
-        const entryPath = join(entry.parentPath, entry.name);
-        if (relative(dir, entryPath).split(sep).length > maxDepth) continue;
-        if (!isCandidate(entry.name)) continue;
-        out.push({
-          workspace: ws.workspace,
-          script: relative(ws.dir, entryPath).split(sep).join('/'),
-          abs: entryPath,
-        });
-      }
-    }
-  }
-  return out;
 }

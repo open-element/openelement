@@ -1,6 +1,3 @@
-// esm-boundary:scanner — this file scans for CJS constructs, so it names them.
-// The exemption requires this marker to be the FIRST code line of the file
-// (check-esm-boundary.ts firstCodeLine), so it stays above every import.
 import { expect, test } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

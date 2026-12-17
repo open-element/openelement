@@ -1,17 +1,3 @@
-/**
- * checker-io.ts — the one stdout writer for check-* gates; the static gate
- * (tools/repo/check-output-discipline.ts) enforces confinement by refusing any
- * direct stdout write in a check-*.ts file outside this module.
- *
- * Output discipline (docs/architecture/design-principles.md, "Output
- * discipline"): a command's stdout is a data channel, and a passing check
- * prints one summary line and no more. Checkers emit that line only through
- * `emitSummary`, which refuses embedded newlines so dynamic content cannot
- * smuggle a second line onto the channel. `emitMachinePayload` exists for the
- * few checkers whose documented data contract is a multi-line machine document
- * on stdout (e.g. check-browser-entry-graph.ts `--json`); it is not a summary
- * path and must never carry human status text.
- */
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 

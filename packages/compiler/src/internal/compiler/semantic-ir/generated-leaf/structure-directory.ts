@@ -1,16 +1,13 @@
 /**
  * The static-sibling directory slice: which fully static element trees can be
  * adopted as one claim range, and the declared literal the claim compares.
- *
- * Split out of `structure.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import type {
   FunctionModelComponent,
   FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
-import { ATTRIBUTE_PATTERN, TAG_PATTERN } from './emission.ts';
+import { ATTRIBUTE_PATTERN, TAG_PATTERN } from './emission-names.ts';
 import { normalizeTextRuns } from './structure-emission-view.ts';
 
 /**

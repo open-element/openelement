@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import {
   findWorkspaceShadowFailures,
   type NodeModulesEntry,
-  readWorkspaceMembers,
+  checkSelectors,
   type WorkspaceMember,
 } from './check-workspace-links.ts';
 
@@ -55,27 +55,15 @@ test('workspace shadow check fails on links that leave the member or dangle', ()
   expect(dangling).toContain('dangling symlink');
 });
 
-test('workspace shadow check reads the real workspace member list', async () => {
-  const real = await readWorkspaceMembers();
-  // The B2 conversion made every fixture a named (private) workspace member;
-  // the four published consumer packages must always be among the named
-  // members, and the private fixture names must never collide with them.
-  const names = real.map((member) => member.name).sort();
-  for (const published of [
-    '@openelement/compiler',
-    '@openelement/create',
-    '@openelement/element',
-    '@openelement/protocol',
-    '@openelement/router',
-    '@openelement/ui',
-  ]) {
-    expect(names.includes(published), `named members must include ${published}`).toBeTruthy();
-  }
-  expect(
-    real.filter((member) => names.includes(member.name) && member.dir.startsWith('packages/'))
-      .length === 6,
-    'exactly the six consumer packages live under packages/',
-  ).toBeTruthy();
-  // A member without a node_modules entry is skipped by the shadow check, so
-  // the private fixture members are harmless additions.
+test('workspace selectors must run a declared task or fail on no match', () => {
+  const tasks = new Map([['@oe/site', { build: 'oros build' }]]);
+  const check = (line: string) => checkSelectors(line, tasks);
+  const vp = 'node_modules/.bin/vp run --fail-if-no-match --filter ';
+  expect(check(vp + '@oe/site build -- hash#arg # comment')).toEqual([]);
+  expect(check('pnpm exec vp run -F @oe/site build')).toHaveLength(1);
+  expect(check(vp + '@oe/site missing && ' + vp + 'typo build')).toHaveLength(2);
+  expect(check(vp + '@oe/site')).toHaveLength(1);
+  expect(check('vp run --fail-if-no-match @oe/site#build')).toHaveLength(1);
+  expect(check(vp + '"@oe/fixture-$fixture" build')).toEqual([]);
+  expect(check('vp run test # vp run @oe/site#build')).toEqual([]);
 });

@@ -18,7 +18,7 @@ import { deepQueryAllInPage } from '../../tools/lib/shadow-walker.ts';
 const LOAD_THRESHOLD_MS = process.env.CI ? 5000 : 60000;
 // Hosts whose console errors are infrastructure noise, not site bugs. The
 // retired font CDN is deliberately absent: the faces are self-hosted
-// (www/site-fonts.ts), so any cdn.jsdelivr.net request that reappears is a
+// (www/openelement.config.ts), so any cdn.jsdelivr.net request that reappears is a
 // regression and must surface as a critical error, not be allowlisted.
 const NON_CRITICAL_EXTERNAL_HOSTS = new Set([
   'gc.zgo.at',

@@ -8,6 +8,12 @@
  * `scope-resolution-testlib.ts`.
  */
 
+import {
+  codesOf,
+  declarationInitializer,
+  expectSourceDiagnostic,
+  findNode,
+} from './testlib/semantic-fixture.ts';
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import { ScopeResolver } from '../../src/internal/compiler/semantic-core/scope-resolution-core.ts';
@@ -16,10 +22,6 @@ import {
   bindingNames,
   bindingsNamed,
   classifierWith,
-  codesOf,
-  declarationInitializer,
-  expectSourceDiagnostic,
-  findNode,
   fixture,
   jsxSlots,
   onlyBinding,

@@ -1,5 +1,5 @@
 import { getPage } from './_generated-blog-data.ts';
-import type { SiteLocale } from '../../site-config.ts';
+import type { SiteLocale } from '../site-ui/i18n.ts';
 
 export const blogPath = '/blog';
 const slug = 'a-clearer-open-element-site';

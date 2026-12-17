@@ -10,7 +10,7 @@
 
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
-import { wwwReleaseAnchorDrift, wwwReleaseAnchorFailures } from './www-release-anchor.ts';
+import { wwwReleaseAnchorDrift, wwwReleaseAnchorFailures } from '../lib/www-release-anchor.ts';
 
 const repoRoot = join(import.meta.dirname!, '..', '..');
 

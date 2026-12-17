@@ -56,3 +56,33 @@ export function resolvePackageNames<T>(
   if (!selected.size) throw new Error('--packages needs at least one package name');
   return selected;
 }
+
+/** The version a package.json declares, or null when absent/invalid. */
+export function readConfigVersion(text: string): string | null {
+  try {
+    const parsed = JSON.parse(text) as { version?: unknown };
+    return typeof parsed.version === 'string' ? parsed.version : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The package manifests whose `version` is a release-line stamp point, in
+ * release-state declaration order — DERIVED from the ONE retained roster
+ * (`tools/lib/release-roster.ts` → `docs/release/release-state.json`), never a
+ * second hand-written list (audit S4-07). A new retained package enters by
+ * editing release-state.json; the stamp walk then reaches its manifest
+ * automatically.
+ */
+export const PACKAGE_CONFIGS: readonly string[] = Object.freeze(
+  RETAINED_PACKAGE_NAMES.map(
+    (name) => `packages/${name.replace(/^@openelement\//, '')}/package.json`,
+  ),
+);
+
+/** Resolve a `--packages` name list to PACKAGE_CONFIGS paths (T7 per-package mode). */
+export function resolvePackageSubset(names: readonly string[]): string[] {
+  const byShort = new Map(PACKAGE_CONFIGS.map((path) => [path.split('/')[1], path] as const));
+  return [...resolvePackageNames(names, byShort, ', optionally @openelement/-scoped')];
+}

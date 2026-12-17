@@ -20,7 +20,7 @@
  * it was in open-layout.css: Tailwind utilities live in `@layer utilities`,
  * and an unlayered universal selector would beat every layered declaration.
  *
- * The theme-token gate (www/tools/check-site-theme-tokens.ts) scans this
+ * The theme-token gate (tools/repo/check-site-theme-tokens.ts) scans this
  * linked sheet under the SAME rules it applies to the CSS-in-TS sheets under
  * www/app/site-ui and www/app/islands — hex/font/breakpoint rules plus the
  * bare-palette rule. The one theme-invariant ink this sheet needs by name

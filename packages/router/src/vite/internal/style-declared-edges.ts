@@ -1,10 +1,6 @@
 /**
  * The generated-island declared style EDGES — the discovery/SSR halves' shared
  * registration step (GH issue #1800).
- *
- * Extracted from `style-assets.ts` so that file keeps its file-size ceiling:
- * this is one cohesive step (a declaration -> a registered compiler style edge),
- * not a second style pipeline.
  */
 
 import { registerStyleEdges, type RegisteredStyleRequest } from './style-requests.ts';

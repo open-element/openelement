@@ -10,7 +10,7 @@ import { OPENELEMENT_VERSION, PUBLISHED_LATEST, sourceLineNote } from '../data/v
 import { siteHead } from '#site-ui/head.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import { contentLocale } from '#site-ui/locale.ts';
-import type { SiteLocale } from '../../site-config.ts';
+import type { SiteLocale } from '../site-ui/i18n.ts';
 
 export const meta = { section: '', label: 'Roadmap', order: 10 };
 // Strategic anchors: Web Components-native, static-first application framework.

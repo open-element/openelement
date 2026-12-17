@@ -10,7 +10,7 @@
 import { stat } from 'node:fs/promises';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { runStep } from './command-run.ts';
+import { runCommand } from '../../../tools/lib/node-command.ts';
 
 /** Absolute path of a Router CLI subcommand source file in the repository. */
 export function routerCliPath(repoRoot: string, subcommand: 'build' | 'start'): string {
@@ -30,7 +30,7 @@ export function routerBuildScript(repoRoot: string): string {
 
 /** Run the scaffolded app's own `build` script. */
 export async function runRouterBuild(appDir: string): Promise<void> {
-  await runStep('pnpm', ['run', 'build'], { cwd: appDir });
+  await runCommand('pnpm', ['run', 'build'], { stdin: 'null', cwd: appDir });
 }
 
 /** Depth-first search for a file by name; null when absent. */

@@ -14,7 +14,7 @@
  */
 
 import { beforeEach, expect, test } from 'vitest';
-import { effect, signal } from '../../src/internal/signal/framework.ts';
+import { effect, signal } from '../../src/internal/signal/preact-engine.ts';
 import { LifetimeScope } from '../../src/internal/compiled/lifetime-scope.ts';
 import { bindSignalWrites } from '../../src/internal/compiled/runtime/bindings.ts';
 import { createTrackedProps } from '../../src/internal/compiled/runtime/props.ts';

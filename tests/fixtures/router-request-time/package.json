@@ -4,9 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "node ../../../packages/router/src/cli/build.ts",
-    "e2e": "playwright test --config e2e/playwright.config.ts --project=chromium",
-    "e2e:browsers": "playwright test --config e2e/playwright.config.ts",
+    "build": "oe build",
+    "e2e:browsers": "playwright test --config ../playwright.config.ts",
     "gate": "node ../../../tools/repo/gate.ts @openelement/fixture-router-request-time#typecheck @openelement/fixture-router-request-time#build @openelement/fixture-router-request-time#e2e:browsers",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

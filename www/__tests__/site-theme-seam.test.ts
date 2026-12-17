@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { renderThemeInit } from '../tools/generate-theme-init.ts';
+import { renderThemeInit } from '../../tools/repo/generate-theme-init.ts';
 import {
   persistThemePreference,
   readThemePreference,
@@ -28,7 +28,7 @@ import {
  * repaints), `www/e2e/theme-system.spec.ts` (the toggle persists) and
  * `www/e2e/site-shell-behaviors.spec.ts` (the localized site controls' pressed
  * state). The pre-paint artifact is executed against the same contract matrix
- * in `www/tools/generate-theme-init.test.ts`, which also pins
+ * in `tools/repo/generate-theme-init.test.ts`, which also pins
  * `data-theme-mode`.
  */
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));

@@ -18,7 +18,7 @@ import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { isIntrinsicElementTag } from './module-analysis.ts';
 import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
 import { type CompilerFail } from './compiler-diagnostics.ts';
-import type { Lowering } from './lower-program.ts';
+import type { Lowering } from './lower-program-core.ts';
 import {
   type ProgramCondition,
   type ProgramPart,

@@ -1,95 +1,23 @@
-// openelement.config.ts — the framework options of the official Site.
-//
-// The Vite configuration owns only Vite concerns (base, resolve.alias, the
-// oxc JSX transform); everything the framework reads lives here. The
-// plugin call in vite.config.ts is therefore plain `openElement()`.
-//
-// Two channels feed the document <head>:
-//   - `head.scripts` below: external scripts, structured (src/defer), so the
-//     framework serializes the tags and the Site never hand-writes markup;
-//   - `app/head.tsx`: structural content a URL list cannot express (meta tags,
-//     icons and feed links).
 import { defineConfig } from '@openelement/router';
-import { SITE_BUDGET } from './site-budget.ts';
-import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from './site-config.ts';
-import { SITE_FONT_SOURCES } from './site-fonts.ts';
+import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from './app/site-ui/i18n.ts';
+
+export const SITE_BUDGET = { islandKB: 84, totalJsKB: 408 } as const;
 
 export default defineConfig({
-  // The framework's documented defaults, stated explicitly: the Site pins its
-  // source roots so a future default change cannot silently move them. The
-  // tokens/layout/head conventions resolve under the shared base of the
-  // three roots, which is `app` — where app/head.tsx lives.
-  dirs: {
-    routes: 'app/routes',
-    islands: 'app/islands',
-    components: 'app/components',
-  },
-  // The document title is deliberately NOT set here: the framework's default is
-  // already `openElement`, and every Site page declares its own title through
-  // the page descriptor head (www/app/site-ui/head.ts), which is the only
-  // meaning <title> should carry. Setting it here would additionally emit the
-  // site-level og:title/og:site_name pair, which the page-level head owns.
-  head: {
-    // All scripts are same-origin. theme-init is an external synchronous
-    // script (`/theme-init.js`, generated from packages/ui/src/theme-contract.ts
-    // by www/tools/generate-theme-init.ts) because the framework ships no raw
-    // inline-script channel (H-04); it must stay external and sync so it runs
-    // before first paint.
-    // goatcounter was removed (unreachable from CN networks, cost a console
-    // error + best-practices points on every page). Code highlighting compiles
-    // into the page HTML at build time (www/lib/markdown.ts) — no highlighting
-    // script ships or runs in the browser (issue #1552 retired the vendored
-    // Prism runtime).
-    scripts: [{ src: '/theme-init.js' }],
-  },
-  // The site shell is the layout.tsx convention (app/layout.tsx): the
-  // compiled `app-layout` component carries the header/nav/sidebar/footer
-  // chrome and projects every page render through its default slot — the
-  // same wrap channel at SSG and request time. The convention path is the
-  // whole registration; the former `layout:` block (and its open-layout
-  // app-shell island) retired with it. The nav data that block handed over
-  // as props is imported by the layout module directly (the convention
-  // passes no props of its own).
-  // Listing the UI package admits its island modules AND derives the SSR
-  // externalization list: a package whose islands the build renders must be
-  // bundled, not imported at run time. There is no separate `ssr` key.
+  dirs: { routes: 'app/routes', islands: 'app/islands', components: 'app/components' },
+  head: { scripts: [{ src: '/theme-init.js' }] },
   packageIslands: ['@openelement/ui'],
   viewTransition: true,
-  // The Tailwind entry (alpha9 C2 #1505; externalized alpha15 S lane). The
-  // declared sources compile through the OFFICIAL @tailwindcss/vite pipeline
-  // inside the client build into one linked document stylesheet — dev serves
-  // the same compile at /.openElement/tailwind.css, the build emits it as the
-  // content-hashed /client/assets/<hash>.css the head links.
-  //
-  // ADR-0167: the ui package's own theme source is no longer repeated here —
-  // admitting @openelement/ui brings its declared requirement and its
-  // package-owned role sheet into this plan automatically. What remains
-  // application-owned is the font layer.
-  //
-  // The self-hosted @font-face faces (www/site-fonts.ts, the H lane's
-  // replacement for #1554's four jsDelivr stylesheet links) ride the same
-  // entry: the declared fontsource stylesheets compile in, their woff2 files
-  // emit as content-hashed assets beside the stylesheet and the url()
-  // references are rewritten by Vite's own asset graph — one linked
-  // same-origin stylesheet carries theme + fonts, so no font request can leave
-  // the origin and no CDN outage can stall first paint.
   tailwind: {
-    // The shell's document-only chrome sheet is a separate Vite entry; it
-    // must not be duplicated inside every shadow-root Tailwind sheet.
-    theme: [...SITE_FONT_SOURCES, './site-css.css'],
+    theme: [
+      '@fontsource-variable/inter/wght.css',
+      '@fontsource-variable/jetbrains-mono/wght.css',
+      '@fontsource/instrument-serif/latin.css',
+      '@fontsource/instrument-serif/latin-italic.css',
+      './site-css.css',
+    ],
   },
   speculation: true,
-  // One shared official-Site SLO (www/site-budget.ts): the build manifest
-  // reports against exactly these values.
-  build: {
-    manifestBudget: SITE_BUDGET,
-  },
-  // The Site's generated data modules (app/data/_generated-*) are untracked
-  // build inputs, regenerated by `pnpm --dir www run generate:content`
-  // (article collections) and `pnpm --dir www run
-  // generate:api-reference` from www/lib/content.ts.
-  i18n: {
-    locales: [...SITE_LOCALES],
-    defaultLocale: SITE_DEFAULT_LOCALE,
-  },
+  build: { manifestBudget: SITE_BUDGET },
+  i18n: { locales: [...SITE_LOCALES], defaultLocale: SITE_DEFAULT_LOCALE },
 });

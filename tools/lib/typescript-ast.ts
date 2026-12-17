@@ -1,4 +1,3 @@
-// esm-boundary:scanner — this helper extracts Node/CJS constructs, so it names them.
 import { resolve } from 'node:path';
 import ts from 'typescript';
 
@@ -18,6 +17,17 @@ function literalText(node: ts.Node | undefined): string | undefined {
     : undefined;
 }
 
+export function moduleSpecifier(node: ts.Node): ts.Expression | undefined {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    return node.moduleSpecifier;
+  } else if (ts.isImportTypeNode(node)) {
+    return ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined;
+  } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    return node.arguments[0];
+  }
+  return undefined;
+}
+
 export function extractStaticModuleSpecifiers(
   source: string,
   path = 'source.ts',
@@ -30,13 +40,7 @@ export function extractStaticModuleSpecifiers(
     found.push({ value, line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1 });
   };
   const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      add(node.moduleSpecifier);
-    } else if (ts.isImportTypeNode(node)) {
-      add(ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined);
-    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      add(node.arguments[0]);
-    }
+    add(moduleSpecifier(node));
     ts.forEachChild(node, visit);
   };
   visit(file);

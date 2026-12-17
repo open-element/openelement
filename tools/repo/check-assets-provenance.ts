@@ -30,12 +30,12 @@ import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
 import { sha256FileHex } from '../lib/deterministic-tar.ts';
 
-export const ASSETS_DIR = 'www/public/assets';
-export const MANIFEST_PATH = `${ASSETS_DIR}/manifest.json`;
-export const NOTICES_PATH = 'THIRD_PARTY_NOTICES.md';
+const ASSETS_DIR = 'www/public/assets';
+const MANIFEST_PATH = `${ASSETS_DIR}/manifest.json`;
+const NOTICES_PATH = 'THIRD_PARTY_NOTICES.md';
 
 /** Extensions counted against the single-media budget. */
-export const MEDIA_EXTENSIONS = [
+const MEDIA_EXTENSIONS = [
   '.webp',
   '.png',
   '.jpg',
@@ -54,7 +54,7 @@ export const MEDIA_EXTENSIONS = [
   '.otf',
 ];
 
-export interface AssetEntry {
+interface AssetEntry {
   path: string;
   kind: 'third-party' | 'first-party';
   name?: string;
@@ -72,7 +72,7 @@ export interface AssetEntry {
   };
 }
 
-export interface AssetsManifest {
+interface AssetsManifest {
   schemaVersion: number;
   notice: string;
   budgets: {
@@ -89,7 +89,7 @@ export interface AssetFile {
   sha256: string;
 }
 
-export function sha256File(path: string | URL): Promise<string> {
+function sha256File(path: string | URL): Promise<string> {
   return sha256FileHex(path);
 }
 

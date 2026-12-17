@@ -1,4 +1,4 @@
-import type { SiteLocale } from '../../site-config.ts';
+import type { SiteLocale } from '../site-ui/i18n.ts';
 import { englishExportOverrides } from './api-reference-en.ts';
 import { chineseExportSummaries } from './api-reference-zh.ts';
 

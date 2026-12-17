@@ -2,12 +2,9 @@
  * The instance contract's compiler-owned names: the retained setup factory, the
  * root connect records, the host-record property channels (element, states,
  * property-change, error, context) and the setup-record spellings.
- *
- * Split out of `instance-emission.ts` (Alpha18 wave 5) as a verbatim move; the
- * entry re-exports this module's surface unchanged.
  */
 
-import { INTERNAL_PREFIX } from './emission.ts';
+import { INTERNAL_PREFIX } from './emission-names.ts';
 
 /**
  * T3 / 16b-LC-1: the module-local ROOT setup factory name.

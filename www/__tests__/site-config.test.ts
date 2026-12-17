@@ -3,7 +3,7 @@
  *
  * These assertions guard the invariants that every derived consumer (Vite
  * i18n, link helpers, sitemap, redirects, head alternates) relies on; adding
- * a locale must stay a single edit in www/site-config.ts. The content-locale
+ * a locale must stay a single edit in www/app/site-ui/i18n.ts. The content-locale
  * selector (`www/app/site-ui/locale.ts`) is the one consumer that maps an
  * arbitrary route locale to a content record, so its derivation is pinned
  * here too — audit AUDIT-04 found it restating one built locale.
@@ -11,7 +11,7 @@
 import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { contentLocale } from '../app/site-ui/locale.ts';
-import { isSiteLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../site-config.ts';
+import { isSiteLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../app/site-ui/i18n.ts';
 
 test('site-config: locales are non-empty and unique', () => {
   expect(SITE_LOCALES.length > 0, 'the site must build at least one locale').toEqual(true);
@@ -47,7 +47,7 @@ test('site-config: the content-locale selector does not restate a built locale',
     for (const spelling of [`'${locale}'`, `"${locale}"`]) {
       expect(
         source.includes(spelling),
-        `www/app/site-ui/locale.ts must not restate the built locale ${spelling}; derive it from www/site-config.ts`,
+        `www/app/site-ui/locale.ts must not restate the built locale ${spelling}; derive it from www/app/site-ui/i18n.ts`,
       ).toBe(false);
     }
   }
@@ -56,7 +56,7 @@ test('site-config: the content-locale selector does not restate a built locale',
 test('site-config: the layout sidecar carries no second locale owner', () => {
   // The generated-element sidecar reader proves property defaults as static
   // literals, so a locale default/list in app/layout.tsx could only be a
-  // second spelling of www/site-config.ts. The layout reads the config module
+  // second spelling of www/app/site-ui/i18n.ts. The layout reads the config module
   // directly instead (body fallback + builder list).
   const source = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8');
   expect(source, 'the layout reads the default locale from site-config').toContain(
@@ -98,20 +98,10 @@ test('site-config: the chrome locale readers derive through the content-locale s
   }
 });
 
-test('site-config: the collection schema derives the content-locale default', () => {
-  // The unsuffixed content file is the default locale's; a literal in the
-  // collection schema would keep labelling English after the site default
-  // moved (audit AUDIT-04 - the same second-owner class as the layout sidecar).
-  const source = readFileSync(new URL('../content-collections.ts', import.meta.url), 'utf8');
-  expect(source, 'the schema reads the default locale from site-config').toContain(
-    'SITE_DEFAULT_LOCALE',
-  );
-  for (const locale of SITE_LOCALES) {
-    for (const spelling of [`'${locale}'`, `"${locale}"`]) {
-      expect(
-        source.includes(spelling),
-        `www/content-collections.ts must not restate the built locale ${spelling}`,
-      ).toBe(false);
-    }
-  }
+test('article filenames select the configured locale', async () => {
+  const { articleIdentity } = await import('../lib/markdown.ts');
+  expect(articleIdentity('intro')).toEqual({ slug: 'intro', locale: SITE_DEFAULT_LOCALE });
+  for (const locale of SITE_LOCALES)
+    expect(articleIdentity('intro.' + locale)).toEqual({ slug: 'intro', locale });
+  expect(() => articleIdentity('intro.invalid')).toThrow('Unknown article locale');
 });

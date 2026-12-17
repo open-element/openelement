@@ -9,7 +9,7 @@ import ts from 'typescript';
 import { compileServerComponentModule } from '../../src/internal/compiler/semantic-core/server-component.ts';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { FunctionFrontendBuilder } from '../../src/internal/compiler/semantic-core/function-frontend-builder.ts';
-import { Lowering } from '../../src/internal/compiler/semantic-core/lower-program.ts';
+import { Lowering } from '../../src/internal/compiler/semantic-core/lower-program-core.ts';
 import { ScopeResolver } from '../../src/internal/compiler/semantic-core/scope-resolution-core.ts';
 import { deferMethodTables } from '../../src/internal/compiler/semantic-core/method-tables.ts';
 import {

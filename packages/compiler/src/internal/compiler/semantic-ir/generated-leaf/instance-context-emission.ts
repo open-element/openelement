@@ -1,9 +1,6 @@
 /**
  * `16b-CTX` emission: the provider registrations and owner-scope declarations
  * for the client setup factories and the server producers.
- *
- * Split out of `instance-emission.ts` (Alpha18 wave 5) as a verbatim move; the
- * entry re-exports this module's surface unchanged.
  */
 
 import type {
@@ -12,20 +9,16 @@ import type {
   FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import {
-  type EmitState,
-  MOUNT_HOST,
-  declareReads,
-  push,
-  pushParts,
-  recordFor,
-} from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { MOUNT_HOST } from './emission-names.ts';
+import { declareReads, recordFor } from './emission-dependencies.ts';
+import { push, pushParts } from './emission-text.ts';
 import {
   CONTEXT_SCOPE_PROPERTY,
   GENERATED_CONTEXT_SCOPE_RECORD,
   SSR_CONTEXT_PARAM,
 } from './instance-records.ts';
-import { recipeMap } from './structure.ts';
+import { recipeMap } from './structure-claimability.ts';
 
 /**
  * `16b-CTX` — emit this component's provider registrations into a retained setup

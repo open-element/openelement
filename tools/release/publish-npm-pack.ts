@@ -3,10 +3,10 @@
  */
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { PackageInfo } from '../lib/package-graph.ts';
-import { runWithOutput } from '../lib/process.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 import { formatJson } from '@openelement/element/build-utils';
 import { buildDeclarationClosure, packageRootDeclarationIo } from '../lib/declaration-closure.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
@@ -18,9 +18,9 @@ import {
 } from '../lib/deterministic-tar.ts';
 // The npm-tarball family has ONE reader (audit S4-09); the shipped-archive
 // proof reads the final bytes through it instead of re-extracting with tar.
-import { tarGzFileManifest } from '../repo/tarball-inspect.ts';
+import { tarGzFileManifest } from '../lib/tarball-inspect.ts';
 import { synthesizedPackedManifest } from '../lib/vp-pack-entries.ts';
-import { assembleVpPackageTree, notIgnoredFiles } from '../lib/vp-pack-tree.ts';
+import { assembleVpPackageTree, notIgnoredFiles } from '../lib/vp-pack.ts';
 import { buildVpPackageDist } from '../lib/vp-pack.ts';
 import {
   assertOnlyApprovedManifestChanges,
@@ -73,6 +73,12 @@ export async function packPackage(
       publishExclude: sourceManifest.publish?.exclude ?? [],
     });
     await writePackedGeneratedElements(pkg, pkgRoot);
+    if (pkg.name === '@openelement/create') {
+      await cp(
+        new URL('../../oros/src/starter.js', import.meta.url),
+        join(pkgRoot, 'templates/oros/starter.js'),
+      );
+    }
     const { stageManual } = await import(
       new URL('../../oros/scripts/stage.js', import.meta.url).href
     );

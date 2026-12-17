@@ -119,7 +119,7 @@ const CLASSIFICATION_TABLES: ReadonlyMap<string, string> = new Map([
   ['tools/release/publish-npm-pack.ts', 'router-specific declaration-closure subset'],
   ['tools/lib/vp-pack-entries.ts', 'per-package packaging entry shims'],
   [
-    'tools/repo/check-signal-protocol-boundary.ts',
+    'tools/repo/check-esm-boundary.ts',
     'protected-package boundary: the two packages that carry the protocol signal contract',
   ],
 ]);

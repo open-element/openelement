@@ -16,9 +16,9 @@
  *        ui-cem:check.
  */
 
+import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import process from 'node:process';
 import { formatJson } from '@openelement/element/build-utils';
 import type {
@@ -39,10 +39,10 @@ const PACKAGE_NAME = '@openelement/ui';
 
 /**
  * The official CEM schema ships as a plain file in the `custom-elements-manifest`
- * package (no `exports` map, so `createRequire` resolves the subpath exactly).
+ * package (no `exports` map, so `import.meta.resolve` resolves the subpath exactly).
  */
-const require = createRequire(import.meta.url);
-const CEM_SCHEMA_PATH = require.resolve('custom-elements-manifest/schema.json');
+
+const CEM_SCHEMA_PATH = fileURLToPath(import.meta.resolve('custom-elements-manifest/schema.json'));
 
 /** CEM `Type` value. */
 interface CemType {

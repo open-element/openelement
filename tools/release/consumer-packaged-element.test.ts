@@ -8,7 +8,10 @@
  * build, or start a browser.
  */
 import { expect, test } from 'vitest';
-import { assertAuthoredSourceMap, decodeSourceMapMappings } from './consumer-packaged-shared.ts';
+import {
+  assertAuthoredSourceMap,
+  decodeSourceMapMappings,
+} from './consumer-packaged-source-maps.ts';
 
 test('decodeSourceMapMappings decodes every segment field across lines', () => {
   const segments = decodeSourceMapMappings('AAAA,CAAC;AACA');

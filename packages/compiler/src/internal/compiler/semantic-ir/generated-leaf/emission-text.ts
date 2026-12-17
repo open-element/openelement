@@ -1,9 +1,6 @@
 /**
  * The generated-text builder: physical-line accounting, source-map segments,
  * indentation, the push/pushParts writers and the entry-local refresh helpers.
- *
- * Split out of `emission.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';

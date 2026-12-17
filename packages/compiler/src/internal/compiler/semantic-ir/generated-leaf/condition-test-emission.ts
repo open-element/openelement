@@ -12,13 +12,11 @@ import type {
 import {
   declareReads,
   dependencyNames,
-  nextName,
   recordFor,
-  push,
-  pushParts,
   type Dependency,
-  type EmitState,
-} from './emission.ts';
+} from './emission-dependencies.ts';
+import { nextName, push, pushParts } from './emission-text.ts';
+import { type EmitState } from './emission-state.ts';
 
 type TestPart = string | { readonly record: LoweredExpressionRecord };
 

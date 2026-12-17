@@ -19,7 +19,7 @@ name: Release
 #             e2e-full, node-serve-smoke and packed-consumer-matrix each
 #             expand to two (ci-evidence, discovered over the API — never
 #             supplied; the exact instance identity comes from the shared
-#             tools/repo/ci-qualification.ts definition), the same-SHA release
+#             tools/lib/ci-qualification.ts definition), the same-SHA release
 #             train gate:release (release-gate), and then re-verifies
 #             operation/SHA/version/package set immediately before the
 #             irreversible npm publish (release). The option must be selected
@@ -242,7 +242,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: tests/fixtures/abi-matrix/.cache
-          key: abi-matrix-${{ runner.os }}-${{ hashFiles('tests/fixtures/abi-matrix/abi-matrix.lock.json', 'tests/fixtures/abi-package/leaf-kit/**', 'packages/*/package.json', 'packages/*/src/**', 'tools/lib/**/*.ts', 'tools/release/**/*.ts', 'tools/repo/version-bump.ts', 'tools/repo/project-constants.ts', 'docs/release/release-state.json', 'pnpm-lock.yaml') }}
+          key: abi-matrix-${{ runner.os }}-${{ hashFiles('tests/fixtures/abi-matrix/abi-matrix.lock.json', 'tests/fixtures/abi-package/leaf-kit/**', 'packages/*/package.json', 'packages/*/src/**', 'tools/lib/**/*.ts', 'tools/release/**/*.ts', 'tools/repo/version-bump.ts', 'docs/release/release-state.json', 'pnpm-lock.yaml') }}
           restore-keys: |
             abi-matrix-${{ runner.os }}-
       - name: Run the release train gate
@@ -293,7 +293,7 @@ jobs:
         id: pack-dry-run
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run --record-packed
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack-surface:check
+          node tools/release/check-package-artifacts.ts --surface-only
 
       - name: Create initializer alias probe (offline, packed tarball)
         run: node tools/release/published-consumer-qualification.ts --prepublish-alias

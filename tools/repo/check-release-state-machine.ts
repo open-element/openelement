@@ -1,3 +1,29 @@
+import process from 'node:process';
+import {
+  readCommonPublishedVersion,
+  readDisplayProjection,
+  RELEASE_LINE_GENERATED,
+  VERSION_SOURCE_WWW,
+  wwwReleaseAnchorFailures,
+} from '../lib/www-release-anchor.ts';
+import { emitSummary } from './checker-io.ts';
+import { readdir, readFile } from 'node:fs/promises';
+
+/** The release target must be explicitly admitted before the registry record can advance. */
+export const ADMITTED_ACTIVE_TARGET = 'v1.0.0-alpha.20';
+
+/** The admitted train's version, without the `v` tag prefix. */
+export const ADMITTED_ACTIVE_VERSION = ADMITTED_ACTIVE_TARGET.slice(1);
+
+/**
+ * Fail-closed admission check: the released train a state record names must be
+ * THIS admitted train. Returns the failure message, or null when admitted.
+ */
+export function admittedTargetFailure(activeTarget: unknown): string | null {
+  if (activeTarget === ADMITTED_ACTIVE_TARGET) return null;
+  return `activeTarget must be the admitted train ${ADMITTED_ACTIVE_TARGET}`;
+}
+
 /**
  * Release-state validation (offline) and read-only npm registry drift checking.
  *
@@ -10,19 +36,7 @@
  * tools/release/registry-drift-check.ts.
  */
 
-import { readdir, readFile } from 'node:fs/promises';
-import process from 'node:process';
-import { emitSummary } from './checker-io.ts';
-import { admittedTargetFailure } from './release-admitted-target.ts';
-import {
-  readCommonPublishedVersion,
-  readDisplayProjection,
-  RELEASE_LINE_GENERATED,
-  VERSION_SOURCE_WWW,
-  wwwReleaseAnchorFailures,
-} from './www-release-anchor.ts';
-
-export type RegistryTags = Record<string, string>;
+type RegistryTags = Record<string, string>;
 
 /**
  * One package's release-state entry. Schema v4 (#1557, owner ruling
@@ -32,7 +46,7 @@ export type RegistryTags = Record<string, string>;
  * that first publishes the package flips it to `'published'` with its real
  * dist-tags.
  */
-export interface ReleasePackageState {
+interface ReleasePackageState {
   name: string;
   status: 'published' | 'unpublished';
   registry?: RegistryTags;

@@ -1,4 +1,5 @@
-:host {
+:host,
+.zag-combobox-light {
   /* Open Props scale subset */
   --size-1: 4px;
   --size-2: 8px;

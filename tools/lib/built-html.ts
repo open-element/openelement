@@ -45,11 +45,11 @@ export interface HtmlTag {
 }
 
 /** One paired element: its start tag plus the raw text before its end tag. */
-export interface HtmlElement extends HtmlTag {
+interface HtmlElement extends HtmlTag {
   readonly content: string;
 }
 
-export type HtmlScriptElement = HtmlElement;
+type HtmlScriptElement = HtmlElement;
 
 /** Read one attribute name/value pair starting at `index`; null when the tag ends. */
 function readAttribute(

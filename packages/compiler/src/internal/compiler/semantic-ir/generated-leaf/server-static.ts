@@ -13,15 +13,11 @@ import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts
 import { VOID_TAGS } from '@openelement/protocol/part-program';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
 import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification.ts';
-import {
-  type SlotAnchors,
-  normalizeTextRuns,
-  directoryParentAllowed,
-  staticElementDirectory,
-  slotNameOf,
-} from './structure.ts';
+import { type SlotAnchors, normalizeTextRuns, slotNameOf } from './structure-emission-view.ts';
+import { directoryParentAllowed, staticElementDirectory } from './structure-directory.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
-import { TAG_PATTERN, CLIENT_ONLY_ATTRIBUTE_CHANNELS } from './emission.ts';
+import { TAG_PATTERN } from './emission-names.ts';
+import { CLIENT_ONLY_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 
 /**
  * SSR producer, static slice (M08-1a).

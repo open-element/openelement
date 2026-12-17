@@ -10,8 +10,7 @@
  * dev-server consumer form — `cwd != root` with NO `process.chdir`, startup
  * routes plus an added-route rescan — is `dev-project-root-owner.test.ts`.
  */
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { access, copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -156,15 +155,10 @@ test('package-island identity resolution anchors at the project root, not proces
       `export function FixtureCard() { return <div>fixture</div>; }\n` +
       `export default FixtureCard;\n`,
   );
-  // The same relative specifier resolves from the PROJECT root's package.json …
-  expect(createRequire(join(root, 'package.json')).resolve('./components/card.tsx')).toEqual(
-    moduleFile,
-  );
-  // … and not from the process cwd's tree (the premise of the row).
   expect(process.cwd()).not.toEqual(root);
-  expect(() =>
-    createRequire(join(process.cwd(), 'package.json')).resolve('./components/card.tsx'),
-  ).toThrow();
+  await expect(access(join(process.cwd(), 'components/card.tsx'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
 
   const declarations = [
     {
@@ -195,6 +189,25 @@ test('package-island identity resolution anchors at the project root, not proces
     root,
   );
   expect(readGeneratedElementHost(attached[0])).toBeDefined();
+
+  // A package with separate targets must select the source behind import.
+  const dependency = join(root, 'node_modules/fixture-package');
+  await mkdir(dependency, { recursive: true });
+  await writeFile(
+    join(dependency, 'package.json'),
+    JSON.stringify({
+      type: 'module',
+      name: 'fixture-package',
+      exports: { './card': { require: './unavailable.cjs', import: './card.tsx' } },
+    }),
+  );
+  await copyFile(moduleFile, join(dependency, 'card.tsx'));
+  const conditional = attachPackageIslandHostIdentities(
+    [{ ...declarations[0]!, modulePath: 'fixture-package/card' }] as never,
+    manifests as never,
+    root,
+  );
+  expect(readGeneratedElementHost(conditional[0])).toEqual(readGeneratedElementHost(attached[0]));
 
   // No resolved root supplied: no filesystem resolution is attempted — the
   // manifest-published identity stays the only carrier, never a cwd guess.

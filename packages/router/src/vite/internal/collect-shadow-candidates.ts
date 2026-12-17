@@ -27,7 +27,7 @@
  * into the CALLER'S registry, so no two builds share facts.
  */
 
-import { createRequire } from 'node:module';
+import { resolveModulePath } from 'exsolve';
 import {
   type ClassCandidateRegistry,
   compiledArtifactClassCandidates,
@@ -35,7 +35,7 @@ import {
   prepareServerComponentImports,
   stableModuleId,
 } from '@openelement/compiler';
-import { join, resolve } from 'pathe';
+import { resolve } from 'pathe';
 import { readComponentDeclaration, type ComponentDeclaration } from './component-declaration.ts';
 import { islandStyleDeclarationFor } from './island-style-declarations.ts';
 import {
@@ -147,7 +147,7 @@ export async function collectShadowClassCandidates(
     let file: string;
     if (entry.resolve === true) {
       try {
-        file = createRequire(join(options.root, 'package.json')).resolve(entry.path);
+        file = resolveModulePath(entry.path, { from: options.root, cache: false });
       } catch {
         // The authoritative compile reports an unresolvable specifier.
         continue;

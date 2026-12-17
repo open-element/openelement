@@ -33,7 +33,7 @@ export const SHIPPED_SCAN_ALLOWLIST: readonly string[] = [
 const HISTORICAL_RELEASE_NAME = /(^|[^0-9.])v?0\.(23|40|42|44)([^0-9]|$)/u;
 
 /** One historical release-name occurrence in shipped source. */
-export interface HistoricalVersionFinding {
+interface HistoricalVersionFinding {
   /** Repo-relative path. */
   path: string;
   /** 1-based line number. */

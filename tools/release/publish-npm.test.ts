@@ -1,28 +1,5 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { expect, test } from 'vitest';
-import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
-import {
-  deriveAllDependencies,
-  deriveDependencies,
-  importsShapeFromPackageJson,
-  npmPublishTag,
-  publishPackage,
-  type DeriveDepsIo,
-  type PublishPackageIo,
-} from './publish-npm.ts';
-import {
-  findAbsoluteFileUrlPayload,
-  findRawTypeScriptPayload,
-  readPackageSourceManifest,
-  selectPackages,
-} from './publish-npm-payload.ts';
-import {
-  publishRelease,
-  type PublishReleaseIo,
-  type ReleaseReceipt,
-} from './publish-npm-release.ts';
+import type { PackageInfo } from '../lib/package-graph.ts';
+import { hashFileTree } from './npm-manifest.ts';
 import {
   NpmSlowPropagationError,
   NpmVerifyTimeoutError,
@@ -32,8 +9,33 @@ import {
   VERIFY_TOTAL_BUDGET_MS,
   verifyNpmRelease,
 } from './npm-release-verifier.ts';
-import { hashFileTree } from './npm-manifest.ts';
-import type { PackageInfo } from '../lib/package-graph.ts';
+import {
+  publishRelease,
+  type PublishReleaseIo,
+  type ReleaseReceipt,
+} from './publish-npm-coordinator.ts';
+import {
+  findAbsoluteFileUrlPayload,
+  findRawTypeScriptPayload,
+  readPackageSourceManifest,
+  selectPackages,
+} from './publish-npm-payload.ts';
+import {
+  deriveAllDependencies,
+  deriveDependencies,
+  importsShapeFromPackageJson,
+  npmPublishTag,
+  publishPackage,
+  type DeriveDepsIo,
+  type PublishPackageIo,
+  filterNonEvidenceDirty,
+  parsePorcelainPath,
+} from './publish-npm.ts';
+import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
+import { expect, test } from 'vitest';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 
 function pkg(name: string, version: string): PackageInfo {
   return {
@@ -411,105 +413,53 @@ test('publishPackage skips an immutable version that already exists', async () =
   expect(logs).toEqual(['[npm] @openelement/element@0.41.0-alpha.13 already published; skipping.']);
 });
 
-test('publishPackage does not move latest after a prerelease publish (#607)', async () => {
-  const published: string[][] = [];
-  const publishIo: PublishPackageIo = {
-    versionExists: () => Promise.resolve(false),
-    publish: (args) => {
-      published.push(args);
-      return Promise.resolve();
-    },
-    log: () => {},
-  };
+test.each([
+  ['0.41.0-alpha.13', false, 'alpha'],
+  ['0.41.0', false, undefined],
+  ['0.41.0-alpha.13', true, undefined],
+] as const)(
+  'publishPackage %s dryRun=%s uses the expected npm flags',
+  async (version, dryRun, tag) => {
+    const published: string[][] = [];
+    await publishPackage(pkg('@openelement/element', version), dryRun, {
+      versionExists: () => Promise.resolve(false),
+      publish: (args) => {
+        published.push(args);
+        return Promise.resolve();
+      },
+      log: () => {},
+    });
+    expect(published).toHaveLength(1);
+    const args = published[0]!;
+    expect(args.slice(0, 2)).toEqual([
+      'publish',
+      `packages/element/openelement-element-${version}.tgz`,
+    ]);
+    expect(args.includes('--dry-run')).toBe(dryRun);
+    expect(args).not.toContain('latest');
+    if (tag) expect(args.slice(-2)).toEqual(['--tag', tag]);
+    else if (!dryRun) expect(args).not.toContain('--tag');
+  },
+);
 
-  await publishPackage(pkg('@openelement/element', '0.41.0-alpha.13'), false, publishIo);
-
-  expect(published.length).toEqual(1);
-  expect(published[0].slice(0, 2)).toEqual([
-    'publish',
-    'packages/element/openelement-element-0.41.0-alpha.13.tgz',
-  ]);
-  expect(published[0].slice(-2)).toEqual(['--tag', 'alpha']);
-  expect(published.some((args) => args.includes('latest'))).toEqual(false);
-});
-
-test('publishPackage leaves latest to the npm default for stable versions', async () => {
-  const published: string[][] = [];
-  const publishIo: PublishPackageIo = {
-    versionExists: () => Promise.resolve(false),
-    publish: (args) => {
-      published.push(args);
-      return Promise.resolve();
-    },
-    log: () => {},
-  };
-
-  await publishPackage(pkg('@openelement/element', '0.41.0'), false, publishIo);
-
-  expect(published.length).toEqual(1);
-  expect(published[0].includes('--tag')).toEqual(false);
-});
-
-test('publishPackage does not touch dist-tags during a dry run', async () => {
-  const published: string[][] = [];
-  const publishIo: PublishPackageIo = {
-    versionExists: () => Promise.resolve(false),
-    publish: (args) => {
-      published.push(args);
-      return Promise.resolve();
-    },
-    log: () => {},
-  };
-
-  await publishPackage(pkg('@openelement/element', '0.41.0-alpha.13'), true, publishIo);
-
-  expect(published.length).toEqual(1);
-  expect(published[0].includes('--dry-run')).toEqual(true);
-});
-
-test('publishPackage skips after an E403 only when the version is actually published (#1038)', async () => {
-  // E403 is not unique to already-published (token scope, 2FA policy): the
-  // registry is re-queried after the failure, and the skip requires the
-  // version to be visible.
-  let queries = 0;
-  const logs: string[] = [];
-  const publishIo: PublishPackageIo = {
-    versionExists: () => {
-      queries++;
-      return Promise.resolve(queries > 1);
-    },
-    publish: () => Promise.reject(new Error('npm error code E403\nnpm error 403 Forbidden')),
-    log: (message) => logs.push(message),
-  };
-
-  await publishPackage(pkg('@openelement/element', '0.41.0'), false, publishIo);
-
-  expect(queries).toEqual(2);
-  expect(logs).toEqual(['[npm] @openelement/element@0.41.0 already published; skipping.']);
-});
-
-test('publishPackage propagates an E403 when the version is not actually published (#1038)', async () => {
-  // Token-scope/2FA E403 with the version absent from the registry: the old
-  // code logged "already published" and went green with nothing published.
-  let queries = 0;
-  const logs: string[] = [];
-  const publishIo: PublishPackageIo = {
-    versionExists: () => {
-      queries++;
-      return Promise.resolve(false);
-    },
-    publish: () => Promise.reject(new Error('npm error code E403\nnpm error 403 Forbidden')),
-    log: (message) => logs.push(message),
-  };
-
-  await assertRejectsIncludes(
-    () => publishPackage(pkg('@openelement/element', '0.41.0'), false, publishIo),
-    Error,
-    'E403',
-  );
-  expect(queries, 'pre-publish check plus the post-E403 re-check').toEqual(2);
-  expect(logs, 'no misleading already-published line').toEqual([]);
-});
+test.each([true, false])(
+  'E403 is ignored only when the registry confirms publication (%s)',
+  async (visible) => {
+    let queries = 0;
+    const logs: string[] = [];
+    const attempt = publishPackage(pkg('@openelement/element', '0.41.0'), false, {
+      versionExists: () => Promise.resolve(++queries > 1 && visible),
+      publish: () => Promise.reject(new Error('npm error code E403\nnpm error 403 Forbidden')),
+      log: (message) => logs.push(message),
+    });
+    if (visible) await attempt;
+    else await expect(attempt).rejects.toThrow('E403');
+    expect(queries).toBe(2);
+    expect(logs).toEqual(
+      visible ? ['[npm] @openelement/element@0.41.0 already published; skipping.'] : [],
+    );
+  },
+);
 
 // npm release verification tests.
 
@@ -929,4 +879,22 @@ test('a partial publish never touches the registry read-back', async () => {
   const result = await publishRelease(releasePackages(), io);
   expect(result.result).toEqual('partial');
   expect(synced).toEqual(false);
+});
+
+test('git cleanliness parses renamed and ordinary porcelain paths', () => {
+  expect(parsePorcelainPath(' M tools/a.ts')).toEqual('tools/a.ts');
+  expect(parsePorcelainPath('R  old.ts -> docs/release/new.ts')).toEqual('docs/release/new.ts');
+});
+
+test('git cleanliness uses one normalized evidence allowlist', () => {
+  expect(
+    filterNonEvidenceDirty(
+      [
+        ' M docs/release/evidence.md',
+        ' M www/app/data/_generated-release.ts',
+        ' M pnpm-lock.yaml',
+        ' M tools/real-change.ts',
+      ].join('\n'),
+    ),
+  ).toEqual([' M tools/real-change.ts']);
 });

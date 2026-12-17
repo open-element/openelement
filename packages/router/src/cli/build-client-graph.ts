@@ -31,7 +31,7 @@ import {
 import { phase1GeneratedHostFacts } from '../vite/internal/ssg/generated-host-facts.ts';
 import { realPathKey } from '../vite/internal/real-path-key.ts';
 import { DEFAULT_ISLANDS_DIR } from '../vite/internal/paths.ts';
-import type { ServerRenderedSeeds } from '../vite/internal/style-assets.ts';
+import type { ServerRenderedSeeds } from '../vite/internal/style-assets-server-edges.ts';
 import { buildError, ClientBuildErrorCode } from '../internal/error-codes.ts';
 
 const log = createLogger('build-client');

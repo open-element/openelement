@@ -2,22 +2,22 @@ import { expect, test } from 'vitest';
 import { createInstallCommand } from '@openelement/create/install-command';
 import { loadCollections } from '../lib/content.ts';
 import { fileURLToPath } from 'node:url';
-import { articleCollections } from '../content-collections.ts';
+import { ARTICLE_COLLECTION_ROUTES } from '../lib/article-collection-routes.ts';
 import { projectArticlePage } from '../app/site-ui/article-page-model.ts';
 // The route table is generated from the same content this file loads
-// (www/tools/generate-site-article-routes.ts, run by `generate:all`), so the
+// (www/tools/site-article-routes.ts, run by `generate:all`), so the
 // tests below double as its staleness gate: the table is compared against the
 // content files and against the managed route directories on disk.
 import { articleRoutes } from '../app/data/_generated-article-routes.ts';
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 
-type ArticleCollection = keyof typeof articleCollections;
+type ArticleCollection = keyof typeof ARTICLE_COLLECTION_ROUTES;
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
 const rendered = await loadCollections(siteRoot + 'content');
 const loadContentPages = (collection: ArticleCollection) => rendered[collection];
-const collections = Object.keys(articleCollections) as ArticleCollection[];
-const tableGenerator = 'www/tools/generate-site-article-routes.ts';
+const collections = Object.keys(ARTICLE_COLLECTION_ROUTES) as ArticleCollection[];
+const tableGenerator = 'www/tools/site-article-routes.ts';
 
 for (const { collection, slug } of articleRoutes) {
   test(`${collection}/${slug} projects article content`, () => {
@@ -135,7 +135,7 @@ test('content has no route the generated table misses', async () => {
       .sort();
     expect(
       fromContent,
-      `regenerate with \`pnpm --dir www run generate:article-routes\` (${collection})`,
+      `regenerate with \`pnpm --dir www run generate:content\` (${collection})`,
     ).toEqual(fromTable);
   }
 });
@@ -160,7 +160,7 @@ test('getting-started leads with copyable commands', async () => {
   // The pinned shape is the canonical versionless `npm create @openelement`
   // alias (npm resolves the bare scope to @openelement/create at the scope's
   // default dist-tag `latest`, the 1.0 line), the same invariant the
-  // install-command gate compares on (www/tools/generate-install-command.ts)
+  // install-command gate compares on (tools/repo/install-command.ts)
   // through the builder's own string (www/lib/content.ts): runner and flags
   // are the docs' choice, the package is the CLI's (ADR-0161). Since #1552 the fence
   // is a build-time Shiki token block, not a plain pre>code shell; Shiki

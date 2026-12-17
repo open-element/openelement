@@ -14,14 +14,14 @@
  * URLPattern types are Router-owned per `route-table.ts`, not a DOM-lib
  * version assumption.
  */
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
-import { runProcess } from './consumer-packaged-shared.ts';
+import { runProcess } from './consumer-packaged-process.ts';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 
 const tarballs = await resolvePackedAppTarballs([
   '@openelement/router',

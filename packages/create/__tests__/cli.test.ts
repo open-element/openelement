@@ -1,3 +1,4 @@
+import { extractTarGz } from '../../../tools/lib/tarball-inspect.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -503,9 +504,7 @@ test.skipIf(!pnpmAvailable)(
         `openelement-router-${CREATE_VERSION}.tgz`,
       );
       const routerRoot = join(tmpRoot, 'router');
-      mkdirSync(routerRoot);
-      const unpackRouter = spawnSync('tar', ['-xzf', routerTarball, '-C', routerRoot]);
-      expect(unpackRouter.status, unpackRouter.stderr.toString()).toEqual(0);
+      await extractTarGz(readFileSync(routerTarball), routerRoot);
       const routerManifest = JSON.parse(
         readFileSync(join(routerRoot, 'package', 'package.json'), 'utf8'),
       ) as { bin?: Record<string, string> };
@@ -517,8 +516,7 @@ test.skipIf(!pnpmAvailable)(
       expect(readFileSync(target, 'utf8').startsWith('#!/usr/bin/env node')).toBeTruthy();
 
       const createTarball = join(packageDir, `openelement-create-${CREATE_VERSION}.tgz`);
-      const unpackCreate = spawnSync('tar', ['-xzf', createTarball, '-C', tmpRoot]);
-      expect(unpackCreate.status, unpackCreate.stderr.toString()).toEqual(0);
+      await extractTarGz(readFileSync(createTarball), tmpRoot);
       const cli = join(tmpRoot, 'package', 'src', 'cli.js');
       const docs = join(tmpRoot, 'my-docs');
       const stdout = await runCreateOk(cli, tmpRoot, '--template', 'oros', '--no-install');

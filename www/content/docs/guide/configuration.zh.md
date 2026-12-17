@@ -117,7 +117,7 @@ export default [
 
 ## 内容 collection 归站点所有
 
-参考站点在 [`www/content-collections.ts`](https://github.com/open-element/openelement/blob/main/www/content-collections.ts) 定义指南和架构文档的 frontmatter schema。构建先校验并渲染 Markdown，再为每份指南生成共享的服务端文章视图所用的数据。传入 `trustedHtml` 的外部内容需要先经过清理。
+参考站点在 [`www/lib/markdown.ts`](https://github.com/open-element/openelement/blob/main/www/lib/markdown.ts) 定义指南和架构文档的 frontmatter schema。构建先校验并渲染 Markdown，再为每份指南生成共享的服务端文章视图所用的数据。传入 `trustedHtml` 的外部内容需要先经过清理。
 
 ## 代码块语法高亮
 

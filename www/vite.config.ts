@@ -1,5 +1,3 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { watchContent } from '@openelement/oros/vite';
 import { openElement } from '@openelement/router/vite';
 import { defineConfig } from 'vite';
@@ -45,16 +43,5 @@ export default defineConfig({
       importSource: '@openelement/element',
     },
   },
-  plugins: [
-    openElement(),
-    watchContent([fileURLToPath(new URL('./content', import.meta.url))], async () => {
-      // Run Core in a fresh process, then refresh the routes and navigation
-      // that import those generated modules. Router owns the dev server.
-      for (const name of ['content-data', 'article-routes', 'nav']) {
-        await promisify(execFile)(process.execPath, ['www/tools/generate-site-' + name + '.ts'], {
-          cwd: fileURLToPath(new URL('../', import.meta.url)),
-        });
-      }
-    }),
-  ],
+  plugins: [openElement(), watchContent(['content'])],
 });

@@ -25,7 +25,7 @@ export interface TarFileEntry {
   data: Uint8Array;
 }
 
-export interface DeterministicTarOptions {
+interface DeterministicTarOptions {
   /** Archive paths that carry the executable bit (e.g. package bins). */
   executablePaths?: readonly string[];
 }

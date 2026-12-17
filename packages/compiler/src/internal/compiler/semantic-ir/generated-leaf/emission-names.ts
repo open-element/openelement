@@ -2,9 +2,6 @@
  * The generated code's fixed compiler-owned names and patterns: the `__oe_`
  * prefix, the internal suffixes, the mount/claim/SSR parameter names, the
  * namespace URIs and the admitted tag/attribute/identifier shapes.
- *
- * Split out of `emission.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 export const INTERNAL_PREFIX = '__oe_';

@@ -1,40 +1,19 @@
-/**
- * The one parser for the two task-wiring forms this repository uses, so the
- * contract drift guard and the hand-written-call-site scan cannot disagree
- * about which form is executable.
- *
- * External, executable form — the only argv vp may be handed directly:
- *
- *   vp run --no-cache --fail-if-no-match --filter <pkg> <task>
- *
- * Internal, gate-only form — a `node tools/repo/gate.ts` step, never a vp
- * invocation:
- *
- *   <pkg>#<task>
- *
- * `gate.ts` parses that short form and dispatches it as the external form via
- * `vpTaskArgv` (tools/repo/vp-dispatch.ts). The distinction is load-bearing:
- * measured against vp 1.0.0, `vp run <pkg>#<task>` exits 0 without running
- * anything when the package name does not resolve, and `--fail-if-no-match` is
- * inert on the specifier form because the flag belongs to `--filter`. A gate
- * step can use the short form because gate.ts rewrites it; a human or workflow
- * writing `vp run` cannot.
- *
- * This module owns only token classification. Resolution against the workspace
- * inventory stays with the callers, and the canonical argv itself stays owned
- * by `vpTaskArgv` — there is no second argv builder here.
- */
+import { accessSync, constants } from 'node:fs';
+import { join } from 'node:path';
 
 export const VP_NO_CACHE = '--no-cache';
 export const VP_FAIL_IF_NO_MATCH = '--fail-if-no-match';
 export const VP_FILTER = '--filter';
-export const VP_FILTER_SHORT = '-F';
+const VP_FILTER_SHORT = '-F';
 
 /** The canonical executable form, in placeholder shape for prose and advice. */
-export const CANONICAL_PACKAGE_COMMAND = `vp run ${VP_NO_CACHE} ${VP_FAIL_IF_NO_MATCH} ${VP_FILTER} <pkg> <task>`;
+export function vpTaskArgv(pkg: string, task: string): string[] {
+  return ['vp', 'run', VP_NO_CACHE, VP_FAIL_IF_NO_MATCH, VP_FILTER, pkg, task];
+}
+export const CANONICAL_PACKAGE_COMMAND = vpTaskArgv('<pkg>', '<task>').join(' ');
 
 /** The parsed shape of one `vp run` argv (the tokens after `vp run`). */
-export interface VpRunForm {
+interface VpRunForm {
   /** `--filter` / `-F` / `--filter=…` appeared, even without a value. */
   filterRequested: boolean;
   /** The package name or pattern supplied to the filter, when there was one. */
@@ -143,4 +122,18 @@ export function vpRunSpecifier(form: VpRunForm): string | undefined {
 /** Angle-bracket placeholder (`<pkg>`, `<task>`): prose shape, not a runnable claim. */
 export function isAnglePlaceholder(token: string): boolean {
   return /^<[^>]+>$/.test(token);
+}
+
+export function vpExecutable(repoRoot: string): string {
+  const bin = process.platform === 'win32' ? 'vp.cmd' : 'vp';
+  const executable = join(repoRoot, 'node_modules', '.bin', bin);
+  try {
+    accessSync(executable, constants.X_OK);
+  } catch {
+    throw new Error(
+      `vp dispatch: ${executable} is missing or not executable — install the workspace ` +
+        `(pnpm install --frozen-lockfile) before dispatching tasks.`,
+    );
+  }
+  return executable;
 }

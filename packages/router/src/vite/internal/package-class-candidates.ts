@@ -14,7 +14,7 @@
  * every module they see that is not a local generated/recipe/server module —
  *   - the compiler plugin's transform (`plugin.ts`, the shipped-artifact
  *     `compiledArtifactClassCandidates(code, id) ?? []` branch),
- *   - the server-rendered discovery walk (`style-assets.ts`,
+ *   - the server-rendered discovery walk (`style-assets-server-edges.ts`,
  *     `registerArtifactCandidates`),
  *   - the dev transform (`plugin-hmr.ts`, the same `?? []` branch).
  * For a package module those paths find no embedded facts and would overwrite

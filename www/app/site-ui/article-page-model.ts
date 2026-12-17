@@ -4,9 +4,9 @@ import { ARTICLE_COLLECTION_ROUTES } from '../../lib/article-collection-routes.t
 import { siteHead } from './head.ts';
 import { contentLocale } from './locale.ts';
 import { siteHref } from './site-url.ts';
-import type { ReadingMetadata } from './page-contract.ts';
+import type { ReadingMetadata, ReadingNavigation } from './open-reading-shell.tsx';
 import { collectionData } from '../data/articles.ts';
-import { contentMeta } from '../data/_generated-content-meta.ts';
+import dates from '../../lib/content-dates.json' with { type: 'json' };
 import { sourceLineAppliesLabel, sourceLineNote, sourceLineStamp } from '../data/version.ts';
 
 export type ArticleCollection = keyof typeof ARTICLE_COLLECTION_ROUTES;
@@ -16,13 +16,8 @@ export interface ArticlePageModel {
   articleClass: string;
   slug: string;
   notFoundMessage: string;
-  // The contract type is the single source (page-contract.ts); lede stays
-  // required here because projectArticlePage always projects one.
   metadata: ReadingMetadata & { lede: string };
-  navigation: {
-    previous?: { href: string; label: string };
-    next?: { href: string; label: string };
-  };
+  navigation: ReadingNavigation;
   railItems: Array<{ id: string; href: string; label: string; depth: string }>;
   articleHtml: string;
 }
@@ -123,10 +118,8 @@ export function projectArticlePage(
           label: localizedTitle(candidate.slug),
         }
       : undefined;
-  // Machine-derived freshness: the render locale's source-file stamp
-  // from generated content meta. The 'uncommitted' sentinel hides the row
-  // instead of showing a date that differs per machine.
-  const stamp = contentMeta[`${collection}/${slug}`]?.[locale] ?? '';
+  const articles: Record<string, { en: string; zh: string }> = dates.articles;
+  const stamp = articles[`${collection}/${slug}`]?.[locale] ?? '';
 
   return {
     notFoundClass: 'container is-hidden',

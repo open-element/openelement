@@ -68,16 +68,16 @@ import { resolve } from 'node:path';
 import process from 'node:process';
 import { emitMachinePayload, emitSummary, reportPathArg } from './checker-io.ts';
 import type { BrowserEntryGraphEvaluation } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
-import { readBrowserEntryGraph } from './browser-entry-graph-reader.ts';
+import { readBrowserEntryGraph } from '../lib/browser-entry-graph-reader.ts';
 
 /** One artifact's checker result, as printed and as serialized by `--json`. */
-export interface BrowserEntryGraphCheckResult extends BrowserEntryGraphEvaluation {
+interface BrowserEntryGraphCheckResult extends BrowserEntryGraphEvaluation {
   /** The artifact path exactly as the caller supplied it. */
   path: string;
 }
 
 /** The deterministic `--json` document (no timestamps, no absolute paths of its own). */
-export interface BrowserEntryGraphCheckReport {
+interface BrowserEntryGraphCheckReport {
   format: 'openelement.browser-entry-graph-check/2';
   artifacts: BrowserEntryGraphCheckResult[];
   /** 0 = all MET; 1 = any VIOLATED; 2 = any UNPROVEN / usage error. */
@@ -97,7 +97,7 @@ export interface BrowserEntryGraphCheckerIo {
 }
 
 /** The CLI usage line. */
-export const BROWSER_ENTRY_GRAPH_USAGE =
+const BROWSER_ENTRY_GRAPH_USAGE =
   'usage: node tools/repo/check-browser-entry-graph.ts <artifact.json...> [--json] [--report <path>]';
 
 /**

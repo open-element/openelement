@@ -1,22 +1,3 @@
-/**
- * DUP-03 — ONE source-module spelling vocabulary, and the consumers that used
- * to answer "is this a source module?" with drifted hand-written extension
- * sets. `.mts`/`.cts` were invisible to the route enhanced-form follow, the
- * page-component probe and the (now retired) client-graph resolver; `.mjs`/
- * `.cjs` were invisible to two of them and to the route/island discovery
- * filters. This suite pins both halves:
- *
- * 1. the vocabulary itself (`packages/router/src/vite/internal/source-extensions.ts`):
- *    every source spelling matches, the strip helper is total, and the
- *    documented non-goals stay non-goals (queries, casing, declaration
- *    closures);
- * 2. the CONSUMERS: the same `.mts`/`.cts` fixture must be visible through
- *    every converged call site — island discovery, route discovery, the
- *    server-component source resolver, the page-component probe, and the
- *    resolver-driven module walk. A caller that silently keeps the old
- *    4-extension list fails here.
- */
-
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -34,7 +15,7 @@ import { resolveLocalIsland } from '../src/vite/internal/ssg/page-module-paths.t
 import type { PageClassificationContext } from '../src/vite/internal/ssg/page-classification.ts';
 import { walkModuleGraph } from '../src/vite/internal/module-graph-walk.ts';
 
-const CANONICAL_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'];
+const CANONICAL_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts'];
 
 describe('the shared source-module vocabulary', () => {
   test('states every authored source spelling once, in probe order', () => {
@@ -48,6 +29,8 @@ describe('the shared source-module vocabulary', () => {
 
   test('rejects non-source spellings, and does not strip a query itself', () => {
     for (const spelling of [
+      'module.cts',
+      'module.cjs',
       'data.json',
       'style.css',
       'page.mdx',
@@ -93,16 +76,16 @@ async function write(relative: string, content: string): Promise<string> {
   return file;
 }
 
-describe('every converged consumer sees .mts and .cts source modules', () => {
-  test('island discovery scans .mts/.cts islands and skips non-sources', async () => {
+describe('every converged consumer sees .mts and .mjs source modules', () => {
+  test('island discovery scans .mts islands and skips non-sources', async () => {
     const islandsDir = join(fixtureRoot, 'islands');
     await write('islands/counter.mts', 'export default function Counter() { return null; }\n');
     await write('islands/plain.cts', 'export default function Plain() { return null; }\n');
     await write('islands/notes.txt', 'not an island\n');
-    expect(await scanIslands(islandsDir)).toEqual(['counter.mts', 'plain.cts']);
+    expect(await scanIslands(islandsDir)).toEqual(['counter.mts']);
   });
 
-  test('route discovery scans .mts/.cts/.mjs/.cjs routes', async () => {
+  test('route discovery scans .mts and .mjs routes only', async () => {
     const routesDir = join(fixtureRoot, 'routes');
     await write('routes/about.mts', 'export default function About() { return null; }\n');
     await write('routes/feed.cts', 'export default function Feed() { return null; }\n');
@@ -110,45 +93,35 @@ describe('every converged consumer sees .mts and .cts source modules', () => {
     await write('routes/legacy.cjs', 'export default function Legacy() { return null; }\n');
     await write('routes/readme.md', 'not a route\n');
     const routes = await scanRoutes(routesDir);
-    expect(routes.map((route) => route.filePath).sort()).toEqual([
-      'about.mts',
-      'data.mjs',
-      'feed.cts',
-      'legacy.cjs',
-    ]);
-    expect(routes.map((route) => route.path).sort()).toEqual([
-      '/about',
-      '/data',
-      '/feed',
-      '/legacy',
-    ]);
+    expect(routes.map((route) => route.filePath).sort()).toEqual(['about.mts', 'data.mjs']);
+    expect(routes.map((route) => route.path).sort()).toEqual(['/about', '/data']);
   });
 
-  test('the server-component source resolver probes .mts/.cts targets', async () => {
+  test('the server-component source resolver probes .mts targets only', async () => {
     const root = join(fixtureRoot, 'server-app');
     const importer = await write('server-app/app/page.tsx', 'export default null;\n');
     const mts = await write('server-app/app/helper-mts.mts', 'export const value = 1;\n');
-    const cts = await write('server-app/app/helper-cts.cts', 'export const value = 2;\n');
+    await write('server-app/app/helper-cts.cts', 'export const value = 2;\n');
     const asset = await write('server-app/app/note.json', '{}\n');
     const resolve = createServerComponentSourceResolver({ root });
     // Extensionless specifiers probe the canonical extension list.
     expect(resolve('./helper-mts', importer)?.fileName).toBe(mts);
-    expect(resolve('./helper-cts', importer)?.fileName).toBe(cts);
-    // An explicit source spelling resolves to that exact module.
-    expect(resolve('./helper-cts.cts', importer)?.fileName).toBe(cts);
+    expect(resolve('./helper-cts', importer)).toBeNull();
+    expect(resolve('./helper-mts.mts', importer)?.fileName).toBe(mts);
+    expect(resolve('./helper-cts.cts', importer)).toBeNull();
     // A non-source spelling is never answered with a source sibling.
     expect(resolve('./note.json', importer)).toBeNull();
     expect(resolve('./note', importer)).toBeNull();
     expect(resolve('./note.json', importer)).not.toBe(asset);
   });
 
-  test('the page-component probe matches an .mts/.cts island file', () => {
+  test('the page-component probe matches an .mts/.mjs island file', () => {
     const context: PageClassificationContext = {
       routesDir: 'app/routes',
       islandsDir: 'app/islands',
       islands: [
         { filePath: 'panel.mts', tagName: 'panel', generatedLaneKind: undefined },
-        { filePath: 'group/index.cts', tagName: 'group-panel', generatedLaneKind: undefined },
+        { filePath: 'group/index.mjs', tagName: 'group-panel', generatedLaneKind: undefined },
       ],
       declaredComponents: new Map(),
     };
@@ -156,21 +129,21 @@ describe('every converged consumer sees .mts and .cts source modules', () => {
       'panel.mts',
     );
     expect(resolveLocalIsland('../islands/group', 'index.tsx', context)?.filePath).toBe(
-      'group/index.cts',
+      'group/index.mjs',
     );
     expect(resolveLocalIsland('../islands/missing', 'index.tsx', context)).toBeUndefined();
   });
 
-  test('the resolver-driven module walk follows .mts and .cts edges', async () => {
+  test('the resolver-driven module walk follows .mts and .mjs edges', async () => {
     const entry = await write(
       'walk-app/entry.tsx',
       "import { leaf } from './leaf.mts';\nexport const root = leaf;\n",
     );
     const leaf = await write(
       'walk-app/leaf.mts',
-      "import { other } from './other.cts';\nexport const leaf = other;\n",
+      "import { other } from './other.mjs';\nexport const leaf = other;\n",
     );
-    const other = await write('walk-app/other.cts', 'export const other = 1;\n');
+    const other = await write('walk-app/other.mjs', 'export const other = 1;\n');
     const walk = await walkModuleGraph(
       {
         resolve: (specifier, importer) => {

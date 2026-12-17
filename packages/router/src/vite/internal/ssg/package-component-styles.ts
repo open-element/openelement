@@ -11,7 +11,7 @@
  * authored `openElement.styles` list.
  *
  * WHY THAT IS THE WHOLE DELIVERY. The carrier is the ONE producer of the style
- * pipeline's edges (`style-assets.ts` `registerDeclaredIslandStyleEdges` turns
+ * pipeline's edges (`style-declared-edges.ts` `registerDeclaredIslandStyleEdges` turns
  * each record into the SAME Vite-CSS-processed, content-addressed `.css` asset,
  * client asset manifest entry and per-island URL a local island's sheet gets).
  * The root kind the record carries is the existing scope decision

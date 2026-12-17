@@ -21,7 +21,7 @@ The following checks passed in the repository root on that revision.
 - `pnpm exec vp run --no-cache check` passed seven steps, including zero
   oversized files among 1,825 checked.
 - `node_modules/.bin/vp run --no-cache generate:all` ran nine tasks without
-  tracked drift. `node_modules/.bin/vp run --no-cache --fail-if-no-match --filter @openelement/www check:content-dates` checked 23 bilingual articles.
+  tracked drift. `node tools/repo/check-content-dates.ts` checked 23 bilingual articles.
 - `pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run`
   packed six packages. Router SHA-256 was
   `5eff7d6b6cc9cab7aa82324992ee486266fe16a2e6a64ecd7df3ac381688c05e`.
@@ -1780,7 +1780,7 @@ Independent review found two further consolidations against Alpha19.
 - Nine consumer files repeated the same npm policy in 13 commands.
   consumer-npm.ts owns the three flags. The offline manual test also
   consumes them and retains its offline and silent options.
-- published-consumer-qualification-runner.ts now has one installation
+- published-consumer-qualification.ts now has one installation
   sequence for production and runtime-only starters. Each still has
   its own directory, manifest, report label and dependency assertions.
   A simulated command replay matched the previous steps on success

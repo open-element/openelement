@@ -51,7 +51,7 @@ For each applicable production build, check the emitted browser graph for reacha
 For each affected capability, record the owner, scenario, observable behavior,
 limitations and result at the [reviewed commit](./security-and-release-engineering.md#evidence-provenance).
 Changes to supported capabilities require a recorded disposition and owner
-approval. Use the [gate descriptors](../../tools/repo/gate-descriptors.ts) to
+approval. Use the [gate descriptors](../../tools/repo/gate.ts) to
 select the applicable checks.
 
 | Gate | What to verify |

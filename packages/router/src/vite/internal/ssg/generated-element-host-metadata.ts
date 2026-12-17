@@ -277,7 +277,7 @@ export function resolveGeneratedElementHost(
     // It stays conservative because it records the REAL single-module answer as
     // data: no generated-lane claim is manufactured from missing facts, and a
     // host that has the facts compiles the module through the cross-module entry
-    // instead (`dev-style-components.ts`, `style-assets.ts`).
+    // instead (`dev-style-components.ts`, `style-assets-server-edges.ts`).
     compiled = compile(input.source, input.moduleId, input.project?.file ?? input.filePath, {
       site: input.site,
       componentModules: input.componentModules ?? null,

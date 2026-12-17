@@ -3,8 +3,7 @@
  * the package and local island `openElement.styles` admissions, and the
  * build-time declaration carrier writes they own.
  */
-import { createRequire } from 'node:module';
-import { join } from 'pathe';
+import { resolveModulePath } from 'exsolve';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '@openelement/compiler';
 import { checkIslandStyleList } from '../../../internal/island-style-specifiers.ts';
@@ -169,7 +168,7 @@ export function registerPackageIslandStyleDeclarations(
 ): void {
   const facts = packageIslandStyleDeclarations(packageManifests);
   if (facts.length === 0) return;
-  const requireFromRoot = createRequire(join(host.root, 'package.json'));
+
   const moduleByTag = new Map<string, string>();
   for (const declaration of packageIslandDecls) {
     if (declaration.source !== 'package') continue;
@@ -181,7 +180,10 @@ export function registerPackageIslandStyleDeclarations(
       // island module's ABSOLUTE path). A project-relative stable id would
       // make the emitted edge a relative filesystem path the loader cannot
       // read.
-      moduleByTag.set(declaration.tagName, requireFromRoot.resolve(specifier));
+      moduleByTag.set(
+        declaration.tagName,
+        resolveModulePath(specifier, { from: host.root, cache: false }),
+      );
     } catch {
       continue;
     }

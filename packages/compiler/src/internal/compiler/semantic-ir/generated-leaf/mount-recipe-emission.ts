@@ -8,15 +8,16 @@ import {
   type FunctionModelChildrenProjection,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type EmitState, push, nextName, diag, MOUNT_SCOPE } from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { push, nextName, diag } from './emission-text.ts';
+import { MOUNT_SCOPE } from './emission-names.ts';
+import { type ElementContext, namespaceCode } from './structure-directory.ts';
 import {
-  type ElementContext,
-  namespaceCode,
   textSlotOrdinals,
   referencedRecipeIds,
   normalizeTextRuns,
-  assertTextBoundaryContext,
-} from './structure.ts';
+} from './structure-emission-view.ts';
+import { assertTextBoundaryContext } from './structure-text.ts';
 import { emitNode } from './mount-dispatch.ts';
 
 // A reusable JSX declaration has no insertion parent. Only recipes reachable

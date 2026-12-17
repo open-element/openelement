@@ -1,20 +1,20 @@
-import { expect, test } from 'vitest';
-import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import {
+  assertPackedTarballsFresh,
+  consumerPnpmOverridesYaml,
+  packedFileSpecs,
+  resolvePackedAppTarballs,
+} from './consumer-packaged-tarballs.ts';
+import { assertConsumerDoesNotResolveIntoRepository } from './consumer-packaged-process.ts';
+import { DECLARATION_LEAK_PATTERN, declarationTypeEdges } from './consumer-packaged-graphs.ts';
 import {
   readStarterPnpmOverrides,
   STARTER_DEV_SERVER_PNPM_OVERRIDES,
-} from '../repo/starter-pnpm-config.ts';
-import {
-  DECLARATION_LEAK_PATTERN,
-  assertConsumerDoesNotResolveIntoRepository,
-  assertPackedTarballsFresh,
-  consumerPnpmOverridesYaml,
-  declarationTypeEdges,
-} from './consumer-packaged-shared.ts';
+} from './starter-pnpm-config.ts';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { expect, test } from 'vitest';
 
 const repoRoot = resolve(import.meta.dirname!, '../..');
 

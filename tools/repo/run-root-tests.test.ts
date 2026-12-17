@@ -11,8 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { openNodeTestProjects } from './vitest-node-projects.ts';
-import { focusTests, vitestProjectArgs } from './run-root-tests.ts';
+import { focusTests, openNodeTestProjects, vitestProjectArgs } from './run-root-tests.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 

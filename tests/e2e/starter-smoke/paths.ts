@@ -1,5 +1,5 @@
 /**
- * Starter-smoke scaffold location, shared by setup.ts, quality.ts and the
+ * Starter-smoke scaffold location, shared by setup.ts and the
  * Playwright configs.
  *
  * The scaffold lives OUTSIDE the repository (TPL-03): inside it, the
@@ -9,7 +9,7 @@
  * The root is created with `mkdtemp` — a UNIQUE directory per run, never a
  * fixed name under os.tmpdir() (CodeQL js/insecure-temporary-file, alerts
  * 4242-4245: a predictable temp path later written into reads as an insecure
- * temporary file). Because setup, quality and the Playwright configs/spec run
+ * temporary file). Because setup and the Playwright configs/spec run
  * in SEPARATE processes, the chosen root is recorded in a pointer file inside
  * the harness's own `node_modules` (gitignored, and the harness already
  * requires an install):
@@ -70,9 +70,9 @@ export function readStarterSmokeWorkDir(): string {
   return recorded;
 }
 
-/** The installed scaffold (quality.ts and the Playwright lanes consume it). */
-export function starterSmokeAppDir(): string {
-  return join(readStarterSmokeWorkDir(), 'my-blog');
+/** The installed scaffold (used by Playwright). */
+export function starterSmokeAppDir(root = readStarterSmokeWorkDir()): string {
+  return join(root, 'my-blog');
 }
 
 /**

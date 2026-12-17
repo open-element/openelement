@@ -9,7 +9,10 @@ export const LIFETIME_SCOPE_ENTRY = join(
   REPO_ROOT,
   'packages/element/src/internal/compiled/lifetime-scope.ts',
 );
-export const SIGNAL_ENTRY = join(REPO_ROOT, 'packages/element/src/internal/signal/framework.ts');
+export const SIGNAL_ENTRY = join(
+  REPO_ROOT,
+  'packages/element/src/internal/signal/preact-engine.ts',
+);
 
 export interface RecipeBrowserApi {
   readonly insertRecipe: (

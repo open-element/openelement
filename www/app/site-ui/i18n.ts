@@ -12,7 +12,7 @@
  * (`@openelement/protocol/framework` `LocalePath`), re-exported through the
  * element root's public surface and imported here as a type. The site owns the
  * only implementation because no framework package implements locale-path
- * normalization any more; the www app typecheck (`check:routes-types`) pins the
+ * normalization any more; the www app typecheck (`typecheck`) pins the
  * implementation's return type to the protocol contract, and
  * `www/__tests__/locale-path-contract.test.ts` pins the behaviour matrix.
  */
@@ -20,6 +20,17 @@ import type { LocalePath as ProtocolLocalePath } from '@openelement/element';
 
 /** The protocol's locale-path contract; the site carries no second copy. */
 export type LocalePath = ProtocolLocalePath;
+
+export const SITE_LOCALES = ['en', 'zh'] as const;
+
+export type SiteLocale = (typeof SITE_LOCALES)[number];
+
+export const SITE_DEFAULT_LOCALE: SiteLocale = 'en';
+
+/** Narrow an arbitrary string (route param, attribute) to a built locale. */
+export function isSiteLocale(value: string): value is SiteLocale {
+  return (SITE_LOCALES as readonly string[]).includes(value);
+}
 
 export function normalizeLocalePath(
   pathname: string,

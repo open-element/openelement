@@ -12,7 +12,7 @@
  * TYPE is not copied — www imports the protocol type through the element root's
  * public surface (`import type { LocalePath } from '@openelement/element'`), so
  * a contract change flows into the implementation's return type and the www app
- * typecheck (`check:routes-types`) reds on drift. This guard pins the other
+ * typecheck (`typecheck`) reds on drift. This guard pins the other
  * half: the normalization semantics the contract stands for, and the
  * single-owner delegation of every site consumer to this implementation.
  */
@@ -23,7 +23,7 @@ import { expect, test } from 'vitest';
 import { normalizeLocalePath } from '../app/site-ui/i18n.ts';
 import { localizePath, stripLocalePrefix } from '../app/site-ui/link.ts';
 import { FLAT_ROUTES, siteHref } from '../app/site-ui/site-url.ts';
-import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../site-config.ts';
+import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../app/site-ui/i18n.ts';
 
 const WWW_ROOT = new URL('../', import.meta.url);
 const EN = { locales: ['en', 'zh'], defaultLocale: 'en' };
@@ -182,13 +182,12 @@ test('no framework package implements locale-path normalization', () => {
 });
 
 test('every site consumer normalizes through the one implementation', () => {
-  // Single-owner delegation: the four consumers import the helper instead of
+  // Single-owner delegation: the consumers import the helper instead of
   // splitting locale prefixes themselves.
   const consumers = [
     'app/site-ui/link.ts',
     'app/site-ui/site-url.ts',
     'app/site-ui/open-layout-navigation.ts',
-    'tools/lib/site-sitemap.ts',
   ];
   for (const file of consumers) {
     const source = readFileSync(new URL(file, WWW_ROOT), 'utf8');

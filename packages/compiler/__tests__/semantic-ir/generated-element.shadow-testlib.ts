@@ -46,7 +46,7 @@ export const FORBIDDEN_MODULE_SUFFIXES = [
   '/internal/compiled/runtime/blocks.ts',
   '/internal/compiled/runtime/revive.ts',
   '/internal/compiled/runtime/error-boundary.ts',
-  '/internal/compiled/runtime/pre-upgrade-events.ts',
+  '/internal/compiled/runtime/pre-upgrade-capture.ts',
   '/internal/compiled/runtime/hydrate-recovery.ts',
   '/internal/compiled/runtime/blocks-seam.ts',
   '/internal/compiled/runtime/hydrate-seam.ts',

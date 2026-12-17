@@ -10,7 +10,7 @@ suites then drive that real build ([Node and pnpm consumer surface](../../../doc
 The scaffold is created **outside the repository** in a per-run `mkdtemp`
 directory (`paths.ts`, `STARTER_SMOKE_WORK_DIR` overrides the root verbatim).
 `setup` records the chosen root in
-`node_modules/.starter-smoke-work-dir` so `quality`, both Playwright configs
+`node_modules/.starter-smoke-work-dir` so both Playwright configs
 and `dev.spec.ts` — separate processes — resolve the SAME tree; a reader with
 neither the override nor the pointer fails closed with "run setup first"
 instead of inventing a second root. That location is part of the gate: inside
@@ -21,20 +21,17 @@ user-like environment. Never a fixed name under the temp dir (CodeQL
 root so repeated runs do not leak.
 
 ```bash
-pnpm --dir tests/e2e/starter-smoke run setup       # pack + generate + rewire + install + build
+pnpm --dir tests/e2e/starter-smoke run setup       # pack + generate + rewire + install + checks + build
 pnpm --dir tests/e2e/starter-smoke run test        # all three browser projects
 pnpm --dir tests/e2e/starter-smoke run test:dev    # `pnpm dev` dev-mode smoke
 pnpm --dir tests/e2e/starter-smoke run gate        # setup + test
-pnpm --dir tests/e2e/starter-smoke run quality     # TPL-03 lifecycle chain on the same scaffold
 ```
 
-`quality` is the **starter quality gate** (TPL-03): after `setup` has created the
-fresh scaffold through the packed create CLI, it runs the starter's own
-lifecycle scripts against that same tree —
-`typecheck` → `lint` → `test` → `build` — then boots `oe start` and probes
-`/`, `/about` and `/api/ping` over the wire. It fails closed on any nonzero
-script or failed probe, and it never re-packs or re-installs. CI runs it as a
-named step in the base-layer `pack` job using that job’s packed scaffold.
+`setup` runs the fresh starter's typecheck, lint, test and build scripts once.
+Playwright probes `/`, `/about` and `/api/ping` on the same server as the browser tests.
+Release qualification supplies its already-running server through `OE_PACKED_SERVER_PORT`.
+With `--with-ui`, the release runner sets `OE_PACKED_VARIANT=ui` for a second,
+isolated app. Only that app serves the route exercised by `ui-lab.packed.ts`.
 
 Guarded regression classes: unstyled page (missing `:root` baseline), dead
 island, jammed nav, clipped assets, duplicate H1 (#934); dev-mode island client

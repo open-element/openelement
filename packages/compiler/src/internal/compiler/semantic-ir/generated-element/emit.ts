@@ -56,7 +56,7 @@
  */
 
 import { generateLeafModule } from '../generated-leaf/generate.ts';
-import { CLAIM_SUFFIX, MOUNT_PROPS, MOUNT_SUFFIX } from '../generated-leaf/emission.ts';
+import { CLAIM_SUFFIX, MOUNT_PROPS, MOUNT_SUFFIX } from '../generated-leaf/emission-names.ts';
 import type { FunctionModelModule } from '../../semantic-core/function-frontend.ts';
 import { parsesGeneratedModule } from '../../semantic-core/parse-module.ts';
 import {

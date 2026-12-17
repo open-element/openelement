@@ -63,7 +63,7 @@ export function quickstartCommands(markdown: string, source: string): string[] {
 
 /** The repository path of the quickstart source, resolved once per process. */
 export function quickstartSourcePath(): string {
-  return fileURLToPath(new URL('../../www/content/docs/guide/getting-started.md', import.meta.url));
+  return fileURLToPath(new URL('../content/docs/guide/getting-started.md', import.meta.url));
 }
 
 /** How many commands the documented quickstart runs, parsed from the fence. */

@@ -1,13 +1,10 @@
 /**
  * The retained-setup record contract: the `<Name>__setup` suffix, the host-record
  * property each body mode aliases, the site key and the root setup record names.
- *
- * Split out of `instance-emission.ts` (Alpha18 wave 5) as a verbatim move; the
- * entry re-exports this module's surface unchanged.
  */
 
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
-import { INTERNAL_PREFIX } from './emission.ts';
+import { INTERNAL_PREFIX } from './emission-names.ts';
 
 /**
  * 16b-LC retained-child: the module-local setup factory a RETAINED hostless child exposes to

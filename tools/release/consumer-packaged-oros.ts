@@ -1,4 +1,4 @@
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { startConsumerProcess } from './consumer-process-tree.ts';
 import assert from 'node:assert/strict';

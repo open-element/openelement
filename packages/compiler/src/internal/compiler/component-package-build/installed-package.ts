@@ -22,7 +22,7 @@
  * shape.
  */
 
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import {
   installedPackageManifest,
   nearestPackageRoot,
@@ -73,10 +73,9 @@ function owningPackageRoot(moduleFile: string): string {
  * source-vs-packed layouts out of the contract.
  */
 export function resolveProtocolVersion(): string {
-  const require = createRequire(import.meta.url);
   let entry: string;
   try {
-    entry = require.resolve('@openelement/protocol');
+    entry = fileURLToPath(import.meta.resolve('@openelement/protocol'));
   } catch (cause) {
     // A producer install without protocol cannot be a supported layout (the
     // compiler declares it as a dependency); fail closed rather than shipping a

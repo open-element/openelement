@@ -13,7 +13,7 @@
 
 import type { CompiledElementSourceMap, EmissionSegment } from '../../semantic-core/source-map.ts';
 import type { IrDiagnostic } from '../types.ts';
-import type { ExpressionPlacement } from './emission.ts';
+import type { ExpressionPlacement } from './emission-state.ts';
 
 /**
  * The phase entry points one component's emission actually wrote. `null` means

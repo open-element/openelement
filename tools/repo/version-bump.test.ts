@@ -13,19 +13,21 @@
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
 import { prereleaseParts } from '../lib/version.ts';
-import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import {
+  RETAINED_PACKAGE_NAMES,
+  PACKAGE_CONFIGS,
+  readConfigVersion,
+  resolvePackageSubset,
+} from '../lib/release-roster.ts';
 import {
   ADMITTED_TARGET_SOURCE,
   GENERATED_MANIFEST,
   isReleaseLineShape,
-  PACKAGE_CONFIGS,
   RELEASE_STATE,
   README_SOURCE_LINES,
   VERSION_SOURCE,
   WORKSPACE_ROOT_CONFIG,
   workspaceMemberConfigPaths,
-  readConfigVersion,
-  resolvePackageSubset,
 } from './version-bump-targets.ts';
 import {
   historicalReleaseNameFindings,
@@ -41,7 +43,7 @@ import {
   rewriteReadmeSourceLine,
   rewriteReleaseState,
 } from './version-bump-rewrites.ts';
-import { ADMITTED_ACTIVE_TARGET } from './release-admitted-target.ts';
+import { ADMITTED_ACTIVE_TARGET } from './check-release-state-machine.ts';
 import { inconsistencyFailures, planVersionBump } from './version-bump.ts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -63,7 +65,7 @@ test('version-bump: the named stamp sites derive from the ONE release roster', a
   }
   expect(VERSION_SOURCE).toEqual('packages/create/src/version.ts');
   expect(RELEASE_STATE).toEqual('docs/release/release-state.json');
-  expect(ADMITTED_TARGET_SOURCE).toEqual('tools/repo/release-admitted-target.ts');
+  expect(ADMITTED_TARGET_SOURCE).toEqual('tools/repo/check-release-state-machine.ts');
   // The admitted train's ONE owner is the module above; the state-machine
   // fixture imports the constant, so no twin stamp point exists any more.
   expect(
@@ -220,17 +222,9 @@ test('version-bump: dry run reports every point against the live tree', async ()
   expect(plan.edits.filter((edit) => edit.point === 'create-anchor').length).toEqual(1);
   expect(plan.edits.filter((edit) => edit.point === 'release-state').length).toEqual(1);
   expect(plan.edits.filter((edit) => edit.point === 'admitted-target').length).toEqual(1);
-  // S4-08 guard: the admitted train has ONE stamped owner. A stamp edit under
-  // the state-machine source or its fixture would re-create the twin copy.
-  for (const stale of [
-    'tools/repo/check-release-state-machine.ts',
-    'tools/repo/check-release-state-machine.test.ts',
-  ]) {
-    expect(
-      plan.edits.some((edit) => edit.path === stale),
-      stale,
-    ).toBeFalsy();
-  }
+  const stamp = plan.edits.find((edit) => edit.point === 'admitted-target')!;
+  expect(stamp.path).toBe(ADMITTED_TARGET_SOURCE);
+  expect(plan.edits.some((edit) => edit.path.endsWith('.test.ts'))).toBe(false);
   expect(plan.edits.filter((edit) => edit.point === 'readme-line').length).toEqual(2);
   // #1524: every release-line-shaped member lags the advanced target, so each
   // one gets an edit; the member audit lists the skipped fixtures too.
@@ -331,6 +325,32 @@ test('version-bump: consistency check reports the points that lag', async () => 
   );
 });
 
+async function writePackageConfigs(root: string, version: string) {
+  for (const path of PACKAGE_CONFIGS) {
+    await mkdir(join(root, path, '..'), { recursive: true });
+    await writeFile(join(root, path), `{\n  "name": "x",\n  "version": "${version}"\n}`);
+  }
+}
+async function writeReleaseFixture(root: string, version: string) {
+  await writePackageConfigs(root, version);
+  await mkdir(join(root, 'packages/create/src'), { recursive: true });
+  await writeFile(join(root, VERSION_SOURCE), `export const CREATE_VERSION = '${version}';\n`);
+  await mkdir(join(root, 'docs/release'), { recursive: true });
+  await writeFile(
+    join(root, RELEASE_STATE),
+    `{\n  "sourceVersion": "${version}",\n  "activeTarget": "v${version}"\n}`,
+  );
+  await mkdir(join(root, 'tools/repo'), { recursive: true });
+  await writeFile(
+    join(root, ADMITTED_TARGET_SOURCE),
+    `export const ADMITTED_ACTIVE_TARGET = 'v${version}';\n`,
+  );
+  await writeFile(join(root, 'README.md'), `This checkout previews \`${version}\`.\n`);
+  await writeFile(join(root, 'README.zh.md'), `当前源码预览的是 \`${version}\`。\n`);
+  await mkdir(join(root, 'packages/ui/src'), { recursive: true });
+  await writeFile(join(root, GENERATED_MANIFEST), `{\n  "version": "${version}"\n}`);
+}
+
 test('version-bump: per-package subset stamps only the selected manifests (T7)', async () => {
   expect(resolvePackageSubset([' router ', '@openelement/ui', 'router'])).toEqual([
     'packages/router/package.json',
@@ -343,10 +363,7 @@ test('version-bump: per-package subset stamps only the selected manifests (T7)',
   try {
     const version = '1.0.0-alpha.2';
     const next = '1.0.0-alpha.3';
-    for (const path of PACKAGE_CONFIGS) {
-      await mkdir(join(root, path, '..'), { recursive: true });
-      await writeFile(join(root, path), `{\n  "name": "x",\n  "version": "${version}"\n}`);
-    }
+    await writePackageConfigs(root, version);
     const selected = resolvePackageSubset(['router', 'ui']);
     const plan = await planVersionBump(root, next, selected);
     // Only the two selected manifests move, from their own versions; the
@@ -441,26 +458,7 @@ test('version-bump: a write against a fixture tree moves every release-line poin
   try {
     const version = '1.0.0-alpha.2';
     const next = '1.0.0-alpha.3';
-    for (const path of PACKAGE_CONFIGS) {
-      await mkdir(join(root, path, '..'), { recursive: true });
-      await writeFile(join(root, path), `{\n  "name": "x",\n  "version": "${version}"\n}`);
-    }
-    await mkdir(join(root, 'packages/create/src'), { recursive: true });
-    await writeFile(join(root, VERSION_SOURCE), `export const CREATE_VERSION = '${version}';\n`);
-    await mkdir(join(root, 'docs/release'), { recursive: true });
-    await writeFile(
-      join(root, RELEASE_STATE),
-      `{\n  "sourceVersion": "${version}",\n  "activeTarget": "v${version}"\n}`,
-    );
-    await mkdir(join(root, 'tools/repo'), { recursive: true });
-    await writeFile(
-      join(root, ADMITTED_TARGET_SOURCE),
-      `export const ADMITTED_ACTIVE_TARGET = 'v${version}';\n`,
-    );
-    await writeFile(join(root, 'README.md'), `This checkout previews \`${version}\`.\n`);
-    await writeFile(join(root, 'README.zh.md'), `当前源码预览的是 \`${version}\`。\n`);
-    await mkdir(join(root, 'packages/ui/src'), { recursive: true });
-    await writeFile(join(root, GENERATED_MANIFEST), `{\n  "version": "${version}"\n}`);
+    await writeReleaseFixture(root, version);
 
     const plan = await planVersionBump(root, next);
     expect(plan.edits.length).toEqual(11);
@@ -488,27 +486,7 @@ test('version-bump: workspace members ride the stamp on a fixture tree (#1524)',
   try {
     const version = '1.0.0-alpha.2';
     const next = '1.0.0-alpha.3';
-    // The release-line points, minimized to what the plan reads.
-    for (const path of PACKAGE_CONFIGS) {
-      await mkdir(join(root, path, '..'), { recursive: true });
-      await writeFile(join(root, path), `{\n  "name": "x",\n  "version": "${version}"\n}`);
-    }
-    await mkdir(join(root, 'packages/create/src'), { recursive: true });
-    await writeFile(join(root, VERSION_SOURCE), `export const CREATE_VERSION = '${version}';\n`);
-    await mkdir(join(root, 'docs/release'), { recursive: true });
-    await writeFile(
-      join(root, RELEASE_STATE),
-      `{\n  "sourceVersion": "${version}",\n  "activeTarget": "v${version}"\n}`,
-    );
-    await mkdir(join(root, 'tools/repo'), { recursive: true });
-    await writeFile(
-      join(root, ADMITTED_TARGET_SOURCE),
-      `export const ADMITTED_ACTIVE_TARGET = 'v${version}';\n`,
-    );
-    await writeFile(join(root, 'README.md'), `This checkout previews \`${version}\`.\n`);
-    await writeFile(join(root, 'README.zh.md'), `当前源码预览的是 \`${version}\`。\n`);
-    await mkdir(join(root, 'packages/ui/src'), { recursive: true });
-    await writeFile(join(root, GENERATED_MANIFEST), `{\n  "version": "${version}"\n}`);
+    await writeReleaseFixture(root, version);
     // The workspace: one member lagging on the train, one already at the
     // target, one fixture on a non-release-line version, and one excluded
     // path. The published roster is absent entirely — the member walk must

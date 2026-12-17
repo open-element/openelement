@@ -10,16 +10,18 @@
  * directly, exactly like the M02 semantic-ir suites.
  */
 
-import { describe, expect, test } from 'vitest';
-import ts from 'typescript';
-import { bindingKey } from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
 import {
-  bindingNames,
   codesOf,
   declarationInitializer,
   expectSourceDiagnostic,
   findAllNodes,
   findNode,
+} from './testlib/semantic-fixture.ts';
+import { describe, expect, test } from 'vitest';
+import ts from 'typescript';
+import { bindingKey } from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
+import {
+  bindingNames,
   fixture,
   jsxSlots,
   onlyBinding,

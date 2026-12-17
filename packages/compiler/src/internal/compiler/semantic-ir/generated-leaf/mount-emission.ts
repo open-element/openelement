@@ -28,33 +28,35 @@ import { emitRuntimeSignalSlot, runtimeSignalTracking } from './runtime-signal-s
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
 import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification.ts';
+import { type EmitState } from './emission-state.ts';
 import {
-  type EmitState,
   push,
   pushParts,
   nextName,
+  registerRefresh,
+  diag,
+  readsEntryLocal,
+} from './emission-text.ts';
+import {
   recordFor,
   declareReads,
   dependencyNames,
   emitDependencySubscriptions,
-  registerRefresh,
-  diag,
-  TAG_PATTERN,
-  SVG_NAMESPACE,
+} from './emission-dependencies.ts';
+import { TAG_PATTERN, SVG_NAMESPACE } from './emission-names.ts';
+import {
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
-  readsEntryLocal,
-} from './emission.ts';
+} from './attribute-channels.ts';
+import { emissionNodes, textOrdinal } from './structure-emission-view.ts';
 import {
-  emissionNodes,
   type ElementContext,
   elementContext,
   svgLocalName,
   namespaceCode,
   childContext,
   staticElementDirectory,
-  textOrdinal,
-} from './structure.ts';
+} from './structure-directory.ts';
 import { type SinkEntry, appendSinkToElement } from './mount-sink.ts';
 import { registerMountDispatcher } from './mount-dispatch.ts';
 import {

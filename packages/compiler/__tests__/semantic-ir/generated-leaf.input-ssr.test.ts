@@ -8,7 +8,7 @@ import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { instantiate } from './testlib/leaf-runtime.ts';
-import { signal as nodeSignal } from '../../../element/src/internal/signal/framework.ts';
+import { signal as nodeSignal } from '../../../element/src/internal/signal/preact-engine.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 
 const FILE = '/proj/src/input-ssr.tsx';

@@ -17,7 +17,7 @@ Replace the example path with the exact repository-relative Node test for your c
 | --- | --- |
 | Package code | Reproduce the bug, add a regression test and run the affected package suite. |
 | Website | Run `pnpm exec vp run site:build` and the `@openelement/www` test task. For guide or architecture edits, update [content dates](./www/lib/content-dates.json) by hand in the same commit. |
-| Example | Follow its [run instructions](./examples/README.md) and run `pnpm exec vp run check:examples`. |
+| Example | Follow its [run instructions](./examples/README.md) and run `node tools/repo/check-examples.ts`. |
 | Cross-package behavior | Test the consuming application. For a new or changed ownership boundary, update the [seams registry](./docs/architecture/seams.md) and include a consumer test. |
 
 Before pushing, review the diff, regenerate affected outputs, run the repository check and test every affected package. Use the exact workspace name with `--filter`. For example, an Element change needs these commands:
@@ -51,7 +51,7 @@ Write an architecture decision record for a change to any of the following:
 
 Ordinary fixes, test changes, documentation and refactors that preserve these decisions need no ADR. If unsure, document a deliberate difference that would be costly to reverse.
 
-Use `docs/adr/ADR-NNNN-<slug>.md` with the next number. Update the [ADR index](./docs/adr/README.md) in the same commit and match the record’s status, including `AMENDED` where applicable. Verify with `pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo adr-index:check`.
+Use `docs/adr/ADR-NNNN-<slug>.md` with the next number. Update the [ADR index](./docs/adr/README.md) in the same commit and match the record’s status, including `AMENDED` where applicable. Verify with `node tools/repo/docs-index.ts`.
 
 ## Choosing and retiring tests
 
@@ -76,11 +76,12 @@ found that reducing suites could also reduce fault detection in their experiment
 
 Open the failing job in [AutoFlow CI](./.github/workflows/autoflow-ci.yml) and reproduce the [relevant check](./docs/agent-contract.md#gate-semantics) locally. Run `pnpm exec vp run --no-cache verify:core` for both source and packed application checks.
 
-The local `tools/repo#gate:source` (19 steps) spans multiple CI tiers.
-Fifteen of those steps also run in CI through the fast jobs. The request-time
-and static-only fixture gates run in Full qualification.
+The fast CI jobs check generated files, types, tests and documentation.
+Full qualification also runs the request-time and static-only fixture gates.
+To see the current source checks in order, run
+`node tools/repo/gate.ts --descriptor source --print`.
 
-The [release qualification contract](./tools/repo/ci-qualification.ts)
+The [release qualification contract](./tools/lib/ci-qualification.ts)
 requires the exact-candidate Full dispatch with a successful SHA guard and
 every one of the nine qualification job IDs (twelve instances) successful.
 

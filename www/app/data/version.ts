@@ -5,7 +5,7 @@
 // cross-asserted by release:state-machine:check and the version-bump anchor
 // audit. Prose that claims a published line must not use this constant
 // directly: publish is a gated human authorization, not an automatic step.
-import type { SiteLocale } from '../../site-config.ts';
+import type { SiteLocale } from '../site-ui/i18n.ts';
 import {
   LATEST_PRERELEASE_VERSION,
   PACKAGE_COUNT,

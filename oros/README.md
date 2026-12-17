@@ -51,14 +51,48 @@ docs directory or config. Add the following scripts to your project.
 }
 ```
 
+In ESM projects you can name the configuration `oros.config.js`.
+Use one configuration file. Add `assetFiles` to map public filenames to local
+file URLs for fonts and licenses outside the assets directory.
+
 The default export of `oros.config.mjs` takes the same options as
 `buildSite`. Set `base: '/library/'` for a nested deployment. Dev watches
 `docs/` and the configured asset directory, rebuilding into a temporary
 directory. Restart dev after changing the configuration. Preview serves
 the last build. The manual command shares the input and output settings.
-With Router, add `watchContent(paths, rebuild)` from
+
+## Use Oros with an existing Router application
+
+Install Router and Vite in the application. Keep its Router configuration,
+routes and components. Add `watchContent(['content'])` from
 `@openelement/oros/vite` alongside `openElement()` in the Vite plugins.
-The async rebuild callback generates the host's content modules on edits.
+Use the same dev, build and preview commands as a standalone site.
+
+```js
+// oros.config.mjs
+export default {
+  search: true,
+  application: {
+    articles: () => import('./articles.mjs'),
+    routes: () => import('./routes.mjs'),
+  },
+}
+```
+
+Oros loads the optional `content`, `articles`, `routes` and `navigation`
+modules in order. Each default export supplies `files`, a Map from project
+paths to module text. Later modules can import the earlier outputs.
+A route plan can declare a `marker` prefix (or a list of accepted prefixes)
+and a `managed` Map of exclusive
+directories to scan depths. Oros removes obsolete files only when they
+carry the marker. Run `oros content --check` to detect drift without writing.
+
+The production build invokes Router and verifies its static output.
+Use `application.fonts` with `sources` (Vite manifest source suffixes)
+and `matches(html)` to preload fonts on selected pages. A `sitemap()`
+function can return `{ xml, robots }`, and `headers(files)` can return
+the host's cache rules. Set `pages: true` under `application` to place
+the verified static snapshot in `dist` for Cloudflare Pages.
 
 ## Give the site a home page
 

@@ -1,5 +1,5 @@
 /** Exercise npm resolution before newer framework releases exist. Only scratch provider versions change. */
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -10,8 +10,8 @@ import { pathToFileURL } from 'node:url';
 import { inc, prerelease, satisfies } from 'semver';
 import { TAILWIND_STARTER_PIN } from '../../packages/create/src/version.ts';
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { extractTarGz } from '../repo/tarball-inspect.ts';
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
+import { extractTarGz } from '../lib/tarball-inspect.ts';
 import { runConsumerOrThrow } from './consumer-packaged-process.ts';
 import { resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 

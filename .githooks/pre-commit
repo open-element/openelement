@@ -1,18 +1,6 @@
 #!/bin/sh
-#
-# openElement pre-commit hook. Format/lint are owned by the ox toolchain
-# (oxfmt/oxlint) through the repository script graph; heavier gates run
-# pre-push and in CI.
-#
-# One dispatch surface: `node_modules/.bin/vp run`, the same fail-closed argv
-# CI and tools/repo/vp-dispatch.ts use against the same package.json scripts
-# (P6 — a `pnpm run` copy here would be a second mechanism for one gate graph,
-# with its own selector semantics and no shared tripwire). The choice costs no
-# deletability: vp run resolves scripts and owns no gate logic, so retiring vp
-# means editing these lines, not re-deriving the gates (P5). The binary is
-# spelled with its path because a git hook inherits no node_modules/.bin PATH.
-#
-# Install: pnpm --filter @openelement/tools-repo run hooks:install
+# Git hooks use the local vp binary because Git does not add node_modules/.bin to PATH.
+# Install with pnpm run prepare.
 
 set -e
 

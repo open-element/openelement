@@ -72,7 +72,7 @@ export const openElement = defineIslandConfig({
   // input's form-participation from the page's OWN tree — a shadow root here
   // would move both.
   root: 'light',
-  styles: ['./zag-combobox-light.css'],
+  styles: ['./zag-combobox.css'],
   properties: {
     machineId: { default: '' },
     controlledValue: { attribute: false, default: '' },

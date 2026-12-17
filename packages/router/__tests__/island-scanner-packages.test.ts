@@ -93,7 +93,7 @@ test('a missing declared manifest file preserves its cause even with a conventio
 
   await expect(scanPackageManifests([pkg], root)).rejects.toMatchObject({
     code: 'PACKAGE_SCAN_ERROR',
-    cause: { code: 'MODULE_NOT_FOUND', message: expect.stringContaining('declared.js') },
+    cause: { code: 'ENOENT', message: expect.stringContaining('declared.js') },
   });
   await expect(loadPackageManifest(pkg, { packageRoot: dir })).resolves.toMatchObject({
     status: 'transport',

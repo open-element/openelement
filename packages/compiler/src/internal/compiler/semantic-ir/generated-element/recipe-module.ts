@@ -50,9 +50,9 @@ import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts
 import type { IrDiagnostic } from '../types.ts';
 import { generateLeafModule, type EmittedLeafPhases } from '../generated-leaf/generate.ts';
 import { CLAIM_ACTIVATION } from '../generated-leaf/claim-emission.ts';
-import { INTERNAL_PREFIX } from '../generated-leaf/emission.ts';
+import { INTERNAL_PREFIX } from '../generated-leaf/emission-names.ts';
 import { analyzeMountGraph } from '../generated-leaf/instance-mount-cycle.ts';
-import { componentClaimable, type ClaimContext } from '../generated-leaf/structure.ts';
+import { componentClaimable, type ClaimContext } from '../generated-leaf/structure-claimability.ts';
 import { toCompilerDiagnostic } from './compile.ts';
 import { moduleDiagnostic } from './emit-support.ts';
 import { recipeShapeRefusal } from './recipe-shape.ts';
@@ -66,7 +66,7 @@ import {
   type GeneratedRecipeCycleFact,
   type GeneratedRecipeModuleAdmission,
 } from './contract.ts';
-import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
+import type { ExternalComponentTarget } from '../generated-leaf/emission-context.ts';
 
 /** One compiled frozen entry. */
 export interface CompiledRecipeComponent {

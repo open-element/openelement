@@ -214,7 +214,7 @@ Alpha18 fixtures-reducibility S4 retired the `tests/fixtures/router-unocss-probe
 workspace package after its coverage moved. The decision text above is
 unchanged; only the qualification surface it names moved:
 
-- the packed acceptance is now `@openelement/tools-release#consumer:packaged-unocss`
+- the packed acceptance is now `tools/release/consumer-packaged-unocss.ts`
   (`tools/release/consumer-packaged-unocss.ts`): the six pack tarballs plus
   `unocss` and `open-props` in a scratch application OUTSIDE the repository,
   with the install, typecheck, build (document + component sheets), dev and

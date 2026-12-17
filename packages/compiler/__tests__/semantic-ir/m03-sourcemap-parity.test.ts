@@ -1,9 +1,10 @@
 /** Decode function frontend expression mappings against the authored positions. */
 
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { eachMapping, originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
+import { findAllNodes as findAll, findNode } from './testlib/semantic-fixture.ts';
 import ts from 'typescript';
 import {
   anchorsToSegments,
@@ -37,22 +38,6 @@ const classifier: ImportClassifier = {
     return undefined;
   },
 };
-
-function findAll<T extends ts.Node>(root: ts.Node, predicate: (node: ts.Node) => node is T): T[] {
-  const found: T[] = [];
-  const visit = (node: ts.Node): void => {
-    if (predicate(node)) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return found;
-}
-
-function findNode<T extends ts.Node>(root: ts.Node, predicate: (node: ts.Node) => node is T): T {
-  const found = findAll(root, predicate);
-  if (found.length === 0) throw new Error('node not found');
-  return found[0]!;
-}
 
 interface LoweredFixture {
   readonly source: string;
@@ -204,8 +189,9 @@ describe('M03-I-4b — expression segments decode through @jridgewell/trace-mapp
   );
 
   test('the pinned consumer version is 0.3.31 (the router/element pin)', () => {
-    const require = createRequire(import.meta.url);
-    const packagePath = require.resolve('@jridgewell/trace-mapping/package.json');
+    const packagePath = fileURLToPath(
+      import.meta.resolve('@jridgewell/trace-mapping/package.json'),
+    );
     const manifest = JSON.parse(readFileSync(packagePath, 'utf8')) as { version: string };
     expect(manifest.version).toBe('0.3.31');
   });

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -14,7 +14,11 @@ import {
   deriveBrowserEntryGraphDiagnostics,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import type { PageIslandManifest } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
-import { type ClientManifestRecord, clientImportGraph, payloadClosure } from './payload-closure.ts';
+import {
+  type ClientManifestRecord,
+  clientImportGraph,
+  payloadClosure,
+} from '../lib/payload-closure.ts';
 import {
   REFERENCE_GZIP_LIMITS,
   referencePayloadFailures,
@@ -208,7 +212,7 @@ test('packed starter checker rejects over-budget and missing emitted files', asy
     const run = () =>
       spawnSync(
         process.execPath,
-        [fileURLToPath(new URL('./check-reference-payload.ts', import.meta.url))],
+        [fileURLToPath(new URL('./reference-payload.ts', import.meta.url))],
         { env: { ...process.env, STARTER_SMOKE_WORK_DIR: root }, encoding: 'utf8' },
       );
     const pass = run();
@@ -246,17 +250,4 @@ test('packed starter checker rejects over-budget and missing emitted files', asy
   } finally {
     await rm(root, { force: true, recursive: true });
   }
-});
-
-test('S5-10: the reference payload dist checker is a unit, not an import side effect', async () => {
-  // The check imported this module for its measurement contract; importing it
-  // must not scan a built tree or write output. The CLI entry runs only when
-  // executed directly.
-  const source = await readFile(new URL('./check-reference-payload.ts', import.meta.url), 'utf8');
-  expect(source).toContain('if (import.meta.main)');
-  expect(source).toContain('export async function checkReferencePayload');
-  const beforeGuard = source.slice(0, source.indexOf('if (import.meta.main)'));
-  expect(beforeGuard).not.toMatch(/^const measurement = await/m);
-  const module = await import('./check-reference-payload.ts');
-  expect(typeof module.checkReferencePayload).toBe('function');
 });

@@ -2,15 +2,10 @@ import { emitLocal } from './setup-emission.ts';
 import type { FunctionModelBranchLocal } from '../../semantic-core/function-frontend.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
-import {
-  declareReads,
-  diag,
-  IDENTIFIER_PATTERN,
-  INTERNAL_PREFIX,
-  pushParts,
-  recordFor,
-  type EmitState,
-} from './emission.ts';
+import { declareReads, recordFor } from './emission-dependencies.ts';
+import { diag, pushParts } from './emission-text.ts';
+import { IDENTIFIER_PATTERN, INTERNAL_PREFIX } from './emission-names.ts';
+import { type EmitState } from './emission-state.ts';
 
 export function guardResultName(selector: number): string {
   return selector < 0

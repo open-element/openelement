@@ -1,38 +1,10 @@
-/**
- * Alias a scaffolded app to the monorepo workspace sources (#1472).
- *
- * applyWorkspaceAliases is the qualify-fixture variant: it merges caller
- * dependency pins into the app's package.json, points every @openelement/*
- * dependency at the workspace package directory (link:), rewires the app's
- * `build` script to the in-repo Router build CLI, and injects the matching
- * resolve.alias block into vite.config.ts. workspaceSourceAliases exposes the
- * alias mapping as absolute source paths for consumers that need a different
- * target shape (the starter smoke rewires to packed tarballs instead so the
- * packed starter's transitive package manifests keep resolving).
- */
-
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { allPackageAliases } from '../../../tools/lib/package-aliases.ts';
-import { runStep } from './command-run.ts';
+import { workspacePaths, readPackages } from '../../../tools/lib/package-graph.ts';
+import { runCommand } from '../../../tools/lib/node-command.ts';
 import { readJson } from './json-file.ts';
 import { routerBuildScript } from './build-router.ts';
 import { ensureOwnWorkspaceRoot } from './workspace-isolation.ts';
-
-export interface WorkspaceSourceAlias {
-  specifier: string;
-  /** Absolute path of the export target inside the repository. */
-  sourcePath: string;
-}
-
-/** The workspace package export mapping as absolute source paths. */
-export function workspaceSourceAliases(repoRoot: string): WorkspaceSourceAlias[] {
-  return [...allPackageAliases(repoRoot)].map(([specifier, url]) => ({
-    specifier,
-    sourcePath: fileURLToPath(url),
-  }));
-}
 
 export interface ApplyWorkspaceAliasesOptions {
   repoRoot: string;
@@ -69,14 +41,8 @@ export async function applyWorkspaceAliases(
   // @openelement/* import at the package's source exports, so the manifest
   // entries only need to link the package directory — no registry fetch of a
   // second copy that could shadow the source mapping.
-  for (const [specifier] of allPackageAliases(options.repoRoot)) {
-    const pkgName = specifier
-      .split('/')
-      .slice(0, specifier.startsWith('@') ? 2 : 1)
-      .join('/');
-    const pkgDir = join(options.repoRoot, 'packages', pkgName.replace('@openelement/', ''));
-    dependencies[pkgName] = `link:${pkgDir}`;
-  }
+  const packages = await readPackages(join(options.repoRoot, 'packages'));
+  for (const pkg of packages) dependencies[pkg.name] = 'link:' + pkg.dir;
   // Fixture-specific pins (extraImports) install the third-party sources the
   // fixture's own islands import (and anything an externalViteAliases entry
   // points at); the workspace build source (Router CLI/vite plugin, element
@@ -91,14 +57,16 @@ export async function applyWorkspaceAliases(
   let viteText = await readFile(viteConfigPath, 'utf8');
   if (!viteText.includes('resolve:')) {
     const aliases = [
-      ...workspaceSourceAliases(options.repoRoot).map(({ specifier, sourcePath }) => {
-        // Vite reads the replacement as a path: keep it slash-separated so a
-        // Windows checkout cannot split the alias across separators.
-        const replacement = sourcePath.replaceAll('\\', '/');
-        return `{ find: ${JSON.stringify(specifier)}, replacement: ${JSON.stringify(
-          replacement,
-        )} }`;
-      }),
+      ...Object.entries(workspacePaths(packages))
+        .sort(([a], [b]) => b.length - a.length)
+        .map(([specifier, [sourcePath]]) => {
+          // Vite reads the replacement as a path: keep it slash-separated so a
+          // Windows checkout cannot split the alias across separators.
+          const replacement = sourcePath!.replaceAll('\\', '/');
+          return `{ find: ${JSON.stringify(specifier)}, replacement: ${JSON.stringify(
+            replacement,
+          )} }`;
+        }),
       ...(options.externalViteAliases ?? []).map(
         (find) =>
           `{ find: ${JSON.stringify(find)}, replacement: ${JSON.stringify(
@@ -138,5 +106,5 @@ export async function applyWorkspaceAliases(
  */
 export async function installAppDependencies(appDir: string): Promise<void> {
   await ensureOwnWorkspaceRoot(appDir);
-  await runStep('pnpm', ['install', '--no-frozen-lockfile'], { cwd: appDir });
+  await runCommand('pnpm', ['install', '--no-frozen-lockfile'], { stdin: 'null', cwd: appDir });
 }

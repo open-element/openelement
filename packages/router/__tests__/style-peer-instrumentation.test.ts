@@ -47,7 +47,7 @@
  * main thread never sees, which silently produced empty traces before this
  * lane). Observed: every resolution that crosses Node's module loaders in the
  * child — ESM `import` in every spelling (bare, relative, absolute path,
- * `file:` URL), `createRequire(...).resolve(...)`, `require(...)`, and
+ * `file:` URL) and
  * `import.meta.resolve(...)`. Not observed: resolution done INSIDE the bundler
  * graph (the app entry's imports, and the official Tailwind plugin's own
  * `@import 'tailwindcss'` resolution run on `enhanced-resolve`, below Node's
@@ -72,7 +72,6 @@ import {
   writeFileSync,
   realpathSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -82,7 +81,7 @@ import { createUnocssTestApp } from './unocss-test-app.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const routerSrc = join(here, '../src');
-const routerPackageJson = join(here, '../package.json');
+
 const ROUTER_SRC_URL = pathToFileURL(routerSrc).href;
 /**
  * The synthesized application root whose `unocss` install the adapter resolves
@@ -105,7 +104,15 @@ const trace = (globalThis.__a15Trace = { resolves: [], loads: [] });
 registerHooks({
   resolve(specifier, context, nextResolve) {
     trace.resolves.push(specifier);
-    return nextResolve(specifier, context);
+    const result = nextResolve(specifier, context);
+    // Project-relative lookups run outside Node's loader. Record the real
+    // resolver call before delegating, including failed optional peers.
+    if (result.url === ${JSON.stringify(import.meta.resolve('exsolve'))} && !context.parentURL?.startsWith('data:')) {
+      const source = 'import { resolveModulePath as lookup } from ' + JSON.stringify(result.url) +
+        '; export function resolveModulePath(id, opts) { globalThis.__a15Trace.resolves.push(id); return lookup(id, opts); }';
+      return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
+    }
+    return result;
   },
   load(url, context, nextLoad) {
     trace.loads.push(url);
@@ -169,7 +176,6 @@ interface Trace {
 
 /** The probe: plan → integration → a real Vite build through its own plugins. */
 const PROBE = `
-import { createRequire } from 'node:module';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -220,9 +226,11 @@ try {
 }
 if (plan === undefined) {
   if (config.deliberateEngineLoad !== undefined) {
-    const requireFromRouter = createRequire(${JSON.stringify(routerPackageJson)});
-    const entry = requireFromRouter.resolve(config.deliberateEngineLoad);
-    await import(new URL('file://' + entry).href);
+
+    const { pathToFileURL } = await import('node:url');
+    const { resolveModulePath } = await import(${JSON.stringify(import.meta.resolve('exsolve'))});
+    const entry = resolveModulePath(config.deliberateEngineLoad, { from: ${JSON.stringify(here)} });
+    await import(pathToFileURL(entry));
     report.deliberateLoad = config.deliberateEngineLoad;
   }
   emit();
@@ -266,9 +274,8 @@ for (const method of ['compileComponents', 'compileDocument']) {
 // The real consumer half: the integration's own plugins, mounted in a real
 // Vite build the way the client build mounts them, with a real entry importing
 // both sheet modules the way the generated client entry does.
-const requireFromRouter = createRequire(${JSON.stringify(routerPackageJson)});
-const viteEntry = requireFromRouter.resolve('vite');
-const { build } = await import(new URL('file://' + viteEntry).href);
+
+const { build } = await import(${JSON.stringify(import.meta.resolve('vite'))});
 const scratch = mkdtempSync(join(tmpdir(), 'oe-a15-probe-entry-'));
 const entryFile = join(scratch, 'entry.mjs');
 writeFileSync(
@@ -367,8 +374,8 @@ function bareRoot(): string {
  */
 function tailwindRoot(): string {
   const root = bareRoot();
-  const requireFromRouter = createRequire(routerPackageJson);
-  const entry = requireFromRouter.resolve('tailwindcss');
+
+  const entry = fileURLToPath(import.meta.resolve('tailwindcss'));
   let dir = dirname(entry);
   for (let depth = 0; depth < 6; depth += 1) {
     if (basename(dir) === 'tailwindcss') break;

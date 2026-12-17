@@ -9,14 +9,20 @@
  * `scope-resolution-testlib.ts`.
  */
 
-import { describe, expect, test } from 'vitest';
-import ts from 'typescript';
-import { bindingKey } from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
 import {
-  classifierWith,
   codesOf,
   declarationInitializer,
   expectSourceDiagnostic,
+} from './testlib/semantic-fixture.ts';
+import { describe, expect, test } from 'vitest';
+import ts from 'typescript';
+import {
+  bindingKey,
+  type ExpressionResolution,
+} from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
+import {
+  classifierWith,
+  type Fixture,
   fixture,
   jsxSlots,
   onlyBinding,

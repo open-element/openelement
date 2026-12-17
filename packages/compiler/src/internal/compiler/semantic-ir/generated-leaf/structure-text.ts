@@ -2,9 +2,6 @@
  * The parser-context text boundary: where a dynamic-text pair (and a
  * `props.children` projection) can be claimed, and the source-located refusal
  * when the authored tree would put one in a context that cannot carry it.
- *
- * Split out of `structure.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import type {
@@ -12,7 +9,8 @@ import type {
   FunctionModelNode,
   FunctionModelRecipe,
 } from '../../semantic-core/function-frontend.ts';
-import { type EmitState, diag } from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { diag } from './emission-text.ts';
 
 /**
  * Parser contexts that cannot carry the generated text boundary. The split is

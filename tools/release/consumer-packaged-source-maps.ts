@@ -1,6 +1,6 @@
 /** Authored source-map evidence read from an emitted browser bundle. */
 /** One decoded Source Map v3 segment (all five fields, 1-based lines). */
-export interface DecodedSourceMapSegment {
+interface DecodedSourceMapSegment {
   readonly generatedLine: number;
   readonly generatedColumn: number;
   readonly sourceIndex: number;
@@ -79,7 +79,7 @@ export function decodeSourceMapMappings(mappings: string): DecodedSourceMapSegme
 }
 
 /** The decoded authored-file evidence one packed sourcemap assertion needs. */
-export interface AuthoredSourceMapEvidence {
+interface AuthoredSourceMapEvidence {
   readonly sourceIndex: number;
   readonly matchingSegments: number;
   readonly totalSegments: number;

@@ -5,15 +5,9 @@ import {
 } from '@openelement/protocol/stream-frame-policy';
 import type { FunctionModelDynamicAttribute } from '../../semantic-core/function-frontend.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import {
-  ATTRIBUTE_PATTERN,
-  IDENTIFIER_PATTERN,
-  type EmitState,
-  diag,
-  nextName,
-  push,
-  pushParts,
-} from './emission.ts';
+import { ATTRIBUTE_PATTERN, IDENTIFIER_PATTERN } from './emission-names.ts';
+import { type EmitState } from './emission-state.ts';
+import { diag, nextName, push, pushParts } from './emission-text.ts';
 
 export interface InputValueClaim {
   readonly first: string;

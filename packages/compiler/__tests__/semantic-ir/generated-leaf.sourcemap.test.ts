@@ -3,9 +3,9 @@
  * independent Source Map v3 consumer, including BOM and CRLF positions.
  */
 
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import {
   eachMapping,
   originalPositionFor,
@@ -552,9 +552,11 @@ function C(props) {
   });
 
   test('the consumer package is the pinned repository version', () => {
-    const require = createRequire(import.meta.url);
     const manifest = JSON.parse(
-      readFileSync(require.resolve('@jridgewell/trace-mapping/package.json'), 'utf8'),
+      readFileSync(
+        fileURLToPath(import.meta.resolve('@jridgewell/trace-mapping/package.json')),
+        'utf8',
+      ),
     ) as { version: string };
     expect(manifest.version).toBe('0.3.31');
   });

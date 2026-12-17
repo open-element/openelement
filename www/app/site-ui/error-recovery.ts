@@ -1,4 +1,4 @@
-import type { SiteLocale } from '../../site-config.ts';
+import type { SiteLocale } from './i18n.ts';
 
 export const recoveryGuides = {
   envelope: {

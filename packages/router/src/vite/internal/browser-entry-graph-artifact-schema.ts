@@ -54,7 +54,7 @@ export const EXECUTOR_SUPPORT_RELATIVE_MODULES = [
   'src/internal/compiled/runtime/props.ts',
   'src/internal/compiled/runtime/revive.ts',
   'src/internal/compiled/runtime/error-boundary.ts',
-  'src/internal/compiled/runtime/pre-upgrade-events.ts',
+  'src/internal/compiled/runtime/pre-upgrade-capture.ts',
   'src/internal/compiled/runtime/hydrate-recovery.ts',
   'src/internal/compiled/runtime/blocks-seam.ts',
 ] as const;

@@ -1,53 +1,19 @@
-/**
- * Readable fail-closed gate coordinator (1.0 Alpha baseline).
- *
- * Root `gate:*` scripts must not be single-line `&&` chains of dozens of
- * sub-scripts: failures hide mid-chain and no per-step report exists. Gates
- * delegate here with the same member scripts; each member runs as one
- * vp-dispatched task (S3 unified entry) with inherited stdio, and the
- * coordinator prints one PASS/FAIL line with the duration per step. The
- * first failure stops the gate and the process exits 1 (fail-closed); a
- * fully green gate prints the step count and exits 0. This coordinator owns
- * no test logic and no workspace/task resolution of its own — the dispatch
- * argv and executable come from tools/repo/vp-dispatch.ts, and vp resolves
- * the task against the package.json scripts.
- *
- * Usage:
- *   node tools/repo/gate.ts <step> [<step> ...]
- *   node tools/repo/gate.ts --descriptor <name> [--phase <phase>] [--print]
- *
- * A descriptor is a named, phased step list (gate-descriptors.ts). `--print`
- * emits the flattened steps without running them (the equivalence test and
- * local inspection use it); `--phase` restricts the run to one contiguous
- * group. The flattened order is the historical package.json order, so moving a
- * gate onto a descriptor changes no command and reorders no step.
- *
- * A step is either a root script (`typecheck`) or a package-qualified task
- * (`@openelement/www#build`). Bare steps dispatch against the root workspace
- * package; qualified steps must use the exact package NAME — vp resolves by
- * name, and the path-shaped `dir#task` selector form silently no-ops, so
- * parseGateStep rejects it up front. Both parts are restricted to
- * package/task-name characters, so a gate definition cannot smuggle shell
- * composition past review.
- */
-
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+/** Run workspace tasks through vp and repository tools through Node. Stop at the first failure. */
+import manifest from '../../package.json' with { type: 'json' };
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { spawnCommand } from './node-command.ts';
-import { GATE_DESCRIPTORS, descriptorPhase, descriptorSteps } from './gate-descriptors.ts';
-import { vpExecutable, vpTaskArgv } from './vp-dispatch.ts';
+import { spawnCommand } from '../lib/node-command.ts';
+import { vpExecutable, vpTaskArgv } from './vp-run-form.ts';
 
-export interface GateStepResult {
+interface GateStepResult {
   name: string;
   ok: boolean;
   durationMs: number;
 }
 
-export type GateSpawn = (task: string) => Promise<number>;
+type GateSpawn = (task: string) => Promise<number>;
 
-export interface GateStep {
+interface GateStep {
   /** Exact package name the task dispatches against; null = root package. */
   pkg: string | null;
   task: string;
@@ -57,6 +23,9 @@ const STEP_CHARS = /^[A-Za-z0-9:_-]+$/;
 const PKG_CHARS = /^[A-Za-z0-9@/._-]+$/;
 
 export function parseGateStep(step: string): GateStep {
+  if (/^tools\/(repo|release)\/[a-z0-9-]+\.ts(?: --(?:check|prepacked|with-ui))?$/.test(step)) {
+    return { pkg: null, task: step };
+  }
   const hash = step.indexOf('#');
   if (hash < 0) {
     if (!STEP_CHARS.test(step)) throw new Error(`gate: invalid task name '${step}'`);
@@ -80,27 +49,6 @@ export function parseGateStep(step: string): GateStep {
 }
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
-
-let rootPackage: string | undefined;
-
-/** The root workspace package name a bare step dispatches against. */
-function rootPackageName(): string {
-  if (rootPackage === undefined) {
-    let parsed: { name?: unknown };
-    try {
-      parsed = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
-    } catch (cause) {
-      throw new Error('gate: the root package.json is unreadable; bare steps cannot dispatch', {
-        cause,
-      });
-    }
-    if (typeof parsed.name !== 'string' || parsed.name === '') {
-      throw new Error('gate: the root package.json carries no name; bare steps cannot dispatch');
-    }
-    rootPackage = parsed.name;
-  }
-  return rootPackage;
-}
 
 export async function runGate(
   steps: string[],
@@ -132,8 +80,11 @@ async function defaultSpawn(step: string): Promise<number> {
     return 127;
   }
   try {
-    const executable = vpExecutable(repoRoot);
-    const args = vpTaskArgv(parsed.pkg ?? rootPackageName(), parsed.task).slice(1);
+    const tool = parsed.task.startsWith('tools/');
+    const executable = tool ? process.execPath : vpExecutable(repoRoot);
+    const args = tool
+      ? parsed.task.split(' ')
+      : vpTaskArgv(parsed.pkg ?? manifest.name, parsed.task).slice(1);
     const status = await spawnCommand(executable, {
       args,
       cwd: repoRoot,
@@ -152,17 +103,6 @@ async function defaultSpawn(step: string): Promise<number> {
   }
 }
 
-function readFlag(argv: readonly string[], name: string): string | undefined {
-  const at = argv.indexOf(name);
-  if (at < 0) return undefined;
-  const value = argv[at + 1];
-  if (value === undefined || value.startsWith('--')) {
-    console.error(`gate: ${name} requires a value`);
-    process.exit(2);
-  }
-  return value;
-}
-
 // Full CI runs these exact commands in its browser and packed consumer matrices.
 export function remainingReleaseSteps(steps: string[], env: NodeJS.ProcessEnv): string[] {
   const sha = env.QUALIFIED_CI_SHA;
@@ -177,12 +117,12 @@ export function remainingReleaseSteps(steps: string[], env: NodeJS.ProcessEnv): 
     throw new Error('Full CI evidence does not match the release candidate');
   }
   const verified = new Set([
-    '@openelement/tools-release#consumer:packaged',
-    '@openelement/tools-release#consumer:packaged-app',
+    'tools/release/consumer-packaged-starter.ts --with-ui',
+    'tools/release/consumer-packaged-native.ts',
     '@openelement/tools-release#consumer:packaged-router',
-    '@openelement/tools-release#consumer:packaged-ui',
-    '@openelement/tools-release#consumer:packaged-element',
-    '@openelement/tools-release#consumer:packaged-unocss',
+    'tools/release/consumer-packaged-ui.ts',
+    'tools/release/consumer-packaged-element.ts',
+    'tools/release/consumer-packaged-unocss.ts',
     '@openelement/www#e2e:browsers',
     '@openelement/element#browser:gate:full',
     '@openelement/fixture-router-native-framework#gate',
@@ -195,43 +135,178 @@ export function remainingReleaseSteps(steps: string[], env: NodeJS.ProcessEnv): 
   return steps.filter((step) => !verified.has(step));
 }
 
+type GateDescriptor = Readonly<Record<string, readonly string[]>>;
+// Compare the checked-in bytes before any site build can overwrite them.
+const TRACKED_CHECKS = [
+  '@openelement/ui#ui-manifest:check',
+  '@openelement/ui#ui-cem:check',
+  'tools/repo/generate-theme-init.ts --check',
+] as const;
+
+const RELEASE = {
+  'release-line': [
+    ...TRACKED_CHECKS,
+    'generate:all',
+    'tools/repo/check-release-state-machine.ts',
+    'tools/release/registry-drift-check.ts',
+  ],
+  'generated-surfaces': ['tools/repo/check-reference.ts', '@openelement/www#check:content-data'],
+  boundaries: [
+    '@openelement/www#typecheck',
+    'tools/release/check-package-graph.ts',
+    'tools/repo/deps-vite-check.ts',
+    'tools/repo/check-esm-boundary.ts',
+    'tools/repo/generate-openelement-export-files.ts --check',
+    '@openelement/tools-repo#url-pattern-list:provenance',
+    'tools/repo/check-assets-provenance.ts',
+    'tools/repo/check-workspace-links.ts',
+    'tools/repo/check-seams.ts',
+    'tools/repo/docs-index.ts',
+    'tools/repo/check-file-size.ts',
+  ],
+  site: [
+    'typecheck',
+    'site:build',
+    'tools/repo/check-site-links.ts',
+    'tools/repo/check-no-machine-paths.ts',
+    'tools/repo/check-doc-figures.ts',
+    'tools/repo/check-site-theme-tokens.ts',
+    'tools/repo/check-content-examples.ts',
+  ],
+  'retired-and-abi': [
+    'tools/repo/check-doc-claims.ts',
+    // Test the published and candidate packages against both runtimes.
+    // Matching pairs must render. Cross-version pairs must emit the coded
+    // runtime mismatch and no build. Missing registry or pinned Git inputs
+    // leave the matrix UNRUN, which fails the gate.
+    '@openelement/tools-repo#component-abi:matrix:check',
+    'tools/repo/check-coverage.ts',
+  ],
+  fixtures: [
+    '@openelement/fixture-router-static-only#gate',
+    '@openelement/fixture-router-native-framework#gate',
+    '@openelement/fixture-router-ui-dogfood#gate',
+    '@openelement/fixture-web-component-interop#typecheck',
+    '@openelement/fixture-web-component-interop#test',
+  ],
+  browser: [
+    '@openelement/element#browser:gate:full',
+    '@openelement/e2e-starter-smoke#gate',
+    '@openelement/fixture-router-nitro#typecheck',
+    '@openelement/fixture-router-nitro#proof:node',
+    '@openelement/fixture-router-nitro#proof:workers',
+    '@openelement/www#e2e:browsers',
+  ],
+  payload: ['tools/release/reference-payload.ts'],
+} as const satisfies GateDescriptor;
+
+const SOURCE = {
+  generated: [...TRACKED_CHECKS, 'generate:all'],
+  'types-and-tests': [
+    '@openelement/www#typecheck',
+    '@openelement/tools-repo#typecheck',
+    '@openelement/element#test',
+    '@openelement/router#test',
+  ],
+  'lint-docs': [
+    '@openelement/tools-repo#lint:markdown',
+    'tools/repo/check-workspace-links.ts',
+    'tools/repo/check-seams.ts',
+    'tools/repo/docs-index.ts',
+    'tools/repo/check-content-dates.ts',
+    'tools/repo/check-doc-claims.ts',
+  ],
+  snapshot: ['tools/repo/check-public-interface-snapshot.ts'],
+  'fixtures-browser': [
+    '@openelement/fixture-router-request-time#gate',
+    '@openelement/element#browser:gate',
+  ],
+} as const satisfies GateDescriptor;
+
+// verify checks tracked outputs and builds the site before source checks.
+// Packed staging runs generate:all before producing tarballs.
+const COVERED_BEFORE_SOURCE = new Set<string>([
+  ...TRACKED_CHECKS,
+  '@openelement/tools-repo#lint:markdown',
+  'generate:all',
+  '@openelement/element#test',
+  '@openelement/router#test',
+]);
+
+const VERIFY = {
+  workspace: ['check', ...TRACKED_CHECKS, 'test'],
+  source: Object.values(SOURCE)
+    .flat()
+    .filter((step) => !COVERED_BEFORE_SOURCE.has(step)),
+  workers: ['@openelement/fixture-router-nitro#proof:workers'],
+  packed: ['@openelement/tools-release#gate:packed', 'tools/release/consumer-packaged-site.ts'],
+} as const satisfies GateDescriptor;
+
+// Both dry runs stage the same tarballs. The publish dry run also validates them with npm.
+const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor => ({
+  staging: [
+    'generate:all',
+    '@openelement/tools-repo#typecheck',
+    name === 'packed'
+      ? '@openelement/tools-release#pack:dry-run'
+      : '@openelement/tools-release#publish:npm:dry-run',
+    'tools/release/check-package-artifacts.ts --prepacked',
+  ],
+  consumers: [
+    // The stock ABI harness installs the candidate tarballs and rejects
+    // stale ones. Keep it downstream of the packed staging producer.
+    '@openelement/tools-repo#component-abi:stock-consumer:check',
+    'tools/release/consumer-packaged-starter.ts --with-ui',
+    'tools/release/consumer-packaged-native.ts',
+    '@openelement/tools-release#consumer:packaged-router',
+    'tools/release/consumer-packaged-element.ts',
+    'tools/release/consumer-packaged-ui.ts',
+    'tools/release/consumer-mixed-versions.ts',
+    'tools/release/consumer-packaged-oros.ts',
+    'tools/release/consumer-packaged-unocss.ts',
+  ],
+  'third-party': [
+    '@openelement/fixture-third-party-web-components#typecheck',
+    '@openelement/fixture-third-party-web-components#smoke',
+  ],
+});
+
+/** Every descriptor the coordinator can run, keyed by its CLI name. */
+export const GATE_DESCRIPTORS: Readonly<Record<string, GateDescriptor>> = {
+  release: RELEASE,
+  source: SOURCE,
+  verify: VERIFY,
+  packed: packedGate('packed'),
+  'packed-publish-dry-run': packedGate('packed-publish-dry-run'),
+};
+
+export function resolveGateArgv(argv: readonly string[]): string[] | undefined {
+  if (argv[0] !== '--descriptor')
+    return argv.length && argv.every((arg) => !arg.startsWith('--')) ? [...argv] : undefined;
+  const [, name, ...options] = argv;
+  if (!name || !Object.hasOwn(GATE_DESCRIPTORS, name)) return;
+  const gate = GATE_DESCRIPTORS[name]!;
+  const flags = options.filter((arg) => arg !== '--print');
+  if (flags.length === 0) return Object.values(gate).flat();
+  const [flag, phase] = flags;
+  if (flags.length !== 2 || flag !== '--phase' || !phase || !Object.hasOwn(gate, phase)) return;
+  return [...gate[phase]!];
+}
+
 if (import.meta.main) {
-  const argv = process.argv.slice(2);
-  const descriptorName = readFlag(argv, '--descriptor');
-  if (descriptorName === undefined) {
-    if (argv.length === 0) {
-      console.error('gate: at least one task name is required');
-      process.exit(2);
-    }
-    const { ok } = await runGate(argv);
-    if (!ok) process.exit(1);
-  } else {
-    const descriptor = GATE_DESCRIPTORS[descriptorName];
-    if (descriptor === undefined) {
-      console.error(
-        `gate: unknown descriptor '${descriptorName}' (known: ${Object.keys(GATE_DESCRIPTORS).join(', ')})`,
-      );
-      process.exit(2);
-    }
-    const phaseName = readFlag(argv, '--phase');
-    const phase = phaseName === undefined ? undefined : descriptorPhase(descriptor, phaseName);
-    if (phaseName !== undefined && phase === undefined) {
-      console.error(
-        `gate: descriptor '${descriptor.name}' has no phase '${phaseName}' ` +
-          `(known: ${descriptor.phases.map((entry) => entry.name).join(', ')})`,
-      );
-      process.exit(2);
-    }
-    const steps = phase === undefined ? descriptorSteps(descriptor) : [...phase.steps];
-    if (argv.includes('--print')) {
-      for (const step of steps) console.log(step);
-      process.exit(0);
-    }
-    const { ok } = await runGate(
-      (descriptorName === 'release' || descriptorName === 'packed') && phase === undefined
-        ? remainingReleaseSteps(steps, process.env)
-        : steps,
-    );
-    if (!ok) process.exit(1);
+  const args = process.argv.slice(2);
+  const steps = resolveGateArgv(args);
+  if (!steps?.length) {
+    console.error('gate: expected steps or --descriptor <name> [--phase <phase>] [--print]');
+    process.exit(2);
+  }
+  if (args.includes('--print')) console.log(steps.join('\n'));
+  else {
+    const release =
+      args[0] === '--descriptor' &&
+      (args[1] === 'release' || args[1] === 'packed') &&
+      !args.includes('--phase');
+    const { ok } = await runGate(release ? remainingReleaseSteps(steps, process.env) : steps);
+    if (!ok) process.exitCode = 1;
   }
 }

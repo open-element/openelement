@@ -36,18 +36,18 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { emitSummary } from './checker-io.ts';
-import { PACKAGE_VERSION, RETAINED_PACKAGE_NAMES } from './project-constants.ts';
+import { PACKAGE_VERSION, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { npmTarballName } from '../lib/npm-tarball.ts';
 
-export const EXAMPLES_DIR = 'examples';
+const EXAMPLES_DIR = 'examples';
 export const EXAMPLES_README = 'examples/README.md';
-export const MANUAL_GATE_NOTICE = 'not part of the release gate';
-export const GATE_STATUSES = ['gated', 'manual'] as const;
+const MANUAL_GATE_NOTICE = 'not part of the release gate';
+const GATE_STATUSES = ['gated', 'manual'] as const;
 
-export type ExampleGateStatus = (typeof GATE_STATUSES)[number];
+type ExampleGateStatus = (typeof GATE_STATUSES)[number];
 
 /** One row of the `examples/README.md` status table. */
-export interface ExampleGateRow {
+interface ExampleGateRow {
   /** Directory name under `examples/`, e.g. `quote`. */
   example: string;
   status: ExampleGateStatus;
@@ -55,7 +55,7 @@ export interface ExampleGateRow {
   evidence: string;
 }
 
-export interface ExamplesReport {
+interface ExamplesReport {
   rows: ExampleGateRow[];
   violations: string[];
 }
@@ -146,7 +146,7 @@ function evidencePaths(evidence: string): string[] {
 }
 
 /** Every example directory (a directory carrying a package.json). */
-export async function listExamples(root: string): Promise<string[]> {
+async function listExamples(root: string): Promise<string[]> {
   const entries = await readdir(join(root, EXAMPLES_DIR), { withFileTypes: true });
   const examples: string[] = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {

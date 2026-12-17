@@ -15,16 +15,17 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import { assertAuthoredSourceMap, runConsumerOrThrow } from './consumer-packaged-shared.ts';
+import { assertAuthoredSourceMap } from './consumer-packaged-source-maps.ts';
+import { runConsumerOrThrow } from './consumer-packaged-process.ts';
 
 /** Inputs owned by the entry: the scratch trees. */
-export interface PackedShadowStageInput {
+interface PackedShadowStageInput {
   author: string;
   consumer: string;
 }
 
 /** The staged facts the browser matrix reads. */
-export interface PackedShadowStageResult {
+interface PackedShadowStageResult {
   serverHostHtml: string;
   shadowMapEvidence: { matchingSegments: number; totalSegments: number };
 }

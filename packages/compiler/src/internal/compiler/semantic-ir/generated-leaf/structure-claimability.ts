@@ -2,9 +2,6 @@
  * Claimability: which authored shapes the generated claim can adopt in place,
  * including the composition boundary (`16b-ER` conditions and `16b-CTX`
  * consumers) and the module-level shared-cursor decision.
- *
- * Split out of `structure.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import type {
@@ -15,14 +12,13 @@ import type {
   FunctionModelNode,
   FunctionModelRecipe,
 } from '../../semantic-core/function-frontend.ts';
+import { type ExternalComponentTarget } from './emission-context.ts';
 import {
-  type ExternalComponentTarget,
   ADMITTED_ATTRIBUTE_CHANNELS,
-  ATTRIBUTE_PATTERN,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
   CONSUMED_ATTRIBUTE_CHANNELS,
-  TAG_PATTERN,
-} from './emission.ts';
+} from './attribute-channels.ts';
+import { ATTRIBUTE_PATTERN, TAG_PATTERN } from './emission-names.ts';
 import { isDirectoryRootComponent } from './structure-directory.ts';
 import { componentProjectsChildren } from './structure-emission-view.ts';
 import { type TextParserContext, textContextForChild } from './structure-text.ts';

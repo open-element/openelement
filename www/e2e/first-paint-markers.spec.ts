@@ -3,7 +3,7 @@
  *
  * The Site's one synchronous head script (`www/public/theme-init.js`, generated
  * from `packages/ui/src/theme-contract.ts` by
- * `www/tools/generate-theme-init.ts`) records two first-paint facts on the
+ * `tools/repo/generate-theme-init.ts`) records two first-paint facts on the
  * document root besides the theme:
  *
  *   - `data-js` — client JavaScript started before first paint. The

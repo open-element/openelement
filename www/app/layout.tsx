@@ -27,7 +27,7 @@
 import { computed } from '@openelement/element';
 import { defineIslandConfig } from '@openelement/router';
 import '@openelement/ui/open-theme-toggle';
-import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../site-config.ts';
+import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from './site-ui/i18n.ts';
 import { headerNav, navSections } from './data/_generated-nav-data.ts';
 import {
   buildSidebarRows,
@@ -75,7 +75,7 @@ export const openElement = defineIslandConfig({
     currentPath: { default: '' },
     siteName: { default: 'openElement' },
     homeHref: { reflect: true, default: '/' },
-    // Locale facts have ONE owner, www/site-config.ts, and this module reads
+    // Locale facts have ONE owner, www/app/site-ui/i18n.ts, and this module reads
     // them directly: the body falls back to SITE_DEFAULT_LOCALE and passes
     // SITE_LOCALES to the chrome builders, so the sidecar declares no locale
     // default and no locale list (a sidecar default MUST be a static literal —

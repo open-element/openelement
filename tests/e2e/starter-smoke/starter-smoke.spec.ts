@@ -1,6 +1,18 @@
 import { expect, test } from '@playwright/test';
 import process from 'node:process';
 
+test('production server serves the showcase and ping route', async ({ request }) => {
+  for (const [path, marker] of [
+    ['/', 'Rendered before JavaScript arrives'],
+    ['/about', 'Static first, interactive where it counts'],
+    ['/api/ping', '"pong":true'],
+  ] as const) {
+    const response = await request.get(path);
+    expect(response.status()).toBe(200);
+    expect(await response.text()).toContain(marker);
+  }
+});
+
 const PAPER = 'rgb(247, 247, 247)';
 
 test('document utilities style the body, navigation and example panel', async ({ page }) => {
@@ -39,8 +51,16 @@ test('counter controls support clicks and keyboard activation', async ({ page })
   await expect(plus).toHaveAccessibleName('Increase count (+)');
   await expect(plus).toHaveCSS('width', '44px');
   await expect(plus).toHaveCSS('height', '44px');
+  const count = counter.locator('#count');
+  await expect(count).toHaveText('0');
+  const original = await count.elementHandle();
   await plus.click();
-  await expect(counter.locator('#count')).toHaveText('1');
+  await expect(count).toHaveText('1');
+  // A document reload invalidates the handle, and a re-render replaces the node.
+  expect(
+    await original!.evaluate((node, current) => node === current, await count.elementHandle()),
+  ).toBe(true);
+
   await expect(reset).toBeEnabled();
   await plus.click();
   await expect(counter.locator('#count')).toHaveText('2');
@@ -100,10 +120,18 @@ test('blocked scripts leave a static count and one timer notice', async ({ page,
     await button.focus();
     await expect(guide).toBeFocused();
   }
-  // macOS WebKit uses Option-Tab to include links in the tab order.
+  // Windows WebKit skips links with both Tab and Alt+Tab. Place a text
+  // field at the same boundary to detect any intervening focusable control.
+  const footerLink = page.locator('footer a').first();
+  if (browserName === 'webkit' && process.platform === 'win32') {
+    await footerLink.evaluate((link) => link.before(document.createElement('input')));
+    await page.keyboard.press('Tab');
+    await expect(page.locator('footer input')).toBeFocused();
+    return;
+  }
   const macWebKit = browserName === 'webkit' && process.platform === 'darwin';
   await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab');
-  await expect(page.locator('footer a').first()).toBeFocused();
+  await expect(footerLink).toBeFocused();
 });
 
 test('cold About loads no JavaScript and plain navigation reaches both Home islands', async ({

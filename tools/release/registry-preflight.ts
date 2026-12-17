@@ -1,7 +1,7 @@
 /** Read only. Exercise both npm view response formats with the release CLI. */
 import { npmRegistryEvidence } from './registry-sync.ts';
 import { registryIntegrity } from './publish-npm-candidate.ts';
-import { runWithOutput } from '../lib/process.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 
 export async function checkPublishedPackage(pkg: string): Promise<void> {
   const name = '@openelement/' + pkg;

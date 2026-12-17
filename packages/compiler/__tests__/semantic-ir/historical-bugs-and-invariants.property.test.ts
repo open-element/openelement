@@ -218,6 +218,7 @@ describe('module syntax diagnostics against ts.transpileModule', () => {
           reportDiagnostics: true,
           compilerOptions: {
             jsx: ts.JsxEmit.ReactJSX,
+            module: ts.ModuleKind.ESNext,
             target: ts.ScriptTarget.ES2022,
             isolatedModules: true,
           },

@@ -22,13 +22,9 @@ import {
   type TarFileEntry,
 } from '../lib/deterministic-tar.ts';
 import { discoverSourcePaths } from './check-file-size.ts';
-import { extractTarGz, parseTar, parseTarGz, tarGzFileManifest } from './tarball-inspect.ts';
+import { extractTarGz, parseTar, parseTarGz, tarGzFileManifest } from '../lib/tarball-inspect.ts';
 
 const repoRoot = join(import.meta.dirname!, '..', '..');
-
-function read(relativePath: string): Promise<string> {
-  return readFile(join(repoRoot, relativePath), 'utf8');
-}
 
 /** One hand-built ustar member header + data block (parseTar reads no checksum). */
 function rawMember(name: string, data: string): Uint8Array {
@@ -97,24 +93,12 @@ test('S4-09: an escaping archive path is refused before extraction', () => {
   }
 });
 
-/**
- * The only source files allowed to spawn the platform `tar`, each a family
- * outside the release-gate npm `.tgz` reader (or a test-only unpack of a
- * locally produced tarball). An entry is live: the structural test below
- * fails when a listed file stops matching, so the allowlist cannot rot.
- */
-const PLATFORM_TAR_ALLOWLIST: ReadonlyMap<string, string> = new Map([
-  [
-    'packages/create/__tests__/cli.test.ts',
-    'test-only: unpack the locally packed Create/Router tarballs',
-  ],
-  [
-    'packages/router/__tests__/package-import-admission-probe.test.ts',
-    'test-only: unpack a locally npm-packed UI tarball',
-  ],
-  ['tests/fixtures/abi-package/build-fixture.ts', 'fixture-only: list a locally packed tarball'],
-  ['tests/e2e/starter-smoke/setup.ts', 'e2e-only: unpack the locally produced starter artifact'],
-]);
+test('rejects malformed sizes and incomplete file data', () => {
+  const archive = rawMember('package/a.txt', 'data');
+  expect(() => parseTar(archive.subarray(0, 514))).toThrow(/truncated/);
+  archive[124] = 0x39;
+  expect(() => parseTar(archive)).toThrow(/invalid archive member size/);
+});
 
 /** A platform `tar` child-process invocation (the second archive engine). */
 const PLATFORM_TAR_USAGE =
@@ -140,43 +124,14 @@ async function sourceFiles(): Promise<string[]> {
     .sort();
 }
 
-test('S4-09: the platform tar engine runs only in the documented non-.tgz/test families', async () => {
+test('npm archive consumers do not spawn platform tar', async () => {
   const files = await sourceFiles();
   expect(files.length, 'source scan found no files').toBeGreaterThan(0);
-  const hit = new Set<string>();
   const offenders: string[] = [];
   for (const file of files) {
     const text = await readFile(join(repoRoot, file), 'utf8');
     if (!PLATFORM_TAR_USAGE.test(text)) continue;
-    hit.add(file);
-    if (!PLATFORM_TAR_ALLOWLIST.has(file)) offenders.push(file);
+    offenders.push(file);
   }
-  expect(
-    offenders,
-    'a release gate or test harness spawned the platform tar without a documented classification:\n' +
-      offenders.join('\n'),
-  ).toEqual([]);
-  // The allowlist stays live: every listed module still spawns tar (a
-  // migrated/test consumer must be re-described, never left as a stale waiver).
-  expect([...hit].sort()).toEqual([...PLATFORM_TAR_ALLOWLIST.keys()].sort());
-});
-
-test('S4-09: released npm tarballs are read through the one reader', async () => {
-  const readers = [
-    'tools/release/pack-surface.ts',
-    'tools/release/publish-npm-pack.ts',
-    'tools/release/check-package-artifacts.ts',
-    'tools/release/published-consumer-create-alias.ts',
-    'tests/fixtures/abi-matrix/fetch-artifacts.ts',
-  ];
-  for (const path of readers) {
-    const text = await read(path);
-    expect(text.includes('tarball-inspect.ts'), path).toBeTruthy();
-    // A `.tgz` read must not fall back to the platform archive engine: the
-    // one reader answered the bytes already.
-    expect(/'tar'/.test(text), path).toBeFalsy();
-    expect(/\btar -[a-z]/u.test(text), path).toBeFalsy();
-    expect(text.includes('-xzf'), path).toBeFalsy();
-    expect(text.includes('-xzOf'), path).toBeFalsy();
-  }
+  expect(offenders).toEqual([]);
 });

@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { createDeterministicTarGz } from '../lib/deterministic-tar.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { readPackages, releasePublishOrder } from '../lib/package-graph.ts';
-import { runCaptured } from '../lib/process.ts';
+import { runCaptured } from '../lib/node-command.ts';
 import { assertPackedDryRun, cleanPackedSource, packedDryRunDigest } from './packed-dry-run.ts';
 
 function archive(name: string, version: string, body: string): Promise<Uint8Array> {

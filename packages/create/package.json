@@ -17,10 +17,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "run": "node src/cli.ts",
-    "build": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. --project create",
-    "lint": "oxlint src __tests__",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {

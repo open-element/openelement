@@ -279,88 +279,9 @@ test('start cli: --debug expands the raw stack (#1413)', async () => {
   }
 });
 
-test('start cli: start mode serves dist/ statically over HTTP', async () => {
+test.each(['start', 'preview'])('start cli: %s serves the static HTTP contract', async (mode) => {
   const dir = await mkdtemp(join(tmpdir(), 'start-cli-'));
-  const freePort = await new Promise<number>((resolve) => {
-    const probe = createServer();
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
-
-  let server: ChildProcess | undefined;
-  try {
-    await mkdir(join(dir, 'dist'), { recursive: true });
-    await writeFile(join(dir, 'dist', 'index.html'), '<h1>merged cli</h1>\n');
-    await writeFile(join(dir, 'dist', '404.html'), '<h1>cli not found</h1>\n');
-    writePublishOutput(join(dir, 'dist'), ['index.html', '404.html']);
-
-    server = spawn(process.execPath, [startCli], {
-      cwd: dir,
-      env: { ...process.env, OPEN_ELEMENT_PORT: String(freePort), OPEN_ELEMENT_HOST: '127.0.0.1' },
-      stdio: 'ignore',
-    });
-
-    let response: Response | undefined;
-    for (let attempt = 0; attempt < 50; attempt++) {
-      try {
-        response = await fetch(`http://127.0.0.1:${freePort}/`);
-        break;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-    expect(response, 'start mode server did not come up').toBeTruthy();
-    expect(response.status).toEqual(200);
-    expect(await response.text()).toContain('<h1>merged cli</h1>');
-
-    // KR-7 at the CLI layer: an unmatched route answers the build's error
-    // document with a 404 status, and direct access to the document keeps
-    // that status. HEAD reports the same status without a body.
-    const unmatched = await fetch(`http://127.0.0.1:${freePort}/no-such-page`);
-    expect(unmatched.status).toEqual(404);
-    expect(await unmatched.text()).toEqual('<h1>cli not found</h1>\n');
-    expect(unmatched.headers.get('content-type')).toEqual('text/html; charset=UTF-8');
-
-    const direct = await fetch(`http://127.0.0.1:${freePort}/404.html`);
-    expect(direct.status).toEqual(404);
-    expect(await direct.text()).toEqual('<h1>cli not found</h1>\n');
-
-    const head = await fetch(`http://127.0.0.1:${freePort}/no-such-page`, { method: 'HEAD' });
-    expect(head.status).toEqual(404);
-    expect(await head.text()).toEqual('');
-  } finally {
-    try {
-      server?.kill('SIGTERM');
-    } catch {
-      // The process may have already exited.
-    }
-    if (server) {
-      await new Promise<void>((resolve) => {
-        server!.once('exit', () => resolve());
-        setTimeout(resolve, 5000).unref();
-      });
-    }
-    await rm(dir, { recursive: true });
-  }
-});
-
-test('start cli: preview mode serves the SAME static contract as start mode', async () => {
-  // Regression (alpha13 artifact honesty): preview used to delegate to
-  // `vite preview`, whose index.html fallback answered 200 with the home
-  // page for every miss AND for extensionless pretty URLs like /about.
-  // Two static serving modes must not disagree — preview rides the same
-  // static-serve dispatch, so the contract below is byte-for-byte the one
-  // the start-mode test above pins.
-  const dir = await mkdtemp(join(tmpdir(), 'start-cli-'));
-  const freePort = await new Promise<number>((resolve) => {
-    const probe = createServer();
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
+  const port = await freePort();
 
   let server: ChildProcess | undefined;
   try {
@@ -370,41 +291,53 @@ test('start cli: preview mode serves the SAME static contract as start mode', as
     await writeFile(join(dir, 'dist', '404.html'), '<h1>cli not found</h1>\n');
     writePublishOutput(join(dir, 'dist'), ['index.html', 'about/index.html', '404.html']);
 
+    const preview = mode === 'preview';
     server = spawn(
       process.execPath,
-      [startCli, '--mode=preview', '--port', String(freePort), '--host', '127.0.0.1'],
-      { cwd: dir, stdio: 'ignore' },
+      preview
+        ? [startCli, '--mode=preview', '--port', String(port), '--host', '127.0.0.1']
+        : [startCli],
+      {
+        cwd: dir,
+        stdio: 'ignore',
+        env: preview
+          ? process.env
+          : { ...process.env, OPEN_ELEMENT_PORT: String(port), OPEN_ELEMENT_HOST: '127.0.0.1' },
+      },
     );
 
     let response: Response | undefined;
     for (let attempt = 0; attempt < 50; attempt++) {
       try {
-        response = await fetch(`http://127.0.0.1:${freePort}/`);
+        response = await fetch(`http://127.0.0.1:${port}/`);
         break;
       } catch {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
-    expect(response, 'preview mode server did not come up').toBeTruthy();
+    expect(response, mode + ' server did not come up').toBeTruthy();
     expect(response.status).toEqual(200);
     expect(await response.text()).toContain('<h1>merged cli</h1>');
 
     // A pretty URL without the trailing slash resolves the REAL page — not
     // the SPA fallback's 200-with-index.html the vite-preview path answered.
-    const about = await fetch(`http://127.0.0.1:${freePort}/about`);
+    const about = await fetch(`http://127.0.0.1:${port}/about`);
     expect(about.status).toEqual(200);
     expect(await about.text()).toEqual('<h1>about page</h1>\n');
 
     // A miss answers the build's error document with a 404 status.
-    const unmatched = await fetch(`http://127.0.0.1:${freePort}/nope`);
+    const unmatched = await fetch(`http://127.0.0.1:${port}/nope`);
     expect(unmatched.status).toEqual(404);
     expect(await unmatched.text()).toEqual('<h1>cli not found</h1>\n');
     expect(unmatched.headers.get('content-type')).toEqual('text/html; charset=UTF-8');
 
     // Direct access to the error document keeps the 404 it denotes.
-    const direct = await fetch(`http://127.0.0.1:${freePort}/404.html`);
+    const direct = await fetch(`http://127.0.0.1:${port}/404.html`);
     expect(direct.status).toEqual(404);
     expect(await direct.text()).toEqual('<h1>cli not found</h1>\n');
+    const head = await fetch(`http://127.0.0.1:${port}/no-such-page`, { method: 'HEAD' });
+    expect(head.status).toEqual(404);
+    expect(await head.text()).toEqual('');
   } finally {
     try {
       server?.kill('SIGTERM');

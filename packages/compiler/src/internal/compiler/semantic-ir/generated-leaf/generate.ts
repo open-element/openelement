@@ -13,28 +13,32 @@ import {
   type FunctionModelModule,
   type FunctionModelImport,
 } from '../../semantic-core/function-frontend.ts';
+import { type ExpressionPlacement } from './emission-state.ts';
 import {
-  type ExpressionPlacement,
   type ExternalComponentTarget,
   type LeafEmissionContext,
   type ModuleImportContext,
+} from './emission-context.ts';
+import {
   CLAIM_SUFFIX,
   MOUNT_HOST,
   MOUNT_SUFFIX,
   SSR_SUFFIX,
-  fragmentLineCount,
-  shiftGeneratedLines,
   LIST_ENTRY_INDEX,
   LIST_ENTRY_MATCHER,
-} from './emission.ts';
+} from './emission-names.ts';
+import { fragmentLineCount, shiftGeneratedLines } from './emission-text.ts';
 import { authoredNameCollision, emittedIdentifierTokens } from '../generated-names.ts';
 import {
   GENERATED_BODY_GLOBALS,
   GENERATED_LEAF_RUNTIME_SPECIFIER,
   EmissionHelpers,
 } from './runtime-imports.ts';
-import { analyzeMountGraph, moduleUsesContext, planRetention } from './instance-emission.ts';
-import { moduleUsesSharedClaimCursor, collectStaticClassCandidates } from './structure.ts';
+import { analyzeMountGraph } from './instance-mount-cycle.ts';
+import { moduleUsesContext } from './instance-capabilities.ts';
+import { planRetention } from './instance-retention.ts';
+import { moduleUsesSharedClaimCursor } from './structure-claimability.ts';
+import { collectStaticClassCandidates } from './structure-class-candidates.ts';
 import { emitComponent } from './component-emission.ts';
 import { CLAIM_ACTIVATION } from './claim-emission.ts';
 import { PROP_WRITE_BINDING_HELPER } from './emission-dependencies.ts';
@@ -44,13 +48,13 @@ import type {
   LeafModulePreamble,
 } from './generate-contract.ts';
 
-export type { ExpressionPlacement } from './emission.ts';
+export type { ExpressionPlacement } from './emission-state.ts';
 export type {
   EmittedLeafPhases,
   GeneratedLeafModule,
   LeafModulePreamble,
 } from './generate-contract.ts';
-export { collectStaticClassCandidates } from './structure.ts';
+export { collectStaticClassCandidates } from './structure-class-candidates.ts';
 export { GENERATED_LEAF_RUNTIME_SPECIFIER } from './runtime-imports.ts';
 
 /**

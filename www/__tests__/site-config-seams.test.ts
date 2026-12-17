@@ -2,8 +2,8 @@
  * Root-config seam guards for the official Site (audit AUDIT-04).
  *
  * The six root configuration modules (www/openelement.config.ts,
- * www/vite.config.ts, www/site-config.ts, www/site-fonts.ts,
- * www/content-collections.ts, www/site-css.css) are read by more than one
+ * www/vite.config.ts, www/app/site-ui/i18n.ts, www/oros.config.js,
+ * www/lib/markdown.ts, www/site-css.css) are read by more than one
  * system each. Three of those crossings are pinned here because they are
  * hand-maintained on both sides:
  *
@@ -23,9 +23,9 @@
  *    role layer must enumerate every package host the site renders (and no
  *    host it does not): a host left out of the enumeration keeps the package
  *    palette inside its shadow tree.
- * 3. Article collection URL prefixes — `www/content-collections.ts` (build
+ * 3. Article collection URL prefixes — `www/lib/markdown.ts` (build
  *    metadata), `www/app/site-ui/article-page-model.ts` (runtime canonicals,
- *    pager) and the Node tooling reader `www/tools/lib/site-lastmod.ts`
+ *    pager) and the Node tooling reader `www/oros.config.js`
  *    (sitemap dates) all read the collection URL mapping, and the generated route directory under `www/app/routes/` mirrors
  *    it. The URL facts must come from the ONE dependency-free declaration
  *    (www/lib/article-collection-routes.ts) and agree with the route files; a
@@ -37,18 +37,16 @@
  */
 import { expect, test } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { articleRoutePath } from '../app/site-ui/article-page-model.ts';
-import { articleCollections } from '../content-collections.ts';
 import {
   ARTICLE_COLLECTION_ROUTES,
   articleBehindRoute,
   type ArticleCollectionName,
 } from '../lib/article-collection-routes.ts';
-import { articleLastmodByRoute } from '../tools/lib/site-lastmod.ts';
+import config from '../oros.config.js';
+import dates from '../lib/content-dates.json';
 
 const siteRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -357,9 +355,6 @@ test('article collections: one declared URL mapping mirrored by routes and the r
   const routesRoot = join(siteRoot, 'app/routes');
   for (const collection of collectionNames) {
     const declared = ARTICLE_COLLECTION_ROUTES[collection];
-    expect(articleCollections[collection].basePath, 'build config reads the one declaration').toBe(
-      declared.basePath,
-    );
     // The generated route directory is the file-based URL owner; it mirrors
     // the declared prefix.
     expect(declared.basePath, `www/app/routes/${collection} must serve this prefix`).toBe(
@@ -391,9 +386,10 @@ test('article collections: one declared URL mapping mirrored by routes and the r
 });
 
 const URL_MAP_CONSUMERS = [
-  'www/content-collections.ts',
+  'www/lib/content.ts',
+  'www/tools/site-article-routes.ts',
   'www/app/site-ui/article-page-model.ts',
-  'www/tools/lib/site-lastmod.ts',
+  'www/oros.config.js',
 ] as const;
 
 /** Drop comments so prose about a route is not read as a restated literal. */
@@ -415,7 +411,10 @@ test('article collections: every consumer derives the URL map and the roster', (
       /\['(?:guide|architecture)',\s*'(?:guide|architecture)'\]/,
     );
     for (const collection of collectionNames) {
-      for (const route of Object.values(ARTICLE_COLLECTION_ROUTES[collection])) {
+      for (const route of [
+        ARTICLE_COLLECTION_ROUTES[collection].basePath,
+        ARTICLE_COLLECTION_ROUTES[collection].root,
+      ]) {
         const quoted = new RegExp(`['"\`]\\${route}`);
         const escaped = new RegExp(`\\\\${route.replace('/', '\\/')}`);
         expect(quoted.test(code), `${name} must not restate '${route}'`).toBe(false);
@@ -448,36 +447,18 @@ test('article collections: the reverse mapping derives from the one declaration'
   expect(articleBehindRoute('/guide/foo/bar')).toBeNull();
 });
 
-test('article collections: the sitemap lastmod reader resolves every declared collection', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'site-lastmod-derived-'));
-  try {
-    const articles: Record<string, Record<string, string>> = {};
-    const routes: string[] = [];
-    const expected = new Map<string, string>();
-    let index = 1;
-    for (const collection of collectionNames) {
-      const { basePath, root } = ARTICLE_COLLECTION_ROUTES[collection];
-      const en = `2026-01-0${index}`;
-      const zh = `2026-02-0${index}`;
-      articles[`${collection}/probe-slug`] = { en, zh };
-      routes.push(`${basePath}/probe-slug`, `/zh${basePath}/probe-slug`);
-      expected.set(`${basePath}/probe-slug`, en);
-      expected.set(`/zh${basePath}/probe-slug`, zh);
-      if (root === basePath) {
-        const rootEn = `2026-03-0${index}`;
-        const rootZh = `2026-04-0${index}`;
-        articles[`${collection}/${collection}`] = { en: rootEn, zh: rootZh };
-        routes.push(root, `/zh${root}`);
-        expected.set(root, rootEn);
-        expected.set(`/zh${root}`, rootZh);
-      }
-      index += 1;
+test('the sitemap uses source dates for each collection and language', () => {
+  const { lastmod } = config.application.sitemap;
+  for (const collection of collectionNames) {
+    const { root, basePath } = ARTICLE_COLLECTION_ROUTES[collection];
+    for (const [id, stamps] of Object.entries(dates.articles)) {
+      if (!id.startsWith(collection + '/')) continue;
+      const slug = id.slice(collection.length + 1);
+      const path = slug === collection ? root : basePath + '/' + slug;
+      for (const [lang, stamp] of Object.entries(stamps))
+        expect(lastmod(path, lang)).toEqual(stamp === 'uncommitted' ? undefined : stamp);
     }
-    const manifestFile = join(dir, 'content-dates.json');
-    await writeFile(manifestFile, JSON.stringify({ articles }));
-    const map = await articleLastmodByRoute(routes, manifestFile);
-    expect(Object.fromEntries(map)).toEqual(Object.fromEntries(expected));
-  } finally {
-    await rm(dir, { recursive: true });
   }
+  expect(lastmod('/', 'en')).toBeUndefined();
+  expect(lastmod('/changelog', 'zh')).toBeUndefined();
 });

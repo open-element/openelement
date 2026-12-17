@@ -11,20 +11,8 @@ apply the same [design principles](architecture/design-principles.md#five-design
 ([设计原则](architecture/design-principles.zh.md#五个设计问题)). Before changing a
 contract, identify its consumers and how to verify the affected behavior.
 
-The executable rules in this contract are checked by
-`node tools/repo/check-agent-contract.ts` (the conformance test rides the
-vitest `tools` project, so PR CI fails on drift): the workspace and gate tables
-are rendered from `package.json` facts (never hand-copied), every command named
-anywhere in the document must resolve against the real workspace/script graph,
-and every internal gate step must name an existing package + task. A renamed or
-deleted command turns the contract red.
-
-The check is static conformance, not execution: it does not run the gates, and
-it does not prove prose about side effects, trackedness, or CI wiring. Those
-remain review facts. Change the contract in the same commit that changes the
-behavior it describes, then regenerate the derived blocks
-(`node tools/repo/check-agent-contract.ts --write`) and run the conformance
-check.
+The documentation
+check validates task names against the package manifests.
 
 The tree's current release version is the one
 [`docs/release/release-state.json`](release/release-state.json) records — its
@@ -50,9 +38,9 @@ handoffs stay in individual workspaces.
 
 ## The canonical task entry
 
-All tasks enter through the vp CLI (owner ruling, 2026-10-03): package.json
-scripts stay the single source of truth, pnpm stays the package manager, and
-`vp run` is the one dispatch surface (`tools/repo/vp-dispatch.ts`).
+Use pnpm to install dependencies. Run workspace scripts through `vp run`.
+Run repository checks directly with Node from the repository root. The gate
+coordinator accepts both forms and stops on the first failure.
 
 - The executable package-qualified form is
   `vp run --no-cache --fail-if-no-match --filter <pkg> <task>`. `--filter`
@@ -69,46 +57,13 @@ scripts stay the single source of truth, pnpm stays the package manager, and
   `node tools/repo/gate.ts` step list, never in a `vp run` call.
 - A bare `vp run <task>` dispatches against the root workspace package
   (`fmt`, `check`, `test`, `site:build`, ...).
-- Gate steps dispatch with `--no-cache` — a gate step is proof, not a build
-  accelerator (`tools/repo/gate.ts`).
+- Workspace steps run with `--no-cache`. Tool paths run directly under Node.
 - Install first: `pnpm install --frozen-lockfile`. The `vp` shim resolves at
   `node_modules/.bin/vp`; a missing shim fails closed with that diagnosis.
 - Discovery is canonical: the workspace list comes from
   `pnpm-workspace.yaml` and every task from its package's `scripts`
   (`tools/repo/workspace-tasks.ts`). Task names below are checked against
   those facts.
-
-### Workspaces
-
-<!-- derived:workspaces:start -->
-| Package name | Workspace directory |
-| --- | --- |
-| `@openelement/compiler` | `packages/compiler` |
-| `@openelement/create` | `packages/create` |
-| `@openelement/e2e-starter-smoke` | `tests/e2e/starter-smoke` |
-| `@openelement/element` | `packages/element` |
-| `@openelement/fixture-router-native-framework` | `tests/fixtures/router-native-framework` |
-| `@openelement/fixture-router-nitro` | `tests/fixtures/router-nitro` |
-| `@openelement/fixture-router-request-time` | `tests/fixtures/router-request-time` |
-| `@openelement/fixture-router-static-only` | `tests/fixtures/router-static-only` |
-| `@openelement/fixture-router-ui-dogfood` | `tests/fixtures/router-ui-dogfood` |
-| `@openelement/fixture-third-party-web-components` | `tests/fixtures/third-party-web-components` |
-| `@openelement/fixture-web-component-interop` | `tests/fixtures/web-component-interop` |
-| `@openelement/oros` | `oros` |
-| `@openelement/oros-site` | `oros-site` |
-| `@openelement/protocol` | `packages/protocol` |
-| `@openelement/router` | `packages/router` |
-| `@openelement/tools-release` | `tools/release` |
-| `@openelement/tools-repo` | `tools/repo` |
-| `@openelement/ui` | `packages/ui` |
-| `@openelement/www` | `www` |
-<!-- derived:workspaces:end -->
-
-`@openelement/protocol` declares no scripts by charter (zero-dependency
-contracts plus small runtime utilities, including diagnostics parsing). The tools suites have no aggregate test
-task by design: the repo vitest `tools` project (`vitest.config.ts`) owns
-`tools/repo`, `tools/lib` and `tools/release`, and CI runs it with
-`vitest run --project tools`.
 
 ### Developer commands
 
@@ -131,18 +86,17 @@ task by design: the repo vitest `tools` project (`vitest.config.ts`) owns
 | Site verification (links, tokens, content) | `vp run site:verify` |
 | Full release precheck (local writes + network; not read-only) | `vp run release:check` |
 | Site app and Playwright typecheck (after generation) | `vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck` |
-| Content dates (read-only validation) | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:content-dates` |
-| Interface snapshot (check / write) | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot` / `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot:write` |
-| Packed starter JS budget (after starter setup) | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release reference-payload:check` |
-| Doc figures (measured-output gate) | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:doc-figures` |
-| Version bump (one knob, release line and workspace stamps) | `pnpm --dir tools/repo run version-bump <version> [--write]` |
+| Content dates (read-only validation) | `node tools/repo/check-content-dates.ts` |
+| Interface snapshot (check / write) | `node tools/repo/check-public-interface-snapshot.ts` / `node tools/repo/check-public-interface-snapshot.ts --write` |
+| Packed starter JS budget (after starter setup) | `node tools/release/reference-payload.ts` |
+| Doc figures (measured-output gate) | `node tools/repo/check-doc-figures.ts` |
+| Version bump (one knob, release line and workspace stamps) | `node tools/repo/version-bump.ts <version> [--write]` |
 | Workflow lint (after any `.github` touch) | `zizmor --offline .` |
-| This contract's own conformance check | `node tools/repo/check-agent-contract.ts` |
 
 For focused feedback, append one or more exact repository-relative paths such as
 `tools/repo/run-root-tests.test.ts` to `vp run --no-cache test:focus`.
 An unknown path rejects the whole selection. This skips site generation and
-builds. Run `vp run --no-cache --fail-if-no-match --filter @openelement/www generate:content`
+builds. Run `vp run generate:all`
 first for tools tests that consume generated content. Use the site build and
 then the www test task for site tests. Node tests that launch Playwright still
 need installed browsers. Element's browser-mode project has its own task.
@@ -153,18 +107,22 @@ once with the npm publish dry run.
 The release gate compares the tracked artifacts before general generation,
 then checks the release ledger and Site display against live npm evidence.
 The command writes local artifacts and uses the network. Publication requires
-separate authorization. The derived gate table below records the actual steps.
+separate authorization.
 
 ## Generated files — never hand-edit
 
 | Generated surface | Repository state | Written only by | Checked by |
 | --- | --- | --- | --- |
-| `www/app/data/_generated-*.ts` (guide and architecture data, nav, article routes, content meta, page code, quickstart, API reference, error codes, install command) | **Git-ignored** (`.gitignore`: `www/app/data/_generated-*.ts`); a local build input, never committed | the `www` `generate:*` tasks, auto-enrolled in `vp run generate:all` | the paired `--check` tasks (byte-identical compare), wired into `gate:release` |
-| `www/app/data/_generated-release-line.ts` | **Git-ignored** (same pattern) | the Site's `generate:content` task, part of `vp run generate:all`, derives it from the tracked `docs/release/release-state.json` | the Site's `check:content-data` task compares the generated bytes (in `gate:release`) |
-| `docs/release/public-interface-snapshot.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot:write` | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot` (in `gate:source` and CI) |
+| `www/app/data/_generated-*.ts` (guide and architecture data, nav, article routes, page code, quickstart) | **Git-ignored** (`.gitignore`: `www/app/data/_generated-*.ts`); a local build input, never committed | the site content task, auto-enrolled in `vp run generate:all` | the paired `--check` tasks (byte-identical compare), wired into `gate:release` |
+| `www/app/routes/guide/*.tsx` | **Git-ignored** | Oros renders article route templates from the localized content | `oros content --check` and the route inventory tests |
+| `www/app/routes/architecture/*.tsx` | **Git-ignored** | Oros renders article route templates from the localized content | `oros content --check` and the route inventory tests |
+| `www/app/data/_generated-release-line.ts` | **Git-ignored** (same pattern) | Oros derives it from `www/content/releases.json` and the site version | `oros content --check` and the release copy tests |
+| `www/content/reference/*.json` | **Tracked** | `node tools/repo/check-reference.ts --write` refreshes public documentation when the API or diagnostics change | `tools/repo/check-reference.ts` compares the site records with package declarations |
+| `www/content/releases.json` | **Tracked** | Registry sync records the public subset of the release ledger | The release copy tests compare the two records |
+| `docs/release/public-interface-snapshot.json` | **Tracked** (committed) | `node tools/repo/check-public-interface-snapshot.ts --write` | `node tools/repo/check-public-interface-snapshot.ts` (in `gate:source` and CI) |
 | `packages/ui/src/generated-manifest.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-manifest` | `@openelement/ui#ui-manifest:check` (in `gate:release`) |
 | `packages/ui/custom-elements.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-cem` | `@openelement/ui#ui-cem:check` (in `gate:release`) |
-| `www/public/theme-init.js` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/www generate:theme-init` (generated from `packages/ui/src/theme-contract.ts`) | `@openelement/www#check:theme-init` (in `gate:source`, `gate:release`, the root `release:check` aggregate and PR CI, before `generate:all`) |
+| `www/public/theme-init.js` | **Tracked** (committed) | `node tools/repo/generate-theme-init.ts` (generated from `packages/ui/src/theme-contract.ts`) | `tools/repo/generate-theme-init.ts --check` (in `gate:source`, `gate:release`, the root `release:check` aggregate and PR CI, before `generate:all`) |
 | `www/dist/**` | **Git-ignored** (build output; `.gitignore`: `dist/`) | `vp run site:build` (redirect and sitemap emitters write into it) | the site build and consumer gates that read `dist` |
 
 Trackedness changes what a bad edit looks like, not whether the file is
@@ -174,21 +132,12 @@ check runs, leaves a reviewable repository diff. Editing a **Git-ignored**
 surface is overwritten by the next generator run and leaves no repository diff
 at all. Never hand-edit either class.
 
-The release gate also runs the release workspace's `registry-drift:check` to
+The release gate also runs `tools/release/registry-drift-check.ts` to
 compare the Site's version claims with the live npm registry.
 
-Adding a `generate:*` script enrolls it in `generate:all` automatically; the
-generator/emitter wiring rules live in `tools/repo/check-generator-gates.ts`.
-That check verifies the wiring — a task that reruns the same script with
-`--check` — and does **not** assert trackedness: a green `--check` is the
-reproducibility evidence for the inputs, not proof that a tracked output was
-committed. It also reports gate order rather than hiding it: `gate:release`
-runs the two tracked outputs' checks — `@openelement/ui#ui-manifest:check` and
-`@openelement/ui#ui-cem:check` — before `generate:all`, so their byte compare
-sees the committed bytes; the Git-ignored `www` checks follow `generate:all`,
-where regeneration is the only valid content. A paired check that follows
-`generate:all` gets a note, so the remaining ordering limit is visible. Gate
-ordering is owned by the release lane, not by this contract's check.
+List new generators in the root `generate:all` script. The UI manifest must
+precede CEM generation. The release gate compares the committed manifest,
+CEM and theme initializer before regeneration.
 
 ## Gate semantics
 
@@ -197,25 +146,8 @@ A gate is a fail-closed sequence: steps run serially through
 and a fully green run prints the step count. CI is the verdict, not the
 debugger — reconcile locally before pushing.
 
-The step column in the table below uses `gate.ts`'s internal `pkg#task`
-notation. That notation is legal only inside a gate step list: `gate.ts`
-validates each step (exact package NAME, no path selector) and dispatches it as
-`vp run --no-cache --fail-if-no-match --filter <pkg> <task>`. Use the filter form for an executable `vp run` command. This contract's check
-validates every root and workspace gate step against the real package/task
-graph; it does not execute the gate.
-
-<!-- derived:gates:start -->
-| Gate | Steps, in order (the first failure stops the gate) |
-| --- | --- |
-| `vp run check` | `fmt:check` → `lint` → `typecheck` → `@openelement/tools-repo#lint:markdown` → `@openelement/www#check:public-docs` → `check:file-size` → `check:examples` |
-| `vp run gate:release` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` → `@openelement/tools-release#consumer:packaged-site` |
-| `vp run release:check` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed:publish-dry-run` → `@openelement/tools-release#consumer:packaged-site` |
-| `vp run site:build` | `@openelement/www#build` |
-| `vp run site:verify` | `site:build` → `@openelement/www#check:links` → `@openelement/www#check:theme-tokens` → `@openelement/www#check:content` → `@openelement/tools-repo#retired-api:check` |
-| `vp run test:e2e` | `site:build` → `@openelement/www#e2e:browsers` → `@openelement/fixture-router-native-framework#gate` |
-| `vp run verify` | `check` → `@openelement/ui#ui-manifest:check` → `@openelement/ui#ui-cem:check` → `@openelement/www#check:theme-init` → `test` → `@openelement/www#typecheck` → `@openelement/tools-repo#typecheck` → `@openelement/tools-repo#vp:selector-flags:check` → `@openelement/tools-repo#seams:check` → `@openelement/tools-repo#output-discipline:check` → `@openelement/tools-repo#constitution-parity:check` → `@openelement/tools-repo#shims:check` → `@openelement/tools-repo#adr-index:check` → `@openelement/tools-repo#docs-index:check` → `@openelement/www#check:content-dates` → `@openelement/www#check:doc-claims` → `@openelement/tools-repo#interface:snapshot` → `@openelement/fixture-router-request-time#gate` → `@openelement/element#browser:gate` → `@openelement/fixture-router-nitro#proof:workers` → `@openelement/tools-release#gate:packed` → `@openelement/tools-release#consumer:packaged-site` |
-| `vp run verify:core` | `@openelement/tools-repo#gate:source` → `@openelement/tools-release#gate:packed` |
-<!-- derived:gates:end -->
+Run `node tools/repo/gate.ts --descriptor source --print` to inspect the ordered
+steps. Substitute `release`, `verify` or `packed` for the other gates.
 
 The root `gate:release` stages tarballs with `pack:dry-run`. The root
 `release:check` uses `publish:npm:dry-run` for that step. Both run the same
@@ -226,8 +158,8 @@ the stylesheet failure and repair. Full CI qualification and the Windows
 gate run it in Chromium. The private
 `@openelement/tools-repo#gate:release` task covers the preceding release checks.
 
-The Site workspace's `build` task owns generation, the Router build, Pagefind,
-redirects, and the sitemap that seals the public snapshot. The root
+The Site runs `oros build`. Oros writes content modules, invokes Router,
+adds font preloads, search and the sitemap, then verifies the public snapshot. The root
 `site:build` and `pages:build` tasks delegate to it. On Cloudflare Pages,
 the verified snapshot occupies `www/dist` for the existing upload setting.
 
@@ -282,7 +214,7 @@ The shared and home limits use the measured packed Alpha16 baseline at
 `46ee1701804d41ca6e096416f263fb4e69475c3e`. The 13,045-byte shared runtime and
 16,573-byte home each receive a one-sided runner allowance of 3% of the
 measured bytes, rounded up and added once to set the fixed limit. The
-allowance follows the [Site gzip figures precedent](../www/tools/check-doc-figures.ts).
+allowance follows the [Site gzip figures precedent](../tools/repo/check-doc-figures.ts).
 
 The checker uses Node zlib to compress each emitted response separately at
 gzip level 9 and adds the results. It also reports raw and Brotli level 11 bytes, plus
@@ -331,7 +263,7 @@ installs consumer dependencies. Inspect `my-blog/dist` for this build
    payload total, gzip each actually fetched file once at level 9 and sum the
    results. `renderedLength` attributes uncompressed module contributions.
 4. Use the existing gate,
-   `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo browser-graph:check`.
+   `node tools/repo/check-browser-entry-graph.ts`.
    Append the graph JSON path from step 2 relative to the checkout before
    running it.
    Its verdict checks the documented graph boundary. Use the browser capture
@@ -427,26 +359,14 @@ export function printDiagnostics(text: string): boolean {
 
 | Ritual | Command | Rule |
 | --- | --- | --- |
-| Interface snapshot | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot:write` | Run whenever public exports change; the check rides every PR. |
-| Content dates | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:content-dates` | The manifest `www/lib/content-dates.json` is hand-edited inside the content commit itself; the check is read-only validation. |
-| Doc figures | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:doc-figures` | The measured-output numbers in the comparison docs must match a fresh `www/dist` measurement; re-baseline on >1% growth. |
+| Interface snapshot | `node tools/repo/check-public-interface-snapshot.ts --write` | Run whenever public exports change; the check rides every PR. |
+| Content dates | `node tools/repo/check-content-dates.ts` | The manifest `www/lib/content-dates.json` is hand-edited inside the content commit itself; the check is read-only validation. |
+| Doc figures | `node tools/repo/check-doc-figures.ts` | The measured-output numbers in the comparison docs must match a fresh `www/dist` measurement; re-baseline on >1% growth. |
 | e2e outline pins | (www e2e specs) | Adding H2 sections to outline-pinned docs requires updating the pins; prefer not adding H2 sections. |
-| Version bump | `pnpm --dir tools/repo run version-bump <version> [--write]` | One knob: release-line points plus every matching workspace-member stamp (the dry run's `points:` line is authoritative); the admitted-train constant has ONE owner module (`tools/repo/release-admitted-target.ts`) and the state-machine fixture imports it; see the internal release procedure (not published). |
+| Version bump | `node tools/repo/version-bump.ts <version> [--write]` | One knob: release-line points plus every matching workspace-member stamp (the dry run's `points:` line is authoritative); the admitted-train constant has ONE owner module (`tools/repo/check-release-state-machine.ts`) and the state-machine fixture imports it; see the internal release procedure (not published). |
 | Workflow lint | `zizmor --offline .` | Required after touching anything under `.github` — workflows AND composite actions. |
 | Cross-system seams | (register + test) | A seam change registers in `docs/architecture/seams.md` AND ships a consumer-form test (constitution P8, ADR-0163); a seam missing either does not pass the gate. |
-| Shim inventory | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo shims:check` | `docs/architecture/shim-inventory.md` is a hand-maintained registry with a mechanical reader: every row carries an existing tracked path, an owner, a status, and a non-empty retirement condition. The reader rides `gate:source`. |
-| Doc claims | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:doc-claims` | Every machine-checkable factual claim in the covered docs (versions, commands, subpaths, gate and CI counts, ADR and path references, locale parity, the meta-description budget) must agree with the file that owns the fact. Narrative prose is explicitly out of scope; exemptions live in the checker's allowlist and each needs a reason. |
-| ADR index | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo adr-index:check` | A record must be listed, its links resolvable, and a non-active record annotated `SUPERSEDED` / `RETIRED` / `EXECUTED`; the reader rides `gate:source`. |
+| Shim inventory | `node tools/repo/check-seams.ts` | `docs/architecture/shim-inventory.md` is a hand-maintained registry with a mechanical reader: every row carries an existing tracked path, an owner, a status, and a non-empty retirement condition. The reader rides `gate:source`. |
+| Doc claims | `node tools/repo/check-doc-claims.ts` | Every machine-checkable factual claim in the covered docs (versions, commands, subpaths, CI job counts, ADR and path references, locale parity, the meta-description budget) must agree with the file that owns the fact. Narrative prose is explicitly out of scope; exemptions live in the checker's allowlist and each needs a reason. |
+| ADR index | `node tools/repo/docs-index.ts` | A record must be listed, its links resolvable, and a non-active record annotated `SUPERSEDED` / `RETIRED` / `EXECUTED`; the reader rides `gate:source`. |
 | Publish dispatch | (GitHub Actions) | Requires the exact-SHA `full_qualification` dispatch green FIRST — the exact-SHA contract; a Base-only push run is not evidence. |
-
-## Maintaining this contract
-
-- The `derived:*` blocks regenerate mechanically:
-  `node tools/repo/check-agent-contract.ts --write`. A hand edit to them
-  fails the conformance check.
-- Every command in this document is a claim: when you rename or delete a
-  task, the conformance test fails until the contract says the new truth.
-- The published consumer index is `www/public/llms.txt`, served at
-  [https://openelement.org/llms.txt](https://openelement.org/llms.txt) by the
-  site build (Vite copies `public/` to the site root). Keep it pointing at
-  surfaces that exist — the conformance check validates its links.

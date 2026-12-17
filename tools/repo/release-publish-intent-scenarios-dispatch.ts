@@ -5,7 +5,7 @@
  * exists), and the release gate must be green before publishing.
  *
  * Registered into the runMatrix scenario sequence by
- * tools/repo/check-release-publish-intent.ts; the scenario bodies are the
+ * tools/repo/check-release-publish-intent.test.ts; the scenario bodies are the
  * original matrix rows, moved verbatim behind a shared harness context.
  */
 

@@ -21,8 +21,8 @@ import {
 import {
   devAuthoredIslandStyleKeys,
   devAuthoredIslandStyleUrls,
-  serverStyleAssetPlugin,
-} from '../src/vite/internal/style-assets.ts';
+} from '../src/vite/internal/style-assets-dev.ts';
+import { serverStyleAssetPlugin } from '../src/vite/internal/style-assets-server-build.ts';
 
 const styleContext = {};
 

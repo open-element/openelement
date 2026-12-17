@@ -166,7 +166,7 @@ export function deliveryState(page: Page): Promise<DeliveryState> {
 /**
  * The computed rules the nested light island's own sheet applies INSIDE the
  * page's shadow tree. These are the fixture's authored declarations
- * (`app/islands/zag-combobox-light.css`), not a restatement of the sheet:
+ * (`app/islands/zag-combobox.css`), not a restatement of the sheet:
  * `.zag-combobox-light { font-family: system-ui, sans-serif }`,
  * `.zag-combobox-label { font-size: 14px; color: #495057 }`,
  * `.zag-combobox-input { padding: 8px 12px; border: 1px solid #dee2e6;

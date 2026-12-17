@@ -1,5 +1,6 @@
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
-import { type EmitState, nextName, push } from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { nextName, push } from './emission-text.ts';
 
 /** Marked regions can change an entry's siblings without replacing its boundary nodes. */
 export function hasStructuralEntrySiblings(nodes: readonly FunctionModelNode[]): boolean {

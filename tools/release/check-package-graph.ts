@@ -35,11 +35,7 @@ import { valid } from 'semver';
 import { OROS_DIR } from '../lib/release-roster.ts';
 import { readdirSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
-import {
-  PACKAGE_COUNT,
-  PACKAGE_VERSION,
-  RETAINED_PACKAGE_NAMES,
-} from '../repo/project-constants.ts';
+import { PACKAGE_COUNT, PACKAGE_VERSION, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import {
   buildDependencyGraph,
   detectCycles,

@@ -1,3 +1,4 @@
+import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, vi } from 'vitest';
 import { checkerRootArg, emitMachinePayload, emitSummary, reportPathArg } from './checker-io.ts';
@@ -45,4 +46,17 @@ test('checker roots preserve the first inline value and default to the repositor
   expect(checkerRootArg(['--other', '--root=./a=b', '--root=second'])).toBe('./a=b');
   expect(checkerRootArg(['--root='])).toBe('');
   expect(checkerRootArg([])).toBe(fileURLToPath(new URL('../..', import.meta.url)));
+});
+
+test('checkers route standard output through checker-io', () => {
+  const files = globSync('**/check-*.ts', {
+    cwd: import.meta.dirname,
+    exclude: ['**/*.test.ts', '**/node_modules/**'],
+  });
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of files) {
+    expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).not.toMatch(
+      /(?:console\.(?:info|log)|process\.stdout\.write)\s*\(/,
+    );
+  }
 });

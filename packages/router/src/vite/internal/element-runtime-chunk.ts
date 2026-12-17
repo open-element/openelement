@@ -8,7 +8,7 @@ import type { Plugin } from 'vite';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import type { ClientBuildChunk } from '../client-asset-manifest.ts';
-import { owningPackageRoot } from './package-identity.ts';
+import { owningPackageRoot } from '@openelement/compiler/internal/package-identity';
 import { normalizeModuleId } from './module-id.ts';
 
 /** The emitted shared chunk's name (chunkFileNames appends the hash). */

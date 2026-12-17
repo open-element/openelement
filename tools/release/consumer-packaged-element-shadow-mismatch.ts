@@ -19,7 +19,7 @@ import { strict as assert } from 'node:assert/strict';
 import type { Browser, Page } from '@playwright/test';
 
 /** The per-engine page and browser the negative runs on. */
-export interface PackedShadowMismatchInput {
+interface PackedShadowMismatchInput {
   page: Page;
   shadowBrowser: Browser;
   serverOrigin: string;

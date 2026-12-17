@@ -9,7 +9,7 @@
  * absent, (c) fails closed when the registry disagrees with the line, and
  * (d) rewrites the www projection without disturbing a byte of the rest of the
  * file. The second half pins the mirror contract: the drift checker
- * (`@openelement/tools-release#registry-drift:check`) must reject a forged
+ * (`tools/release/registry-drift-check.ts`) must reject a forged
  * divergence between the
  * tracked block and the live registry — a green run over a drift would make
  * the whole gate decorative.
@@ -21,7 +21,7 @@ import { npmView } from './npm-release-verifier.ts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import * as nodeCommand from '../repo/node-command.ts';
+import * as nodeCommand from '../lib/node-command.ts';
 import {
   type RegistryEvidence,
   REGISTRY_METHOD,
@@ -271,6 +271,9 @@ test('the sync writes registry readback before running the site generator', asyn
     expect(result.latestPrerelease).toEqual(VERSION);
     expect(result.latest['@openelement/element']).toEqual(VERSION);
     expect(regenerated).toEqual(SITE_CONTENT_GENERATOR);
+    const catalog = JSON.parse(await readFile(join(root, 'www/content/releases.json'), 'utf8'));
+    expect(catalog.verifiedAt).toEqual(result.verifiedAt);
+    expect(catalog.packages['@openelement/router'].latest).toEqual(PREVIOUS);
 
     const written = JSON.parse(await readFile(join(root, RELEASE_STATE_PATH), 'utf8')) as {
       packages: Array<{ name: string; registry?: Record<string, string> }>;

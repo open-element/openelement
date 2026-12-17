@@ -30,7 +30,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { runBuild, write } from './composition-build-testlib.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
-import { styleAssetFileName } from '../src/vite/internal/style-assets.ts';
+import { styleAssetFileName } from '../src/vite/internal/style-assets-identity.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 

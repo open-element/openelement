@@ -1,4 +1,3 @@
-// esm-boundary:scanner
 /**
  * Cross-platform clean tool (1.0 Alpha baseline).
  *
@@ -15,7 +14,7 @@
  *
  * Usage:
  *   pnpm run clean                      # default generated targets
- *   pnpm run clean:deep                 # + installed dependency trees
+ *   pnpm run clean --deep                 # + installed dependency trees
  *   node tools/repo/clean.ts <pattern>  # allowlisted pattern(s)
  */
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -109,7 +108,7 @@ function assertWithinRoot(root: string, target: string, resolved: string): void 
   }
 }
 
-export interface CleanArgs {
+interface CleanArgs {
   targets: readonly string[];
   deep: boolean;
 }
@@ -131,7 +130,7 @@ export function parseCleanArgs(args: readonly string[]): CleanArgs {
   return { targets: patterns, deep };
 }
 
-export interface CleanIo {
+interface CleanIo {
   log: (message: string) => void;
 }
 

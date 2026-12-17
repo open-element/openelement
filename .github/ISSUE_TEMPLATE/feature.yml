@@ -9,7 +9,7 @@ body:
     id: version
     attributes:
       label: Target version
-      description: Example: 1.0 Alpha or a named maintenance line.
+      description: 'Example: 1.0 Alpha or a named maintenance line.'
     validations:
       required: true
   - type: textarea

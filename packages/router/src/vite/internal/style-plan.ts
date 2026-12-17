@@ -31,10 +31,10 @@
  * exists, which engine runs it, or which sources it compiles.
  */
 
+import { resolveModulePath } from 'exsolve';
 import { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { join, resolve } from 'pathe';
-import { installedPackageRoot } from './package-identity.ts';
+import { resolve } from 'pathe';
+import { installedPackageRoot } from '@openelement/compiler/internal/package-identity';
 import type { TailwindOptions, UnocssOptions } from '../../config.ts';
 import { PresetErrorCode, buildError } from '../../internal/error-codes.ts';
 import { admittedTailwindDeclarations } from './ssg/island-style-admission.ts';
@@ -280,7 +280,7 @@ export function resolveStylePlan(input: {
       // identity behind it, so repeating an owner's source is a no-op.
       let identity: string | undefined;
       try {
-        identity = createRequire(join(input.root, 'package.json')).resolve(source);
+        identity = resolveModulePath(source, { from: input.root, cache: false });
       } catch {
         identity = undefined;
       }

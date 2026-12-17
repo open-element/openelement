@@ -9,13 +9,40 @@
  *
  * Usage: node tools/repo/run-root-tests.ts [--focus <repo-relative test files...>]
  */
-import { relative, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { openNodeTestProjects } from './vitest-node-projects.ts';
-import { spawnCommand } from './node-command.ts';
+import { spawnCommand } from '../lib/node-command.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+
+/** Open one Vitest context and select the repository's explicit Node projects. */
+export async function openNodeTestProjects(root: string) {
+  const { createVitest } = await import('vitest/node');
+  const vitest = await createVitest('test', {
+    root,
+    config: join(root, 'vitest.config.ts'),
+    watch: false,
+    // Focus calls standalone() on this context. Browser projects are only
+    // discovered here, so even a headed configuration must not open a page.
+    browser: { headless: true },
+  });
+  try {
+    const projects = vitest.projects
+      .filter((project) => !project.isRootProject() && !project.isBrowserEnabled())
+      .map(({ name }) => name);
+    if (!projects.length || projects.some((name) => !name)) {
+      throw new Error('vitest.config.ts: expected explicit, named Node test projects');
+    }
+    if (new Set(projects).size !== projects.length) {
+      throw new Error('vitest.config.ts: duplicate Node test project names');
+    }
+    return { vitest, projects };
+  } catch (error) {
+    await vitest.close();
+    throw error;
+  }
+}
 
 /** The `pnpm` argv that runs exactly the given projects (fail closed when empty). */
 export function vitestProjectArgs(projects: readonly string[]): string[] {

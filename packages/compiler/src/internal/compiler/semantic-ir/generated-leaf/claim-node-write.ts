@@ -15,26 +15,22 @@ import {
   type FunctionModelAttribute,
 } from '../../semantic-core/function-frontend.ts';
 import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification.ts';
+import { type EmitState } from './emission-state.ts';
+import { nextName, pushParts, push, type SpanLike, originArgs } from './emission-text.ts';
+import { SVG_NAMESPACE } from './emission-names.ts';
 import {
-  type EmitState,
-  nextName,
-  pushParts,
-  push,
-  type SpanLike,
-  originArgs,
-  SVG_NAMESPACE,
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
-} from './emission.ts';
+} from './attribute-channels.ts';
 import {
   declaredStaticLiteral,
   type ElementContext,
   elementContext,
   namespaceCode,
   childContext,
-  referencedRecipeIds,
   staticElementDirectory,
-} from './structure.ts';
+} from './structure-directory.ts';
+import { referencedRecipeIds } from './structure-emission-view.ts';
 
 /**
  * Claim-period dynamic-text slot write. The slot is a boundary pair plus an

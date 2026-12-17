@@ -1,6 +1,6 @@
 /**
  * release-publish-intent-model.ts — the workflow vocabulary and guard evaluator
- * of the explicit-release-intent harness (tools/repo/check-release-publish-intent.ts).
+ * of the explicit-release-intent harness (tools/repo/check-release-publish-intent.test.ts).
  *
  * It owns the YAML document shapes read from .github/workflows/, the
  * deliberately narrow GitHub-expression evaluator the release guards are
@@ -29,7 +29,7 @@ export interface ScenarioOutcome {
   detail: string;
 }
 
-export interface StepDoc {
+interface StepDoc {
   name?: string;
   if?: string;
   run?: string;
@@ -39,7 +39,7 @@ export interface StepDoc {
   'continue-on-error'?: boolean;
 }
 
-export interface JobDoc {
+interface JobDoc {
   name?: unknown;
   needs?: string | string[];
   if?: string;
@@ -59,10 +59,10 @@ export interface WorkflowDoc {
 // Guard-condition evaluator (scoped to the operators the workflow guards use)
 // ---------------------------------------------------------------------------
 
-export type ConditionValue = string | boolean;
-export type ConditionContext = Record<string, ConditionValue>;
+type ConditionValue = string | boolean;
+type ConditionContext = Record<string, ConditionValue>;
 
-export class UnsupportedConditionError extends Error {}
+class UnsupportedConditionError extends Error {}
 
 function truthy(value: ConditionValue): boolean {
   return typeof value === 'boolean' ? value : value !== '' && value !== 'false';
@@ -169,7 +169,7 @@ export function evaluateCondition(expression: string, context: ConditionContext)
   return typeof result === 'boolean' ? result : truthy(result);
 }
 
-export function needsOf(job: JobDoc): string[] {
+function needsOf(job: JobDoc): string[] {
   if (job.needs === undefined) return [];
   return Array.isArray(job.needs) ? job.needs : [job.needs];
 }

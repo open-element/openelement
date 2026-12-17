@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 const REPO_ROOT = resolve(import.meta.dirname!, '../..');
 const EXACT_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export interface RootDevPins {
+interface RootDevPins {
   readonly typescript: string;
   readonly vite: string;
 }

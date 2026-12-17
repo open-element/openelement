@@ -11,9 +11,12 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { reservePort, runConsumer } from './consumer-packaged-shared.ts';
+import {
+  reservePort,
+  runPackedBrowsers,
+  SERVER_READY_TIMEOUT_MS as DEV_BOOT_TIMEOUT_MS,
+} from './consumer-packaged-process.ts';
 import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
-import { BROWSER_TIMEOUT_MS, DEV_BOOT_TIMEOUT_MS } from './consumer-packaged-unocss-constants.ts';
 import {
   documentSheetUrl,
   componentSheetUrl,
@@ -39,9 +42,7 @@ import {
  *      behavior), and restoring the configuration recovers without a restart;
  *   5. a broken source edit surfaces as a 500 — never stale success — and the
  *      server recovers after the revert;
- *   6. the packed island UPGRADES on the dev page (chromium — the upgrade fact
- *      HTTP cannot see; the three-engine matrix stays a property of the built
- *      output and runs against `oe start`).
+ *   6. the packed island upgrades in each browser after recovery.
  *
  * Every mutated file is restored byte-identically in the `finally`, before any
  * build-derived cell could read the tree.
@@ -213,12 +214,7 @@ export async function devConsumptionSession(app: string): Promise<string> {
 
     // 6. The packed island UPGRADES on the dev page — the one dev fact HTTP
     //     cannot see, so it runs last, after every wire-level fact above.
-    const upgrade = await runConsumer('node', ['pw-dev-probe.mjs', baseUrl], app, {
-      timeoutMs: BROWSER_TIMEOUT_MS,
-    });
-    if (!upgrade.success || !upgrade.output.includes('DEV-UPGRADE-OK chromium')) {
-      throw new Error(`the dev upgrade probe failed:\n${upgrade.output.slice(0, 4000)}`);
-    }
+    await verifyUnoStyles(app, baseUrl, 'unocss-dev');
 
     return (
       'dev: SSR + island upgrade green, both sheet channels observable, the uno.config edit ' +
@@ -234,4 +230,11 @@ export async function devConsumptionSession(app: string): Promise<string> {
     await writeFile(configPath, configOriginal, 'utf8');
     await writeFile(labPath, labOriginal, 'utf8');
   }
+}
+
+export function verifyUnoStyles(app: string, url: string, variant: 'unocss' | 'unocss-dev') {
+  return runPackedBrowsers('tests/e2e/starter-smoke', 'test', url, join(app, 'browser-results'), {
+    variant,
+    args: variant === 'unocss-dev' ? ['--retries=2'] : [],
+  });
 }

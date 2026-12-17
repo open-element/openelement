@@ -1,86 +1,30 @@
-/**
- * check-git-hooks.test.ts — hook contract tripwires (#1541, task-14/16).
- *
- * Two seams live in the hooks:
- *   - pre-push carries a copy of the release task's selector, crossing git's
- *     push lifecycle → vp task dispatch. This file asserts the copy against
- *     the single sources (.githooks/pre-push's dispatch and
- *     tools/release/package.json's task table), plus the per-clone enablement
- *     (hooks:install, re-asserted by the root prepare).
- *   - pre-commit guards the commit identity, crossing git's commit lifecycle →
- *     the effective `git var GIT_AUTHOR_IDENT`/`GIT_COMMITTER_IDENT`. The
- *     RED/GREEN below runs the real hook text in a throwaway repository.
- *
- * The fail-closed FORM of every scanned vp invocation (the `--filter` shape,
- * the flag, the specifier ban) is deliberately not re-asserted here: its owner
- * is tools/repo/check-vp-selector-flags.ts, which scans `.githooks/**` with the
- * path-prefixed matcher the hooks need. A second, weaker copy of that policy
- * in this file would be the parallel mechanism the policy forbids.
- */
-
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { resolve, join } from 'node:path';
 import { expect, test } from 'vitest';
-import { spawnCommandSync, type CommandResult } from './node-command.ts';
+import { spawnCommandSync, type CommandResult } from '../lib/node-command.ts';
 
-const repoRoot = join(dirname(new URL(import.meta.url).pathname), '..', '..');
+const repoRoot = resolve(import.meta.dirname, '../..');
 const hook = await readFile(join(repoRoot, '.githooks/pre-push'), 'utf8');
 const preCommitHook = await readFile(join(repoRoot, '.githooks/pre-commit'), 'utf8');
 
-test('git hooks contract: pre-push dispatches the pack-surface gate through the canonical vp selector', () => {
-  expect(
-    /node_modules\/\.bin\/vp run --no-cache --fail-if-no-match --filter @openelement\/tools-release pack-surface:check/.test(
-      hook,
-    ),
-    'the pre-push hook must dispatch pack-surface:check in the fail-closed --filter form via node_modules/.bin/vp',
-  ).toBeTruthy();
-});
-
 test('git hooks contract: tarballs are rebuilt before the facade check reads them', () => {
-  // A stale tarball makes pack-surface:check green on inputs that were never
+  // A stale tarball makes the package surface check green on inputs that were never
   // scanned. The rebuild must be a real vp invocation, not just a comment, and
   // it must precede the check (#1708 CI run 42087248453).
   const rebuild = hook.search(/^node_modules\/\.bin\/vp run .* pack:dry-run$/m);
-  const check = hook.search(/^node_modules\/\.bin\/vp run .* pack-surface:check$/m);
+  const check = hook.search(/^node tools\/release\/check-package-artifacts\.ts --surface-only$/m);
   expect(rebuild, 'pre-push must dispatch pack:dry-run').toBeGreaterThanOrEqual(0);
-  expect(check, 'pre-push must dispatch pack-surface:check').toBeGreaterThanOrEqual(0);
+  expect(check, 'pre-push must dispatch the package surface check').toBeGreaterThanOrEqual(0);
   expect(check, 'the facade check must read tarballs rebuilt by this hook').toBeGreaterThan(
     rebuild,
   );
 });
 
-test('git hooks contract: the dispatched task exists in the release package', async () => {
-  const release = JSON.parse(
-    await readFile(join(repoRoot, 'tools/release/package.json'), 'utf8'),
-  ) as {
-    scripts: Record<string, string>;
-  };
-  expect(
-    release.scripts['pack-surface:check'],
-    'pack-surface:check must stay a tools/release task — the pre-push hook dispatches it',
-  ).toBeTruthy();
-});
-
-test('git hooks contract: enablement is owned by hooks:install and re-asserted by root prepare', async () => {
-  const repoConfig = JSON.parse(
-    await readFile(join(repoRoot, 'tools/repo/package.json'), 'utf8'),
-  ) as {
-    scripts: Record<string, string>;
-  };
-  const install = repoConfig.scripts['hooks:install'];
-  expect(
-    install.includes('core.hooksPath .githooks') && install.includes('.githooks/pre-push'),
-    'hooks:install must enable the .githooks directory and cover pre-push',
-  ).toBeTruthy();
-  const rootConfig = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')) as {
-    scripts: Record<string, string>;
-  };
-  expect(
-    rootConfig.scripts.prepare?.includes('hooks:install'),
-    'root prepare must re-assert hook enablement on every install, through hooks:install only',
-  ).toBeTruthy();
+test('prepare enables the tracked hooks', async () => {
+  const root = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8'));
+  expect(root.scripts.prepare).toContain('git config core.hooksPath .githooks');
 });
 
 // ---------------------------------------------------------------------------

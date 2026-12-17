@@ -1,16 +1,14 @@
 /**
  * The structural views the emitters share: referenced recipes, text-run
  * normalization, dynamic-text ordinals and the light-root slot anchors.
- *
- * Split out of `structure.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import {
   type FunctionModelComponent,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
-import { type EmitState, diag } from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { diag } from './emission-text.ts';
 
 /**
  * Collect the recipe ids referenced by at least one insertion site reachable

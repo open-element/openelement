@@ -29,15 +29,15 @@ import { STYLE_SHEET_READY } from '@openelement/protocol/style-sheet';
 import { ClientBuildErrorCode } from '../src/internal/error-codes.ts';
 import {
   type StyleAssetRecord,
-  clientStyleAssetPlugin,
-  devStyleAssetPlugin,
   fetchSheetAdapterModule,
-  serverStyleAssetPlugin,
   styleAssetFileName,
   styleAssetGraphId,
   styleAssetHash,
   styleAssetRegistryKey,
-} from '../src/vite/internal/style-assets.ts';
+} from '../src/vite/internal/style-assets-identity.ts';
+import { clientStyleAssetPlugin } from '../src/vite/internal/style-assets-edge.ts';
+import { devStyleAssetPlugin } from '../src/vite/internal/style-assets-dev.ts';
+import { serverStyleAssetPlugin } from '../src/vite/internal/style-assets-server-build.ts';
 
 const styleContext = {};
 

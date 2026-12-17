@@ -8,16 +8,19 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { formatJson } from '@openelement/element/build-utils';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { type GateDecision, normalizeVersion } from './published-consumer-gate.ts';
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
+import type { GateDecision } from './published-consumer-registry.ts';
+export function normalizeVersion(version: string): string {
+  return version.startsWith('v') ? version.slice(1) : version;
+}
 
 // ---------------------------------------------------------------------------
 // Published-consumer qualification matrix
 // ---------------------------------------------------------------------------
 
-export type QualificationMode = 'starter' | 'runtime' | 'all';
+type QualificationMode = 'starter' | 'runtime' | 'all';
 
-export interface QualificationOptions {
+interface QualificationOptions {
   mode: QualificationMode;
   reportPath: string;
   version: string;

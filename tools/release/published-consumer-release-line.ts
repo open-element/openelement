@@ -8,15 +8,15 @@
  * then checked against that template before the starter is installed.
  */
 
-import { readStarterPnpmOverrides } from '../repo/starter-pnpm-config.ts';
+import { readStarterPnpmOverrides } from './starter-pnpm-config.ts';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { isDeepStrictEqual } from 'node:util';
 import { join, resolve } from 'node:path';
 import { formatError } from '@openelement/element';
-import { runWithOutput } from '../lib/process.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 import { releaseTag } from './release-tag.ts';
-import { normalizeVersion } from './published-consumer-gate.ts';
+import { normalizeVersion } from './published-consumer-options.ts';
 
 /** Repository root, the default cwd for reading a release line out of git. */
 const repoRoot = resolve(import.meta.dirname!, '../..');

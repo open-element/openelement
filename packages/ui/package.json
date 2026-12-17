@@ -22,9 +22,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. --project ui",
-    "lint": "oxlint src __tests__",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "generate:ui-manifest": "node tools/generate-ui-manifest.ts",
     "ui-manifest:check": "node tools/generate-ui-manifest.ts --check",
@@ -38,6 +36,7 @@
     "@types/node": "26.5.0",
     "ajv": "8.20.0",
     "custom-elements-manifest": "2.1.0",
+    "exsolve": "1.1.3",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3"
   }

@@ -58,10 +58,10 @@
  * hooks, and it is delivered as the empty sheet it is.
  */
 
+import { resolveModulePath } from 'exsolve';
 import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { isAbsolute, join, resolve } from 'pathe';
+import { isAbsolute, resolve } from 'pathe';
 import { PresetErrorCode, buildError } from '../../../internal/error-codes.ts';
 import type { StyleSheetCompileInput, StyleProvider } from '../style-provider.ts';
 import type { ResolvedStyleSelection } from '../style-plan.ts';
@@ -122,7 +122,7 @@ interface UnoCompile {
  */
 function resolveUnocssEntry(root: string): string {
   try {
-    return createRequire(join(root, 'package.json')).resolve('unocss');
+    return resolveModulePath('unocss', { from: root, cache: false });
   } catch (cause) {
     throw buildError(
       PresetErrorCode.UNOCSS_UNRESOLVABLE,
@@ -140,10 +140,9 @@ async function loadUnocss(root: string): Promise<UnocssModule> {
 
 /** Load the official configuration loader from the peer's own dependency tree. */
 async function loadConfigModule(unocssEntry: string): Promise<UnoConfigModule> {
-  const require = createRequire(unocssEntry);
   let entry: string;
   try {
-    entry = require.resolve('@unocss/config');
+    entry = resolveModulePath('@unocss/config', { from: unocssEntry, cache: false });
   } catch (cause) {
     throw buildError(
       PresetErrorCode.UNOCSS_CONFIG_UNLOADABLE,

@@ -15,19 +15,18 @@ import {
   type FunctionModelList,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
+import { LIST_ENTRY_INDEX, LIST_ENTRY_MATCHER } from './emission-names.ts';
+import { type EmitState } from './emission-state.ts';
 import {
-  LIST_ENTRY_INDEX,
-  LIST_ENTRY_MATCHER,
-  type EmitState,
   nextName,
   pushParts,
   push,
   type SpanLike,
   originArgs,
-  emitDependencySubscriptions,
   registerRefresh,
-} from './emission.ts';
-import { type ElementContext } from './structure.ts';
+} from './emission-text.ts';
+import { emitDependencySubscriptions } from './emission-dependencies.ts';
+import { type ElementContext } from './structure-directory.ts';
 import {
   emitEntryBuilder,
   emitEntryLocalBindings,

@@ -51,10 +51,10 @@ jobs:
           echo "Windows gate bound to ${actual}"
       - uses: ./.github/actions/setup-node-workspace
       - name: Check Windows subprocess launch
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo node-command:check
+        run: pnpm exec vitest run --project tools tools/repo/node-command.test.ts tools/release/consumer-process-tree.test.ts
       - name: DUP-09 walker guard suites (Windows path spellings)
         timeout-minutes: 10
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo dup09-walkers:check
+        run: pnpm exec vitest run --project router packages/router/__tests__/package-identity-walk.test.ts --project compiler packages/compiler/__tests__/component-package-build/installed-package-walk.test.ts
       # Run the CLI through Node so Windows never spawns a POSIX bin shim.
       - name: Install Playwright browsers (Windows)
         shell: bash
@@ -70,14 +70,14 @@ jobs:
       - name: Pack the candidate release tarballs
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
       - name: Packed starter consumer (published-shape build path)
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
+        run: node tools/release/consumer-packaged-starter.ts --with-ui
       - name: Packed app consumer (native)
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
+        run: node tools/release/consumer-packaged-native.ts
       - name: Packed Element consumer (standalone Vite)
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-element
+        run: node tools/release/consumer-packaged-element.ts
       - name: Component ABI consumer (tarball harness)
         timeout-minutes: 15
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
+        run: node tests/fixtures/abi-package/run-stock-consumer.ts --chromium-only --evidence .tmp/component-abi-evidence.json
       - name: Archive Windows gate diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

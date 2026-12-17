@@ -19,7 +19,7 @@ lines in the working tree. A final newline adds no extra line.
 
 Classify eligible tests before source code.
 For example, `tools/repo/check-file-size.test.ts` uses the test limit.
-Only two generated prefixes are excluded by `tools/repo/file-size-policy.ts`.
+Only two generated prefixes are excluded by `tools/repo/check-file-size.ts`.
 
 - `www/app/data/_generated-` contains generated site data.
 - `packages/element/__wtr__/generated/` contains compiled browser fixtures.
@@ -44,8 +44,8 @@ the applicable Markdown, index, link and content checks.
 ## Running the check
 
 ```sh
-vp run --no-cache check:file-size
-vp run --no-cache check:file-size --report .artifacts/file-size-report.md
+node tools/repo/check-file-size.ts
+node tools/repo/check-file-size.ts --report .artifacts/file-size-report.md
 ```
 
 The root `check` task and the release gate's `boundaries` phase enforce the

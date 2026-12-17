@@ -1,5 +1,5 @@
 /** Read-only GitHub source for live release qualification and package tags. */
-import { runWithOutput } from '../lib/process.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 import { isTransportFailure } from './network-failure.ts';
 import type { CiJob, CiRun, EvidenceSource, RawRun } from './evidence-bind-contract.ts';
 

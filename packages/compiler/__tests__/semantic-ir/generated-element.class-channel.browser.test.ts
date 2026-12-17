@@ -285,7 +285,7 @@ beforeAll(async () => {
       `export { __oe_component_ClassBadge as childEntry } from './class-badge.tsx';`,
       `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(element, 'compiled/runtime/recipe.ts'))};`,
       `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
+      `export { signal } from ${JSON.stringify(join(element, 'signal/preact-engine.ts'))};`,
       '',
     ].join('\n'),
   );
@@ -313,7 +313,7 @@ beforeAll(async () => {
       `export { __oe_component_ClassBadge } from './class-badge.tsx';`,
       `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(element, 'compiled/runtime/recipe.ts'))};`,
       `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
+      `export { signal } from ${JSON.stringify(join(element, 'signal/preact-engine.ts'))};`,
       '',
     ].join('\n'),
   );

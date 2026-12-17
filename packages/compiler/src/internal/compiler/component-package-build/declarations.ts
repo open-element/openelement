@@ -264,7 +264,7 @@ function declarationSpecifiers(text: string): ts.StringLiteral[] {
 }
 
 /**
- * Rewrite relative `.ts`/`.tsx`/`.mts`/`.cts` specifiers to their `.js`
+ * Rewrite relative `.ts`/`.tsx`/`.mts` specifiers to their `.js`
  * spelling in emitted declaration text (`./x.ts` → `./x.js`), AST-located.
  */
 export function rewriteRelativeDeclarationSpecifiers(text: string): string {
@@ -273,7 +273,7 @@ export function rewriteRelativeDeclarationSpecifiers(text: string): string {
   for (const specifier of declarationSpecifiers(text)) {
     const value = specifier.text;
     if (!value.startsWith('./') && !value.startsWith('../')) continue;
-    const rewritten = value.replace(/\.(ts|tsx|mts|cts)$/, '.js');
+    const rewritten = value.replace(/\.(ts|tsx|mts)$/, '.js');
     if (rewritten === value) continue;
     edits.push({
       start: specifier.getStart(source) + 1,

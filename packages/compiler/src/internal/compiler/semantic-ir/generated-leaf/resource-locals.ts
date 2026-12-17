@@ -16,14 +16,10 @@
 
 import type { FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import {
-  IDENTIFIER_PATTERN,
-  INTERNAL_PREFIX,
-  type EmitState,
-  recordFor,
-  declareReads,
-} from './emission.ts';
-import type { SetupLocal } from './instance-emission.ts';
+import { IDENTIFIER_PATTERN, INTERNAL_PREFIX } from './emission-names.ts';
+import { type EmitState } from './emission-state.ts';
+import { recordFor, declareReads } from './emission-dependencies.ts';
+import type { SetupLocal } from './instance-retention.ts';
 
 /** How one phase classifies the component's resources. */
 export interface ComponentLocalsOptions {

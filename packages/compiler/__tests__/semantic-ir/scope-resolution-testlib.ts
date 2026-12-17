@@ -1,11 +1,4 @@
-/**
- * Shared helpers for the scope-resolution semantic suites.
- *
- * Split out of `scope-resolution.test.ts` (Alpha18 wave 3b): the fixture
- * builders, AST node finders, binding helpers and the recording classifier live
- * here once; the three suites own the assertions. Extracted verbatim.
- */
-
+import { findAllNodes } from './testlib/semantic-fixture.ts';
 import { expect } from 'vitest';
 import ts from 'typescript';
 import {
@@ -13,6 +6,9 @@ import {
   resolveModule,
   type ComponentFunction,
   type ImportClassifier,
+  type BindingId,
+  type ResolvedBinding,
+  type ResolveModuleOptions,
   type ResolvedModule,
 } from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
 
@@ -68,61 +64,10 @@ export function fixture(
   return { source, sourceFile, module };
 }
 
-export function findNode<T extends ts.Node>(
-  root: ts.Node,
-  predicate: (node: ts.Node) => node is T,
-): T {
-  const found = findAllNodes(root, predicate);
-  if (found.length === 0) throw new Error('node not found');
-  return found[0]!;
-}
-
-export function findAllNodes<T extends ts.Node>(
-  root: ts.Node,
-  predicate: (node: ts.Node) => node is T,
-): T[] {
-  const found: T[] = [];
-  const visit = (node: ts.Node): void => {
-    if (predicate(node)) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return found;
-}
-
 export function jsxSlots(sourceFile: ts.SourceFile): ts.Expression[] {
   return findAllNodes(sourceFile, (node): node is ts.JsxExpression => ts.isJsxExpression(node))
     .map((slot) => slot.expression)
     .filter((expression): expression is ts.Expression => expression !== undefined);
-}
-
-export function declarationInitializer(sourceFile: ts.SourceFile, name: string): ts.Expression {
-  const declaration = findNode(
-    sourceFile,
-    (node): node is ts.VariableDeclaration =>
-      ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name,
-  );
-  if (declaration.initializer === undefined) throw new Error(`'${name}' has no initializer`);
-  return declaration.initializer;
-}
-
-export function codesOf(diagnostics: readonly ScopeDiagnostic[]): string[] {
-  return diagnostics.map((diagnostic) => diagnostic.code);
-}
-
-export function expectSourceDiagnostic(
-  diagnostics: readonly ScopeDiagnostic[],
-  code: string,
-  source: string,
-  slice?: string,
-): ScopeDiagnostic {
-  const diagnostic = diagnostics.find((candidate) => candidate.code === code);
-  expect(diagnostic, `expected ${code}; got [${codesOf(diagnostics).join(', ')}]`).toBeDefined();
-  expect(diagnostic!.origin).toBe('source');
-  if (slice !== undefined) {
-    expect(source.slice(diagnostic!.span.start, diagnostic!.span.end)).toBe(slice);
-  }
-  return diagnostic!;
 }
 
 export function bindingsNamed(module: ResolvedModule, name: string): ResolvedBinding[] {

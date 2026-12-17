@@ -4,39 +4,8 @@
 import { parse } from 'semver';
 import { join } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
-import fastGlob from 'fast-glob';
-import { OROS_DIR, RETAINED_PACKAGE_NAMES, resolvePackageNames } from '../lib/release-roster.ts';
-import { readWorkspaceGlobs } from './workspace-tasks.ts';
-
-/** The version a package.json declares, or null when absent/invalid. */
-export function readConfigVersion(text: string): string | null {
-  try {
-    const parsed = JSON.parse(text) as { version?: unknown };
-    return typeof parsed.version === 'string' ? parsed.version : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The package manifests whose `version` is a release-line stamp point, in
- * release-state declaration order — DERIVED from the ONE retained roster
- * (`tools/lib/release-roster.ts` → `docs/release/release-state.json`), never a
- * second hand-written list (audit S4-07). A new retained package enters by
- * editing release-state.json; the stamp walk then reaches its manifest
- * automatically.
- */
-export const PACKAGE_CONFIGS: readonly string[] = Object.freeze(
-  RETAINED_PACKAGE_NAMES.map(
-    (name) => `packages/${name.replace(/^@openelement\//, '')}/package.json`,
-  ),
-);
-
-/** Resolve a `--packages` name list to PACKAGE_CONFIGS paths (T7 per-package mode). */
-export function resolvePackageSubset(names: readonly string[]): string[] {
-  const byShort = new Map(PACKAGE_CONFIGS.map((path) => [path.split('/')[1], path] as const));
-  return [...resolvePackageNames(names, byShort, ', optionally @openelement/-scoped')];
-}
+import { OROS_DIR, PACKAGE_CONFIGS, readConfigVersion } from '../lib/release-roster.ts';
+import { readWorkspaces } from './workspace-tasks.ts';
 
 /** The embedded create-CLI version anchor. */
 export const VERSION_SOURCE = 'packages/create/src/version.ts';
@@ -45,7 +14,7 @@ export const VERSION_SOURCE = 'packages/create/src/version.ts';
 export const RELEASE_STATE = 'docs/release/release-state.json';
 
 /** The ONE owner of the admitted-train value (`ADMITTED_ACTIVE_TARGET`). */
-export const ADMITTED_TARGET_SOURCE = 'tools/repo/release-admitted-target.ts';
+export const ADMITTED_TARGET_SOURCE = 'tools/repo/check-release-state-machine.ts';
 
 /** Tracked generator output embedding the version; refreshed by generate:all. */
 export const GENERATED_MANIFEST = 'packages/ui/src/generated-manifest.json';
@@ -64,7 +33,7 @@ export const README_SOURCE_LINES: readonly { path: string; anchor: string }[] = 
 const RELEASE_LINE_CONFIGS: ReadonlySet<string> = new Set(PACKAGE_CONFIGS);
 
 /** The workspace manifest the member walk enumerates (fail-soft when absent). */
-export const WORKSPACE_MANIFEST = 'pnpm-workspace.yaml';
+const WORKSPACE_MANIFEST = 'pnpm-workspace.yaml';
 
 /**
  * The workspace root's own manifest (#1534). It rides the same release train
@@ -94,7 +63,7 @@ export function isReleaseLineShape(version: string, lineVersion: string): boolea
 }
 
 /** How a workspace member's version relates to the stamp target. */
-export type MemberStampStatus = 'stamped' | 'current' | 'skipped';
+type MemberStampStatus = 'stamped' | 'current' | 'skipped';
 
 /** One workspace member's disposition in the stamp plan. */
 export interface MemberStamp {
@@ -107,60 +76,24 @@ export interface MemberStamp {
   reason?: string;
 }
 
-/**
- * Expand the pnpm-workspace.yaml globs to member package.json paths, plus the
- * workspace root's own manifest (#1534 — no glob names it). Mirrors the
- * workspace manifest's documented shape (single-level globs + `!` exclusions)
- * with the same fail-soft contract as the shipped-source scan: a tree without
- * the manifest (a test fixture) has no member stamps; a malformed manifest
- * propagates, because silently stamping zero members on the live tree is
- * exactly the "no straggler" failure this walk exists to prevent.
- */
+// Standalone fixtures have no workspace file. A broken workspace must fail
+// before the release plan can stamp only a subset of the intended members.
 export async function workspaceMemberConfigPaths(root: string): Promise<string[]> {
-  try {
-    await stat(join(root, WORKSPACE_MANIFEST));
-  } catch {
-    return []; // no workspace manifest — nothing to enumerate (fixture trees)
-  }
-  const globs = await readWorkspaceGlobs(root);
-  const matched: string[] = [];
-  for (const glob of globs.include) {
-    if (glob.includes('*')) {
-      matched.push(...(await fastGlob(glob, { cwd: root, onlyDirectories: true, dot: false })));
-    } else {
-      matched.push(glob); // literal member, unverified — the read below decides
-    }
-  }
-  const excluded = new Set<string>();
-  for (const glob of globs.exclude) {
-    if (glob.includes('*')) {
-      for (const hit of await fastGlob(glob, { cwd: root, onlyDirectories: true, dot: false })) {
-        excluded.add(hit);
-      }
-    } else {
-      excluded.add(glob);
-    }
-  }
-  const paths: string[] = [];
-  // The root manifest is never a glob hit and never on the published roster,
-  // so appending it here cannot double-edit a release-line point.
-  try {
-    await stat(join(root, WORKSPACE_ROOT_CONFIG));
-    paths.push(WORKSPACE_ROOT_CONFIG);
-  } catch {
-    // no root manifest — nothing to stamp at the workspace root
-  }
-  for (const member of matched) {
-    if (excluded.has(member) || member === OROS_DIR) continue;
-    const path = `${member.replace(/\/+$/, '')}/package.json`;
-    if (RELEASE_LINE_CONFIGS.has(path)) continue; // point 1-4 already owns it
+  async function present(path: string) {
     try {
       await stat(join(root, path));
-    } catch {
-      continue; // not a manifest-bearing member (pnpm ignores those too)
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
     }
-    paths.push(path);
   }
+  if (!(await present(WORKSPACE_MANIFEST))) return [];
+  const paths = (await readWorkspaces(root))
+    .filter(({ workspace }) => workspace !== OROS_DIR && workspace !== '.')
+    .map(({ workspace }) => workspace + '/package.json')
+    .filter((path) => !RELEASE_LINE_CONFIGS.has(path));
+  if (await present(WORKSPACE_ROOT_CONFIG)) paths.push(WORKSPACE_ROOT_CONFIG);
   return paths.sort();
 }
 

@@ -20,7 +20,7 @@ import { click } from './pre-upgrade-helpers.ts';
 const dom: FacadeDom = installFacadeDom();
 
 const { ensurePreHydrationClickCapture, preUpgradeRetainedRecordCount, replayPreUpgradeCaptures } =
-  await import('../../src/internal/compiled/runtime/pre-upgrade-events.ts');
+  await import('../../src/internal/compiled/runtime/pre-upgrade-capture.ts');
 
 function asNode(element: FacadeElement): Node {
   return element as unknown as Node;

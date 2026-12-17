@@ -36,7 +36,7 @@ import {
   registerIslandStyleDeclaration,
   resetIslandStyleDeclarations,
 } from '../src/vite/internal/island-style-declarations.ts';
-import { serverRenderedStyleEdgesPlugin } from '../src/vite/internal/style-assets.ts';
+import { serverRenderedStyleEdgesPlugin } from '../src/vite/internal/style-assets-server-edges.ts';
 import {
   ownsGeneratedLaneKind,
   resolveGeneratedElementHost,

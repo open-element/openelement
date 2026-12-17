@@ -9,23 +9,14 @@
  * at-rule fails closed because nothing in this adapter compiles it.
  */
 
+import { resolveModulePath } from 'exsolve';
 import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, relative, resolve } from 'pathe';
+import { dirname, isAbsolute, relative, resolve } from 'pathe';
 import { PresetErrorCode, buildError } from '../../../internal/error-codes.ts';
 import { generatedSheetBase } from '../generated-sheets.ts';
 
-/**
- * The CSS parser and the value parser. Both are CommonJS packages resolved
- * from THIS package's own dependency tree (the same seam the peers below use),
- * and both are real parsers: the document grammar (at-rules, declarations,
- * comments, strings, escapes) belongs to postcss, and the grammar inside a
- * value (an `@import` prelude, a `url()` argument) belongs to
- * postcss-value-parser. Nothing in this module scans CSS text by hand.
- */
-const requireFromHere = createRequire(import.meta.url);
-const postcss = requireFromHere('postcss') as typeof import('postcss');
-const parseValue = requireFromHere('postcss-value-parser') as typeof import('postcss-value-parser');
+import postcss from 'postcss';
+import parseValue from 'postcss-value-parser';
 
 /** The postcss AST types this module walks, read off the parser's own surface. */
 type CssRoot = ReturnType<typeof postcss.parse>;
@@ -465,7 +456,7 @@ function resolveThemeSource(root: string, source: string, importer?: string): st
     if (existsSync(sibling)) return sibling;
   }
   try {
-    return createRequire(join(root, 'package.json')).resolve(source);
+    return resolveModulePath(source, { from: root, cache: false });
   } catch {
     const file = resolve(root, source);
     if (existsSync(file)) return file;

@@ -14,7 +14,7 @@ import {
   type ChildrenProjectionEdge,
   collectChildrenProjectionEdges,
 } from './instance-retention.ts';
-import { componentProjectsChildren } from './structure.ts';
+import { componentProjectsChildren } from './structure-emission-view.ts';
 
 /**
  * One directed mount edge in the module's mount graph: a component instance or

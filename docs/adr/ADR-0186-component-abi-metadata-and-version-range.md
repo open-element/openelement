@@ -41,6 +41,6 @@ On 2026-11-29, `64f9a859d` established the three claim cases. The [integration r
 
 The `@openelement/tools-repo` tasks use distinct evidence:
 
-- `component-abi:check` exercises manifest and artifact diagnostics.
+- The compiler test suite exercises manifest and artifact diagnostics.
 - `component-abi:consumer:check` runs the [stock tarball consumer](../../tests/fixtures/abi-package/run-stock-consumer.ts) in Chromium. `component-abi:stock-consumer:check` covers Chromium, Firefox and WebKit.
 - `component-abi:matrix:check` installs [matching and mismatched package/runtime pairs](../../tests/fixtures/abi-matrix/run-matrix.ts).

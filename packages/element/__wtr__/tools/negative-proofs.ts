@@ -101,7 +101,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { spawnCommand } from '../../../../tools/repo/node-command.ts';
+import { spawnCommand } from '../../../../tools/lib/node-command.ts';
 import process from 'node:process';
 
 // tools/ → __wtr__ → element → packages → repo root

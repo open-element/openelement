@@ -9,9 +9,9 @@ import '#site-ui/open-reading-shell.tsx';
 import '../site-ui/open-section-frame.tsx';
 import '../islands/open-page-rail.tsx';
 import '../islands/open-registry-lookup.tsx';
-import type { SiteLocale } from '../../site-config.ts';
+import type { SiteLocale } from '../site-ui/i18n.ts';
 import { OPENELEMENT_VERSION, sourceLineStamp } from '../data/version.ts';
-import { apiReference } from '../data/_generated-api-reference.ts';
+import { apiReference } from '../data/reference.ts';
 import { apiReferencePreview } from '../data/api-reference-previews.ts';
 
 export const meta = { section: 'Reference', label: 'API Reference', order: 5 };
@@ -89,10 +89,8 @@ const packageCount = apiReference.packages.length;
 type Locale = SiteLocale;
 
 /**
- * Authored bilingual presentation copy, keyed by generated package id. The
- * inventory itself (packages, subpaths, exports, anchors) is generated from
- * repository truth by tools/generate-api-reference.ts (#1158) — only prose
- * lives here, and the fail-closed projection below refuses a stale key.
+ * Bilingual presentation copy keyed by package ID. The release check compares
+ * the versioned reference content with the public package declarations.
  */
 type AuthoredPackageCopy = {
   copy: Record<Locale, string>;

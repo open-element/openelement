@@ -270,7 +270,7 @@ The record now carries a boolean `complete` stamp and an invocation owner (forma
   invokes it with `complete: false` and every consumer refuses that
   intermediate snapshot. The Site build does this explicitly
   (`oe build --publish-partial` in `www#build:router:framework`);
-  `www/tools/emit-site-sitemap.ts` is the Site pipeline's final producer and
+  `oros/src/application/index.js` is the Site pipeline's final producer and
   re-seals the complete record after Pagefind, `_headers` and the
   sitemap/robots files have landed. `allowIncomplete` exists only for producers
   inside the owning pipeline (the Site's cache-header and sitemap emitters),

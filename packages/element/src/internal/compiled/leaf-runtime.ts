@@ -47,7 +47,7 @@ export { escapeAttrValue } from '../core/html-escape.ts';
 // factories from THIS closed entry — importing them from the package root would
 // drag the root's side effects (the executor installs) into an island chunk,
 // which is the P1 property this entry exists to keep.
-export { computed, signal } from '../signal/framework.ts';
+export { computed, signal } from '../signal/preact-engine.ts';
 export { escapeText } from './escape-text.ts';
 
 // Marker protocol: the wire the SSR and claim paths must agree on.
@@ -105,10 +105,12 @@ export {
   beginInstancePass,
   endInstancePass,
   joinInstancePass,
+} from './runtime/instance-ledger-passes.ts';
+export {
   releaseChildInstance,
   releaseUnderStructuralScope,
   retainChildInstance,
-} from './runtime/instance-ledger.ts';
+} from './runtime/instance-ledger-retention.ts';
 
 // Directory / range ownership.
 export {

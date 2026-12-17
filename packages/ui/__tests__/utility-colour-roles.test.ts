@@ -40,14 +40,13 @@
  * surface, so the guard also proves each of them is named in CUSTOMIZATION.md's
  * inventory — a role cannot enter the contract through a utility alone.
  */
+import { resolveModuleURL } from 'exsolve';
 import { readFile, readdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { compile } from 'tailwindcss';
 
-const require = createRequire(import.meta.url);
 /**
  * The parser the installed toolchain uses, reached through the engine the
  * package declares — the same resolution rule the build applies to its own
@@ -55,7 +54,7 @@ const require = createRequire(import.meta.url);
  * consumes.
  */
 const lightningcss = (await import(
-  createRequire(require.resolve('tailwindcss')).resolve('lightningcss')
+  resolveModuleURL('lightningcss', { from: import.meta.resolve('tailwindcss') })
 )) as { transform(options: Record<string, unknown>): unknown };
 
 const srcDir = fileURLToPath(new URL('../src', import.meta.url));
@@ -76,7 +75,7 @@ const ROLES = declaredRoles(themeSource);
 async function loadStylesheet(id: string) {
   for (const candidate of [id, `${id}/index.css`]) {
     try {
-      const path = require.resolve(candidate);
+      const path = fileURLToPath(import.meta.resolve(candidate));
       if (path.endsWith('.css')) {
         return { path, base: dirname(path), content: await readFile(path, 'utf8') };
       }

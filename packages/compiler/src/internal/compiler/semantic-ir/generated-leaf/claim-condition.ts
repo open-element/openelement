@@ -20,16 +20,10 @@ import {
   type FunctionModelCondition,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
-import {
-  type EmitState,
-  nextName,
-  pushParts,
-  push,
-  type SpanLike,
-  originArgs,
-  emitDependencySubscriptions,
-} from './emission.ts';
-import { type ElementContext } from './structure.ts';
+import { type EmitState } from './emission-state.ts';
+import { nextName, pushParts, push, type SpanLike, originArgs } from './emission-text.ts';
+import { emitDependencySubscriptions } from './emission-dependencies.ts';
+import { type ElementContext } from './structure-directory.ts';
 import {
   emitNodesBuilder,
   emitsRetentionReleaseText,

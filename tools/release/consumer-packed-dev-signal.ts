@@ -4,18 +4,17 @@
  * entry. Run with and without Vite discovery so a late optimizer reload cannot
  * hide a split signal engine.
  */
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { resolveModuleURL } from 'exsolve';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
-import { pathToFileURL } from 'node:url';
 import { chromium, expect, firefox, webkit, type Browser, type Page } from '@playwright/test';
 import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
-import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   assertInstalledDevServerOverrides,
@@ -260,9 +259,17 @@ async function verifyVite(
       requiredPackages: [...Object.keys(dependencies), 'vite'],
     });
     await assertInstalledDevServerOverrides(root);
-    const resolveInstalled = createRequire(join(root, 'package.json'));
-    assert.equal(resolveInstalled('vite/package.json').version, vite);
-    const viteModule = pathToFileURL(resolveInstalled.resolve('vite')).href;
+
+    assert.equal(
+      JSON.parse(
+        await readFile(
+          new URL(resolveModuleURL('vite/package.json', { from: root, cache: false })),
+          'utf8',
+        ),
+      ).version,
+      vite,
+    );
+    const viteModule = resolveModuleURL('vite', { from: root, cache: false });
     const { createServer }: typeof import('vite') = await import(viteModule);
     process.chdir(root);
     for (const noDiscovery of [true, false]) {
@@ -317,7 +324,7 @@ async function verifyVite(
 const tarballs = await resolvePackedAppTarballs();
 const browsers = new Map<typeof chromium, Browser>();
 try {
-  for (const vite of [VITE_DEV_PIN, '8.0.0']) {
+  for (const vite of [ROOT_DEV_PINS.vite, '8.0.0']) {
     await verifyVite(vite, tarballs, browsers);
   }
 } finally {

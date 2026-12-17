@@ -1,22 +1,25 @@
+import { startConsumerProcess, waitForProcessClose } from './consumer-process-tree.ts';
+import { relativePathWithin } from '../lib/relative-path-within.ts';
+import { pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
+import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
+import { findPackageJSON } from 'node:module';
+import { readdirSync } from 'node:fs';
+import { createServer } from 'node:net';
+
+/** Fixture installs must not execute dependency scripts or request npm audit data. */
+export const CONSUMER_NPM_FLAGS = ['--ignore-scripts', '--no-audit', '--no-fund'] as const;
+
 /**
  * consumer-packaged-process.ts — the subprocess and port primitives of the
- * packed-artifact consumer harness (tools/release/consumer-packaged-shared.ts).
+ * packed-artifact consumer harness (tools/release/consumer-packaged-native.ts).
  *
  * One bounded subprocess runner shared by every packaged consumer
  * leg, the consumers' convenience runners, the ephemeral-port reservation, and
  * the hermetic-resolution check that keeps a scratch consumer resolving through
  * its own node_modules instead of back into the repository.
  */
-
-import { createServer } from 'node:net';
-import { readdirSync } from 'node:fs';
-import { findPackageJSON } from 'node:module';
-import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
-import { readFile, realpath } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { relativePathWithin } from '../lib/relative-path-within.ts';
-import { startConsumerProcess, waitForProcessClose } from './consumer-process-tree.ts';
 
 export const repoRoot = resolve(import.meta.dirname!, '../..');
 
@@ -42,6 +45,7 @@ export async function assertInstalledDevServerOverrides(consumer: string): Promi
 // Staging, the install, server probes and teardown share one session and ordering
 // contract. The artifact checks consume only files and leave that lifecycle here.
 
+export const NPM_INSTALL_TIMEOUT_MS = 20 * 60_000;
 export const BUILD_TIMEOUT_MS = 10 * 60_000;
 export const TYPES_TIMEOUT_MS = 5 * 60_000;
 export const SERVER_READY_TIMEOUT_MS = 3 * 60_000;
@@ -61,7 +65,7 @@ export interface ProcessRunResult {
   timedOut?: boolean;
 }
 
-export interface ProcessRunOptions {
+interface ProcessRunOptions {
   /** Stop the process tree after this many ms (defaults to the build deadline). */
   timeoutMs?: number;
   /** Merged over the parent environment (node-command semantics). */
@@ -91,21 +95,6 @@ export async function runProcess(
     };
   }
   return { success: status.code === 0, output: child.output(), timedOut: false };
-}
-
-/**
- * The consumer harnesses' one convenience runner: `runProcess` with the
- * timeout/env knobs in a single options object. Every consumer script used to
- * carry its own pass-through `run(...)` re-spelling this call (and two of them
- * disagreed on the parameter order).
- */
-export function runConsumer(
-  command: string,
-  args: string[],
-  cwd: string,
-  options: ProcessRunOptions = {},
-): Promise<ProcessRunResult> {
-  return runProcess(command, args, cwd, options);
 }
 
 /**
@@ -179,4 +168,35 @@ function dependencyPaths(nodeModules: string): string[] {
     }
   }
   return candidates;
+}
+
+/** Drive an existing product suite against an isolated installed app. */
+export async function runPackedBrowsers(
+  cwd: string,
+  script: string,
+  url: string,
+  outputDir: string,
+  {
+    args = [],
+    variant = 'production',
+  }: { args?: string[]; variant?: 'dev' | 'ui' | 'production' | 'unocss' | 'unocss-dev' } = {},
+) {
+  const result = await runProcess(
+    'pnpm',
+    ['run', script, '--output', outputDir, ...args],
+    join(repoRoot, cwd),
+    {
+      timeoutMs: BROWSER_TIMEOUT_MS,
+      env: { OE_PACKED_SERVER_PORT: new URL(url).port, OE_PACKED_VARIANT: variant },
+    },
+  );
+  if (!result.success) {
+    const kind = result.timedOut
+      ? 'PROBE-TIMEOUT'
+      : /Timeout \d+ms exceeded|Test timeout|Timed out/i.test(result.output)
+        ? 'PROBE-WAIT-TIMEOUT'
+        : 'ASSERTION-FAILURE';
+    throw new Error(`[${kind}] ${cwd} ${variant} ${url}\n${result.output}`);
+  }
+  console.log(result.output);
 }

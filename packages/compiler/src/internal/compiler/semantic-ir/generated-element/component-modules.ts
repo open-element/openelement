@@ -30,8 +30,8 @@ import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
 import { typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import type { IrDiagnostic } from '../types.ts';
-import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
-import { componentProjectsChildren } from '../generated-leaf/structure.ts';
+import type { ExternalComponentTarget } from '../generated-leaf/emission-context.ts';
+import { componentProjectsChildren } from '../generated-leaf/structure-emission-view.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
   GENERATED_ELEMENT_IMPORT_CLASSIFIER,

@@ -1,8 +1,8 @@
 /** Decode the Board fixture’s SSR, claim and update slots through trace-mapping. */
 
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
@@ -187,9 +187,11 @@ describe('M08 S2 acceptance — independent source-map decode', () => {
   });
 
   test('the consumer is the pinned trace-mapping and the map carries the authored Board', () => {
-    const require = createRequire(import.meta.url);
     const manifest = JSON.parse(
-      readFileSync(require.resolve('@jridgewell/trace-mapping/package.json'), 'utf8'),
+      readFileSync(
+        fileURLToPath(import.meta.resolve('@jridgewell/trace-mapping/package.json')),
+        'utf8',
+      ),
     ) as { version: string };
     expect(manifest.version).toBe('0.3.31');
 

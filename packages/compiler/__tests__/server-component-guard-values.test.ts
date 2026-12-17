@@ -1,7 +1,9 @@
-import ts from 'typescript';
-import { expect, test } from 'vitest';
-import { __h, __t } from '../../element/src/server.ts';
+import { loadPage, setupSuite, teardownSuite } from './server-component-composition-testlib.ts';
+import { beforeAll, afterAll, expect, test } from 'vitest';
 import { compileServerComponentModule } from '../src/internal/compiler/semantic-core/server-component.ts';
+
+beforeAll(setupSuite);
+afterAll(teardownSuite);
 
 const FILE = '/app/routes/value-guard.tsx';
 
@@ -21,23 +23,11 @@ export function Page(props: {
 
 const textReturns = ["'prefix-' + title", '`prefix-${title}`'];
 
-test.each(textReturns)('server escapes a guarded text return written as %s', (expression) => {
+test.each(textReturns)('server escapes a guarded text return written as %s', async (expression) => {
   const authored = source.replace("'prefix-' + title", expression);
   const artifact = compileServerComponentModule(authored, FILE)!;
   expect(artifact.code).not.toContain('customElements');
-  const js = ts.transpileModule(artifact.code, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const exports: Record<string, (props: unknown) => string> = {};
-  Function(
-    'exports',
-    'require',
-    js,
-  )(exports, (specifier: string) => {
-    expect(specifier).toBe('@openelement/element/server');
-    return { __h, __t };
-  });
-  const page = exports.Page!;
+  const page = await loadPage(artifact.code);
   const reads: string[] = [];
   let url = '/safe?x=1&y=2';
   const read = () => {

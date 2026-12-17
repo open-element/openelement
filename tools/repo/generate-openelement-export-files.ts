@@ -16,7 +16,7 @@
 
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import process from 'node:process';
-import { spawnCommand } from './node-command.ts';
+import { spawnCommand } from '../lib/node-command.ts';
 
 async function readJson<T = unknown>(path: string | URL): Promise<T> {
   return JSON.parse(await readFile(path, 'utf8')) as T;

@@ -1,3 +1,4 @@
+import { sitemapXml } from '../application/sitemap.ts';
 import { checkOutput, emit } from '../output.js';
 import { escapeHtml as text, trustedHtml, wrapInDocument } from '@openelement/element/html';
 import { hash } from 'node:crypto';
@@ -233,12 +234,9 @@ export async function writeSite(articles, options) {
     for (const [name, data] of index.files) files.set('pagefind/' + name, data);
   }
   if (origin) {
-    const urls = index.map(
-      ({ href }) => `  <url><loc>${text(canonicalUrl(options, href))}</loc></url>`,
-    );
     files.set(
       'sitemap.xml',
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,
+      sitemapXml(index.map(({ href }) => ({ loc: canonicalUrl(options, href) }))) + '\n',
     );
   }
   files.set('articles.json', JSON.stringify(index));
@@ -246,22 +244,34 @@ export async function writeSite(articles, options) {
   files.set('oros.js', await asset('../oros.js'));
   files.set('oros.css', await buildTheme(options));
   const pendingScripts = new Set(scripts);
+  async function addAsset(name, source) {
+    if (
+      files.has(name) ||
+      name === state ||
+      /^(?:oros\.css$|pagefind(?:\/|$)|agent-docs(?:\/|\.json$))/.test(name) ||
+      name.split('/').includes('..')
+    )
+      throw Error('Oros: conflicting asset ' + name);
+    pendingScripts.delete(base + name);
+    files.set(name, await readFile(source));
+  }
   if (assets) {
     for (const entry of await readdir(assets, { recursive: true, withFileTypes: true })) {
       if (entry.isDirectory()) continue;
       const source = join(entry.parentPath, entry.name);
       const name = relative(assets, source).replaceAll('\\', '/');
-      if (
-        !entry.isFile() ||
-        files.has(name) ||
-        name === state ||
-        /^(?:oros\.css$|pagefind(?:\/|$)|agent-docs(?:\/|\.json$))/.test(name) ||
-        name.split('/').includes('..')
-      )
-        throw Error('Oros: conflicting asset ' + name);
-      pendingScripts.delete(base + name);
-      files.set(name, await readFile(source));
+      if (!entry.isFile()) throw Error('Oros: conflicting asset ' + name);
+      await addAsset(name, source);
     }
+  }
+  for (const [name, source] of Object.entries(options.assetFiles ?? {})) {
+    if (
+      !/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(name) ||
+      !(source instanceof URL) ||
+      source.protocol !== 'file:'
+    )
+      throw Error('Oros: invalid local asset ' + name);
+    await addAsset(name, source);
   }
 
   if (pendingScripts.size)

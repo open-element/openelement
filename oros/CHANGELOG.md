@@ -1,5 +1,14 @@
 # Oros by openElement
 
+## 0.1.2
+
+Oros can now build documentation inside an existing openElement Router
+application. Keep your routes, components and Vite configuration. Run
+`oros content` to generate content modules or `oros content --check` to
+check them without writing. The application build can preload fonts, index
+pages for search, generate a sitemap and prepare static output for Pages.
+The standalone documentation workflow remains available.
+
 ## 0.1.1
 
 Set `cleanCanonicalUrls: true` for hosts that redirect HTML files to clean

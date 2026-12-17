@@ -1,14 +1,13 @@
-import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { renderDiagnostics } from '@openelement/oros/reference';
-import { errorCodes } from '../app/data/_generated-error-codes.ts';
+import { errorCodes } from '../app/data/diagnostics.ts';
 import {
   compilerRecovery,
   recoveryFor,
   runtimeSpecific,
   runtimeStages,
 } from '../app/site-ui/error-recovery.ts';
-import { buildErrorCodes, renderErrorCodesModule } from '../tools/generate-error-codes.ts';
+import { buildErrorCodes } from '../../tools/repo/error-codes.ts';
 
 test('all generated codes have bilingual guidance and undocumented runtime codes have meanings', () => {
   expect(Object.keys(compilerRecovery).sort()).toEqual(
@@ -50,16 +49,10 @@ test('the published catalog has unique anchors and source messages for compiler 
   }
 });
 
-test('the artifact consumed by /errors is current and two generations agree', async () => {
-  const [first, second, onDisk] = await Promise.all([
-    buildErrorCodes(),
-    buildErrorCodes(),
-    readFile(new URL('../app/data/_generated-error-codes.ts', import.meta.url), 'utf8'),
-  ]);
-  expect(first.failures).toEqual([]);
-  expect(second.failures).toEqual([]);
-  expect(renderErrorCodesModule(first)).toBe(renderErrorCodesModule(second));
-  expect(onDisk).toBe(renderErrorCodesModule(first));
+test('the published error documentation agrees with code and recovery guidance', async () => {
+  const { failures, ...records } = await buildErrorCodes();
+  expect(failures).toEqual([]);
+  expect(records).toEqual(errorCodes);
 }, 15_000);
 
 test('diagnostics reject unsafe recovery URLs and conflicting advice on a shared anchor', () => {

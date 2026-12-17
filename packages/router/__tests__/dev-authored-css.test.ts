@@ -20,7 +20,7 @@ import {
 import type { BrowserEngine } from 'playwright-core';
 import type { ViteDevServer } from 'vite';
 import { styleRequestModuleId } from '../src/vite/internal/style-requests.ts';
-import { styleAssetGraphId } from '../src/vite/internal/style-assets.ts';
+import { styleAssetGraphId } from '../src/vite/internal/style-assets-identity.ts';
 import { openElement } from '../src/vite/app-vite.ts';
 import { VIRTUAL_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 import { STYLE_SHEET_READY } from '@openelement/protocol/style-sheet';

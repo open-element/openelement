@@ -10,7 +10,7 @@ import { REPOSITORY_URL } from '#site-ui/open-layout-navigation.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import { HISTORICAL_PRERELEASE_VERSION, OPENELEMENT_VERSION } from '../../data/version.ts';
 import { releaseStatus } from '../../data/release-status.ts';
-import { installCommand } from '../../data/_generated-install-command.ts';
+import { installCommand } from '../../data/install.ts';
 import { homeHeroCodeHtml } from '../../data/_generated-page-code.ts';
 import {
   DOC_FIGURE_GZIP_COMMAND,

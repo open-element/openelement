@@ -222,7 +222,7 @@ test('the package declares exactly one shipped engine adapter', () => {
   for (const entry of readdirSync(SIGNAL_SRC_DIR, { withFileTypes: true })) {
     if (entry.isFile()) entries.push(entry.name);
   }
-  expect(entries.sort()).toEqual(['framework.ts', 'index.ts', 'preact-engine.ts', 'types.ts']);
+  expect(entries.sort()).toEqual(['index.ts', 'preact-engine.ts', 'types.ts']);
 });
 
 test('the test engine is not part of the publish surface', async () => {
