@@ -14,6 +14,11 @@ html {
   visibility: visible !important;
 }
 
+/* Grow rem-based type and spacing together on large screens. */
+@media screen and (min-width: 90em) {
+  html { font-size: clamp(100%, 55% + 0.5vw, 150%) }
+}
+
 body {
   background: var(--color-background);
   color: var(--color-foreground);
@@ -92,11 +97,8 @@ html[data-theme="light"],
      accents. */
   --font-mono: 'JetBrains Mono Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace;
   --font-serif: 'Instrument Serif', 'Songti SC', 'Noto Serif CJK SC', serif;
-  /* Site layout constants, re-homed from the retired ui sheet: page-level
-     measures, not component tokens. rem-exact values of the retired px. */
-  --site-container: 70rem; /* 1120px */
-  --site-container-wide: 77.5rem; /* 1240px */
-  --site-container-reading: 47.5rem; /* 760px */
+  --site-container-wide: clamp(77.5rem, 88vw, 104rem);
+  --site-container-reading: 47.5rem;
   /* Theme-invariant inks the linked authored layer (www/assets/site-chrome.css)
      consumes by name. That sheet is scanned by the site theme-token gate, so
      its bare palette citations live HERE, in the site alias layer, never at

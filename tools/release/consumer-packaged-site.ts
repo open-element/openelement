@@ -167,7 +167,13 @@ async function verifyDocumentation(output: string) {
         assert.doesNotMatch(await page.locator('pagefind-results').innerText(), /Terminalnpx/i);
         const desktop = await browser.newPage({ colorScheme: 'light' });
         desktop.setDefaultTimeout(8000);
+        await desktop.setViewportSize({ width: 1920, height: 1080 });
+        await desktop.goto(server.origin + '/');
+        const home = await desktop.locator('.oros-home').boundingBox();
+        assert.ok(home && home.width > 1920 * 0.8);
         await desktop.goto(server.origin + '/reference.html');
+        const article = await desktop.locator('main').boundingBox();
+        assert.ok(article && article.width > 1920 * 0.5);
         const trigger = desktop.locator('pagefind-modal-trigger button');
         const background = (element: Element) => getComputedStyle(element).backgroundColor;
         const light = await trigger.evaluate(background);

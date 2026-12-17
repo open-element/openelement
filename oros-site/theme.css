@@ -68,8 +68,19 @@ pagefind-modal:has(.pf-error) .search-failure { @apply block }
   .terminal .line > span { text-indent: 0 }
 }
 
+/* Grow rem-based type and spacing together on large screens. */
+@media screen and (min-width: 90em) {
+  html { font-size: clamp(100%, 55% + 0.5vw, 150%) }
+}
+@media screen and (min-width: 88rem) {
+  .oros-layout {
+    grid-template-columns: var(--rail) minmax(0, 1fr) clamp(16rem, 18vw, 19rem);
+    max-width: 108rem;
+    margin-inline: auto;
+  }
+}
 .oros-home {
-  @apply grid grid-cols-[5fr_4fr] max-w-6xl gap-x-10 items-center px-10 pt-16;
+  @apply grid grid-cols-[5fr_4fr] max-w-[clamp(72rem,86vw,100rem)] gap-x-10 items-center px-10 pt-16;
 }
 .oros-home::before {
   content: "";

@@ -200,7 +200,7 @@ for (const locale of locales) {
 }
 
 test('the hero sample never wraps and scrolls instead of breaking the page', async ({ page }) => {
-  for (const width of [1440, 1024, 768, 390, 320]) {
+  for (const width of [1920, 1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     const pre = page.locator('.page-home .home-source pre');
@@ -211,28 +211,27 @@ test('the hero sample never wraps and scrolls instead of breaking the page', asy
       pageWidth: document.documentElement.scrollWidth,
       codeWidth: pre.scrollWidth,
       codeClientWidth: pre.clientWidth,
+      lineHeight: Number.parseFloat(getComputedStyle(pre).lineHeight),
       maxHeight: getComputedStyle(pre).maxHeight,
       padding: Number.parseFloat(getComputedStyle(pre).paddingTop),
     }));
     expect(metrics.pageWidth).toBe(width);
     expect(metrics.padding).toBeGreaterThan(0);
-    if (width === 1440) {
+    if (width >= 1440) {
+      const hero = await page.locator('.home-hero-grid').boundingBox();
+      expect(hero!.width).toBeGreaterThan(width * 0.8);
       // Desktop has room for the ~72-column excerpt: no horizontal scroll.
       expect(metrics.codeWidth).toBe(metrics.codeClientWidth);
     } else if (width <= 390) {
       // Phone widths scroll the sample; the page itself must not widen.
       expect(metrics.codeWidth).toBeGreaterThan(metrics.codeClientWidth);
     }
-    // The visible window is exactly 12 lines on desktop/tablet (12 x 18px
-    // line box plus the 0.9rem top padding; no bottom padding, so line 13 is
-    // not clipped through its glyphs) and eight lines on the phone tier.
-    // WebKit serializes the computed rem cap with float noise
-    // (230.39999px), so compare the numeric value rather than the string.
-    if (width <= 640) {
-      expect(Number.parseFloat(metrics.maxHeight)).toBeCloseTo(158.4, 2);
-    } else {
-      expect(Number.parseFloat(metrics.maxHeight)).toBeCloseTo(230.4, 2);
-    }
+    // The sample must end on a full line at every font size.
+    const lines = width <= 640 ? 8 : 12;
+    expect(Number.parseFloat(metrics.maxHeight)).toBeCloseTo(
+      lines * metrics.lineHeight + metrics.padding,
+      2,
+    );
   }
 });
 

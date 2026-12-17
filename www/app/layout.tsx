@@ -179,7 +179,7 @@ function Layout(props: {
         class='oe-site-header sticky top-0 z-[100] border-b border-border bg-(--nav-bg) transition-[background,border-color,box-shadow,padding] duration-[320ms] ease-out print:hidden!'
         data-pagefind-ignore
       >
-        <div class='oe-header-inner mx-auto flex w-full max-w-[1312px] min-h-(--nav-height) items-center gap-1 px-3 min-[481px]:gap-2 min-[481px]:px-4 min-[900px]:gap-3 min-[1121px]:gap-6 min-[1121px]:px-[clamp(1.25rem,3.5vw,2.25rem)]'>
+        <div class='oe-header-inner mx-auto flex w-full max-w-[calc(var(--site-container-wide)+4.5rem)] min-h-(--nav-height) items-center gap-1 px-3 min-[481px]:gap-2 min-[481px]:px-4 min-[900px]:gap-3 min-[1121px]:gap-6 min-[1121px]:px-[clamp(1.25rem,3.5vw,2.25rem)]'>
           <a
             class='oe-brand group inline-flex min-h-10 w-fit shrink-0 items-center gap-2 bg-transparent text-(length:--text-sm) font-extrabold tracking-[-0.045em] text-foreground no-underline whitespace-nowrap focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[3px]'
             href={homeHrefCanonical.value}

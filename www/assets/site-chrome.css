@@ -2418,7 +2418,7 @@ open-reading-shell {
 /* Long-form Markdown uses one measure for its intro, sections and pager.
    Registry and project shells keep their wider tracks for structured content. */
 open-reading-shell:has(.reading-body > slot > .article-content) {
-  --reading-measure: 40rem;
+  --reading-measure: clamp(40rem, 46vw, 48rem);
 }
 
 open-reading-shell .main {
@@ -2441,7 +2441,7 @@ open-reading-shell:not([rail]) .main {
 @media (min-width: 901px) {
   open-reading-shell[rail] .main {
     display: grid;
-    grid-template-columns: minmax(0, var(--reading-measure, 820px)) 220px;
+    grid-template-columns: minmax(0, var(--reading-measure, 1fr)) 13.75rem;
     column-gap: clamp(1.5rem, 3vw, 2.5rem);
   }
 
@@ -2471,7 +2471,7 @@ open-reading-shell:not([rail]) .main {
 
   .oe-content-frame:has(> nav:not([hidden])) open-reading-shell[rail]:has(.article-content) .main {
     grid-template-columns: minmax(0, var(--reading-measure)) clamp(9.5rem, 17vw, 13.75rem);
-    justify-content: end;
+    justify-content: center;
   }
 }
 
@@ -2712,7 +2712,7 @@ open-page-rail {
 
 /* Inline tokens carry no break opportunity; the article column measured
    wider than the viewport at 390px (the `csp` token landed at 417px). */
-.article-content h2 {
+.article-content :is(h2, h3) {
   overflow-wrap: anywhere;
 }
 
@@ -3018,6 +3018,7 @@ open-registry-lookup button[type='submit']:focus-visible {
 
   .page-errors #runtime-codes > article {
     > p {
+      overflow-wrap: anywhere;
       max-width: 68ch;
       margin-block: calc(var(--spacing) * 2) 0;
       color: var(--color-muted-foreground);
@@ -3766,13 +3767,13 @@ open-code-block::part(copy):hover {
 
 /* ── Reading shell (article chrome, breadcrumbs, rail, pager) ───────────── */
 open-reading-shell .shell {
-  width: min(1180px, calc(100% - 2rem));
+  width: min(var(--site-container-wide), calc(100% - 2rem));
   margin-inline: auto;
   padding: clamp(2rem, 4.5vh, 3.25rem) 0 clamp(3.5rem, 8vh, 6rem);
 }
 
 open-reading-shell:not([rail]) .main {
-  max-width: 760px;
+  max-width: var(--site-container-reading);
 }
 
 open-reading-shell .meta {
