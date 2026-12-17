@@ -12,6 +12,23 @@ export function Header(p: { content: TrustedHtml; identity: string }) {
   return <header data-header={p.identity} innerHTML={p.content} trustedHtml />;
 }
 
+export function Brand(p: { title: string }) {
+  return (
+    <span class='oros-brand' title={p.title}>
+      {p.title}
+    </span>
+  );
+}
+
+export function Languages(p: { label: string; content: TrustedHtml }) {
+  return (
+    <details class='oros-languages'>
+      <summary>{p.label}</summary>
+      <div innerHTML={p.content} trustedHtml />
+    </details>
+  );
+}
+
 export function Search(p: { label: string }) {
   return <pagefind-modal-trigger placeholder={p.label} />;
 }

@@ -75,6 +75,7 @@ export const OPENELEMENT_EXPORT_FILES: Record<string, Record<string, string>> = 
     'open-dropdown': 'src/open-dropdown.tsx',
     'open-input': 'src/open-input.tsx',
     'open-theme-toggle': 'src/open-theme-toggle.tsx',
+    'site-header.css': 'src/site-header.css',
     theme: 'src/theme-contract.ts',
     'theme.css': 'src/theme.css',
   },

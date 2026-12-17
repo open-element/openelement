@@ -15,6 +15,14 @@ share semantic color roles from `@openelement/ui/theme.css`. See
 npm install @openelement/ui
 ```
 
+## Site header
+
+Import `@openelement/ui/site-header.css` for a responsive native header.
+Use `.oe-header-inner` around an `.oe-brand`, optional primary `nav` and
+`.oe-header-actions`. A renderer that owns the header can put
+`.oe-header-identity` directly inside it instead. Keep links, search and
+menu behavior in the host application.
+
 ## Components
 
 | Component         | Tag                 | Notes                                                            |

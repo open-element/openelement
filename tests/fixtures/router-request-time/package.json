@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.59.1",
-    "vite": "8.1.6"
+    "vite": "8.1.7"
   },
   "imports": {
     "#app/*": "./app/*"

@@ -28,13 +28,49 @@ async function run(cwd: string, command: string, ...args: string[]) {
 
 async function verifyDocumentation(output: string) {
   const server = await serveStatic(output);
+  const fixture = await serveStatic(join(root, 'rtl'));
   try {
     for (const engine of [chromium, firefox, webkit]) {
       const browser = await engine.launch();
       try {
+        for (const javaScriptEnabled of [true, false]) {
+          const reader = await browser.newPage({ javaScriptEnabled, hasTouch: true });
+          reader.setDefaultTimeout(8000);
+          for (const [width, height] of [
+            [320, 640],
+            [640, 320],
+          ] as const) {
+            await reader.setViewportSize({ width, height });
+            await reader.goto(fixture.origin + '/ar-EG.html');
+            const trigger = reader.locator('.oros-languages summary');
+            await trigger.tap();
+            const links = reader.locator('.oros-languages a:visible');
+            assert.equal(await links.count(), 2);
+            assert.equal(await reader.evaluate(() => document.documentElement.scrollWidth), width);
+            for (const link of await links.all()) {
+              const box = await link.boundingBox();
+              assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.height >= 44);
+            }
+            if (javaScriptEnabled) {
+              await reader.keyboard.press('Escape');
+              assert.equal(await links.count(), 0);
+              assert.ok(await trigger.evaluate((el) => el === document.activeElement));
+            }
+          }
+          await reader.close();
+        }
         const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
         page.setDefaultTimeout(8000);
         await page.goto(server.origin + '/zh/guide.html');
+        await page.locator('pagefind-modal-trigger button').waitFor();
+        const header = page.locator('header');
+        assert.equal((await header.boundingBox())?.height, 64);
+        const targets = await header
+          .locator('a:visible, button:visible')
+          .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().toJSON()));
+        for (const { left, right, width, height } of targets) {
+          assert.ok(left >= 0 && right <= 320 && width >= 44 && height >= 44);
+        }
         const sidebar = await page.locator('.oros-pages').elementHandle();
         assert.ok(sidebar);
         const description = page.locator('meta[name="description"]');
@@ -62,7 +98,7 @@ async function verifyDocumentation(output: string) {
           );
         };
         await page.evaluate(() =>
-          document.querySelector<HTMLAnchorElement>('header a.brand')!.focus(),
+          document.querySelector<HTMLAnchorElement>('header a.oe-brand')!.focus(),
         );
         await page.keyboard.press('Enter');
         await sameDocument('');
@@ -167,7 +203,17 @@ async function verifyDocumentation(output: string) {
         assert.doesNotMatch(await page.locator('pagefind-results').innerText(), /Terminalnpx/i);
         const desktop = await browser.newPage({ colorScheme: 'light' });
         desktop.setDefaultTimeout(8000);
+        const rootSize = () =>
+          desktop.evaluate(() => getComputedStyle(document.documentElement).fontSize);
+        const defaultSize = await rootSize();
+        await desktop.setViewportSize({ width: 1920, height: 1080 });
+        await desktop.goto(server.origin + '/');
+        assert.equal(await rootSize(), defaultSize);
+        const home = await desktop.locator('.oros-home > ul').boundingBox();
+        assert.ok(home && home.width > 1920 * 0.8);
         await desktop.goto(server.origin + '/reference.html');
+        const article = await desktop.locator('main').boundingBox();
+        assert.ok(article && article.width > 1920 * 0.5);
         const trigger = desktop.locator('pagefind-modal-trigger button');
         const background = (element: Element) => getComputedStyle(element).backgroundColor;
         const light = await trigger.evaluate(background);
@@ -322,6 +368,7 @@ async function verifyDocumentation(output: string) {
       }
     }
   } finally {
+    await fixture.close();
     await server.close();
   }
 }
@@ -367,7 +414,7 @@ try {
   const oros = tarballPath(orosPackage);
   const built = await runProcess(
     process.execPath,
-    ['tools/release/consumer-packaged-oros-site.ts'],
+    ['tools/release/consumer-packaged-oros-site.ts', join(root, 'rtl')],
     repoRoot,
     { env: { OROS_ARCHIVE: oros }, timeoutMs: 300_000 },
   );

@@ -477,7 +477,7 @@ export function RoadmapPage(props: {
         </section>
 
         <nav
-          class='flex flex-wrap gap-3 w-[min(1180px,calc(100%_-_3rem))] mt-[clamp(2.5rem,6vh,4.5rem)] mx-auto mb-0 pb-[clamp(2.5rem,6vh,4rem)]'
+          class='flex flex-wrap gap-3 w-[min(var(--site-container-wide),calc(100%_-_3rem))] mt-[clamp(2.5rem,6vh,4.5rem)] mx-auto mb-0 pb-[clamp(2.5rem,6vh,4rem)]'
           slot='footer'
         >
           <open-button href={props.architectureHref}>{props.architecture}</open-button>

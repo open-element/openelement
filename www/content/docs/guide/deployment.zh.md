@@ -131,7 +131,7 @@ npm 与 Bun 1.4+ 读取根目录 `package.json` 中的嵌套 `overrides`。合�
   "overrides": {
     "@hono/vite-dev-server": {
       "@hono/node-server": "2.1.6",
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     }
   }
 }
@@ -142,7 +142,7 @@ pnpm 12 读取根目录 `pnpm-workspace.yaml` 中的 `overrides`。合并以下�
 ```text
 overrides:
   '@hono/vite-dev-server>@hono/node-server': 2.1.6
-  '@hono/vite-dev-server>minimatch': 11.0.8
+  '@hono/vite-dev-server>minimatch': 11.0.10
 ```
 
 Yarn 4 读取根目录 `package.json` 中的 `resolutions`。合并以下配置，再运行 `yarn install`。
@@ -151,7 +151,7 @@ Yarn 4 读取根目录 `package.json` 中的 `resolutions`。合并以下配置�
 {
   "resolutions": {
     "@hono/vite-dev-server/@hono/node-server": "2.1.6",
-    "@hono/vite-dev-server/minimatch": "11.0.8"
+    "@hono/vite-dev-server/minimatch": "11.0.10"
   }
 }
 ```

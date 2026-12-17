@@ -71,7 +71,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   // from it, so a floating or absent pin is a TS2591 the user meets first.
   expect(/^\d+\.\d+\.\d+$/.test(manifest.devDependencies['@types/node'])).toBeTruthy();
   expect(manifest.devDependencies['vite-plus']).toEqual(undefined);
-  expect(manifest.devDependencies['vite']).toEqual('8.1.6');
+  expect(manifest.devDependencies['vite']).toEqual('8.1.7');
   expect(Object.keys(manifest.scripts).sort()).toEqual([
     'build',
     'dev',
@@ -318,15 +318,15 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
   expect(templates['openelement.config.ts']).toContain('tailwind: { theme: [');
   expect(templates['pnpm-workspace.yaml']).toEqual(
     'overrides:\n  "@hono/vite-dev-server>@hono/node-server": 2.1.6\n' +
-      '  "@hono/vite-dev-server>minimatch": 11.0.8\n',
+      '  "@hono/vite-dev-server>minimatch": 11.0.10\n',
   );
   const generatedManifest = JSON.parse(templates['package.json']!);
   expect(generatedManifest.overrides).toEqual({
-    '@hono/vite-dev-server': { '@hono/node-server': '2.1.6', minimatch: '11.0.8' },
+    '@hono/vite-dev-server': { '@hono/node-server': '2.1.6', minimatch: '11.0.10' },
   });
   expect(generatedManifest.resolutions).toEqual({
     '@hono/vite-dev-server/@hono/node-server': '2.1.6',
-    '@hono/vite-dev-server/minimatch': '11.0.8',
+    '@hono/vite-dev-server/minimatch': '11.0.10',
   });
   const home = templates['app/routes/index.tsx'];
   expect(home).toContain('Edit <code class="font-mono text-brand">app/routes/index.tsx</code>');

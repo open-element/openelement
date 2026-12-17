@@ -1,4 +1,5 @@
 @import "@openelement/oros/highlight.css";
+@import "@openelement/ui/site-header.css";
 
 /*
  * Document-level site styles. The document-only chrome sheet is linked before
@@ -92,11 +93,9 @@ html[data-theme="light"],
      accents. */
   --font-mono: 'JetBrains Mono Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace;
   --font-serif: 'Instrument Serif', 'Songti SC', 'Noto Serif CJK SC', serif;
-  /* Site layout constants, re-homed from the retired ui sheet: page-level
-     measures, not component tokens. rem-exact values of the retired px. */
-  --site-container: 70rem; /* 1120px */
-  --site-container-wide: 77.5rem; /* 1240px */
-  --site-container-reading: 47.5rem; /* 760px */
+  --site-gutter: clamp(1.125rem, 5vw, 8rem);
+  --site-container-wide: calc(100% - 2 * var(--site-gutter));
+  --site-container-reading: 47.5rem;
   /* Theme-invariant inks the linked authored layer (www/assets/site-chrome.css)
      consumes by name. That sheet is scanned by the site theme-token gate, so
      its bare palette citations live HERE, in the site alias layer, never at

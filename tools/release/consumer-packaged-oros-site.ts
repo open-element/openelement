@@ -22,6 +22,10 @@ try {
     await cp(join(source, file), join(tmp, file), { recursive: true });
   const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
   manifest.devDependencies['@openelement/oros'] = 'file:' + packed;
+  // The official header consumes UI's CSS. Ordinary Oros projects need no UI package.
+  execFileSync('pnpm', ['pack', '--pack-destination', tmp], { cwd: join(root, 'packages/ui') });
+  const ui = JSON.parse(await readFile(join(root, 'packages/ui/package.json'), 'utf8'));
+  manifest.devDependencies['@openelement/ui'] = 'file:./openelement-ui-' + ui.version + '.tgz';
   await writeFile(join(tmp, 'package.json'), JSON.stringify(manifest));
   execFileSync('npm', ['install', ...CONSUMER_NPM_FLAGS], { cwd: tmp, stdio: 'inherit' });
   for (const view of ['shell', 'reference-view']) {
@@ -35,7 +39,7 @@ try {
   execFileSync('npm', ['run', 'build'], { cwd: tmp, stdio: 'inherit' });
   const dist = join(tmp, 'dist');
   const css = await readFile(join(dist, 'oros.css'), 'utf8');
-  assert.match(css, /\.identity[,{]/);
+  assert.match(css, /\.oe-header-identity/);
   assert.doesNotMatch(css, /@(?:apply|theme|reference|import)\b/);
   const pages: { lang: string; href: string; outline: { id: string }[] }[] = JSON.parse(
     await readFile(join(dist, 'articles.json'), 'utf8'),
@@ -131,30 +135,38 @@ try {
     for (const { id } of outline) assert.ok(ids.includes(id), id);
   }
   assert.equal(canonicals.size, 0);
-  await writeFile(join(tmp, 'rtl.md'), '---\nlang: ar-EG\n---\n\n# دليل\n\n## مثال\n');
+  for (const lang of ['ar-EG', 'en', 'zh']) {
+    await writeFile(
+      join(tmp, lang + '.md'),
+      `---\nlang: ${lang}\ntranslationKey: start\n---\n\n# دليل\n\n## مثال\n`,
+    );
+  }
   execFileSync(
     process.execPath,
     [
       '--input-type=module',
       '-e',
       `import { buildSite } from '@openelement/oros/generator';
-       await buildSite({ input: ['rtl.md'], output: 'rtl', origin: 'https://example.org', labels: {
+       await buildSite({ input: ['ar-EG.md', 'en.md', 'zh.md'], title: 'Long <tag> brand '.repeat(20), output: 'rtl', origin: 'https://example.org', labels: {
          ar: { pages: 'وثائق <tag>' }, 'ar-EG': { copy: 'نسخ "><img>' }
        } });`,
     ],
     { cwd: tmp },
   );
-  const rtl = await readFile(join(tmp, 'rtl/rtl.html'), 'utf8');
+  const rtl = await readFile(join(tmp, 'rtl/ar-EG.html'), 'utf8');
   assert.equal(
     findTags(rtl)
       .find((tag) => tag.attributes.get('rel') === 'canonical')
       ?.attributes.get('href'),
-    'https://example.org/rtl.html',
+    'https://example.org/ar-EG.html',
   );
   assert.equal(findElements(rtl, 'html')[0]?.attributes.get('dir'), 'rtl');
+  assert.match(rtl, /class="oros-brand"/);
+  assert.match(rtl, /<details class="oros-languages">/);
   assert.ok(rtl.includes('وثائق &lt;tag&gt;') && rtl.includes('نسخ '));
   assert.ok(rtl.includes('On this page') && rtl.includes('Copy manually'));
   assert.doesNotMatch(rtl, /<(?:img|tag)>/);
+  if (process.argv[2]) await cp(join(tmp, 'rtl'), process.argv[2], { recursive: true });
   const target = join(source, 'dist');
   const stage = await mkdtemp(join(source, 'dist-stage-'));
   try {

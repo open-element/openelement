@@ -234,7 +234,7 @@ export function writeMatrixApp(
           '@openelement/compiler': staged.compilerTarball,
           '@openelement/router': staged.routerTarball,
           '@acme/leaf-kit': staged.packageTarball,
-          vite: '8.1.6',
+          vite: '8.1.7',
         },
         devDependencies: { '@hono/vite-dev-server': '0.25.3', hono: '>=5.0.0' },
         overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },

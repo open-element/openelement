@@ -49,16 +49,6 @@
   }
 }
 
-/* Keep the center of the header navigation independent of the control widths.
-   B3: the primary links stay present down to 900px (the header has room for
-   them at 1024 and 960); the disclosure takes over below that. */
-@media (width >= 900px) {
-  .oe-header-inner {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-  }
-}
-
 /* ─── open-search (the shell's search micro-island) ────────────────────── */
 
 /* Host box: the host tag is not authored markup; `contain: none` is the
@@ -333,31 +323,6 @@ open-search .oe-search-trigger:hover {
   color: var(--site-ink);
 }
 
-/* Both theme controls (the package toggle and the localized zh button) sit
- * on the same hairline chip in both locales. */
-open-theme-toggle {
-  color: var(--site-ink);
-}
-
-open-theme-toggle::part(toggle) {
-  width: 2.375rem;
-  height: 2.375rem;
-  border-color: var(--site-hairline);
-  background: transparent;
-  box-shadow: none;
-  color: var(--site-ink);
-}
-
-open-theme-toggle::part(toggle):hover {
-  border-color: var(--site-hairline-strong);
-  background: color-mix(in srgb, var(--site-ink) 6%, transparent);
-}
-
-open-theme-toggle::part(toggle):focus-visible {
-  outline: 2px solid var(--site-ink);
-  outline-offset: 2px;
-}
-
 /* The localized zh control; the en side keeps the package toggle. Both tags
    are always rendered (structural parity) and `hidden` selects one — the
    explicit display:none rules are load-bearing because both hosts author
@@ -366,52 +331,9 @@ open-theme-toggle[hidden],
 .oe-theme-control[hidden] {
   display: none !important;
 }
-
-.oe-theme-control,
-.oe-theme-system {
-  display: inline-flex;
-  width: 2.375rem;
-  height: 2.375rem;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid var(--site-hairline);
-  border-radius: 50%;
-  background: transparent;
-  box-shadow: none;
-  color: var(--site-ink);
-  cursor: pointer;
-  transition:
-    color 150ms ease,
-    border-color 150ms ease,
-    background 150ms ease;
-}
-
-.oe-theme-control:hover,
-.oe-theme-system:hover {
-  border-color: var(--site-hairline-strong);
-  background: color-mix(in srgb, var(--site-ink) 6%, transparent);
-  color: var(--site-ink);
-}
-
 .oe-theme-control .oe-theme-icon {
   width: 1rem;
   height: 1rem;
-}
-
-/* X4: one named group around the two theme controls. The group's
-   aria-label states the current mode; the server renders the three localized
-   sentences on data rows and open-site-menu-controller.ts selects one. */
-.oe-theme-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.oe-theme-control:focus-visible,
-.oe-theme-system:focus-visible {
-  outline: 2px solid var(--site-ink);
-  outline-offset: 2px;
 }
 
 .oe-theme-system-glyph {
@@ -621,22 +543,6 @@ html[data-theme='light'] .oe-menu-appearance-moon {
   transform: translateY(25%) rotate(225deg);
 }
 
-@media (max-width: 520px) {
-  .oe-brand {
-    gap: 0.25rem;
-  }
-
-  .oe-brand-mark {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-
-  .oe-brand-mark svg {
-    width: 100%;
-    height: 100%;
-  }
-}
-
 /* The repository link is the one genuine new-tab link in the chrome, so it
    carries the external-arrow mark the internal continuation links do not. */
 .oe-header-repo {
@@ -839,35 +745,21 @@ open-search .search-popover:has(.search-results[data-scrollable])::after {
   text-decoration-color: var(--color-ring);
 }
 
-/* Compact gutters keep the wordmark and tools together on phone widths. */
-@media (max-width: 480px) {
-  .oe-header-inner {
-    gap: 0.125rem;
-    padding-inline: 0.375rem;
-  }
-
-  .oe-header-actions,
-  .oe-theme-controls {
-    gap: 0.125rem;
-  }
-
-  .oe-brand {
-    gap: 0.375rem;
-    font-size: var(--font-size-micro);
-  }
-
-  .oe-brand-mark,
-  .oe-brand-mark svg {
-    width: 1.75rem;
-    height: 1.75rem;
-  }
-}
-
 .oe-locale-short {
   display: none;
 }
 
-@media (max-width: 480px) {
+/* Let larger reader fonts switch to the compact header sooner. */
+.oe-site-header {
+  container-type: inline-size;
+}
+
+@container (width <= 30rem) {
+  .oe-header-actions .oe-menu-trigger {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .oe-locale-full {
     display: none;
   }
@@ -877,24 +769,7 @@ open-search .search-popover:has(.search-results[data-scrollable])::after {
   }
 }
 
-@media (max-width: 399px) {
-  .oe-header-actions,
-  .oe-theme-controls {
-    gap: 0.0625rem;
-  }
-
-  .oe-brand {
-    gap: 0.25rem;
-  }
-
-  .oe-brand-mark,
-  .oe-brand-mark svg {
-    width: 1.625rem;
-    height: 1.625rem;
-  }
-}
-
-@media (max-width: 389px) {
+@container (width < 24.375rem) {
   .oe-brand-name {
     display: none;
   }
@@ -902,24 +777,19 @@ open-search .search-popover:has(.search-results[data-scrollable])::after {
   .oe-brand {
     justify-content: center;
   }
-}
 
-/* One row at 320px leaves exactly six 44px actions beside the 44px brand. */
-@media (max-width: 359px) {
-  .oe-header-inner,
-  .oe-header-actions,
-  .oe-theme-controls {
-    gap: 0;
+  .oe-site-header .oe-header-inner {
+    padding-inline: min(0.375rem, 6px);
+    flex-wrap: wrap;
   }
-}
 
-@media (max-width: 480px), (pointer: coarse) {
-  .oe-header-inner
-    :is(.oe-brand, [data-locale-switch], .oe-theme-control, .oe-theme-system, .oe-header-repo, .oe-menu-trigger),
-  .oe-header-inner open-search button[part='trigger'],
-  .oe-header-inner open-theme-toggle::part(toggle) {
-    min-width: 44px;
-    min-height: 44px;
+  .oe-header-actions > a,
+  .oe-header-actions .oe-menu-trigger,
+  .oe-header-actions open-search button[part='trigger'],
+  .oe-header-actions .oe-theme-controls > button,
+  .oe-header-actions .oe-theme-controls open-theme-toggle::part(toggle) {
+    width: 44px;
+    padding-inline: 0;
   }
 }
 
@@ -945,7 +815,6 @@ html:not([data-js]) .home-counter-static {
 /* ─── Homepage body ─────────────────────────────────────────────────────── */
 
 .page-home {
-  --home-gutter: clamp(1.125rem, 3.5vw, 2.5rem);
   --home-rule: var(--site-hairline);
   --home-rule-strong: var(--site-hairline-strong);
   background: var(--site-ground);
@@ -956,7 +825,7 @@ html:not([data-js]) .home-counter-static {
 }
 
 .page-home .home-width {
-  width: min(100% - 2 * var(--home-gutter), var(--site-container-wide));
+  width: var(--site-container-wide);
   margin-inline: auto;
 }
 
@@ -1054,7 +923,7 @@ html:not([data-js]) .home-counter-static {
 
 .page-home h1 {
   margin: 1.4rem 0 0;
-  font-size: clamp(3.25rem, 6.1vw, 4.75rem);
+  font-size: clamp(3.25rem, 5.5vw, 6.5rem);
   font-weight: 560;
   line-height: 0.98;
   letter-spacing: -0.02em;
@@ -1069,7 +938,7 @@ html:not([data-js]) .home-counter-static {
 /* CJK has no Latin sidebearings: the display tracking and 0.98 leading that
    suit Inter's h1 make 生/能/力 nearly touch at 65px. */
 .page-home h1:lang(zh) {
-  font-size: clamp(2.75rem, 5.4vw, 4.5rem);
+  font-size: clamp(2.75rem, 5vw, 6rem);
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
@@ -2291,18 +2160,18 @@ open-source-toggle:defined .home-source-toggle {
   }
 
   .page-home .home-intro {
-    width: min(100% - 2 * var(--home-gutter), var(--site-container-wide));
+    width: var(--site-container-wide);
     margin-inline: auto;
     padding-block: 2.75rem 0;
   }
 
   .page-home .home-window {
-    width: min(100% - 2 * var(--home-gutter), var(--site-container-wide));
+    width: var(--site-container-wide);
     margin: 2.5rem auto 0;
   }
 
   .page-home .home-gloss {
-    width: min(100% - 2 * var(--home-gutter), var(--site-container-wide));
+    width: var(--site-container-wide);
     margin: 2.5rem auto 0;
   }
 
@@ -2415,10 +2284,9 @@ open-reading-shell {
   display: block;
 }
 
-/* Long-form Markdown uses one measure for its intro, sections and pager.
-   Registry and project shells keep their wider tracks for structured content. */
-open-reading-shell:has(.reading-body > slot > .article-content) {
-  --reading-measure: 40rem;
+/* Keep prose readable while examples and tables use the full track. */
+open-reading-shell:has(.article-content) :is(.meta, .article-content > :is(p, ul, ol, blockquote, h2, h3)) {
+  max-inline-size: var(--site-container-reading);
 }
 
 open-reading-shell .main {
@@ -2441,7 +2309,7 @@ open-reading-shell:not([rail]) .main {
 @media (min-width: 901px) {
   open-reading-shell[rail] .main {
     display: grid;
-    grid-template-columns: minmax(0, var(--reading-measure, 820px)) 220px;
+    grid-template-columns: minmax(0, 1fr) clamp(9.5rem, 16vw, 19rem);
     column-gap: clamp(1.5rem, 3vw, 2.5rem);
   }
 
@@ -2466,12 +2334,11 @@ open-reading-shell:not([rail]) .main {
 /* Use the same outer frame wherever the desktop docs sidebar is shown. */
 @media screen and (min-width: 901px) {
   .oe-content-frame:has(> nav:not([hidden])) {
-    width: min(100% - 2rem, var(--site-container-wide));
+    width: var(--site-container-wide);
   }
 
-  .oe-content-frame:has(> nav:not([hidden])) open-reading-shell[rail]:has(.article-content) .main {
-    grid-template-columns: minmax(0, var(--reading-measure)) clamp(9.5rem, 17vw, 13.75rem);
-    justify-content: end;
+  .oe-content-frame:has(> nav:not([hidden])) open-reading-shell .shell {
+    width: calc(100% - 2rem);
   }
 }
 
@@ -2524,11 +2391,6 @@ open-reading-shell[footer] .footer:has(> slot > [data-pager]):not(:has(> slot > 
 }
 
 @media (max-width: 900px) {
-  open-reading-shell[rail] .main {
-    max-width: var(--reading-measure, none);
-    margin-inline: auto;
-  }
-
   open-reading-shell[rail] .rail {
     margin-block-end: 1.5rem;
   }
@@ -2712,7 +2574,7 @@ open-page-rail {
 
 /* Inline tokens carry no break opportunity; the article column measured
    wider than the viewport at 390px (the `csp` token landed at 417px). */
-.article-content h2 {
+.article-content :is(h2, h3) {
   overflow-wrap: anywhere;
 }
 
@@ -3018,6 +2880,7 @@ open-registry-lookup button[type='submit']:focus-visible {
 
   .page-errors #runtime-codes > article {
     > p {
+      overflow-wrap: anywhere;
       max-width: 68ch;
       margin-block: calc(var(--spacing) * 2) 0;
       color: var(--color-muted-foreground);
@@ -3766,13 +3629,13 @@ open-code-block::part(copy):hover {
 
 /* ── Reading shell (article chrome, breadcrumbs, rail, pager) ───────────── */
 open-reading-shell .shell {
-  width: min(1180px, calc(100% - 2rem));
+  width: var(--site-container-wide);
   margin-inline: auto;
   padding: clamp(2rem, 4.5vh, 3.25rem) 0 clamp(3.5rem, 8vh, 6rem);
 }
 
 open-reading-shell:not([rail]) .main {
-  max-width: 760px;
+  max-width: var(--site-container-reading);
 }
 
 open-reading-shell .meta {

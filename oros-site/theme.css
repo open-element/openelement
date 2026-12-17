@@ -1,3 +1,4 @@
+@import "@openelement/ui/site-header.css";
 @reference "oros-theme";
 
 @font-face {
@@ -12,37 +13,21 @@
   font-weight: 100 800;
   font-display: swap;
 }
-.identity, .brand, .publisher, .actions, .actions a, .actions button:not([hidden]) {
-  @apply flex items-center min-h-11;
-}
-.identity { @apply gap-2; width: calc(var(--rail) - 2rem) }
-.brand { @apply text-2xl font-bold tracking-tighter gap-2 text-ink }
-.brand::before {
-  content: "";
-  @apply size-8;
+header .oe-brand { @apply text-ink }
+.oe-brand-mark {
   background: light-dark(#5046cc, #ada6ff);
   mask: url(/mark.svg) center / contain no-repeat;
 }
-.publisher { @apply text-sm text-muted }
+.publisher { @apply flex items-center min-h-11 text-sm text-muted }
 .publisher:hover, header [hreflang]:hover { @apply underline }
-.actions { @apply order-1 ms-auto }
-.actions > * { @apply w-11 justify-center rounded-lg }
-.actions > :hover, .oros-copy:hover { @apply text-accent bg-wash }
+header pagefind-modal-trigger { margin-inline: 0 }
+.oros-copy:hover { @apply text-accent bg-wash }
 .sun, [data-theme="dark"] .moon { @apply hidden }
 [data-theme="dark"] .sun { @apply inline }
-header [hreflang] { @apply gap-2 }
-header [hreflang]::before { content: ""; @apply h-5; border-inline-start: 1px solid var(--edge) }
-
+header [hreflang] { @apply text-xs font-mono whitespace-nowrap }
 @media (max-width: 50rem) {
   .publisher { @apply hidden }
-  .identity { @apply w-auto me-auto }
-  .actions { @apply m-0 }
-}
-@media (max-width: 23rem) {
-  header { @apply px-2 gap-0 whitespace-nowrap }
-  .brand { @apply text-xl gap-1 }
-  .brand::before { @apply w-7 }
-  header [hreflang] { @apply gap-1 text-sm }
+  header .pf-trigger-btn { border-color: transparent !important; background: transparent !important }
 }
 /* The Pagefind dialog owns search state and the input. */
 .search-grouping { @apply hidden mx-4 my-2 text-muted text-sm }
@@ -68,15 +53,24 @@ pagefind-modal:has(.pf-error) .search-failure { @apply block }
   .terminal .line > span { text-indent: 0 }
 }
 
+@media screen and (width > 70rem) {
+  .oros-layout {
+    grid-template-columns: var(--rail) minmax(0, 1fr) clamp(16rem, 18vw, 22rem);
+  }
+}
+.oros-layout main:not(.oros-home) > :is(p, ul, ol, blockquote) { max-inline-size: 75ch }
 .oros-home {
-  @apply grid grid-cols-[5fr_4fr] max-w-6xl gap-x-10 items-center px-10 pt-16;
+  @apply grid grid-cols-[minmax(0,5fr)_minmax(0,4fr)] max-w-none items-center pt-16;
+  padding-inline: clamp(1.5rem, 5vw, 8rem);
+  grid-template-rows: 1fr auto auto 1fr auto;
+  column-gap: clamp(1.25rem, 4vw, 6rem);
 }
 .oros-home::before {
   content: "";
-  @apply col-start-2 row-start-1 row-span-4 w-full aspect-[6/5];
+  @apply col-start-2 row-start-1 row-span-4 w-full max-w-2xl justify-self-center aspect-[6/5];
   background: url(./public/handbook.svg) center / contain no-repeat;
 }
-.oros-home h1 { @apply self-end text-8xl tracking-tighter leading-none }
+.oros-home h1 { @apply self-end tracking-tighter leading-none; font-size: clamp(3.75rem, 7vw, 8rem) }
 .oros-home > p { @apply m-0 }
 .oros-home > p:first-of-type { @apply mt-5 text-2xl leading-relaxed text-body text-balance }
 .oros-home > p:nth-of-type(2) { @apply mt-8 flex items-center gap-6 flex-wrap }
@@ -84,7 +78,7 @@ pagefind-modal:has(.pf-error) .search-failure { @apply block }
 .oros-home > p:nth-of-type(2) a:first-child { @apply bg-key text-on-key px-6 rounded-full }
 .oros-home > p:last-of-type { @apply self-start mt-4 text-sm text-muted }
 .oros-home ul {
-  @apply col-span-full list-none grid grid-cols-3 gap-12 ps-0 mt-16 pt-10;
+  @apply col-span-full list-none grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-12 ps-0 mt-16 pt-10;
   border-top: 1px solid var(--line);
 }
 .oros-home li { @apply flex flex-col gap-3 text-muted }
@@ -94,15 +88,13 @@ pagefind-modal:has(.pf-error) .search-failure { @apply block }
 .oros-home li a { @apply inline-flex items-center min-h-11 font-medium }
 @media (max-width: 60rem) {
   .oros-home { @apply gap-x-5 px-6 }
-  .oros-home h1 { @apply text-7xl }
   .oros-home > p:first-of-type { @apply text-xl }
   .oros-home ul { @apply gap-6 }
 }
 @media (max-width: 48rem) {
   .oros-home { @apply block pt-5 text-center }
   .oros-home::before { @apply block w-52 mx-auto mb-4 }
-  .oros-home h1 { @apply text-6xl }
   .oros-home > p:first-of-type { @apply mx-auto max-w-md }
   .oros-home > p:nth-of-type(2) { @apply justify-center gap-x-4 gap-y-1 mt-6 }
-  .oros-home ul { @apply grid-cols-1 text-start mt-10 pt-8 }
+  .oros-home ul { @apply text-start mt-10 pt-8 }
 }

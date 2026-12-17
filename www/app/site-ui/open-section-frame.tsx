@@ -34,7 +34,7 @@ export const openElement = defineIslandConfig({
  */
 function OpenSectionFrame() {
   return (
-    <section class='w-[calc(100%-2rem)] mx-auto mt-[clamp(4rem,10vh,8rem)] min-[761px]:w-[min(1180px,calc(100%-3rem))]'>
+    <section class='w-[calc(100%-2rem)] mx-auto mt-[clamp(4rem,10vh,8rem)] min-[761px]:w-[min(var(--site-container-wide),calc(100%-3rem))]'>
       <header class='grid grid-cols-1 gap-[clamp(1.5rem,6vw,6rem)] pb-6 border-b border-border min-[761px]:grid-cols-[minmax(0,0.5fr)_minmax(0,0.5fr)]'>
         <div>
           <p class='mt-0 mb-3 text-(length:--text-xs) font-extrabold text-primary uppercase'>
