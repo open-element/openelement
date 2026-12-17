@@ -20,8 +20,7 @@
  * before either serializer runs; there is no post-build head rewrite anymore.
  */
 import type { PageHead, StructuredDataEntry } from '@openelement/router';
-import { contentLocale } from './locale.ts';
-import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from './i18n.ts';
+import { contentLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from './i18n.ts';
 import { SITE_ORIGIN, siteHref } from './site-url.ts';
 
 export { SITE_ORIGIN } from './site-url.ts';

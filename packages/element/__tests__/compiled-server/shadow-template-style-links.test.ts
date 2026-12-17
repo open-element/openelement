@@ -26,7 +26,7 @@
  */
 
 import { afterEach, expect, test } from 'vitest';
-import { renderToString } from '../../src/public-runtime.ts';
+import { renderToString } from '../../src/index.ts';
 import { serializeGeneratedElementHtml } from '../../src/internal/compiled/generated-element/dsd-ssr.ts';
 import { __setRequestTimeStyleSheetUrls } from '../../src/internal/compiled/server/style-links.ts';
 import { SSR_REGISTRY_GENERATED_HOSTS } from '@openelement/protocol/registry-markers';

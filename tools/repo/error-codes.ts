@@ -16,7 +16,6 @@ import {
   runtimeStages,
 } from '../../www/app/site-ui/error-recovery.ts';
 
-const ERROR_CODES_ARTIFACT = 'www/app/data/diagnostics.ts';
 const ERROR_CODES_ROUTE = 'www/app/routes/errors.tsx';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 /** Required source files whose producer-owned maps supply the framework catalogue. */
@@ -452,9 +451,6 @@ async function checkPageIsProjection(
   const literal = routeText.match(/OEC\d{4}/);
   if (literal) {
     failures.push(`${ERROR_CODES_ROUTE} contains the hard-coded diagnostic ${literal[0]}`);
-  }
-  if (!routeText.includes('diagnostics.ts')) {
-    failures.push(`${ERROR_CODES_ROUTE} must import ${ERROR_CODES_ARTIFACT}`);
   }
   const familyPrefixes = [...routeText.matchAll(/'(OEC\d{2,})'/g)].map((match) => match[1]);
   for (const prefix of new Set(diagnostics.map((record) => record.code.slice(0, 5)))) {

@@ -1,11 +1,11 @@
-import { getPage } from './_generated-blog-data.ts';
+import { collectionData } from './_generated-articles.ts';
 import type { SiteLocale } from '../site-ui/i18n.ts';
 
 export const blogPath = '/blog';
 const slug = 'a-clearer-open-element-site';
 
 function post(locale: SiteLocale) {
-  const page = getPage(slug, locale);
+  const page = collectionData.blog.find((entry) => entry.slug === slug && entry.locale === locale);
   if (!page?.frontmatter.lede) throw Error('Missing blog translation: ' + locale);
   return { title: page.frontmatter.title, summary: page.frontmatter.lede, html: page.html };
 }

@@ -35,7 +35,6 @@ export const ROUTER_CLIENT_RUNTIME_ENTRIES = [
   // client entry, so they need a stable packed .js path like the lifecycle module.
   'src/vite/internal/ssg/island-strategy-installers.ts',
   'src/vite/internal/ssg/morph-align.ts',
-  'src/vite/internal/page-root-marker.ts',
   'src/vite/internal/ssg/morph-focus-restore.ts',
   'src/vite/internal/ssg/morph-scroll-restore.ts',
   'src/vite/internal/ssg/morph-webkit-fix.ts',

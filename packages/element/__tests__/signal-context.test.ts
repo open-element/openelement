@@ -280,7 +280,7 @@ test('signal-context: a throwing release stays registered and is retryable exact
 });
 
 test('signal-context: releaseConsumedContext is exported from the public surface', async () => {
-  const surface = await import('../src/public-surface.ts');
+  const surface = await import('../src/index.ts');
   expect(typeof surface.releaseConsumedContext).toEqual('function');
 });
 

@@ -4,13 +4,13 @@ import { renderDiagnostics } from '@openelement/oros/reference';
 import { definePage } from '@openelement/router';
 import { recoveryFor, recoveryGuides } from '#site-ui/error-recovery.ts';
 import { siteHead } from '#site-ui/head.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import '#site-ui/open-reading-shell.tsx';
 import type { SiteLocale } from '../site-ui/i18n.ts';
 import '../islands/open-page-rail.tsx';
 import '../islands/open-registry-lookup.tsx';
-import { errorCodes } from '../data/diagnostics.ts';
+import { errorCodes } from '../data/_generated-reference.ts';
 import { sourceLineStamp } from '../data/version.ts';
 
 export const meta = { section: 'Reference', label: 'Error codes', order: 6 };

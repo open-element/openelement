@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, test } from 'vitest';
 import { build } from 'vite';
-import { ELEMENT_RUNTIME_MESSAGES_DEFINE } from '../src/vite/internal/element-error-messages.ts';
+import { clientRuntimeDefines } from '../src/cli/build-client-config.ts';
 
 const ROUTER_DIR = fileURLToPath(new URL('..', import.meta.url));
 const ELEMENT_SRC = fileURLToPath(new URL('../../element/src', import.meta.url));
@@ -72,7 +72,7 @@ async function buildProbe(define: Record<string, string> | undefined): Promise<s
 }
 
 test('the production define strips the prose and keeps the codes', async () => {
-  const code = await buildProbe({ ...ELEMENT_RUNTIME_MESSAGES_DEFINE });
+  const code = await buildProbe({ ...clientRuntimeDefines });
   expect(code).not.toContain('no generated claim');
   expect(code).not.toContain('tag must be a hyphenated custom-element name');
   expect(code).not.toContain('property name must be a non-empty string');
@@ -101,9 +101,6 @@ test('the same source without the injection keeps the full prose', async () => {
 }, 60_000);
 
 test('build-client injects the seam record into the client build config', () => {
-  // The spread is the seam's write side; a silent regression there would
-  // ship prose payloads again, so the wiring itself is pinned to the record
-  // this file's builds consume.
-  const source = readFileSync(join(ROUTER_DIR, 'src/cli/build-client.ts'), 'utf8');
-  expect(source).toContain('...ELEMENT_RUNTIME_MESSAGES_DEFINE');
+  const source = readFileSync(join(ROUTER_DIR, 'src/cli/build-client-config.ts'), 'utf8');
+  expect(source).toContain('define: clientRuntimeDefines');
 });

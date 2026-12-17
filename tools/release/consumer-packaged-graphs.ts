@@ -176,13 +176,12 @@ function walkRouterDeclarations(tmp: string): string {
 // packages/router/__tests__/entry-graph-boundary.test.ts proves). Walk the
 // installed @openelement/element/src/{html,logger,authoring}.js graphs inside
 // the consumer's node_modules and require the Native runtime kernel (the root
-// barrel, the compiled-runtime facade, the compiled serializer, the signal
+// barrel, the compiled serializer, the signal
 // engine) to be unreachable. This is a real module-graph walk over the
 // installed artifact, not a string search.
 
 const PACKED_KERNEL_PATTERNS = [
   /\/src\/index\.js$/, // the runtime barrel
-  /\/src\/public-runtime\.js$/, // the compiled-runtime facade
   /\/src\/internal\/compiled\//, // the Part Program kernel/serializer
   /\/src\/internal\/signal\//, // the signal engine
 ];

@@ -4,14 +4,14 @@ import { renderApiReference } from '@openelement/oros/reference';
 import { definePage } from '@openelement/router';
 import { siteHead } from '#site-ui/head.ts';
 import { normalizeSiteHref, siteHref } from '#site-ui/site-url.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import '#site-ui/open-reading-shell.tsx';
 import '../site-ui/open-section-frame.tsx';
 import '../islands/open-page-rail.tsx';
 import '../islands/open-registry-lookup.tsx';
 import type { SiteLocale } from '../site-ui/i18n.ts';
 import { OPENELEMENT_VERSION, sourceLineStamp } from '../data/version.ts';
-import { apiReference } from '../data/reference.ts';
+import { apiReference } from '../data/_generated-reference.ts';
 import { apiReferencePreview } from '../data/api-reference-previews.ts';
 
 export const meta = { section: 'Reference', label: 'API Reference', order: 5 };

@@ -40,8 +40,6 @@ test('ISR modules are deleted from @openelement/element internals', async () => 
 test('no ISR surface remains in element public entry points', async () => {
   for (const path of [
     'packages/element/src/index.ts',
-    'packages/element/src/public-surface.ts',
-    'packages/element/src/public-contracts.ts',
     'packages/element/src/build-utils.ts',
     'packages/element/src/internal/core/signal-context.ts',
     'packages/protocol/src/framework.ts',

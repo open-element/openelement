@@ -9,7 +9,10 @@ import { expect, test } from 'vitest';
 
 import { join } from 'node:path';
 import cem from '../../packages/ui/custom-elements.json' with { type: 'json' };
-import { installCommand } from '../app/data/install.ts';
+import {
+  QUICKSTART_INSTALL_COMMAND as installCommand,
+  quickstartCommandCount,
+} from '../lib/quickstart.ts';
 import {
   DOC_FIGURE_GZIP_COMMAND,
   HOME_COUNTER_FIGURE,
@@ -52,6 +55,12 @@ test('the static reference distinguishes JavaScript properties from attributes',
         label + '</b>' + field.name + ': ' + field.type.text + ' = ' + field.default,
       );
   }
+});
+
+test('both docs hubs show the command count from the getting-started guide', () => {
+  const count = quickstartCommandCount();
+  expect(readFileSync(join(DIST, 'docs/index.html'), 'utf8')).toContain(`${count} commands`);
+  expect(readFileSync(join(DIST, 'zh/docs/index.html'), 'utf8')).toContain(`${count} 条命令`);
 });
 
 test('build output: both homepages ship readable code and the canonical install command', () => {

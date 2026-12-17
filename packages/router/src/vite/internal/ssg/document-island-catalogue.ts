@@ -1,5 +1,6 @@
 import type { ClientIslandAsset } from '@openelement/protocol/client-assets';
 
+export const PAGE_ROOT_ATTRIBUTE = 'data-oe-page-root';
 export const ISLAND_ACTIVATION_PREFIX = 'virtual:open-island-activation:';
 export const ISLAND_CATALOGUE_SCRIPT_TYPE = 'application/open-islands+json';
 

@@ -1,7 +1,7 @@
 import { win32 } from 'node:path';
 import { expect, test } from 'vitest';
 import { renderApiReference } from '@openelement/oros/reference';
-import { apiReference } from '../app/data/reference.ts';
+import { apiReference } from '../app/data/_generated-reference.ts';
 import { englishExportOverrides } from '../app/data/api-reference-en.ts';
 import { apiReferencePreview, apiReferenceSourceKey } from '../app/data/api-reference-previews.ts';
 import { chineseExportSummaries } from '../app/data/api-reference-zh.ts';

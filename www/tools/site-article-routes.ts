@@ -1,5 +1,5 @@
 /** Derive article page modules and their test inventory from localized content. */
-import { collectionData } from '../app/data/articles.ts';
+import { collectionData } from '../app/data/_generated-articles.ts';
 import {
   collectionNames,
   type ArticleCollectionName as ArticleCollection,
@@ -107,7 +107,7 @@ export function routeSetFor(
 function collectRoutes(): ArticleRoute[] {
   const routes: ArticleRoute[] = [];
   for (const collection of collectionNames) {
-    const entries = collectionData[collection].pages;
+    const entries = collectionData[collection];
     routes.push(...routeSetFor(collection, entries));
   }
   return routes.sort(

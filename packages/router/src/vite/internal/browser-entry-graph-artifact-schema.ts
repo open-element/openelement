@@ -77,7 +77,6 @@ export const AUTHORING_RELATIVE_MODULES = [
   'src/client-only.ts',
   'src/no-blocks.ts',
   'src/base.ts',
-  'src/public-surface.ts',
   'src/open-element.ts',
   'src/open-element-implementation.ts',
 ] as const;

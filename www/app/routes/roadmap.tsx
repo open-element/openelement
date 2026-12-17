@@ -9,7 +9,7 @@ import { HISTORICAL_REGISTRY_DATE } from '../data/_generated-release-line.ts';
 import { OPENELEMENT_VERSION, PUBLISHED_LATEST, sourceLineNote } from '../data/version.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { siteHref } from '#site-ui/site-url.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import type { SiteLocale } from '../site-ui/i18n.ts';
 
 export const meta = { section: '', label: 'Roadmap', order: 10 };

@@ -18,16 +18,12 @@ const SIGNAL_SRC_DIR = new URL('../src/internal/signal/', import.meta.url);
 /** Every source file reachable from the package entry points that is public API. */
 const PUBLIC_SOURCES = [
   'index.ts',
-  // #1416: the shared export list both entries re-export.
-  'public-surface.ts',
   'authoring.ts',
   'build-utils.ts',
   'html.ts',
   'jsx-dev-runtime.ts',
   'jsx-runtime.ts',
   'logger.ts',
-  'public-contracts.ts',
-  'public-runtime.ts',
 ];
 
 test('public signal exports are protocol objects, never Preact objects', () => {

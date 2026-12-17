@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { collectionData } from '../app/data/articles.ts';
+import { collectionData } from '../app/data/_generated-articles.ts';
 import { siteRoutes } from '../lib/route-path.ts';
 import { collectionNames, ARTICLE_COLLECTION_ROUTES } from '../lib/article-collection-routes.ts';
 
@@ -82,7 +82,7 @@ for (const { href } of headerNav) {
 const articles = new Map<string, Partial<Record<'en' | 'zh', string>>>();
 for (const name of collectionNames) {
   const { basePath } = ARTICLE_COLLECTION_ROUTES[name];
-  for (const { slug, locale, frontmatter } of collectionData[name].pages) {
+  for (const { slug, locale, frontmatter } of collectionData[name]) {
     const path = slug === name ? basePath : basePath + '/' + slug;
     const labels = articles.get(path) ?? {};
     labels[locale] = String(frontmatter.navLabel ?? frontmatter.title);

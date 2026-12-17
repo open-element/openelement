@@ -14,7 +14,7 @@
  *
  * 1. The subpath is a PURE re-export: the module is not in `sideEffects`, has
  *    no module-scope call, and its import list reaches neither
- *    `public-surface.ts` nor any executor entry. A bundler may therefore drop
+ *    the package root nor any executor entry. A bundler may therefore drop
  *    it entirely once compilation removes the calls.
  * 2. The subpath exports EXACTLY the intrinsics the compiler admits — no
  *    extra name, and nothing else from the public surface.
@@ -148,7 +148,7 @@ test('the subpath module has no module-scope side effect and no executor path', 
   // The dependency is the leaf stand-in module, never the public surface (which
   // pulls OpenElement → the class lane → the executor) and never an
   // artifact-resolution subpath.
-  expect(code).not.toContain('public-surface');
+  expect(code).not.toContain('./index.ts');
   expect(code).not.toContain('open-element');
   expect(code).not.toContain('compiled/runtime');
 });

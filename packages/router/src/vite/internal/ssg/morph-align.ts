@@ -6,7 +6,7 @@
  */
 
 import { GENERATED_PROP_SEED } from '@openelement/protocol/part-program';
-import { PAGE_ROOT_ATTRIBUTE } from '../page-root-marker.ts';
+import { PAGE_ROOT_ATTRIBUTE } from './document-island-catalogue.ts';
 import { isShadowRootTemplate, isProjected, type IslandLifecycle } from './island-lifecycle.ts';
 import type { MorphFocusRestore } from './morph-focus-restore.ts';
 import type { MorphScrollRestore } from './morph-scroll-restore.ts';

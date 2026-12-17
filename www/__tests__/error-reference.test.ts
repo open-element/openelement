@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { renderDiagnostics } from '@openelement/oros/reference';
-import { errorCodes } from '../app/data/diagnostics.ts';
+import { errorCodes } from '../app/data/_generated-reference.ts';
 import {
   compilerRecovery,
   recoveryFor,

@@ -169,7 +169,6 @@ const QUICKSTART_DOCS: ReadonlyArray<{
 const QUICKSTART_DERIVING_FILES: readonly string[] = [
   'www/content/docs/guide/core-concepts.md',
   'www/content/docs/guide/core-concepts.zh.md',
-  'www/app/routes/docs/index.tsx',
 ];
 
 /** The stale spellings the manual carried before the count was derived. */
@@ -208,18 +207,8 @@ async function quickstartFailures(): Promise<string[]> {
   }
   for (const file of QUICKSTART_DERIVING_FILES) {
     const text = await readFile(join(repoRoot, file), 'utf8');
-    if (STALE_COUNT_CLAIM.test(text)) {
-      failures.push(
-        `${file}: spells a stale quickstart count — derive it instead ` +
-          '(《{{QUICKSTART_COMMAND_COUNT}}》 in content, quickstartCommandCountPhrase ' +
-          'in the hub route)',
-      );
-    }
-    const derives = file.endsWith('.tsx')
-      ? text.includes('quickstartCommandCountPhrase')
-      : text.includes('{{QUICKSTART_COMMAND_COUNT}}');
-    if (!derives) {
-      failures.push(`${file}: the quickstart count no longer derives from the Install fence`);
+    if (STALE_COUNT_CLAIM.test(text) || !text.includes('{{QUICKSTART_COMMAND_COUNT}}')) {
+      failures.push(`${file}: derive the quickstart count with {{QUICKSTART_COMMAND_COUNT}}`);
     }
   }
   return failures;

@@ -1,6 +1,5 @@
-import { isDeepStrictEqual } from 'node:util';
 import assert from 'node:assert/strict';
-/** Inspect the public exports and UI manifest for the release documentation check. */
+
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -133,66 +132,23 @@ async function buildApiReference(): Promise<ApiReferenceBuild> {
 import { buildErrorCodes } from './error-codes.ts';
 import { buildInstallCommand } from './install-command.ts';
 import { emitSummary } from './checker-io.ts';
-import { installCommand } from '../../www/app/data/install.ts';
+import { QUICKSTART_INSTALL_COMMAND } from '../../www/lib/quickstart.ts';
 
-const { failures, ...api } = await buildApiReference();
-const errors = await buildErrorCodes();
-const install = await buildInstallCommand();
-assert.deepEqual([...failures, ...errors.failures, ...install.failures], []);
-assert.equal(installCommand, install.command);
-
-// Update the release documentation explicitly. Normal site builds never load this tool.
-if (process.argv.includes('--write')) {
-  const paths = new Map<string, string[]>();
-  const packages = api.packages.map(({ id, supportedSubpaths, internalSubpaths, subpaths }) => {
-    for (const { subpath, exports } of subpaths) {
-      for (const { anchor: _anchor, stability: _stability, options, ...item } of exports) {
-        const key = JSON.stringify(options.length ? { ...item, options } : item);
-        const imports = paths.get(key) ?? [];
-        imports.push(id + subpath.slice(1));
-        paths.set(key, imports);
-      }
-    }
-    return {
-      id,
-      supportedSubpaths,
-      internalSubpaths,
-      entries: subpaths.map(({ subpath }) => subpath),
-    };
-  });
-  const declarations = Array.from(paths, ([key, imports]) => ({ ...JSON.parse(key), imports }));
-  const records = {
-    packages,
-    declarations,
-    components: api.elements,
-    diagnostics: errors.diagnostics,
-    runtime: errors.runtime,
-  };
-  for (const [name, rows] of Object.entries(records)) {
-    const content = rows.map((row) => '  ' + JSON.stringify(row)).join(',\n');
-    await writeFile(
-      new URL('../../www/content/reference/' + name + '.json', import.meta.url),
-      '[\n' + content + '\n]\n',
-    );
-  }
+// Supply the same framework metadata to the workspace and isolated site builds.
+export async function writeReference(siteRoot: string) {
+  const { failures, ...apiReference } = await buildApiReference();
+  const { failures: errorFailures, ...errorCodes } = await buildErrorCodes();
+  const install = await buildInstallCommand();
+  assert.deepEqual([...failures, ...errorFailures, ...install.failures], []);
+  assert.equal(QUICKSTART_INSTALL_COMMAND, install.command);
+  const output = join(siteRoot, 'app/data/_generated-reference.ts');
+  const content = `export const apiReference = ${JSON.stringify(apiReference)};
+export const errorCodes = ${JSON.stringify(errorCodes)};
+`;
+  await writeFile(output, content);
+  emitSummary(
+    `Prepared ${apiReference.packages.length} packages, ${apiReference.elements.length} components and ${errorCodes.diagnostics.length + errorCodes.runtime.length} error records.`,
+  );
 }
 
-const { apiReference } = await import('../../www/app/data/reference.ts');
-const { errorCodes } = await import('../../www/app/data/diagnostics.ts');
-for (const [name, actual, expected] of [
-  ['diagnostics', errorCodes.diagnostics, errors.diagnostics],
-  ['runtime', errorCodes.runtime, errors.runtime],
-  ['components', apiReference.elements, api.elements],
-  ['packages', apiReference.packages, api.packages],
-] as const) {
-  assert.equal(actual.length, expected.length, name);
-  for (const [index, item] of actual.entries()) {
-    assert.ok(
-      isDeepStrictEqual(item, expected[index]),
-      `Reference drift in ${name} at index ${index}`,
-    );
-  }
-}
-emitSummary(
-  `Reference matches ${api.packages.length} packages, ${api.elements.length} components and ${errors.diagnostics.length + errors.runtime.length} error records.`,
-);
+if (import.meta.main) await writeReference(join(repoRoot, 'www'));

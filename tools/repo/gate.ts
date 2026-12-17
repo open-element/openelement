@@ -150,7 +150,7 @@ const RELEASE = {
     'tools/repo/check-release-state-machine.ts',
     'tools/release/registry-drift-check.ts',
   ],
-  'generated-surfaces': ['tools/repo/check-reference.ts', '@openelement/www#check:content-data'],
+  'generated-surfaces': ['@openelement/www#check:content-data'],
   boundaries: [
     '@openelement/www#typecheck',
     'tools/release/check-package-graph.ts',

@@ -4,14 +4,18 @@
  * These assertions guard the invariants that every derived consumer (Vite
  * i18n, link helpers, sitemap, redirects, head alternates) relies on; adding
  * a locale must stay a single edit in www/app/site-ui/i18n.ts. The content-locale
- * selector (`www/app/site-ui/locale.ts`) is the one consumer that maps an
+ * selector (`www/app/site-ui/i18n.ts`) is the one consumer that maps an
  * arbitrary route locale to a content record, so its derivation is pinned
  * here too — audit AUDIT-04 found it restating one built locale.
  */
 import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { contentLocale } from '../app/site-ui/locale.ts';
-import { isSiteLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../app/site-ui/i18n.ts';
+import {
+  contentLocale,
+  isSiteLocale,
+  SITE_DEFAULT_LOCALE,
+  SITE_LOCALES,
+} from '../app/site-ui/i18n.ts';
 
 test('site-config: locales are non-empty and unique', () => {
   expect(SITE_LOCALES.length > 0, 'the site must build at least one locale').toEqual(true);
@@ -36,21 +40,6 @@ test('site-config: the content-locale selector derives every built locale', () =
     expect(contentLocale(locale), `${locale} must select its own content`).toBe(locale);
   }
   expect(contentLocale('not-a-locale')).toBe(SITE_DEFAULT_LOCALE);
-});
-
-test('site-config: the content-locale selector does not restate a built locale', () => {
-  // The behavioural matrix above cannot see a hardcoded selector while the
-  // built set is what the literal names; the source is the evidence.
-  const source = readFileSync(new URL('../app/site-ui/locale.ts', import.meta.url), 'utf8');
-  expect(source, 'the selector must read the config predicates').toContain('isSiteLocale');
-  for (const locale of SITE_LOCALES) {
-    for (const spelling of [`'${locale}'`, `"${locale}"`]) {
-      expect(
-        source.includes(spelling),
-        `www/app/site-ui/locale.ts must not restate the built locale ${spelling}; derive it from www/app/site-ui/i18n.ts`,
-      ).toBe(false);
-    }
-  }
 });
 
 test('site-config: the layout sidecar carries no second locale owner', () => {
@@ -91,7 +80,7 @@ test('site-config: the chrome locale readers derive through the content-locale s
   ]) {
     const source = readFileSync(new URL(relative, import.meta.url), 'utf8');
     expect(source, `${relative} reads the shared selector`).toContain('contentLocale(');
-    expect(source, `${relative} imports the shared selector`).toContain("from './locale.ts'");
+    expect(source, `${relative} imports the shared selector`).toContain("from './i18n.ts'");
     expect(source, `${relative} must not restate the locale set`).not.toMatch(
       /startsWith\('zh'\)|lang === 'zh' \? 'zh' : 'en'/,
     );

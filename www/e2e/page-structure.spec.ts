@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { apiReference } from '../app/data/reference.ts';
-import { installCommand } from '../app/data/install.ts';
+import { apiReference } from '../app/data/_generated-reference.ts';
+import { QUICKSTART_INSTALL_COMMAND as installCommand } from '../lib/quickstart.ts';
 
 // Fonts are self-hosted (www/openelement.config.ts): every face is a same-origin
 // asset emitted by the build, so page loads wait on no third-party CDN and

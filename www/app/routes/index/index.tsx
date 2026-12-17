@@ -5,13 +5,12 @@ import '../../islands/open-copy-button.tsx';
 import '../../islands/open-source-toggle.tsx';
 import '../../islands/open-layer-strip.tsx';
 import { siteHead } from '#site-ui/head.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import { REPOSITORY_URL } from '#site-ui/open-layout-navigation.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import { HISTORICAL_PRERELEASE_VERSION, OPENELEMENT_VERSION } from '../../data/version.ts';
 import { releaseStatus } from '../../data/release-status.ts';
-import { installCommand } from '../../data/install.ts';
-import { homeHeroCodeHtml } from '../../data/_generated-page-code.ts';
+import { installCommand, homeHeroCodeHtml } from '../../data/_generated-page-code.ts';
 import {
   DOC_FIGURE_GZIP_COMMAND,
   HOME_COUNTER_FIGURE,
