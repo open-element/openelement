@@ -10,7 +10,7 @@ import '#site-ui/open-reading-shell.tsx';
 import type { SiteLocale } from '../site-ui/i18n.ts';
 import '../islands/open-page-rail.tsx';
 import '../islands/open-registry-lookup.tsx';
-import errorCodes from '../../content/reference/errors.json' with { type: 'json' };
+import { errorCodes } from '../data/_generated-reference.ts';
 import { sourceLineStamp } from '../data/version.ts';
 
 export const meta = { section: 'Reference', label: 'Error codes', order: 6 };

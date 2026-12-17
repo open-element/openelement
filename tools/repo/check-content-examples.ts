@@ -68,7 +68,7 @@ import ts from 'typescript';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPackages, workspacePaths } from '../lib/package-graph.ts';
-import { apiReference } from '../../www/app/data/reference.ts';
+import { apiReference } from '../../www/app/data/_generated-reference.ts';
 import {
   compileGeneratedElementIfAdmitted,
   compileServerComponentIfAdmitted,

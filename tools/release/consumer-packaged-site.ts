@@ -429,6 +429,9 @@ try {
   for (const name of files.split('\0').filter(Boolean)) {
     await cp(join(source, name), join(site, name));
   }
+  // Materialize the framework's documentation input independently of the workspace site.
+  const { writeReference } = await import('../repo/generate-reference.ts');
+  await writeReference(site);
   const manifest = join(site, 'package.json');
   const pkg = JSON.parse(await readFile(manifest, 'utf8'));
   const candidates: Record<string, string> = {

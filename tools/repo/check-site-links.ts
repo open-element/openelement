@@ -2,7 +2,7 @@ import process from 'node:process';
 import { checkPublishOutput } from '../../packages/router/src/vite/internal/publish-manifest.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { apiReference } from '../../www/app/data/reference.ts';
+import { apiReference } from '../../www/app/data/_generated-reference.ts';
 import { normalize as posixNormalize } from 'node:path/posix';
 import { attributeValue, findElements, type HtmlTag, findTags } from '../lib/built-html.ts';
 import { fileURLToPath } from 'node:url';

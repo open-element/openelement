@@ -11,7 +11,7 @@ import '../islands/open-page-rail.tsx';
 import '../islands/open-registry-lookup.tsx';
 import type { SiteLocale } from '../site-ui/i18n.ts';
 import { OPENELEMENT_VERSION, sourceLineStamp } from '../data/version.ts';
-import { apiReference } from '../data/reference.ts';
+import { apiReference } from '../data/_generated-reference.ts';
 import { apiReferencePreview } from '../data/api-reference-previews.ts';
 
 export const meta = { section: 'Reference', label: 'API Reference', order: 5 };

@@ -199,7 +199,9 @@ test('generate:all runs each workspace generator with the manifest before CEM', 
   expect(steps.indexOf('@openelement/ui#generate:ui-manifest')).toBeLessThan(
     steps.indexOf('@openelement/ui#generate:ui-cem'),
   );
-  expect(steps.toSorted()).toEqual([...tasks, 'tools/repo/generate-theme-init.ts'].sort());
+  expect(steps.toSorted()).toEqual(
+    [...tasks, 'tools/repo/generate-theme-init.ts', 'tools/repo/generate-reference.ts'].sort(),
+  );
 });
 function scriptsAt(path: string): Record<string, string> {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).scripts;
@@ -215,7 +217,10 @@ test('verify checks tracked outputs before the site build and retains standalone
   await vitest.close();
   expect(scripts.test).toBe('vp run --no-cache site:build && node tools/repo/run-root-tests.ts');
   const generate = 'generate:all';
-  expect(root.get('site:build')).toEqual(['@openelement/www#build']);
+  expect(root.get('site:build')).toEqual([
+    'tools/repo/generate-reference.ts',
+    '@openelement/www#build',
+  ]);
   expect(scriptsAt('../../www/package.json').build).not.toContain('../tools/');
   const theme = 'tools/repo/generate-theme-init.ts --check';
   const tracked = ['@openelement/ui#ui-manifest:check', '@openelement/ui#ui-cem:check', theme];

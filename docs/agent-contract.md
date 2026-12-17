@@ -117,7 +117,7 @@ separate authorization.
 | `www/app/routes/guide/*.tsx` | **Git-ignored** | Oros renders article route templates from the localized content | `oros content --check` and the route inventory tests |
 | `www/app/routes/architecture/*.tsx` | **Git-ignored** | Oros renders article route templates from the localized content | `oros content --check` and the route inventory tests |
 | `www/app/data/_generated-release-line.ts` | **Git-ignored** (same pattern) | Oros derives it from `www/content/releases.json` and the site version | `oros content --check` and the release copy tests |
-| `www/content/reference/*.json` | **Tracked** | `node tools/repo/check-reference.ts --write` refreshes public documentation when the API or diagnostics change | `tools/repo/check-reference.ts` compares the site records with package declarations |
+| `www/app/data/_generated-reference.ts` | **Git-ignored** | The framework supplies API and diagnostic records through `tools/repo/generate-reference.ts` during `generate:all` and `site:build`. | The isolated site receives fresh records before installing its dependencies. Site tests compare the rendered reference with the package inventory. |
 | `www/content/releases.json` | **Tracked** | Registry sync records the public subset of the release ledger | The release copy tests compare the two records |
 | `docs/release/public-interface-snapshot.json` | **Tracked** (committed) | `node tools/repo/check-public-interface-snapshot.ts --write` | `node tools/repo/check-public-interface-snapshot.ts` (in `gate:source` and CI) |
 | `packages/ui/src/generated-manifest.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-manifest` | `@openelement/ui#ui-manifest:check` (in `gate:release`) |
