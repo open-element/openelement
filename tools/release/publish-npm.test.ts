@@ -18,15 +18,17 @@ import {
   findAbsoluteFileUrlPayload,
   findRawTypeScriptPayload,
   readPackageSourceManifest,
-  selectPackages,
-} from './publish-npm-payload.ts';
+} from './publish-npm-pack.ts';
 import {
   deriveAllDependencies,
   deriveDependencies,
   importsShapeFromPackageJson,
-  npmPublishTag,
-  publishPackage,
   type DeriveDepsIo,
+} from './npm-manifest-dependencies.ts';
+import { npmPublishTag } from '../lib/version.ts';
+import {
+  selectPackages,
+  publishPackage,
   type PublishPackageIo,
   filterNonEvidenceDirty,
   parsePorcelainPath,

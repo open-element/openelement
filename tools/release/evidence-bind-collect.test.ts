@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { CI_BASE_LISTING, CI_RUN_INSTANCES } from '../lib/ci-qualification.ts';
 import { collectCiEvidence } from './verify-publish-ci.ts';
-import type { CiJob, CiRun } from './evidence-bind-contract.ts';
+import type { CiJob, CiRun } from './evidence-bind-source.ts';
 
 const SHA = 'a'.repeat(40);
 const OTHER_SHA = 'b'.repeat(40);

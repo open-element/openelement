@@ -26,8 +26,7 @@ import {
 } from './consumer-packaged-server.ts';
 import {
   consumerDevPeers,
-  consumerScripts,
-  consumerTsConfig,
+  consumerCompilerOptions,
   packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
@@ -147,7 +146,12 @@ async function install(
       name: `openelement-packed-app-consumer-native`,
       private: true,
       type: 'module',
-      scripts: consumerScripts(),
+      scripts: {
+        dev: 'vite',
+        check: 'tsc --noEmit',
+        build: 'node node_modules/@openelement/router/src/cli/build.js',
+        start: 'node node_modules/@openelement/router/src/cli/start.js',
+      },
       dependencies: {
         ...pinnedTarballs,
         vite: ROOT_DEV_PINS.vite,
@@ -162,7 +166,10 @@ async function install(
       },
     }),
   );
-  writeFileSync(join(tmp, 'tsconfig.json'), formatJson(consumerTsConfig()));
+  writeFileSync(
+    join(tmp, 'tsconfig.json'),
+    formatJson({ compilerOptions: consumerCompilerOptions, include: ['app', 'vite.config.ts'] }),
+  );
 
   const install = await runProcess(
     'npm',

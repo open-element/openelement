@@ -17,12 +17,7 @@ import {
   SERVER_READY_TIMEOUT_MS as DEV_BOOT_TIMEOUT_MS,
 } from './consumer-packaged-process.ts';
 import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
-import {
-  documentSheetUrl,
-  componentSheetUrl,
-  fetchPage,
-  pollPage,
-} from './consumer-packaged-unocss-assertions.ts';
+import { attributeValue, findTags, findTagsNamed } from '../lib/built-html.ts';
 
 /**
  * The real dev consumption leg: the packed router plugin under `vite` — the
@@ -237,4 +232,61 @@ export function verifyUnoStyles(app: string, url: string, variant: 'unocss' | 'u
     variant,
     args: variant === 'unocss-dev' ? ['--retries=2'] : [],
   });
+}
+
+/** One fetched page: status plus body text. */
+interface FetchedPage {
+  readonly status: number;
+  readonly text: string;
+}
+
+async function fetchPage(baseUrl: string, path: string): Promise<FetchedPage> {
+  const response = await fetch(`${baseUrl}${path}`);
+  return { status: response.status, text: await response.text() };
+}
+
+/**
+ * Poll one URL until `accept` holds. A timed-out poll throws — an edit that
+ * never reaches the served output is a FAIL, never a silent PASS.
+ */
+async function pollPage(
+  baseUrl: string,
+  path: string,
+  label: string,
+  accept: (page: FetchedPage) => boolean,
+  describe: (page: FetchedPage) => string,
+  timeoutMs = 90_000,
+): Promise<FetchedPage> {
+  const deadline = Date.now() + timeoutMs;
+  let last = 'no response yet';
+  while (Date.now() < deadline) {
+    try {
+      const page = await fetchPage(baseUrl, path);
+      if (accept(page)) return page;
+      last = describe(page);
+    } catch (error) {
+      last = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 400));
+  }
+  throw new Error(`${label}: state not reached within ${timeoutMs}ms (last: ${last})`);
+}
+
+/** The document sheet URL the dev head links (`…unocss-document.<version>.css`). */
+function documentSheetUrl(html: string): string | undefined {
+  for (const tag of findTagsNamed(html, 'link')) {
+    if (attributeValue(tag, 'rel') !== 'stylesheet') continue;
+    const href = attributeValue(tag, 'href');
+    if (href !== undefined && /unocss-document\..+\.css/u.test(href)) return href;
+  }
+  return undefined;
+}
+
+/** The component sheet URL a dev DSD declares (`…unocss-components.current.css`). */
+function componentSheetUrl(html: string): string | undefined {
+  for (const tag of findTags(html)) {
+    const href = attributeValue(tag, 'href');
+    if (href !== undefined && /unocss-components\..+\.css/u.test(href)) return href;
+  }
+  return undefined;
 }

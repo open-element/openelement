@@ -8,7 +8,7 @@
  * orchestration and calls `verifyNpmRelease`.
  */
 
-import { spawnCommand } from '../lib/node-command.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 import {
   npmPublishTag,
   type PrereleaseChannel,
@@ -81,24 +81,26 @@ export class NpmVerifyTimeoutError extends Error {
 
 type NpmReleaseQuery = (specifier: string, field: string) => Promise<string>;
 
-/** Run `npm view <specifier> <field> --json` and parse the JSON string value. */
-export async function npmView(specifier: string, field: string): Promise<string> {
-  const output = await spawnCommand('npm', {
-    args: ['view', specifier, field, '--json', '--prefer-online'],
-    stdout: 'piped',
-    stderr: 'piped',
-  });
-  const stderr = new TextDecoder().decode(output.stderr);
+export async function npmViewJson(specifier: string, ...fields: string[]): Promise<unknown> {
+  const output = await runWithOutput(
+    'npm',
+    ['view', specifier, ...fields, '--json', '--prefer-online'],
+    { stdin: 'null' },
+  );
+  const query = [specifier, ...fields].join(' ');
   if (!output.success) {
-    const retryable = !/\b(?:E401|E403)\b/u.test(stderr);
-    throw new NpmViewError(`npm view ${specifier} ${field} failed: ${stderr.trim()}`, retryable);
+    const retryable = !/\b(?:E401|E403)\b/u.test(output.stderr);
+    throw new NpmViewError(`npm view ${query} failed: ${output.stderr.trim()}`, retryable);
   }
-  let value: unknown;
   try {
-    value = JSON.parse(new TextDecoder().decode(output.stdout)) as unknown;
+    return JSON.parse(output.stdout);
   } catch (error) {
-    throw new NpmViewError(`Invalid npm JSON for ${specifier} ${field}: ${error}`, false);
+    throw new NpmViewError(`Invalid npm JSON for ${query}: ${error}`, false);
   }
+}
+
+export async function npmView(specifier: string, field: string): Promise<string> {
+  let value = await npmViewJson(specifier, field);
   // npm 12 wraps scalar fields in a result list, but versions is itself
   // a flat list even when the registry has only one published version.
   if (Array.isArray(value)) {

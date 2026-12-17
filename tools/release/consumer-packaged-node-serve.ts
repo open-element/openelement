@@ -45,22 +45,11 @@ import {
 } from '../../packages/router/src/vite/internal/publish-manifest.ts';
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
-const BUILD_TIMEOUT_MS = 10 * 60_000;
 const SERVER_READY_TIMEOUT_MS = 60_000;
 
 const runtime = process.argv[2];
 if (runtime !== 'node' && runtime !== 'bun') {
   throw new Error('usage: consumer-packaged-node-serve.ts <node|bun>');
-}
-
-function run(
-  command: string,
-  args: string[],
-  cwd: string,
-  env: Record<string, string>,
-  timeoutMs?: number,
-) {
-  return runProcess(command, args, cwd, { timeoutMs, env });
 }
 
 const tarballs = await resolvePackedAppTarballs([
@@ -108,13 +97,10 @@ try {
   // The pinned Nitro line formally supports the Alpha Vite major in its
   // peer metadata (see tools/release/nitro-compatibility.ts), so the install runs
   // without --legacy-peer-deps; a peer conflict fails closed here.
-  const install = await run(
-    'npm',
-    ['install', ...CONSUMER_NPM_FLAGS],
-    tmp,
-    { NPM_CONFIG_CACHE: join(tmp, '.npm-cache') },
-    INSTALL_TIMEOUT_MS,
-  );
+  const install = await runProcess('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp, {
+    env: { NPM_CONFIG_CACHE: join(tmp, '.npm-cache') },
+    timeoutMs: INSTALL_TIMEOUT_MS,
+  });
   if (!install.success) throw new Error(`Packed serve installation failed:\n${install.output}`);
   if (runtime === 'node') await assertInstalledDevServerOverrides(tmp);
   console.log(`PASS packed-serve-${runtime} install — tarballs installed under an empty npm cache`);
@@ -263,7 +249,7 @@ export default function PackedLive(props: { xText: string }) {
 
   // build.mjs drives the packed router vite build (Rolldown native binding)
   // on the plain node host.
-  const build = await run(process.execPath, ['build.mjs'], tmp, {}, BUILD_TIMEOUT_MS);
+  const build = await runProcess(process.execPath, ['build.mjs'], tmp);
   if (!build.success) throw new Error(`Packed serve build failed:\n${build.output}`);
   for (const artifact of ['dist/server/index.js', 'dist/index.html']) {
     if (!existsSync(join(tmp, artifact))) {
@@ -272,13 +258,7 @@ export default function PackedLive(props: { xText: string }) {
   }
   console.log(`PASS packed-serve-${runtime} build — packed CLI emitted dist + request-time server`);
 
-  const publicCheck = await run(
-    'npx',
-    ['--no-install', 'oe', 'publish', '--check'],
-    tmp,
-    {},
-    BUILD_TIMEOUT_MS,
-  );
+  const publicCheck = await runProcess('npx', ['--no-install', 'oe', 'publish', '--check'], tmp);
   if (!publicCheck.success)
     throw new Error(`Packed public output check failed:\n${publicCheck.output}`);
   // An ordinary source file created after the build is outside the verified
@@ -288,13 +268,7 @@ export default function PackedLive(props: { xText: string }) {
   // Nitro 3 builds on a Rolldown-based pipeline (native binding). The pinned
   // nitro CLI runs through npx (the temp consumer's own install satisfies the
   // pin without a re-download).
-  const nitroBuild = await run(
-    'npx',
-    ['--yes', `nitro@${NITRO_VERSION}`, 'build'],
-    tmp,
-    {},
-    BUILD_TIMEOUT_MS,
-  );
+  const nitroBuild = await runProcess('npx', ['--yes', `nitro@${NITRO_VERSION}`, 'build'], tmp);
   if (!nitroBuild.success) throw new Error(`Packed Nitro build failed:\n${nitroBuild.output}`);
   const nitroEntry = join(tmp, '.output-serve', 'server', 'index.mjs');
   if (!existsSync(nitroEntry)) {
@@ -362,12 +336,10 @@ export default function PackedLive(props: { xText: string }) {
     `;
     const islandUrl = '/app/islands/packed-counter.tsx';
     const helperUrl = '/app/lib/server-label.ts';
-    const devReady = await run(
+    const devReady = await runProcess(
       process.execPath,
       ['--input-type=module', '-e', devProbe, islandUrl],
       tmp,
-      {},
-      BUILD_TIMEOUT_MS,
     );
     if (!devReady.success) {
       throw new Error(
@@ -387,16 +359,14 @@ export default function PackedLive(props: { xText: string }) {
       },
     ]) {
       writeFileSync(islandPath, source);
-      const refused = await run(process.execPath, ['build.mjs'], tmp, {}, BUILD_TIMEOUT_MS);
+      const refused = await runProcess(process.execPath, ['build.mjs'], tmp);
       if (refused.timedOut || refused.success || !refused.output.includes(diagnostic)) {
         throw new Error(`Packed build failed to report ${diagnostic}:\n${refused.output}`);
       }
-      const devRefused = await run(
+      const devRefused = await runProcess(
         process.execPath,
         ['--input-type=module', '-e', devProbe, ...browserRequests],
         tmp,
-        {},
-        BUILD_TIMEOUT_MS,
       );
       if (devRefused.timedOut || devRefused.success || !devRefused.output.includes(diagnostic)) {
         throw new Error(`Packed dev failed to report ${diagnostic}:\n${devRefused.output}`);

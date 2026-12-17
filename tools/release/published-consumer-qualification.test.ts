@@ -1,5 +1,5 @@
 import { unresolvedHostLines } from './check-package-artifacts-scans.ts';
-import { releaseTag } from './release-tag.ts';
+import { releaseTag } from '../lib/version.ts';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -8,9 +8,14 @@ import { dirname, join } from 'node:path';
 
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import {
+  nodeConsumerManifest,
+  parseQualificationOptions,
   assertPublishedStarterInstall,
   preparePublishedStarter,
   runtimeOnlyStarterManifest,
+  NODE_ELEMENT_SMOKE_SOURCE,
+  NODE_RUNTIME_SMOKE_SOURCE,
+  VITE_SMOKE_SOURCE,
 } from './published-consumer-qualification.ts';
 import { buildTemplates, resolveVersions } from '../../packages/create/src/template-builder.ts';
 import {
@@ -35,12 +40,6 @@ import {
   releaseLineStarterContract,
   type ReleaseLineStarterContract,
 } from './published-consumer-release-line.ts';
-import { nodeConsumerManifest, parseQualificationOptions } from './published-consumer-options.ts';
-import {
-  NODE_ELEMENT_SMOKE_SOURCE,
-  NODE_RUNTIME_SMOKE_SOURCE,
-  VITE_SMOKE_SOURCE,
-} from './published-consumer-qualification.ts';
 test('published-consumer qualification defaults to the current published package line', () => {
   expect(
     parseQualificationOptions([], { OPEN_ELEMENT_PUBLISHED_VERSION: '0.41.0-alpha.14' }),

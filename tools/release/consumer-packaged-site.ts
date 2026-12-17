@@ -1,18 +1,17 @@
 import { execFileSync } from 'node:child_process';
 /** Build the official site with installed products and no framework source tree. */
-import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
+import { CONSUMER_NPM_FLAGS, repoRoot, runProcess } from './consumer-packaged-process.ts';
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, firefox, webkit } from 'playwright';
+import { chromium, firefox, webkit } from '@playwright/test';
 import { serveStatic } from '../lib/static-server.ts';
 import { tmpdir } from 'node:os';
 import { readPackedCandidate } from './publish-npm-candidate.ts';
 import { dryRunOros } from './oros-dry-run.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
+import { tarballPath } from '../lib/package-graph.ts';
 import { OROS_DIR } from '../lib/release-roster.ts';
 import { findTags } from '../lib/built-html.ts';
-import { repoRoot, runProcess } from './consumer-packaged-process.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 
 const packages = await resolvePackedAppTarballs();

@@ -28,6 +28,12 @@ import {
   VERSION_SOURCE,
   WORKSPACE_ROOT_CONFIG,
   workspaceMemberConfigPaths,
+  readAdmittedTarget,
+  rewriteAdmittedTarget,
+  rewriteConfigVersion,
+  rewriteCreateVersion,
+  rewriteReadmeSourceLine,
+  rewriteReleaseState,
 } from './version-bump-targets.ts';
 import {
   historicalReleaseNameFindings,
@@ -35,14 +41,6 @@ import {
   SHIPPED_SCAN_ALLOWLIST,
   shippedScanAllowlisted,
 } from './version-bump-shipped.ts';
-import {
-  readAdmittedTarget,
-  rewriteAdmittedTarget,
-  rewriteConfigVersion,
-  rewriteCreateVersion,
-  rewriteReadmeSourceLine,
-  rewriteReleaseState,
-} from './version-bump-rewrites.ts';
 import { ADMITTED_ACTIVE_TARGET } from './check-release-state-machine.ts';
 import { inconsistencyFailures, planVersionBump } from './version-bump.ts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

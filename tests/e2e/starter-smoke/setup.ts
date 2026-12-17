@@ -2,7 +2,7 @@
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { runCommand } from '../../../tools/lib/node-command.ts';
-import { assertPackedDryRun } from '../../../tools/release/packed-dry-run.ts';
+import { assertPackedDryRun } from '../../../tools/release/publish-npm-candidate.ts';
 import { scaffoldPackedStarter } from '../../../tools/release/consumer-packaged-starter-setup.ts';
 import { createStarterSmokeWorkDir, starterSmokeAppDir } from './paths.ts';
 

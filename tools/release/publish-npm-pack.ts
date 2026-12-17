@@ -5,12 +5,11 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import type { PackageInfo } from '../lib/package-graph.ts';
+import { type PackageInfo, tarballPath } from '../lib/package-graph.ts';
 import { runWithOutput } from '../lib/node-command.ts';
 import { formatJson } from '@openelement/element/build-utils';
 import { buildDeclarationClosure, packageRootDeclarationIo } from '../lib/declaration-closure.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
 import {
   createDeterministicTarGz,
   readTreeEntries,
@@ -20,8 +19,7 @@ import {
 // proof reads the final bytes through it instead of re-extracting with tar.
 import { tarGzFileManifest } from '../lib/tarball-inspect.ts';
 import { synthesizedPackedManifest } from '../lib/vp-pack-entries.ts';
-import { assembleVpPackageTree, notIgnoredFiles } from '../lib/vp-pack.ts';
-import { buildVpPackageDist } from '../lib/vp-pack.ts';
+import { assembleVpPackageTree, notIgnoredFiles, buildVpPackageDist } from '../lib/vp-pack.ts';
 import {
   assertOnlyApprovedManifestChanges,
   hashFileTree,
@@ -30,11 +28,93 @@ import {
 } from './npm-manifest.ts';
 import { validRange } from 'semver';
 import { applyPackageJsonOverrides, assertNpmOnly } from './npm-manifest-dependencies.ts';
-import {
-  findAbsoluteFileUrlPayload,
-  findRawTypeScriptPayload,
-  readPackageSourceManifest,
-} from './publish-npm-payload.ts';
+/**
+ * Fail-closed raw-TypeScript guard: npm consumers must receive emitted
+ * JavaScript and declarations only. Every known unimported source (element
+ * provenance markers) is excluded from the pack input by the `!` entries of
+ * the package's `files` allowlist — `readPackageSourceManifest` derives the
+ * pack include/exclude pair from `files`, and package.json `publish` has no
+ * consumer (M4-02) — so any `.ts`/`.tsx` surviving in the extracted tarball is
+ * a pack-input regression: packPackage throws instead of silently deleting it.
+ * Create templates use the `.tmpl` suffix so they remain payload data.
+ */
+export function findRawTypeScriptPayload(files: readonly string[]): string[] {
+  return files.filter(
+    (path) => (path.endsWith('.ts') || path.endsWith('.tsx')) && !path.endsWith('.d.ts'),
+  );
+}
+
+/**
+ * Fail-closed guard: packed JavaScript must not embed an inline source map
+ * whose `sources` are absolute `file:///` URLs — non-portable,
+ * identity-leaking, and non-reproducible. The vp recipe emits no source maps
+ * at all; this scan proves nothing reintroduces them. The URLs are
+ * base64-encoded inside the data URL, so each map is decoded before scanning;
+ * an undecodable map is itself a defect.
+ */
+export function findAbsoluteFileUrlPayload(
+  packageRoot: string,
+  files: readonly string[],
+): string[] {
+  const sourceMapDataUrl = /sourceMappingURL=data:[^,]*;base64,([A-Za-z0-9+/=]+)/g;
+  const hasMachineSourceUrl = (content: string): boolean => {
+    for (const match of content.matchAll(sourceMapDataUrl)) {
+      let decoded: string;
+      try {
+        decoded = atob(match[1]);
+      } catch {
+        return true;
+      }
+      try {
+        const map = JSON.parse(decoded) as { sources?: unknown };
+        if (
+          Array.isArray(map.sources) &&
+          map.sources.some((source) => typeof source === 'string' && source.startsWith('file:///'))
+        ) {
+          return true;
+        }
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  };
+  return files.filter(
+    (path) =>
+      /\.(?:js|mjs|cjs)$/.test(path) &&
+      hasMachineSourceUrl(readFileSync(`${packageRoot}/${path}`, 'utf8')),
+  );
+}
+
+/**
+ * The publish-relevant slice of a package's package.json: `peerDependencies`
+ * (plain ranges, passed through verbatim) and the npm `files` allowlist
+ * (with its `!` exclusions) as the publish include/exclude glob pair.
+ */
+export function readPackageSourceManifest(dir: string): {
+  peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  publish: { include: string[]; exclude: string[] };
+} {
+  const manifest = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')) as {
+    peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+    files?: string[];
+  };
+  const include: string[] = [];
+  const exclude: string[] = [];
+  for (const entry of manifest.files ?? []) {
+    if (entry.startsWith('!')) exclude.push(entry.slice(1));
+    else include.push(entry);
+  }
+  return {
+    ...(manifest.peerDependencies ? { peerDependencies: manifest.peerDependencies } : {}),
+    ...(manifest.peerDependenciesMeta
+      ? { peerDependenciesMeta: manifest.peerDependenciesMeta }
+      : {}),
+    publish: { include, exclude },
+  };
+}
 
 export async function packPackage(
   pkg: PackageInfo,
@@ -69,8 +149,8 @@ export async function packPackage(
       outDir: pkgRoot,
       manifest,
       notIgnored: await notIgnoredFiles(pkg.dir),
-      publishInclude: sourceManifest.publish?.include ?? [],
-      publishExclude: sourceManifest.publish?.exclude ?? [],
+      publishInclude: sourceManifest.publish.include,
+      publishExclude: sourceManifest.publish.exclude,
     });
     await writePackedGeneratedElements(pkg, pkgRoot);
     if (pkg.name === '@openelement/create') {
@@ -85,8 +165,8 @@ export async function packPackage(
     await stageManual(pkgRoot, { ...manifest, ...packedMetadata(pkg.name) });
     const pkgJsonPath = `${pkgRoot}/package.json`;
     const rawManifest = await hashFileTree(archiveRoot);
-    const rawPackageJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as Record<string, unknown>;
     const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+    const rawPackageJson = structuredClone(pkgJson) as Record<string, unknown>;
     const files = Object.keys(rawManifest)
       .filter((path) => path.startsWith('package/'))
       .map((path) => path.slice('package/'.length));

@@ -1,11 +1,12 @@
-import { createGhSource, isOfflineFailure } from './evidence-bind-source.ts';
-import { appendFileSync } from 'node:fs';
 import {
+  createGhSource,
+  isOfflineFailure,
   EVIDENCE_WORKFLOW,
   type CiJob,
   type CiRun,
   type EvidenceSource,
-} from './evidence-bind-contract.ts';
+} from './evidence-bind-source.ts';
+import { appendFileSync } from 'node:fs';
 import { CI_BASE_LISTING, CI_RUN_INSTANCES } from '../lib/ci-qualification.ts';
 
 const FULL_LISTING = CI_RUN_INSTANCES.map((name) => ({ name, conclusion: 'success' }));

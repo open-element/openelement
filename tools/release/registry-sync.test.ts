@@ -1,3 +1,4 @@
+import { readDisplayProjection } from '../lib/www-release-anchor.ts';
 /**
  * Registry-sync consumer form (alpha.13 E3): the publish train's last step.
  *
@@ -36,7 +37,6 @@ import {
 import {
   isMissingPackageFailure,
   isOfflineFailure,
-  readDisplayProjection,
   runRegistryDriftCheck,
   type DriftQuery,
 } from './registry-drift-check.ts';
@@ -384,14 +384,13 @@ test('a clean run with an unreachable package is a skip, and counts what it veri
 });
 
 test('one npm response must provide well-formed tags and versions together', async () => {
-  const spawn = vi.spyOn(nodeCommand, 'spawnCommand');
+  const spawn = vi.spyOn(nodeCommand, 'runWithOutput');
   const respond = (stdout: unknown, stderr = '') => {
     spawn.mockResolvedValueOnce({
       success: !stderr,
       code: stderr ? 1 : 0,
-      signal: null,
-      stdout: Buffer.from(JSON.stringify(stdout)),
-      stderr: Buffer.from(stderr),
+      stdout: JSON.stringify(stdout),
+      stderr,
     });
   };
   try {
@@ -399,12 +398,15 @@ test('one npm response must provide well-formed tags and versions together', asy
     const distTags = { latest: VERSION, alpha: VERSION };
     respond({ 'dist-tags': distTags, versions: VERSION });
     await expect(npmRegistryEvidence(name)).resolves.toEqual({ distTags, versions: [VERSION] });
-    expect(spawn).toHaveBeenCalledExactlyOnceWith('npm', {
-      args: ['view', name, 'dist-tags', 'versions', '--json', '--prefer-online'],
-      stdin: 'null',
-      stdout: 'piped',
-      stderr: 'piped',
-    });
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
+      'npm',
+      ['view', name, 'dist-tags', 'versions', '--json', '--prefer-online'],
+      { stdin: 'null' },
+    );
+    spawn.mockResolvedValueOnce({ success: true, code: 0, stdout: '{', stderr: '' });
+    await expect(npmRegistryEvidence(name)).rejects.toThrow('Invalid npm JSON');
+    respond(null, 'npm error code E403');
+    await expect(npmView(name, 'version')).rejects.toMatchObject({ retryable: false });
     const record = { 'dist-tags': distTags, versions: [VERSION] };
     respond([record]);
     respond(['sha512-' + 'A'.repeat(86) + '==']);

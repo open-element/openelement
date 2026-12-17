@@ -1,3 +1,4 @@
+import { readDisplayProjection, type DisplayProjection } from '../lib/www-release-anchor.ts';
 /**
  * registry-drift-check.test.ts — the release gate's registry-truth verdict.
  *
@@ -16,9 +17,7 @@ import {
   driftVerdict,
   isMissingPackageFailure,
   isOfflineFailure,
-  readDisplayProjection,
   runRegistryDriftCheck,
-  type DisplayProjection,
   type DriftQuery,
 } from './registry-drift-check.ts';
 import type { RegistryEvidence, ReleaseStateDocument } from './registry-sync.ts';

@@ -98,8 +98,6 @@ export function isMissingPackageFailure(message: string): boolean {
   return /\bE404\b|404 Not Found/iu.test(message);
 }
 
-export { readDisplayProjection, type DisplayProjection } from '../lib/www-release-anchor.ts';
-
 /** Newest stable version present in every retained package, or null. */
 export function commonStableVersion(
   versions: ReadonlyMap<string, ReadonlySet<string>>,

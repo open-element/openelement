@@ -9,6 +9,7 @@
  * port-closed assertions it serves.
  */
 
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatError } from '@openelement/element';
@@ -123,10 +124,6 @@ export function assertIncludes(haystack: string, needle: string, label: string):
   if (!haystack.includes(needle)) {
     throw new Error(`Packed consumer assertion failed (${label}): missing ${needle}`);
   }
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolveWait) => setTimeout(resolveWait, ms));
 }
 
 /**

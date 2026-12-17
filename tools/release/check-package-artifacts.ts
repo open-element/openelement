@@ -14,16 +14,20 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { decodeText, scanPackedPackage, verifyManual } from './pack-surface-scan.ts';
 import { extractTarGz, parseTarGz } from '../lib/tarball-inspect.ts';
 import { runCommand } from '../lib/node-command.ts';
-import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
-import { assertPackedDryRun } from './packed-dry-run.ts';
-import type { PackageScanResult } from './check-package-artifacts-scans.ts';
-import { ATTW_VERSION, PUBLINT_VERSION, repoRoot } from './check-package-artifacts-policy.ts';
 import {
+  type PackageInfo,
+  readPackages,
+  releasePublishOrder,
+  tarballPath,
+} from '../lib/package-graph.ts';
+import { assertPackedDryRun } from './publish-npm-candidate.ts';
+import {
+  type PackageScanResult,
   cssExportSubpaths,
   findCustomElementsManifestViolations,
   scanExtractedPackage,
 } from './check-package-artifacts-scans.ts';
+import { ATTW_VERSION, PUBLINT_VERSION, repoRoot } from './check-package-artifacts-policy.ts';
 
 async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean): Promise<PackageScanResult> {
   const tarball = tarballPath(pkg);

@@ -131,7 +131,7 @@ test('S5-03: every migrated built-HTML gate reads through the one parser', async
     'tools/release/reference-payload.ts',
     'tools/release/consumer-packaged-starter.ts',
     'tools/release/consumer-packaged-ui-app-build-assertions.ts',
-    'tools/release/consumer-packaged-unocss-assertions.ts',
+    'tools/release/consumer-packaged-unocss-dev-session.ts',
     'tools/repo/check-doc-figures.ts',
     'tools/repo/check-site-links.ts',
   ];

@@ -47,7 +47,7 @@ releaseLineVitePin(version) -> git show <tag>:packages/create/templates/package.
                             -> devDependencies.vite
 ```
 
-- Publication and starter verification share `tools/release/release-tag.ts`.
+- Publication and starter verification share `tools/lib/version.ts`.
   The Alpha19 tag is `alpha.19`. The workflow creates one framework Release
   at the verified candidate SHA, with the current section of `CHANGELOG.md`.
 - The resolved pin is a required argument to

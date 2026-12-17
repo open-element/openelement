@@ -14,7 +14,7 @@ import {
 } from './consumer-packaged-process.ts';
 import { tmpdir } from 'node:os';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
-import { chromium, firefox, webkit, type Page } from 'playwright';
+import { chromium, firefox, webkit, type Page } from '@playwright/test';
 import { nativeScopedDsd } from '../lib/scoped-dsd-probe.ts';
 
 const origin = 'https://packed-ui.test/';
@@ -220,8 +220,8 @@ async function proveReact(tmp: string) {
   writeFileSync(
     join(tmp, 'main.jsx'),
     `import React, {useState} from 'react';
-import {createRoot} from 'react-dom/client';
-import {OpenCodeBlockElement} from '@openelement/ui/open-code-block';
+import { createRoot } from 'react-dom/client';
+import { OpenCodeBlockElement } from '@openelement/ui/open-code-block';
 if (customElements.get('open-code-block')) throw Error('React import registered globally');
 customElements.define('open-code-block', OpenCodeBlockElement);
 function App() {
@@ -239,7 +239,7 @@ createRoot(document.querySelector('main')).render(<App />);
       '--input-type=module',
       '-e',
       `
-import {build} from 'vite';
+import { build } from 'vite';
 import assert from 'node:assert/strict';
 const result = await build({configFile:false});
 const ids = [result].flat().flatMap(r => r.output.flatMap(c => c.moduleIds ?? []));
