@@ -205,12 +205,14 @@ test('larger text keeps mobile header actions within reach', async ({ page }) =>
     await page.addStyleTag({ content: 'html { font-size: 125% !important }' });
     for (const width of [320, 390, 481]) {
       await page.setViewportSize({ width, height: 640 });
-      const menu = await page.locator('.oe-menu-trigger').boundingBox();
-      expect(menu).toBeTruthy();
-      expect(menu!.x + menu!.width).toBeLessThanOrEqual(width);
-      expect(menu!.width).toBeGreaterThanOrEqual(44);
-      const brand = await page.locator('.oe-brand').boundingBox();
-      expect(Math.abs(brand!.y - menu!.y)).toBeLessThan(12);
+      await expect(async () => {
+        const menu = await page.locator('.oe-menu-trigger').boundingBox();
+        expect(menu).toBeTruthy();
+        expect(menu!.x + menu!.width).toBeLessThanOrEqual(width);
+        expect(menu!.width).toBeGreaterThanOrEqual(44);
+        const brand = await page.locator('.oe-brand').boundingBox();
+        expect(Math.abs(brand!.y - menu!.y)).toBeLessThan(12);
+      }).toPass({ timeout: 3000 });
     }
   }
 });
