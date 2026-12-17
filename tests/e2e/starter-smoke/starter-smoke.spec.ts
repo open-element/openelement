@@ -120,9 +120,9 @@ test('blocked scripts leave a static count and one timer notice', async ({ page,
     await button.focus();
     await expect(guide).toBeFocused();
   }
-  // macOS WebKit uses Option-Tab to include links in the tab order.
-  const macWebKit = browserName === 'webkit' && process.platform === 'darwin';
-  await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab');
+  // WebKit on macOS and Windows uses Alt+Tab to include links in the tab order.
+  const useAltTab = browserName === 'webkit' && ['darwin', 'win32'].includes(process.platform);
+  await page.keyboard.press(useAltTab ? 'Alt+Tab' : 'Tab');
   await expect(page.locator('footer a').first()).toBeFocused();
 });
 
