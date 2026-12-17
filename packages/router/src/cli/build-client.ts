@@ -18,8 +18,6 @@ import { resolve as resolvePath } from 'pathe';
 import { runtimeModulePath } from '../vite/internal/runtime-module-path.ts';
 import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
-import { ELEMENT_RUNTIME_MESSAGES_DEFINE } from '../vite/internal/element-error-messages.ts';
-import { ELEMENT_RUNTIME_PROBE_DEFINE } from '../vite/internal/element-runtime-probe.ts';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import type { ModuleWalkResolver } from '../vite/internal/module-graph-walk.ts';
@@ -55,15 +53,6 @@ async function buildClient(
   });
   if (state === null) return null;
 
-  // The runtime define seam: the production client build injects the element
-  // runtime's probe and message-record defines. The spreads live here, in the
-  // build entry, because they are this build's own production contract (pinned
-  // by element-error-messages.test.ts / generated-observability-build.test.ts).
-  const clientRuntimeDefines = {
-    ...ELEMENT_RUNTIME_MESSAGES_DEFINE,
-    ...ELEMENT_RUNTIME_PROBE_DEFINE,
-  };
-
   // The client runtime modules the generated entry reaches through virtual
   // specifiers. They are resolved HERE, in the build entry: the
   // runtime-consumption guard (tools/lib/vp-pack.test.ts) names this file as
@@ -94,7 +83,7 @@ async function buildClient(
       },
     } satisfies Plugin,
   ];
-  const clientConfig = createClientBuildConfig(state, clientPlugins, clientRuntimeDefines, project);
+  const clientConfig = createClientBuildConfig(state, clientPlugins, project);
 
   try {
     invalidateClientReports(outputDir);

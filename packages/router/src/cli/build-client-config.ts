@@ -36,11 +36,16 @@ export type ViteInlineConfigWithManifest = Omit<InlineConfig, 'build'> & {
   build?: ViteBuildOptionsWithManifest;
 };
 
+// Production browser bundles omit diagnostic prose and allocation probes.
+export const clientRuntimeDefines = {
+  OE_RUNTIME_MESSAGES: 'false',
+  OE_RUNTIME_PROBE: 'false',
+};
+
 /** Build the inline client Vite config from the prepared build state. */
 export function createClientBuildConfig(
   state: ClientBuildState,
   clientPlugins: readonly PluginOption[],
-  runtimeDefines: Record<string, string>,
   project?: CompilerProject,
 ): ViteInlineConfigWithManifest {
   const {
@@ -132,7 +137,7 @@ export function createClientBuildConfig(
     // #1546: production bundles strip the element runtime's authored error
     // prose to its stable codes (element's protocol/errors.ts seam). Dev
     // builds never inject this, so dev keeps the full messages.
-    define: runtimeDefines,
+    define: clientRuntimeDefines,
     // JSX automatic runtime must be configured in the internal
     // viteBuild() call — configFile:false means user's vite.config.ts is
     // NOT read. Without this, the oxc transform falls back to the react

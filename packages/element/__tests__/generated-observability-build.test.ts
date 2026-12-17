@@ -1,10 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { build } from 'vite';
-import { ELEMENT_RUNTIME_PROBE_DEFINE } from '../../router/src/vite/internal/element-runtime-probe.ts';
+import { clientRuntimeDefines } from '../../router/src/cli/build-client-config.ts';
 import {
   runtimeProbe,
   recordOwnerCreated,
@@ -28,14 +28,6 @@ test('default probes count generated ownership work', () => {
   runtimeProbe.reset();
 });
 
-test('production client build uses the probe define', async () => {
-  const source = await readFile(
-    new URL('../../router/src/cli/build-client.ts', import.meta.url),
-    'utf8',
-  );
-  expect(source).toContain('...ELEMENT_RUNTIME_PROBE_DEFINE');
-});
-
 test('production generated recipe bundle strips counters and recording calls', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-generated-probe-'));
   try {
@@ -55,7 +47,7 @@ export function attach(owner, host, parent, signal) {
       configFile: false,
       root,
       logLevel: 'silent',
-      define: { ...ELEMENT_RUNTIME_PROBE_DEFINE },
+      define: { ...clientRuntimeDefines },
       build: {
         write: false,
         minify: 'oxc',
@@ -83,7 +75,7 @@ export function attach(owner, host, parent, signal) {
       configFile: false,
       root,
       logLevel: 'silent',
-      define: { ...ELEMENT_RUNTIME_PROBE_DEFINE },
+      define: { ...clientRuntimeDefines },
       build: {
         write: false,
         minify: false,

@@ -16,7 +16,7 @@
  * (entry-render-runtime.ts).
  */
 
-import { PAGE_ROOT_ATTRIBUTE } from '../page-root-marker.ts';
+import { PAGE_ROOT_ATTRIBUTE } from '../ssg/document-island-catalogue.ts';
 import { RendererErrorCode, serveError } from '../../../internal/error-codes.ts';
 
 /** Opaque capability marking HTML the application has explicitly vetted as trusted. */
