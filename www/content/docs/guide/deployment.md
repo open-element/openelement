@@ -131,7 +131,7 @@ npm and Bun 1.4+ read nested `overrides` in the root `package.json`. Merge the f
   "overrides": {
     "@hono/vite-dev-server": {
       "@hono/node-server": "2.1.6",
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     }
   }
 }
@@ -142,7 +142,7 @@ pnpm 12 reads `overrides` from the root `pnpm-workspace.yaml`. Merge the followi
 ```text
 overrides:
   '@hono/vite-dev-server>@hono/node-server': 2.1.6
-  '@hono/vite-dev-server>minimatch': 11.0.8
+  '@hono/vite-dev-server>minimatch': 11.0.10
 ```
 
 Yarn 4 reads `resolutions` in the root `package.json`. Merge the following configuration, then run `yarn install`.
@@ -151,7 +151,7 @@ Yarn 4 reads `resolutions` in the root `package.json`. Merge the following confi
 {
   "resolutions": {
     "@hono/vite-dev-server/@hono/node-server": "2.1.6",
-    "@hono/vite-dev-server/minimatch": "11.0.8"
+    "@hono/vite-dev-server/minimatch": "11.0.10"
   }
 }
 ```
