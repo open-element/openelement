@@ -14,7 +14,6 @@ import {
   PackageIslandErrorCode,
 } from '../../../internal/error-codes.ts';
 import type { DeclaredStyleSource } from '../style-plan.ts';
-import { STYLE_DIALECTS } from '../style-dialect.ts';
 import { type GeneratedElementHostIdentity } from './generated-element-host-metadata.ts';
 import { type OpenElementPackageManifest } from '../../framework.ts';
 import { type IslandDecl } from '@openelement/protocol/ssg';
@@ -76,12 +75,12 @@ export function admittedTailwindDeclarations(
       // A dialect outside the shipped set is a coded failure, not a typo that
       // quietly falls back: the declaration is a compile-time requirement, and
       // an unknown language has no provider that could satisfy it.
-      if (dialect !== undefined && !STYLE_DIALECTS.includes(dialect as never)) {
+      if (dialect !== undefined && dialect !== 'tailwind4') {
         throw buildError(
           PackageIslandErrorCode.TAILWIND_SHAPE,
           `${pkg.packageName} <${declaration.tagName}> declares openElement.tailwind.dialect ` +
             `as ${JSON.stringify(dialect)}; the supported dialects are ` +
-            `${STYLE_DIALECTS.join(', ')} (an unknown dialect has no provider that could ` +
+            `tailwind4 (an unknown dialect has no provider that could ` +
             'compile it).',
         );
       }
@@ -89,7 +88,7 @@ export function admittedTailwindDeclarations(
         packageName: pkg.packageName,
         tagName: declaration.tagName,
         required: required === true,
-        dialect: (dialect as DeclaredStyleSource['dialect'] | undefined) ?? 'tailwind4',
+        dialect: dialect ?? 'tailwind4',
         sources: (sources as string[] | undefined) ?? [],
       });
     }

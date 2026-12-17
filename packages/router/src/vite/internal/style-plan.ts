@@ -39,8 +39,8 @@ import type { TailwindOptions, UnocssOptions } from '../../config.ts';
 import { PresetErrorCode, buildError } from '../../internal/error-codes.ts';
 import { admittedTailwindDeclarations } from './ssg/island-style-admission.ts';
 import type { OpenElementBuildContext } from '../build-context.ts';
-export { STYLE_DIALECTS, type StyleDialect } from './style-dialect.ts';
-import type { StyleDialect } from './style-dialect.ts';
+
+type StyleDialect = 'tailwind4';
 
 /**
  * The engine that compiles the declared sources and the admitted candidates.
