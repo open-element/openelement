@@ -32,6 +32,10 @@ export function isSiteLocale(value: string): value is SiteLocale {
   return (SITE_LOCALES as readonly string[]).includes(value);
 }
 
+export function contentLocale(locale: string): SiteLocale {
+  return isSiteLocale(locale) ? locale : SITE_DEFAULT_LOCALE;
+}
+
 export function normalizeLocalePath(
   pathname: string,
   options: { locales: string[]; defaultLocale: string },

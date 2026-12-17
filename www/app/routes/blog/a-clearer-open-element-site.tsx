@@ -2,7 +2,7 @@ import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import { definePage } from '@openelement/router';
 import { blogCopy, blogPath, formatBlogDate, siteUpdate } from '../../data/blog.ts';
 import { siteHead } from '#site-ui/head.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 
 export function BlogSiteUpdatePage(props: {

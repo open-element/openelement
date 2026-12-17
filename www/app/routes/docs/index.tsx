@@ -1,10 +1,10 @@
 import { definePage } from '@openelement/router';
 import { siteHead } from '#site-ui/head.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import { navSections } from '../../data/_generated-nav-data.ts';
 import { packageCountModifier, sourceLineStamp } from '../../data/version.ts';
-import { quickstartCommandCountPhrase } from '../../data/quickstart.ts';
+import { QUICKSTART_COMMAND_COUNT } from '../../data/_generated-page-code.ts';
 
 // The hub is the manual's first entry: it opens the guide section the rest of
 // /guide/* fills, so the sidebar tree and the URL tree name the same family.
@@ -14,13 +14,6 @@ export const meta = { section: 'Guide', label: 'Docs', order: 0 };
 // the hub copy moves with the surface and no hand-written numeral can go stale.
 const countEn = packageCountModifier('en');
 const countZh = packageCountModifier('zh');
-
-// The Get-started entrance advertises how long the quickstart is. That count is
-// a claim about getting-started's own Install fence, so it derives from the
-// sequence (data/quickstart.ts) — the hub said 3 while the fence listed 4, and
-// core-concepts repeated the stale number in both locales.
-const quickstartEn = quickstartCommandCountPhrase('en');
-const quickstartZh = quickstartCommandCountPhrase('zh');
 
 // Where the example cards point: the exact repository file (or fixture tree)
 // that implements the scenario. These are real, current sources — no invented
@@ -41,7 +34,7 @@ const content = {
       {
         index: '1.',
         title: 'Getting started',
-        copy: `Create and run your first application in ${quickstartEn}.`,
+        copy: `Create and run your first application in ${QUICKSTART_COMMAND_COUNT} commands.`,
         href: '/guide/getting-started',
       },
       {
@@ -157,7 +150,7 @@ const content = {
       {
         index: '1.',
         title: '快速开始',
-        copy: `用 ${quickstartZh}创建并运行应用。`,
+        copy: `用 ${QUICKSTART_COMMAND_COUNT} 条命令创建并运行应用。`,
         href: '/guide/getting-started',
       },
       {

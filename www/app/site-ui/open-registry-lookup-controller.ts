@@ -1,4 +1,4 @@
-import { contentLocale } from './locale.ts';
+import { contentLocale } from './i18n.ts';
 
 /** Locate a visible export without walking the full list on every scroll. */
 function rowAt(rows: HTMLCollection, y: number): number {

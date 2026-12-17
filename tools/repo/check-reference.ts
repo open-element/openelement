@@ -133,13 +133,13 @@ async function buildApiReference(): Promise<ApiReferenceBuild> {
 import { buildErrorCodes } from './error-codes.ts';
 import { buildInstallCommand } from './install-command.ts';
 import { emitSummary } from './checker-io.ts';
-import { installCommand } from '../../www/app/data/install.ts';
+import { QUICKSTART_INSTALL_COMMAND } from '../../www/lib/quickstart.ts';
 
 const { failures, ...api } = await buildApiReference();
 const errors = await buildErrorCodes();
 const install = await buildInstallCommand();
 assert.deepEqual([...failures, ...errors.failures, ...install.failures], []);
-assert.equal(installCommand, install.command);
+assert.equal(QUICKSTART_INSTALL_COMMAND, install.command);
 
 // Update the release documentation explicitly. Normal site builds never load this tool.
 if (process.argv.includes('--write')) {
@@ -165,20 +165,23 @@ if (process.argv.includes('--write')) {
     packages,
     declarations,
     components: api.elements,
-    diagnostics: errors.diagnostics,
-    runtime: errors.runtime,
   };
-  for (const [name, rows] of Object.entries(records)) {
-    const content = rows.map((row) => '  ' + JSON.stringify(row)).join(',\n');
-    await writeFile(
-      new URL('../../www/content/reference/' + name + '.json', import.meta.url),
-      '[\n' + content + '\n]\n',
-    );
+  const rows = (values: readonly unknown[]) =>
+    '[\n' + values.map((row) => '  ' + JSON.stringify(row)).join(',\n') + '\n]';
+  const base = new URL('../../www/content/reference/', import.meta.url);
+  for (const [name, values] of Object.entries(records)) {
+    await writeFile(new URL(name + '.json', base), rows(values) + '\n');
   }
+  await writeFile(
+    new URL('errors.json', base),
+    `{\n"diagnostics": ${rows(errors.diagnostics)},\n"runtime": ${rows(errors.runtime)}\n}\n`,
+  );
 }
 
 const { apiReference } = await import('../../www/app/data/reference.ts');
-const { errorCodes } = await import('../../www/app/data/diagnostics.ts');
+const { default: errorCodes } = await import('../../www/content/reference/errors.json', {
+  with: { type: 'json' },
+});
 for (const [name, actual, expected] of [
   ['diagnostics', errorCodes.diagnostics, errors.diagnostics],
   ['runtime', errorCodes.runtime, errors.runtime],

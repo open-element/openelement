@@ -5,7 +5,7 @@ import '@openelement/ui/open-button';
 import '../islands/open-copy-button.tsx';
 import '#site-ui/open-reading-shell.tsx';
 import { siteHead } from '#site-ui/head.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import { contributingSetupCodeHtml } from '../data/_generated-page-code.ts';
 

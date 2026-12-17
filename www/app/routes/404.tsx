@@ -1,7 +1,7 @@
 import { definePage } from '@openelement/router';
 import '@openelement/ui/open-button';
 import { siteHead } from '#site-ui/head.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import { headerNav, navSections } from '../data/_generated-nav-data.ts';
 const content = {

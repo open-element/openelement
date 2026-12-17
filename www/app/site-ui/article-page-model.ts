@@ -2,14 +2,22 @@ import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import type { PageHead } from '@openelement/router';
 import { ARTICLE_COLLECTION_ROUTES } from '../../lib/article-collection-routes.ts';
 import { siteHead } from './head.ts';
-import { contentLocale } from './locale.ts';
+import { contentLocale } from './i18n.ts';
 import { siteHref } from './site-url.ts';
 import type { ReadingMetadata, ReadingNavigation } from './open-reading-shell.tsx';
-import { collectionData } from '../data/articles.ts';
+import { collectionData } from '../data/_generated-articles.ts';
 import dates from '../../lib/content-dates.json' with { type: 'json' };
 import { sourceLineAppliesLabel, sourceLineNote, sourceLineStamp } from '../data/version.ts';
 
 export type ArticleCollection = keyof typeof ARTICLE_COLLECTION_ROUTES;
+
+function article(collection: ArticleCollection, slug: string, locale: string) {
+  const pages = collectionData[collection];
+  return (
+    pages.find((entry) => entry.slug === slug && entry.locale === locale) ??
+    pages.find((entry) => entry.slug === slug && entry.locale === 'en')
+  );
+}
 
 export interface ArticlePageModel {
   notFoundClass: string;
@@ -72,8 +80,7 @@ export function articlePageHead(
   localeInput: string | undefined,
 ): PageHead {
   const locale = contentLocale(localeInput ?? 'en');
-  const data = collectionData[collection];
-  const page = data.getPage(slug, locale) ?? data.getPage(slug, 'en');
+  const page = article(collection, slug, locale);
   return siteHead({
     route: articleRoutePath(collection, slug),
     locale,
@@ -89,8 +96,7 @@ export function projectArticlePage(
 ): ArticlePageModel {
   const locale = contentLocale(localeInput ?? 'en');
   const shell = collectionShell[collection];
-  const data = collectionData[collection];
-  const page = data.getPage(slug, locale) ?? data.getPage(slug, 'en');
+  const page = article(collection, slug, locale);
   if (!page) {
     return {
       ...emptyArticlePageModel(),
@@ -102,15 +108,14 @@ export function projectArticlePage(
   const articleHtml = page.html
     .replaceAll('{{OPENELEMENT_VERSION}}', sourceLineAppliesLabel(locale))
     .replaceAll('{{SOURCE_LINE_NOTE}}', sourceLineNote(locale));
-  const ordered = data.pages
+  const ordered = collectionData[collection]
     .filter((candidate) => candidate.locale === 'en')
     .sort((a, b) => a.frontmatter.order - b.frontmatter.order);
   const index = ordered.findIndex((candidate) => candidate.slug === slug);
   const previous = index > 0 ? ordered[index - 1] : undefined;
   const next = index >= 0 && index < ordered.length - 1 ? ordered[index + 1] : undefined;
   const localizedTitle = (targetSlug: string): string =>
-    (data.getPage(targetSlug, locale) ?? data.getPage(targetSlug, 'en'))?.frontmatter.title ??
-    targetSlug;
+    article(collection, targetSlug, locale)?.frontmatter.title ?? targetSlug;
   const navigationItem = (candidate: typeof previous) =>
     candidate
       ? {

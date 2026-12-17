@@ -4,7 +4,7 @@ import { renderApiReference } from '@openelement/oros/reference';
 import { definePage } from '@openelement/router';
 import { siteHead } from '#site-ui/head.ts';
 import { normalizeSiteHref, siteHref } from '#site-ui/site-url.ts';
-import { contentLocale } from '#site-ui/locale.ts';
+import { contentLocale } from '#site-ui/i18n.ts';
 import '#site-ui/open-reading-shell.tsx';
 import '../site-ui/open-section-frame.tsx';
 import '../islands/open-page-rail.tsx';

@@ -4,5 +4,5 @@
   {"id":"compiler","supportedSubpaths":[".","./package","./vite"],"internalSubpaths":["./internal/package-identity"],"entries":[".","./package","./vite"]},
   {"id":"router","supportedSubpaths":[".","./cli/build","./cli/start","./document","./hono","./http","./nitro-mount","./router","./router/client","./server-runtime","./vite"],"internalSubpaths":[],"entries":[".","./cli/build","./cli/start","./document","./hono","./http","./nitro-mount","./router","./router/client","./server-runtime","./vite"]},
   {"id":"create","supportedSubpaths":[".","./install-command"],"internalSubpaths":[],"entries":[".","./install-command"]},
-  {"id":"ui","supportedSubpaths":[".","./manifest","./open-button","./open-code-block","./open-dialog","./open-dropdown","./open-input","./open-theme-toggle","./theme","./theme.css"],"internalSubpaths":[],"entries":[".","./manifest","./open-button","./open-code-block","./open-dialog","./open-dropdown","./open-input","./open-theme-toggle","./theme"]}
+  {"id":"ui","supportedSubpaths":[".","./manifest","./open-button","./open-code-block","./open-dialog","./open-dropdown","./open-input","./open-theme-toggle","./site-header.css","./theme","./theme.css"],"internalSubpaths":[],"entries":[".","./manifest","./open-button","./open-code-block","./open-dialog","./open-dropdown","./open-input","./open-theme-toggle","./theme"]}
 ]

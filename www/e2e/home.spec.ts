@@ -2,7 +2,7 @@ import { expectAccessible } from './axe.ts';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
-import { installCommand } from '../app/data/install.ts';
+import { QUICKSTART_INSTALL_COMMAND as installCommand } from '../lib/quickstart.ts';
 import { MINIMUM_NODE_VERSION } from '../../packages/create/src/node-version.ts';
 
 const locales = [
