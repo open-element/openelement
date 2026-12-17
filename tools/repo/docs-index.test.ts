@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { checkDocsIndex, writeDocsIndex } from './docs-index.ts';
+import { adrErrors, principleOutline, checkDocsIndex, writeDocsIndex } from './docs-index.ts';
 import {
   ARCH_DIR,
   ARCH_INDEX_PATH,
@@ -10,7 +10,7 @@ import {
   parseFrontMatter,
   type DocsIndexReport,
   type DocsIndexViolation,
-} from './docs-index-model.ts';
+} from './docs-index.ts';
 /** Hand text plus the marker pair the writer fills, never touching the prose. */
 const ARCH_README = [
   '# Architecture',
@@ -345,4 +345,35 @@ test('a missing marker pair is missing-generated-block, not silent acceptance', 
   expect(kinds(report.violations)).toEqual(['missing-generated-block']);
   expect(report.violations[0]!.file).toBe(ARCH_INDEX_PATH);
   expect(report.violations[0]!.detail).toContain('docs-architecture-index');
+});
+
+test('design translations preserve principle order and litmus markers', () => {
+  const en = principleOutline('## P1 One\nLitmus: a\n## P2 Two', 'Litmus:');
+  expect(en).toEqual({ headings: 2, principles: ['1+', '2-'] });
+  expect(principleOutline('## P1 一\n判别问句：甲\n## P2 二', '判别问句：')).toEqual(en);
+  expect(principleOutline('## P1 一\n## P2 二\n判别问句：乙', '判别问句：')).not.toEqual(en);
+});
+
+test('the decision index covers every record once and reflects declared statuses', () => {
+  const file = 'ADR-0001-example.md';
+  const row = '- [Example](./' + file + ')';
+  const check = (index: string, text = '- Status: Active') =>
+    adrErrors(index, new Map([[file, text]]));
+  expect(check(row)).toEqual([]);
+  expect(check(row + ' — RETIRED', '- **Status**: RETIRED')).toEqual([]);
+  expect(check(row + ' — AMENDED', '- Status: Active\n## Amendment')).toEqual([]);
+  for (const index of [
+    '',
+    row + '\n' + row,
+    row.replace('0001', '0002'),
+    row.replace(file, 'other.md'),
+    row + ' — UNKNOWN',
+    row + ' — RETIRED',
+    row + ' — AMENDED',
+  ]) {
+    expect(check(index), index).not.toEqual([]);
+  }
+  expect(check(row, '')).not.toEqual([]);
+  expect(check(row, '- Status: Active\n  SUPERSEDED')).not.toEqual([]);
+  expect(check(row + ' — EXECUTED', '- Status: RETIRED')).not.toEqual([]);
 });

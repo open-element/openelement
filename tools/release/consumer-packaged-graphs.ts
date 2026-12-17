@@ -61,7 +61,7 @@ export function declarationTypeEdges(text: string): string[] {
 // no type surface to resolve. Missing declarations (pack dropped them) are
 // reported module-by-module; any problem fails the caller's cell.
 
-export interface PackedDeclarationWalk {
+interface PackedDeclarationWalk {
   /** Distinct declaration modules visited. */
   modules: number;
   /** Leak, unresolved-edge, and missing-declaration violations. */

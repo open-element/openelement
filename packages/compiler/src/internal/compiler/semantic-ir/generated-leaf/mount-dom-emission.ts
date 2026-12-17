@@ -3,21 +3,19 @@ import { type FunctionModelAttribute } from '../../semantic-core/function-fronte
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
+import { type EmitState } from './emission-state.ts';
 import {
-  type EmitState,
   push,
-  INTERNAL_PREFIX,
   nextName,
   pushParts,
   registerRefresh,
   isEntryRead,
   diag,
   originArgs,
-  moduleUsesErrorBoundary,
-  ERROR_REPORT_PROPERTY,
-  ATTRIBUTE_PATTERN,
-  ADMITTED_ATTRIBUTE_CHANNELS,
-} from './emission.ts';
+} from './emission-text.ts';
+import { INTERNAL_PREFIX, ERROR_REPORT_PROPERTY, ATTRIBUTE_PATTERN } from './emission-names.ts';
+import { moduleUsesErrorBoundary } from './emission-features.ts';
+import { ADMITTED_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 
 const EVENT_HANDLER_INVALID = 'OEIR_LEAF_EVENT_HANDLER_INVALID';
 

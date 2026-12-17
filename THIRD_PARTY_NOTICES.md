@@ -56,7 +56,7 @@ if those upstream markers reappear in the tarball.
 
 The site self-hosts its fonts. The three fontsource packages are ordinary
 www dependencies (`www/package.json`, pinned exactly; the set, the stylesheets
-and the family names are declared in `www/site-fonts.ts`), their stylesheets
+and the family names are declared in `www/openelement.config.ts`), their stylesheets
 compile into the site's one linked style bundle and the build emits each
 woff2 as a content-hashed same-origin asset beside it. No font request leaves
 the site's origin, so the manifest carries no font asset entries (nothing

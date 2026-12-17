@@ -86,7 +86,7 @@ html[data-theme="light"],
   /* Site identity faces, re-homed from the retired ui sheet (#1504): the
      token table ships TW4 defaults only, so the brand stacks live here; the
      faces themselves are self-hosted from the fontsource packages declared
-     in www/site-fonts.ts and compiled into the site's linked style bundle
+     in www/openelement.config.ts and compiled into the site's linked style bundle
      via the preset sources — the family names must match fontsource's.
      Mono covers code, labels, eyebrows and nav; serif covers the zh italic
      accents. */

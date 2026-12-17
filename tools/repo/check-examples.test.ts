@@ -18,8 +18,8 @@ import {
   DEV_SERVER_STARTER_PIN,
   HONO_STARTER_PIN,
 } from '../../packages/create/src/version.ts';
-import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from './starter-pnpm-config.ts';
-import { PACKAGE_VERSION } from './project-constants.ts';
+import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../release/starter-pnpm-config.ts';
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import {
   EXAMPLES_README,
   checkExamples,

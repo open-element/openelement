@@ -11,36 +11,36 @@ import {
   assertPublishedStarterInstall,
   preparePublishedStarter,
   runtimeOnlyStarterManifest,
-} from './published-consumer-install.ts';
+} from './published-consumer-qualification.ts';
 import { buildTemplates, resolveVersions } from '../../packages/create/src/template-builder.ts';
 import {
   DEV_SERVER_DEPENDENCY_OVERRIDES,
   DEV_SERVER_STARTER_PIN,
   HONO_STARTER_PIN,
 } from '../../packages/create/src/version.ts';
-import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import {
   admitsRelease,
-  assertPackageManagerNeutralManifest,
-  assertStarterIsPackageManagerNeutral,
+  pass,
+  fail,
+  unknown,
   cdnAvailabilityDecision,
   classifyRegistryResponse,
-  fail,
-  NODE_ELEMENT_SMOKE_SOURCE,
-  NODE_RUNTIME_SMOKE_SOURCE,
-  nodeConsumerManifest,
   npmAvailabilityDecision,
-  parseQualificationOptions,
-  pass,
   type RegistryFetcher,
-  releaseGateExitCode,
+} from './published-consumer-registry.ts';
+import {
+  assertPackageManagerNeutralManifest,
+  assertStarterIsPackageManagerNeutral,
   releaseLineStarterContract,
   type ReleaseLineStarterContract,
-  skipAllowed,
-  unknown,
+} from './published-consumer-release-line.ts';
+import { nodeConsumerManifest, parseQualificationOptions } from './published-consumer-options.ts';
+import {
+  NODE_ELEMENT_SMOKE_SOURCE,
+  NODE_RUNTIME_SMOKE_SOURCE,
   VITE_SMOKE_SOURCE,
 } from './published-consumer-qualification.ts';
-
 test('published-consumer qualification defaults to the current published package line', () => {
   expect(
     parseQualificationOptions([], { OPEN_ELEMENT_PUBLISHED_VERSION: '0.41.0-alpha.14' }),
@@ -104,39 +104,10 @@ test.each(['--smoke', '--local', '--jsdelivr', '--nitro'])(
   },
 );
 
-// Canonical release-gate verdict contract tests (#1216, A10.8). Only PASS
-// admits a release; UNKNOWN (infra uncertainty) and FAIL always fail closed;
-// SKIP_ALLOWED admits only when release policy explicitly allows a skip.
-
-test('gate-verdict: only PASS admits a release by default', () => {
-  expect(admitsRelease(pass('confirmed'))).toEqual(true);
-  expect(admitsRelease(fail('confirmed absence'))).toEqual(false);
-  expect(admitsRelease(unknown('registry timeout'))).toEqual(false);
-  expect(admitsRelease(skipAllowed('infra absent locally'))).toEqual(false);
-});
-
-test('gate-verdict: SKIP_ALLOWED admits only when release policy explicitly allows skips', () => {
-  const skip = skipAllowed('policy-sanctioned skip');
-  expect(admitsRelease(skip, { allowSkip: false })).toEqual(false);
-  expect(admitsRelease(skip, { allowSkip: true })).toEqual(true);
-  // Policy never rescues FAIL or UNKNOWN.
-  expect(admitsRelease(fail('x'), { allowSkip: true })).toEqual(false);
-  expect(admitsRelease(unknown('x'), { allowSkip: true })).toEqual(false);
-});
-
-test('gate-verdict: exit code is 0 only for admitted verdicts', () => {
-  expect(releaseGateExitCode(pass('ok'))).toEqual(0);
-  expect(releaseGateExitCode(fail('no'))).toEqual(1);
-  expect(releaseGateExitCode(unknown('timeout'))).toEqual(1);
-  expect(releaseGateExitCode(skipAllowed('skip'))).toEqual(1);
-  expect(releaseGateExitCode(skipAllowed('skip'), { allowSkip: true })).toEqual(0);
-});
-
-test('gate-verdict: decisions carry a human-readable reason', () => {
-  expect(pass('p').reason).toEqual('p');
-  expect(fail('f').reason).toEqual('f');
-  expect(unknown('u').reason).toEqual('u');
-  expect(skipAllowed('s').reason).toEqual('s');
+test('only a confirmed pass admits a release', () => {
+  expect(admitsRelease(pass('confirmed'))).toBe(true);
+  expect(admitsRelease(fail('absent'))).toBe(false);
+  expect(admitsRelease(unknown('timeout'))).toBe(false);
 });
 
 // Hostile decision-logic tests for the published consumer checks (#1216, A10.8 / H6).
@@ -144,8 +115,7 @@ test('gate-verdict: decisions carry a human-readable reason', () => {
 // body confirms the exact version may admit the release. Confirmed absence
 // (404) is FAIL; every infra uncertainty — timeout, DNS/network exception,
 // 5xx, redirect, malformed or inconsistent payload — is UNKNOWN and fails
-// closed (non-zero exit). No path may turn infra uncertainty into PASS or
-// SKIP.
+// closed (non-zero exit). Only a confirmed pass admits a release.
 
 const NAME = '@openelement/element';
 const VERSION = '1.0.0-alpha.1';
@@ -165,14 +135,13 @@ test('published qualification registry probe: confirmed 200 with matching versio
     fetcherReturning(200, JSON.stringify({ name: NAME, version: VERSION })),
   );
   expect(decision.verdict).toEqual('PASS');
-  expect(admitsRelease(decision)).toEqual(true);
-  expect(releaseGateExitCode(decision)).toEqual(0);
+  expect(admitsRelease(decision)).toBe(true);
 });
 
 test('published qualification registry probe: confirmed 404 is FAIL (not a silent skip)', async () => {
   const decision = await npmAvailabilityDecision(NAME, VERSION, fetcherReturning(404, '{}'));
   expect(decision.verdict).toEqual('FAIL');
-  expect(releaseGateExitCode(decision)).toEqual(1);
+  expect(admitsRelease(decision)).toBe(false);
 });
 
 test('published qualification registry probe: 5xx is UNKNOWN and fails closed', async () => {
@@ -183,7 +152,7 @@ test('published qualification registry probe: 5xx is UNKNOWN and fails closed', 
       fetcherReturning(status, 'upstream error'),
     );
     expect(decision.verdict, `status ${status}`).toEqual('UNKNOWN');
-    expect(releaseGateExitCode(decision)).toEqual(1);
+    expect(admitsRelease(decision)).toBe(false);
   }
 });
 
@@ -202,7 +171,7 @@ test('published qualification registry probe: DNS/network exception is UNKNOWN a
     fetcherThrowing(new TypeError('getaddrinfo ENOTFOUND registry.npmjs.org')),
   );
   expect(decision.verdict).toEqual('UNKNOWN');
-  expect(releaseGateExitCode(decision)).toEqual(1);
+  expect(admitsRelease(decision)).toBe(false);
 });
 
 test('published qualification registry probe: timeout is UNKNOWN and fails closed', async () => {
@@ -212,7 +181,7 @@ test('published qualification registry probe: timeout is UNKNOWN and fails close
     fetcherThrowing(new DOMException('The operation timed out', 'TimeoutError')),
   );
   expect(decision.verdict).toEqual('UNKNOWN');
-  expect(releaseGateExitCode(decision)).toEqual(1);
+  expect(admitsRelease(decision)).toBe(false);
 });
 
 test('published qualification registry probe: malformed JSON on 200 is UNKNOWN, never PASS', async () => {
@@ -222,7 +191,7 @@ test('published qualification registry probe: malformed JSON on 200 is UNKNOWN, 
     fetcherReturning(200, '<!DOCTYPE html><title>proxy error</title>'),
   );
   expect(decision.verdict).toEqual('UNKNOWN');
-  expect(releaseGateExitCode(decision)).toEqual(1);
+  expect(admitsRelease(decision)).toBe(false);
 });
 
 test('published qualification registry probe: 200 whose payload does not confirm the version is UNKNOWN', async () => {
@@ -245,20 +214,20 @@ test('published qualification registry classification: pure classifier mirrors t
 test('published qualification CDN probe: package published but CDN artifact missing is FAIL', async () => {
   const decision = await cdnAvailabilityDecision(VERSION, fetcherReturning(404, 'Not found'));
   expect(decision.verdict).toEqual('FAIL');
-  expect(releaseGateExitCode(decision)).toEqual(1);
+  expect(admitsRelease(decision)).toBe(false);
 });
 
 test('published qualification CDN probe: CDN 5xx / network failure is UNKNOWN and fails closed', async () => {
   const serverError = await cdnAvailabilityDecision(VERSION, fetcherReturning(503, ''));
   expect(serverError.verdict).toEqual('UNKNOWN');
-  expect(releaseGateExitCode(serverError)).toEqual(1);
+  expect(admitsRelease(serverError)).toBe(false);
 
   const networkError = await cdnAvailabilityDecision(
     VERSION,
     fetcherThrowing(new TypeError('network unreachable')),
   );
   expect(networkError.verdict).toEqual('UNKNOWN');
-  expect(releaseGateExitCode(networkError)).toEqual(1);
+  expect(admitsRelease(networkError)).toBe(false);
 });
 
 test('published qualification CDN probe: confirmed 200 with a non-empty export is PASS; empty body is FAIL', async () => {
@@ -269,14 +238,14 @@ test('published qualification CDN probe: confirmed 200 with a non-empty export i
   });
   expect(ok.verdict).toEqual('PASS');
   expect(ok.reason).toContain(`(${Buffer.byteLength(body)} bytes)`);
-  expect(releaseGateExitCode(ok)).toEqual(0);
+  expect(admitsRelease(ok)).toBe(true);
 
   const empty = await cdnAvailabilityDecision(VERSION, fetcherReturning(200, '   \n '));
   expect(empty.verdict).toEqual('FAIL');
-  expect(releaseGateExitCode(empty)).toEqual(1);
+  expect(admitsRelease(empty)).toBe(false);
 });
 
-test('published qualification: no hostile registry input maps to PASS or SKIP — every uncertainty exits non-zero', async () => {
+test('published qualification: no hostile registry input admits a release', async () => {
   const hostile: Array<[string, RegistryFetcher]> = [
     ['404', fetcherReturning(404, '{}')],
     ['500', fetcherReturning(500, '')],
@@ -287,14 +256,11 @@ test('published qualification: no hostile registry input maps to PASS or SKIP �
   ];
   for (const [label, fetcher] of hostile) {
     const registry = await npmAvailabilityDecision(NAME, VERSION, fetcher);
-    expect(registry.verdict === 'PASS' || registry.verdict === 'SKIP_ALLOWED', label).toEqual(
-      false,
-    );
-    expect(releaseGateExitCode(registry), label).toEqual(1);
+    expect(admitsRelease(registry), label).toBe(false);
   }
 });
 
-test('published qualification: no hostile CDN input maps to PASS or SKIP — every uncertainty exits non-zero', async () => {
+test('published qualification: no hostile CDN input admits a release', async () => {
   // The CDN serves JS text, not JSON: body shape is not evidence. Only status,
   // non-emptiness and probe success classify the verdict.
   const hostile: Array<[string, RegistryFetcher]> = [
@@ -306,8 +272,7 @@ test('published qualification: no hostile CDN input maps to PASS or SKIP — eve
   ];
   for (const [label, fetcher] of hostile) {
     const cdn = await cdnAvailabilityDecision(VERSION, fetcher);
-    expect(cdn.verdict === 'PASS' || cdn.verdict === 'SKIP_ALLOWED', label).toEqual(false);
-    expect(releaseGateExitCode(cdn), label).toEqual(1);
+    expect(admitsRelease(cdn), label).toBe(false);
   }
 });
 
@@ -406,10 +371,10 @@ test('neutrality guard rejects a scaffold whose vite pin drifts from its release
       assertPackageManagerNeutralManifest(
         JSON.stringify({ devDependencies: { vite: '8.0.17' } }),
         'drifted starter',
-        releaseLine(VITE_DEV_PIN),
+        releaseLine(ROOT_DEV_PINS.vite),
       ),
     Error,
-    `expected the release's starter pin ${VITE_DEV_PIN}`,
+    `expected the release's starter pin ${ROOT_DEV_PINS.vite}`,
   );
   expect(err.message).toContain('drifted starter');
   // A range is the same violation: the generated project must pin one version.
@@ -418,10 +383,10 @@ test('neutrality guard rejects a scaffold whose vite pin drifts from its release
       assertPackageManagerNeutralManifest(
         JSON.stringify({ devDependencies: { vite: '^8.0.0' } }),
         'ranged starter',
-        releaseLine(VITE_DEV_PIN),
+        releaseLine(ROOT_DEV_PINS.vite),
       ),
     Error,
-    `expected the release's starter pin ${VITE_DEV_PIN}`,
+    `expected the release's starter pin ${ROOT_DEV_PINS.vite}`,
   );
 });
 
@@ -431,9 +396,9 @@ test('neutrality guard rejects the retired Vite+ manifest forms', () => {
   assertThrowsIncludes(
     () =>
       assertPackageManagerNeutralManifest(
-        JSON.stringify({ devDependencies: { vite: VITE_DEV_PIN, 'vite-plus': 'catalog:' } }),
+        JSON.stringify({ devDependencies: { vite: ROOT_DEV_PINS.vite, 'vite-plus': 'catalog:' } }),
         'vite-plus starter',
-        releaseLine(VITE_DEV_PIN),
+        releaseLine(ROOT_DEV_PINS.vite),
       ),
     Error,
     'still declares the retired Vite+ dependency: vite-plus=catalog:',
@@ -444,10 +409,10 @@ test('neutrality guard rejects the retired Vite+ manifest forms', () => {
       assertPackageManagerNeutralManifest(
         JSON.stringify({ devDependencies: { vite: `catalog:vite` } }),
         'catalog starter',
-        releaseLine(VITE_DEV_PIN),
+        releaseLine(ROOT_DEV_PINS.vite),
       ),
     Error,
-    `expected the release's starter pin ${VITE_DEV_PIN}`,
+    `expected the release's starter pin ${ROOT_DEV_PINS.vite}`,
   );
 });
 
@@ -457,9 +422,12 @@ test('neutrality guard rejects a packageManager pin on the scaffold', () => {
   assertThrowsIncludes(
     () =>
       assertPackageManagerNeutralManifest(
-        JSON.stringify({ packageManager: 'pnpm@12.8.1', devDependencies: { vite: VITE_DEV_PIN } }),
+        JSON.stringify({
+          packageManager: 'pnpm@12.8.1',
+          devDependencies: { vite: ROOT_DEV_PINS.vite },
+        }),
         'pinned starter',
-        releaseLine(VITE_DEV_PIN),
+        releaseLine(ROOT_DEV_PINS.vite),
       ),
     Error,
     'pins a package manager (packageManager=pnpm@12.8.1)',
@@ -510,7 +478,7 @@ test('a tagged create template qualifies its rendered starter independently of t
     await writeFile(join(create, 'templates/package.json.tmpl'), '{}');
     const release = await releaseLineStarterContract('v' + version, repo);
     expect(release).toEqual({
-      ...releaseLine(VITE_DEV_PIN),
+      ...releaseLine(ROOT_DEV_PINS.vite),
       frameworkRange: '>=',
       source: `${releaseTag(version)}:packages/create/templates/package.json.tmpl`,
     });

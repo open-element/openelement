@@ -14,8 +14,9 @@ import {
   type FunctionModelComponent,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { lightSlotAnchorsEnabled, ssrSlotAnchorOrdinals } from './structure.ts';
-import { SSR_SUFFIX, type LeafEmissionContext } from './emission.ts';
+import { lightSlotAnchorsEnabled, ssrSlotAnchorOrdinals } from './structure-emission-view.ts';
+import { SSR_SUFFIX } from './emission-names.ts';
+import { type LeafEmissionContext } from './emission-context.ts';
 import { emitDynamicSsrFunction } from './server-producer.ts';
 import { createEmitState, failedSsr, type SsrEmission } from './component-state.ts';
 import { staticSsrDirectory, staticSsrExpression } from './server-static.ts';

@@ -23,7 +23,7 @@
  * the site's own absolute paths.
  */
 
-import { isSiteLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../../site-config.ts';
+import { isSiteLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from './i18n.ts';
 import { normalizeLocalePath } from './i18n.ts';
 
 export const SITE_ORIGIN = 'https://openelement.org';

@@ -1,5 +1,5 @@
 /** Bootstrap the independent Oros site from an archive outside the monorepo. */
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import { cp, glob, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -18,7 +18,7 @@ try {
       encoding: 'utf8',
     }).trim();
   const packed = resolve(tmp, archive);
-  for (const file of ['header.tsx', 'build.js', 'docs', 'public', 'theme.css'])
+  for (const file of ['header.tsx', 'oros.config.js', 'docs', 'public', 'theme.css'])
     await cp(join(source, file), join(tmp, file), { recursive: true });
   const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
   manifest.devDependencies['@openelement/oros'] = 'file:' + packed;

@@ -1,21 +1,12 @@
 /**
  * The retained setup record's consumers: the mount/claim alias, the
  * connect-callback replays and the depth >= 2 transaction join.
- *
- * Split out of `instance-emission.ts` (Alpha18 wave 5) as a verbatim move; the
- * entry re-exports this module's surface unchanged.
  */
 
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import {
-  INTERNAL_PREFIX,
-  type EmitState,
-  MOUNT_HOST,
-  MOUNT_SCOPE,
-  TRANSACTION_VAR,
-  type SpanLike,
-  push,
-} from './emission.ts';
+import { INTERNAL_PREFIX, MOUNT_HOST, MOUNT_SCOPE, TRANSACTION_VAR } from './emission-names.ts';
+import { type EmitState } from './emission-state.ts';
+import { type SpanLike, push } from './emission-text.ts';
 import {
   GENERATED_CONTEXT_SCOPE_RECORD,
   GENERATED_ROOT_CONNECT_ENV_RECORD,

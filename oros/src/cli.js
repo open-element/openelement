@@ -9,24 +9,41 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const [command, ...args] = process.argv.slice(2);
-const config = resolve('oros.config.mjs');
-if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(command)) {
-  console.log('Usage: oros init | dev | build | preview | manual');
+const configs = ['oros.config.js', 'oros.config.mjs'].filter((file) => existsSync(file));
+if (configs.length > 1) throw Error('Oros: use only one configuration file.');
+const config = resolve(configs[0] ?? 'oros.config.mjs');
+const port =
+  command === 'dev' && args[0] === '--port' && args.length === 2 ? Number(args[1]) : undefined;
+const validArgs =
+  !args.length ||
+  (Number.isInteger(port) && port > 0 && port <= 65535) ||
+  (command === 'content' && args.length === 1 && args[0] === '--check') ||
+  command === 'preview';
+if (!['init', 'dev', 'preview', 'build', 'manual', 'content'].includes(command) || !validArgs) {
+  console.log('Usage: oros init | dev [--port N] | build | preview | manual | content [--check]');
   if (command !== '--help') process.exitCode = 1;
 } else if (command === 'init') {
   if (existsSync(config) || existsSync('docs'))
-    throw Error('Oros: keep existing docs and oros.config.mjs. Run oros build instead.');
+    throw Error('Oros: keep existing docs and configuration. Run oros build instead.');
   await mkdir('docs/zh', { recursive: true });
   const { starter } = await import('./starter.js');
   for (const [file, content] of Object.entries(starter()))
     await writeFile(file, content, { flag: 'wx' });
   console.log('Created docs and oros.config.mjs. Run npx oros dev.');
 } else {
-  const options = existsSync(config) ? (await import(pathToFileURL(config))).default : {};
+  const options = existsSync(config) ? { ...(await import(pathToFileURL(config))).default } : {};
+  if (port) options.server = { ...options.server, port, strictPort: true };
+  if (command === 'preview' && !options.application && args.length)
+    throw Error('Unexpected preview arguments');
   const { metadata, defaultInput, globParent } = await import('./content/core.js');
   const { input = defaultInput, output = 'dist', base = '/' } = options;
   checkBase(base);
-  if (command === 'manual') {
+  if (options.application && command !== 'manual') {
+    const { runApplication } = await import('./application/index.js');
+    await runApplication(command, args, options);
+  } else if (command === 'content') {
+    throw Error('oros content needs an application configuration');
+  } else if (command === 'manual') {
     const { writeManual } = await import('./manual.js');
     const manifest = JSON.parse(await readFile('package.json', 'utf8'));
     const index = await writeManual(await metadata(input, options), manifest, output);
@@ -40,7 +57,13 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
       console.log(page.href);
   } else {
     const { createServer, preview } = await import('vite');
-    const shared = { configFile: false, appType: 'mpa', publicDir: false, envDir: false };
+    const shared = {
+      server: options.server,
+      configFile: false,
+      appType: 'mpa',
+      publicDir: false,
+      envDir: false,
+    };
     if (command === 'preview') {
       if (!existsSync(join(output, 'articles.json')))
         throw Error('Oros: run oros build before preview.');
@@ -66,7 +89,7 @@ if (args.length || !['init', 'dev', 'preview', 'build', 'manual'].includes(comma
       const server = await createServer({
         ...shared,
         root,
-        server: { watch: { ignored: [root] }, fs: { allow: [root] } },
+        server: { ...options.server, watch: { ignored: [root] }, fs: { allow: [root] } },
         plugins: [watchContent(paths, build)],
       });
       try {

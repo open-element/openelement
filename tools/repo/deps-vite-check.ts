@@ -19,21 +19,26 @@
  *   its own devDependency — and it must be the version the router's Vite
  *   plugin resolves, or the consumer tree carries a second vite instance
  *
- * Usage: node tools/repo/deps-vite-check.ts (pnpm --dir tools/repo run deps:vite-check)
+ * Usage: node tools/repo/deps-vite-check.ts
  */
 
 import { readdir, readFile, stat } from 'node:fs/promises';
 import process from 'node:process';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 
 /** The ONE vite version the router and every generated project resolve; main()
  * verifies the router manifest against it before checking the template. */
-export const VITE_DEV_PIN = '8.1.6';
-export const VITE_PEER_RANGE = 'npm:vite@>=8.0.0';
+export const VITE_DEV_PIN = ROOT_DEV_PINS.vite;
+const VITE_PEER_RANGE = 'npm:vite@>=8.0.0';
 
 const MANIFEST_GLOB_ROOTS = [
   'package.json',
   'packages/*/package.json',
   'www/package.json',
+  'oros/package.json',
+  'oros-site/package.json',
+  'tools/*/package.json',
+  'examples/*/package.json',
   'tests/fixtures/*/package.json',
   'tests/e2e/starter-smoke/package.json',
   // The starter template ships to every new user. It PINS vite directly (the
@@ -42,19 +47,19 @@ const MANIFEST_GLOB_ROOTS = [
   'packages/create/templates/package.json.tmpl',
 ];
 
-export interface ManifestRecord {
+interface ManifestRecord {
   path: string;
   imports?: Record<string, string>;
   peerDependencies?: Record<string, string>;
 }
 
-export interface ViteViolation {
+interface ViteViolation {
   where: string;
   message: string;
 }
 
 /** Options for {@link checkManifests}. */
-export interface ViteCheckOptions {
+interface ViteCheckOptions {
   /**
    * The exact vite version `packages/router/package.json` declares in
    * `dependencies.vite` — the version the router itself resolves. The starter
@@ -68,9 +73,7 @@ export interface ViteCheckOptions {
 
 const NPM_VERSION_RE = /^npm:([^@]+)@(\^|~|>=)?(\d+)\.(\d+)\.(\d+)(-[\w.]+)?$/;
 
-export function parseNpmSpecifier(
-  value: string,
-): { name: string; major: number; raw: string } | null {
+function parseNpmSpecifier(value: string): { name: string; major: number; raw: string } | null {
   const match = value.match(NPM_VERSION_RE);
   if (!match) return null;
   return { name: match[1], major: Number(match[3]), raw: value };

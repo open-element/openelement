@@ -1,51 +1,24 @@
-/**
- * Shared helpers for the expression-registry semantic suites.
- *
- * Split out of `expression-registry.test.ts` (Alpha18 wave 3b): the AST
- * finders, classifier harness and diagnostic helpers live here once; the suite
- * keeps the assertions. Extracted verbatim.
- */
-
-import { expect } from 'vitest';
+import { findAllNodes } from './testlib/semantic-fixture.ts';
 import ts from 'typescript';
 import { isJsxNode } from '../../src/internal/compiler/semantic-core/expression-lowering.ts';
 import {
   createExpressionRegistry,
   type ExpressionRegistry,
+  type LoweredExpressionRecord,
 } from '../../src/internal/compiler/semantic-core/expression-registry.ts';
 import {
   resolveModule,
   type ResolvedModule,
+  type ImportClassifier,
+  type BindingId,
 } from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
 
 export const FILE = '/proj/src/expression.tsx';
 
 export const RECIPE_CALLEE = '__oe_recipe_ref';
 
-export function parse(source: string): ts.SourceFile {
-  return ts.createSourceFile(FILE, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
-}
-
-export function findAllNodes<T extends ts.Node>(
-  root: ts.Node,
-  predicate: (node: ts.Node) => node is T,
-): T[] {
-  const found: T[] = [];
-  const visit = (node: ts.Node): void => {
-    if (predicate(node)) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return found;
-}
-
-export function findNode<T extends ts.Node>(
-  root: ts.Node,
-  predicate: (node: ts.Node) => node is T,
-): T {
-  const found = findAllNodes(root, predicate);
-  if (found.length === 0) throw new Error('node not found');
-  return found[0]!;
+export function parse(source: string, file = FILE): ts.SourceFile {
+  return ts.createSourceFile(file, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
 }
 
 export function collectComponents(sourceFile: ts.SourceFile): ts.FunctionDeclaration[] {
@@ -87,16 +60,17 @@ export interface Harness {
 export function harness(
   source: string,
   options: {
+    readonly file?: string;
     readonly classifier?: ImportClassifier;
     readonly recipeReference?: (jsx: ts.Node) => { callee: string; id: string } | undefined;
   } = {},
 ): Harness {
-  const sourceFile = parse(source);
+  const sourceFile = parse(source, options.file);
   const module = resolveModule(sourceFile, {
     components: collectComponents(sourceFile),
     importClassifier: options.classifier ?? runtimeClassifier(),
   });
-  const jsxNodes = findAllNodes(sourceFile, JSX_PREDICATE);
+  const jsxNodes: readonly ts.Node[] = findAllNodes(sourceFile, JSX_PREDICATE);
   const registry = createExpressionRegistry({
     module,
     recipeReference:
@@ -113,42 +87,17 @@ export function parsesAsJs(text: string): boolean {
   const out = ts.transpileModule(text, {
     fileName: 'lowered.js',
     reportDiagnostics: true,
-    compilerOptions: { target: ts.ScriptTarget.ES2022, allowJs: true },
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      allowJs: true,
+    },
   });
   return (out.diagnostics ?? []).length === 0;
 }
 
 export function squeeze(text: string): string {
   return text.replace(/\s+/g, '');
-}
-
-export function codesOf(diagnostics: readonly ScopeDiagnostic[]): string[] {
-  return diagnostics.map((diagnostic) => diagnostic.code);
-}
-
-export function expectDiagnostic(
-  diagnostics: readonly ScopeDiagnostic[],
-  code: string,
-  source: string,
-  slice?: string,
-): ScopeDiagnostic {
-  const diagnostic = diagnostics.find((candidate) => candidate.code === code);
-  expect(diagnostic, `expected ${code}; got [${codesOf(diagnostics).join(', ')}]`).toBeDefined();
-  expect(diagnostic!.origin).toBe('source');
-  if (slice !== undefined) {
-    expect(source.slice(diagnostic!.span.start, diagnostic!.span.end)).toBe(slice);
-  }
-  return diagnostic!;
-}
-
-export function declarationInitializer(sourceFile: ts.SourceFile, name: string): ts.Expression {
-  const declaration = findNode(
-    sourceFile,
-    (node): node is ts.VariableDeclaration =>
-      ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name,
-  );
-  if (declaration.initializer === undefined) throw new Error(`'${name}' has no initializer`);
-  return declaration.initializer;
 }
 
 export function bindingNames(module: ResolvedModule, ids: readonly BindingId[]): string[] {
@@ -181,76 +130,7 @@ export function resolveAnchor(
 }
 
 export function walkAstNodes(root: ts.Node): ts.Node[] {
-  const nodes: ts.Node[] = [];
-  const visit = (node: ts.Node): void => {
-    nodes.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return nodes;
-}
-
-export interface DecodedSegment {
-  generatedLine: number;
-  generatedColumn: number;
-  sourceIndex: number;
-  sourceLine: number;
-  sourceColumn: number;
-  nameIndex: number;
-}
-
-export function decodeMappings(mappings: string): DecodedSegment[] {
-  const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const decodeVlq = (segment: string): number[] => {
-    const values: number[] = [];
-    let shift = 0;
-    let value = 0;
-    for (const char of segment) {
-      const digit = BASE64.indexOf(char);
-      if (digit < 0) throw new Error(`invalid VLQ char ${char}`);
-      const continuation = (digit & 32) !== 0;
-      value += (digit & 31) << shift;
-      if (continuation) {
-        shift += 5;
-      } else {
-        const negative = (value & 1) === 1;
-        value >>= 1;
-        values.push(negative ? -value : value);
-        shift = 0;
-        value = 0;
-      }
-    }
-    return values;
-  };
-  const out: DecodedSegment[] = [];
-  const lines = mappings.split(';');
-  let sourceIndex = 0;
-  let sourceLine = 0;
-  let sourceColumn = 0;
-  let nameIndex = 0;
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-    let generatedColumn = 0;
-    for (const segment of lines[lineIndex]!.split(',')) {
-      if (segment.length === 0) continue;
-      const values = decodeVlq(segment);
-      generatedColumn += values[0]!;
-      if (values.length >= 4) {
-        sourceIndex += values[1]!;
-        sourceLine += values[2]!;
-        sourceColumn += values[3]!;
-        if (values.length >= 5) nameIndex += values[4]!;
-        out.push({
-          generatedLine: lineIndex + 1,
-          generatedColumn,
-          sourceIndex,
-          sourceLine: sourceLine + 1,
-          sourceColumn,
-          nameIndex,
-        });
-      }
-    }
-  }
-  return out;
+  return findAllNodes(root, (_node): _node is ts.Node => true);
 }
 
 export const CONDITIONAL_SOURCE = `function Fixture(props) {

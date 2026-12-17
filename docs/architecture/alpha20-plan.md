@@ -62,7 +62,7 @@ Existence of a test establishes prior coverage, never a new candidate pass.
 | 03 Router | [Route Mode isolation](../../tools/release/consumer-packaged-router.ts), shared matching, form parity, cancellation and focus tests already exist. | Require Hono >=5.0.0 when used, fix direct HEAD 405 disposal and verify navigation races. |
 | 03 TSX | [Author contract](./tsx-author-candidate-contract.md) and [case catalogue](./tsx-author-candidate-contract-cases.md) cover syntax and diagnostics. Nested lists and prop spreads shipped. | Admit new ordinary TSX forms with JavaScript evaluation semantics. |
 | 04 Maintenance | [Shim inventory](./shim-inventory.md), size rules and seam ownership already exist. | Reduce existing-product code and overall maintenance and complexity. Reconcile example pins with public instructions. |
-| 05 Docs | The site has bilingual navigation, API extraction, [Pagefind](../../www/build-pagefind.ts) and [llms.txt](../../www/public/llms.txt). | Ship Oros on Doc Kit Core with an HTML target and an offline npm manual target. Prove both external entry paths and migrate the official website to the same public package. |
+| 05 Docs | The site has bilingual navigation, API extraction, [Pagefind](../../oros/src/search.js) and [llms.txt](../../www/public/llms.txt). | Ship Oros on Doc Kit Core with an HTML target and an offline npm manual target. Prove both external entry paths and migrate the official website to the same public package. |
 
 ### Execution order on main
 

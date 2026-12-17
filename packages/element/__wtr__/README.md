@@ -51,9 +51,9 @@ __wtr__/
 
 This directory is intentionally self-contained: it has its own `package.json`
 with exact-pinned npm deps and its own `node_modules`, and it is **not** a
-workspace member. `browser:install` runs `npm ci` here (with
-`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`; browser binaries come from the shared
-Playwright cache) before the suite runs, so the gate stays hermetic.
+workspace member. `browser:install` runs `npm ci --ignore-scripts` here.
+Only Lit and Chai are installed. Browser binaries come from the shared
+Playwright cache.
 `package-lock.json` is committed for that `npm ci`.
 
 Dependencies are tiered by actual consumption:

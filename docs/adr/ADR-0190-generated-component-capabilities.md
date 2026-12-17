@@ -280,7 +280,7 @@ The official-site raw client-JS limits are `totalJsKB: 408` and `islandKB: 84`
 in KiB. Tightening the SLO requires
 lowering the enforced value. Whole-page HTML, first-view CSS and other
 report-only dimensions are separate.
-[Enforced budget and measurements](../../www/site-budget.ts)
+[Enforced budget and measurements](../../www/openelement.config.ts)
 
 [Runtime qualification](../architecture/compiler-and-element-runtime.md#qualification)
 applies to each candidate revision. The [owner acceptance](https://github.com/open-element/openelement/pull/1814#issuecomment-7161266060)

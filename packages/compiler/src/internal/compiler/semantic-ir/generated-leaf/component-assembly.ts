@@ -20,32 +20,33 @@ import {
   ERROR_REPORT_PROPERTY,
   INTERNAL_PREFIX,
   MOUNT_HOST,
-  emitHostBindings,
   MOUNT_PROPS,
   MOUNT_SCOPE,
   MOUNT_SUFFIX,
-  type EmitState,
-  type ExpressionPlacement,
-  type RetentionPlan,
-  fragmentLineCount,
-  shiftGeneratedLines,
-  moduleUsesErrorBoundary,
-} from './emission.ts';
+} from './emission-names.ts';
+import { emitHostBindings } from './emission-dependencies.ts';
+import { type EmitState, type ExpressionPlacement, type RetentionPlan } from './emission-state.ts';
+import { fragmentLineCount, shiftGeneratedLines } from './emission-text.ts';
+import { moduleUsesErrorBoundary } from './emission-features.ts';
 import {
   type AdmittedLifecycleHook,
+  emitLifecycleEnvReplay,
+  emitLifecycleReplay,
+} from './instance-replay.ts';
+import {
   CONTEXT_SCOPE_PROPERTY,
   ERROR_HANDLER_PROPERTY,
   GENERATED_ROOT_INSTANCE_NAME,
   HOST_ELEMENT_PROPERTY,
   PROPERTY_CHANGE_PROPERTY,
   STATES_PROPERTY,
-  emitLifecycleEnvReplay,
-  emitLifecycleReplay,
+} from './instance-records.ts';
+import {
   moduleUsesContext,
   moduleUsesHostAccess,
   moduleUsesLifecycleEnv,
   moduleUsesPropertyChange,
-} from './instance-emission.ts';
+} from './instance-capabilities.ts';
 import { emitClaimFunction } from './claim-emission.ts';
 import { emitSsrFunction } from './server-emission.ts';
 

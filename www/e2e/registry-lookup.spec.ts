@@ -1,6 +1,6 @@
 import process from 'node:process';
 import { expect, test } from '@playwright/test';
-import { apiReference } from '../app/data/_generated-api-reference.ts';
+import { apiReference } from '../app/data/reference.ts';
 
 const protocolExportCount = apiReference.packages
   .find(({ name }) => name === '@openelement/protocol')!

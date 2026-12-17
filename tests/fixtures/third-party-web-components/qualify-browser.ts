@@ -5,7 +5,7 @@
  * per-engine capability probe (`verifyBrowser`) and the interaction event
  * counters it drives. The probe contract is unchanged.
  */
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import {
   launchQualifyBrowser,
   type QualifyBrowserName,
@@ -17,54 +17,15 @@ import {
   type SlotFirstEvidence,
 } from './qualify-corpus.ts';
 
-export async function readEventCount(page: Page): Promise<number> {
-  return await page.evaluate(() => {
-    // The route element composes through the starter's layout shadow root
-    // (the alpha.15 starter ships the layout); the probe pierces it.
-    const pierce = (sel: string): Element | null => {
-      const flat = document.querySelector(sel);
-      if (flat) return flat;
-      for (const shell of document.querySelectorAll('app-layout')) {
-        const hit = (shell.shadowRoot ?? shell).querySelector(sel);
-        if (hit) return hit;
-      }
-      return null;
-    };
-    const fixture = pierce('third-party-wc')?.shadowRoot?.querySelector(
-      'wc-fixture',
-    ) as HTMLElement | null;
-    const root = fixture?.shadowRoot;
-    const eventText = root?.querySelector('#event-count')?.textContent ?? '';
-    return Number(eventText.replace(/\D+/g, ''));
-  });
-}
-
-export async function interactAndVerifyEventCount(page: Page, startCount: number): Promise<void> {
-  const expectCount = async (expected: number, label: string): Promise<void> => {
-    await page.waitForFunction((target) => {
-      // The compiled page class renders under the path-derived tag; with the
-      // starter's layout the page element composes through the
-      // layout's shadow root, so the probe pierces the layout.
-      const pierce = (sel: string): Element | null => {
-        const flat = document.querySelector(sel);
-        if (flat) return flat;
-        for (const shell of document.querySelectorAll('app-layout')) {
-          const hit = (shell.shadowRoot ?? shell).querySelector(sel);
-          if (hit) return hit;
-        }
-        return null;
-      };
-      const fixture = pierce('third-party-wc')?.shadowRoot?.querySelector(
-        'wc-fixture',
-      ) as HTMLElement | null;
-      const root = fixture?.shadowRoot;
-      const eventText = root?.querySelector('#event-count')?.textContent ?? '';
-      return Number(eventText.replace(/\D+/g, '')) >= target;
-    }, expected);
-    const actual = await readEventCount(page);
-    if (actual < expected) {
-      throw new Error(`${label}: expected event count >= ${expected}, got ${actual}`);
-    }
+async function interactAndVerifyEventCount(page: Page, startCount: number): Promise<void> {
+  const counter = page.locator('third-party-wc wc-fixture #event-count');
+  const expectCount = async (expected: number, label: string) => {
+    await expect
+      .poll(async () => Number(((await counter.textContent()) ?? '').replace(/\D+/g, '')), {
+        message: label,
+        timeout: 30_000,
+      })
+      .toBeGreaterThanOrEqual(expected);
   };
 
   // Lit counter click dispatches a composed CustomEvent('lit-count').
@@ -341,22 +302,10 @@ export async function verifyBrowser(
       (url) => url.includes('/islands/') || url.includes('island'),
     );
 
-    const summary = await page.evaluate(() => {
-      // The page element composes through the starter's layout shadow root.
-      const pierce = (sel: string): Element | null => {
-        const flat = document.querySelector(sel);
-        if (flat) return flat;
-        for (const shell of document.querySelectorAll('app-layout')) {
-          const hit = (shell.shadowRoot ?? shell).querySelector(sel);
-          if (hit) return hit;
-        }
-        return null;
-      };
-      const fixture = pierce('third-party-wc')?.shadowRoot?.querySelector(
-        'wc-fixture',
-      ) as HTMLElement | null;
-      const root = fixture?.shadowRoot;
-      if (!fixture || !root) throw new Error('wc-fixture shadow root missing');
+    const fixtureHost = page.locator('third-party-wc wc-fixture');
+    const summary = await fixtureHost.evaluate((fixture) => {
+      const root = fixture.shadowRoot;
+      if (!root) throw new Error('wc-fixture shadow root missing');
       const lit = root.querySelector('wc-lit-counter') as HTMLElement & {
         shadowRoot: ShadowRoot;
       };
@@ -510,17 +459,8 @@ export async function verifyBrowser(
 
     // Interaction event propagation checks for #221.
     await interactAndVerifyEventCount(page, summary.eventCount);
-    const evidence = await page.evaluate(() => {
-      const pierce = (sel: string): Element | null => {
-        const flat = document.querySelector(sel);
-        if (flat) return flat;
-        for (const shell of document.querySelectorAll('app-layout')) {
-          const hit = (shell.shadowRoot ?? shell).querySelector(sel);
-          if (hit) return hit;
-        }
-        return null;
-      };
-      const root = pierce('third-party-wc')?.shadowRoot?.querySelector('wc-fixture')?.shadowRoot;
+    const evidence = await fixtureHost.evaluate((fixture) => {
+      const root = fixture.shadowRoot;
       if (!root) throw new Error('fixture root unavailable for capability evidence');
       const eventLog =
         (window as Window & { __thirdPartyWcEventLog?: string[] }).__thirdPartyWcEventLog ?? [];
@@ -632,16 +572,13 @@ export async function verifyBrowser(
       slotFirst[tag].definedStyle =
         (await page.locator(`${tag}:defined`).count()) > 0 &&
         (await host.evaluate((node) => getComputedStyle(node).outlineColor === 'rgb(80, 80, 80)'));
-      const identity = await page.evaluate((name) => {
+      const identity = await fixtureHost.evaluate((fixture, name) => {
         const before = (
           globalThis as typeof globalThis & {
             __wcBeforeUpgrade?: Map<string, { host: Element; child: Node }>;
           }
         ).__wcBeforeUpgrade?.get(name);
-        const root = document
-          .querySelector('third-party-wc')
-          ?.shadowRoot?.querySelector('wc-fixture')?.shadowRoot;
-        const current = root?.querySelector(name);
+        const current = fixture.shadowRoot?.querySelector(name);
         return {
           capturedBeforeUpgrade: !!before,
           hostPreserved: !!before && current === before.host,

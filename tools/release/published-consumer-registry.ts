@@ -9,10 +9,32 @@
  */
 
 import { formatError } from '@openelement/element';
-import { fail, pass, unknown, type GateDecision } from './published-consumer-gate.ts';
+type GateVerdict = 'PASS' | 'FAIL' | 'UNKNOWN';
+
+export interface GateDecision {
+  readonly verdict: GateVerdict;
+  /** Human-readable evidence or diagnostic behind the verdict. */
+  readonly reason: string;
+}
+
+export function pass(reason: string): GateDecision {
+  return { verdict: 'PASS', reason };
+}
+
+export function fail(reason: string): GateDecision {
+  return { verdict: 'FAIL', reason };
+}
+
+export function unknown(reason: string): GateDecision {
+  return { verdict: 'UNKNOWN', reason };
+}
+
+export function admitsRelease(decision: GateDecision): boolean {
+  return decision.verdict === 'PASS';
+}
 
 /** Injectable HTTP probe shape: status code plus raw body text. */
-export interface RegistryFetchResponse {
+interface RegistryFetchResponse {
   status: number;
   body: string;
 }
@@ -88,7 +110,7 @@ export async function npmAvailabilityDecision(
  * a 200 with a non-empty body; a 404 means the CDN artifact for a published
  * package is missing (FAIL); anything else is UNKNOWN.
  */
-export function classifyCdnResponse(version: string, status: number, body: string): GateDecision {
+function classifyCdnResponse(version: string, status: number, body: string): GateDecision {
   if (status === 404) {
     return fail(`CDN artifact missing: jsDelivr 404 for @openelement/element@${version}/+esm`);
   }

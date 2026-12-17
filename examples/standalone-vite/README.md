@@ -16,7 +16,7 @@ Open the URL printed by Vite and click **Count: 0**. The button should show **Co
 
 This example **is** part of the release gate. The packed-release consumer proof
 copies this exact directory into a scratch author project and builds it from the
-candidate tarballs (`tools/release/consumer-packaged-element-compile-legs.ts`),
+candidate tarballs (`tools/release/consumer-packaged-element.ts`),
 then exercises the result in Chromium, Firefox and WebKit
 (`tools/release/consumer-packaged-element.ts`). Keep the tree copyable: no
 workspace-only imports or local absolute paths. The gate status of every example

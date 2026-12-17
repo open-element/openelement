@@ -13,7 +13,7 @@
  *
  * The static half of the same seam lives in
  * `www/__tests__/site-theme-seam.test.ts`; the byte-identity of the
- * generated script is guarded by `@openelement/www#check:theme-init`.
+ * generated script is guarded by `tools/repo/generate-theme-init.ts --check`.
  */
 import { expect, type Page, test } from '@playwright/test';
 

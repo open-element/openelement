@@ -20,6 +20,14 @@
  * matrix and all other A2 refusals are unchanged.
  */
 
+import {
+  codesOf,
+  declarationInitializer,
+  expectSourceDiagnostic,
+  findAllNodes,
+  findNode,
+} from './testlib/semantic-fixture.ts';
+import { decodedMappings, TraceMap } from '@jridgewell/trace-mapping';
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import {
@@ -37,12 +45,6 @@ import {
   RECIPE_CALLEE,
   RESOLVER_SOURCE,
   bindingNames,
-  codesOf,
-  declarationInitializer,
-  decodeMappings,
-  expectDiagnostic,
-  findAllNodes,
-  findNode,
   harness,
   parse,
   parsesAsJs,
@@ -309,22 +311,16 @@ describe('M03-B §5 — segments reuse the SourceMapSegmentBuilder convention', 
     const builder = new SourceMapSegmentBuilder();
     for (const segment of record!.segments) builder.add(segment);
     const map = builder.build('expression.tsx', source);
-    const decoded = decodeMappings(map.mappings);
-    expect(decoded).toHaveLength(record!.segments.length);
-    for (let index = 0; index < decoded.length; index++) {
-      const entry = decoded[index]!;
-      const segment = record!.segments[index]!;
-      expect(entry.generatedLine).toBe(segment.generatedLine);
-      expect(entry.generatedColumn).toBe(segment.generatedColumn);
-      expect(entry.sourceIndex).toBe(0);
-      expect(entry.sourceLine).toBe(segment.sourceLine);
-      expect(entry.sourceColumn).toBe(segment.sourceColumn);
-      if (segment.name === undefined) {
-        expect(entry.nameIndex).toBeGreaterThanOrEqual(0);
-      } else {
-        expect(map.names[entry.nameIndex]).toBe(segment.name);
-      }
-    }
+    const decoded = decodedMappings(new TraceMap(map)).flatMap((line, i) =>
+      line.map((fields) => [i + 1, ...fields]),
+    );
+    expect(decoded).toEqual(
+      record!.segments.map(({ generatedLine, generatedColumn, sourceLine, sourceColumn, name }) => {
+        const fields = [generatedLine, generatedColumn, 0, sourceLine - 1, sourceColumn];
+        if (name !== undefined) fields.push(map.names.indexOf(name));
+        return fields;
+      }),
+    );
     expect(map.names).toContain('props');
   });
 
@@ -547,7 +543,7 @@ describe('fail-closed refusals outside the erasure set (context matrix + recipe/
       const expression = findNode(harnessValue.sourceFile, ts.isReturnStatement).expression!;
       const { record, diagnostics } = harnessValue.registry.lower(expression, 'setup');
       expect(record).toBeNull();
-      expectDiagnostic(diagnostics, entry.code, harnessValue.source, entry.slice);
+      expectSourceDiagnostic(diagnostics, entry.code, harnessValue.source, entry.slice);
     });
   }
 
@@ -558,7 +554,7 @@ describe('fail-closed refusals outside the erasure set (context matrix + recipe/
       'inline',
     );
     expect(record).toBeNull();
-    expectDiagnostic(
+    expectSourceDiagnostic(
       diagnostics,
       'OEIR_RECIPE_REFERENCE_MISSING',
       harnessValue.source,
@@ -575,7 +571,7 @@ describe('fail-closed refusals outside the erasure set (context matrix + recipe/
       'inline',
     );
     expect(record).toBeNull();
-    expectDiagnostic(diagnostics, 'OEIR_RECIPE_CALLEE_INVALID', harnessValue.source);
+    expectSourceDiagnostic(diagnostics, 'OEIR_RECIPE_CALLEE_INVALID', harnessValue.source);
   });
 
   test('a non-expression node is refused with OEIR_EXPRESSION_INVALID', () => {
@@ -585,7 +581,7 @@ describe('fail-closed refusals outside the erasure set (context matrix + recipe/
     const statement = findNode(harnessValue.sourceFile, ts.isReturnStatement);
     const { record, diagnostics } = harnessValue.registry.lower(statement, 'setup');
     expect(record).toBeNull();
-    expectDiagnostic(
+    expectSourceDiagnostic(
       diagnostics,
       'OEIR_EXPRESSION_INVALID',
       harnessValue.source,
@@ -683,7 +679,7 @@ describe('M03-I-2 integration — A1 resolveExpression feeds the registry record
     const expression = findNode(harnessValue.sourceFile, ts.isReturnStatement).expression!;
     const { record, diagnostics } = harnessValue.registry.lower(expression, 'setup');
     expect(record).toBeNull();
-    expectDiagnostic(diagnostics, 'OEIR_UNRESOLVED_BINDING', harnessValue.source, 'missing');
+    expectSourceDiagnostic(diagnostics, 'OEIR_UNRESOLVED_BINDING', harnessValue.source, 'missing');
   });
 
   test("JSX-interior reads move to the recipe: they are not this expression's reads", () => {

@@ -12,7 +12,7 @@ Only specific generated outputs may be excluded.
 
 The [file-size policy](../architecture/file-size-policy.md) defines scope and
 how to split files. The checker and its report share one classification and
-one set of limits in `tools/repo/file-size-policy.ts`. Both the root check
+one set of limits in `tools/repo/check-file-size.ts`. Both the root check
 and release gate enforce them. Changes to limits, exclusions or covered
 roots require an ADR amendment and corresponding policy and test changes.
 

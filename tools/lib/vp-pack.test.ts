@@ -6,6 +6,7 @@ import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import type { PackageInfo } from './package-graph.ts';
 import {
+  createPromiseCache,
   ROUTER_BIN_ENTRY,
   ROUTER_CLIENT_RUNTIME_ENTRIES,
   barePackageName,
@@ -13,7 +14,7 @@ import {
   synthesizedPackedManifest,
   vpPackEntries,
 } from './vp-pack.ts';
-import { assembleVpPackageTree, publishGlobToRegExp } from './vp-pack-tree.ts';
+import { assembleVpPackageTree, publishGlobToRegExp } from './vp-pack.ts';
 
 const ELEMENT_EXPORTS: Record<string, string> = {
   '.': './src/index.ts',
@@ -367,4 +368,45 @@ test('buildVpPackageDist fails closed when an exported declaration violates isol
   } finally {
     await rm(root, { recursive: true });
   }
+});
+
+test('promise cache: concurrent and repeated callers share one successful attempt', async () => {
+  let calls = 0;
+  const load = createPromiseCache(() => {
+    calls += 1;
+    return Promise.resolve('pack');
+  });
+  expect(await load()).toBe('pack');
+  expect(await load()).toBe('pack');
+  expect(load()).toBe(load());
+  expect(calls).toBe(1);
+});
+
+test('promise cache: a rejected attempt is dropped and the next caller retries', async () => {
+  let calls = 0;
+  const load = createPromiseCache(() => {
+    calls += 1;
+    return calls === 1
+      ? Promise.reject(new Error('transient import failure'))
+      : Promise.resolve('pack');
+  });
+  await expect(load()).rejects.toThrow('transient import failure');
+  // The failure was reported once; the retry performs a NEW attempt.
+  expect(await load()).toBe('pack');
+  expect(await load()).toBe('pack');
+  expect(calls).toBe(2);
+});
+
+test('promise cache: concurrent callers of a failing attempt all observe it, then retry', async () => {
+  let calls = 0;
+  const load = createPromiseCache(() => {
+    calls += 1;
+    return calls === 1 ? Promise.reject(new Error('first attempt fails')) : Promise.resolve(calls);
+  });
+  const first = load();
+  const second = load();
+  expect(second).toBe(first);
+  await expect(first).rejects.toThrow('first attempt fails');
+  expect(await load()).toBe(2);
+  expect(calls).toBe(2);
 });

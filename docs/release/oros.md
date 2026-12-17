@@ -13,7 +13,7 @@ From the repository root after frozen installation, run
 
 ```sh
 pnpm exec vp run --no-cache test:focus tools/release/oros-dry-run.test.ts tools/release/oros-release.test.ts tools/release/publish-npm-candidate.test.ts tools/repo/version-bump.test.ts
-pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release oros:dry-run
+node tools/release/oros-dry-run.ts
 export OROS_ARCHIVE="$(node --input-type=module <<'JS'
 import pkg from './oros/package.json' with { type: 'json' };
 import { tarballPath } from './tools/lib/npm-tarball.ts';

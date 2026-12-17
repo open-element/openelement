@@ -34,8 +34,8 @@ import {
   type FunctionModelList,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
-import type { ElementContext } from './structure.ts';
-import { type EmitState } from './emission.ts';
+import type { ElementContext } from './structure-directory.ts';
+import { type EmitState } from './emission-state.ts';
 
 /**
  * One claim walk over a node list: adopt the existing DOM against `cursor`,

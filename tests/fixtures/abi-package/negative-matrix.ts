@@ -1,7 +1,7 @@
 /** Change one installed artifact per case and verify the Router refuses its build. */
 
+import { resolveModulePath } from 'exsolve';
 import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -194,8 +194,9 @@ async function assertPackedStyleRecovery(
   errorsPage: string,
   args: string[],
 ): Promise<void> {
-  const require = createRequire(join(app.root, 'package.json'));
-  const parser = pathToFileURL(require.resolve('@openelement/protocol/diagnostics'));
+  const parser = pathToFileURL(
+    resolveModulePath('@openelement/protocol/diagnostics', { from: app.root, cache: false }),
+  );
   const { parseDiagnosticReport }: typeof import('../../../packages/protocol/src/diagnostics.ts') =
     await import(parser.href);
   function readReport(stderr: string) {

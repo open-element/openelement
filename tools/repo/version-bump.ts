@@ -13,7 +13,7 @@
  *   7.    packages/create/src/version.ts `CREATE_VERSION`
  *   8.    docs/release/release-state.json `sourceVersion` and `activeTarget`
  *         (the activeTarget carries the `v` prefix)
- *   9.    tools/repo/release-admitted-target.ts `ADMITTED_ACTIVE_TARGET`
+ *   9.    tools/repo/check-release-state-machine.ts `ADMITTED_ACTIVE_TARGET`
  *         (the ONE admitted-train owner; the state-machine fixture imports it
  *         instead of re-spelling the value, so no twin stamp exists)
  *   10-11. the root README.md / README.zh.md source-tree lines
@@ -31,10 +31,10 @@
  *         refreshed by running the generate:all face after the text points.
  *
  * Usage:
- *   pnpm --dir tools/repo run version-bump 1.0.0-alpha.9               # dry run (default)
- *   pnpm --dir tools/repo run version-bump 1.0.0-alpha.9 --dry-run     # explicit dry run
- *   pnpm --dir tools/repo run version-bump 1.0.0-alpha.9 --write       # apply
- *   pnpm --dir tools/repo run version-bump 1.0.0-alpha.10 --packages router,ui --write
+ *   node tools/repo/version-bump.ts 1.0.0-alpha.9               # dry run (default)
+ *   node tools/repo/version-bump.ts 1.0.0-alpha.9 --dry-run     # explicit dry run
+ *   node tools/repo/version-bump.ts 1.0.0-alpha.9 --write       # apply
+ *   node tools/repo/version-bump.ts 1.0.0-alpha.10 --packages router,ui --write
  *     # per-package mode (T7): stamp only the listed manifests from their own
  *     # versions; shared single-line points stay untouched and only the
  *     # selected packages are consistency-checked afterwards.
@@ -67,11 +67,12 @@
  * constant, so there is no twin copy to stamp or to fall stale.
  */
 
+import { PACKAGE_CONFIGS, readConfigVersion, resolvePackageSubset } from '../lib/release-roster.ts';
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
-import { wwwReleaseAnchorDrift } from './www-release-anchor.ts';
-import { spawnCommand } from './node-command.ts';
+import { wwwReleaseAnchorDrift } from '../lib/www-release-anchor.ts';
+import { spawnCommand } from '../lib/node-command.ts';
 import type {
   GeneratedOutputPreview,
   StampPoint,
@@ -81,15 +82,12 @@ import type {
 import {
   ADMITTED_TARGET_SOURCE,
   GENERATED_MANIFEST,
-  PACKAGE_CONFIGS,
   README_SOURCE_LINES,
   RELEASE_STATE,
   VERSION_SOURCE,
   isReleaseLineShape,
   workspaceMemberConfigPaths,
   workspaceMemberStamps,
-  readConfigVersion,
-  resolvePackageSubset,
 } from './version-bump-targets.ts';
 import {
   readAdmittedTarget,
@@ -284,7 +282,7 @@ export async function inconsistencyFailures(root: string, expected: string): Pro
 }
 
 /** Render a line diff (only the changed lines, plus a header). */
-export function renderDiff(edit: VersionEdit, limit = 12): string {
+function renderDiff(edit: VersionEdit, limit = 12): string {
   const before = edit.before.split('\n');
   const after = edit.after.split('\n');
   const lines = [`--- ${edit.path} (${edit.point})`, `+++ ${edit.path}`];
@@ -308,9 +306,9 @@ export function renderDiff(edit: VersionEdit, limit = 12): string {
  * module mirrors release-state.json). Runs the canonical discovery-to-dispatch
  * script so the generator set is never duplicated here.
  */
-export async function regenerateTrackedOutputs(root: string): Promise<void> {
+async function regenerateTrackedOutputs(root: string): Promise<void> {
   const { code } = await spawnCommand(process.execPath, {
-    args: [join(root, 'tools/repo/generate-all.ts')],
+    args: [join(root, 'tools/repo/gate.ts'), 'generate:all'],
     cwd: root,
     stdin: 'null',
     stdout: 'inherit',
@@ -354,8 +352,8 @@ async function main(): Promise<void> {
   const target = args[0];
   if (!target) {
     console.error(
-      'usage: pnpm --dir tools/repo run version-bump <version> [--write]\n' +
-        '       pnpm --dir tools/repo run version-bump <version> --packages router,ui [--write]\n' +
+      'usage: node tools/repo/version-bump.ts <version> [--write]\n' +
+        '       node tools/repo/version-bump.ts <version> --packages router,ui [--write]\n' +
         '       (dry run by default; --write applies the release-line + workspace-member stamp + generate:all)',
     );
     process.exit(2);

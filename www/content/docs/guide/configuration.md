@@ -117,7 +117,7 @@ Each entry is a `{ meta }` record, a `{ link }` record (`rel` and `href` require
 
 ## Content collections are site-owned
 
-The reference site defines the guide and architecture frontmatter schemas in [`www/content-collections.ts`](https://github.com/open-element/openelement/blob/main/www/content-collections.ts). Its build validates and renders Markdown, then writes the data consumed by a shared server-rendered article view. Sanitize external content before passing it to `trustedHtml`.
+The reference site defines the guide and architecture frontmatter schemas in [`www/lib/markdown.ts`](https://github.com/open-element/openelement/blob/main/www/lib/markdown.ts). Its build validates and renders Markdown, then writes the data consumed by a shared server-rendered article view. Sanitize external content before passing it to `trustedHtml`.
 
 ## Code-block highlighting (build-time)
 

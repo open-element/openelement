@@ -5,7 +5,7 @@
  * scratch root (./paths.ts — outside the repository), served by the starter's
  * own `start` command — static dist/ plus request-time routes via
  * dist/server/index.js. This is the exact user surface: everything runs from
- * the packed create tarball output + monorepo framework sources.
+ * the packed Create and framework archives.
  *
  * Prerequisites:
  *   pnpm --dir tests/e2e/starter-smoke run setup
@@ -16,12 +16,20 @@ import { defineConfig } from '@playwright/test';
 import process from 'node:process';
 import { starterSmokeAppDir } from './paths.ts';
 
-const PORT = Number(process.env.STARTER_SMOKE_PORT ?? 4274);
+// Release qualification already owns the candidate server and its lifetime.
+const runningPort = process.env.OE_PACKED_SERVER_PORT;
+const variant = runningPort && process.env.OE_PACKED_VARIANT;
+const PORT = Number(runningPort ?? process.env.STARTER_SMOKE_PORT ?? 4274);
 const baseURL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: '*.spec.ts',
+  testMatch:
+    variant === 'ui'
+      ? 'ui-lab.packed.ts'
+      : variant?.startsWith('unocss')
+        ? 'unocss.packed.ts'
+        : '*.spec.ts',
   // dev.spec.ts targets the vite dev server (playwright.dev.config.ts), not
   // the production `start` server this config boots; the engine projects below
   // also ignore bfcache.spec.ts (Chrome-channel lane).
@@ -80,16 +88,18 @@ export default defineConfig({
     },
   ],
 
-  webServer: {
-    // B5 (ADR-0161): the starter's own `start` script IS the documented
-    // production surface — serve it exactly as an adopter would.
-    command: 'exec pnpm run start',
-    cwd: starterSmokeAppDir(),
-    url: baseURL,
-    reuseExistingServer: false,
-    timeout: 120_000,
-    env: {
-      OPEN_ELEMENT_PORT: String(PORT),
-    },
-  },
+  webServer: runningPort
+    ? undefined
+    : {
+        // B5 (ADR-0161): the starter's own `start` script IS the documented
+        // production surface — serve it exactly as an adopter would.
+        command: 'exec pnpm run start',
+        cwd: starterSmokeAppDir(),
+        url: baseURL,
+        reuseExistingServer: false,
+        timeout: 120_000,
+        env: {
+          OPEN_ELEMENT_PORT: String(PORT),
+        },
+      },
 });

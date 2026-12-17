@@ -3,17 +3,21 @@
  * disposer scheduler and connect records for a retained hostless child.
  */
 
-import { INTERNAL_PREFIX, MOUNT_HOST, MOUNT_PROPS, diag, type EmitState } from './emission.ts';
+import { INTERNAL_PREFIX, MOUNT_HOST, MOUNT_PROPS } from './emission-names.ts';
+import { diag } from './emission-text.ts';
+import { type EmitState } from './emission-state.ts';
 import { authoredNameCollision } from '../generated-names.ts';
+import { GENERATED_ROOT_CONNECT_RECORD } from './instance-records.ts';
 import {
-  GENERATED_ROOT_CONNECT_RECORD,
   LEAF_SETUP_SUFFIX,
   ROOT_SETUP_RECORD,
   ROOT_SETUP_REQUIRE,
+} from './instance-setup-contract.ts';
+import {
   componentUsesContextIntrinsic,
   emitContextProviders,
   emitContextScopeDeclaration,
-} from './instance-emission.ts';
+} from './instance-context-emission.ts';
 import {
   emitPropsPattern,
   emitSetupBinding,

@@ -11,7 +11,7 @@
  */
 import { beforeEach, expect, test } from 'vitest';
 import { OpenElementError, RuntimeErrorCode } from '@openelement/protocol/errors';
-import { signal } from '../../src/internal/signal/framework.ts';
+import { signal } from '../../src/internal/signal/preact-engine.ts';
 import { LifetimeScope } from '../../src/internal/compiled/lifetime-scope.ts';
 import { bindSignalWrites } from '../../src/internal/compiled/runtime/bindings.ts';
 import { runtimeProbe } from '../../src/internal/compiled/runtime/observability.ts';

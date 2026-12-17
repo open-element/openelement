@@ -17,7 +17,7 @@
  * cli/start, so plain node (or bun) boots the Nitro server entry built from
  * the packed app via the packed @openelement/router/nitro-mount.
  */
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -30,13 +30,13 @@ import {
   DEV_SERVER_STARTER_PIN,
   HONO_STARTER_PIN,
 } from '../../packages/create/src/version.ts';
-import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { NITRO_VERSION } from './nitro-compatibility.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   reservePort,
   runProcess,
-} from './consumer-packaged-shared.ts';
+} from './consumer-packaged-process.ts';
 import { assertInstalledDevServerOverrides } from './consumer-packaged-process.ts';
 import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
 import {
@@ -89,7 +89,7 @@ try {
       type: 'module',
       dependencies: {
         ...packedFileSpecs(tarballs),
-        vite: VITE_DEV_PIN,
+        vite: ROOT_DEV_PINS.vite,
         hono: HONO_STARTER_PIN,
         nitro: NITRO_VERSION,
       },

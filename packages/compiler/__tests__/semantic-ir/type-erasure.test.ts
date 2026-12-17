@@ -12,112 +12,28 @@ import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import {
   EXPRESSION_LOWERING_TRANSFORM_VERSION,
-  isJsxNode,
   lowerExpressionText,
   type LoweredAnchor,
 } from '../../src/internal/compiler/semantic-core/expression-lowering.ts';
-import {
-  createExpressionRegistry,
-  type LoweredExpressionRecord,
-} from '../../src/internal/compiler/semantic-core/expression-registry.ts';
+import { type LoweredExpressionRecord } from '../../src/internal/compiler/semantic-core/expression-registry.ts';
 import { eraseTypeScriptSyntax } from '../../src/internal/compiler/semantic-core/type-erasure.ts';
 import {
   SourceMapSegmentBuilder,
   type EmissionSegment,
 } from '../../src/internal/compiler/semantic-core/source-map.ts';
+import type { ScopeDiagnostic } from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
 import {
-  resolveModule,
-  type BindingId,
-  type ImportClassifier,
-  type ResolvedModule,
-  type ScopeDiagnostic,
-} from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
+  harness as createHarness,
+  type Harness,
+  RECIPE_CALLEE,
+  squeeze,
+  bindingNames,
+  parsesAsJs,
+} from './expression-registry-testlib.ts';
+import { codesOf, expectSourceDiagnostic, findNode } from './testlib/semantic-fixture.ts';
 
-const FILE = '/proj/src/erasure.tsx';
-const RECIPE_CALLEE = '__oe_recipe_ref';
-
-// ─── Harness ────────────────────────────────────────────────────────────────
-
-function parse(source: string): ts.SourceFile {
-  return ts.createSourceFile(FILE, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
-}
-
-function findAllNodes<T extends ts.Node>(
-  root: ts.Node,
-  predicate: (node: ts.Node) => node is T,
-): T[] {
-  const found: T[] = [];
-  const visit = (node: ts.Node): void => {
-    if (predicate(node)) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return found;
-}
-
-function findNode<T extends ts.Node>(root: ts.Node, predicate: (node: ts.Node) => node is T): T {
-  const found = findAllNodes(root, predicate);
-  if (found.length === 0) throw new Error('node not found');
-  return found[0]!;
-}
-
-function collectComponents(sourceFile: ts.SourceFile): ts.FunctionDeclaration[] {
-  return findAllNodes(
-    sourceFile,
-    (node): node is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(node) &&
-      node.body !== undefined &&
-      node.name !== undefined &&
-      /^[A-Z]/.test(node.name.text),
-  );
-}
-
-function runtimeClassifier(): ImportClassifier {
-  return {
-    classifySymbol: (specifier, importedName) => {
-      if (specifier !== 'runtime') return undefined;
-      if (importedName === 'signal' || importedName === 'computed') return 'factory';
-      return undefined;
-    },
-    classifyValue: () => undefined,
-    classifyCall: (specifier, importedName) =>
-      specifier === 'runtime' && importedName === 'signal' ? { call: 'signal' } : undefined,
-  };
-}
-
-interface Harness {
-  readonly source: string;
-  readonly sourceFile: ts.SourceFile;
-  readonly module: ResolvedModule;
-  readonly registry: ReturnType<typeof createExpressionRegistry>;
-}
-
-function harness(
-  source: string,
-  options: {
-    readonly classifier?: ImportClassifier;
-    readonly recipeReference?: (jsx: ts.Node) => { callee: string; id: string } | undefined;
-  } = {},
-): Harness {
-  const sourceFile = parse(source);
-  const module = resolveModule(sourceFile, {
-    components: collectComponents(sourceFile),
-    importClassifier: options.classifier ?? runtimeClassifier(),
-  });
-  const jsxNodes = findAllNodes(
-    sourceFile,
-    (node): node is ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment => isJsxNode(node),
-  );
-  const registry = createExpressionRegistry({
-    module,
-    recipeReference:
-      options.recipeReference ??
-      ((jsx) => {
-        const index = jsxNodes.indexOf(jsx);
-        return index < 0 ? undefined : { callee: RECIPE_CALLEE, id: `r${index}` };
-      }),
-  });
-  return { source, sourceFile, module, registry };
+function harness(source: string) {
+  return createHarness(source, { file: '/proj/src/erasure.tsx' });
 }
 
 /** Wrap one expression in a component fixture with declarations it may read. */
@@ -143,49 +59,9 @@ function lowerExpression(
   return harnessValue.registry.lower(expression, mode);
 }
 
-function squeeze(text: string): string {
-  return text.replace(/\s+/g, '');
-}
-
-function codesOf(diagnostics: readonly ScopeDiagnostic[]): string[] {
-  return diagnostics.map((diagnostic) => diagnostic.code);
-}
-
-/** Parse the lowered text in an expression position (statement-position
- * function expressions are legal only when parenthesized). */
-function parsesAsJs(text: string): boolean {
-  const out = ts.transpileModule(`(${text});`, {
-    fileName: 'lowered.js',
-    reportDiagnostics: true,
-    compilerOptions: { target: ts.ScriptTarget.ES2022, allowJs: true },
-  });
-  return (out.diagnostics ?? []).length === 0;
-}
-
-function expectDiagnostic(
-  diagnostics: readonly ScopeDiagnostic[],
-  code: string,
-  source: string,
-  slice?: string,
-): ScopeDiagnostic {
-  const diagnostic = diagnostics.find((candidate) => candidate.code === code);
-  expect(diagnostic, `expected ${code}; got [${codesOf(diagnostics).join(', ')}]`).toBeDefined();
-  expect(diagnostic!.origin).toBe('source');
-  if (slice !== undefined)
-    expect(source.slice(diagnostic!.span.start, diagnostic!.span.end)).toBe(slice);
-  return diagnostic!;
-}
-
-function bindingNames(module: ResolvedModule, ids: readonly BindingId[]): string[] {
-  const names = new Map(
-    module.bindings.map((binding) => [
-      `${binding.id.scope.path}#${binding.id.name}#${binding.id.declarationOrder}`,
-      binding.id.name,
-    ]),
-  );
-  return ids.map(
-    (id) => names.get(`${id.scope.path}#${id.name}#${id.declarationOrder}`) ?? id.name,
-  );
+// Parentheses keep function expressions in expression position.
+function parsesAsExpression(text: string) {
+  return parsesAsJs(`(${text});`);
 }
 
 function anchorAt(
@@ -270,7 +146,7 @@ describe('M03-B §8 rule 2 — admitted erasure set', () => {
       expect(diagnostics).toEqual([]);
       expect(record).not.toBeNull();
       expect(squeeze(record!.lowered)).toBe(entry.squeezed);
-      expect(parsesAsJs(record!.lowered)).toBe(true);
+      expect(parsesAsExpression(record!.lowered)).toBe(true);
       expect(codesOf(diagnostics)).not.toContain('OEIR_ERASURE_DEFERRED');
       expect(codesOf(diagnostics)).not.toContain('OEIR_ERASURE_UNSUPPORTED');
     });
@@ -323,7 +199,7 @@ describe('erasure integrated with the A2 marked-print pipeline', () => {
     expect(record!.lowered).not.toContain('<');
     expect(record!.lowered).toContain(`${RECIPE_CALLEE}("r0")`);
     expect(squeeze(record!.lowered)).toBe('items.map((item)=>__oe_recipe_ref("r0"))');
-    expect(parsesAsJs(record!.lowered)).toBe(true);
+    expect(parsesAsExpression(record!.lowered)).toBe(true);
   });
 
   test('a JSX value erased by an `as` wrapper still lowers to the recipe reference', () => {
@@ -423,7 +299,7 @@ function Fixture(props) {
     const harnessValue = harness(fixtureSource('(missing as number)'));
     const { record, diagnostics } = lowerExpression(harnessValue);
     expect(record).toBeNull();
-    expectDiagnostic(diagnostics, 'OEIR_UNRESOLVED_BINDING', harnessValue.source, 'missing');
+    expectSourceDiagnostic(diagnostics, 'OEIR_UNRESOLVED_BINDING', harnessValue.source, 'missing');
   });
 });
 
@@ -434,7 +310,7 @@ describe('fail-closed boundary outside the admitted erasure set', () => {
     const harnessValue = harness(fixtureSource('(class Node { field: number })'));
     const { record, diagnostics } = lowerExpression(harnessValue);
     expect(record).toBeNull();
-    expectDiagnostic(diagnostics, 'OEIR_ERASURE_UNSUPPORTED', harnessValue.source);
+    expectSourceDiagnostic(diagnostics, 'OEIR_ERASURE_UNSUPPORTED', harnessValue.source);
   });
 
   test('a class declaration inside a nested function body is refused too', () => {
@@ -443,7 +319,7 @@ describe('fail-closed boundary outside the admitted erasure set', () => {
     );
     const { record, diagnostics } = lowerExpression(harnessValue);
     expect(record).toBeNull();
-    expectDiagnostic(diagnostics, 'OEIR_ERASURE_UNSUPPORTED', harnessValue.source);
+    expectSourceDiagnostic(diagnostics, 'OEIR_ERASURE_UNSUPPORTED', harnessValue.source);
   });
 
   test('a type-only declaration inside a nested body is refused (outside the erasure set)', () => {
@@ -452,7 +328,7 @@ describe('fail-closed boundary outside the admitted erasure set', () => {
     );
     const { record, diagnostics } = lowerExpression(harnessValue);
     expect(record).toBeNull();
-    expectDiagnostic(diagnostics, 'OEIR_ERASURE_UNSUPPORTED', harnessValue.source);
+    expectSourceDiagnostic(diagnostics, 'OEIR_ERASURE_UNSUPPORTED', harnessValue.source);
   });
 
   test('a `declare` declaration inside a nested body is refused', () => {
@@ -461,7 +337,7 @@ describe('fail-closed boundary outside the admitted erasure set', () => {
     );
     const { record, diagnostics } = lowerExpression(harnessValue);
     expect(record).toBeNull();
-    expectDiagnostic(diagnostics, 'OEIR_ERASURE_UNSUPPORTED', harnessValue.source);
+    expectSourceDiagnostic(diagnostics, 'OEIR_ERASURE_UNSUPPORTED', harnessValue.source);
   });
 
   test('the retired A2 code OEIR_ERASURE_DEFERRED is not emitted anywhere any more', () => {
@@ -502,7 +378,7 @@ describe('M03-B §6 — context-sensitive matrix fails closed (no supported form
       const { record, diagnostics } = lowerExpression(harnessValue);
       expect(record).toBeNull();
       expect(harnessValue.registry.size).toBe(0);
-      expectDiagnostic(diagnostics, entry.code, harnessValue.source, entry.slice);
+      expectSourceDiagnostic(diagnostics, entry.code, harnessValue.source, entry.slice);
     });
   }
 

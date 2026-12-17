@@ -1,6 +1,9 @@
 /** Machine-independent module identity and diagnostic classification. */
 import { dirname, isAbsolute, relative } from 'node:path';
-import { nearestPackageRoot, owningPackageName } from './package-identity.ts';
+import {
+  nearestPackageRoot,
+  owningPackageName,
+} from '@openelement/compiler/internal/package-identity';
 import {
   AUTHORING_RELATIVE_MODULES,
   EXECUTOR_SUPPORT_RELATIVE_MODULES,

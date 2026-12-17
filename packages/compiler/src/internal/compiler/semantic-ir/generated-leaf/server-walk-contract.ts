@@ -26,8 +26,8 @@ import {
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type EmitState } from './emission.ts';
-import { type SlotAnchors } from './structure.ts';
+import { type EmitState } from './emission-state.ts';
+import { type SlotAnchors } from './structure-emission-view.ts';
 
 /** Controlled `select` bookkeeping threaded through one SSR element render. */
 export interface SsrSelectContext {

@@ -1,7 +1,7 @@
 /**
  * consumer-packaged-ui-app-appliance.ts — the scratch-tree assembly half of
  * the packed-artifact UI-appliance consumer walkthrough
- * (tools/release/consumer-packaged-ui-app.ts).
+ * (tools/release/consumer-packaged-starter.ts).
  *
  * It stages the utility-widget package tarball and installs the released
  * framework tarballs into a fresh packed Create scaffold after editing it into a package-island
@@ -10,14 +10,13 @@
  * (dev/typecheck/build/start) and the build assertions live in the entry.
  */
 
-import { createRequire } from 'node:module';
+import { resolveModulePath } from 'exsolve';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { runConsumer } from './consumer-packaged-process.ts';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
+import { runProcess, NPM_INSTALL_TIMEOUT_MS } from './consumer-packaged-process.ts';
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
-import { NPM_INSTALL_TIMEOUT_MS } from './consumer-packaged-starter-constants.ts';
 import {
   installPackedStarterDependencies,
   type PackedStarterSetup,
@@ -136,7 +135,7 @@ async function packUtilityWidget(dir: string): Promise<string> {
     join(pkgDir, 'src', 'theme.css'),
     `@theme {\n  ${PROBE_ROLE}: ${PROBE_ROLE_VALUE};\n}\n`,
   );
-  const packed = await runConsumer('npm', ['pack', '--pack-destination', dir], pkgDir, {
+  const packed = await runProcess('npm', ['pack', '--pack-destination', dir], pkgDir, {
     timeoutMs: NPM_INSTALL_TIMEOUT_MS,
   });
   if (!packed.success) {
@@ -158,7 +157,7 @@ async function packUtilityWidget(dir: string): Promise<string> {
 // files (not copies): the assertions read them back from the installed tree.
 
 /** The assembled scratch appliance: the starter tree and the installed sheet. */
-export interface UiAppliance {
+interface UiAppliance {
   starter: string;
   uiSheet: string;
   uiSheetPath: string;
@@ -277,8 +276,11 @@ export async function assembleUiAppliance(setup: PackedStarterSetup): Promise<Ui
   // Read the installed package's own sheet bytes: the emitted assets are
   // compared against THESE bytes (the package the appliance installed), never
   // against a repository copy.
-  const starterRequire = createRequire(join(starter, 'package.json'));
-  const uiModulePath = starterRequire.resolve('@openelement/ui/open-button');
+
+  const uiModulePath = resolveModulePath('@openelement/ui/open-button', {
+    from: starter,
+    cache: false,
+  });
   const uiSheetPath = uiModulePath.replace(/\.js$/, '.css');
   const uiSheet = await readFile(uiSheetPath, 'utf8');
   if (!uiSheet.includes('.btn[hidden]')) {

@@ -33,8 +33,7 @@ interface FreshnessRow {
  *   (ADR-0183 D-4 ordering), so no derived node reads a binding declared after it.
  */
 
-/** Local mirror of the `attribute: false` metadata row (the lane refuses imports). */
-interface ReadingMetadata {
+export interface ReadingMetadata {
   breadcrumb: string;
   breadcrumbHref?: string;
   title: string;
@@ -46,8 +45,7 @@ interface ReadingMetadata {
   tags?: readonly string[];
 }
 
-/** Local mirror of the `attribute: false` navigation row. */
-interface ReadingNavigation {
+export interface ReadingNavigation {
   previous?: { href: string; label: string };
   next?: { href: string; label: string };
 }

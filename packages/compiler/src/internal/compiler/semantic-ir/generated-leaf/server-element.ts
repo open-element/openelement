@@ -21,26 +21,16 @@ import { VOID_TAGS } from '@openelement/protocol/part-program';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
 import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { type SlotAnchors, slotNameOf } from './structure-emission-view.ts';
+import { staticElementDirectory, directoryParentAllowed } from './structure-directory.ts';
+import { TAG_PATTERN, ATTRIBUTE_PATTERN } from './emission-names.ts';
 import {
-  type SlotAnchors,
-  staticElementDirectory,
-  slotNameOf,
-  directoryParentAllowed,
-} from './structure.ts';
-import {
-  TAG_PATTERN,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
-  type EmitState,
-  recordFor,
-  declareReads,
-  pushParts,
-  nextName,
-  push,
-  diag,
-  type SpanLike,
   CONSUMED_ATTRIBUTE_CHANNELS,
-  ATTRIBUTE_PATTERN,
-} from './emission.ts';
+} from './attribute-channels.ts';
+import { type EmitState } from './emission-state.ts';
+import { recordFor, declareReads } from './emission-dependencies.ts';
+import { pushParts, nextName, push, diag, type SpanLike } from './emission-text.ts';
 import { emitSsrDynamicAttribute } from './ssr-attribute-emission.ts';
 import { literalText } from './server-static.ts';
 import { type SsrFormContext, type SsrNodeWalk } from './server-walk-contract.ts';

@@ -1,5 +1,7 @@
 /** The mount body's sink vocabulary: what to append and where. */
-import { type EmitState, push, INTERNAL_PREFIX } from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { push } from './emission-text.ts';
+import { INTERNAL_PREFIX } from './emission-names.ts';
 
 export type SinkEntry =
   | { readonly kind: 'node'; readonly name: string }

@@ -1,69 +1,99 @@
-// esm-boundary:scanner
-/**
- * Fail-closed pure-ESM boundary gate (1.0 Alpha baseline).
- *
- * "Pure ESM" is proven by semantics and artifacts, not extensions:
- *
- * - first-party source, templates, and tracked tooling use ESM only:
- *   no `.cjs`, no `require()`, no `module.exports`, no `__dirname` /
- *   `__filename`, no CommonJS conditional `exports.require`
- * - no tracked first-party `.mjs`: npm products ship `.js` + `.d.ts` under
- *   `"type": "module"`, and first-party generated code is `.js`
- * - third-party tool output (Nitro `.output/server/index.mjs`) is out of
- *   scope: it is never tracked, never packed, never templated
- *
- * Scanner exemption (documented, narrow): a file whose first code line is
- * `// esm-boundary:scanner` intentionally names CJS constructs because it
- * scans for them (a scanner testing scanners). No other exemption exists.
- *
- * Exemptions (documented, narrow):
- * - `vendor/`, `node_modules/`, build output (`dist/`, Nitro `.output`
- *   trees, `.nitro/`), and dependency lockfiles: third-party territory
- *
- * Usage: node tools/repo/check-esm-boundary.ts
- */
+/** Check authored modules, templates and manifests across every workspace. */
+import ts from 'typescript';
+import { moduleSpecifier } from '../lib/typescript-ast.ts';
+import { SHIPPED_SOURCE_ROOTS } from './version-bump-shipped.ts';
 
-import { readPackages } from '../lib/package-graph.ts';
+const signalEngine = /^@preact\/signals(?:-core)?(?:\/|$)/;
+function importViolation(node: ts.Node, path: string): string | undefined {
+  const specifier = moduleSpecifier(node);
+  if (!specifier || !ts.isStringLiteralLike(specifier)) return;
+  const name = specifier.text;
+  if (/^(?:npm:)?(?:zod|valibot)(?:@|\/|$)/.test(name))
+    return 'schema-validation library import: ' + name;
+  if (signalEngine.test(name) && !path.startsWith('packages/element/src/internal/signal/'))
+    return 'signal engine import outside the adapter: ' + name;
+}
+
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
-import { spawnCommand } from './node-command.ts';
+import { spawnCommand } from '../lib/node-command.ts';
 
-/** Non-package source roots covered by the pure-ESM boundary. Package src
- * trees are discovered from the workspace (readPackages) so a new package is
- * scanned automatically instead of escaping the gate. */
-const EXTRA_SOURCE_ROOTS = ['packages/create/templates', 'tools'];
-
-const CJS_PATTERNS: { pattern: RegExp; message: string }[] = [
-  { pattern: /\brequire\s*\(\s*['"]/, message: 'CommonJS require()' },
-  { pattern: /\bmodule\.exports\b/, message: 'CommonJS module.exports' },
-  { pattern: /\b__dirname\b/, message: 'CommonJS __dirname' },
-  { pattern: /\b__filename\b/, message: 'CommonJS __filename' },
-  { pattern: /define\s*\(\s*\[/, message: 'AMD define()' },
-];
-
-export interface EsmViolation {
+interface EsmViolation {
   where: string;
   message: string;
 }
 
-export function firstCodeLine(text: string): string {
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith('#!')) continue;
-    return trimmed;
+function moduleViolation(node: ts.Node): string | undefined {
+  if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference))
+    return 'import = require';
+  if (ts.isExportAssignment(node) && node.isExportEquals) return 'export =';
+  if (ts.isIdentifier(node) && ['createRequire', '__dirname', '__filename'].includes(node.text))
+    return node.text;
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+    if (node.expression.text === 'require') return 'require()';
+    if (
+      node.expression.text === 'define' &&
+      node.arguments[0] &&
+      ts.isArrayLiteralExpression(node.arguments[0])
+    )
+      return 'AMD define()';
   }
-  return '';
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+    if (node.argumentExpression.text === 'CommonJS') return 'CommonJS compilation';
+    if (
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'module' &&
+      node.argumentExpression.text === 'exports'
+    )
+      return 'module exports';
+  }
+  if (ts.isPropertyAccessExpression(node)) {
+    if (node.name.text === 'CommonJS') return 'CommonJS compilation';
+    if (ts.isIdentifier(node.expression)) {
+      if (node.expression.text === 'require' && node.name.text === 'resolve')
+        return 'require.resolve';
+      if (node.expression.text === 'module' && node.name.text === 'exports')
+        return 'module.exports';
+      if (
+        node.expression.text === 'exports' &&
+        ts.isBinaryExpression(node.parent) &&
+        node.parent.left === node
+      )
+        return 'exports assignment';
+    }
+  }
+  if (
+    ts.isPropertyAssignment(node) &&
+    /^(module|format|formats|moduleResolution)$/.test(node.name.getText().replace(/['"]/g, '')) &&
+    /['"](?:cjs|commonjs)['"]/i.test(node.initializer.getText())
+  )
+    return 'CommonJS compilation';
+  return undefined;
 }
 
-export function scanCjsSyntax(files: { path: string; text: string }[]): EsmViolation[] {
+export function scanModuleSyntax(files: { path: string; text: string }[]): EsmViolation[] {
   const violations: EsmViolation[] = [];
-  for (const file of files) {
-    if (file.path.endsWith('.md')) continue;
-    if (firstCodeLine(file.text).startsWith('// esm-boundary:scanner')) continue;
-    for (const { pattern, message } of CJS_PATTERNS) {
-      if (pattern.test(file.text)) violations.push({ where: file.path, message });
-    }
+  for (const { path, text } of files) {
+    if (path.endsWith('.md')) continue;
+    const published = SHIPPED_SOURCE_ROOTS.some((root) => path.startsWith(root + '/'));
+    const file = ts.createSourceFile(
+      path.replace(/\.tmpl$/, ''),
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const visit = (node: ts.Node): void => {
+      const message =
+        moduleViolation(node) ?? (published ? importViolation(node, path) : undefined);
+      if (message)
+        violations.push({
+          where: path + ':' + (file.getLineAndCharacterOfPosition(node.getStart()).line + 1),
+          message,
+        });
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
   }
   return violations;
 }
@@ -73,7 +103,9 @@ export function scanExportsConditions(
 ): EsmViolation[] {
   const violations: EsmViolation[] = [];
   const visit = (path: string, node: unknown): void => {
-    if (Array.isArray(node)) {
+    if (typeof node === 'string' && /\.c[jt]s$/.test(node)) {
+      violations.push({ where: path, message: 'CommonJS target ' + node });
+    } else if (Array.isArray(node)) {
       for (const entry of node) visit(path, entry);
     } else if (node !== null && typeof node === 'object') {
       for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
@@ -84,74 +116,64 @@ export function scanExportsConditions(
     }
   };
   for (const record of records) {
-    if (record.exports !== undefined) visit(`${record.path} exports`, record.exports);
+    visit(record.path, record.exports);
   }
   return violations;
 }
 
 async function trackedFiles(): Promise<string[]> {
   const command = await spawnCommand('git', {
-    args: ['ls-files'],
+    args: ['ls-files', '-z'],
     stdout: 'piped',
     stderr: 'null',
   });
   const { code, stdout } = command;
   if (code !== 0) throw new Error('git ls-files failed');
-  return new TextDecoder()
-    .decode(stdout)
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
-function inSourceRoot(path: string, roots: readonly string[]): boolean {
-  return roots.some((root) => path === root || path.startsWith(`${root}/`));
+  return new TextDecoder().decode(stdout).split('\0').filter(Boolean);
 }
 
 if (import.meta.main) {
   const violations: EsmViolation[] = [];
-  const sourceRoots = [
-    ...(await readPackages()).map((pkg) => `${pkg.dir}/src`),
-    ...EXTRA_SOURCE_ROOTS,
-  ];
-  const files = await trackedFiles();
-  for (const path of files) {
-    if (path.endsWith('.mjs')) {
-      violations.push({
-        where: path,
-        message: 'tracked first-party .mjs; ship .js under type: module',
-      });
-    } else if (path.endsWith('.cjs')) {
-      violations.push({ where: path, message: 'tracked CommonJS file' });
+  let count = 0;
+  for (const path of await trackedFiles()) {
+    const name = path.replace(/\.tmpl$/, '');
+    if (/\.c[jt]s$/.test(name)) violations.push({ where: path, message: 'tracked CommonJS file' });
+    if (name.endsWith('.mjs'))
+      violations.push({ where: path, message: 'ship .js under type: module' });
+    if (/\.[cm]?[jt]sx?$/.test(name)) {
+      count++;
+      violations.push(...scanModuleSyntax([{ path, text: await readFile(path, 'utf8') }]));
     }
-  }
-  const syntaxFiles: { path: string; text: string }[] = [];
-  const exportRecords: { path: string; exports?: unknown }[] = [];
-  for (const path of files) {
-    if (!inSourceRoot(path, sourceRoots)) continue;
-    if (
-      path.endsWith('.ts') ||
-      path.endsWith('.tsx') ||
-      path.endsWith('.js') ||
-      path.endsWith('.mjs')
-    ) {
-      try {
-        syntaxFiles.push({ path, text: await readFile(path, 'utf8') });
-      } catch {
-        // removed between ls-files and read; ignore
+    if (/(^|\/)package\.json$/.test(name)) {
+      const manifest = JSON.parse(await readFile(path, 'utf8'));
+      if (path === 'packages/element/package.json' || path === 'packages/router/package.json') {
+        for (const name of Object.keys(manifest.dependencies ?? {})) {
+          if (signalEngine.test(name))
+            violations.push({ where: path, message: 'required signal engine dependency: ' + name });
+        }
+      }
+      if (manifest.type !== 'module')
+        violations.push({ where: path, message: 'declare type: module' });
+      violations.push(
+        ...scanExportsConditions([
+          ...['exports', 'imports', 'main', 'module', 'types', 'bin'].map((key) => ({
+            path: path + ' ' + key,
+            exports: manifest[key],
+          })),
+        ]),
+      );
+      for (const command of Object.values<string>(manifest.scripts ?? {})) {
+        if (/--(?:format|module|moduleResolution)(?:=|\s+)(?:cjs|commonjs)\b/i.test(command))
+          violations.push({ where: path, message: 'CommonJS command' });
       }
     }
-    if (path.endsWith('/package.json')) {
-      try {
-        const manifest = JSON.parse(await readFile(path, 'utf8')) as { exports?: unknown };
-        exportRecords.push({ path, exports: manifest.exports });
-      } catch {
-        // unparseable manifest; other gates own that
-      }
+    if (/(^|\/)tsconfig(?:\.[^.]+)*\.jsonc?$/.test(name)) {
+      const { config, error } = ts.parseConfigFileTextToJson(path, await readFile(path, 'utf8'));
+      if (error) throw new Error(path + ' invalid tsconfig');
+      if (/^commonjs$/i.test(config.compilerOptions?.module))
+        violations.push({ where: path, message: 'CommonJS compilation' });
     }
   }
-  violations.push(...scanCjsSyntax(syntaxFiles));
-  violations.push(...scanExportsConditions(exportRecords));
   if (violations.length > 0) {
     for (const violation of violations) {
       console.error(`FAIL ${violation.where}: ${violation.message}`);
@@ -159,5 +181,5 @@ if (import.meta.main) {
     console.error(`${violations.length} esm-boundary violation(s)`);
     process.exit(1);
   }
-  emitSummary(`esm-boundary ok (${syntaxFiles.length} first-party modules scanned)`);
+  emitSummary(`esm-boundary ok (${count} first-party modules scanned)`);
 }

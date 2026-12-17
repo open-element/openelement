@@ -1,37 +1,12 @@
-/**
- * The ONE declaration of each article collection's URL mapping (audit
- * AUDIT-04).
- *
- * Every consumer reads the same URL facts from this dependency-free module:
- *
- * - the build tooling — `www/content-collections.ts` `basePath` (consumed by
- *   the nav, sitemap and article-route generators), plus the Node-only tool
- *   reader `www/tools/lib/site-lastmod.ts`, which resolves a route to the
- *   article behind it through `articleBehindRoute`;
- * - the runtime article projection — `www/app/site-ui/article-page-model.ts`
- *   `articleRoutePath`, consumed by page heads, canonicals and the pager.
- *
- * They cannot share a module with the collection loader — `www/lib/content.ts`
- * and `www/content-collections.ts` pull Node-only dependencies (filesystem,
- * Oros, Shiki) that a page bundle must never contain — so the URL map
- * lives here, dependency-free.
- *
- * `basePath` is the prefix of every article URL in the collection and must
- * equal the generated route directory name under `www/app/routes/`. `root` is
- * the route of the collection overview article when that article's slug is
- * the collection name; the guide's overview is served by the Docs hub
- * (`www/app/routes/docs/index.tsx`), not by `/guide`, which is why its root
- * differs from its basePath. The guard
- * (`www/__tests__/site-config-seams.test.ts`) fails when a consumer restates
- * a value or the route directory drifts from it.
- */
+/** The guide overview is the Docs hub. Other collection roots serve their own overview. */
 export const ARTICLE_COLLECTION_ROUTES = {
-  guide: { basePath: '/guide', root: '/docs' },
-  architecture: { basePath: '/architecture', root: '/architecture' },
+  guide: { basePath: '/guide', root: '/docs', section: 'Guide' },
+  architecture: { basePath: '/architecture', root: '/architecture', section: 'Principles' },
 } as const;
 
 /** The article collections the site generates routes and content for. */
 export type ArticleCollectionName = keyof typeof ARTICLE_COLLECTION_ROUTES;
+export const collectionNames = Object.keys(ARTICLE_COLLECTION_ROUTES) as ArticleCollectionName[];
 
 /** The collection and content slug behind a locale-stripped site route. */
 export interface ArticleRouteMatch {
@@ -56,7 +31,7 @@ const ARTICLE_SLUG = /^[a-z0-9-]+$/;
  * guessing.
  */
 export function articleBehindRoute(route: string): ArticleRouteMatch | null {
-  for (const collection of Object.keys(ARTICLE_COLLECTION_ROUTES) as ArticleCollectionName[]) {
+  for (const collection of collectionNames) {
     const { basePath, root } = ARTICLE_COLLECTION_ROUTES[collection];
     if (root === basePath && route === root) return { collection, slug: collection };
     const prefix = `${basePath}/`;

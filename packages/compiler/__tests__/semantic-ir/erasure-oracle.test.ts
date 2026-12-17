@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { findNode } from './testlib/semantic-fixture.ts';
 import ts from 'typescript';
 import { EXPRESSION_LOWERING_TRANSFORM_VERSION } from '../../src/internal/compiler/semantic-core/expression-lowering.ts';
 import {
@@ -13,25 +14,6 @@ import { resolveModule } from '../../src/internal/compiler/semantic-core/scope-r
 const FILE = '/proj/src/erasure-oracle.tsx';
 
 // ─── Production lowering ────────────────────────────────────────────────────
-
-function findAllNodes<T extends ts.Node>(
-  root: ts.Node,
-  predicate: (node: ts.Node) => node is T,
-): T[] {
-  const found: T[] = [];
-  const visit = (node: ts.Node): void => {
-    if (predicate(node)) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return found;
-}
-
-function findNode<T extends ts.Node>(root: ts.Node, predicate: (node: ts.Node) => node is T): T {
-  const found = findAllNodes(root, predicate);
-  if (found.length === 0) throw new Error('node not found');
-  return found[0]!;
-}
 
 function productionLower(
   expressionText: string,

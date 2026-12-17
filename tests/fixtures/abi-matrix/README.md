@@ -113,8 +113,9 @@ the observation and the rows that prove it.
 - `matrix-support.ts` — one cell: fresh app, install, validator/witness rows,
   stock build, assertions.
 - `run-matrix.ts` — the four-cell orchestrator, evidence writer, UNRUN verdict.
-- `package.json` / `tsconfig.json` — standing `typecheck` task (harness-only
-  fixture; excluded from the pnpm workspace).
+
+The tools TypeScript project checks both ABI drivers. The generated consumer
+apps use their own manifests and compiler settings.
 
 Unit tests for the lock/cache/expectation contract live in
 `tools/repo/component-abi-matrix.test.ts` (the `tools` vitest project); the four

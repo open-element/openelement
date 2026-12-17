@@ -15,24 +15,22 @@
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import type { ClaimNodeWalk } from './claim-walk-contract.ts';
-import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
+import { type ElementContext } from './structure-directory.ts';
+import { emissionNodes, textSlotOrdinals } from './structure-emission-view.ts';
 import {
   type FunctionModelNode,
   type FunctionExpressionRef,
 } from '../../semantic-core/function-frontend.ts';
+import { INTERNAL_PREFIX } from './emission-names.ts';
+import { type EmitState } from './emission-state.ts';
+import { nextName, push, type SpanLike, originArgs } from './emission-text.ts';
 import {
-  INTERNAL_PREFIX,
-  type EmitState,
-  nextName,
-  push,
-  type SpanLike,
-  originArgs,
   type Dependency,
   recordFor,
   declareReads,
   dependencyNames,
   emitDependencySubscriptions,
-} from './emission.ts';
+} from './emission-dependencies.ts';
 import { type InputValueClaim } from './attribute-write.ts';
 import { emitRuntimeSignalSlot, type RuntimeSignalTracking } from './runtime-signal-slot.ts';
 

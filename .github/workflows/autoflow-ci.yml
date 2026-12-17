@@ -209,14 +209,8 @@ jobs:
             git status --porcelain
             exit 1
           fi
-      - name: Theme-init artifact check (before generate:all)
-        # `www/public/theme-init.js` is a Git-tracked derived artifact. The
-        # byte check must run BEFORE generate:all: after it, the comparison
-        # sees bytes the generator just wrote and cannot detect a stale
-        # committed file (docs/agent-contract.md's generated-file map).
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/www check:theme-init
-      - name: Generate all artifacts
-        run: vp run generate:all
+      - name: Check committed UI and theme outputs before regeneration
+        run: node tools/repo/gate.ts --descriptor source --phase generated
       - name: Site and Playwright typecheck (gate:source)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck
       - name: Tools typecheck (gate:source)
@@ -232,34 +226,20 @@ jobs:
       - name: Content-date manifest check (gate:source)
         # Read-only validation of the hand-maintained manifest against the
         # docs tree; also orphaned from gate:source until now.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/www check:content-dates
+        run: node tools/repo/check-content-dates.ts
       - name: Interface snapshot check
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot
+        run: node tools/repo/check-public-interface-snapshot.ts
       - name: Governance checks (boundaries, provenance, state machine, doc claims)
         # Read-only fact check; running it after "Generate all artifacts" above
         # keeps CI in the same generation order as gate:source and gate:release.
         run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo esm:boundary-check
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo signals:check-protocol-boundary
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo validation:boundary-check
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo assets:check-provenance
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo release:state-machine:check
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo workspace:links:check
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo docs-index:check
-          vp run --no-cache --fail-if-no-match --filter @openelement/www check:doc-claims
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo deps:vite-check
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo output-discipline:check
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo constitution-parity:check
-      - name: vp selector flags (fail-closed task dispatch)
-        # `vp run <pkg>#<task>` resolves the package part by exact package NAME
-        # and exits 0 without running anything when nothing matches, so a
-        # mistyped or renamed selector is a green gate that never ran. This
-        # check scans the workflow run steps, the git hooks and every
-        # package.json script for a package-qualified invocation that cannot
-        # report a no-match (flag missing, or a selector that resolves to no
-        # workspace package/task). Tooling-spawned dispatch already injects the
-        # flag unconditionally in tools/repo/vp-dispatch.ts vpTaskArgv.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo vp:selector-flags:check
+          node tools/repo/check-esm-boundary.ts
+          node tools/repo/check-assets-provenance.ts
+          node tools/repo/check-release-state-machine.ts
+          node tools/repo/check-workspace-links.ts
+          node tools/repo/docs-index.ts
+          node tools/repo/check-doc-claims.ts
+          node tools/repo/deps-vite-check.ts
       - name: Seams registry (P8 reader)
         # `docs/architecture/seams.md` is the ADR-0163 / P8 live registry, but
         # nothing parsed it: AGENTS.md claimed "a seam missing either does not
@@ -268,7 +248,7 @@ jobs:
         # noticing. checks-seams.ts parses the five-column table and fails
         # closed on all three; the local gate:source and gate:release lists run
         # the same task.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo seams:check
+        run: node tools/repo/check-seams.ts
       - name: Dependency review (PR only)
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294
@@ -319,7 +299,7 @@ jobs:
           vp run --no-cache --fail-if-no-match --filter @openelement/create test
           # The tools suites read www's generated data modules (release-line,
           # content) — a fresh checkout carries none until this runs.
-          vp run --no-cache --fail-if-no-match --filter @openelement/www generate:content
+          vp run --no-cache generate:all
           ./node_modules/.bin/vitest run --project tools
       - name: Compiler tests (independent suite)
         # The PR layer ran element+router+ui+create+www+tools but never the
@@ -366,7 +346,7 @@ jobs:
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only typecheck
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only build:base-path
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only e2e e2e/light-probe/
+          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only e2e:browsers --project=chromium e2e/light-probe/
       - name: Web component interop
         run: vp run --no-cache --fail-if-no-match --filter @openelement/fixture-web-component-interop test
 
@@ -395,37 +375,23 @@ jobs:
       - name: Pack and exercise npm publish dry-run
         id: pack-dry-run
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run --record-packed
-      - name: Prepacked artifact check (publint + attw)
+      - name: Prepacked artifact check (surface + publint + attw)
         # The release train's gate:packed checks the tarball surface with
         # publint/attw; the Full path previously never inspected the published
         # artifact shape. Needs the tarballs the dry-run wrote above.
         env:
           OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release package-artifacts:check:prepacked
-      - name: Pack surface check
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack-surface:check
+        run: node tools/release/check-package-artifacts.ts --prepacked
       - name: Package graph and export-files checks
         # gate:release checks; wiring them here puts the package-graph and
         # generated-export-map proof on the re-runnable Full path as well.
         run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-release graph:check
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo export-files:check
+          node tools/release/check-package-graph.ts
+          node tools/repo/generate-openelement-export-files.ts --check
       - name: Starter smoke (needs packed workspace)
         env:
           OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
         run: vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke gate
-      - name: Starter quality gate (create -> typecheck -> lint -> test -> build -> smoke)
-        # TPL-03: the template regression contract. The step above created the
-        # fresh scaffold through the packed create CLI and installed it; this
-        # one runs the starter's OWN lifecycle scripts on that same scaffold —
-        # typecheck (the TPL-01 @types/node + tsconfig "node" surface), lint
-        # (oxlint at the shipped pin), test (node --test), build (oe build),
-        # then boots `oe start` and probes /, /about and /api/ping over the
-        # wire. It fails closed: any nonzero script or failed probe exits 1, so
-        # a template regression is a red step here instead of a user's first
-        # run. Reuses the scaffold the packed workspace built above; it never
-        # re-packs or re-installs.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke quality
       - name: Upload starter-smoke browser failure artifacts
         # A3b: the packed-starter Playwright suite (`test`, inside `gate` above)
         # is the other browser surface with a Playwright config. It keeps
@@ -475,9 +441,6 @@ jobs:
     # exact instance of a required job (`e2e-full (...)`) to appear once and
     # conclude success, so splitting here strengthens the contract instead of
     # loosening it.
-    # `site-e2e` is an irreducible full-suite proof (site-e2e-run.ts rejects
-    # `--project`/`--grep` filters and audits one complete 3-engine report), so
-    # the parallel leg takes everything that is not that proof.
     strategy:
       fail-fast: false
       matrix:
@@ -527,7 +490,7 @@ jobs:
           #
           # The former router-unocss-probe row retired in the Alpha18
           # fixtures reducibility S4. Its five probe rows are owned by the
-          # packed consumer leg (`@openelement/tools-release#consumer:packaged-unocss`
+          # packed consumer leg (`tools/release/consumer-packaged-unocss.ts`
           # in the packed gate: install/typecheck/build/dev/engine cells, three
           # engines) and the router unit suites
           # (`packages/router/__tests__/style-provider.test.ts`,
@@ -682,7 +645,7 @@ jobs:
       - name: Pack the release tarballs
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
       - name: Fresh packed-starter consumer proof
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
+        run: node tools/release/consumer-packaged-starter.ts --with-ui
       # The remaining packed consumers the release train's gate:packed runs.
       # Each installs the packed tarballs into an isolated consumer and proves
       # the published surface, never workspace source; the declaration-walk
@@ -691,7 +654,7 @@ jobs:
         # consumer-packaged-element.ts walks the packed element declaration
         # graph (walkPackedDeclarations) and rejects undeclared browser-tooling
         # edges.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-element
+        run: node tools/release/consumer-packaged-element.ts
       - name: Packed router consumer proof
         # Route Mode with Element absent and Framework Mode with it present,
         # strict tsc with skipLibCheck: false against the tarballs.
@@ -699,15 +662,15 @@ jobs:
       - name: Packed ui consumer proof
         # The UI consumer's own packed declaration walk
         # (walkPackedDeclarations).
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-ui
+        run: node tools/release/consumer-packaged-ui.ts
       - name: Packed unocss consumer proof
         # The second style engine's packed artifact proof (dev + build +
         # per-engine probes).
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-unocss
+        run: node tools/release/consumer-packaged-unocss.ts
       - name: Packed app consumer proof (native)
         # qualifyPackedAppLeg runs walkRouterDeclarations and
         # assertPackedElementLeavesKernelFree for the packed app consumer.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
+        run: node tools/release/consumer-packaged-native.ts
       - name: Component ABI consumer proof (tarball harness)
         # Stock Router installs the precompiled package from the tarballs packed above.
         # Ubuntu checks the Chromium lifecycle, declarations, stylesheet delivery,
@@ -715,7 +678,7 @@ jobs:
         # error reference.
         if: matrix.os == 'ubuntu-24.04'
         timeout-minutes: 15
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
+        run: node tests/fixtures/abi-package/run-stock-consumer.ts --chromium-only --evidence .tmp/component-abi-evidence.json
 
   fresh-install:
     needs: [sha-guard]

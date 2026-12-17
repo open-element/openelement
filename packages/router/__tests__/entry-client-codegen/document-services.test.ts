@@ -202,7 +202,7 @@ test('the specifier resolves to the wrapper, and the wrapper reaches no executor
   const leaves = [
     resolve(ELEMENT_DIR, 'src/document-services.ts'),
     resolve(ELEMENT_DIR, 'src/internal/core/deep-fragment.ts'),
-    resolve(ELEMENT_DIR, 'src/internal/compiled/runtime/pre-upgrade-events.ts'),
+    resolve(ELEMENT_DIR, 'src/internal/compiled/runtime/pre-upgrade-capture.ts'),
   ];
   for (const leaf of leaves) {
     const source = readFileSync(leaf, 'utf8');
@@ -211,7 +211,7 @@ test('the specifier resolves to the wrapper, and the wrapper reaches no executor
     // explanation instead of on an edge. Then strip `import type` / `export type`
     // statements: they are erased at build time and contribute no runtime edge —
     // verified independently by the emitted graph, which contains no
-    // `runtime/hydrate.ts` module even though pre-upgrade-events.ts names it in a
+    // `runtime/hydrate.ts` module even though pre-upgrade-capture.ts names it in a
     // type-only import for its public parameter shape.
     const code = source
       .replace(/\/\*[\s\S]*?\*\//g, '')

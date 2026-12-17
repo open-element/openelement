@@ -10,19 +10,19 @@ import {
   type FunctionExpressionRef,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { type EmitState, type LinePart } from './emission-state.ts';
 import {
-  type EmitState,
-  type LinePart,
   push,
-  INTERNAL_PREFIX,
   type SpanLike,
   nextName,
   pushParts,
-  emitDependencySubscriptions,
   registerRefresh,
   readsEntryLocal,
-} from './emission.ts';
-import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
+} from './emission-text.ts';
+import { INTERNAL_PREFIX } from './emission-names.ts';
+import { emitDependencySubscriptions } from './emission-dependencies.ts';
+import { type ElementContext } from './structure-directory.ts';
+import { emissionNodes, textSlotOrdinals } from './structure-emission-view.ts';
 import { emitNode } from './mount-dispatch.ts';
 import { emitRegistryDispatch, prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';

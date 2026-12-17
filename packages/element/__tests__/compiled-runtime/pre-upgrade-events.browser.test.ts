@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { chromium, type Browser } from 'playwright';
 import { build } from 'vite';
-import type * as capture from '../../src/internal/compiled/runtime/pre-upgrade-events.ts';
 import type * as captureKernel from '../../src/internal/compiled/runtime/pre-upgrade-capture.ts';
 import type * as pathKernel from '../../src/internal/compiled/runtime/pre-upgrade-event-path.ts';
 import type * as hook from '../../src/internal/compiled/runtime/pre-upgrade-replay-hook.ts';
@@ -12,11 +11,8 @@ import type * as hook from '../../src/internal/compiled/runtime/pre-upgrade-repl
 const elementSource = new URL('../../src/', import.meta.url).pathname;
 const runtime = join(elementSource, 'internal/compiled/runtime');
 
-type FacadeRuntime = Pick<typeof capture, 'ensurePreHydrationClickCapture'> &
+type FacadeRuntime = Pick<typeof captureKernel, 'ensurePreHydrationClickCapture'> &
   Pick<typeof hook, 'replayPreUpgradeCaptures' | 'releasePreUpgradeCapturesFor'>;
-// The manual pair is the kernel-level entry, deliberately NOT on the
-// `pre-upgrade-events.ts` barrel (no production path reaches it), so the manual
-// bundle below imports each symbol from the module that owns it.
 type ManualRuntime = Pick<typeof captureKernel, 'capturePreUpgradeEvents'> &
   Pick<typeof pathKernel, 'replayPreUpgradeEvents'>;
 

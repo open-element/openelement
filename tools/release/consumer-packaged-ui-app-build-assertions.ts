@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BROWSER_ENTRY_GRAPH_ARTIFACT_FILE } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
-import { readBrowserEntryGraph } from '../repo/browser-entry-graph-reader.ts';
+import { readBrowserEntryGraph } from '../lib/browser-entry-graph-reader.ts';
 import { attributeValue, findElements, findTags, findTagsNamed } from '../lib/built-html.ts';
 import {
   ABSENT_UTILITY_PROBES,

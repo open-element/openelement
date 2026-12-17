@@ -3,12 +3,6 @@
  * instance and setup record across mount/claim, and release retained children
  * explicitly, per structural region, or for a whole owner. Also owns the
  * entry eviction used by both retention and the pass bracket.
- *
- * Split out of `instance-ledger.ts` (Alpha18 wave-5 size pass); every
- * declaration below is the original file's text, moved verbatim (only the
- * export keywords were added for the sibling modules and the entry facade).
- * It reads the bookkeeping core and never the pass bracket, so the DAG is
- * acyclic.
  */
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import {

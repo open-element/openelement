@@ -44,12 +44,12 @@
  *    it is not the Vite plugin.
  *
  * The two scanners that compile modules only to read class facts
- * (`internal/collect-shadow-candidates.ts`, `internal/style-assets.ts`)
+ * (`internal/collect-shadow-candidates.ts`, `internal/style-assets-edge.ts`)
  * intentionally do not run the generated lane: the function lane's CE output
  * carries no class program to scan.
  */
 
-import { createRequire } from 'node:module';
+import { resolveModulePath } from 'exsolve';
 import {
   normalizeSeparators,
   pathToTagName,
@@ -96,7 +96,6 @@ export function collectPackageIslandModuleSites(
   declarations: readonly PackageIslandSiteDeclaration[],
   options: PackageIslandSiteOptions,
 ): ReadonlyMap<string, string> {
-  const requireFromRoot = createRequire(`${options.root}/package.json`);
   const sites = new Map<string, string>();
   for (const declaration of declarations) {
     if (declaration.source !== 'package') continue;
@@ -104,7 +103,7 @@ export function collectPackageIslandModuleSites(
     if (specifier === undefined || specifier === '') continue;
     let resolved: string;
     try {
-      resolved = requireFromRoot.resolve(specifier);
+      resolved = resolveModulePath(specifier, { from: options.root, cache: false });
     } catch {
       continue;
     }

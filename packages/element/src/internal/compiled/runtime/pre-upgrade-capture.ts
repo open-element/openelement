@@ -2,11 +2,6 @@
  * The pre-upgrade capture facade registry: the shared pending pool, the
  * per-root adoption buckets, the declared-island adoption filter and the
  * installed page capture (`ensurePreHydrationClickCapture`).
- *
- * Split out of `pre-upgrade-events.ts` (Alpha18 wave-5 size pass); every
- * declaration below is the original file's text, moved verbatim (only the
- * export keywords were added for the entry facade). It builds on the event
- * path kernel and never the other way round, so the family stays acyclic.
  */
 // The shell's side of the replay contract (see that module's doc): this capture
 // module is the ONLY publisher, and it publishes at install time.

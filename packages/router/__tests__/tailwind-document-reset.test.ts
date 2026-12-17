@@ -14,7 +14,7 @@
  * same deliberately role-free candidate set. A test that only grepped the
  * generated `@import` list would pass while the compiler still emitted a reset.
  */
-import { createRequire } from 'node:module';
+import { resolveModulePath } from 'exsolve';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -34,8 +34,8 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 /** The official compiler, resolved through the peer the pipeline itself uses. */
 async function officialCompiler() {
   const peerEntry = await import.meta.resolve('@tailwindcss/vite');
-  const require = createRequire(peerEntry);
-  const compilerEntry = require.resolve('@tailwindcss/node');
+
+  const compilerEntry = resolveModulePath('@tailwindcss/node', { from: peerEntry, cache: false });
   const { compile } = (await import(pathToFileURL(compilerEntry).href)) as {
     compile: (
       css: string,

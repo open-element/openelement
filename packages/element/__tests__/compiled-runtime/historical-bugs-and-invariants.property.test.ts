@@ -77,7 +77,7 @@ import {
 } from '../../src/internal/compiled/runtime/utf8-hex.ts';
 import { assertSafeUrlAttribute } from '../../src/internal/compiled/runtime/values.ts';
 import { escapeAttr, escapeAttrValue, escapeHtml } from '../../src/internal/core/html-escape.ts';
-import { signal } from '../../src/internal/signal/framework.ts';
+import { signal } from '../../src/internal/signal/preact-engine.ts';
 
 beforeEach(() => {
   runtimeProbe.reset();

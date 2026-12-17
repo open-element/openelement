@@ -7,7 +7,7 @@
  * persisted preference outside this module's accessors:
  *
  *   the pre-paint boot script `www/public/theme-init.js` — generated from THIS
- *     module by `www/tools/generate-theme-init.ts`, because the file is a
+ *     module by `tools/repo/generate-theme-init.ts`, because the file is a
  *     classic synchronous script and cannot import a module at runtime; it
  *     passes `globalThis` as its storage host to `readThemePreference` and
  *     seeds `data-theme-mode` from the same normalized preference the runtime

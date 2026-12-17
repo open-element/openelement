@@ -1,9 +1,6 @@
 /**
  * The lowered-expression dependency machinery: record resolution, read
  * declaration, dependency naming and subscription emission.
- *
- * Split out of `emission.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';

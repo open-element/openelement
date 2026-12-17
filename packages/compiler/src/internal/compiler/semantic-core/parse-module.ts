@@ -57,7 +57,7 @@ export function parsesGeneratedModule(text: string, fileName: string): boolean {
 function scriptKindForModule(fileName: string): ts.ScriptKind {
   const clean = fileName.split('?', 1)[0]!;
   if (clean.endsWith('.jsx')) return ts.ScriptKind.JSX;
-  if (clean.endsWith('.js') || clean.endsWith('.mjs') || clean.endsWith('.cjs')) {
+  if (clean.endsWith('.js') || clean.endsWith('.mjs')) {
     return ts.ScriptKind.JS;
   }
   return ts.ScriptKind.TSX;

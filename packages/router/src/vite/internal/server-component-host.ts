@@ -12,9 +12,9 @@
  * a second source-resolution policy.
  */
 
+import { resolveModulePath } from 'exsolve';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname, isAbsolute, resolve } from 'pathe';
 import { isJsxModuleId, type ResolvedServerComponentSource } from '@openelement/compiler';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
@@ -129,7 +129,7 @@ export function createServerComponentSourceResolver(
     if (clean.startsWith('.')) return probeSourceFile(resolve(dirname(importerFile), clean));
     if (clean.startsWith('/')) return probeSourceFile(resolve(root, clean.slice(1)));
     try {
-      return probeSourceFile(createRequire(importerFile).resolve(clean));
+      return probeSourceFile(resolveModulePath(clean, { from: importerFile, cache: false }));
     } catch {
       return null;
     }

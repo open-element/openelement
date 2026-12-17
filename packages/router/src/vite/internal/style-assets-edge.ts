@@ -1,10 +1,6 @@
 // Module split (ADR-0189): this module owns the SHEET EDGE and its emission — resolving a tracked `.css` import to its graph id, reading the sheet's serving bytes through Vite's CSS pipeline, applying the one scope decision and emitting the content-addressed asset; the client-build plugin and the shared emitter live here. The boundary is that it owns one edge's text-to-asset lifecycle; discovery and the SSR/dev halves consume it.
 /**
  * style-assets — the authored sheet edge and its emission.
- *
- * Extracted from `style-assets.ts` (1421 lines) by the Alpha18 size pass:
- * the style-edge protocol is unchanged, only its module boundary moved. See
- * that entry module for the full contract.
  */
 import { buildStyles, type BuildStyleState } from './build-styles.ts';
 import {

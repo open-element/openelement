@@ -1,18 +1,23 @@
-import { sep } from 'node:path';
-import { createRequire } from 'node:module';
-import { realpath } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { expect, test } from 'vitest';
 
-test('both production sites resolve the same installed Oros release outside the source package', async () => {
-  const workspace = await realpath(new URL('../../oros/', import.meta.url));
-  const versions = new Set<string>();
-  for (const site of ['../package.json', '../../oros-site/package.json']) {
-    const load = createRequire(new URL(site, import.meta.url));
-    expect(load('./package.json').devDependencies['@openelement/oros']).toMatch(/^>=\d/);
-    expect(await realpath(load.resolve('@openelement/oros/generator'))).not.toContain(
-      workspace + sep,
+test.each(['../package.json', '../../oros-site/package.json'])(
+  '%s delegates the site lifecycle to its declared Oros and Vite installation',
+  (site) => {
+    const from = new URL(site, import.meta.url);
+    const { scripts, dependencies, devDependencies } = JSON.parse(readFileSync(from, 'utf8'));
+    for (const command of ['dev', 'build', 'preview']) {
+      expect(scripts[command]).toBe('oros ' + command);
+      expect(scripts['pre' + command]).toBeUndefined();
+      expect(scripts['post' + command]).toBeUndefined();
+    }
+    expect(devDependencies['@openelement/oros']).toBeTruthy();
+    expect({ ...dependencies, ...devDependencies }.vite).toBeTruthy();
+    execFileSync(
+      process.execPath,
+      ['--input-type=module', '--eval', "await import('@openelement/oros/generator')"],
+      { cwd: new URL('.', from) },
     );
-    versions.add(load('@openelement/oros/agent-docs.json').version);
-  }
-  expect(versions.size).toBe(1);
-});
+  },
+);

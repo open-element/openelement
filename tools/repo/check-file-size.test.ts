@@ -5,8 +5,9 @@ import {
   evaluateFileSizes,
   renderReport,
   type ScannedFile,
+  classifyPath,
+  countLines,
 } from './check-file-size.ts';
-import { classifyPath, countLines } from './file-size-policy.ts';
 
 test('countLines counts physical lines and does not add one for the trailing newline', () => {
   expect(countLines('')).toBe(0);

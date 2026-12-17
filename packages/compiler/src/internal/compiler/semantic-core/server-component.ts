@@ -43,7 +43,7 @@ import {
   isExportedServerComponentDeclaration,
   serverComponentName,
 } from './module-analysis.ts';
-import { Lowering } from './lower-program.ts';
+import { Lowering } from './lower-program-core.ts';
 import { isCompoundText } from './component-text-grammar.ts';
 import { unwrapServerExpression } from './analyze-module.ts';
 import { serverLocalRoot } from './lower-program-support.ts';

@@ -1,4 +1,4 @@
-import type { SiteLocale } from '../../site-config.ts';
+import type { SiteLocale } from '../site-ui/i18n.ts';
 import type { NpmTagObservation, NpmTags } from '../../lib/npm-tag-observation.ts';
 import {
   HISTORICAL_NPM_TAGS,

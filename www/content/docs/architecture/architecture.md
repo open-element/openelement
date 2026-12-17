@@ -161,22 +161,22 @@ What we measure, and the commands that reproduce each row.
 
 ### Output size
 
-Measured on 2026-12-14 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
+Measured on 2026-12-17 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
 
 | Metric                 | Value                                               |
 | ---------------------- | --------------------------------------------------- |
 | Pre-rendered documents | 66 HTML files                                       |
 | URLs in `sitemap.xml`  | 64                                                  |
-| Total static output    | 8.6 MiB (9,018,960 B)                              |
+| Total static output    | 8.8 MiB (9,224,723 B)                              |
 | Island manifests       | 66 — one per page                                   |
-| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.3 MiB |
+| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.4 MiB |
 
 ```bash
 # Regenerate everything below first.
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,018,960 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,224,723 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # page_count 32 per locale
 find www/dist/pagefind/fragment -type f | wc -l  # 64
@@ -185,7 +185,7 @@ find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $
 
 ### Island bundles
 
-Measured on 2026-12-14 from the same site build. The table shows the raw and gzip sizes of its island chunks, search combobox runtime, and shared entry. The Element-bearing row sums the complete bytes of each emitted file containing a rendered module from `@openelement/element`, including files that also carry document services and other code. `check:doc-figures` selects these files by module identity in the emitted browser graph.
+Measured on 2026-12-14 from the earlier site build. The table shows the raw and gzip sizes of its island chunks, search combobox runtime, and shared entry. The Element-bearing row sums the complete bytes of each emitted file containing a rendered module from `@openelement/element`, including files that also carry document services and other code. `check:doc-figures` selects these files by module identity in the emitted browser graph.
 
 | Chunk                         | Raw bytes | gzip -9 |
 | ----------------------------- | --------- | ------- |
@@ -227,7 +227,7 @@ Across 66 page manifests the site declares 11 island tags in 318 entries. Every 
 ```bash
 node --input-type=module <<'JS'
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { clientImportGraph, payloadClosure } from './tools/release/payload-closure.ts';
+import { clientImportGraph, payloadClosure } from './tools/lib/payload-closure.ts';
 
 const dist = 'www/dist';
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));

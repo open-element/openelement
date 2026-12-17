@@ -57,7 +57,7 @@ import {
   installedPackageManifest,
   owningPackageName,
   owningPackageRoot,
-} from './package-identity.ts';
+} from '@openelement/compiler/internal/package-identity';
 import { loadPackageManifest } from './ssg/island-scanner.ts';
 
 /** The compiler-private frozen entry prefix a compiled recipe module carries. */

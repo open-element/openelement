@@ -32,7 +32,7 @@
 import type { SignalLike } from '@openelement/protocol/signal';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { bindSignalWrites, runUntracked } from './bindings.ts';
-import { computed, signal } from '../../signal/framework.ts';
+import { computed, signal } from '../../signal/preact-engine.ts';
 import { runBatched } from '../../signal/preact-engine.ts';
 import type { ReadonlySignal, WritableSignal } from '../../signal/types.ts';
 

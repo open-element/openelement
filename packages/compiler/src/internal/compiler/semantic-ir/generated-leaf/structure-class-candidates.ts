@@ -1,9 +1,6 @@
 /**
  * The module's static class tokens (deletion prerequisite P-1): a MODEL fact
  * walked from the same `FunctionModelModule` the generator emits.
- *
- * Split out of `structure.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import type {

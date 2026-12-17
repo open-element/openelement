@@ -26,4 +26,4 @@ export type {
 export { isSignalLike, unwrapSignalLike } from './types.ts';
 
 // ─── Framework layer ────────────────────────────────────────────
-export { computed, effect, signal } from './framework.ts';
+export { computed, effect, signal } from './preact-engine.ts';

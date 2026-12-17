@@ -6,6 +6,8 @@
  */
 import { expect, test } from 'vitest';
 import {
+  vpTaskArgv,
+  vpExecutable,
   CANONICAL_PACKAGE_COMMAND,
   isAnglePlaceholder,
   parseVpRunForm,
@@ -14,13 +16,7 @@ import {
 } from './vp-run-form.ts';
 
 test('the canonical form parses into one package selection plus one task', () => {
-  const form = parseVpRunForm([
-    '--no-cache',
-    '--fail-if-no-match',
-    '--filter',
-    '@openelement/element',
-    'test',
-  ]);
+  const form = parseVpRunForm(vpTaskArgv('@openelement/element', 'test').slice(2));
   expect(form).toMatchObject({
     filterRequested: true,
     filter: '@openelement/element',
@@ -103,4 +99,8 @@ test('angle placeholders are prose shapes, not package or task names', () => {
   expect(isAnglePlaceholder('<task>')).toBe(true);
   expect(isAnglePlaceholder('@openelement/element')).toBe(false);
   expect(isAnglePlaceholder('[--write]')).toBe(false);
+});
+
+test('vp dispatch: a missing vp shim fails closed with a diagnosis', () => {
+  expect(() => vpExecutable('/nonexistent-repo-root')).toThrowError(/pnpm install/);
 });

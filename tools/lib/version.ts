@@ -13,7 +13,7 @@
  */
 import { parse } from 'semver';
 
-export interface LineVersion {
+interface LineVersion {
   major: number;
   minor: number;
   patch: number;
@@ -93,7 +93,7 @@ export function prereleaseParts(
 }
 
 /** The npm dist-tag channels the release line publishes prereleases under (#607). */
-export const PRERELEASE_CHANNELS = ['alpha', 'beta', 'rc'] as const;
+const PRERELEASE_CHANNELS = ['alpha', 'beta', 'rc'] as const;
 export type PrereleaseChannel = (typeof PRERELEASE_CHANNELS)[number];
 
 /**

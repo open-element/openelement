@@ -17,7 +17,7 @@ import { provePackedBoard } from './consumer-packaged-element-board-proof.ts';
 import { assertPackedShadowMismatch } from './consumer-packaged-element-shadow-mismatch.ts';
 
 /** The staged facts the matrix reads (see consumer-packaged-element-shadow-leg.ts). */
-export interface PackedShadowBrowserContext {
+interface PackedShadowBrowserContext {
   serverOrigin: string;
   serverHostHtml: string;
   shadowMapEvidence: { matchingSegments: number; totalSegments: number };
@@ -140,42 +140,43 @@ export async function provePackedShadowBrowsers(ctx: PackedShadowBrowserContext)
       // `condition-present-reorder-gap` regression evidence; the keyed-reorder
       // minimality assertion is taken after closing the branch, and the branch
       // path is then re-opened and asserted.
-      const conditionOff = await page.evaluate(async () => {
-        const scope = window as unknown as {
-          __s3: {
-            records: Array<{ type: string }>;
-            initialList: HTMLLIElement[];
-            reset: () => void;
+      const toggleCondition = async (open: boolean) => {
+        const state = await page.evaluate(async (open: boolean) => {
+          const scope = window as unknown as {
+            __s3: {
+              records: Array<{ type: string }>;
+              initialList: HTMLLIElement[];
+              reset: () => void;
+            };
           };
-          __oeProbe?: { snapshot: () => Record<string, number> };
-        };
-        const s3 = scope.__s3;
-        const host = document.querySelector('proof-shadow')! as HTMLElement & { open: boolean };
-        const shadow = host.shadowRoot!;
-        s3.reset();
-        host.open = false;
-        await new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          const s3 = scope.__s3;
+          const host = document.querySelector('proof-shadow')! as HTMLElement & { open: boolean };
+          const shadow = host.shadowRoot!;
+          s3.reset();
+          host.open = open;
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          const after = [...shadow.querySelectorAll('#shadow-list li')];
+          return {
+            condition: shadow.querySelector('#shadow-condition')?.textContent ?? null,
+            listSame:
+              after.length === s3.initialList.length &&
+              after.every((item) => s3.initialList.includes(item as HTMLLIElement)),
+            mutationTypes: [...new Set(s3.records.map((record) => record.type))],
+            mutationCount: s3.records.length,
+          };
+        }, open);
+        assert.strictEqual(state.condition, open ? 'open' : null);
+        assert.ok(state.listSame, 'condition toggle kept the list entries');
+        assert.ok(
+          state.mutationTypes.every((kind) => kind === 'childList'),
+          `unexpected condition mutations: ${state.mutationTypes.join(',')}`,
         );
-        const after = [...shadow.querySelectorAll('#shadow-list li')];
-        return {
-          gone: shadow.querySelector('#shadow-condition') === null,
-          listSame:
-            after.length === s3.initialList.length &&
-            after.every((item) => s3.initialList.includes(item as HTMLLIElement)),
-          mutationTypes: [...new Set(s3.records.map((record) => record.type))],
-          mutationCount: s3.records.length,
-          probe: scope.__oeProbe ? scope.__oeProbe.snapshot() : null,
-        };
-      });
-      assert.strictEqual(conditionOff.gone, true, 'condition branch removed');
-      assert.strictEqual(conditionOff.listSame, true, 'condition toggle kept the list entries');
-      assert.strictEqual(
-        conditionOff.mutationTypes.every((kind) => kind === 'childList'),
-        true,
-        `condition removal must only emit childList, saw ${conditionOff.mutationTypes.join(',')}`,
-      );
-      assert.ok(conditionOff.mutationCount <= 2, 'condition removal is a bounded childList');
+        assert.ok(state.mutationCount <= 2, 'condition toggle is a bounded childList');
+        return state.mutationCount;
+      };
+      const removals = await toggleCondition(false);
 
       // ---- S2 keyed list: reorder only through the declared non-primitive
       // property (A5 boundary unchanged; no new seed channel). ----
@@ -256,42 +257,7 @@ export async function provePackedShadowBrowsers(ctx: PackedShadowBrowserContext)
         `keyed reorder mutation count out of bound: ${reorder.mutationCount}`,
       );
 
-      const conditionOn = await page.evaluate(async () => {
-        const scope = window as unknown as {
-          __s3: {
-            records: Array<{ type: string }>;
-            initialList: HTMLLIElement[];
-            reset: () => void;
-          };
-          __oeProbe?: { snapshot: () => Record<string, number> };
-        };
-        const s3 = scope.__s3;
-        const host = document.querySelector('proof-shadow')! as HTMLElement & { open: boolean };
-        const shadow = host.shadowRoot!;
-        s3.reset();
-        host.open = true;
-        await new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        );
-        const after = [...shadow.querySelectorAll('#shadow-list li')];
-        return {
-          text: shadow.querySelector('#shadow-condition')?.textContent,
-          listSame:
-            after.length === s3.initialList.length &&
-            after.every((item) => s3.initialList.includes(item as HTMLLIElement)),
-          mutationTypes: [...new Set(s3.records.map((record) => record.type))],
-          mutationCount: s3.records.length,
-          probe: scope.__oeProbe ? scope.__oeProbe.snapshot() : null,
-        };
-      });
-      assert.strictEqual(conditionOn.text, 'open');
-      assert.strictEqual(conditionOn.listSame, true, 'condition re-add kept the list entries');
-      assert.strictEqual(
-        conditionOn.mutationTypes.every((kind) => kind === 'childList'),
-        true,
-        `condition insert must only emit childList, saw ${conditionOn.mutationTypes.join(',')}`,
-      );
-      assert.ok(conditionOn.mutationCount <= 2, 'condition insert is a bounded childList');
+      const insertions = await toggleCondition(true);
 
       // ---- No leak: repeat reorder+toggle, then teardown/reconnect. ----
       const cycles = await page.evaluate(async () => {
@@ -492,7 +458,7 @@ export async function provePackedShadowBrowsers(ctx: PackedShadowBrowserContext)
       console.log(
         `PASS ${type.name()} ${shadowBrowser.version()} (packed, LOCAL): shadow generated S3 SSR->claim bytes, ` +
           `0 claim mutations, pre-activation input, source map ${shadowMapEvidence.matchingSegments}/${shadowMapEvidence.totalSegments} authored segments; ` +
-          `S2 reorderMutations=${reorder.mutationCount} conditionMutations=${conditionOff.mutationCount}/${conditionOn.mutationCount}; ` +
+          `S2 reorderMutations=${reorder.mutationCount} conditionMutations=${removals}/${insertions}; ` +
           `condition-present-reorder-gap={mutations:${conditionPresentGap.mutationCount},types:${conditionPresentGap.mutationTypes.join('+')},conditionNodes:${conditionPresentGap.recreatedConditionNodes},present:${conditionPresentGap.conditionStillPresent}}; ` +
           `pre-teardown-order=${preTeardown.order.join(',')} dispose-reconnect-order=${teardown.reconnectTexts.join(',')}; ` +
           `mismatch=${mismatchEvidence.errorCode} mismatchMutations=${mismatchEvidence.mutationCount} ` +

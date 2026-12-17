@@ -26,7 +26,7 @@
  * updated release state as a `registry-release-state` artifact and a
  * maintainer lands it through the ordinary pull-request path (the main-branch ruleset has no
  * machine bypass, and the release job holds no push identity). Until that PR
- * lands, `@openelement/tools-release#registry-drift:check` fails a build whose
+ * lands, `tools/release/registry-drift-check.ts` fails a build whose
  * displayed version values no longer match the live registry — it runs in the
  * release train (`gate:release`), and it is what a maintainer runs before
  * publishing. See the internal release procedure (not published).
@@ -36,18 +36,17 @@
  * serves any unexpected tag, including a change to an unselected package.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compare } from 'semver';
-import { spawnCommand } from '../repo/node-command.ts';
+import { spawnCommand } from '../lib/node-command.ts';
 import { npmPublishTag, tryParseLineVersion } from '../lib/version.ts';
 import { registryTagDifferences } from './publish-npm-tags.ts';
-import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
-/** The site's one content generator: also refreshes _generated-release-line.ts. */
-export const SITE_CONTENT_GENERATOR = 'www/tools/generate-site-content-data.ts';
+/** Refresh _generated-release-line.ts. */
+export const SITE_CONTENT_GENERATOR = 'generate:content';
 
 /** One package's registry record in release-state.json (schema v4). */
 export interface ReleaseStatePackageEntry {
@@ -332,11 +331,21 @@ export async function syncRegistryState(options: {
   await writeFile(readPath(RELEASE_STATE_PATH), `${JSON.stringify(synced, null, 2)}\n`);
 
   if (options.regenerate !== false) {
+    const catalog = {
+      verifiedAt,
+      packages: Object.fromEntries(
+        synced.packages.map((entry) => [entry.name, entry.registry ?? null]),
+      ),
+      latest: synced.latestPrerelease.version,
+      commonCompleteVersion: synced.commonCompleteVersion,
+    };
+    await mkdir(readPath('www/content'), { recursive: true });
+    await writeFile(readPath('www/content/releases.json'), JSON.stringify(catalog, null, 2) + '\n');
     const runGenerator =
       options.runGenerator ??
       (async (script: string) => {
-        const result = await spawnCommand(process.execPath, {
-          args: [script],
+        const result = await spawnCommand('pnpm', {
+          args: ['--dir', 'www', 'run', script],
           cwd: options.root,
           stdin: 'null',
           stdout: 'piped',

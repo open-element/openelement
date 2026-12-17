@@ -118,7 +118,9 @@ function declarationNameOffset(
   if (ts.isImportClause(declaration)) return declaration.name?.getStart(sourceFile);
   if (ts.isNamespaceImport(declaration)) return declaration.name.getStart(sourceFile);
   if (ts.isBindingElement(declaration)) {
-    return ts.isIdentifier(declaration.name) ? declaration.name.getStart(sourceFile) : undefined;
+    return declaration.name && ts.isIdentifier(declaration.name)
+      ? declaration.name.getStart(sourceFile)
+      : undefined;
   }
   if (
     ts.isFunctionDeclaration(declaration) ||
@@ -128,7 +130,9 @@ function declarationNameOffset(
     ts.isVariableDeclaration(declaration) ||
     ts.isParameter(declaration)
   ) {
-    return ts.isIdentifier(declaration.name) ? declaration.name.getStart(sourceFile) : undefined;
+    return declaration.name && ts.isIdentifier(declaration.name)
+      ? declaration.name.getStart(sourceFile)
+      : undefined;
   }
   return declaration.getStart(sourceFile);
 }

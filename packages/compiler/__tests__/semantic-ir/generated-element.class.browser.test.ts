@@ -78,7 +78,7 @@ const FORBIDDEN_MODULE_SUFFIXES = [
   '/internal/compiled/runtime/blocks.ts',
   '/internal/compiled/runtime/revive.ts',
   '/internal/compiled/runtime/error-boundary.ts',
-  '/internal/compiled/runtime/pre-upgrade-events.ts',
+  '/internal/compiled/runtime/pre-upgrade-capture.ts',
   '/internal/compiled/runtime/hydrate-recovery.ts',
   '/internal/compiled/runtime/blocks-seam.ts',
   '/internal/compiled/server/index.ts',
@@ -291,7 +291,9 @@ describe('M09-1a generated element class (Chromium)', () => {
       for (const suffix of [
         '/generated-element/context.ts',
         '/runtime/context.ts',
-        '/runtime/instance-ledger.ts',
+        '/runtime/instance-ledger-core.ts',
+        '/runtime/instance-ledger-retention.ts',
+        '/runtime/instance-ledger-passes.ts',
       ]) {
         expect(
           bundle.moduleIds.some((id) => id.endsWith(suffix)),

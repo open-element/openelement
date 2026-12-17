@@ -1,9 +1,6 @@
 /**
  * The shared emission state record, its placement type and the retention plan
  * the component/claim/mount emitters read.
- *
- * Split out of `emission.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import type {

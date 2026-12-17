@@ -8,29 +8,37 @@
  * scaffolds the canonical starter through the packed @openelement/create CLI.
  */
 
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
-import { tmpdir } from 'node:os';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { CREATE_BIN } from './npm-manifest.ts';
-import { CREATE_VERSION } from '../../packages/create/src/version.ts';
-import { loadRootDevPin } from '../lib/root-dev-pins.ts';
+import { runCommand } from '../lib/node-command.ts';
+import { probeCreateInitializerAlias } from './published-consumer-create-alias.ts';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import {
-  readStarterPnpmOverrides,
-  STARTER_DEV_SERVER_PNPM_OVERRIDES,
-} from '../repo/starter-pnpm-config.ts';
-import {
+  consumerDevPeers,
   consumerPnpmOverridesYaml,
   packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
+import { TAILWIND_STARTER_PIN, CREATE_VERSION } from '../../packages/create/src/version.ts';
+import { tmpdir } from 'node:os';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { CREATE_BIN } from './npm-manifest.ts';
 import {
+  readStarterPnpmOverrides,
+  STARTER_DEV_SERVER_PNPM_OVERRIDES,
+} from './starter-pnpm-config.ts';
+import {
+  CONSUMER_NPM_FLAGS,
+  repoRoot,
   assertConsumerDoesNotResolveIntoRepository,
   assertInstalledDevServerOverrides,
-  runConsumer,
+  runProcess,
+  NPM_INSTALL_TIMEOUT_MS,
 } from './consumer-packaged-process.ts';
-import { NPM_INSTALL_TIMEOUT_MS } from './consumer-packaged-starter-constants.ts';
 
 /** The scratch state the manifest, build and leg phases consume. */
 export interface PackedStarterSetup {
@@ -41,22 +49,51 @@ export interface PackedStarterSetup {
   tarballFor: (name: string) => string;
 }
 
+function starterTarballLookup(tarballs: readonly { name: string; path: string }[]) {
+  const paths = new Map(tarballs.map(({ name, path }) => [name, path]));
+  return (name: string) => {
+    const path = paths.get(name);
+    if (!path) throw new Error('Missing packed starter dependency: ' + name);
+    return path;
+  };
+}
+
+// The smoke suite executes the extracted CLI directly. The release walkthrough
+// below separately checks npm's installed binary and its dependency isolation.
+export async function scaffoldPackedStarter(appDir: string, depsDir: string, prepacked: boolean) {
+  if (!prepacked)
+    await runCommand('pnpm', ['--dir', 'tools/release', 'run', 'pack:dry-run'], {
+      stdin: 'null',
+      cwd: repoRoot,
+    });
+  const tarballFor = starterTarballLookup(
+    await resolvePackedAppTarballs([
+      '@openelement/protocol',
+      '@openelement/element',
+      '@openelement/compiler',
+      '@openelement/router',
+      '@openelement/create',
+    ]),
+  );
+  await probeCreateInitializerAlias(tarballFor('@openelement/create'), depsDir);
+  await runCommand(
+    'node',
+    [join(depsDir, 'package', 'src', 'cli.js'), basename(appDir), '--no-install'],
+    {
+      stdin: 'null',
+      cwd: dirname(appDir),
+    },
+  );
+  await stageShowcaseStarter(appDir, tarballFor);
+}
+
 /** See the file header; prepares the scratch consumer inside `tmp`. */
-export async function preparePackedStarter(
-  tmp: string,
-  consumerName = 'openelement-packed-starter-consumer',
-): Promise<PackedStarterSetup> {
+export async function preparePackedStarter(tmp: string): Promise<PackedStarterSetup> {
   const npmEnv = {
     NPM_CONFIG_CACHE: join(tmpdir(), 'openelement-packed-consumer-npm-cache-v1'),
   };
   const tarballs = await resolvePackedAppTarballs();
-  const tarballFor = (name: string): string => {
-    const tarball = tarballs.find((candidate) => candidate.name === name);
-    if (!tarball) throw new Error(`Missing packed starter dependency: ${name}`);
-    return tarball.path;
-  };
-  // Pin both direct and transitive dependencies before npm resolves the
-  // unpublished versions. Passing tarballs on the command line can hit EOVERRIDE.
+  const tarballFor = starterTarballLookup(tarballs);
   const pinnedTarballs = packedFileSpecs(tarballs);
   // Keep the CLI host beside the app trees so node cannot resolve a missing
   // application dependency through this host's broader SDK installation.
@@ -66,7 +103,7 @@ export async function preparePackedStarter(
     join(scaffoldHost, 'package.json'),
     `${JSON.stringify(
       {
-        name: consumerName,
+        name: 'openelement-packed-starter-consumer',
         private: true,
         dependencies: pinnedTarballs,
         overrides: pinnedTarballs,
@@ -75,7 +112,7 @@ export async function preparePackedStarter(
       2,
     )}\n`,
   );
-  const install = await runConsumer(
+  const install = await runProcess(
     'npm',
     ['install', ...CONSUMER_NPM_FLAGS, '--fetch-timeout=300000'],
     scaffoldHost,
@@ -93,7 +130,7 @@ export async function preparePackedStarter(
   // --no-install: this consumer rewires the framework dependencies to this
   // checkout's tarballs before installing; the CLI's default registry install
   // would fetch published copies the rewire immediately discards.
-  const create = await runConsumer(
+  const create = await runProcess(
     'npm',
     ['exec', createBinName, '--', 'starter', '--no-install'],
     scaffoldHost,
@@ -117,6 +154,7 @@ export async function preparePackedStarter(
 }
 
 interface PackedStarterManifest {
+  packageManager?: string;
   dependencies: Record<string, string>;
   devDependencies: Record<string, string>;
   scripts: Record<string, string>;
@@ -128,7 +166,7 @@ export async function readPackedStarterManifest(starter: string): Promise<Packed
 
 /** Rewire the generated app to consume the same retained tarballs as the scaffold host. */
 export async function stagePackedStarterDependencies(
-  { starter, tarballFor }: PackedStarterSetup,
+  { starter, tarballFor }: Pick<PackedStarterSetup, 'starter' | 'tarballFor'>,
   manifest: PackedStarterManifest,
   additionalFrameworkDependencies: readonly string[] = [],
 ): Promise<void> {
@@ -141,7 +179,6 @@ export async function stagePackedStarterDependencies(
   }
   // The probe resolves Playwright inside the scratch app and uses the browser
   // binaries installed for the workspace root's version.
-  manifest.devDependencies['@playwright/test'] = loadRootDevPin('@playwright/test');
   await writeFile(join(starter, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
   const shippedOverrides = await readStarterPnpmOverrides(
@@ -174,7 +211,7 @@ export async function installPackedStarterDependencies(
     checkDevServerOverrides = false,
   }: { installLabel: string; consumerLabel: string; checkDevServerOverrides?: boolean },
 ): Promise<void> {
-  const install = await runConsumer('pnpm', ['install', '--no-frozen-lockfile'], starter, {
+  const install = await runProcess('pnpm', ['install', '--no-frozen-lockfile'], starter, {
     timeoutMs: NPM_INSTALL_TIMEOUT_MS,
   });
   if (!install.success)
@@ -183,4 +220,52 @@ export async function installPackedStarterDependencies(
   for (const root of [scaffoldHost, starter]) {
     await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), consumerLabel);
   }
+}
+
+/** Verify the unmodified Create output before substituting local archives. */
+export async function stageShowcaseStarter(
+  starter: string,
+  tarballFor: PackedStarterSetup['tarballFor'],
+) {
+  const manifest = await readPackedStarterManifest(starter);
+  const { dependencies, devDependencies, scripts } = manifest;
+  assert.deepEqual(
+    dependencies,
+    {
+      '@openelement/router': '>=' + PACKAGE_VERSION,
+      '@openelement/element': '>=' + PACKAGE_VERSION,
+    },
+    'Unexpected starter runtime dependencies',
+  );
+  assert.equal(manifest.packageManager, undefined);
+  assert.doesNotMatch(JSON.stringify(manifest), /catalog:/);
+  assert.equal(devDependencies['vite-plus'], undefined);
+  const router = JSON.parse(
+    await readFile(new URL('../../packages/router/package.json', import.meta.url), 'utf8'),
+  );
+  assert.equal(router.dependencies.vite, ROOT_DEV_PINS.vite);
+  for (const [name, pin] of Object.entries({
+    ...consumerDevPeers,
+    vite: ROOT_DEV_PINS.vite,
+    tailwindcss: TAILWIND_STARTER_PIN,
+    '@tailwindcss/vite': TAILWIND_STARTER_PIN,
+  }))
+    assert.equal(devDependencies[name], pin, 'Incorrect starter pin for ' + name);
+  for (const script of ['dev', 'build', 'start']) assert.equal(scripts[script], 'oe ' + script);
+  for (const script of ['typecheck', 'lint', 'test'])
+    assert.equal(typeof scripts[script], 'string', 'Missing starter script ' + script);
+  assert.equal(scripts.preview, undefined);
+  for (const path of [
+    'app/layout.tsx',
+    'app/styles/theme.css',
+    'app/islands/my-counter.tsx',
+    'app/islands/my-counter.css',
+    'app/islands/live-timer.tsx',
+    'app/islands/live-timer.css',
+    'tests/ping.test.ts',
+  ])
+    assert.ok(existsSync(join(starter, path)), 'Missing starter file ' + path);
+  const generatedDependencies = { ...dependencies, ...devDependencies };
+  await stagePackedStarterDependencies({ starter, tarballFor }, manifest);
+  return generatedDependencies;
 }

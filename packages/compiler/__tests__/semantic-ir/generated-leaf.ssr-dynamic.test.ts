@@ -18,7 +18,7 @@ import {
   type CompiledFixture,
 } from './testlib/m08-browser-harness.ts';
 import { instantiate } from './testlib/leaf-runtime.ts';
-import { computed, signal } from '../../../element/src/internal/signal/framework.ts';
+import { computed, signal } from '../../../element/src/internal/signal/preact-engine.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 
 const FILE = '/proj/src/dynamic-ssr.tsx';

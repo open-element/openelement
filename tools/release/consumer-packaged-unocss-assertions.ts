@@ -6,7 +6,6 @@
  * two stylesheet-channel URL readers the dev session asserts over the wire.
  */
 
-import { DEV_FEEDBACK_TIMEOUT_MS } from './consumer-packaged-unocss-constants.ts';
 import { attributeValue, findTags, findTagsNamed } from '../lib/built-html.ts';
 
 /**
@@ -36,7 +35,7 @@ export function assertProbeTokenUniqueness(files: Record<string, string>): void 
 }
 
 /** One fetched page: status plus body text. */
-export interface FetchedPage {
+interface FetchedPage {
   readonly status: number;
   readonly text: string;
 }
@@ -56,7 +55,7 @@ export async function pollPage(
   label: string,
   accept: (page: FetchedPage) => boolean,
   describe: (page: FetchedPage) => string,
-  timeoutMs = DEV_FEEDBACK_TIMEOUT_MS,
+  timeoutMs = 90_000,
 ): Promise<FetchedPage> {
   const deadline = Date.now() + timeoutMs;
   let last = 'no response yet';

@@ -1,10 +1,10 @@
+import { resolveModulePath } from 'exsolve';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import { verifyManual } from './pack-surface-scan.ts';
 
 test(
@@ -70,8 +70,9 @@ Use a nonnegative value, e.g. \`check(2)\`. Expect 2.
       });
       const install = (cwd: string, archive: string) => npm(cwd, 'install', archive);
       const discover = (cwd: string, version: string, entry: string) => {
-        const require = createRequire(join(cwd, 'reader.cjs'));
-        const dir = dirname(require.resolve('manual-probe/agent-docs.json'));
+        const dir = dirname(
+          resolveModulePath('manual-probe/agent-docs.json', { from: cwd, cache: false }),
+        );
         const read = (path: string) => readFileSync(join(dir, path), 'utf8');
         verifyManual(read);
         const index = JSON.parse(read('agent-docs.json'));

@@ -2,7 +2,7 @@
 
 The [architecture index](../architecture/README.md) links the current technical
 contracts. The ADR index lists each maintained decision once and
-`@openelement/tools-repo#adr-index:check` verifies the links and record status.
+`tools/repo/docs-index.ts` verifies the links and record status.
 
 `AMENDED` identifies a decision with a later amendment. A retained record that
 declares itself superseded, retired or executed must carry the matching index

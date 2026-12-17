@@ -22,13 +22,11 @@
  * compiler's.
  */
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { compile } from 'tailwindcss';
 
-const require = createRequire(import.meta.url);
 const themeSourcePath = fileURLToPath(new URL('../src/theme.css', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const themeSource = await readFile(themeSourcePath, 'utf8');
@@ -62,7 +60,7 @@ async function loadStylesheet(id: string) {
   const candidates = [id, `${id}/index.css`];
   for (const candidate of candidates) {
     try {
-      const path = require.resolve(candidate);
+      const path = fileURLToPath(import.meta.resolve(candidate));
       if (path.endsWith('.css')) {
         return { path, base: dirname(path), content: await readFile(path, 'utf8') };
       }

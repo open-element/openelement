@@ -5,7 +5,7 @@ import { createConnection } from 'node:net';
 import { win32 } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { spawnCommandChild } from '../repo/node-command.ts';
+import { spawnCommandChild } from '../lib/node-command.ts';
 
 const STOP_GRACE_MS = 2_000;
 const FORCE_STOP_MS = 5_000;
@@ -17,7 +17,7 @@ interface ExitStatus {
   signal: NodeJS.Signals | null;
 }
 
-export interface ConsumerProcess extends AsyncDisposable {
+interface ConsumerProcess extends AsyncDisposable {
   readonly exit: ExitStatus | undefined;
   readonly closed: Promise<ExitStatus>;
   output(): string;

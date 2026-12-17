@@ -34,7 +34,7 @@ import {
   type PackageComponentSheet,
 } from './package-component-module.ts';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
-import { owningPackageName } from './package-identity.ts';
+import { owningPackageName } from '@openelement/compiler/internal/package-identity';
 import { ROOT_KIND_ORDER } from './recipe-graph-facts.ts';
 import type { RecipeRootKind } from './recipe-module-graph.ts';
 

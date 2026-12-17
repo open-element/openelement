@@ -7,7 +7,7 @@
  * localizePath so a zh page never drops the reader back into the English
  * tree (#1031). Locale math delegates to ./i18n.ts.
  */
-import { isSiteLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../../site-config.ts';
+import { isSiteLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from './i18n.ts';
 import { normalizeLocalePath } from './i18n.ts';
 
 /**

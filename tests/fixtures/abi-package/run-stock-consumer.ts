@@ -5,8 +5,8 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { assertPackedTarballsFresh } from '../../../tools/release/consumer-packaged-tarballs.ts';
-import { spawnCommand } from '../../../tools/repo/node-command.ts';
-import { vpExecutable, vpTaskArgv } from '../../../tools/repo/vp-dispatch.ts';
+import { spawnCommand } from '../../../tools/lib/node-command.ts';
+import { vpExecutable, vpTaskArgv } from '../../../tools/repo/vp-run-form.ts';
 import { buildFixturePackage } from './build-fixture.ts';
 import { assertDevColdStartRow, runDevRows } from './dev-rows.ts';
 import { assertUnusedBrokenPackageRow, runNegativeRows } from './negative-matrix.ts';
@@ -88,7 +88,7 @@ async function main(): Promise<void> {
     );
 
     // 1. Stage/pack the fixture component package with the I1 producer entry.
-    const fixture = buildFixturePackage(scratch);
+    const fixture = await buildFixturePackage(scratch);
     evidence.fixture = {
       tarball: fixture.tarball,
       sha256: fixture.tarballSha256,

@@ -5,9 +5,8 @@
  * ({@linkcode resolvePackageIslandGeneratedHost}, V3-M3): the manifest-published
  * fact owns, a source compile answers only when the manifest publishes none.
  */
-import { createRequire } from 'node:module';
+import { resolveModulePath } from 'exsolve';
 import { readFileSync } from 'node:fs';
-import { join } from 'pathe';
 import { isJsxModuleId } from '@openelement/compiler';
 import { buildError, PackageIslandErrorCode } from '../../../internal/error-codes.ts';
 import {
@@ -118,7 +117,7 @@ export function resolvePackageIslandGeneratedHost(input: {
   if (specifier === undefined || specifier === '') return undefined;
   let file: string;
   try {
-    file = createRequire(join(input.projectRoot, 'package.json')).resolve(specifier);
+    file = resolveModulePath(specifier, { from: input.projectRoot, cache: false });
   } catch {
     return undefined;
   }

@@ -7,7 +7,8 @@
  */
 import { RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
 import type { CompiledStyleScope } from '../../../open-element-styles.ts';
-import { abortInstancePass, releaseRetainedChildren } from '../runtime/instance-ledger.ts';
+import { abortInstancePass } from '../runtime/instance-ledger-passes.ts';
+import { releaseRetainedChildren } from '../runtime/instance-ledger-retention.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import type { TrackedProps } from '../runtime/props.ts';
 import type { Projection } from '../runtime/recipe.ts';

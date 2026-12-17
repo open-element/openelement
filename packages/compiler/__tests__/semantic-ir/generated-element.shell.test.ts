@@ -53,7 +53,7 @@ beforeAll(async () => {
         "export { createProfileRecipe, createMountOnlyRecipe } from './leaf.js';",
         `export { defineGeneratedElement } from ${JSON.stringify(join(runtime, 'generated-element/shell.ts'))};`,
         `export { createRecipe } from ${JSON.stringify(join(runtime, 'runtime/recipe.ts'))};`,
-        `export { retainChildInstance, releaseChildInstance } from ${JSON.stringify(join(runtime, 'runtime/instance-ledger.ts'))};`,
+        `export { retainChildInstance, releaseChildInstance } from ${JSON.stringify(join(runtime, 'runtime/instance-ledger-retention.ts'))};`,
       ].join('\n'),
     );
     bundle = (await buildGeneratedChunk(dir, entry, '__oeShell')).code;

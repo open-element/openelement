@@ -11,16 +11,13 @@
 import { emitAttributeGuard } from './attribute-write.ts';
 import { type FunctionModelAttribute } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { type EmitState } from './emission-state.ts';
+import { nextName, pushParts, push } from './emission-text.ts';
+import { recordFor, declareReads } from './emission-dependencies.ts';
 import {
-  type EmitState,
-  nextName,
-  pushParts,
-  push,
-  recordFor,
-  declareReads,
   ADMITTED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
-} from './emission.ts';
+} from './attribute-channels.ts';
 
 /**
  * One request-time attribute fragment. `channel` is admitted by the leaf claim

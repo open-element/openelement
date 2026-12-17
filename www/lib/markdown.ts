@@ -1,8 +1,12 @@
 // Oros owns Shiki and the emitted markup. The site owns its accepted
 // fence names and uses the same renderer for Markdown and authored samples.
-import { articleIdentity } from '../content-collections.ts';
+import {
+  ARTICLE_COLLECTION_ROUTES,
+  type ArticleCollectionName,
+} from './article-collection-routes.ts';
+import { SITE_DEFAULT_LOCALE, isSiteLocale } from '../app/site-ui/i18n.ts';
 import { createCodeHighlighter } from '@openelement/oros/highlight';
-import { buildArticles } from '@openelement/oros/generator';
+import { type Article, buildArticles } from '@openelement/oros/generator';
 import { readingChromeStrings } from '../app/site-ui/chrome-strings.ts';
 import { slugifyHeadingId } from '../app/site-ui/article-body.ts';
 import { normalizeSiteHref } from '../app/site-ui/site-url.ts';
@@ -89,3 +93,54 @@ export async function renderSiteArticles(
   });
   return new Map(articles.map((article) => [article.path, article]));
 }
+
+/** Unsuffixed documents belong to the configured default locale. */
+export function articleIdentity(path: string) {
+  const localized = path.match(/^(.+)\.([^/.]+)$/);
+  if (!localized) return { slug: path, locale: SITE_DEFAULT_LOCALE };
+  const locale = localized[2]!;
+  if (!isSiteLocale(locale)) throw Error('Unknown article locale: ' + locale);
+  return { slug: localized[1]!, locale };
+}
+
+export function projectArticle(
+  name: ArticleCollectionName | 'blog',
+  article: Article,
+  stem: string,
+) {
+  const { slug, locale } = articleIdentity(stem);
+  const {
+    title,
+    order,
+    section = name === 'blog' ? 'Blog' : ARTICLE_COLLECTION_ROUTES[name].section,
+    lede,
+    navLabel,
+  } = article.metadata;
+  if (
+    typeof title !== 'string' ||
+    typeof order !== 'number' ||
+    !Number.isFinite(order) ||
+    typeof section !== 'string' ||
+    (lede !== undefined && typeof lede !== 'string') ||
+    (navLabel !== undefined && typeof navLabel !== 'string') ||
+    (article.metadata.locale !== undefined && article.metadata.locale !== locale) ||
+    article.lang !== locale
+  )
+    throw Error(article.path + ': invalid article frontmatter');
+  return {
+    slug,
+    locale,
+    frontmatter: {
+      title,
+      order,
+      locale,
+      section,
+      ...(lede === undefined ? {} : { lede }),
+      ...(navLabel === undefined ? {} : { navLabel }),
+    },
+    html: article.html,
+    outline: article.outline,
+  };
+}
+
+export type CollectionEntry = ReturnType<typeof projectArticle>;

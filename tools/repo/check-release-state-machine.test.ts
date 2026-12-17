@@ -1,6 +1,11 @@
-import { expect, test } from 'vitest';
-import { ADMITTED_ACTIVE_TARGET, ADMITTED_ACTIVE_VERSION } from './release-admitted-target.ts';
+import projectConstants from '../../docs/release/release-state.json' with { type: 'json' };
 import { type ReleaseStateV4, validateReleaseState } from './check-release-state-machine.ts';
+import {
+  ADMITTED_ACTIVE_TARGET,
+  ADMITTED_ACTIVE_VERSION,
+  admittedTargetFailure,
+} from './check-release-state-machine.ts';
+import { expect, test } from 'vitest';
 
 const PINNED_STATE: ReleaseStateV4 = {
   schemaVersion: 4,
@@ -113,4 +118,26 @@ test('release state: per-package Site latest must match the tracked dist-tags', 
       f.includes('PUBLISHED_LATEST must record @openelement/router v0.41.0-alpha.6'),
     ),
   ).toEqual(true);
+});
+
+test('S4-08: the release-state checker refuses a train that is not the admitted one', () => {
+  expect(admittedTargetFailure(ADMITTED_ACTIVE_TARGET)).toEqual(null);
+  expect(admittedTargetFailure('v1.0.0-alpha.18')).toEqual(
+    `activeTarget must be the admitted train ${ADMITTED_ACTIVE_TARGET}`,
+  );
+
+  // Consumer form through the real checker: the live release-state record (a
+  // JSON projection of the admitted train) passes the admission check, and a
+  // one-token drift is refused.
+  const state = projectConstants as unknown as ReleaseStateV4;
+  const siteSource = '';
+  const accepted = validateReleaseState(state, new Map(), siteSource);
+  expect(accepted.some((line) => line.includes('admitted train'))).toBeFalsy();
+  const drifted = { ...state, activeTarget: 'v1.0.0-alpha.18' };
+  const refused = validateReleaseState(drifted, new Map(), siteSource);
+  expect(
+    refused.some((line) =>
+      line.includes(`activeTarget must be the admitted train ${ADMITTED_ACTIVE_TARGET}`),
+    ),
+  ).toBeTruthy();
 });

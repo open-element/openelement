@@ -6,25 +6,21 @@ import {
   resolveComponentChildren,
   admitLocalComponentRef,
 } from './component-ref-props.ts';
-import { type ElementContext, namespaceCode, componentProjectsChildren } from './structure.ts';
+import { type ElementContext, namespaceCode } from './structure-directory.ts';
+import { componentProjectsChildren } from './structure-emission-view.ts';
+import { type EmitState } from './emission-state.ts';
+import { INTERNAL_PREFIX } from './emission-names.ts';
+import { push, diag } from './emission-text.ts';
+import { externalComponentOf, registerExternalComponentUse } from './emission-context.ts';
+import { siteKeyLiteral, LEAF_SETUP_SUFFIX } from './instance-setup-contract.ts';
 import {
-  type EmitState,
-  INTERNAL_PREFIX,
-  push,
-  diag,
-  externalComponentOf,
-  registerExternalComponentUse,
-} from './emission.ts';
-import {
-  siteKeyLiteral,
-  LEAF_SETUP_SUFFIX,
   childHostElementField,
   childPropertyChangeField,
   childErrorBoundaryField,
   childContextField,
   childErrorReportField,
-  retainedTransactionField,
-} from './instance-emission.ts';
+} from './instance-capabilities.ts';
+import { retainedTransactionField } from './instance-replay.ts';
 
 interface ChildSite {
   readonly hostVar: string;

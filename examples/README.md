@@ -27,8 +27,8 @@ Standalone Vite retains its published Alpha18 compatibility pins. Order editor t
 
 | Example | Release gate | Evidence |
 | --- | --- | --- |
-| `standalone-vite` | gated | `tools/release/consumer-packaged-element-compile-legs.ts` builds a copy with local tarballs. `tools/release/consumer-packaged-element.ts` tests it in Chromium, Firefox and WebKit. |
+| `standalone-vite` | gated | `tools/release/consumer-packaged-element.ts` builds a copy with local tarballs. `tools/release/consumer-packaged-element.ts` tests it in Chromium, Firefox and WebKit. |
 | `order-editor` | manual | Run the type check, production build and browser tests against the pinned packages. |
 | `quote` | manual | Run the type check, production build and browser tests against local tarballs. |
 
-When changing the [source version](../docs/release/release-state.json), update the six tarball names in [Quote](./quote/README.md). Run `pnpm exec vp run check:examples` at the repository root to verify the table and filenames.
+When changing the [source version](../docs/release/release-state.json), update the six tarball names in [Quote](./quote/README.md). Run `node tools/repo/check-examples.ts` at the repository root to verify the table and filenames.

@@ -36,7 +36,7 @@ the record, the view is generated:
   `summary:`; the zh twin carries `translation_of:`;
 - ADRs keep their own `- Status:` banner and the `docs/adr/README.md` registry,
   enforced by `adr-index:check`;
-- `@openelement/tools-repo#docs-index:write` generates the architecture index
+- `tools/repo/docs-index.ts --write` generates the architecture index
   from these records. `docs-index:check` checks the generated block, document
   metadata, active topic uniqueness and relative links.
 - Git history preserves removed documents.

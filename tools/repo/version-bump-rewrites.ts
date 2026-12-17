@@ -2,12 +2,8 @@
  * Text rewrites for the release-line stamp sites.
  */
 import ts from 'typescript';
-import {
-  readConfigVersion,
-  ADMITTED_TARGET_SOURCE,
-  RELEASE_STATE,
-  VERSION_SOURCE,
-} from './version-bump-targets.ts';
+import { readConfigVersion } from '../lib/release-roster.ts';
+import { ADMITTED_TARGET_SOURCE, RELEASE_STATE, VERSION_SOURCE } from './version-bump-targets.ts';
 import { escapeRegExp } from '../lib/text.ts';
 
 /** Rewrite only the root version, preserving every byte outside its value. */

@@ -35,8 +35,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { checkSeams, formatSeamsSummary, readBaseSeams } from './check-seams.ts';
 import { splitTableCells, type SeamViolation } from './check-seams-evidence.ts';
-import { checkSeamsMarkdown } from './check-seams-rows.ts';
-import { spawnCommandSync } from './node-command.ts';
+import { checkSeamsMarkdown, checkShimInventory } from './check-seams.ts';
+import { spawnCommandSync } from '../lib/node-command.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -66,8 +66,8 @@ test('splitTableCells keeps an escaped pipe inside one cell and drops edge empti
 test('a well-formed row with an existing test guard and the vaccine clause passes', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample seam | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
-      `| Sample seam 2 | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample seam | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
+      `| Sample seam 2 | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -77,7 +77,7 @@ test('a well-formed row with an existing test guard and the vaccine clause passe
 });
 
 test('a prose interruption cannot hide later registry rows', () => {
-  const guard = '`tools/repo/check-vp-selector-flags.test.ts`';
+  const guard = '`tools/repo/check-workspace-links.test.ts`';
   const report = checkSeamsMarkdown(
     registry([
       `| First seam | ${OWNER} | writer → reader | ${VACCINE} | ${guard} |`,
@@ -99,7 +99,7 @@ test('a prose interruption cannot hide later registry rows', () => {
 test('an unescaped pipe splits a row into six cells and is reported as malformed', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | ${OWNER} | writer → reader | \`a | b\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample | ${OWNER} | writer → reader | \`a | b\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -119,7 +119,7 @@ test('a row with fewer than five cells is reported as malformed', () => {
 test('an unmarked row is reported even without history', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| New seam | \`owner.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| New seam | \`owner.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -129,7 +129,7 @@ test('an unmarked row is reported even without history', () => {
 test('a marked row naming one existing repo path passes', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| New seam | ONE owner: \`tools/repo/checker-io.ts\` — the one writer | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| New seam | ONE owner: \`tools/repo/checker-io.ts\` — the one writer | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -141,7 +141,7 @@ test('a marked row naming one existing repo path passes', () => {
 test('a marked row naming two repo paths is reported as ambiguous', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| New seam | ONE owner: \`tools/repo/checker-io.ts\` and \`tools/repo/check-seams.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| New seam | ONE owner: \`tools/repo/checker-io.ts\` and \`tools/repo/check-seams.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -151,7 +151,7 @@ test('a marked row naming two repo paths is reported as ambiguous', () => {
 test('an Owner cell carrying the marker twice is reported even with one path', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| New seam | ONE owner: \`tools/repo/checker-io.ts\` (ONE owner: the one writer) | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| New seam | ONE owner: \`tools/repo/checker-io.ts\` (ONE owner: the one writer) | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -163,7 +163,7 @@ test('an Owner cell carrying the marker twice is reported even with one path', (
 test('a marked row naming a missing path is reported', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| New seam | ONE owner: \`tools/repo/does-not-exist.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| New seam | ONE owner: \`tools/repo/does-not-exist.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -172,7 +172,7 @@ test('a marked row naming a missing path is reported', () => {
 
 test('any merge-base seam can leave the active table only with an explicit retirement', () => {
   const active = registry([
-    `| Current seam | ONE owner: \`tools/repo/checker-io.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+    `| Current seam | ONE owner: \`tools/repo/checker-io.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
   ]);
   const options = { baseSeams: new Set(['Previous seam']) };
   function findings(suffix = '') {
@@ -202,7 +202,7 @@ test('any merge-base seam can leave the active table only with an explicit retir
 test('a clone without the merge-base history runs the row checks and reports the history layer unverified', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample seam | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample seam | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
     { baseSeams: null },
@@ -217,7 +217,7 @@ test('a clone without the merge-base history runs the row checks and reports the
 test('the passing summary states the verified history layer only when the seam list was read', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample seam | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample seam | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
     { baseSeams: new Set(['Sample seam']) },
@@ -242,8 +242,8 @@ test('the merge-base seam list is read from the registry revision, marked rows i
     writeFileSync(
       join(root, 'docs/architecture/seams.md'),
       registry([
-        `| Marked seam \\| alias | ONE owner: \`tools/repo/checker-io.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
-        `| Unmarked seam | plain owner text | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+        `| Marked seam \\| alias | ONE owner: \`tools/repo/checker-io.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
+        `| Unmarked seam | plain owner text | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
       ]),
       'utf8',
     );
@@ -275,7 +275,7 @@ test('the merge-base seam list is read from the registry revision, marked rows i
 test('an empty owner cell is reported', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample |  | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample |  | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -285,7 +285,7 @@ test('an empty owner cell is reported', () => {
 test('a row without the missing/unreadable-behavior statement is reported', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | ${OWNER} | writer → reader | \`artifact\` | \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample | ${OWNER} | writer → reader | \`artifact\` | \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -295,7 +295,7 @@ test('a row without the missing/unreadable-behavior statement is reported', () =
 test('the liberal vaccine vocabulary without the literal clause is reported', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | ${OWNER} | writer → reader | \`artifact\` absent → the reader fails closed with a default; nothing else. | \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample | ${OWNER} | writer → reader | \`artifact\` absent → the reader fails closed with a default; nothing else. | \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
   );
@@ -306,7 +306,7 @@ test('the liberal vaccine vocabulary without the literal clause is reported', ()
 test('guard evidence that exists but is not Git-tracked is reported', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
     { tracked: new Set(['docs/architecture/seams.md']) },
@@ -317,10 +317,10 @@ test('guard evidence that exists but is not Git-tracked is reported', () => {
 test('guard evidence in the tracked set passes the evidence rule', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     repoRoot,
-    { tracked: new Set(['tools/repo/check-vp-selector-flags.test.ts']) },
+    { tracked: new Set(['tools/repo/check-workspace-links.test.ts']) },
   );
   expect(report.violations).toEqual([]);
 });
@@ -328,7 +328,7 @@ test('guard evidence in the tracked set passes the evidence rule', () => {
 test('an unreadable Git fails closed instead of assuming guard evidence is reproducible', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
     ]),
     '/nonexistent-root-for-tracking-proof',
   );
@@ -338,11 +338,11 @@ test('an unreadable Git fails closed instead of assuming guard evidence is repro
 test('a guard spelling covered by .gitignore is reported even when the file does not exist', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\`; negative proof in \`.zcode/scratch/proof-red.txt\` |`,
+      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\`; negative proof in \`.zcode/scratch/proof-red.txt\` |`,
     ]),
     repoRoot,
     {
-      tracked: new Set(['tools/repo/check-vp-selector-flags.test.ts']),
+      tracked: new Set(['tools/repo/check-workspace-links.test.ts']),
       ignored: new Set(['.zcode/scratch/proof-red.txt']),
     },
   );
@@ -369,7 +369,7 @@ test('a guard-cell test path that does not exist is reported', () => {
 test('a repo guard script (check-*.ts) is accepted as a guard artifact', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`www/tools/check-site-theme-tokens.ts\` |`,
+      `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-site-theme-tokens.ts\` |`,
     ]),
     repoRoot,
   );
@@ -390,7 +390,7 @@ test('a wrong header is reported instead of silently reading the wrong columns',
   const report = checkSeamsMarkdown(
     registry(
       [
-        `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+        `| Sample | ${OWNER} | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-workspace-links.test.ts\` |`,
       ],
       '| Name | Owner | Direction | Crossing artifacts | Guard test |',
     ),
@@ -426,4 +426,30 @@ test('the live seams registry is clean (this is the drift guard, not a smoke tes
   const baseState = readBaseSeams(repoRoot);
   expect(report.historyLayer).toBe(baseState === null ? 'unverified' : 'verified');
   expect(formatSeamsSummary(report).includes('NOT verified')).toBe(baseState === null);
+});
+
+test('shim rows require a tracked location, valid line range and retirement condition', () => {
+  const root = mkdtempSync(join(tmpdir(), 'oe-shim-'));
+  try {
+    const dir = join(root, 'docs/architecture');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(root, 'adapter.ts'), 'export {};\n');
+    const check = (location: string, condition = 'native support') => {
+      writeFileSync(
+        join(dir, 'shim-inventory.md'),
+        [
+          '| # | 职责与原因 | 位置 | 所有者 | 退役条件 | 处置 |',
+          '| --- | --- | --- | --- | --- | --- |',
+          '| 1 | adapter | `' + location + '` | router | ' + condition + ' | 条件到即删 |',
+        ].join('\n'),
+      );
+      checkShimInventory(root, new Set(['adapter.ts']));
+    };
+    check('adapter.ts:1');
+    expect(() => check('missing.ts')).toThrow(/invalid path/);
+    expect(() => check('adapter.ts:1-2')).toThrow(/invalid lines/);
+    expect(() => check('adapter.ts', '')).toThrow(/invalid row/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

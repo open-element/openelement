@@ -19,7 +19,7 @@ import {
   verifyManual,
 } from './pack-surface-scan.ts';
 import { packedMetadata } from './npm-manifest.ts';
-import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 
 const ELEMENT_METADATA = packedMetadata('@openelement/element');
 

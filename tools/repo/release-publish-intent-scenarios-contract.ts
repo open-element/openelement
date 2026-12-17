@@ -5,19 +5,18 @@
  * tooling surfaces are reused rather than rebuilt.
  *
  * Registered into the runMatrix scenario sequence by
- * tools/repo/check-release-publish-intent.ts; the scenario bodies are the
+ * tools/repo/check-release-publish-intent.test.ts; the scenario bodies are the
  * original matrix rows, moved verbatim behind a shared harness context.
  */
 
 import {
   CI_BASE_LISTING,
-  CI_BASE_TOTAL_RUN_INSTANCES,
   CI_GUARD_JOB,
   CI_QUALIFICATION_JOBS,
   CI_RUN_INSTANCES,
   CI_TOTAL_RUN_INSTANCES,
   deriveRunInstanceNames,
-} from './ci-qualification.ts';
+} from '../lib/ci-qualification.ts';
 import { evaluateJob, jobOf, stepOf } from './release-publish-intent-model.ts';
 import type { IntentHarness } from './release-publish-intent-harness.ts';
 
@@ -25,7 +24,7 @@ export function registerScenarios(ctx: IntentHarness): void {
   const { scenario, release, ci } = ctx;
 
   // ── 14. One qualification definition, checked against the CI workflow ───
-  // The release path consumes tools/repo/ci-qualification.ts; this scenario
+  // The release path consumes tools/lib/ci-qualification.ts; this scenario
   // re-derives the exact GitHub instance names from autoflow-ci.yml and fails
   // when the shared definition (or the workflow's consumption of it) drifts.
   scenario('qualification-contract-single-definition-matches-ci', 'NONE', () => {
@@ -73,14 +72,9 @@ export function registerScenarios(ctx: IntentHarness): void {
     // The Base listing is a distinct shape, not a Full listing with skipped
     // legs: ten instances, five success (guard + four base jobs) and five
     // job-level skipped heavy IDs. The matrix legs must NOT appear in it.
-    if (CI_BASE_TOTAL_RUN_INSTANCES !== 10) {
+    if (CI_BASE_LISTING.length !== 10) {
       problems.push(
-        `the real Base listing must contain ten instances, got ${CI_BASE_TOTAL_RUN_INSTANCES}`,
-      );
-    }
-    if (CI_BASE_LISTING.length !== CI_BASE_TOTAL_RUN_INSTANCES) {
-      problems.push(
-        `the Base listing has ${CI_BASE_LISTING.length} entries but claims ${CI_BASE_TOTAL_RUN_INSTANCES} instances`,
+        `the real Base listing must contain ten instances, got ${CI_BASE_LISTING.length}`,
       );
     }
     if (new Set(CI_BASE_LISTING.map((entry) => entry.name)).size !== CI_BASE_LISTING.length) {
@@ -234,7 +228,7 @@ export function registerScenarios(ctx: IntentHarness): void {
       ['publish:npm step', 'publish:npm'],
       ['framework GitHub Release', 'publish-github-release.ts'],
       ['npm registry url', 'registry.npmjs.org'],
-      ['pack surface check', 'pack-surface:check'],
+      ['pack surface check', 'node tools/release/check-package-artifacts.ts --surface-only'],
       ['post-publish consumers', 'published-consumers.yml'],
       ['version validation tooling', 'verify-publish-selection.ts'],
     ];

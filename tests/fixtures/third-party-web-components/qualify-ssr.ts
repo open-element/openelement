@@ -7,7 +7,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { runStep } from '../../lib/qualify-harness/command-run.ts';
+import { runCommand } from '../../../tools/lib/node-command.ts';
 import { runRouterBuild } from '../../lib/qualify-harness/build-router.ts';
 import { scaffoldApp } from '../../lib/qualify-harness/scaffold-app.ts';
 import {
@@ -103,10 +103,10 @@ export async function prepareFixtureApp(tmpRoot: string): Promise<string> {
   // A3: compile the fixture's own Stencil host before the router build, which
   // imports its dist-custom-elements output. A nonzero exit fails the fixture
   // loudly — there is no silent fallback to "no Stencil host".
-  await runStep(
+  await runCommand(
     join(appDir, 'node_modules', '.bin', 'stencil'),
     ['build', '--config', 'stencil.config.ts'],
-    { cwd: appDir },
+    { stdin: 'null', cwd: appDir },
   );
   await runRouterBuild(appDir);
   return appDir;

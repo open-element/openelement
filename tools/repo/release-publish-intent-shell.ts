@@ -1,6 +1,6 @@
 /**
  * release-publish-intent-shell.ts — the extracted-step runtime of the
- * explicit-release-intent harness (tools/repo/check-release-publish-intent.ts).
+ * explicit-release-intent harness (tools/repo/check-release-publish-intent.test.ts).
  *
  * It executes the shell steps extracted from the release workflow under a fake
  * `gh`/`npm` on PATH (real jq/sed remain present) and builds the GitHub API
@@ -11,8 +11,8 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import process from 'node:process';
-import { spawnCommandSync } from './node-command.ts';
-import { CI_RUN_INSTANCES } from './ci-qualification.ts';
+import { spawnCommandSync } from '../lib/node-command.ts';
+import { CI_RUN_INSTANCES } from '../lib/ci-qualification.ts';
 import { jobOf, repoRoot, stepOf, type WorkflowDoc } from './release-publish-intent-model.ts';
 
 // ---------------------------------------------------------------------------
@@ -34,7 +34,7 @@ const EXTRACTED_STEP_SCRATCH_FILES = [
   'disttag-${PKG}.log',
 ];
 
-export function runShellScript(
+function runShellScript(
   script: string,
   options: { cwd: string; env: Record<string, string>; pathPrefix?: string },
 ): ShellRun {
@@ -171,12 +171,12 @@ echo "fake npm: unexpected invocation: $*" >&2
 exit 2
 `;
 
-export function writeExecutable(path: string, content: string): void {
+function writeExecutable(path: string, content: string): void {
   writeFileSync(path, content);
   chmodSync(path, 0o755);
 }
 
-export interface FakeBin {
+interface FakeBin {
   dir: string;
   npmPresent: string[];
   npmAbsent: string[];
@@ -243,7 +243,7 @@ export function readNpmLog(bin: FakeBin): string {
 // Scenario fixtures
 // ---------------------------------------------------------------------------
 
-export interface JobsFixture {
+interface JobsFixture {
   /** Conclusion override keyed by the exact GitHub job-instance name. */
   overrides?: Readonly<Record<string, string>>;
   /** Exact instance names to omit. */

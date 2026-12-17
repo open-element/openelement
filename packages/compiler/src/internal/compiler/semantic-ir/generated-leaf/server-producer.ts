@@ -30,29 +30,29 @@ import {
   normalizeTextRuns,
   textSlotOrdinals,
   referencedRecipeIds,
-  assertTextBoundaryContext,
-  treeHasComposition,
-} from './structure.ts';
+} from './structure-emission-view.ts';
+import { assertTextBoundaryContext } from './structure-text.ts';
+import { treeHasComposition } from './structure-claimability.ts';
+import { CLIENT_ONLY_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
+import { type EmitState } from './emission-state.ts';
+import { type LeafEmissionContext } from './emission-context.ts';
 import {
-  CLIENT_ONLY_ATTRIBUTE_CHANNELS,
-  type EmitState,
-  type LeafEmissionContext,
   MOUNT_HOST,
-  emitHostBindings,
   SSR_CHILDREN_RENDER,
-  recordFor,
-  declareReads,
-  pushParts,
-  nextName,
-  push,
   INTERNAL_PREFIX,
   IDENTIFIER_PATTERN,
   SSR_HELPER_PREFIX,
   SSR_SUFFIX,
   MOUNT_PROPS,
+} from './emission-names.ts';
+import { emitHostBindings, recordFor, declareReads } from './emission-dependencies.ts';
+import {
+  pushParts,
+  nextName,
+  push,
   fragmentLineCount,
   shiftGeneratedLines,
-} from './emission.ts';
+} from './emission-text.ts';
 import {
   emitPropsPattern,
   emitSetupBinding,
@@ -66,8 +66,8 @@ import {
   componentUsesContextIntrinsic,
   emitSsrContextScope,
   emitContextProviders,
-  SSR_CONTEXT_PARAM,
-} from './instance-emission.ts';
+} from './instance-context-emission.ts';
+import { SSR_CONTEXT_PARAM } from './instance-records.ts';
 import { createEmitState, failedSsr, type SsrEmission } from './component-state.ts';
 import { emitDynamicSsrNodes } from './server-walk.ts';
 import { emitDynamicSsrElement } from './server-element.ts';

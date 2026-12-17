@@ -13,11 +13,6 @@ async function sections() {
 }
 
 export async function stageManual(root, manifest) {
-  if (manifest.name === '@openelement/create')
-    await cp(
-      new URL('../src/starter.js', import.meta.url),
-      join(root, 'templates/oros/starter.js'),
-    );
   const entries = await (input ??= sections());
   const path =
     manifest.name === '@openelement/oros'

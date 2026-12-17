@@ -43,7 +43,7 @@ test('no ISR surface remains in element public entry points', async () => {
     'packages/element/src/public-surface.ts',
     'packages/element/src/public-contracts.ts',
     'packages/element/src/build-utils.ts',
-    'packages/element/src/internal/core/index.ts',
+    'packages/element/src/internal/core/signal-context.ts',
     'packages/protocol/src/framework.ts',
     'packages/protocol/src/runtime.ts',
   ]) {

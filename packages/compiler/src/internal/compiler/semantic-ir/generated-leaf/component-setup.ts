@@ -11,24 +11,13 @@ import type { IrDiagnostic } from '../types.ts';
 import { authoredNameCollision } from '../generated-names.ts';
 import type { EmissionSegment } from '../../semantic-core/source-map.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { INTERNAL_PREFIX, MOUNT_HOST, MOUNT_PROPS } from './emission-names.ts';
+import { diag, fragmentLineCount, shiftGeneratedLines, push, pushParts } from './emission-text.ts';
+import { type EmitState, type ExpressionPlacement } from './emission-state.ts';
+import { declareReads, isPropsRead, recordFor } from './emission-dependencies.ts';
+import { type AdmittedLifecycleHook } from './instance-replay.ts';
+import { type SetupLocal } from './instance-retention.ts';
 import {
-  INTERNAL_PREFIX,
-  MOUNT_HOST,
-  MOUNT_PROPS,
-  diag,
-  type EmitState,
-  type ExpressionPlacement,
-  declareReads,
-  fragmentLineCount,
-  shiftGeneratedLines,
-  isPropsRead,
-  push,
-  pushParts,
-  recordFor,
-} from './emission.ts';
-import {
-  type AdmittedLifecycleHook,
-  type SetupLocal,
   GENERATED_CONTEXT_SCOPE_RECORD,
   HOST_ELEMENT_PROPERTY,
   STATES_PROPERTY,
@@ -38,12 +27,13 @@ import {
   GENERATED_ROOT_INSTANCE_NAME,
   ERROR_HANDLER_PROPERTY,
   PROPERTY_CHANGE_PROPERTY,
-  ROOT_SETUP_RECORD,
-  ROOT_SETUP_REQUIRE,
+} from './instance-records.ts';
+import { ROOT_SETUP_RECORD, ROOT_SETUP_REQUIRE } from './instance-setup-contract.ts';
+import {
   componentUsesContextIntrinsic,
   emitContextProviders,
   emitContextScopeDeclaration,
-} from './instance-emission.ts';
+} from './instance-context-emission.ts';
 import {
   emitPropsPattern,
   emitSetupBinding,

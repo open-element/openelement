@@ -1,6 +1,6 @@
 /** Finish the GitHub Release for the verified npm candidate. */
 import { releaseSections, releaseTag } from './release-tag.ts';
-import { runCommand, runWithOutput } from '../lib/process.ts';
+import { runCommand, runWithOutput } from '../lib/node-command.ts';
 import type { EvidenceSource } from './evidence-bind-contract.ts';
 import { createGhSource } from './evidence-bind-source.ts';
 import { verifyPublishSelection } from './verify-publish-selection.ts';

@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
 import { S2_BOARD } from '../../packages/compiler/__tests__/semantic-ir/testlib/s2-board.ts';
-import { assertAuthoredSourceMap, runConsumerOrThrow } from './consumer-packaged-shared.ts';
+import { assertAuthoredSourceMap } from './consumer-packaged-source-maps.ts';
+import { runConsumerOrThrow } from './consumer-packaged-process.ts';
 
 type Item = { id: string; label: string };
 type Cell<T> = { value: T };

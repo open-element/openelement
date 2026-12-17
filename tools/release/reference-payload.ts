@@ -11,13 +11,13 @@ import { readViteClientManifest } from '../../packages/router/src/vite/client-as
 import { ISLAND_CATALOGUE_SCRIPT_TYPE } from '../../packages/router/src/vite/internal/ssg/document-island-catalogue.ts';
 import type { PageIslandManifest } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
 import { attributeValue, findScriptElements, findTagsNamed } from '../lib/built-html.ts';
-import { readBrowserEntryGraph } from '../repo/browser-entry-graph-reader.ts';
+import { readBrowserEntryGraph } from '../lib/browser-entry-graph-reader.ts';
 import {
   type ClientManifestRecord,
   clientChunkUrl,
   clientImportGraph,
   payloadClosure,
-} from './payload-closure.ts';
+} from '../lib/payload-closure.ts';
 
 export const REFERENCE_GZIP_LIMITS = {
   sharedRuntime: 13_437,
@@ -180,7 +180,7 @@ export function referencePayloadUrls(
   return { home, shared, referenceIsland, referenceWithShared };
 }
 
-export async function measureReferencePayload(dist: string) {
+async function measureReferencePayload(dist: string) {
   const manifestDir = join(dist, 'island-manifests');
   const [viteManifest, browserGraph, html, manifestFiles] = await Promise.all([
     readClientManifest(dist),
@@ -268,4 +268,13 @@ export function referencePayloadFailures(totals: {
       ? [`${metric}: ${actual} B gzip exceeds ${limit} B by ${actual - limit} B`]
       : [];
   });
+}
+
+if (import.meta.main) {
+  const { starterSmokeAppDir } = await import('../../tests/e2e/starter-smoke/paths.ts');
+  const measurement = await measureReferencePayload(join(starterSmokeAppDir(), 'dist'));
+  const failures = referencePayloadFailures(measurement.totals);
+  console.log(JSON.stringify({ limits: REFERENCE_GZIP_LIMITS, ...measurement, failures }, null, 2));
+  for (const failure of failures) console.error(failure);
+  process.exitCode = failures.length ? 1 : 0;
 }

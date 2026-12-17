@@ -12,40 +12,17 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { createInstallCommand } from '../../packages/create/src/install-command.ts';
 import { readPackages } from '../lib/package-graph.ts';
-import { extractTarGz } from '../repo/tarball-inspect.ts';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
+import { extractTarGz } from '../lib/tarball-inspect.ts';
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
-import { runWithOutput } from '../lib/process.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 import { CREATE_BIN } from './npm-manifest.ts';
 import { tail } from './published-consumer-options.ts';
 
 const CREATE_ALIAS_SCOPE = '@openelement';
 const CREATE_ALIAS_PACKAGE = '@openelement/create';
-
-export interface CreateAliasProbeOptions {
-  /** The packed @openelement/create tarball under qualification. */
-  tarball: string;
-  /** Repository root; defaults to the current working directory. */
-  repoRoot?: string;
-}
-
-export interface CreateAliasProbeEvidence {
-  version: string;
-  /** `@openelement/create`, the package npm's bare-scope alias resolved to. */
-  aliasPackage: string;
-  /** The offline resolution failure line proving the alias mapping. */
-  aliasResolutionEvidence: string;
-  /** Recorded limitation: the alias itself needs the registry. */
-  aliasExecution: string;
-  /** The equivalent npm-exec spelling that ran the candidate offline. */
-  execCommand: string[];
-  execBin: string;
-  generatedApp: string;
-  /** The packed CLI's printed usage line, equal to the canonical command. */
-  usageLine: string;
-}
 
 /**
  * Qualify the create initializer surface offline from a packed tarball:
@@ -53,11 +30,8 @@ export interface CreateAliasProbeEvidence {
  * artifact, packed-CLI invocation and printed usage. Throws on any mismatch;
  * returns the evidence when the coverable layers hold.
  */
-export async function probeCreateInitializerAlias(
-  options: CreateAliasProbeOptions,
-): Promise<CreateAliasProbeEvidence> {
-  const repoRoot = resolve(options.repoRoot ?? process.cwd());
-  const tarball = resolve(options.tarball);
+export async function probeCreateInitializerAlias(archive: string, extractDir?: string) {
+  const tarball = resolve(archive);
   if (!existsSync(tarball)) {
     throw new Error(
       `packed create tarball missing at ${tarball}; run the tools-release pack first`,
@@ -143,12 +117,11 @@ export async function probeCreateInitializerAlias(
     }
 
     // 3. The packed CLI as a file, plus its printed usage text.
-    const extractDir = join(root, 'extract');
-    await mkdir(extractDir);
+    const destination = extractDir ?? join(root, 'extract');
     // The npm-tarball family has ONE reader (audit S4-09): the packed CLI is
     // materialized from the shipped member bytes, never by a second engine.
-    await extractTarGz(await readFile(tarball), extractDir);
-    const packedCli = join(extractDir, 'package', 'src', 'cli.js');
+    await extractTarGz(await readFile(tarball), destination);
+    const packedCli = join(destination, 'package', 'src', 'cli.js');
     const usage = await runWithOutput('node', [packedCli], { cwd: root });
     const usageOutput = `${usage.stdout}\n${usage.stderr}`;
     if (usage.success) {
@@ -156,9 +129,6 @@ export async function probeCreateInitializerAlias(
         'the packed CLI no-argument usage path exited 0; exit 1 is its documented code',
       );
     }
-    const { createInstallCommand } = (await import(
-      pathToFileURL(join(repoRoot, 'packages', 'create', 'src', 'install-command.ts')).href
-    )) as { createInstallCommand: () => string };
     const canonical = createInstallCommand().trim();
     const printed = usageOutput
       .split('\n')
@@ -178,11 +148,9 @@ export async function probeCreateInitializerAlias(
         'is unpublished before the release; the published starter qualification runs the real npm create alias',
       aliasPackage: CREATE_ALIAS_PACKAGE,
       aliasResolutionEvidence: resolutionLine.trim(),
-      execBin,
       execCommand,
       generatedApp,
       usageLine: printed,
-      version: PACKAGE_VERSION,
     };
   } finally {
     await rm(root, { recursive: true }).catch(() => undefined);
@@ -210,7 +178,7 @@ export async function prepublishAliasMain(args: readonly string[]): Promise<void
     throw new Error('--tarball requires a path argument');
   }
   const tarball = explicit ?? (await defaultCreateTarball());
-  const evidence = await probeCreateInitializerAlias({ tarball });
+  const evidence = await probeCreateInitializerAlias(tarball);
   console.log(`[create-alias] npm create ${CREATE_ALIAS_SCOPE} -> ${evidence.aliasPackage}`);
   console.log(`[create-alias]   offline resolution: ${evidence.aliasResolutionEvidence}`);
   console.log(`[create-alias] alias execution: ${evidence.aliasExecution}`);
@@ -219,10 +187,3 @@ export async function prepublishAliasMain(args: readonly string[]): Promise<void
   console.log(`[create-alias] packed CLI usage: ${evidence.usageLine}`);
   console.log(`[create-alias] pre-publish create-initializer qualification passed`);
 }
-
-// ---------------------------------------------------------------------------
-// The release line a published artifact is qualified against (#1717)
-// ---------------------------------------------------------------------------
-//
-// Judge the published starter against its own release tag, not the current
-// checkout: later releases may carry a different Vite pin.

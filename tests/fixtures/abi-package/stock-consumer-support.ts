@@ -33,8 +33,8 @@ import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnCommandSync } from '../../../tools/repo/node-command.ts';
-import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
+import { spawnCommandSync } from '../../../tools/lib/node-command.ts';
+import { PACKAGE_VERSION } from '../../../tools/lib/release-roster.ts';
 
 const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(FIXTURE_DIR, '../../..');

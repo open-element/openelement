@@ -2,9 +2,6 @@
  * The retention plan: which reference sites can be retained (depth-1 and the
  * depth >= 2 retaining-body graph), and the component/setup-body facts that
  * decide every body mode before emission.
- *
- * Split out of `instance-emission.ts` (Alpha18 wave 5) as a verbatim move; the
- * entry re-exports this module's surface unchanged.
  */
 
 import type {
@@ -15,14 +12,12 @@ import type {
 } from '../../semantic-core/function-frontend.ts';
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import {
-  type ModuleImportContext,
-  RECIPE_REFERENCE_CALLEE,
-  type RetentionPlan,
-  isPropsRead,
-  type SpanLike,
-} from './emission.ts';
-import { referencedRecipeIds } from './structure.ts';
+import { type ModuleImportContext } from './emission-context.ts';
+import { RECIPE_REFERENCE_CALLEE } from './emission-names.ts';
+import { type RetentionPlan } from './emission-state.ts';
+import { isPropsRead } from './emission-dependencies.ts';
+import { type SpanLike } from './emission-text.ts';
+import { referencedRecipeIds } from './structure-emission-view.ts';
 
 /** One emitted component-reference site and the emission context it sits in. */
 interface RefSite {

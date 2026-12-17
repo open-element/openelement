@@ -19,27 +19,23 @@
 import { runtimeSignalTracking } from './runtime-signal-slot.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
+import { type EmitState } from './emission-state.ts';
+import { nextName, push, originArgs } from './emission-text.ts';
 import {
-  type EmitState,
-  nextName,
-  push,
-  originArgs,
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
-  recordFor,
-  declareReads,
-} from './emission.ts';
+} from './attribute-channels.ts';
+import { recordFor, declareReads } from './emission-dependencies.ts';
 import { emitAttributeWrite } from './attribute-write.ts';
+import { normalizeTextRuns, textOrdinal } from './structure-emission-view.ts';
 import {
-  normalizeTextRuns,
-  textOrdinal,
   type ElementContext,
   elementContext,
   namespaceCode,
   svgLocalName,
   childContext,
   staticElementDirectory,
-} from './structure.ts';
+} from './structure-directory.ts';
 import { clientOnlyAttributeAdmitted, emitClientOnlyInstall } from './mount-emission.ts';
 import {
   emitClaimCursorEnd,

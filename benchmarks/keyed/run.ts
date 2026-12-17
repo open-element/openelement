@@ -1,9 +1,9 @@
+import { resolveModulePath } from 'exsolve';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { cpus, loadavg, platform, release, tmpdir, totalmem, version } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
@@ -42,12 +42,12 @@ function macPowerState(option: 'batt' | 'therm'): string | undefined {
 
 async function resolveBuildInput(
   buildRoot: string,
-  from: ReturnType<typeof createRequire>,
+  from: string,
   packageName: 'compiler' | 'element' | 'protocol',
   specifier: string,
 ): Promise<string> {
   const packageDir = join(buildRoot, 'packages', packageName);
-  const resolved = await realpath(from.resolve(specifier));
+  const resolved = await realpath(resolveModulePath(specifier, { from, cache: false }));
   const pathInPackage = relative(packageDir, resolved);
   if (!pathInPackage || isAbsolute(pathInPackage) || pathInPackage.split(sep)[0] === '..') {
     throw new Error(`${specifier} resolved to ${resolved} outside ${packageDir}`);
@@ -60,7 +60,7 @@ async function bundleFixture(
   directory: string,
   source: string,
 ): Promise<string> {
-  const fromRoot = createRequire(join(buildRoot, 'package.json'));
+  const fromRoot = buildRoot;
   const compilerPath = await resolveBuildInput(
     buildRoot,
     fromRoot,
@@ -87,12 +87,11 @@ async function bundleFixture(
     exports: Record<string, string>;
   };
   for (const importer of [compilerPath, ...aliases.map(({ replacement }) => replacement)]) {
-    const fromImporter = createRequire(importer);
     await Promise.all(
       Object.keys(protocol.exports).map((entry) =>
         resolveBuildInput(
           buildRoot,
-          fromImporter,
+          importer,
           'protocol',
           entry === '.' ? '@openelement/protocol' : `@openelement/protocol/${entry.slice(2)}`,
         ),

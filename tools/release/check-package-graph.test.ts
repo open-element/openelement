@@ -7,7 +7,7 @@ import {
   packageSetFailures,
   publishFieldFailures,
 } from './check-package-graph.ts';
-import { PACKAGE_VERSION } from '../repo/project-constants.ts';
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import type { PackageInfo } from '../lib/package-graph.ts';
 
 function fixture(name: string, exports: unknown): PackageInfo {

@@ -10,7 +10,7 @@
 
 import type { RootMode } from '@openelement/protocol/part-program';
 import type { GeneratedLeafModule, LeafModulePreamble } from '../generated-leaf/generate.ts';
-import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
+import type { ExternalComponentTarget } from '../generated-leaf/emission-context.ts';
 import type { GeneratedElementPlatformProperty } from './contract.ts';
 
 /** The emitter's result: the leaf contract plus the exact appended tail. */

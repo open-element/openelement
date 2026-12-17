@@ -34,7 +34,7 @@ import {
   owningPackageRoot,
   packageNameAt,
   readPackageManifestAt,
-} from '../src/vite/internal/package-identity.ts';
+} from '@openelement/compiler/internal/package-identity';
 
 const roots: string[] = [];
 

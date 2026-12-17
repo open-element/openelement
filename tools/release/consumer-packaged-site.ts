@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 /** Build the official site with installed products and no framework source tree. */
-import { CONSUMER_NPM_FLAGS } from './consumer-npm.ts';
+import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,10 +11,8 @@ import { readPackedCandidate } from './publish-npm-candidate.ts';
 import { dryRunOros } from './oros-dry-run.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { OROS_DIR } from '../lib/release-roster.ts';
-import { descriptorSteps, SITE_OUTPUT } from '../repo/gate-descriptors.ts';
-import { parseGateStep } from '../repo/gate.ts';
 import { findTags } from '../lib/built-html.ts';
-import { repoRoot, runConsumer } from './consumer-packaged-process.ts';
+import { repoRoot, runProcess } from './consumer-packaged-process.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 
 const packages = await resolvePackedAppTarballs();
@@ -22,7 +21,7 @@ const site = join(root, 'www');
 const source = join(repoRoot, 'www');
 
 async function run(cwd: string, command: string, ...args: string[]) {
-  const result = await runConsumer(command, args, cwd, { timeoutMs: 300_000 });
+  const result = await runProcess(command, args, cwd, { timeoutMs: 300_000 });
   if (!result.success) throw Error(result.output);
   return result.output.trim();
 }
@@ -366,7 +365,7 @@ try {
     console.log('Verified npm archive for both sites', spec, candidate.integrity);
   }
   const oros = tarballPath(orosPackage);
-  const built = await runConsumer(
+  const built = await runProcess(
     process.execPath,
     ['tools/release/consumer-packaged-oros-site.ts'],
     repoRoot,
@@ -375,42 +374,28 @@ try {
   if (!built.success) throw Error(built.output);
   console.log(built.output);
   await verifyDocumentation(join(repoRoot, 'oros-site/dist'));
-  // The release ledger, reference and diagnostic data are editorial inputs.
-  // Regenerate content, navigation and routes against installed packages.
-  for (const path of [
-    'tools/lib/built-html.ts',
-    'tools/lib/version.ts',
-    'docs/release/release-state.json',
-    'tsconfig.base.json',
-  ])
-    await cp(join(repoRoot, path), join(root, path));
-  for (const name of await readdir(source))
-    if (
-      ['app', 'assets', 'content', 'lib', 'public', 'tools'].includes(name) ||
-      /\.(ts|css|json)$/.test(name)
-    )
-      await cp(join(source, name), join(site, name), { recursive: true });
-  const pkg = JSON.parse(await readFile(join(site, 'package.json'), 'utf8'));
-  const { devDependencies } = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8'));
-  const dependencies = {
-    ...pkg.dependencies,
-    ...pkg.devDependencies,
+  // Copy only tracked site files. Even ignored outputs in the source checkout must be absent.
+  const files = execFileSync('git', ['ls-files', '-z', '--', '.'], {
+    cwd: source,
+    encoding: 'utf8',
+  });
+  for (const name of files.split('\0').filter(Boolean)) {
+    await cp(join(source, name), join(site, name));
+  }
+  const manifest = join(site, 'package.json');
+  const pkg = JSON.parse(await readFile(manifest, 'utf8'));
+  const candidates: Record<string, string> = {
     ...packedFileSpecs(packages),
     '@openelement/oros': 'file:' + oros,
-    semver: devDependencies.semver,
   };
-  await writeFile(
-    join(root, 'package.json'),
-    JSON.stringify({ private: true, type: 'module', dependencies }),
-  );
-  await run(root, 'npm', 'install', ...CONSUMER_NPM_FLAGS);
-  for (const generator of ['content-data', 'article-routes', 'nav'])
-    await run(root, process.execPath, 'www/tools/generate-site-' + generator + '.ts');
-  for (const step of descriptorSteps(SITE_OUTPUT)) {
-    const { pkg: owner, task } = parseGateStep(step);
-    assert.equal(owner, pkg.name);
-    await run(site, 'npm', 'run', task);
+  for (const deps of [pkg.dependencies, pkg.devDependencies]) {
+    for (const name of Object.keys(deps)) {
+      if (candidates[name]) deps[name] = candidates[name];
+    }
   }
+  await writeFile(manifest, JSON.stringify(pkg));
+  await run(site, 'npm', 'install', ...CONSUMER_NPM_FLAGS);
+  await run(site, 'npm', 'run', 'build');
   console.log(await run(site, 'npm', 'exec', '--offline', '--', 'oe', 'publish', '--check'));
   const actual = await inventory(join(site, 'dist-public'));
   assert.deepEqual(actual, await inventory(join(source, 'dist-public')));

@@ -1,6 +1,18 @@
 import { expect, test } from '@playwright/test';
 import process from 'node:process';
 
+test('production server serves the showcase and ping route', async ({ request }) => {
+  for (const [path, marker] of [
+    ['/', 'Rendered before JavaScript arrives'],
+    ['/about', 'Static first, interactive where it counts'],
+    ['/api/ping', '"pong":true'],
+  ] as const) {
+    const response = await request.get(path);
+    expect(response.status()).toBe(200);
+    expect(await response.text()).toContain(marker);
+  }
+});
+
 const PAPER = 'rgb(247, 247, 247)';
 
 test('document utilities style the body, navigation and example panel', async ({ page }) => {
@@ -39,8 +51,16 @@ test('counter controls support clicks and keyboard activation', async ({ page })
   await expect(plus).toHaveAccessibleName('Increase count (+)');
   await expect(plus).toHaveCSS('width', '44px');
   await expect(plus).toHaveCSS('height', '44px');
+  const count = counter.locator('#count');
+  await expect(count).toHaveText('0');
+  const original = await count.elementHandle();
   await plus.click();
-  await expect(counter.locator('#count')).toHaveText('1');
+  await expect(count).toHaveText('1');
+  // A document reload invalidates the handle, and a re-render replaces the node.
+  expect(
+    await original!.evaluate((node, current) => node === current, await count.elementHandle()),
+  ).toBe(true);
+
   await expect(reset).toBeEnabled();
   await plus.click();
   await expect(counter.locator('#count')).toHaveText('2');

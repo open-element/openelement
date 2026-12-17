@@ -19,14 +19,10 @@ import {
   type FunctionModelComponent,
 } from '../../semantic-core/function-frontend.ts';
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
-import {
-  type EmitState,
-  type ExternalComponentTarget,
-  nextName,
-  push,
-  diag,
-  CLAIM_SUFFIX,
-} from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { type ExternalComponentTarget } from './emission-context.ts';
+import { nextName, push, diag } from './emission-text.ts';
+import { CLAIM_SUFFIX } from './emission-names.ts';
 import { emitRecipeHeader, insertedRecipe } from './mount-recipe-emission.ts';
 import { emitChildInstance } from './child-instance-lifecycle.ts';
 import { crossModuleChildrenRecipeIds } from './children-channel.ts';
@@ -34,11 +30,10 @@ import {
   textSlotOrdinals,
   normalizeTextRuns,
   referencedRecipeIds,
-  type ClaimContext,
-  type ElementContext,
-  nodeClaimable,
-  assertTextBoundaryContext,
-} from './structure.ts';
+} from './structure-emission-view.ts';
+import { type ClaimContext, nodeClaimable } from './structure-claimability.ts';
+import { type ElementContext } from './structure-directory.ts';
+import { assertTextBoundaryContext } from './structure-text.ts';
 
 import {
   CLAIM_ACTIVATION,

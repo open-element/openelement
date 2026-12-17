@@ -1,10 +1,6 @@
 // Module split (ADR-0189): this module owns the style edge's DEV channel — the dev resource URL/digest, the per-realm live sheet adapter and the dev server plugin. Dev has no emitted asset, so its delivery is the resource endpoint and its adapter is the live copy an edit re-fills; the boundary is that it serves the dev resource and nothing of the production emission.
 /**
  * style-assets — the dev-server channel.
- *
- * Extracted from `style-assets.ts` (1421 lines) by the Alpha18 size pass:
- * the style-edge protocol is unchanged, only its module boundary moved. See
- * that entry module for the full contract.
  */
 import type { Plugin, ViteDevServer } from 'vite';
 import { buildStyles, type BuildStyleState } from './build-styles.ts';

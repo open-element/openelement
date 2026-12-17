@@ -329,7 +329,7 @@ test('buildSidebarRows projects zh item labels and section headings', () => {
 });
 
 test('the default locale is explicit, never the locale array order', () => {
-  // www/tools/lib/site-sitemap.test.ts:111 states the rule for the sitemap;
+  // oros/__tests__/sitemap.test.ts states the rule for the sitemap;
   // the chrome builders must obey the same contract. A reordered built list
   // must not move which tree is unprefixed or which link is the current page.
   const reordered = ['zh', 'en'];

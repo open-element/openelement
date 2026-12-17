@@ -75,8 +75,8 @@ The deviation is traded against:
 Both `/internal/*` export subpaths retire — deleted from
 `packages/element/package.json` `exports` and regenerated out of
 `docs/release/public-interface-snapshot.json` in the same commit — when
-`@openelement/tools-release#graph:check` reports zero importers outside
-`packages/element`, `@openelement/tools-repo#esm:boundary-check` reports no
+`tools/release/check-package-graph.ts` reports zero importers outside
+`packages/element`, `tools/repo/check-esm-boundary.ts` reports no
 external resolution of either specifier, and the snapshot records zero
 `publicSymbols` behind either subpath, with `gate:release` and `gate:packed`
 green at that one SHA; §1 of ADR-0137 remains in force throughout and no fixed
@@ -90,9 +90,9 @@ the naming-boundary assertion does not exist there today.
 
 | Gate | What it proves |
 | --- | --- |
-| `@openelement/tools-repo#interface:snapshot` (`tools/repo/check-public-interface-snapshot.ts`) | only that `exports` and snapshot agree; at retirement, that `publicSymbols` behind both subpaths is zero. It cannot alone decide ADR-0137 §1 compliance. |
-| `@openelement/tools-release#graph:check` (`tools/release/check-package-graph.ts`) + `@openelement/tools-repo#esm:boundary-check` + `export-files:check` | zero importers / zero external resolution in the packed tarball and module graph — the only decidable source of that predicate. |
-| `@openelement/tools-release#package-artifacts:check:prepacked` + `gate:packed` + `@openelement/tools-repo#gate:release` | both green at the same SHA, per the [Runtime qualification](../architecture/compiler-and-element-runtime.md#qualification). Browser coverage still requires its own result. |
+| `tools/repo/check-public-interface-snapshot.ts` (`tools/repo/check-public-interface-snapshot.ts`) | only that `exports` and snapshot agree; at retirement, that `publicSymbols` behind both subpaths is zero. It cannot alone decide ADR-0137 §1 compliance. |
+| `tools/release/check-package-graph.ts` (`tools/release/check-package-graph.ts`) + `tools/repo/check-esm-boundary.ts` + `export-files:check` | zero importers / zero external resolution in the packed tarball and module graph — the only decidable source of that predicate. |
+| `tools/release/check-package-artifacts.ts --prepacked` + `gate:packed` + `@openelement/tools-repo#gate:release` | both green at the same SHA, per the [Runtime qualification](../architecture/compiler-and-element-runtime.md#qualification). Browser coverage still requires its own result. |
 
 Adding a naming-boundary assertion to `check-public-interface-snapshot.ts` would
 be a **gate-policy change**, and this record does not make it. The risk register

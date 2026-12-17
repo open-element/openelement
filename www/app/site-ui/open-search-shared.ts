@@ -1,5 +1,5 @@
 /** Shared by the initial controller and lazy runtime. Keep Zag out of this module. */
-import type { SiteLocale } from '../../site-config.ts';
+import type { SiteLocale } from './i18n.ts';
 import { searchChromeStrings } from './chrome-strings.ts';
 import { contentLocale } from './locale.ts';
 

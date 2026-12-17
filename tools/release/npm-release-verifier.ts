@@ -8,7 +8,7 @@
  * orchestration and calls `verifyNpmRelease`.
  */
 
-import { spawnCommand } from '../repo/node-command.ts';
+import { spawnCommand } from '../lib/node-command.ts';
 import {
   npmPublishTag,
   type PrereleaseChannel,
@@ -19,7 +19,7 @@ import {
 
 // The first read of a fresh tarball can lag several minutes. Keep the
 // ordinary tag and predecessor schedule short under the same deadline.
-export const DEFAULT_FIELD_DELAYS_MS = [0, 5_000, 15_000, 30_000, 60_000] as const;
+const DEFAULT_FIELD_DELAYS_MS = [0, 5_000, 15_000, 30_000, 60_000] as const;
 
 /**
  * Total verification budget across every package and field: 15 minutes of

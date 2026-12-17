@@ -16,7 +16,7 @@ import type {
   FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
+import type { ExternalComponentTarget } from '../generated-leaf/emission-context.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
 
 /** The coded reason one component is outside the recipe-child grammar. */

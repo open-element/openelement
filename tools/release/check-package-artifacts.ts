@@ -8,12 +8,12 @@
  * checked for CJS syntax, undeclared imports, and non-npm registry inputs.
  */
 
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { readdirSync, statSync } from 'node:fs';
-import { extractTarGz } from '../repo/tarball-inspect.ts';
-import { runCommand } from '../lib/process.ts';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { decodeText, scanPackedPackage, verifyManual } from './pack-surface-scan.ts';
+import { extractTarGz, parseTarGz } from '../lib/tarball-inspect.ts';
+import { runCommand } from '../lib/node-command.ts';
 import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { assertPackedDryRun } from './packed-dry-run.ts';
@@ -25,17 +25,25 @@ import {
   scanExtractedPackage,
 } from './check-package-artifacts-scans.ts';
 
-async function extractTarball(tarball: string): Promise<string> {
-  const tmp = await mkdtemp(join(tmpdir(), 'openelement-artifact-'));
-  // The npm-tarball family has ONE reader (audit S4-09): materialize the
-  // shipped member bytes in-process instead of spawning the platform tar.
-  await extractTarGz(await readFile(tarball), tmp);
-  return `${tmp}/package`;
-}
-
-async function verifyTarball(pkg: PackageInfo): Promise<PackageScanResult> {
+async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean): Promise<PackageScanResult> {
   const tarball = tarballPath(pkg);
-  await stat(tarball);
+  const bytes = await readFile(tarball);
+  const files = new Map<string, string>();
+  let unpackedBytes = 0;
+  function collect(path: string, data: Uint8Array) {
+    unpackedBytes += data.byteLength;
+    const text = decodeText(data);
+    if (text !== null) files.set(path, text);
+  }
+  function surface() {
+    verifyManual((path) => files.get('package/' + path));
+    return scanPackedPackage(pkg.name, files);
+  }
+  if (surfaceOnly) {
+    for (const entry of await parseTarGz(bytes))
+      if (entry.type === 'file') collect(entry.path, entry.data);
+    return { packageName: pkg.name, violations: surface() };
+  }
 
   // publint/ATTW are pure-JS verifiers, run through npx at their pinned
   // versions.
@@ -54,17 +62,16 @@ async function verifyTarball(pkg: PackageInfo): Promise<PackageScanResult> {
     ...cssExportSubpaths(pkg.exports).flatMap((subpath) => ['--exclude-entrypoints', subpath]),
   ]);
 
-  const packageRoot = await extractTarball(tarball);
+  const temp = await mkdtemp(join(tmpdir(), 'openelement-artifact-'));
   try {
-    let unpackedBytes = 0;
-    for (const entry of readdirSync(packageRoot, { recursive: true, withFileTypes: true })) {
-      if (entry.isDirectory()) continue;
-      unpackedBytes += statSync(`${entry.parentPath}/${entry.name}`).size;
-    }
-    const packedBytes = (await stat(tarball)).size;
-    console.log(`[artifact-size] ${pkg.name}: packed=${packedBytes}B unpacked=${unpackedBytes}B`);
+    await extractTarGz(bytes, temp, collect);
+    const packageRoot = join(temp, 'package');
+    console.log(
+      `[artifact-size] ${pkg.name}: packed=${bytes.byteLength}B unpacked=${unpackedBytes}B`,
+    );
     const result = scanExtractedPackage(pkg.name, packageRoot);
     result.violations.push(
+      ...surface(),
       ...findCustomElementsManifestViolations(
         pkg.name,
         packageRoot,
@@ -73,7 +80,7 @@ async function verifyTarball(pkg: PackageInfo): Promise<PackageScanResult> {
     );
     return result;
   } finally {
-    await rm(dirname(packageRoot), {
+    await rm(temp, {
       recursive: true,
     });
   }
@@ -81,8 +88,11 @@ async function verifyTarball(pkg: PackageInfo): Promise<PackageScanResult> {
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  if (argv.length !== 1 || argv[0] !== '--prepacked') {
-    throw new Error('Usage: check-package-artifacts.ts --prepacked (run pack:dry-run first)');
+  const surfaceOnly = argv[0] === '--surface-only';
+  if (argv.length !== 1 || (!surfaceOnly && argv[0] !== '--prepacked')) {
+    throw new Error(
+      'Usage: check-package-artifacts.ts --prepacked | --surface-only (run pack:dry-run first)',
+    );
   }
   const digest = process.env.OPENELEMENT_PACKED_DRY_RUN_DIGEST;
   if (digest !== undefined) await assertPackedDryRun(repoRoot, digest);
@@ -91,7 +101,7 @@ async function main(): Promise<void> {
   const results: PackageScanResult[] = [];
   for (const pkg of packages) {
     console.log(`\n[artifact] ${pkg.name}`);
-    results.push(await verifyTarball(pkg));
+    results.push(await verifyTarball(pkg, surfaceOnly));
   }
 
   const violations = results.flatMap((result) => result.violations);
@@ -104,7 +114,9 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  console.log(`\nPackage artifact checks passed for ${packages.length} packages.`);
+  console.log(
+    `\n${surfaceOnly ? 'Pack surface' : 'Package artifact'} checks passed for ${packages.length} packages.`,
+  );
 }
 
 if (import.meta.main) {

@@ -1,27 +1,86 @@
+import process from 'node:process';
+import { registryTagDifferences, restorePrepublishEvidence } from './publish-npm-tags.ts';
+import {
+  RELEASE_STATE_PATH,
+  type RegistryEvidenceQuery,
+  type ReleaseStateDocument,
+  npmRegistryEvidence,
+  type RegistryEvidence,
+} from './registry-sync.ts';
+import {
+  readDisplayProjection,
+  RELEASE_LINE_GENERATED,
+  type DisplayProjection,
+} from '../lib/www-release-anchor.ts';
+import { compare } from 'semver';
+import { isTransportFailure } from './network-failure.ts';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { verifyPublishSelection } from './verify-publish-selection.ts';
+import { packPackage } from './publish-npm-pack.ts';
+import { alreadyPublished, readPackedCandidate } from './publish-npm-candidate.ts';
+import { deriveAllDependencies } from './npm-manifest-dependencies.ts';
+import { readPackages } from '../lib/package-graph.ts';
+
+/** Read-only view of tracked registry truth during an exact-candidate retry. */
+
+async function candidateRecoveryQuery(
+  document: ReleaseStateDocument,
+  env: NodeJS.ProcessEnv,
+): Promise<RegistryEvidenceQuery> {
+  const {
+    RELEASE_CANDIDATE_SHA: sha,
+    RELEASE_CANDIDATE_VERSION: version,
+    RELEASE_CANDIDATE_PACKAGES: packages,
+  } = env;
+  if (sha === undefined && version === undefined && packages === undefined)
+    return npmRegistryEvidence;
+  if (!sha || !version || !packages)
+    throw new Error('registry recovery requires an exact SHA, version and package selection');
+
+  const selection = await verifyPublishSelection(sha, version, packages);
+  const selected = new Set(selection.packages.map((name) => `@openelement/${name}`));
+  const entries = new Map(document.packages.map((entry) => [entry.name, entry]));
+  let packInputs: ReturnType<typeof readPackages> | undefined;
+  async function readEvidence(name: string): Promise<RegistryEvidence> {
+    const evidence = await npmRegistryEvidence(name);
+    const entry = entries.get(name);
+    if (!entry || !selected.has(name)) return evidence;
+    const recovered = await restorePrepublishEvidence({
+      entry,
+      observed: evidence,
+      version: selection.version,
+      document,
+      verifyCandidate: async () => {
+        // Re-pack only when interpreting a live difference as a prior upload.
+        const allPackages = await (packInputs ??= readPackages());
+        const pkg = allPackages.find(
+          (item) => item.name === name && item.version === selection.version,
+        );
+        if (!pkg) throw new Error(`no selected pack input for ${name}@${version}`);
+        await packPackage(pkg, deriveAllDependencies(allPackages).get(name) ?? {});
+        const verified = await alreadyPublished(await readPackedCandidate(pkg));
+        if (verified) {
+          console.log(
+            `[registry-drift] verified ${name}@${version} from candidate ${sha}; checking the pre-publish ledger`,
+          );
+        }
+        return verified;
+      },
+    });
+    if (!recovered)
+      throw new Error(`E404: ${name} was absent before the verified candidate upload`);
+    return recovered;
+  }
+  return readEvidence;
+}
+
 /**
  * Compare the generated Site version display and the tracked release ledger
  * with one read-only npm observation per package. The gate fails closed on
  * registry errors. An explicit local offline run can only skip when no
  * observation already proves drift.
  */
-
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import process from 'node:process';
-import { isTransportFailure } from './network-failure.ts';
-import { compare } from 'semver';
-import {
-  readDisplayProjection,
-  RELEASE_LINE_GENERATED,
-  type DisplayProjection,
-} from '../repo/www-release-anchor.ts';
-import {
-  RELEASE_STATE_PATH,
-  type RegistryEvidenceQuery,
-  type ReleaseStateDocument,
-} from './registry-sync.ts';
-import { candidateRecoveryQuery } from './registry-publish-recovery.ts';
-import { registryTagDifferences } from './publish-npm-tags.ts';
 
 /** The read-only query surface (shared with the sync: one implementation). */
 export type DriftQuery = RegistryEvidenceQuery;
@@ -39,7 +98,7 @@ export function isMissingPackageFailure(message: string): boolean {
   return /\bE404\b|404 Not Found/iu.test(message);
 }
 
-export { readDisplayProjection, type DisplayProjection } from '../repo/www-release-anchor.ts';
+export { readDisplayProjection, type DisplayProjection } from '../lib/www-release-anchor.ts';
 
 /** Newest stable version present in every retained package, or null. */
 export function commonStableVersion(
@@ -55,7 +114,7 @@ export function commonStableVersion(
   );
 }
 
-export interface DriftCheckResult {
+interface DriftCheckResult {
   failures: string[];
   skipped: boolean;
   reason?: string;
@@ -186,9 +245,9 @@ export async function runRegistryDriftCheck({
 }
 
 /** How a completed drift check maps to a CLI result. */
-export type DriftStatus = 'pass' | 'fail' | 'skip';
+type DriftStatus = 'pass' | 'fail' | 'skip';
 
-export interface DriftVerdict {
+interface DriftVerdict {
   status: DriftStatus;
   exitCode: 0 | 1;
   lines: string[];
@@ -262,7 +321,7 @@ async function readTrackedTruth(root: string): Promise<{
   return { document, display };
 }
 
-export const USAGE = `usage: node tools/release/registry-drift-check.ts [--allow-offline]
+const USAGE = `usage: node tools/release/registry-drift-check.ts [--allow-offline]
 
 Compares the Site display, tracked dist-tags and version history with the live
 npm registry. Any proven drift exits 1; any query failure exits 1 too,

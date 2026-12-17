@@ -1,4 +1,4 @@
-import { tryParseLineVersion } from '../../tools/lib/version.ts';
+import { valid } from 'semver';
 
 export interface NpmTags {
   latest?: string;
@@ -43,7 +43,7 @@ export function parseNpmTagObservation(text: string, names: readonly string[]): 
     for (const tag of ['latest', 'alpha'] as const) {
       const version = tags[tag];
       if (version === undefined) continue;
-      if (typeof version !== 'string' || !tryParseLineVersion(version)) {
+      if (typeof version !== 'string' || valid(version) !== version || version.includes('+')) {
         throw new Error(`invalid ${tag} value in npm observation for ${name}`);
       }
       entry[tag] = version;

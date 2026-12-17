@@ -1,6 +1,6 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { runConsumer } from './consumer-packaged-shared.ts';
+import { runProcess } from './consumer-packaged-process.ts';
 
 /** Both caller forms use the installed package exactly as outside TypeScript consumers do. */
 const SOURCE = `
@@ -94,7 +94,7 @@ export async function qualifyPackedDiagnosticsCompatibility(
   const file = join(directory, 'consumer.mts');
   try {
     await writeFile(file, SOURCE);
-    const types = await runConsumer(
+    const types = await runProcess(
       'pnpm',
       [
         'exec',
@@ -115,7 +115,7 @@ export async function qualifyPackedDiagnosticsCompatibility(
     );
     if (!types.success) throw new Error('Packed diagnostics types failed:\n' + types.output);
 
-    const wire = await runConsumer('node', [file], starter);
+    const wire = await runProcess('node', [file], starter);
     if (!wire.success)
       throw new Error('Packed diagnostics wire compatibility failed:\n' + wire.output);
     console.log('Packed diagnostics compatibility passed (historical and open vocabulary).');

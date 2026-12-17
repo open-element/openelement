@@ -1,22 +1,8 @@
-/**
- * Workspace/script discovery failure semantics (governance fail-closed).
- *
- * The discovery feeds generate-all and the generator gate; a silently
- * skipped workspace would let both miss the same generators. Every malformed
- * shape must therefore throw with the offending path, never degrade to an
- * empty or partial workspace list. The discovery source is the
- * pnpm-workspace.yaml globs + per-member package.json scripts.
- */
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import { dirname, join } from 'node:path';
-import {
-  discoverScriptFiles,
-  emitterEntries,
-  generatorEntries,
-  readWorkspaces,
-} from './workspace-tasks.ts';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { readWorkspaces } from './workspace-tasks.ts';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
 async function fixture(files: Record<string, string>): Promise<string> {
@@ -50,6 +36,8 @@ test('readWorkspaces: reads every member with its script graph', async () => {
   await withFixture(
     {
       'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
+      'packages/notes.txt': 'not a directory',
+      'packages/.hidden/package.json': workspaceManifest({}),
       'packages/alpha/package.json': workspaceManifest({
         'generate:x': 'node tools/generate-x.ts',
       }),
@@ -203,74 +191,6 @@ test('readWorkspaces: failure never degrades into a partial list', async () => {
       );
     },
   );
-});
-
-test('generator and emitter discovery derive from the script graph', async () => {
-  await withFixture(
-    {
-      'pnpm-workspace.yaml': 'packages:\n  - pkg\n',
-      'pkg/package.json': workspaceManifest({
-        'generate:foo': 'node tools/generate-foo.ts',
-        'check:foo': 'node tools/generate-foo.ts --check',
-        'emit:bar': 'node tools/emit-bar.ts',
-        build: 'node build.ts',
-      }),
-      'pkg/tools/nested/generate-owned.ts': '',
-      'pkg/sources/nested/generate-ignored.ts': '',
-    },
-    async (root) => {
-      const workspaces = await readWorkspaces(root);
-      expect(await discoverScriptFiles(workspaces)).toEqual([
-        {
-          workspace: 'pkg',
-          script: 'tools/nested/generate-owned.ts',
-          abs: join(root, 'pkg', 'tools', 'nested', 'generate-owned.ts'),
-        },
-      ]);
-      expect(generatorEntries(workspaces)).toEqual([
-        { workspace: 'pkg', taskKey: 'generate:foo', script: 'tools/generate-foo.ts' },
-      ]);
-      expect(emitterEntries(workspaces)).toEqual([
-        { workspace: 'pkg', taskKey: 'emit:bar', script: 'tools/emit-bar.ts' },
-      ]);
-    },
-  );
-});
-
-test('generate-all and generator-gates share the canonical discovery', async () => {
-  for (const name of ['generate-all.ts', 'check-generator-gates.ts']) {
-    const source = await readFile(new URL(name, import.meta.url), 'utf8');
-    if (!source.includes("from './workspace-tasks.ts'")) {
-      throw new Error(`${name} must consume ./workspace-tasks.ts, not a private workspace list`);
-    }
-  }
-  const { planGeneratorWaves } = await import('./generate-all.ts');
-  const realEntries = generatorEntries(
-    await readWorkspaces(new URL('../../', import.meta.url).pathname),
-  );
-  const waves = planGeneratorWaves(realEntries);
-  const idOf = (e: { workspace: string; taskKey: string }) => `${e.workspace}#${e.taskKey}`;
-  const waveOf = (task: string): number => {
-    const wave = waves.findIndex((entries) => entries.some((entry) => idOf(entry) === task));
-    expect(wave, `${task} must be planned`).toBeGreaterThanOrEqual(0);
-    return wave;
-  };
-  // S4-12 round 2: the graph is deeper than the old two-wave shape. The ui
-  // manifest provider runs strictly before the Site readers that resolve a
-  // content placeholder from it (through www/lib/content.ts), and nav runs
-  // strictly after the article-route modules it scans.
-  for (const reader of [
-    'packages/ui#generate:ui-cem',
-    'www#generate:api-reference',
-    'www#generate:content',
-    'www#generate:article-routes',
-    'www#generate:nav',
-  ]) {
-    expect(waveOf(reader), `${reader} must run after the ui manifest`).toBeGreaterThan(
-      waveOf('packages/ui#generate:ui-manifest'),
-    );
-  }
-  expect(waveOf('www#generate:nav')).toBeGreaterThan(waveOf('www#generate:article-routes'));
 });
 
 test('readWorkspaces: symlinked members resolving to one directory are duplicates', async () => {

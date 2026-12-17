@@ -1,7 +1,7 @@
 import { localizePathIn } from './link.ts';
 import { normalizeLocalePath } from './i18n.ts';
 import { normalizeSiteHref } from './site-url.ts';
-import { SITE_DEFAULT_LOCALE } from '../../site-config.ts';
+import { SITE_DEFAULT_LOCALE } from './i18n.ts';
 
 const SAFE_URL_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:']);
 
@@ -230,7 +230,7 @@ export function decorateHeaderNav(
   // The default locale is the site-config declaration, never array order:
   // a router/bundle that hands the list in a different order must not move
   // which locale is unprefixed (the sitemap already treats the default as
-  // explicit, www/tools/lib/site-sitemap.test.ts:111).
+  // explicit, oros/__tests__/sitemap.test.ts).
   const defaultLocale = SITE_DEFAULT_LOCALE;
   const bare = normalizeLocalePath(currentPath || '/', {
     locales: localeList,
@@ -288,7 +288,7 @@ export function buildSidebarRows(
   // The default locale is the site-config declaration, never array order:
   // a router/bundle that hands the list in a different order must not move
   // which locale is unprefixed (the sitemap already treats the default as
-  // explicit, www/tools/lib/site-sitemap.test.ts:111).
+  // explicit, oros/__tests__/sitemap.test.ts).
   const defaultLocale = SITE_DEFAULT_LOCALE;
   const barePath = normalizeLocalePath(currentPath || '/', {
     locales: localeList,
@@ -374,7 +374,7 @@ export function footerColumn(
   // The default locale is the site-config declaration, never array order:
   // a router/bundle that hands the list in a different order must not move
   // which locale is unprefixed (the sitemap already treats the default as
-  // explicit, www/tools/lib/site-sitemap.test.ts:111).
+  // explicit, oros/__tests__/sitemap.test.ts).
   const defaultLocale = SITE_DEFAULT_LOCALE;
   const zh = locale === 'zh';
   return {

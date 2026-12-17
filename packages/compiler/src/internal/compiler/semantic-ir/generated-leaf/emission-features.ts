@@ -1,9 +1,6 @@
 /**
  * Module-wide feature gates that decide which optional host channels the
  * generated module header and host literals carry.
- *
- * Split out of `emission.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import type { EmitState } from './emission-state.ts';

@@ -33,8 +33,8 @@
  * The payloads are the retired fixture's files verbatim: same markup, same
  * class tokens, same token source, so the suites' assertions are unchanged.
  */
+import { findPackageJSON } from 'node:module';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -242,17 +242,10 @@ const APP_FILES: Readonly<Record<string, string>> = {
 };
 
 /** The package directory an entry resolves into (the one that owns it). */
-function packageDirectory(requireFrom: NodeRequire, specifier: string): string {
-  let directory = dirname(requireFrom.resolve(specifier));
-  for (let depth = 0; depth < 8; depth += 1) {
-    try {
-      requireFrom.resolve(`${join(directory, 'package.json')}`);
-      return realpathSync(directory);
-    } catch {
-      directory = dirname(directory);
-    }
-  }
-  throw new Error(`could not locate the package directory for ${specifier}`);
+function packageDirectory(specifier: string): string {
+  const path = findPackageJSON(specifier, import.meta.url);
+  if (!path) throw new Error('Missing package: ' + specifier);
+  return realpathSync(dirname(path));
 }
 
 /** Link `target` under `nodeModules/<name>`, creating the scope directory. */
@@ -281,12 +274,11 @@ export function createUnocssTestApp(options: UnocssTestAppOptions = {}): UnocssT
       writeFileSync(file, content, 'utf8');
     }
     const nodeModules = join(root, 'node_modules');
-    const requireFromRouter = createRequire(join(ROUTER_PACKAGE_DIR, 'package.json'));
     const links: Array<readonly [string, string]> = [
-      ['unocss', packageDirectory(requireFromRouter, 'unocss')],
-      ['open-props', packageDirectory(requireFromRouter, 'open-props/style')],
-      ['hono', packageDirectory(requireFromRouter, 'hono')],
-      ['vite', packageDirectory(requireFromRouter, 'vite')],
+      ['unocss', packageDirectory('unocss')],
+      ['open-props', packageDirectory('open-props/style')],
+      ['hono', packageDirectory('hono')],
+      ['vite', packageDirectory('vite')],
       ['@openelement/router', ROUTER_PACKAGE_DIR],
       ['@openelement/element', join(REPO_ROOT, 'packages', 'element')],
       ['@openelement/ui', join(REPO_ROOT, 'packages', 'ui')],

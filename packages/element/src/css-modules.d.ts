@@ -7,7 +7,7 @@
  * `./css-modules` export.
  *
  * The declared default export is the one shape every style channel serves
- * (router/vite/internal/style-assets.ts): the sheet — the native
+ * (router/vite/internal/style-assets-edge.ts): the sheet — the native
  * CSSStyleSheet in the browser, element's SSR shim in Node. The type comes
  * from the element public surface so this declaration carries no second copy
  * of the StyleSheetLike contract.

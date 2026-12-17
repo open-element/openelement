@@ -9,25 +9,25 @@ import {
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
+import { type EmitState, type LinePart } from './emission-state.ts';
 import {
-  type EmitState,
-  type LinePart,
   push,
-  INTERNAL_PREFIX,
-  LIST_ENTRY_MATCHER,
   type SpanLike,
   nextName,
+  pushParts,
+  registerRefresh,
+  diag,
+} from './emission-text.ts';
+import { INTERNAL_PREFIX, LIST_ENTRY_MATCHER, IDENTIFIER_PATTERN } from './emission-names.ts';
+import {
   recordFor,
   declareReads,
   dependencyNames,
-  pushParts,
   emitDependencySubscriptions,
-  registerRefresh,
   type Dependency,
-  IDENTIFIER_PATTERN,
-  diag,
-} from './emission.ts';
-import { type ElementContext, emissionNodes, textSlotOrdinals } from './structure.ts';
+} from './emission-dependencies.ts';
+import { type ElementContext } from './structure-directory.ts';
+import { emissionNodes, textSlotOrdinals } from './structure-emission-view.ts';
 import { emitNode } from './mount-dispatch.ts';
 import { closeListInput, openListInput } from './list-input-emission.ts';
 import {

@@ -27,7 +27,7 @@ export interface DeriveDepsIo {
 const NON_NPM_NAME_FORMS = ['jsr:', '@jsr/', '@std/'] as const;
 const NON_NPM_VALUE_FORMS = ['jsr:', 'npm:@jsr/', 'npm:@std/', '@jsr/', '@std/'] as const;
 
-export interface NonNpmRegistryInput {
+interface NonNpmRegistryInput {
   /** Which half of the dependency pair carries the non-npm spelling. */
   field: 'name' | 'value';
   /** The exact spelling found, e.g. `@std/`, `jsr:`, or `npm:@jsr/`. */
@@ -161,7 +161,7 @@ function workspaceResolutionImports(): Record<string, string> {
   return out;
 }
 
-export const defaultDeriveDepsIo: DeriveDepsIo = {
+const defaultDeriveDepsIo: DeriveDepsIo = {
   readPkgJson: (dir) => ({
     imports: importsShapeFromPackageJson(JSON.parse(readFileSync(`${dir}/package.json`, 'utf8'))),
   }),
@@ -188,10 +188,7 @@ export const defaultDeriveDepsIo: DeriveDepsIo = {
   },
 };
 
-export function parseNpmSpec(
-  value: string,
-  label: string,
-): { name: string; version: string } | null {
+function parseNpmSpec(value: string, label: string): { name: string; version: string } | null {
   const specifierForm = findNonNpmRegistrySpecifier(value);
   if (specifierForm !== null) {
     throw new Error(
@@ -248,7 +245,7 @@ export function deriveDependencies(
   // materialized as a dependency in the packed artifact. This includes
   // `@preact/signals-core`: it is the current sole signal implementation and
   // stays in `dependencies` (replaceable in the future — product source never
-  // imports it directly, see tools/repo/check-signal-protocol-boundary.ts).
+  // imports it directly, see tools/repo/check-esm-boundary.ts).
   for (const specifier of sourceSpecifiers) {
     const value = rootImports[specifier];
     if (typeof value !== 'string') continue;

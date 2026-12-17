@@ -129,13 +129,11 @@ test('S5-03: malformed input fails soft', () => {
 test('S5-03: every migrated built-HTML gate reads through the one parser', async () => {
   const consumers = [
     'tools/release/reference-payload.ts',
-    'tools/release/consumer-packaged-starter-build.ts',
+    'tools/release/consumer-packaged-starter.ts',
     'tools/release/consumer-packaged-ui-app-build-assertions.ts',
     'tools/release/consumer-packaged-unocss-assertions.ts',
-    'www/tools/check-doc-figures.ts',
-    'www/tools/check-site-links.ts',
-    'www/tools/lib/site-links.ts',
-    'www/tools/emit-reading-font-preloads.ts',
+    'tools/repo/check-doc-figures.ts',
+    'tools/repo/check-site-links.ts',
   ];
   // A regex literal that extracts links/scripts or an href/src attribute is
   // exactly the second parser this module replaced. Comments are stripped so

@@ -26,40 +26,31 @@ import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import {
   INTERNAL_PREFIX,
-  type EmitState,
-  type LeafEmissionContext,
-  nextName,
-  push,
   IDENTIFIER_PATTERN,
-  type ExpressionPlacement,
   CLAIM_SUFFIX,
   MOUNT_SCOPE,
-  type RetentionPlan,
   MOUNT_HOST,
-  emitHostBindings,
   TRANSACTION_VAR,
   CLAIM_PARENT,
   MOUNT_PROPS,
-  fragmentLineCount,
-  shiftGeneratedLines,
-} from './emission.ts';
+} from './emission-names.ts';
+import { type EmitState, type ExpressionPlacement, type RetentionPlan } from './emission-state.ts';
+import { type LeafEmissionContext } from './emission-context.ts';
+import { nextName, push, fragmentLineCount, shiftGeneratedLines } from './emission-text.ts';
+import { emitHostBindings } from './emission-dependencies.ts';
 import { collectComponentLocals } from './resource-locals.ts';
 import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
-import {
-  staticElementDirectory,
-  type ClaimContext,
-  assertTextBoundaryContext,
-  componentClaimable,
-} from './structure.ts';
+import { staticElementDirectory } from './structure-directory.ts';
+import { type ClaimContext, componentClaimable } from './structure-claimability.ts';
+import { assertTextBoundaryContext } from './structure-text.ts';
 import {
   emitSetupAlias,
-  ROOT_SETUP_HOST_PROPERTY,
-  componentUsesContextIntrinsic,
-  LEAF_SETUP_HOST_PROPERTY,
   emitJoinTransaction,
   emitLifecycleReplay,
   emitLifecycleEnvReplay,
-} from './instance-emission.ts';
+} from './instance-replay.ts';
+import { ROOT_SETUP_HOST_PROPERTY, LEAF_SETUP_HOST_PROPERTY } from './instance-setup-contract.ts';
+import { componentUsesContextIntrinsic } from './instance-context-emission.ts';
 import {
   claimContextFor,
   emitClaimChildrenProjection,

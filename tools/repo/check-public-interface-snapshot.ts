@@ -322,7 +322,7 @@ async function main(): Promise<void> {
     await writeFile(SNAPSHOT, text, 'utf8');
   } else if ((await readFile(SNAPSHOT, 'utf8')) !== text) {
     throw new Error(
-      `${SNAPSHOT} drifted; run pnpm --filter @openelement/tools-repo run interface:snapshot:write`,
+      `${SNAPSHOT} drifted; run node tools/repo/check-public-interface-snapshot.ts --write`,
     );
   }
   emitSummary(

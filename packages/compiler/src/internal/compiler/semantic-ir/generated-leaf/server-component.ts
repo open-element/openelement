@@ -9,23 +9,18 @@
 
 import { type FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { componentProjectsChildren } from './structure.ts';
+import { componentProjectsChildren } from './structure-emission-view.ts';
 import { listComponentRefAdmitted } from './structure-claimability.ts';
+import { type EmitState } from './emission-state.ts';
+import { recordFor, declareReads } from './emission-dependencies.ts';
+import { pushParts, push, diag, type SpanLike } from './emission-text.ts';
+import { externalComponentOf, registerExternalComponentUse } from './emission-context.ts';
 import {
-  type EmitState,
-  recordFor,
-  declareReads,
-  pushParts,
-  push,
-  diag,
-  type SpanLike,
-  externalComponentOf,
-  registerExternalComponentUse,
   INTERNAL_PREFIX,
   IDENTIFIER_PATTERN,
   SSR_HELPER_PREFIX,
   SSR_SUFFIX,
-} from './emission.ts';
+} from './emission-names.ts';
 import {
   admitComponentRefProps,
   resolveComponentChildren,
@@ -33,10 +28,8 @@ import {
   emitComponentRefProps,
 } from './component-ref-props.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
-import {
-  componentNeedsSsrContextScope,
-  GENERATED_CONTEXT_SCOPE_RECORD,
-} from './instance-emission.ts';
+import { componentNeedsSsrContextScope } from './instance-context-emission.ts';
+import { GENERATED_CONTEXT_SCOPE_RECORD } from './instance-records.ts';
 
 /**
  * M08 composition SSR — one component reference. The emitted call uses the

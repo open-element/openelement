@@ -2,11 +2,7 @@
 import { appendFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { assertPublicReleaseVersion } from '../lib/version.ts';
-import {
-  PACKAGE_CONFIGS,
-  readConfigVersion,
-  resolvePackageSubset,
-} from '../repo/version-bump-targets.ts';
+import { PACKAGE_CONFIGS, readConfigVersion, resolvePackageSubset } from '../lib/release-roster.ts';
 import { gitRef } from './publish-npm-pack.ts';
 
 export async function verifyPublishSelection(

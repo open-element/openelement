@@ -7,7 +7,7 @@ import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/gene
 import * as compiledRuntime from '../../../element/src/internal/compiled/leaf-runtime.ts';
 import { instantiate } from './testlib/leaf-runtime.ts';
 import { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
-import { signal } from '../../../element/src/internal/signal/framework.ts';
+import { signal } from '../../../element/src/internal/signal/preact-engine.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 
 const FILE = '/proj/src/text-boundary.tsx';

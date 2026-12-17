@@ -16,12 +16,16 @@ import {
   abortInstancePass,
   beginInstancePass,
   endInstancePass,
+} from '../../src/internal/compiled/runtime/instance-ledger-passes.ts';
+import {
   INSTANCE_LEDGER_DUPLICATE,
   INSTANCE_LEDGER_STATE,
+} from '../../src/internal/compiled/runtime/instance-ledger-core.ts';
+import {
   releaseChildInstance,
   releaseUnderStructuralScope,
   retainChildInstance,
-} from '../../src/internal/compiled/runtime/instance-ledger.ts';
+} from '../../src/internal/compiled/runtime/instance-ledger-retention.ts';
 import { thrownBy, codedFailure } from './instance-ledger-testlib.ts';
 
 test('retain is reuse-or-create: setup runs once and the scope is the owner child', () => {

@@ -6,7 +6,7 @@ import type { Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { signal as nodeSignal } from '../../../element/src/internal/signal/framework.ts';
+import { signal as nodeSignal } from '../../../element/src/internal/signal/preact-engine.ts';
 import { runtimeProbe } from '../../../element/src/internal/compiled/runtime/observability.ts';
 import { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
 import type { PageModule, RuntimePage } from './generated-leaf.claim-list-testlib.ts';

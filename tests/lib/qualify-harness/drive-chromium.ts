@@ -8,7 +8,7 @@
  */
 
 import type { Browser, Page } from '@playwright/test';
-import { serveStatic } from './serve-static.ts';
+import { serveStatic } from '../../../tools/lib/static-server.ts';
 
 export type QualifyBrowserName = 'chromium' | 'firefox' | 'webkit';
 

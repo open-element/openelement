@@ -15,8 +15,8 @@
  */
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type EmitState } from './emission.ts';
-import type { ElementContext } from './structure.ts';
+import { type EmitState } from './emission-state.ts';
+import type { ElementContext } from './structure-directory.ts';
 import { type SinkEntry } from './mount-sink.ts';
 
 /** One recursive mount walk: emit a function-model node into the current sink. */

@@ -1,18 +1,23 @@
-import { expect, test } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import {
-  formatPnpmOverrides,
-  readStarterPnpmOverrides,
-  STARTER_DEV_SERVER_PNPM_OVERRIDES,
-} from '../repo/starter-pnpm-config.ts';
 import {
   readPackedStarterManifest,
   stagePackedStarterDependencies,
 } from './consumer-packaged-starter-setup.ts';
+import {
+  formatPnpmOverrides,
+  readStarterPnpmOverrides,
+  STARTER_DEV_SERVER_PNPM_OVERRIDES,
+} from './starter-pnpm-config.ts';
+import { pathToFileURL } from 'node:url';
+import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { expect, test } from 'vitest';
+import { assertUiLabBuildArtifacts } from './consumer-packaged-ui-app-build-assertions.ts';
+import {
+  BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
+  BROWSER_ENTRY_GRAPH_KIND,
+  BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
+} from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 
 test.each([
   { label: 'starter', appliance: false },
@@ -20,9 +25,6 @@ test.each([
 ])(
   'packed $label rewires its dependencies and keeps the shipped overrides',
   async ({ appliance }) => {
-    const rootManifest = JSON.parse(
-      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
-    ) as { devDependencies: Record<string, string> };
     const tmp = await mkdtemp(join(tmpdir(), 'packed-starter-manifest-'));
     try {
       const starter = join(tmp, 'starter');
@@ -44,7 +46,7 @@ test.each([
       );
 
       await stagePackedStarterDependencies(
-        { tmp, starter, scaffoldHost: join(tmp, 'scaffold-host'), npmEnv: {}, tarballFor },
+        { starter, tarballFor },
         { ...manifest, dependencies: appliance ? withWidget : { ...manifest.dependencies } },
         appliance ? ['@openelement/ui'] : [],
       );
@@ -58,10 +60,7 @@ test.each([
             '@acme/utility-widget': withWidget['@acme/utility-widget'],
           }),
         },
-        devDependencies: {
-          ...manifest.devDependencies,
-          '@playwright/test': rootManifest.devDependencies['@playwright/test'],
-        },
+        devDependencies: manifest.devDependencies,
         scripts: manifest.scripts,
       });
       expect(await readStarterPnpmOverrides(starter, 'Packed starter')).toEqual({
@@ -77,3 +76,32 @@ test.each([
     }
   },
 );
+
+test('packed UI rejects unproven graph evidence before checking provider attribution', async () => {
+  const starter = await mkdtemp(join(tmpdir(), 'oe-packed-ui-graph-'));
+  const graph = join(starter, 'dist', 'client', BROWSER_ENTRY_GRAPH_ARTIFACT_FILE);
+  try {
+    await mkdir(dirname(graph), { recursive: true });
+    await writeFile(
+      graph,
+      JSON.stringify({
+        schemaVersion: BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
+        kind: BROWSER_ENTRY_GRAPH_KIND,
+        status: 'complete',
+        // Correct-looking provider rows cannot turn a partial graph into evidence.
+        islands: ['open-button', 'open-code-block'].map((tag) => ({
+          tag,
+          moduleId: `node_modules/@openelement/ui/src/${tag}.generated.js`,
+          chunkFile: `islands/${tag}.js`,
+          activationChunkFile: `islands/${tag}.js`,
+        })),
+      }),
+    );
+
+    await expect(assertUiLabBuildArtifacts(starter, '', '')).rejects.toThrow(
+      'Packed UI appliance browser graph is UNPROVEN (malformed-artifact)',
+    );
+  } finally {
+    await rm(starter, { force: true, recursive: true });
+  }
+});

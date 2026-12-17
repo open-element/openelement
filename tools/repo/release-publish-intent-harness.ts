@@ -1,20 +1,8 @@
-/**
- * release-publish-intent-harness.ts — the shared execution context of the
- * explicit-release-intent harness (tools/repo/check-release-publish-intent.ts).
- *
- * It owns the per-run fixture state (a scratch git checkout, the fake gh/npm
- * bin and the GH API fixture directory), the scenario registrar that collects
- * the matrix outcomes, and the fixture builders the scenario groups share
- * (evidence run, push run, Base listing, Full listing). The scenario bodies
- * live in the sibling release-publish-intent-scenarios-* modules; the entry
- * module composes them and owns the CLI.
- */
-
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CI_BASE_LISTING, CI_QUALIFICATION_JOBS } from './ci-qualification.ts';
-import { spawnCommandSync } from './node-command.ts';
+import { CI_BASE_LISTING, CI_QUALIFICATION_JOBS } from '../lib/ci-qualification.ts';
+import { spawnCommandSync } from '../lib/node-command.ts';
 import {
   DEFAULT_CI_WORKFLOW,
   DEFAULT_RELEASE_WORKFLOW,
@@ -28,7 +16,6 @@ import {
   makeFakeBin,
   runExtractedStep,
   runsJson,
-  type FakeBin,
   type ShellRun,
 } from './release-publish-intent-shell.ts';
 
@@ -37,39 +24,8 @@ export interface HarnessPaths {
   ciPath?: string;
 }
 
-export interface IntentHarness {
-  paths: HarnessPaths;
-  release: ReturnType<typeof loadWorkflow>;
-  ci: ReturnType<typeof loadWorkflow>;
-  scratch: string;
-  bin: FakeBin;
-  ghDir: string;
-  headSha: string;
-  scenario: (
-    id: string,
-    expectation: Expectation,
-    evaluate: () => { observed: string; ok: boolean; detail?: string },
-  ) => void;
-  evidenceRun: (
-    runs: string,
-    run: string | null,
-    jobs: string | null,
-    candidates?: readonly { id: number; run: string; jobs: string }[],
-  ) => ShellRun;
-  pushRun: string;
-  baseJobsJson: (fixture?: {
-    overrides?: Readonly<Record<string, string>>;
-    drop?: readonly string[];
-    duplicate?: readonly string[];
-    extra?: readonly { name: string; conclusion?: string }[];
-  }) => string;
-  baseDispatchJobs: () => string;
-  expandedHeavySkippedJobs: () => string;
-  /** Removes the scratch checkout and returns the collected outcomes. */
-  finish: () => ScenarioOutcome[];
-}
-
-export function createIntentHarness(paths: HarnessPaths = {}, scenarioId?: string): IntentHarness {
+export type IntentHarness = ReturnType<typeof createIntentHarness>;
+export function createIntentHarness(paths: HarnessPaths = {}, scenarioId?: string) {
   const release = loadWorkflow(paths.releasePath ?? DEFAULT_RELEASE_WORKFLOW);
   const ci = loadWorkflow(paths.ciPath ?? DEFAULT_CI_WORKFLOW);
   const scratch = mkdtempSync(join(tmpdir(), 'oe-release-intent-'));

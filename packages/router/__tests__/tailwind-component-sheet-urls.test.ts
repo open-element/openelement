@@ -34,7 +34,7 @@ import {
   compileComponentStyleSheet,
   type ComponentStyleSheetRecord,
 } from '../src/vite/tailwind.ts';
-import { styleAssetFileName } from '../src/vite/internal/style-assets.ts';
+import { styleAssetFileName } from '../src/vite/internal/style-assets-identity.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 

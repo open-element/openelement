@@ -1,6 +1,6 @@
 /** Lazy insertion, claim cursor and parser cases share the text-boundary browser fixture. */
 import { expect, test } from 'vitest';
-import { signal } from '../../../element/src/internal/signal/framework.ts';
+import { signal } from '../../../element/src/internal/signal/preact-engine.ts';
 import { prepare, ssr } from './generated-leaf.text-boundary-testlib.ts';
 
 export function describeLazyAndCursorCases() {

@@ -4,23 +4,12 @@
 // https://github.com/open-element/openelement/blob/main/LICENSE
 // Source: packages/ui/src/theme-contract.ts
 // Search intent key: www/app/site-ui/open-search-shared.ts
-// Generator: www/tools/generate-theme-init.ts (--check enforces byte equality).
+// Generator: tools/repo/generate-theme-init.ts (--check enforces byte equality).
 (function () {
   'use strict';
   if (typeof document === 'undefined') return;
 
-  const exports = {};
-  const module = { exports: exports };
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.THEME_STORAGE_KEY = void 0;
-exports.isSiteTheme = isSiteTheme;
-exports.themePreferenceOf = themePreferenceOf;
-exports.readThemePreference = readThemePreference;
-exports.persistThemePreference = persistThemePreference;
-exports.resolveThemePreference = resolveThemePreference;
-exports.resolveSiteTheme = resolveSiteTheme;
-exports.applyDocumentTheme = applyDocumentTheme;
-exports.THEME_STORAGE_KEY = 'open-theme';
+const THEME_STORAGE_KEY = 'open-theme';
 function isSiteTheme(value) {
     return value === 'light' || value === 'dark';
 }
@@ -30,7 +19,7 @@ function themePreferenceOf(saved) {
 function readThemePreference(host) {
     try {
         const storage = host?.localStorage;
-        return themePreferenceOf(storage ? storage.getItem(exports.THEME_STORAGE_KEY) : null);
+        return themePreferenceOf(storage ? storage.getItem(THEME_STORAGE_KEY) : null);
     }
     catch {
         return 'system';
@@ -41,7 +30,7 @@ function persistThemePreference(host, preference) {
         const storage = host?.localStorage;
         if (!storage)
             return false;
-        storage.setItem(exports.THEME_STORAGE_KEY, preference);
+        storage.setItem(THEME_STORAGE_KEY, preference);
         return true;
     }
     catch {
@@ -66,7 +55,7 @@ function applyDocumentTheme(root, theme) {
     }
     return changed;
 }
-  const contract = module.exports;
+  const contract = { isSiteTheme, themePreferenceOf, readThemePreference, persistThemePreference, resolveThemePreference, resolveSiteTheme, applyDocumentTheme };
 
   // The storage read, its normalization (missing/blocked/garbage -> system)
   // and the acceptance rule are the theme contract's. The boot shell is a

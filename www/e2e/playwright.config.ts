@@ -16,6 +16,22 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { escapeRegExp } from '../../tools/lib/text.ts';
 
+// Keep partial runs separate from release qualification.
+const fullSuite = '--reporter=list,./e2e/full-suite.ts';
+if (process.argv.includes(fullSuite)) {
+  const args = process.argv.slice(3);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === fullSuite || arg === '--config=e2e/playwright.config.ts') continue;
+    if (/^--(?:workers|timeout|retries)=\d+%?$/.test(arg)) continue;
+    if (/^--(?:workers|timeout|retries)$/.test(arg) && /^\d+%?$/.test(args[i + 1] ?? '')) {
+      i++;
+      continue;
+    }
+    throw new Error('Full site qualification does not accept ' + arg);
+  }
+}
+
 // This value must be derived once for both the web server and every worker.
 // Deriving it from process.pid makes the workers navigate to different ports.
 const PORT = Number(process.env.openElement_E2E_PORT ?? 4174);
@@ -111,7 +127,7 @@ export default defineConfig({
         // E2E must not depend on third-party availability: resolve the
         // GoatCounter endpoints to nowhere so the page load event never waits
         // on an external fetch. (The font CDN is gone: the faces are
-        // self-hosted, www/site-fonts.ts — no font host needs a rule.)
+        // self-hosted, www/openelement.config.ts — no font host needs a rule.)
         // Chromium-only switch — WebKit rejects unknown launch args at
         // browserType.launch, so this must not live in the shared use.
         launchOptions: {

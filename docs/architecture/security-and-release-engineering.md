@@ -51,7 +51,7 @@ Site content generated, run the registry drift check to compare the release
 ledger and Site version claims with live npm.
 
 ```sh
-vp run --no-cache --fail-if-no-match --filter @openelement/tools-release registry-drift:check
+node tools/release/registry-drift-check.ts
 ```
 
 ## CSRF same-origin floor and its residual window

@@ -7,7 +7,7 @@ import type { Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type * as compiledRuntime from '../../../element/src/internal/compiled/leaf-runtime.ts';
 import type { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
-import { signal as nodeSignal } from '../../../element/src/internal/signal/framework.ts';
+import { signal as nodeSignal } from '../../../element/src/internal/signal/preact-engine.ts';
 import {
   compileFixture,
   createClaimSuite,

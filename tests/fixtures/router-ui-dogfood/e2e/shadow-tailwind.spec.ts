@@ -15,7 +15,7 @@
  *   3. the delivery is a real CSS resource — no generated CSS text inline in
  *      the page and no runtime-injected style nodes.
  *
- * Run: pnpm --dir tests/fixtures/router-ui-dogfood run e2e (after `run build`)
+ * Run: pnpm --dir tests/fixtures/router-ui-dogfood run e2e:browsers --project=chromium (after `run build`)
  */
 import { expect, test } from '@playwright/test';
 

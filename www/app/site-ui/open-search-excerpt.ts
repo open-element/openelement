@@ -5,7 +5,7 @@
  * it carries the page's build stamp and CLI snippets, and (because the indexer
  * concatenates adjacent DOM text nodes) it glues block text together —
  * "Hydrationwhen", "IslandTransformOptionsinterface". The pagefind build now
- * inserts a separator between adjacent text nodes (www/build-pagefind.ts), and
+ * inserts a separator between adjacent text nodes (oros/src/search.js), and
  * this module turns the result into a reader sentence:
  *
  *   - pick a sentence that sits on a real sentence boundary;

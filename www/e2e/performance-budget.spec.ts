@@ -27,7 +27,7 @@
  * Deliberately NOT a hard gate yet (the owner's "measure, do not fail"):
  * absolute milliseconds on a shared CI runner are noise, and the repository
  * already documents a 0.3% byte spread for identical trees across runner
- * images (www/tools/check-doc-figures.ts). The comparison therefore reports
+ * images (tools/repo/check-doc-figures.ts). The comparison therefore reports
  * regressions as test annotations and only fails when PERF_STRICT=1 is set, at
  * which point the band below becomes the budget.
  *

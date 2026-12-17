@@ -9,10 +9,10 @@
 import type { PackageInfo } from './package-graph.ts';
 
 /** Logical artifact naming: name + version only, no workspace path. */
-export type TarballNameInput = Pick<PackageInfo, 'name' | 'version'>;
+type TarballNameInput = Pick<PackageInfo, 'name' | 'version'>;
 
 /** Producer workspace physical path: naming inputs plus the package dir. */
-export type TarballPathInput = Pick<PackageInfo, 'dir' | 'name' | 'version'>;
+type TarballPathInput = Pick<PackageInfo, 'dir' | 'name' | 'version'>;
 
 export function npmTarballName(pkg: TarballNameInput): string {
   return `${pkg.name.replace('@', '').replace('/', '-')}-${pkg.version}.tgz`;

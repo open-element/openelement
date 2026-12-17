@@ -24,7 +24,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { extractStaticModuleSpecifiers } from './typescript-ast.ts';
 
-export interface DeclarationGraph {
+interface DeclarationGraph {
   /** Package-relative declaration files reachable from the public type roots. */
   reached: string[];
   /** Reachable relative edges that resolved to no declaration file. */

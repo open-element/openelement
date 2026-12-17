@@ -34,6 +34,32 @@ async function noteRowCount(request: APIRequestContext): Promise<number> {
   return (html.match(/<li><a href="\/notes\/[^"]+">/g) ?? []).length;
 }
 
+test(
+  'the server renders home and the current notes',
+  { tag: '@packed' },
+  async ({ request, browserName }) => {
+    const home = await request.get('/');
+    expect(home.status()).toBe(200);
+    const html = await home.text();
+    for (const marker of [
+      '<index-page',
+      'shadowrootmode="open"',
+      'id="home-marker"',
+      'app-flow-native home',
+    ])
+      expect(html).toContain(marker);
+    const list = await request.get('/notes');
+    expect(list.status()).toBe(200);
+    const body = await list.text();
+    expect(body).toContain('app-flow-native notes');
+    for (const title of ['Seed note one', 'Seed note two']) expect(body).toContain(title);
+    if (process.env.OE_PACKED_SERVER_PORT && browserName === 'chromium') {
+      expect(html).toContain('build-count=2');
+      expect(body).toContain('note-count=2');
+    }
+  },
+);
+
 test.describe('SSR and native claim', () => {
   test('JS disabled: /notes is a full-document SSR render of both seed notes', async ({
     browser,
@@ -61,30 +87,104 @@ test.describe('SSR and native claim', () => {
     await context.close();
   });
 
-  test('JS on: each note renders exactly once and the island activates in place', async ({
-    page,
-  }) => {
-    await page.goto('/notes');
-    // No duplicated SSR+CSR render: exactly one occurrence per seed note.
-    await expect(page.getByText('Seed note one', { exact: true })).toHaveCount(1);
-    await expect(page.getByText('Seed note two', { exact: true })).toHaveCount(1);
-
-    // The island shows the server render ('0'), then activates: clicks patch
-    // the existing DSD nodes in place.
-    const button = page.locator('note-counter #increment');
-    const count = page.locator('note-counter #count');
-    await expect(count).toHaveText('0');
-    const ssrCount = await count.elementHandle();
-    await button.click();
-    await expect(count).toHaveText('1');
-    await button.click();
-    await expect(count).toHaveText('2');
-    const activeCount = await count.elementHandle();
-    expect(await ssrCount!.evaluate((node, candidate) => node === candidate, activeCount)).toBe(
-      true,
-    );
-  });
+  test(
+    'JS on: each note renders exactly once and the island activates in place',
+    { tag: '@packed' },
+    async ({ page, browserName }) => {
+      // Vite's first dependency optimization may reload the page. Stabilize the
+      // dev server before measuring document requests on a cold client.
+      if (process.env.OE_PACKED_VARIANT === 'dev' && browserName === 'chromium') {
+        test.setTimeout(180_000);
+        await page.goto('/notes');
+        await expect(async () => {
+          const handle = await page.locator('note-counter #count').elementHandle({ timeout: 5000 });
+          await page.waitForTimeout(3000);
+          expect(
+            await handle!.evaluate((node) => node.isConnected && node.textContent === '0'),
+          ).toBe(true);
+        }).toPass({ timeout: 120_000 });
+      }
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/*', async (route) => {
+        if (route.request().resourceType() === 'script') await held;
+        await route.continue();
+      });
+      const count = page.locator('note-counter #count');
+      let navigations = 0;
+      let loads = 0;
+      const original = await (async () => {
+        try {
+          await page.goto('/notes', { waitUntil: 'commit' });
+          page.on('request', (request) => {
+            if (
+              request.isNavigationRequest() &&
+              request.resourceType() === 'document' &&
+              request.frame() === page.mainFrame()
+            )
+              navigations++;
+          });
+          await expect(count).toHaveText('0');
+          const ssr = await count.elementHandle();
+          expect(await page.evaluate(() => customElements.get('note-counter') === undefined)).toBe(
+            true,
+          );
+          return ssr!;
+        } finally {
+          release();
+        }
+      })();
+      await page.waitForLoadState('load');
+      page.on('load', () => {
+        loads++;
+      });
+      await page.evaluate(() => customElements.whenDefined('note-counter').then(() => undefined));
+      for (const name of ['Seed note one', 'Seed note two'])
+        await expect(page.getByText(name, { exact: true })).toHaveCount(1);
+      const button = page.locator('note-counter #increment');
+      for (const value of ['1', '2']) {
+        await button.click();
+        await expect(count).toHaveText(value);
+      }
+      expect(
+        await original.evaluate((node, current) => node === current, await count.elementHandle()),
+      ).toBe(true);
+      expect({ navigations, loads }).toEqual({ navigations: 0, loads: 0 });
+    },
+  );
 });
+
+for (const status of [422, 303] as const) {
+  test(
+    'POST /notes/new returns ' + status + ' and dispatches once',
+    { tag: '@packed' },
+    async ({ request }) => {
+      const before = await actionCount(request);
+      const title = 'Created over HTTP';
+      const response = await request.post('/notes/new', {
+        form: {
+          intent: 'create',
+          body: 'from the request client',
+          ...(status === 303 ? { title } : {}),
+        },
+        maxRedirects: 0,
+      });
+      expect(response.status()).toBe(status);
+      expect(response.headers()['x-action-count']).toBe(String(before + 1));
+      if (status === 422) {
+        expect(await response.text()).toContain('title must be at least 3 characters');
+        return;
+      }
+      const location = response.headers().location!;
+      expect(location).toMatch(/^\/notes\/note-\d+\?created=1$/);
+      const detail = await request.get(location);
+      expect(detail.status()).toBe(200);
+      expect(await detail.text()).toContain(title);
+    },
+  );
+}
 
 test.describe('create flow (JS on)', () => {
   test('title typed into the server shadow form survives page-root activation', async ({
@@ -272,23 +372,25 @@ test.describe('submitter name/value', () => {
 // build-time canonical; neither 404 channel emits a canonical.
 
 test.describe('resolved document (#1326)', () => {
-  test('detail head resolves from loader data: title, canonical, hreflang alternates', async ({
-    request,
-  }) => {
-    const response = await request.get('/notes/seed-1');
-    expect(response.ok()).toBe(true);
-    const html = await response.text();
-    expect(html).toContain('<title>app-flow-native fixture — Seed note one</title>');
-    expect(html).toContain(
-      '<link rel="canonical" href="https://fixture.example.test/notes/seed-1">',
-    );
-    expect(html).toContain(
-      '<link rel="alternate" href="https://fixture.example.test/notes/seed-1" hreflang="en">',
-    );
-    expect(html).toContain(
-      '<link rel="alternate" href="https://fixture.example.test/zh/notes/seed-1" hreflang="zh">',
-    );
-  });
+  test(
+    'detail head resolves from loader data: title, canonical, hreflang alternates',
+    { tag: '@packed' },
+    async ({ request }) => {
+      const response = await request.get('/notes/seed-1');
+      expect(response.ok()).toBe(true);
+      const html = await response.text();
+      expect(html).toContain('<title>app-flow-native fixture — Seed note one</title>');
+      expect(html).toContain(
+        '<link rel="canonical" href="https://fixture.example.test/notes/seed-1">',
+      );
+      expect(html).toContain(
+        '<link rel="alternate" href="https://fixture.example.test/notes/seed-1" hreflang="en">',
+      );
+      expect(html).toContain(
+        '<link rel="alternate" href="https://fixture.example.test/zh/notes/seed-1" hreflang="zh">',
+      );
+    },
+  );
 
   test('the static home page carries its build-time canonical', async ({ request }) => {
     const response = await request.get('/');
@@ -297,12 +399,14 @@ test.describe('resolved document (#1326)', () => {
     expect(html).toContain('<link rel="canonical" href="https://fixture.example.test/">');
   });
 
-  test('neither 404 channel emits a canonical link', async ({ request }) => {
+  test('neither 404 channel emits a canonical link', { tag: '@packed' }, async ({ request }) => {
     const loaderMiss = await request.get('/notes/does-not-exist');
     expect(loaderMiss.status()).toBe(404);
+    expect(await loaderMiss.text()).toContain('note not found');
     expect(await loaderMiss.text()).not.toContain('rel="canonical"');
     const unmatched = await request.get('/definitely-not-a-route');
     expect(unmatched.status()).toBe(404);
+    expect(await unmatched.text()).toContain('app-flow-native styled not found');
     expect(await unmatched.text()).not.toContain('rel="canonical"');
   });
 

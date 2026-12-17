@@ -14,7 +14,7 @@ import {
   failAt,
 } from '../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { typescriptParser } from '../src/internal/compiler/semantic-core/parse-module.ts';
-import type { Lowering } from '../src/internal/compiler/semantic-core/lower-program.ts';
+import type { Lowering } from '../src/internal/compiler/semantic-core/lower-program-core.ts';
 
 const FILE = '/proj/app/server/card.tsx';
 

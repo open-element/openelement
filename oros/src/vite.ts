@@ -1,9 +1,20 @@
 import { resolve, sep } from 'node:path';
 
 import type { Plugin } from 'vite';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 /** Run on the host Vite server, including when Router owns serving and HMR. */
-export function watchContent(paths: string[], build: () => Promise<void>): Plugin {
+async function refreshApplication() {
+  const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
+  await promisify(execFile)(process.execPath, [cli, 'content']);
+}
+
+export function watchContent(
+  paths: string[],
+  build: () => Promise<void> = refreshApplication,
+): Plugin {
   const roots = paths.map((path) => resolve(path));
   return {
     name: 'oros:content',

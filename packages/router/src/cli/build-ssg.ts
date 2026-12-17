@@ -39,7 +39,7 @@ import {
   createRecipeModuleGraphHost,
   recipeModuleGraphPlugin,
 } from '../vite/internal/recipe-module-graph-plugin.ts';
-import { serverStyleAssetPlugin } from '../vite/internal/style-assets.ts';
+import { serverStyleAssetPlugin } from '../vite/internal/style-assets-server-build.ts';
 import { resolveViteServerComponentSource } from '../vite/internal/server-component-host.ts';
 import { normalizeViteAliases } from '../vite/alias-utils.ts';
 import { CHUNK_SIZE_WARNING_LIMIT_KB } from '../vite/internal/paths.ts';

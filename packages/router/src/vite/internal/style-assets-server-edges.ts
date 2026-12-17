@@ -1,10 +1,6 @@
 // Module split (ADR-0189): this module owns the SERVER-RENDERED style-edge pass — the walk of the server-rendered module graph that registers each module's compiler admission facts (authored `.css` edges and statically admitted class candidates) and emits the discovered sheets through the client build's ONE emission state. The boundary is the server-rendered roots: it reads their sources and never imports server-only JavaScript into a client bundle.
 /**
  * style-assets — the server-rendered style-edge discovery pass.
- *
- * Extracted from `style-assets.ts` (1421 lines) by the Alpha18 size pass:
- * the style-edge protocol is unchanged, only its module boundary moved. See
- * that entry module for the full contract.
  */
 import type { RegisteredStyleRequest } from './style-requests.ts';
 import { BuildEnvironment, createIdResolver, type Plugin } from 'vite';
@@ -25,7 +21,7 @@ import { findBuildWorkspaceRootOrUndefined } from '../workspace-alias.ts';
 import { islandStyleDeclarations } from './island-style-declarations.ts';
 import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
 import { readPageLocalGeneratedSite } from './component-declaration.ts';
-import { owningPackageName, packageNameAt } from './package-identity.ts';
+import { owningPackageName, packageNameAt } from '@openelement/compiler/internal/package-identity';
 import type { StyleAssetEmission, StyleAssetEmitContext } from './style-assets-edge.ts';
 import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 import { scanSourcesForProject, type ModuleScanSources } from './scan-module-sources.ts';

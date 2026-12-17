@@ -1,6 +1,7 @@
 {
   "name": "openelement-url-pattern-list-audit",
   "private": true,
+  "type": "module",
   "version": "0.0.0",
   "description": "Lockfile fixture for npm registry signature and provenance verification.",
   "dependencies": {

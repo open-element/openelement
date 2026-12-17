@@ -4,40 +4,27 @@
   "version": "1.0.0-alpha.20",
   "type": "module",
   "scripts": {
-    "pack": "node ../repo/run-in.ts --root ../.. -- node tools/release/publish-npm.ts pack",
-    "pack:dry-run": "node ../repo/run-in.ts --root ../.. -- node tools/release/publish-npm.ts pack:dry-run",
-    "package-artifacts:check:prepacked": "node ../repo/run-in.ts --root ../.. -- node tools/release/check-package-artifacts.ts --prepacked",
-    "registry-drift:check": "node ../repo/run-in.ts --root ../.. -- node tools/release/registry-drift-check.ts",
-    "sync:registry": "node ../repo/run-in.ts --root ../.. -- node tools/release/registry-sync.ts",
-    "pack-surface:check": "node ../repo/run-in.ts --root ../.. -- node tools/release/pack-surface.ts",
-    "publish:npm": "node ../repo/run-in.ts --root ../.. -- node tools/release/publish-npm.ts publish:npm",
-    "publish:npm:dry-run": "node ../repo/run-in.ts --root ../.. -- node tools/release/publish-npm.ts publish:npm:dry-run",
-    "consumer:packaged": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-starter.ts --with-ui",
-    "consumer:packaged-element": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-element.ts",
-    "oros:dry-run": "node ../repo/run-in.ts --root ../.. -- node tools/release/oros-dry-run.ts",
-    "oros:pack": "node ../repo/run-in.ts --root ../.. -- node oros/scripts/stage.js",
-    "consumer:packaged-site": "node consumer-packaged-site.ts",
-    "consumer:mixed-versions": "node consumer-mixed-versions.ts",
-    "consumer:packaged-oros-site": "node consumer-packaged-oros-site.ts",
-    "consumer:packaged-oros": "node consumer-packaged-oros.ts",
-    "consumer:packaged-router": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-router.ts && node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packed-dev-signal.ts",
-    "consumer:packaged-ui": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-ui.ts",
-    "consumer:packaged-ui-app": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-ui-app.ts",
-    "reference-payload:check": "node ../repo/run-in.ts --root ../.. -- node tools/release/check-reference-payload.ts",
-    "graph:check": "node ../repo/run-in.ts --root ../.. -- node tools/release/check-package-graph.ts",
-    "consumer:packaged-app": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-native.ts",
+    "pack": "cd ../.. && node tools/release/publish-npm.ts pack",
+    "pack:dry-run": "cd ../.. && node tools/release/publish-npm.ts pack:dry-run",
+    "publish:npm": "cd ../.. && node tools/release/publish-npm.ts publish:npm",
+    "publish:npm:dry-run": "cd ../.. && node tools/release/publish-npm.ts publish:npm:dry-run",
+    "consumer:packaged-router": "node consumer-packaged-router.ts && node consumer-packed-dev-signal.ts",
     "gate:packed": "node ../repo/gate.ts --descriptor packed",
-    "gate:packed:publish-dry-run": "node ../repo/gate.ts --descriptor packed-publish-dry-run",
-    "typecheck": "node ../repo/run-in.ts --root ../.. -- tsc --noEmit -p tools/tsconfig.json",
-    "test": "node ../repo/run-in.ts --root ../.. -- vitest run --project tools",
-    "consumer:packaged-unocss": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-unocss.ts",
-    "consumer:packaged:build-only": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-starter.ts --build-only"
+    "gate:packed:publish-dry-run": "node ../repo/gate.ts --descriptor packed-publish-dry-run"
   },
   "dependencies": {
-    "@openelement/protocol": "workspace:*"
+    "@openelement/protocol": "workspace:*",
+    "exsolve": "1.1.3"
   },
   "devDependencies": {
+    "@openelement/element": "workspace:*",
+    "@playwright/test": "1.59.1",
     "@types/node": "26.5.0",
-    "typescript": "6.0.3"
+    "@types/semver": "7.8.0",
+    "playwright": "1.59.1",
+    "semver": "7.8.5",
+    "typescript": "6.0.3",
+    "vite": "8.1.6",
+    "yaml": "2.9.1"
   }
 }

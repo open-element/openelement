@@ -1,21 +1,22 @@
 /** The per-read props record of one component reference (extracted seam). */
+import { type EmitState } from './emission-state.ts';
 import {
-  type EmitState,
   type SpanLike,
   diag,
   push,
+  pushParts,
+  readsEntryLocal,
+  registerRefresh,
+} from './emission-text.ts';
+import {
   recordFor,
   declareReads,
   dependencyNames,
   type Dependency,
   emitDependencySubscriptions,
-  pushParts,
   componentPropAdmitted,
-  IDENTIFIER_PATTERN,
-  INTERNAL_PREFIX,
-  readsEntryLocal,
-  registerRefresh,
-} from './emission.ts';
+} from './emission-dependencies.ts';
+import { IDENTIFIER_PATTERN, INTERNAL_PREFIX } from './emission-names.ts';
 import {
   type FunctionModelComponent,
   type FunctionModelAttribute,

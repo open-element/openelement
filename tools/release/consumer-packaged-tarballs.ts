@@ -1,17 +1,17 @@
 /**
  * consumer-packaged-tarballs.ts — the packed-tarball resolution/freshness guard
  * and the scratch-consumer project generators of the packed-artifact consumer
- * harness (tools/release/consumer-packaged-shared.ts).
+ * harness (tools/release/consumer-packaged-native.ts).
  */
 
 import { DEV_SERVER_STARTER_PIN, HONO_STARTER_PIN } from '../../packages/create/src/version.ts';
 import { stat } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
-import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { readPackages } from '../lib/package-graph.ts';
-import { formatPnpmOverrides } from '../repo/starter-pnpm-config.ts';
+import { formatPnpmOverrides } from './starter-pnpm-config.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
-import { spawnCommand } from '../repo/node-command.ts';
+import { spawnCommand } from '../lib/node-command.ts';
 import { repoRoot } from './consumer-packaged-process.ts';
 
 export interface PackedAppTarball {
@@ -31,7 +31,7 @@ interface HeadCommit {
  * Fail-closed: a checkout without readable git history cannot prove the
  * tarballs correspond to it, so the consumer leg refuses to run.
  */
-export async function readHeadCommit(): Promise<HeadCommit> {
+async function readHeadCommit(): Promise<HeadCommit> {
   let result: Awaited<ReturnType<typeof spawnCommand>>;
   try {
     result = await spawnCommand('git', {

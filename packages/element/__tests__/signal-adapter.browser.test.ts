@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { expect, test } from 'vitest';
 import { build } from 'vite';
 
-const entry = fileURLToPath(new URL('../src/internal/signal/framework.ts', import.meta.url));
+const entry = fileURLToPath(new URL('../src/internal/signal/preact-engine.ts', import.meta.url));
 
 test('bundled component updates computed state and disposes its effect', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-signal-component-'));

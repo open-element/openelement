@@ -1,6 +1,7 @@
 import type { FunctionModelList } from '../../semantic-core/function-frontend.ts';
 import { isAbsoluteModulePath, toPosixModulePath } from '../../vite-module-path.ts';
-import { type EmitState, nextName, push } from './emission.ts';
+import { type EmitState } from './emission-state.ts';
+import { nextName, push } from './emission-text.ts';
 
 /** Invoke the native mapper once so sparse indexes and indexed accesses follow JavaScript. */
 export function openListInput(

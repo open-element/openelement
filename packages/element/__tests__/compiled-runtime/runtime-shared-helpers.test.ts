@@ -8,7 +8,7 @@ import * as leaf from '../../src/internal/compiled/leaf-runtime.ts';
 import { bindSignalWrites, guardUpdate } from '../../src/internal/compiled/runtime/bindings.ts';
 import { runtimeProbe } from '../../src/internal/compiled/runtime/observability.ts';
 import * as values from '../../src/internal/compiled/runtime/values.ts';
-import { signal } from '../../src/internal/signal/framework.ts';
+import { signal } from '../../src/internal/signal/preact-engine.ts';
 import { createTestEngine } from './test-engine.ts';
 
 test('the generated leaf entry exports the canonical value helpers', () => {

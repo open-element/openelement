@@ -8,7 +8,7 @@
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
-import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { sha256HexSync } from '../lib/deterministic-tar.ts';
 import { ROUTER_BIN_ENTRY } from '../lib/vp-pack-entries.ts';
 
@@ -131,7 +131,7 @@ export interface PackedMetadata {
 
 /**
  * Expected published metadata for a package, and the single source the
- * coordinator writes from. tools/release/pack-surface.ts re-reads the packed
+ * coordinator writes from. tools/release/check-package-artifacts.ts re-reads the packed
  * tarball against this, so an added package cannot ship half-declared
  * metadata.
  */
@@ -185,7 +185,7 @@ export const CREATE_BIN: Record<string, string> = {
  * that puts the module in the packed payload, so the manifest can never
  * name a file the pack did not emit.
  */
-export const ROUTER_BIN: Record<string, string> = {
+const ROUTER_BIN: Record<string, string> = {
   openelement: `./${ROUTER_BIN_ENTRY.replace(/\.ts$/, '.js')}`,
   // The short alias the starter's scripts run (`oe build` / `oe start`,
   // #1633): the same dispatcher entry as the long spelling, mirroring the
@@ -197,7 +197,7 @@ export const ROUTER_BIN: Record<string, string> = {
  * The npm bins the packed artifacts expose (post-pack manifest mutation
  * below), keyed by package name.
  */
-export const PACKAGE_BINS: Record<string, Record<string, string> | undefined> = {
+const PACKAGE_BINS: Record<string, Record<string, string> | undefined> = {
   // The `openelement` lifecycle bin: the generated project's scripts run
   // `oe build` / `oe start` (the short alias) through the `.bin` shim npm
   // materializes at install time, never a path into the installed tree. One
@@ -213,7 +213,7 @@ export const PACKAGE_BINS: Record<string, Record<string, string> | undefined> = 
  * proof is enforced by assertOnlyApprovedManifestChanges at pack time and
  * documented in the internal pack post-processing notes (not published).
  */
-export const APPROVED_MANIFEST_MUTATIONS: ReadonlySet<string> = new Set([
+const APPROVED_MANIFEST_MUTATIONS: ReadonlySet<string> = new Set([
   'type',
   'repository',
   'homepage',

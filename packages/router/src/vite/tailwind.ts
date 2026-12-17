@@ -10,6 +10,7 @@
  * resetting the document.
  */
 
+import { resolveModulePath } from 'exsolve';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'pathe';
 import type { Plugin } from 'vite';
@@ -324,7 +325,6 @@ export async function compileComponentStyleSheet(
 async function loadOfficialCompiler(): Promise<{
   compile: (css: string, options: Record<string, unknown>) => Promise<OfficialCompiler>;
 }> {
-  const { createRequire } = await import('node:module');
   const { pathToFileURL } = await import('node:url');
   let peerEntry: string;
   try {
@@ -337,10 +337,10 @@ async function loadOfficialCompiler(): Promise<{
       { cause: cause instanceof Error ? cause : undefined },
     );
   }
-  const require = createRequire(peerEntry);
+
   let compilerEntry: string;
   try {
-    compilerEntry = require.resolve('@tailwindcss/node');
+    compilerEntry = resolveModulePath('@tailwindcss/node', { from: peerEntry, cache: false });
   } catch (cause) {
     throw buildError(
       PresetErrorCode.TAILWIND_UNRESOLVABLE,

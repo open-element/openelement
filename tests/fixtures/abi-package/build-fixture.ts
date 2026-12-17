@@ -25,7 +25,8 @@
  * shipped consumer validator run before this wrapper sees the directory.
  */
 
-import { spawnCommandSync } from '../../../tools/repo/node-command.ts';
+import { parseTarGz } from '../../../tools/lib/tarball-inspect.ts';
+import { spawnCommandSync } from '../../../tools/lib/node-command.ts';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -64,30 +65,12 @@ function sha256(file: string): string {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
-function tarballFiles(tarball: string): string[] {
-  // Cross-platform subprocesses: on Windows npm/tar are .cmd/.exe shims that a
-  // raw CreateProcess spawn cannot always resolve, so both go through the
-  // repo's win32-aware helper (the Windows ABI gate failed with
-  // `spawnSync npm ENOENT` from the raw spawns this replaces).
-  const tar = spawnCommandSync('tar', { args: ['-tzf', tarball], stdin: 'null' });
-  const listing = new TextDecoder().decode(tar.stdout);
-  // Windows tar emits CRLF; a bare '\n' split leaves a trailing '\r' on every
-  // entry, so `dist/leaf.js\r` never matches the expected `dist/leaf.js` and
-  // the Windows ABI gate failed with 'the fixture tarball misses dist/leaf.js'.
-  return listing
-    .split(/\r?\n/)
-    .map((line) => line.replace(/\r$/, ''))
-    .filter((line) => line.length > 0)
-    .map((line) => line.replace(/^package\//, ''))
-    .filter((line) => !line.endsWith('/'));
-}
-
 /**
  * Stage the fixture package under `outputDir` and pack its tarball there.
  * Deterministic outputs for one author input: the metadata rows are produced by
  * the producer from the compiler's own return values, never hand-typed here.
  */
-export function buildFixturePackage(outputDir: string): StagedFixturePackage {
+export async function buildFixturePackage(outputDir: string): Promise<StagedFixturePackage> {
   const packageRoot = join(outputDir, 'leaf-kit');
   rmSync(packageRoot, { recursive: true, force: true });
   const built = buildComponentPackage({ root: LEAF_KIT_DIR, outDir: packageRoot });
@@ -118,7 +101,9 @@ ${decoder.decode(npmPack.stderr)}`,
     outputDir,
     `${PACKAGE_NAME.replace('@', '').replace('/', '-')}-${PACKAGE_VERSION}.tgz`,
   );
-  const files = tarballFiles(tarball);
+  const files = (await parseTarGz(readFileSync(tarball)))
+    .filter((entry) => entry.type === 'file')
+    .map((entry) => entry.path.replace(/^package\//, ''));
   if (
     files.some((file) => file.endsWith('.tsx') || (file.endsWith('.ts') && !file.endsWith('.d.ts')))
   ) {
@@ -166,7 +151,7 @@ ${decoder.decode(npmPack.stderr)}`,
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const outputDir = resolve(process.argv[2] ?? join(FIXTURE_DIR, '.staged'));
   mkdirSync(outputDir, { recursive: true });
-  const staged = buildFixturePackage(outputDir);
+  const staged = await buildFixturePackage(outputDir);
   console.log(
     `PASS fixture package — ${staged.manifest.components.length} component rows, ` +
       `${staged.tarballFiles.length} tarball entries, sha256 ${staged.tarballSha256}`,

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { errorCodes } from '../app/data/_generated-error-codes.ts';
+import { errorCodes } from '../app/data/diagnostics.ts';
 import { recoveryFor } from '../app/site-ui/error-recovery.ts';
 
 for (const { prefix, next, expected, evidence } of [

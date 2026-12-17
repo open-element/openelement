@@ -95,7 +95,7 @@ Compliance lands in two forms, in order:
      deleted.
    - **The color scope is sealed**: role tokens resolve only from the
      `packages/ui` `theme.css` role table, enforced by
-     `@openelement/www#check:theme-tokens`. When authoring outside the
+     `tools/repo/check-site-theme-tokens.ts`. When authoring outside the
      table is impossible, the parallel color copies are deleted.
 
 ## Consequences

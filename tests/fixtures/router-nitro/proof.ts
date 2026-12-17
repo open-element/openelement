@@ -11,9 +11,9 @@ import {
   checkPackagedPublicFiles,
   checkPublishOutput,
 } from '../../../packages/router/src/vite/internal/publish-manifest.ts';
-import { assertCompatibilityDate } from '../../../tools/lib/compatibility-date.ts';
-import { runCaptured } from '../../../tools/lib/process.ts';
+import { runCaptured } from '../../../tools/lib/node-command.ts';
 import {
+  assertCompatibilityDate,
   NITRO_COMPATIBILITY_DATE,
   NITRO_VERSION,
 } from '../../../tools/release/nitro-compatibility.ts';

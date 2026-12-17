@@ -16,14 +16,18 @@ import {
   abortInstancePass,
   beginInstancePass,
   endInstancePass,
+} from '../../src/internal/compiled/runtime/instance-ledger-passes.ts';
+import {
   INSTANCE_LEDGER_REENTRANT,
   INSTANCE_LEDGER_ROLLBACK,
   INSTANCE_LEDGER_STATE,
+} from '../../src/internal/compiled/runtime/instance-ledger-core.ts';
+import {
   releaseChildInstance,
   releaseRetainedChildren,
   releaseUnderStructuralScope,
   retainChildInstance,
-} from '../../src/internal/compiled/runtime/instance-ledger.ts';
+} from '../../src/internal/compiled/runtime/instance-ledger-retention.ts';
 import { thrownBy, codedFailure } from './instance-ledger-testlib.ts';
 
 test('nested ledgers: a retained child owns its ledger and teardown cascades resources', () => {

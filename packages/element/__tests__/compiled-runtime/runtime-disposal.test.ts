@@ -18,7 +18,7 @@
 
 import { beforeEach, expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../../tests/lib/vitest-asserts.ts';
-import { signal } from '../../src/internal/signal/framework.ts';
+import { signal } from '../../src/internal/signal/preact-engine.ts';
 import { LifetimeScope } from '../../src/internal/compiled/lifetime-scope.ts';
 import { bindSignalWrites } from '../../src/internal/compiled/runtime/bindings.ts';
 import { createRecipe, insertRecipe } from '../../src/internal/compiled/runtime/recipe.ts';

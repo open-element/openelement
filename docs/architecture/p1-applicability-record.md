@@ -33,7 +33,7 @@ vp run --no-cache test:p1
 To check additional production or installed-consumer artifacts:
 
 ```sh
-vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo browser-graph:check <artifact-path>
+node tools/repo/check-browser-entry-graph.ts <artifact-path>
 ```
 
 Record the actual build command, the clean candidate SHA, the artifact path, the checker result and the scope of the consumer. The browser graph observer is report-only in the build. The separate checker records the verdict, and the release decision requires the complete set of applicable evidence. [Historical applicability audit and measurements](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/p1-applicability-record.md)

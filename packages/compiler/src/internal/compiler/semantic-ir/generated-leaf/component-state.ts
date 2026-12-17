@@ -2,17 +2,11 @@ import type { EmissionHelpers } from './runtime-imports.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
-import { componentProjectsChildren, declaredRecipeIdSet, textSlotOrdinals } from './structure.ts';
-import {
-  type LeafEmissionContext,
-  type ExpressionPlacement,
-  type EmitState,
-  type RetentionPlan,
-  INTERNAL_PREFIX,
-  MOUNT_SCOPE,
-  MOUNT_HOST,
-  SSR_CHILDREN_RENDER,
-} from './emission.ts';
+import { componentProjectsChildren, textSlotOrdinals } from './structure-emission-view.ts';
+import { declaredRecipeIdSet } from './structure-claimability.ts';
+import { type LeafEmissionContext } from './emission-context.ts';
+import { type ExpressionPlacement, type EmitState, type RetentionPlan } from './emission-state.ts';
+import { INTERNAL_PREFIX, MOUNT_SCOPE, MOUNT_HOST, SSR_CHILDREN_RENDER } from './emission-names.ts';
 
 /**
  * M08-1b dynamic SSR producer. This is the emitted form for a component whose

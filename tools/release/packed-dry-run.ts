@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
-import { runCaptured } from '../lib/process.ts';
+import { runCaptured } from '../lib/node-command.ts';
 import { readPackedCandidate } from './publish-npm-candidate.ts';
 
 export async function cleanPackedSource(repoRoot: string): Promise<string> {

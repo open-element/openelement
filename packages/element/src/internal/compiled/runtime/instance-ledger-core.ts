@@ -2,12 +2,6 @@
  * The instance ledger's bookkeeping core: the two weak registries (owner ->
  * ledger, structural owner -> released entries), the ledger/entry record
  * shapes, the internal error identity and the ledger lookup/index helpers.
- *
- * Split out of `instance-ledger.ts` (Alpha18 wave-5 size pass); every
- * declaration below is the original file's text, moved verbatim (only the
- * export keywords were added so the sibling modules can read the state they
- * share). It imports nothing from the family, so retention and the pass
- * bracket can both build on it without a cycle.
  */
 import {
   KernelErrorCode,

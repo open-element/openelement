@@ -33,18 +33,11 @@ import {
   textSlotOrdinals,
   textOrdinal,
   emissionNodes,
-} from './structure.ts';
-import {
-  type EmitState,
-  recordFor,
-  declareReads,
-  pushParts,
-  nextName,
-  push,
-  diag,
-  INTERNAL_PREFIX,
-  IDENTIFIER_PATTERN,
-} from './emission.ts';
+} from './structure-emission-view.ts';
+import { type EmitState } from './emission-state.ts';
+import { recordFor, declareReads } from './emission-dependencies.ts';
+import { pushParts, nextName, push, diag } from './emission-text.ts';
+import { INTERNAL_PREFIX, IDENTIFIER_PATTERN } from './emission-names.ts';
 import { emitSsrComponentRef } from './server-component.ts';
 import { literalText } from './server-static.ts';
 import { closeListInput, openListInput } from './list-input-emission.ts';

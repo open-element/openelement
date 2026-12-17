@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { buildErrorCodes, collectRuntimeCodes } from '../tools/generate-error-codes.ts';
+import { buildErrorCodes, collectRuntimeCodes } from '../../tools/repo/error-codes.ts';
 
 // This integration test parses sources across every retained package under coverage.
 test('/errors discovers every exported runtime error-code family', async () => {

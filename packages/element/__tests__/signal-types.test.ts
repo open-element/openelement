@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Signal } from '@openelement/protocol/signal';
-import { signal } from '../src/internal/signal/framework.ts';
+import { signal } from '../src/internal/signal/preact-engine.ts';
 import { isSignalLike } from '../src/internal/signal/types.ts';
 
 test('isSignalLike rejects unbranded value/subscribe impostors (#1092)', () => {

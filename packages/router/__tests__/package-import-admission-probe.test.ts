@@ -27,6 +27,7 @@
  *
  * Set OE_KEEP_FIXTURE=1 to keep the temp apps for inspection.
  */
+import { extractTarGz } from '../../../tools/lib/tarball-inspect.ts';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import {
@@ -122,10 +123,8 @@ async function installUi(appDir: string, layout: InstallLayout): Promise<void> {
     });
     const tarball = (await readdir(staging)).find((name) => name.endsWith('.tgz'));
     if (tarball === undefined) throw new Error('npm pack produced no tarball');
-    mkdirSync(dest, { recursive: true });
-    execFileSync('tar', ['xzf', join(staging, tarball), '--strip-components=1', '-C', dest], {
-      stdio: 'pipe',
-    });
+    await extractTarGz(await readFile(join(staging, tarball)), staging);
+    cpSync(join(staging, 'package'), dest, { recursive: true });
     await stageCompiledManifest(dest);
   } finally {
     rmSync(staging, { recursive: true, force: true });

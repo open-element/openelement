@@ -15,10 +15,10 @@ import {
   type ResolvedRead,
   type SourceSpan,
 } from '../../semantic-core/scope-resolution.ts';
-import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
+import type { ExternalComponentTarget } from '../generated-leaf/emission-context.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
-import type { ExpressionPlacement } from '../generated-leaf/emission.ts';
+import type { ExpressionPlacement } from '../generated-leaf/emission-state.ts';
 import type { LeafModulePreamble } from '../generated-leaf/generate.ts';
 import { findDefaultExport } from './site.ts';
 import { diagnosticAt, hasModifier } from './site-syntax.ts';

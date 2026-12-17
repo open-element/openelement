@@ -1,6 +1,6 @@
 /**
  * Framework-root declaration-surface boundary (#1607 follow-up): the packed
- * declaration walker (tools/release/consumer-packaged-shared.ts
+ * declaration walker (tools/release/consumer-packaged-graphs.ts
  * `walkPackedDeclarations`, run by the packed-consumer gate's boundary cell)
  * refuses any declaration edge naming Vite from the four Framework Mode
  * entries, and a `skipLibCheck: false` consumer cannot typecheck the root
@@ -18,7 +18,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { dirname, resolve } from 'node:path';
 import ts from 'typescript';
-import { DECLARATION_LEAK_PATTERN } from '../../../tools/release/consumer-packaged-shared.ts';
+import { DECLARATION_LEAK_PATTERN } from '../../../tools/release/consumer-packaged-graphs.ts';
 
 const REPO_ROOT = new URL('../../../', import.meta.url).pathname;
 const ROUTER_SRC = resolve(REPO_ROOT, 'packages/router/src');

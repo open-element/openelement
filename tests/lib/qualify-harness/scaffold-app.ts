@@ -21,7 +21,7 @@
 import { copyFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runStep } from './command-run.ts';
+import { runCommand } from '../../../tools/lib/node-command.ts';
 
 export interface ScaffoldAppOptions {
   /** Directory the project subdirectory is generated into. */
@@ -56,7 +56,8 @@ export function pathFromRoot(root: string | URL, relativePath: string): string {
  * Returns the generated app directory.
  */
 export async function scaffoldApp(options: ScaffoldAppOptions): Promise<string> {
-  await runStep('node', [options.createCli, ...(options.extraArgs ?? []), options.projectName], {
+  await runCommand('node', [options.createCli, ...(options.extraArgs ?? []), options.projectName], {
+    stdin: 'null',
     cwd: options.workDir,
   });
   const appDir = join(options.workDir, options.projectName);

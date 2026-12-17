@@ -5,7 +5,7 @@ import { satisfies, validRange } from 'semver';
 import { topologicalSort, type PackageInfo } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
-import { parseTarGz } from '../repo/tarball-inspect.ts';
+import { parseTarGz } from '../lib/tarball-inspect.ts';
 import { NpmViewError, npmView } from './npm-release-verifier.ts';
 
 type PackageIdentity = Pick<PackageInfo, 'name' | 'version' | 'dir'>;
