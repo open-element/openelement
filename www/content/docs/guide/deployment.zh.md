@@ -98,7 +98,7 @@ npx oe publish --check
 ### Node 服务器
 
 ```bash
-npx nitro@3.0.260610-beta build --preset=node-server
+npx nitro@"3.0.260610-beta" build --preset=node-server
 HOST=127.0.0.1 PORT=4173 node .output/server/index.mjs
 ```
 
@@ -107,14 +107,14 @@ HOST=127.0.0.1 PORT=4173 node .output/server/index.mjs
 ### 请求时路由：经 Nitro 上 Workers
 
 ```bash
-npx nitro@3.0.260610-beta build --preset=cloudflare_module
+npx nitro@"3.0.260610-beta" build --preset=cloudflare_module
 ```
 
 Nitro 将 Worker 模块写入 `.output/server/index.mjs`，将校验过的静态文件写入 `.output/public/`，并生成 `.output/server/wrangler.json`。检查配置是否开启 Node.js 兼容，并确认 `ASSETS` 指向打包后的公开目录。Router 生成的入口从 Nitro 请求中读取 Workers 绑定，使 loader 和 action 可以通过 `ctx.env` 访问它们。
 
 对 `/guestbook` 这样的混合页面，Cloudflare 静态资源路由可能在 Worker 收到 POST 之前返回 405。在 Nitro 配置中将 `cloudflare.wrangler.assets.run_worker_first` 设为混合页面路径列表，例如 `['/guestbook']`。如果 Workers 绑定存在，兜底路由将这些路径的 GET 和 HEAD 转发给 `event.req.runtime.cloudflare.env.ASSETS.fetch(event.req)`，其余方法交给 Router 生成的处理器。如果 Router 声明 `/guestbook` 这类不带尾斜杠的路径，将 `cloudflare.wrangler.assets.html_handling` 设为 `'drop-trailing-slash'`，使页面表单提交到 action 对应的路径。[Cloudflare 静态资源路由](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)
 
-仓库 fixture 用 Wrangler 的本地 workerd 运行时对生成的 Worker 执行 HTTP 验证。取得目标 Cloudflare 账号的部署权限后，从项目根目录运行 `npx nitro@3.0.260610-beta deploy --prebuilt` 部署校验过的产物。在部署后的来源再次运行冒烟脚本，并确认请求时 loader 能读取预期的绑定且响应不包含绑定值。[Router/Nitro fixture](https://github.com/open-element/openelement/tree/main/tests/fixtures/router-nitro)
+仓库 fixture 用 Wrangler 的本地 workerd 运行时对生成的 Worker 执行 HTTP 验证。取得目标 Cloudflare 账号的部署权限后，从项目根目录运行 `npx nitro@"3.0.260610-beta" deploy --prebuilt` 部署校验过的产物。在部署后的来源再次运行冒烟脚本，并确认请求时 loader 能读取预期的绑定且响应不包含绑定值。[Router/Nitro fixture](https://github.com/open-element/openelement/tree/main/tests/fixtures/router-nitro)
 
 ## Dev 服务器
 
