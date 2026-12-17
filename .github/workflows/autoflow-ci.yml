@@ -494,7 +494,6 @@ jobs:
         with:
           name: fixture-gates-failure-artifacts
           path: |
-            tests/fixtures/test-results/**
             tests/fixtures/*/test-results/**
             tests/fixtures/*/e2e/test-results/**
           if-no-files-found: ignore

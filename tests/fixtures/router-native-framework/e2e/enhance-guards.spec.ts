@@ -217,31 +217,27 @@ test.describe('11. plain links keep browser behavior', () => {
 
 test.describe('12. enhanced GET form', () => {
   test('a GET form performs a native navigation (enhance client skips GET)', async ({ page }) => {
-    await page.goto('/playground');
-    await markWindow(page, '__preGet');
-    const requests: { url: string; method: string; actionHeader?: string }[] = [];
-    page.on('request', (r) => {
-      requests.push({
-        url: r.url(),
-        method: r.method(),
-        actionHeader: r.headers()['x-openelement-action'],
-      });
+    await gotoEnhanceReady(page, '/playground');
+    const posts: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST') posts.push(request.url());
     });
-
     await page.fill('#get-q', 'hello');
+    const navigation = page.waitForResponse((response) => {
+      const request = response.request();
+      return (
+        request.isNavigationRequest() &&
+        request.frame() === page.mainFrame() &&
+        /\/playground\?q=hello$/.test(request.url())
+      );
+    });
     await page.click('#get-submit');
-    // Native GET navigation: query lands in the URL and the page reloaded.
-    await page.waitForURL(/\/playground\?q=hello$/);
-    await markerCleared(page, '__preGet');
+    const request = (await navigation).request();
+    expect(request.method()).toBe('GET');
+    expect(request.headers()['x-openelement-action']).toBeUndefined();
+    await expect(page).toHaveURL(/\/playground\?q=hello$/);
     await expect(page.locator('h1')).toHaveText('playground');
-
-    const navigations = requests.filter((r) => r.url.includes('q=hello'));
-    expect(navigations.length).toBeGreaterThan(0);
-    for (const nav of navigations) {
-      expect(nav.method).toBe('GET');
-      expect(nav.actionHeader).toBeUndefined();
-    }
-    expect(requests.filter((r) => r.method === 'POST')).toEqual([]);
+    expect(posts).toEqual([]);
   });
 });
 

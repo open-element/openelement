@@ -59,6 +59,7 @@ const port = fixture === 'router-native-framework' && env.OE_PACKED_SERVER_PORT;
 const webServer = server();
 export default defineConfig({
   testDir,
+  outputDir: join(root, 'test-results'),
   testMatch: staticOnly ? '**/*.spec.ts' : '*.spec.ts',
   testIgnore: fixture === 'router-ui-dogfood' ? 'shadow-tailwind-dev.spec.ts' : [],
   forbidOnly: !!env.CI,
