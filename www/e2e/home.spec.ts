@@ -199,6 +199,22 @@ for (const locale of locales) {
   });
 }
 
+test('larger text keeps mobile header actions within reach', async ({ page }) => {
+  for (const path of ['/', '/zh/']) {
+    await page.goto(path);
+    await page.addStyleTag({ content: 'html { font-size: 125% !important }' });
+    for (const width of [320, 390, 481]) {
+      await page.setViewportSize({ width, height: 640 });
+      const menu = await page.locator('.oe-menu-trigger').boundingBox();
+      expect(menu).toBeTruthy();
+      expect(menu!.x + menu!.width).toBeLessThanOrEqual(width);
+      expect(menu!.width).toBeGreaterThanOrEqual(44);
+      const brand = await page.locator('.oe-brand').boundingBox();
+      expect(Math.abs(brand!.y - menu!.y)).toBeLessThan(12);
+    }
+  }
+});
+
 test('the hero sample never wraps and scrolls instead of breaking the page', async ({ page }) => {
   const defaultSize = await page.locator('html').evaluate((el) => getComputedStyle(el).fontSize);
   for (const width of [2560, 1920, 1440, 1024, 768, 390, 320]) {
