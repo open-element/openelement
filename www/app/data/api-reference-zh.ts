@@ -86,8 +86,6 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/element/src/internal/signal/preact-engine.ts#computed', '根据依赖计算一个只读响应式值。'],
   ['packages/element/src/internal/signal/preact-engine.ts#effect', '运行副作用，并在使用的信号发生变化时重新执行和订阅。'],
   ['packages/element/src/internal/signal/preact-engine.ts#signal', '创建可读写的响应式状态。'],
-  ['packages/element/src/jsx-dev-runtime.ts#Fragment', '只供类型检查使用的 Fragment 标记，运行时执行会抛出错误。'],
-  ['packages/element/src/jsx-dev-runtime.ts#JSX', '供 TypeScript 自动 JSX 转换使用的开发版类型接口。'],
   ['packages/element/src/jsx-dev-runtime.ts#jsxDEV', '为类型检查提供的 JSX 工厂，运行时调用会报错。'],
   ['packages/element/src/jsx-runtime.ts#Fragment', '只供类型检查使用的 Fragment 标记，运行时执行会抛出错误。'],
   ['packages/element/src/jsx-runtime.ts#jsx', '只用于类型检查的 JSX 工厂，运行时调用会抛出错误。'],
