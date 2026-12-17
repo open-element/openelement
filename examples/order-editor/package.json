@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "@openelement/compiler": "1.0.0-alpha.19",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "typescript": "6.0.3",
     "playwright": "1.59.1",
     "@hono/vite-dev-server": ">=0.25.3"

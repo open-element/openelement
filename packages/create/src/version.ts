@@ -24,5 +24,5 @@ export const HONO_STARTER_PIN = '>=5.0.0';
 // Every supported manager applies them at the generated project's root.
 export const DEV_SERVER_DEPENDENCY_OVERRIDES = {
   '@hono/node-server': '2.1.6',
-  minimatch: '11.0.8',
+  minimatch: '11.0.10',
 } as const;

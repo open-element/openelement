@@ -238,7 +238,7 @@ export function writeStockApp(appRoot: string, fixtureTarball: string): StockApp
           '@openelement/compiler': `file:${TARBALLS.compiler}`,
           '@openelement/router': `file:${TARBALLS.router}`,
           '@acme/leaf-kit': `file:${fixtureTarball}`,
-          vite: '8.1.6',
+          vite: '8.1.7',
         },
         devDependencies: {
           '@hono/vite-dev-server': '0.25.3',

@@ -41,7 +41,7 @@
     "postcss": "^8.5.34",
     "postcss-value-parser": "^4.2.0",
     "typescript": "6.0.3",
-    "vite": "8.1.6"
+    "vite": "8.1.7"
   },
   "peerDependencies": {
     "@hono/vite-dev-server": ">=0.25.3",

@@ -14,6 +14,6 @@
     "@openelement/element": ">=1.0.0-alpha.20",
     "@openelement/oros": "0.1.2",
     "@openelement/ui": "workspace:*",
-    "vite": "8.1.6"
+    "vite": "8.1.7"
   }
 }
