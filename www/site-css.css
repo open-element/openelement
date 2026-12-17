@@ -14,11 +14,6 @@ html {
   visibility: visible !important;
 }
 
-/* Grow rem-based type and spacing together on large screens. */
-@media screen and (min-width: 90em) {
-  html { font-size: clamp(100%, 55% + 0.5vw, 150%) }
-}
-
 body {
   background: var(--color-background);
   color: var(--color-foreground);
@@ -97,7 +92,8 @@ html[data-theme="light"],
      accents. */
   --font-mono: 'JetBrains Mono Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace;
   --font-serif: 'Instrument Serif', 'Songti SC', 'Noto Serif CJK SC', serif;
-  --site-container-wide: clamp(77.5rem, 88vw, 104rem);
+  --site-gutter: clamp(1.125rem, 5vw, 8rem);
+  --site-container-wide: calc(100% - 2 * var(--site-gutter));
   --site-container-reading: 47.5rem;
   /* Theme-invariant inks the linked authored layer (www/assets/site-chrome.css)
      consumes by name. That sheet is scanned by the site theme-token gate, so

@@ -200,9 +200,11 @@ for (const locale of locales) {
 }
 
 test('the hero sample never wraps and scrolls instead of breaking the page', async ({ page }) => {
-  for (const width of [1920, 1440, 1024, 768, 390, 320]) {
+  const defaultSize = await page.locator('html').evaluate((el) => getComputedStyle(el).fontSize);
+  for (const width of [2560, 1920, 1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
+    await expect(page.locator('html')).toHaveCSS('font-size', defaultSize);
     const pre = page.locator('.page-home .home-source pre');
     await expect(pre).toBeVisible();
     await expect(pre).toHaveCSS('overflow-x', 'auto');

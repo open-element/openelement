@@ -167,9 +167,13 @@ async function verifyDocumentation(output: string) {
         assert.doesNotMatch(await page.locator('pagefind-results').innerText(), /Terminalnpx/i);
         const desktop = await browser.newPage({ colorScheme: 'light' });
         desktop.setDefaultTimeout(8000);
+        const rootSize = () =>
+          desktop.evaluate(() => getComputedStyle(document.documentElement).fontSize);
+        const defaultSize = await rootSize();
         await desktop.setViewportSize({ width: 1920, height: 1080 });
         await desktop.goto(server.origin + '/');
-        const home = await desktop.locator('.oros-home').boundingBox();
+        assert.equal(await rootSize(), defaultSize);
+        const home = await desktop.locator('.oros-home > ul').boundingBox();
         assert.ok(home && home.width > 1920 * 0.8);
         await desktop.goto(server.origin + '/reference.html');
         const article = await desktop.locator('main').boundingBox();

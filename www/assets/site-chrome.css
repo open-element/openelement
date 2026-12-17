@@ -945,7 +945,6 @@ html:not([data-js]) .home-counter-static {
 /* ─── Homepage body ─────────────────────────────────────────────────────── */
 
 .page-home {
-  --home-gutter: clamp(1.125rem, 3.5vw, 2.5rem);
   --home-rule: var(--site-hairline);
   --home-rule-strong: var(--site-hairline-strong);
   background: var(--site-ground);
@@ -956,7 +955,7 @@ html:not([data-js]) .home-counter-static {
 }
 
 .page-home .home-width {
-  width: min(100% - 2 * var(--home-gutter), var(--site-container-wide));
+  width: var(--site-container-wide);
   margin-inline: auto;
 }
 
@@ -1054,7 +1053,7 @@ html:not([data-js]) .home-counter-static {
 
 .page-home h1 {
   margin: 1.4rem 0 0;
-  font-size: clamp(3.25rem, 6.1vw, 4.75rem);
+  font-size: clamp(3.25rem, 5.5vw, 6.5rem);
   font-weight: 560;
   line-height: 0.98;
   letter-spacing: -0.02em;
@@ -1069,7 +1068,7 @@ html:not([data-js]) .home-counter-static {
 /* CJK has no Latin sidebearings: the display tracking and 0.98 leading that
    suit Inter's h1 make 生/能/力 nearly touch at 65px. */
 .page-home h1:lang(zh) {
-  font-size: clamp(2.75rem, 5.4vw, 4.5rem);
+  font-size: clamp(2.75rem, 5vw, 6rem);
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
@@ -2291,18 +2290,18 @@ open-source-toggle:defined .home-source-toggle {
   }
 
   .page-home .home-intro {
-    width: min(100% - 2 * var(--home-gutter), var(--site-container-wide));
+    width: var(--site-container-wide);
     margin-inline: auto;
     padding-block: 2.75rem 0;
   }
 
   .page-home .home-window {
-    width: min(100% - 2 * var(--home-gutter), var(--site-container-wide));
+    width: var(--site-container-wide);
     margin: 2.5rem auto 0;
   }
 
   .page-home .home-gloss {
-    width: min(100% - 2 * var(--home-gutter), var(--site-container-wide));
+    width: var(--site-container-wide);
     margin: 2.5rem auto 0;
   }
 
@@ -2415,10 +2414,9 @@ open-reading-shell {
   display: block;
 }
 
-/* Long-form Markdown uses one measure for its intro, sections and pager.
-   Registry and project shells keep their wider tracks for structured content. */
-open-reading-shell:has(.reading-body > slot > .article-content) {
-  --reading-measure: clamp(40rem, 46vw, 48rem);
+/* Keep prose readable while examples and tables use the full track. */
+open-reading-shell:has(.article-content) :is(.meta, .article-content > :is(p, ul, ol, blockquote, h2, h3)) {
+  max-inline-size: var(--site-container-reading);
 }
 
 open-reading-shell .main {
@@ -2441,7 +2439,7 @@ open-reading-shell:not([rail]) .main {
 @media (min-width: 901px) {
   open-reading-shell[rail] .main {
     display: grid;
-    grid-template-columns: minmax(0, var(--reading-measure, 1fr)) 13.75rem;
+    grid-template-columns: minmax(0, 1fr) clamp(9.5rem, 16vw, 19rem);
     column-gap: clamp(1.5rem, 3vw, 2.5rem);
   }
 
@@ -2466,12 +2464,11 @@ open-reading-shell:not([rail]) .main {
 /* Use the same outer frame wherever the desktop docs sidebar is shown. */
 @media screen and (min-width: 901px) {
   .oe-content-frame:has(> nav:not([hidden])) {
-    width: min(100% - 2rem, var(--site-container-wide));
+    width: var(--site-container-wide);
   }
 
-  .oe-content-frame:has(> nav:not([hidden])) open-reading-shell[rail]:has(.article-content) .main {
-    grid-template-columns: minmax(0, var(--reading-measure)) clamp(9.5rem, 17vw, 13.75rem);
-    justify-content: center;
+  .oe-content-frame:has(> nav:not([hidden])) open-reading-shell .shell {
+    width: calc(100% - 2rem);
   }
 }
 
@@ -2524,11 +2521,6 @@ open-reading-shell[footer] .footer:has(> slot > [data-pager]):not(:has(> slot > 
 }
 
 @media (max-width: 900px) {
-  open-reading-shell[rail] .main {
-    max-width: var(--reading-measure, none);
-    margin-inline: auto;
-  }
-
   open-reading-shell[rail] .rail {
     margin-block-end: 1.5rem;
   }
@@ -3767,7 +3759,7 @@ open-code-block::part(copy):hover {
 
 /* ── Reading shell (article chrome, breadcrumbs, rail, pager) ───────────── */
 open-reading-shell .shell {
-  width: min(var(--site-container-wide), calc(100% - 2rem));
+  width: var(--site-container-wide);
   margin-inline: auto;
   padding: clamp(2rem, 4.5vh, 3.25rem) 0 clamp(3.5rem, 8vh, 6rem);
 }

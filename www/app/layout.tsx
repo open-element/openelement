@@ -461,7 +461,7 @@ function Layout(props: {
       </header>
       <div class='oe-content-frame mx-auto flex w-full max-w-none flex-1'>
         <nav
-          class='oe-docs-nav-desktop sticky top-(--nav-height) h-[calc(100vh-var(--nav-height))] w-[clamp(200px,20vw,260px)] shrink-0 overflow-y-auto border-r border-border py-8 [scrollbar-width:thin] hidden min-[901px]:block print:hidden!'
+          class='oe-docs-nav-desktop sticky top-(--nav-height) h-[calc(100vh-var(--nav-height))] w-[clamp(12.5rem,18vw,22rem)] shrink-0 overflow-y-auto border-r border-border py-8 [scrollbar-width:thin] hidden min-[901px]:block print:hidden!'
           aria-label={sidebarLabel.value}
           hidden={sidebarHidden.value}
           data-pagefind-ignore
