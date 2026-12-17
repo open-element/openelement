@@ -117,12 +117,12 @@ separate authorization.
 | `www/app/routes/guide/*.tsx` | **Git-ignored** | Oros renders article route templates from the localized content | `oros content --check` and the route inventory tests |
 | `www/app/routes/architecture/*.tsx` | **Git-ignored** | Oros renders article route templates from the localized content | `oros content --check` and the route inventory tests |
 | `www/app/data/_generated-release-line.ts` | **Git-ignored** (same pattern) | Oros derives it from `www/content/releases.json` and the site version | `oros content --check` and the release copy tests |
-| `www/app/data/_generated-reference.ts` | **Git-ignored** | The framework supplies API and diagnostic records through `tools/repo/generate-reference.ts` during `generate:all` and `site:build`. | The isolated site receives fresh records before installing its dependencies. Site tests compare the rendered reference with the package inventory. |
+| `www/app/data/_generated-reference.ts` | **Git-ignored** | The site content stage uses `tools/repo/generate-reference.ts` for workspace dev, build and content checks. | The isolated site receives fresh records before installing its dependencies. Site tests compare the rendered reference with the package inventory. |
 | `www/content/releases.json` | **Tracked** | Registry sync records the public subset of the release ledger | The release copy tests compare the two records |
 | `docs/release/public-interface-snapshot.json` | **Tracked** (committed) | `node tools/repo/check-public-interface-snapshot.ts --write` | `node tools/repo/check-public-interface-snapshot.ts` (in `gate:source` and CI) |
 | `packages/ui/src/generated-manifest.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-manifest` | `@openelement/ui#ui-manifest:check` (in `gate:release`) |
 | `packages/ui/custom-elements.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-cem` | `@openelement/ui#ui-cem:check` (in `gate:release`) |
-| `www/public/theme-init.js` | **Tracked** (committed) | `node tools/repo/generate-theme-init.ts` (generated from `packages/ui/src/theme-contract.ts`) | `tools/repo/generate-theme-init.ts --check` (in `gate:source`, `gate:release`, the root `release:check` aggregate and PR CI, before `generate:all`) |
+| `www/public/theme-init.js` | **Tracked** (committed) | `node tools/repo/generate-theme-init.ts` (generated from `packages/ui/src/theme-contract.ts`) | `tools/repo/generate-theme-init.ts --check` (in `gate:source`, `gate:release`, the root `release:check` aggregate and PR CI, before site generation) |
 | `www/dist/**` | **Git-ignored** (build output; `.gitignore`: `dist/`) | `vp run site:build` (redirect and sitemap emitters write into it) | the site build and consumer gates that read `dist` |
 
 Trackedness changes what a bad edit looks like, not whether the file is
@@ -148,6 +148,12 @@ debugger — reconcile locally before pushing.
 
 Run `node tools/repo/gate.ts --descriptor source --print` to inspect the ordered
 steps. Substitute `release`, `verify` or `packed` for the other gates.
+
+The source and release gates check tracked inputs before generating site content.
+Release uses the site build itself to generate the modules for the subsequent
+content and type checks. Packed staging consumes the checked inputs directly.
+The packed Starter walkthrough owns lint, type checks, tests and the three-engine
+browser run during release. The PR smoke job and headed Chrome job retain their own setup.
 
 The root `gate:release` stages tarballs with `pack:dry-run`. The root
 `release:check` uses `publish:npm:dry-run` for that step. Both run the same

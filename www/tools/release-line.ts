@@ -6,9 +6,18 @@ import process from 'node:process';
 
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
 const outputs = new Map<string, string>();
-const { version: sourceVersion } = JSON.parse(
+const { version: sourceVersion, dependencies } = JSON.parse(
   await readFile(join(siteRoot, 'package.json'), 'utf8'),
 );
+// Source checkouts document their own declarations. Installed sites receive
+// the same module as content because npm archives omit the framework sources.
+const reference = join(siteRoot, 'app/data/_generated-reference.ts');
+if (dependencies['@openelement/router'].startsWith('workspace:')) {
+  const { referenceModule } = await import('../../tools/repo/generate-reference.ts');
+  outputs.set(reference, await referenceModule());
+} else {
+  await readFile(reference);
+}
 const catalog = JSON.parse(await readFile(join(siteRoot, 'content/releases.json'), 'utf8'));
 const releaseState = {
   packages: Object.entries(catalog.packages as Record<string, Record<string, string> | null>).map(

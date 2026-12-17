@@ -24,7 +24,7 @@
   ],
   "scripts": {
     "test": "vitest run --root ../.. --project ui",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc",
     "generate:ui-manifest": "node tools/generate-ui-manifest.ts",
     "ui-manifest:check": "node tools/generate-ui-manifest.ts --check",
     "generate:ui-cem": "node tools/generate-cem.ts",

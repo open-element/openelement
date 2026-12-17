@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import process from 'node:process';
-import { openNodeTestProjects, vitestProjectArgs } from './run-root-tests.ts';
 import { spawnCommand } from '../lib/node-command.ts';
 import { gitTrackedPaths } from './check-seams-evidence.ts';
 import { emitSummary, reportPathArg } from './checker-io.ts';
@@ -181,9 +180,6 @@ export async function runTestSuiteWithCrashRetry(
 }
 
 async function runCoverage(root: string, crashRetries: number): Promise<unknown> {
-  const { vitest, projects } = await openNodeTestProjects(root);
-  await vitest.close();
-  const projectArgs = vitestProjectArgs(projects);
   const includeArgs = COVERAGE_INCLUDES.map((pattern) => `--coverage.include=${pattern}`);
   const excludeArgs = COVERAGE_EXCLUDES.map((pattern) => `--coverage.exclude=${pattern}`);
   const coverageDir = await mkdtemp(join(tmpdir(), 'oe-coverage-'));
@@ -195,7 +191,8 @@ async function runCoverage(root: string, crashRetries: number): Promise<unknown>
         await rm(coverageDir, { recursive: true }).catch(() => undefined);
         return await spawnCommand('pnpm', {
           args: [
-            ...projectArgs,
+            'run',
+            'test:node',
             '--coverage',
             '--coverage.provider=v8',
             '--coverage.reporter=json-summary',

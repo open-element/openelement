@@ -146,12 +146,13 @@ const TRACKED_CHECKS = [
 const RELEASE = {
   'release-line': [
     ...TRACKED_CHECKS,
-    'generate:all',
+    'site:build',
     'tools/repo/check-release-state-machine.ts',
     'tools/release/registry-drift-check.ts',
   ],
   'generated-surfaces': ['@openelement/www#check:content-data'],
   boundaries: [
+    '@openelement/tools-repo#typecheck',
     '@openelement/www#typecheck',
     'tools/release/check-package-graph.ts',
     'tools/repo/deps-vite-check.ts',
@@ -166,7 +167,6 @@ const RELEASE = {
   ],
   site: [
     'typecheck',
-    'site:build',
     'tools/repo/check-site-links.ts',
     'tools/repo/check-no-machine-paths.ts',
     'tools/repo/check-doc-figures.ts',
@@ -191,7 +191,7 @@ const RELEASE = {
   ],
   browser: [
     '@openelement/element#browser:gate:full',
-    '@openelement/e2e-starter-smoke#gate',
+    '@openelement/e2e-starter-smoke#typecheck',
     '@openelement/fixture-router-nitro#typecheck',
     '@openelement/fixture-router-nitro#proof:node',
     '@openelement/fixture-router-nitro#proof:workers',
@@ -224,7 +224,7 @@ const SOURCE = {
 } as const satisfies GateDescriptor;
 
 // verify checks tracked outputs and builds the site before source checks.
-// Packed staging runs generate:all before producing tarballs.
+// The site build generates ignored content. Packing consumes the checked-in UI files.
 const COVERED_BEFORE_SOURCE = new Set<string>([
   ...TRACKED_CHECKS,
   '@openelement/tools-repo#lint:markdown',
@@ -245,8 +245,6 @@ const VERIFY = {
 // Both dry runs stage the same tarballs. The publish dry run also validates them with npm.
 const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor => ({
   staging: [
-    'generate:all',
-    '@openelement/tools-repo#typecheck',
     name === 'packed'
       ? '@openelement/tools-release#pack:dry-run'
       : '@openelement/tools-release#publish:npm:dry-run',

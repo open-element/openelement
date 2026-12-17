@@ -5,7 +5,7 @@
   "license": "MIT",
   "scripts": {
     "test": "vitest run --root ../.. --project compiler",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc"
   },
   "dependencies": {
     "@csstools/css-tokenizer": "4.0.3",

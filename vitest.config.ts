@@ -1,5 +1,5 @@
 /**
- * The root test runner derives its Node project list from this config.
+ * The root test:node task excludes the element-browser matrix.
  * Element browser mode runs separately with the engine matrix below.
  * Package scripts select individual projects. Dependency pins live in package.json.
  */

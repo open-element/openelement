@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "test": "vitest run --root ../.. --project create",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc"
   },
   "devDependencies": {
     "@types/node": "26.5.0"

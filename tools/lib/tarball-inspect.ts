@@ -14,7 +14,7 @@
  * - READ (parseTar/parseTarGz): the archive bytes -> members, with the
  *   safety rule (no absolute paths, `..` segments, empty segments, `\\`).
  * - EXTRACT (extractTarGz): the same members materialized under a caller's
- *   root, for consumers that need files on disk (publint/attw scans, running
+ *   root, for consumers that need files on disk (mixed-version installation, running
  *   the packed Create CLI). No RELEASE GATE may spawn the platform `tar` for
  *   a `.tgz` again — one engine answers what a shipped tarball contains.
  * - HASH (tarGzFileManifest): member path -> sha256, for archive-proof
@@ -91,23 +91,17 @@ export async function parseTarGz(bytes: Uint8Array): Promise<TarEntry[]> {
 /**
  * Materialize the file members of a `.tgz` under `targetDir` (archive paths
  * become target-relative paths). This is the ONE write-side entry of the
- * npm-tarball reader: consumers that need the bytes on disk (publint/attw
- * scans, running the packed Create CLI) must not spawn the platform `tar`
+ * npm-tarball reader: consumers that need the bytes on disk (running the packed Create CLI) must not spawn the platform `tar`
  * again — `parseTar` already refuses absolute paths, `..` segments, empty
  * segments and backslashes, so the extraction root cannot be escaped.
  */
-export async function extractTarGz(
-  bytes: Uint8Array,
-  targetDir: string,
-  onFile?: (path: string, data: Uint8Array) => void,
-): Promise<string[]> {
+export async function extractTarGz(bytes: Uint8Array, targetDir: string): Promise<string[]> {
   const written: string[] = [];
   for (const entry of await parseTarGz(bytes)) {
     if (entry.type !== 'file') continue;
     const target = join(targetDir, entry.path);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, entry.data);
-    onFile?.(entry.path, entry.data);
     written.push(entry.path);
   }
   return written;
