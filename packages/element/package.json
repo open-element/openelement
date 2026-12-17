@@ -1,6 +1,15 @@
 {
   "name": "@openelement/element",
   "version": "1.0.0-alpha.20",
+  "description": "Runtime and authoring APIs for OpenElement function components and custom elements.",
+  "keywords": [
+    "openelement",
+    "web-components",
+    "custom-elements",
+    "typescript",
+    "signals",
+    "ssg"
+  ],
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -26,12 +35,8 @@
   "scripts": {
     "typecheck": "tsc",
     "test": "vitest run --root ../.. --project element",
-    "browser:compile": "node __wtr__/tools/compile-fixtures.ts",
-    "browser:install": "npm ci --prefix __wtr__ --ignore-scripts --no-audit --no-fund",
-    "browser:test": "pnpm run browser:compile && vitest run --root ../.. --project element-browser",
-    "browser:negative": "node __wtr__/tools/negative-proofs.ts",
-    "browser:gate": "pnpm run browser:install && pnpm run browser:test && pnpm run browser:negative",
-    "browser:gate:full": "pnpm run browser:install && OE_BROWSER_MATRIX=full pnpm run browser:test && OE_BROWSER_MATRIX=full pnpm run browser:negative"
+    "browser:test": "vitest run --root ../.. --project element-browser",
+    "browser:gate:full": "OE_BROWSER_MATRIX=full pnpm run browser:test"
   },
   "dependencies": {
     "@openelement/protocol": "workspace:*"

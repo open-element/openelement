@@ -1,11 +1,10 @@
 import { provideContext, useContext } from '@openelement/element/lifecycle';
-import { defineIslandConfig } from '@openelement/router';
-import { themeContext } from '../fixtures/context-token.ts';
+import { themeContext } from './context-token.ts';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'light',
   properties: { seed: { default: 0 } },
-});
+};
 
 function HostlessReader(_props: {}) {
   const theme = useContext(themeContext);

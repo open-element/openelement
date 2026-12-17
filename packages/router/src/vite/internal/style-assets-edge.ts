@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the SHEET EDGE and its emission — resolving a tracked `.css` import to its graph id, reading the sheet's serving bytes through Vite's CSS pipeline, applying the one scope decision and emitting the content-addressed asset; the client-build plugin and the shared emitter live here. The boundary is that it owns one edge's text-to-asset lifecycle; discovery and the SSR/dev halves consume it.
 /**
  * style-assets — the authored sheet edge and its emission.
  */

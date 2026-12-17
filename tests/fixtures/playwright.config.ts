@@ -59,6 +59,7 @@ const port = fixture === 'router-native-framework' && env.OE_PACKED_SERVER_PORT;
 const webServer = server();
 export default defineConfig({
   testDir,
+  outputDir: join(root, 'test-results'),
   testMatch: staticOnly ? '**/*.spec.ts' : '*.spec.ts',
   testIgnore: fixture === 'router-ui-dogfood' ? 'shadow-tailwind-dev.spec.ts' : [],
   forbidOnly: !!env.CI,
@@ -68,6 +69,7 @@ export default defineConfig({
   use: {
     baseURL: port ? `http://127.0.0.1:${Number(port)}` : webServer.url,
     screenshot: 'only-on-failure',
+    trace: env.CI ? 'retain-on-failure' : 'off',
   },
   webServer: port ? undefined : webServer,
   projects: (['chromium', 'firefox', 'webkit'] as const).map((browserName) => ({

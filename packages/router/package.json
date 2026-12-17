@@ -1,6 +1,15 @@
 {
   "name": "@openelement/router",
   "version": "1.0.0-alpha.20",
+  "description": "Routing, application runtime, and lifecycle tooling for the OpenElement framework.",
+  "keywords": [
+    "openelement",
+    "web-components",
+    "router",
+    "ssg",
+    "vite",
+    "nitro"
+  ],
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

@@ -26,19 +26,15 @@ import type { Plugin } from 'vite';
 import type { FrameworkOptions } from './framework.ts';
 import type { OpenElementBuildContext } from './build-context.ts';
 
-import {
-  generateClientEntry,
-  resolveElementDocumentServicesModule,
-} from './internal/ssg/entry-client-codegen.ts';
+import { generateClientEntry } from './internal/ssg/entry-client-codegen.ts';
 import { RESOLVED_CLIENT_ENTRY_ID } from './internal/ssg/client-entry-virtual-id.ts';
 import type { DevLiveStyleSheetGroup } from './internal/ssg/entry-client-codegen.ts';
 import { findBuildWorkspaceRootOrUndefined } from './workspace-alias.ts';
 import { buildClientIslandEntries } from './internal/ssg/client-island-entries.ts';
-import { VIRTUAL_RUNTIME_SPECIFIERS } from './internal/ssg/entry-generators.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { compilerBehaviorDeclarations } from './internal/ssg/client-admission.ts';
 import { installedPackageRoot } from '@openelement/compiler/internal/package-identity';
-import { runtimeModulePath } from './internal/runtime-module-path.ts';
+import { resolveClientRuntime } from './internal/runtime-module-path.ts';
 import { islandStyleDeclarations } from './internal/island-style-declarations.ts';
 import { devAuthoredIslandStyleGraphIds } from './internal/style-assets-dev.ts';
 
@@ -111,9 +107,6 @@ export function devRuntimePrebundleInclude(root: string): string[] {
     '@openelement/element/internal/compiled/generated-element/shell',
   ];
 }
-
-// Runtime module paths resolve through the shared runtimeModulePath helper
-// (internal/runtime-module-path.ts).
 
 /**
  * The dev live-sheet groups the generated client entry must carry (F16).
@@ -188,15 +181,7 @@ export function devIslandClientPlugin(
       ) {
         return RESOLVED_CLIENT_ENTRY_ID;
       }
-      // #868: the client runtimes resolve to their real source modules (same
-      // mapping as build-client.ts) so they transform like any other module.
-      if (id === VIRTUAL_RUNTIME_SPECIFIERS.scheduler) {
-        return runtimeModulePath('./ssg/island-scheduler.ts');
-      }
-      if (id === VIRTUAL_RUNTIME_SPECIFIERS.enhance) {
-        return runtimeModulePath('./ssg/form-enhancement-loader.ts');
-      }
-      return resolveElementDocumentServicesModule(id);
+      return resolveClientRuntime(id);
     },
 
     load(id) {

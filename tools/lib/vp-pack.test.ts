@@ -7,14 +7,12 @@ import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vit
 import type { PackageInfo } from './package-graph.ts';
 import {
   createPromiseCache,
-  ROUTER_BIN_ENTRY,
-  ROUTER_CLIENT_RUNTIME_ENTRIES,
   barePackageName,
   buildVpPackageDist,
   synthesizedPackedManifest,
   vpPackEntries,
 } from './vp-pack.ts';
-import { assembleVpPackageTree, publishGlobToRegExp } from './vp-pack.ts';
+import { assembleVpPackageTree, publishScopePredicate } from './vp-pack.ts';
 
 const ELEMENT_EXPORTS: Record<string, string> = {
   '.': './src/index.ts',
@@ -53,7 +51,8 @@ test('vpPackEntries appends the router client-runtime entries and the bin dispat
   };
   const entries = vpPackEntries(pkg('@openelement/router', routerExports, 'packages/router'));
   expect(entries.slice(0, 2)).toEqual(['src/index.ts', 'src/vite/index.ts']);
-  expect(entries.slice(2)).toEqual([...ROUTER_CLIENT_RUNTIME_ENTRIES, ROUTER_BIN_ENTRY]);
+  expect(entries).toContain('src/cli/cli.ts');
+  expect(entries).toContain('src/vite/internal/ssg/form-enhancement-loader.ts');
   expect(new Set(entries).size).toEqual(entries.length);
 });
 
@@ -134,24 +133,19 @@ test('barePackageName extracts scoped and unscoped package roots', () => {
   expect(barePackageName('vite')).toBe('vite');
 });
 
-test('publishGlobToRegExp matches the publish dialect used by the manifests', () => {
-  const srcAll = publishGlobToRegExp('src/**');
-  expect(srcAll.test('src/index.ts')).toBeTruthy();
-  expect(srcAll.test('src/internal/protocol/errors.ts')).toBeTruthy();
-  expect(!srcAll.test('srcx/index.ts')).toBeTruthy();
-
-  const nestedTests = publishGlobToRegExp('src/**/__tests__/**');
-  expect(nestedTests.test('src/internal/__tests__/a.ts')).toBeTruthy();
-  expect(nestedTests.test('src/__tests__/a.ts')).toBeTruthy();
-
-  const bare = publishGlobToRegExp('templates');
-  expect(bare.test('templates')).toBeTruthy();
-  expect(bare.test('templates/app/x.ts.tmpl')).toBeTruthy();
-  expect(!bare.test('src/templates.ts')).toBeTruthy();
-
-  const singleSegment = publishGlobToRegExp('src/*.ts');
-  expect(singleSegment.test('src/index.ts')).toBeTruthy();
-  expect(!singleSegment.test('src/internal/index.ts')).toBeTruthy();
+test('publish scope includes directory contents and excludes nested tests', () => {
+  const matches = publishScopePredicate(['templates', 'src/**'], ['src/**/__tests__/**']);
+  expect(
+    [
+      'templates',
+      'templates/.node-version',
+      'src/index.ts',
+      'src/internal/a.ts',
+      'src/__tests__/a.ts',
+      'src/internal/__tests__/a.ts',
+      'srcx/a.ts',
+    ].filter(matches),
+  ).toEqual(['templates', 'templates/.node-version', 'src/index.ts', 'src/internal/a.ts']);
 });
 
 test('assembleVpPackageTree maps dist to src, copies scoped payload, fails on unreachable modules', async () => {

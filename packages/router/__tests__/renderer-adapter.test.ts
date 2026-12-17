@@ -1,10 +1,8 @@
+import { VIRTUAL_RUNTIME_SPECIFIERS } from '../src/vite/internal/runtime-module-path.ts';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
-import {
-  generateClientEntry,
-  ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
-} from '../src/vite/internal/ssg/entry-client-codegen.ts';
+import { generateClientEntry } from '../src/vite/internal/ssg/entry-client-codegen.ts';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderEntry } from '../src/vite/internal/ssg/entry-orchestrator.ts';
 
@@ -61,7 +59,7 @@ test('native selection keeps the document and island wiring on their runtime bou
   expect(server).toContain('...__clientDocumentResources(content)');
   expect(server).toContain('__locales.length > 0 ? __localeFromPath');
   expect(client).toContain('__installPreHydrationCapture(document, __tags);');
-  expect(client).toContain(ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER);
+  expect(client).toContain(VIRTUAL_RUNTIME_SPECIFIERS.documentServices);
   expect(client).toContain('return import("/app/islands/x.ts")');
   expect(client).not.toContain(process.cwd());
   expect(descriptor.imports.some((entry) => entry.from === '@openelement/element')).toEqual(true);

@@ -24,7 +24,7 @@ import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { TAILWIND_STARTER_PIN, CREATE_VERSION } from '../../packages/create/src/version.ts';
 import { tmpdir } from 'node:os';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CREATE_BIN } from './npm-manifest.ts';
 import {
@@ -58,9 +58,9 @@ function starterTarballLookup(tarballs: readonly { name: string; path: string }[
   };
 }
 
-// The smoke suite executes the extracted CLI directly. The release walkthrough
+// The smoke suite uses the app created by the offline initializer probe. The release walkthrough
 // below separately checks npm's installed binary and its dependency isolation.
-export async function scaffoldPackedStarter(appDir: string, depsDir: string, prepacked: boolean) {
+export async function scaffoldPackedStarter(appDir: string, prepacked: boolean) {
   if (!prepacked)
     await runCommand('pnpm', ['--dir', 'tools/release', 'run', 'pack:dry-run'], {
       stdin: 'null',
@@ -75,15 +75,7 @@ export async function scaffoldPackedStarter(appDir: string, depsDir: string, pre
       '@openelement/create',
     ]),
   );
-  await probeCreateInitializerAlias(tarballFor('@openelement/create'), depsDir);
-  await runCommand(
-    'node',
-    [join(depsDir, 'package', 'src', 'cli.js'), basename(appDir), '--no-install'],
-    {
-      stdin: 'null',
-      cwd: dirname(appDir),
-    },
-  );
+  await probeCreateInitializerAlias(tarballFor('@openelement/create'), appDir);
   await stageShowcaseStarter(appDir, tarballFor);
 }
 

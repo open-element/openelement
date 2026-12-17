@@ -1,9 +1,5 @@
 /**
  * The convention-layout plan (`app/layout.tsx` + named layouts).
- *
- * Extracted from `entry-descriptor.ts` so that file keeps its file-size
- * ceiling: this is one cohesive projection (authored layout config -> the
- * descriptor's `LayoutPlan`), not a second layout pipeline.
  */
 
 import type { FrameworkOptions } from '../../framework.ts';

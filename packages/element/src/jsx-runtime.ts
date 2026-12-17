@@ -7,12 +7,6 @@
  * never calls these factories, so `jsx`/`jsxs`/`Fragment` fail closed with a
  * diagnostic: JSX executing at runtime means the module never passed through
  * the compiler.
- *
- * The JSX namespace is declared inline here (and in jsx-dev-runtime.ts)
- * because TypeScript's automatic JSX transform resolves it from the
- * jsx-runtime module's emitted declarations — a `/// <reference>` indirection
- * does not survive the packaged declaration emit the consumer:packaged gate
- * checks.
  */
 import { jsxOutsideCompiler } from './internal/core/compile-lifecycle.ts';
 

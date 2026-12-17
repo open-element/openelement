@@ -1,8 +1,7 @@
 import { useContext } from '@openelement/element/lifecycle';
-import { defineIslandConfig } from '@openelement/router';
-import { observeTheme, secondaryContext, themeContext } from '../fixtures/context-token.ts';
+import { observeTheme, secondaryContext, themeContext } from './context-token.ts';
 
-export const openElement = defineIslandConfig({ root: 'light' });
+export const openElement = { root: 'light' };
 
 export default function ProtocolContextReader() {
   const primary = useContext(themeContext);

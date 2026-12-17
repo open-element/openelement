@@ -1,7 +1,7 @@
-import { assert } from 'chai';
+import { afterEach, beforeEach, describe, it, assert } from 'vitest';
 import { failNextThemeSetup, themeWrites } from '../fixtures/context-token.ts';
-import ContextProvider, { ContextProvider__ssr } from '../generated/wtr-context-provider.ts';
-import ContextReader, { ContextReader__ssr } from '../generated/wtr-context-reader.ts';
+import ContextProvider, { ContextProvider__ssr } from '../fixtures/wtr-context-provider.tsx';
+import ContextReader, { ContextReader__ssr } from '../fixtures/wtr-context-reader.tsx';
 
 customElements.define('wtr-context-provider', ContextProvider);
 customElements.define('wtr-context-reader', ContextReader);

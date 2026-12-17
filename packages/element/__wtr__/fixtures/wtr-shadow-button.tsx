@@ -13,13 +13,12 @@
  * component has no `this`, so the write goes through the host element the
  * generated class owns.
  */
-import { defineIslandConfig } from '@openelement/router';
 import { useHost } from '@openelement/element/lifecycle';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'shadow',
   properties: { count: { reflect: true, default: 0 } },
-});
+};
 
 function WtrShadowButton(props: { count: number }) {
   // The handler writes the element's own declared `count` row (the platform

@@ -1,7 +1,6 @@
 /**
  * Per-server watcher registration and the pure helpers the dev watcher hooks
- * use (issue #1473 extraction; split out of `plugin-watch.ts` at the source
- * file-size ceiling).
+ * use.
  *
  * Everything here is a value shape or a pure function: the identity-keyed
  * registration shape, the module-graph invalidation helpers, the local-closure

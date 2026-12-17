@@ -4,7 +4,7 @@
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { type PackageInfo, tarballPath } from '../lib/package-graph.ts';
 import { runWithOutput } from '../lib/node-command.ts';
 import { formatJson } from '@openelement/element/build-utils';
@@ -14,6 +14,7 @@ import {
   createDeterministicTarGz,
   readTreeEntries,
   sha256FileHex,
+  sha256HexSync,
 } from '../lib/deterministic-tar.ts';
 // The npm-tarball family has ONE reader (audit S4-09); the shipped-archive
 // proof reads the final bytes through it instead of re-extracting with tar.
@@ -22,7 +23,6 @@ import { synthesizedPackedManifest } from '../lib/vp-pack-entries.ts';
 import { assembleVpPackageTree, notIgnoredFiles, buildVpPackageDist } from '../lib/vp-pack.ts';
 import {
   assertOnlyApprovedManifestChanges,
-  hashFileTree,
   packageBinArchivePaths,
   packedMetadata,
 } from './npm-manifest.ts';
@@ -163,11 +163,14 @@ export async function packPackage(
       new URL('../../oros/scripts/stage.js', import.meta.url).href
     );
     await stageManual(pkgRoot, { ...manifest, ...packedMetadata(pkg.name) });
-    const pkgJsonPath = `${pkgRoot}/package.json`;
-    const rawManifest = await hashFileTree(archiveRoot);
-    const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+    // Freeze the input once. Only the approved manifest is replaced in memory.
+    const entries = readTreeEntries(archiveRoot);
+    const metadata = entries.find((entry) => entry.path === 'package/package.json');
+    if (!metadata) throw Error('Packed package.json missing');
+    const pkgJson = JSON.parse(Buffer.from(metadata.data).toString('utf8'));
     const rawPackageJson = structuredClone(pkgJson) as Record<string, unknown>;
-    const files = Object.keys(rawManifest)
+    const files = entries
+      .map((entry) => entry.path)
       .filter((path) => path.startsWith('package/'))
       .map((path) => path.slice('package/'.length));
     const rawPayload = findRawTypeScriptPayload(files);
@@ -299,12 +302,12 @@ export async function packPackage(
         `publicDeclarations=${publicDeclarations} declarationClosure=${declarationGraph.reached.length} ` +
         `unresolvedExternals=${packResult.externalImports.size}`,
     );
-    writeFileSync(pkgJsonPath, formatJson(pkgJson));
-    // Repack proof: only approved manifest fields may differ from the raw
-    // pack output; every JS/declaration byte is identical.
-    const finalManifest = await hashFileTree(archiveRoot);
-    assertOnlyApprovedManifestChanges(rawManifest, finalManifest, rawPackageJson, pkgJson);
-    const archive = await createDeterministicTarGz(readTreeEntries(archiveRoot), {
+    assertOnlyApprovedManifestChanges(rawPackageJson, pkgJson);
+    metadata.data = Buffer.from(formatJson(pkgJson));
+    const finalManifest = Object.fromEntries(
+      entries.map(({ path, data }) => [path, sha256HexSync(data)]),
+    );
+    const archive = await createDeterministicTarGz(entries, {
       executablePaths: packageBinArchivePaths(pkgJson),
     });
     await writeFile(out, archive);

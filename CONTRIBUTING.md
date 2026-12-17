@@ -37,6 +37,10 @@ Record the commit SHA, commands, results, Node and pnpm versions and any browser
 
 ## Architecture review
 
+Keep private details with their consumer. Split modules along independently
+owned responsibilities or dependency boundaries. Review both unrelated work
+in large modules and indirection in small ones ([ADR-0200](./docs/adr/ADR-0200-module-boundaries.md)).
+
 Use public package boundaries and Web Platform primitives. Remove displaced implementations, tests and documentation together. Answer the four P7 questions in the pull request template. See the [design principles](./docs/architecture/design-principles.md) and [current architecture](./docs/architecture/README.md).
 
 ## When an ADR is required

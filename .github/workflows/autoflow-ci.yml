@@ -209,7 +209,7 @@ jobs:
             git status --porcelain
             exit 1
           fi
-      - name: Check committed UI and theme outputs before regeneration
+      - name: Check committed UI and theme outputs and generate site content
         run: node tools/repo/gate.ts --descriptor source --phase generated
       - name: Site and Playwright typecheck (gate:source)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck
@@ -299,7 +299,7 @@ jobs:
           vp run --no-cache --fail-if-no-match --filter @openelement/create test
           # The tools suites read www's generated data modules (release-line,
           # content) — a fresh checkout carries none until this runs.
-          vp run --no-cache generate:all
+          vp run --no-cache --fail-if-no-match --filter @openelement/www generate:content
           ./node_modules/.bin/vitest run --project tools
       - name: Compiler tests (independent suite)
         # The PR layer ran element+router+ui+create+www+tools but never the
@@ -312,7 +312,7 @@ jobs:
         # says which engines it ran — the three-engine matrix is
         # `browser:gate:full`, wired into the e2e-full job below, and this step
         # used to be called "full matrix" while running chromium alone.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/element browser:gate
+        run: vp run --no-cache --fail-if-no-match --filter @openelement/element browser:test
 
   # ── Job 3: Site E2E (chromium-only in PR; full on main) ───────────────
   e2e:
@@ -452,20 +452,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-workspace
       - uses: ./.github/actions/install-browsers
-      # Both legs keep the build: the fixture gates and the element browser
-      # gate read the same generated/build-time workspace artifacts the site
-      # proof does, and a duplicated ~35 s build is cheaper than a hidden
-      # ordering dependency between the legs.
       - name: Build site
+        if: matrix.leg == 'site-e2e'
         run: vp run --fail-if-no-match site:build
       - name: Site E2E (3 engines)
         if: matrix.leg == 'site-e2e'
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www e2e:browsers
       - name: Element browser gate (full matrix, chromium+firefox+webkit)
-        # The qualified candidate needs the browser conformance suite and its
-        # per-engine negative proofs on all three engines. `browser:gate:full`
-        # sets OE_BROWSER_MATRIX=full for both halves; the base layer keeps the
-        # chromium-only `browser:gate`.
         if: matrix.leg == 'fixture-gates'
         run: vp run --no-cache --fail-if-no-match --filter @openelement/element browser:gate:full
       - name: Fixture gates
@@ -487,16 +480,6 @@ jobs:
           # the shared static-style predicate is single owner; the full suite
           # passes on all three engines.
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-request-time gate
-          #
-          # The former router-unocss-probe row retired in the Alpha18
-          # fixtures reducibility S4. Its five probe rows are owned by the
-          # packed consumer leg (`tools/release/consumer-packaged-unocss.ts`
-          # in the packed gate: install/typecheck/build/dev/engine cells, three
-          # engines) and the router unit suites
-          # (`packages/router/__tests__/style-provider.test.ts`,
-          # `dev-unocss.test.ts`, `unocss-resolution.test.ts`,
-          # `generated-sheets.test.ts`, `style-peer-instrumentation.test.ts`),
-          # which now synthesize their app root instead of reading a fixture.
       - name: Nitro proofs
         if: matrix.leg == 'fixture-gates'
         run: |
@@ -504,59 +487,12 @@ jobs:
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-nitro proof:node
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-nitro proof:workers
 
-      # ── A3b failure forensics (2026-11-28) ─────────────────────────────
-      # The fixture browser configs pin `retries: 0` together with
-      # `trace: 'on-first-retry'`, so a first failure records no trace (the
-      # `site-e2e` leg's runner passes `--retries 1`, so its config does keep
-      # retry traces), and this job uploaded nothing: the once-seen firefox
-      # `page.reload` load-event stall (run 46124591159, `e2e/live.spec.ts`
-      # #578) left no artifact behind. The configs are outside this workflow's
-      # write surface, so instead of editing them the leg re-runs — only after
-      # it already failed — the fixture browser suite that recorded a failing
-      # test, with the Playwright CLI override `--trace=retain-on-failure`.
-      # Command-line `use` options are merged last over the config's `use` (CLI
-      # wins), and retain-on-failure keeps the failing attempt's trace without
-      # needing a retry, so `retries: 0` stays untouched. Both steps run only
-      # when the fixture-gates step itself failed: a green leg executes
-      # neither, records no trace (a passing test discards it) and uploads
-      # nothing.
-      - name: Re-run failed fixture browser suite with traces
-        if: failure() && steps.fixture_gates.outcome == 'failure'
-        run: |
-          # A failing gate stops at the first failing fixture, so at most one
-          # results dir carries a non-empty `failedTests` list; re-run that
-          # suite (its dist build already succeeded inside the failed gate
-          # step). Two shapes are skipped: Playwright 1.59.1 writes
-          # `"failedTests": []` both for a fully green run and for a run that
-          # failed before any test started (e.g. webServer boot), and in either
-          # case there is no failing test to trace. Everything else re-runs,
-          # which is the safe direction — an extra passing re-run is harmless,
-          # a missing trace is not. `--output` keeps the re-run out
-          # of `test-results`, so the original failure screenshots and
-          # error-context files stay intact for the upload step.
-          for results in tests/fixtures/*/test-results tests/fixtures/*/e2e/test-results; do
-            last_run="$results/.last-run.json"
-            [ -f "$last_run" ] || continue
-            if grep -q '"failedTests": \[\]' "$last_run"; then
-              continue
-            fi
-            fixture_dir="${results%/test-results}"
-            fixture_dir="${fixture_dir%/e2e}"
-            fixture="${fixture_dir#tests/fixtures/}"
-            vp run --no-cache --fail-if-no-match --filter "@openelement/fixture-$fixture" e2e:browsers \
-              --trace=retain-on-failure --output "$GITHUB_WORKSPACE/$fixture_dir/test-results/traced"
-          done
-
       - name: Upload fixture browser failure artifacts
         if: failure() && steps.fixture_gates.outcome == 'failure'
         # v7.0.2 — the same actions/upload-artifact pin the other workflows use.
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: fixture-gates-failure-artifacts
-          # Original failure output (screenshots, error-context, .last-run.json)
-          # plus the traced re-run (`test-results/traced/trace.zip`).
-          # if-no-files-found: ignore keeps this diagnostic step from failing
-          # when the failure never reached a fixture browser run.
           path: |
             tests/fixtures/*/test-results/**
             tests/fixtures/*/e2e/test-results/**

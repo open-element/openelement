@@ -1,7 +1,3 @@
-# pnpm workspace membership for the openElement monorepo (B2 manifest
-# conversion). tools/repo/workspace-tasks.ts parses this file for canonical
-# workspace discovery — keep it to the documented shape: a `packages:` list of
-# single-level globs or plain paths, plus '!' exclusions.
 packages:
   - packages/*
   - www

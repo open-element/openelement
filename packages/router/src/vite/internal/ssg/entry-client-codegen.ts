@@ -1,14 +1,13 @@
 /** Client island entry emission; browser runtime wiring only. */
 import { ACTION_FETCH_HEADER, IDLE_FALLBACK_TIMEOUT_MS } from '@openelement/element';
 import { stableModuleId } from '@openelement/compiler';
-import { runtimeModulePath } from '../runtime-module-path.ts';
+import { VIRTUAL_RUNTIME_SPECIFIERS } from '../runtime-module-path.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import {
   type AdmittedClientIslandEntry,
   type AdmittedIslandModuleSpecifier,
   validateClientIslandEntry,
   validateIslandModuleSpecifier,
-  VIRTUAL_RUNTIME_SPECIFIERS,
 } from './entry-generators.ts';
 import { VITE_PRELOAD_HELPER_ID } from '../vite-helper-chunk.ts';
 import { ISLAND_ACTIVATION_PREFIX } from './document-island-catalogue.ts';
@@ -186,8 +185,6 @@ function sharedActivationFactory(
   ].join('\n');
 }
 
-export const DOCUMENT_ISLANDS_RUNTIME_SPECIFIER = 'virtual:open-client-runtime/document-islands.ts';
-
 export const REGISTER_ISLAND_RUNTIME_SPECIFIER = 'virtual:open-client-register-island';
 
 export const registerIslandRuntime = `export function register(tag, getConstructor) {
@@ -267,16 +264,6 @@ export default (${single ? 'tag' : ''}) => import(${path}).then((mod) => ${callb
   );
 }
 
-/** Virtual id and single resolver rule for the eagerly installed document services. */
-export const ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER =
-  'virtual:open-client-runtime/element-document-services.ts';
-
-export function resolveElementDocumentServicesModule(id: string): string | null {
-  return id === ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER
-    ? runtimeModulePath('./ssg/element-document-services.ts')
-    : null;
-}
-
 /** Per-owner sheet edges for the dev live stylesheet adapter. */
 export interface DevLiveStyleSheetGroup {
   /** The island's delivery tag — the `customElements.define` name it annotates. */
@@ -344,7 +331,7 @@ export function generateClientEntry(
 
   if (options.responseCatalogue && admittedIslands.length > 0) {
     const imports = [
-      `import { startDocumentIslands } from '${DOCUMENT_ISLANDS_RUNTIME_SPECIFIER}';`,
+      `import { startDocumentIslands } from '${VIRTUAL_RUNTIME_SPECIFIERS.documentIslands}';`,
       `import { __vitePreload as preload } from ${quoteGeneratedJavaScriptValue(VITE_PRELOAD_HELPER_ID)};`,
     ];
     if (options.enhancedForms) {
@@ -529,7 +516,7 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
   const captureImport = capture
     ? ', ensurePreHydrationClickCapture as __installPreHydrationCapture'
     : '';
-  const documentServicesImport = `import { ensureDeepFragmentNavigation as __installDeepFragments${captureImport} } from '${ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER}';\n`;
+  const documentServicesImport = `import { ensureDeepFragmentNavigation as __installDeepFragments${captureImport} } from '${VIRTUAL_RUNTIME_SPECIFIERS.documentServices}';\n`;
   const enhanceImport =
     options.enhancedForms === true
       ? `import { observeFormEnhancement } from '${VIRTUAL_RUNTIME_SPECIFIERS.enhance}';\n`

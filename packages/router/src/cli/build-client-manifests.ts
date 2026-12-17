@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the client build's MANIFESTS stage — the post-build joins: emitted chunks and element-runtime guards, the client asset manifest, activation URLs, the document stylesheet, the authored-sheet asset map and utility-tag join, the component stylesheet and the style-only JS drop. It is one post-processing pass over one build's outputs, so the joins stay together; the boundary is that it only reads the build result and ctx — it never runs the bundler.
 /**
  * @openelement/router - CLI: Client Island Build — manifest and asset joins
  *

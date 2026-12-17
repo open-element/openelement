@@ -1,10 +1,10 @@
+import { assert } from 'vitest';
 /**
  * Shared helpers for the element browser suites: the small settle/typing
  * plumbing every suite needs, kept in one place so the suites cannot drift
  * apart on settle semantics. Not a test file (the element-browser include
  * glob is `*.test.js`), so vitest never collects it directly.
  */
-import { assert } from 'chai';
 
 /** Poll a predicate on animation frames; fail with a label on timeout. */
 export async function waitFor(predicate, label) {

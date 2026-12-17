@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the style asset's IDENTITY — the content hash, the content-addressed emitted file name, the graph-id encoding, the sheet-adapter module text and the inline-CSS extraction. Every half of the channel (client emission, SSR shim, dev resource) names a sheet through these, so the identity spelling lives once; the boundary is that it computes names and module text only and never touches a build.
 /**
  * style-assets — the emitted style asset's identity and adapter text.
  */

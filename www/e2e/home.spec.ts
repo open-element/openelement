@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { QUICKSTART_INSTALL_COMMAND as installCommand } from '../lib/quickstart.ts';
-import { MINIMUM_NODE_VERSION } from '../../packages/create/src/node-version.ts';
+import root from '../../package.json' with { type: 'json' };
 
 const locales = [
   {
@@ -61,9 +61,7 @@ for (const locale of locales) {
       await expect(main.getByRole('heading', { level: 1 })).toHaveText(locale.heading);
       await expect(main.locator('.home-command code')).toHaveText(installCommand);
       const requirements = main.locator('#home-install-requirements');
-      await expect(requirements).toContainText(
-        `Node.js ${MINIMUM_NODE_VERSION.replace(/\.0$/, '')}+`,
-      );
+      await expect(requirements).toContainText(`Node.js ${root.engines.node.slice(2)}+`);
       await expect(requirements.getByRole('link')).toHaveAttribute(
         'href',
         `${locale.hrefPrefix}/guide/getting-started/`,

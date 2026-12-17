@@ -16,10 +16,9 @@
  * writes `host.value`, and the `value` binding re-renders the input from that
  * same property (in place — the focused node is never replaced).
  */
-import { defineIslandConfig } from '@openelement/router';
 import { useHost } from '@openelement/element/lifecycle';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'shadow',
   formAssociated: true,
   properties: {
@@ -27,7 +26,7 @@ export const openElement = defineIslandConfig({
     name: {},
     required: { default: false },
   },
-});
+};
 
 function WtrField(props: { value: string; name: string; required: boolean }) {
   // Typing reaches the host's own declared `value` row: the inner input's

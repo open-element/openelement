@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the style edge's DEV channel — the dev resource URL/digest, the per-realm live sheet adapter and the dev server plugin. Dev has no emitted asset, so its delivery is the resource endpoint and its adapter is the live copy an edit re-fills; the boundary is that it serves the dev resource and nothing of the production emission.
 /**
  * style-assets — the dev-server channel.
  */

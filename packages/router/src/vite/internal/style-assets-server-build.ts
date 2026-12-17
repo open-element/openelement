@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the SSR BUILD's half of the style asset channel — the server plugin that turns a registered edge into the URL-only sheet shim (or the authored-text shim when no client asset exists), keeping Vite out of the SSR build. The boundary is that it serves the server half; the client emission and the discovery walk are their own modules.
 /**
  * style-assets — the SSR-build server-half plugin.
  */

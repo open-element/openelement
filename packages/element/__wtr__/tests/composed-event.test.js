@@ -1,3 +1,4 @@
+import { describe, it, assert } from 'vitest';
 /**
  * Element browser conformance (#1333): composed event across the shadow boundary on the REAL
  * browser platform.
@@ -10,9 +11,8 @@
  * root with a native composed click. The simulated suite could only assert on
  * its own event bookkeeping; here the browser's composed path is the truth.
  */
-import { assert } from 'chai';
-import { OpenButtonElement, OpenButton__ssrHost } from '../generated/open-button.ts';
-import { WtrShadowButtonElement } from '../generated/wtr-shadow-button.ts';
+import { OpenButtonElement, OpenButton__ssrHost } from '../../../ui/src/open-button.tsx';
+import { WtrShadowButtonElement } from '../fixtures/wtr-shadow-button.tsx';
 import { waitFor } from './helpers.js';
 
 customElements.define('open-button', OpenButtonElement);
@@ -74,7 +74,7 @@ describe('composed event across the shadow boundary', () => {
 
   it('the production button loads its declared sheet and publishes a composed click', async () => {
     const container = document.createElement('div');
-    const stylesheet = new URL('../generated/open-button.css', import.meta.url).pathname;
+    const stylesheet = new URL('../../../ui/src/open-button.css', import.meta.url).pathname;
     container.setHTMLUnsafe(OpenButton__ssrHost({}, 'Save', undefined, [stylesheet]));
     const host = container.querySelector('open-button');
     const control = host.shadowRoot.querySelector('button');

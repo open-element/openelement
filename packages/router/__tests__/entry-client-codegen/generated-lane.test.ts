@@ -1,3 +1,4 @@
+import { VIRTUAL_RUNTIME_SPECIFIERS } from '../../src/vite/internal/runtime-module-path.ts';
 import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,11 +9,9 @@ import ts from 'typescript';
 import { build } from 'vite';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import {
-  ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
   clientEntryHasClientJs,
   generateClientEntry,
 } from '../../src/vite/internal/ssg/entry-client-codegen.ts';
-import { VIRTUAL_RUNTIME_SPECIFIERS } from '../../src/vite/internal/ssg/entry-generators.ts';
 import { buildClientIslandEntries } from '../../src/vite/internal/ssg/client-island-entries.ts';
 import type { ClientIslandDeliveryEntry } from '../../src/vite/internal/ssg/delivery.ts';
 import {
@@ -137,7 +136,7 @@ test('Vite ships the registered default and named constructors without generated
         }`,
       ],
       [
-        ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
+        VIRTUAL_RUNTIME_SPECIFIERS.documentServices,
         `export function ensureDeepFragmentNavigation() {}
         export function ensurePreHydrationClickCapture() {}`,
       ],

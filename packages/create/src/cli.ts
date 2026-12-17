@@ -41,7 +41,7 @@ import {
   validateProjectName,
 } from './template-builder.ts';
 import { createInstallCommand } from './install-command.ts';
-import { assertSupportedNode } from './node-version.ts';
+import { nodeFloorProblem } from './node-version.ts';
 import {
   devCommand,
   installDependenciesCommand,
@@ -378,7 +378,10 @@ async function main(): Promise<void> {
   // --help and --version answer identically on every host, so they pass
   // through even where the scaffold itself cannot run.
   const hostQuestion = argv.some((arg) => ['-h', '--help', '-v', '--version'].includes(arg));
-  if (!hostQuestion) assertSupportedNode(process.versions.node);
+  if (!hostQuestion) {
+    const problem = nodeFloorProblem(process.versions.node);
+    if (problem) throw new Error(problem);
+  }
   const flags = parseArgs(argv);
   if (flags.help) {
     printUsage();

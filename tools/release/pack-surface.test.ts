@@ -83,7 +83,7 @@ test('pack surface: retained package descriptions have one source', async () => 
     const source = JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8')) as {
       description?: unknown;
     };
-    expect(source.description, name).toBeUndefined();
+    expect(source.description, name).toBe(description);
   }
   expect(descriptions.size).toBe(RETAINED_PACKAGE_NAMES.length);
   expect(() => packedMetadata('@openelement/not-a-package')).toThrow('not a retained package');

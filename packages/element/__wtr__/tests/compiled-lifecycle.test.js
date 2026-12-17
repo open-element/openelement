@@ -1,3 +1,4 @@
+import { assert, describe, it } from 'vitest';
 /**
  * Element browser conformance (#1333): compiled element lifecycle against the REAL browser
  * platform.
@@ -13,8 +14,8 @@
  * Node identity and observable behavior are asserted (not HTML snapshots);
  * the component is compiled from `__wtr__/fixtures/wtr-counter.tsx`.
  */
-import { assert } from "chai";
-import { ProgramCounterElement } from "../generated/oe-program-counter.ts";
+
+import { ProgramCounterElement } from "../fixtures/wtr-counter.tsx";
 
 customElements.define("oe-program-counter", ProgramCounterElement);
 await customElements.whenDefined("oe-program-counter");

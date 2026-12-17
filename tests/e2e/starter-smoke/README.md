@@ -2,7 +2,7 @@
 
 Packed-starter **visual + interaction smoke** (#934). `setup.ts` packs the
 release tarballs through the release toolchain (vp pack), runs the packed
-`@openelement/create` CLI under Node to generate a fresh starter, rewires its
+`@openelement/create` CLI through offline `npm exec` to generate a fresh starter, rewires its
 `@openelement/*` dependencies to those current-SHA tarballs, installs the
 starter's own dependency surface with pnpm, and builds it; the Playwright
 suites then drive that real build ([Node and pnpm consumer surface](../../../docs/adr/ADR-0161-node-pnpm-consumer-surface.md)).

@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the client build's SETUP stage — the one place the build context is read: the style plan and its engine integration, the class-candidate registry, the reachable/renderable island selection, the generated entry's island list, the cross-module recipe facts and this build's emission state. Everything downstream (config, plugins, manifests) is a reader of the state object this stage returns; the boundary is that no Vite config or plugin is constructed here.
 /**
  * @openelement/router - CLI: Client Island Build — build-context preparation
  *
