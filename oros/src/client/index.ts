@@ -170,7 +170,11 @@ function enhanceSite(chapters: HTMLDetailsElement) {
       );
 
       if (header.dataset.header === replacement.dataset.header)
-        replaceChildrenMatching(header, replacement, 'a[data-sections]');
+        replaceChildrenMatching(
+          header,
+          replacement,
+          ':scope > a[data-sections], :scope > .oros-languages',
+        );
       else header.replaceWith(replacement);
       chapters.querySelector('[aria-current]')?.removeAttribute('aria-current');
       link.setAttribute('aria-current', 'page');
@@ -184,6 +188,15 @@ function enhanceSite(chapters: HTMLDetailsElement) {
     },
   });
 }
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  const menu = document.querySelector<HTMLDetailsElement>('header .oros-languages[open]');
+  if (menu) {
+    menu.open = false;
+    menu.querySelector('summary')?.focus();
+  }
+});
 
 const chapters = document.querySelector<HTMLDetailsElement>('.oros-pages');
 if (chapters) enhanceSite(chapters);

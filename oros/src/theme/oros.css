@@ -62,6 +62,20 @@ header {
   @apply sticky top-0 z-2 flex items-center gap-2 h-16 px-6 bg-chrome;
   border-bottom: 1px solid var(--line);
 }
+.oros-brand { @apply min-w-0 truncate font-bold }
+header pagefind-modal-trigger, header > [hreflang], .oros-languages { flex-shrink: 0 }
+.oros-languages { @apply relative min-w-0 ms-auto }
+.oros-languages summary, header > [hreflang] {
+  @apply min-h-11 truncate;
+  max-inline-size: min(30vw, 12rem);
+}
+.oros-languages summary { @apply flex items-center gap-2 min-w-11; line-height: 2.75rem }
+.oros-languages summary::after { flex-shrink: 0 }
+.oros-languages > div {
+  @apply absolute end-0 bg-paper rounded-lg shadow-lg p-2 overflow-auto;
+  inline-size: min(16rem, 80vw);
+  max-block-size: calc(100dvh - 5rem);
+}
 header a { @apply no-underline text-body }
 header [hreflang] { @apply order-1 min-w-11 min-h-11 flex items-center justify-center text-sm }
 pagefind-modal-trigger:not(:defined), pagefind-modal:not(:defined) { display: none }
@@ -178,6 +192,7 @@ th { @apply bg-chrome }
 @media (max-width: 50rem) {
   header { @apply px-4 gap-1 }
   header pagefind-modal-trigger { @apply w-11 m-0 }
+  .oros-brand { @apply me-auto }
   header pagefind-modal-trigger :is(.pf-trigger-text, .pf-trigger-shortcut) { display: none !important }
   .oros-layout { @apply block }
   .oros-pages, .oros-outline {

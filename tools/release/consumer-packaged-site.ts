@@ -35,6 +35,15 @@ async function verifyDocumentation(output: string) {
         const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
         page.setDefaultTimeout(8000);
         await page.goto(server.origin + '/zh/guide.html');
+        await page.locator('pagefind-modal-trigger button').waitFor();
+        const header = page.locator('header');
+        assert.equal((await header.boundingBox())?.height, 64);
+        const targets = await header
+          .locator('a:visible, button:visible')
+          .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().toJSON()));
+        for (const { left, right, width, height } of targets) {
+          assert.ok(left >= 0 && right <= 320 && width >= 44 && height >= 44);
+        }
         const sidebar = await page.locator('.oros-pages').elementHandle();
         assert.ok(sidebar);
         const description = page.locator('meta[name="description"]');
@@ -62,7 +71,7 @@ async function verifyDocumentation(output: string) {
           );
         };
         await page.evaluate(() =>
-          document.querySelector<HTMLAnchorElement>('header a.brand')!.focus(),
+          document.querySelector<HTMLAnchorElement>('header a.oe-brand')!.focus(),
         );
         await page.keyboard.press('Enter');
         await sameDocument('');

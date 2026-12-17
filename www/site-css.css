@@ -1,4 +1,5 @@
 @import "@openelement/oros/highlight.css";
+@import "@openelement/ui/site-header.css";
 
 /*
  * Document-level site styles. The document-only chrome sheet is linked before

@@ -179,19 +179,19 @@ function Layout(props: {
         class='oe-site-header sticky top-0 z-[100] border-b border-border bg-(--nav-bg) transition-[background,border-color,box-shadow,padding] duration-[320ms] ease-out print:hidden!'
         data-pagefind-ignore
       >
-        <div class='oe-header-inner mx-auto flex w-full max-w-[calc(var(--site-container-wide)+4.5rem)] min-h-(--nav-height) items-center gap-1 px-3 min-[481px]:gap-2 min-[481px]:px-4 min-[900px]:gap-3 min-[1121px]:gap-6 min-[1121px]:px-[clamp(1.25rem,3.5vw,2.25rem)]'>
+        <div class='oe-header-inner'>
           <a
-            class='oe-brand group inline-flex min-h-10 w-fit shrink-0 items-center gap-2 bg-transparent text-(length:--text-sm) font-extrabold tracking-[-0.045em] text-foreground no-underline whitespace-nowrap focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[3px]'
+            class='oe-brand group w-fit text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[3px]'
             href={homeHrefCanonical.value}
             aria-label={props.siteName}
           >
             <span
-              class='oe-brand-mark inline-flex h-9 w-9 shrink-0 items-center justify-center self-center text-foreground transition-[transform] [view-transition-name:open-brand-mark] group-hover:-translate-y-px'
+              class='oe-brand-mark inline-flex shrink-0 items-center justify-center self-center text-foreground transition-[transform] [view-transition-name:open-brand-mark] group-hover:-translate-y-px'
               aria-hidden='true'
             >
               {/* Match the mount and bore contours in www/public/brand/mark.svg. */}
               <svg
-                class='h-8 w-8'
+                class='block'
                 viewBox='0 0 32 32'
                 fill='none'
                 aria-hidden='true'
@@ -224,37 +224,7 @@ function Layout(props: {
               </a>
             ))}
           </nav>
-          <div class='oe-header-actions ml-auto flex shrink-0 items-center gap-1'>
-            <a
-              class='inline-flex h-9 items-center justify-center rounded-full border-0 bg-transparent px-2 font-mono text-(length:--text-xs) tracking-[0.02em] text-foreground no-underline whitespace-nowrap transition-all duration-150 ease-[ease] hover:bg-primary/[5.44%] hover:text-primary focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[3px]'
-              href={switchLocaleHref.value}
-              data-locale-switch
-            >
-              <span class='oe-locale-full'>{switchLocaleLabel.value}</span>
-              <span class='oe-locale-short'>
-                <span class='sr-only'>{switchLocaleLabel.value}</span>
-                <span aria-hidden='true'>{switchLocaleShort.value}</span>
-              </span>
-              <span class='sr-only'>{switchLocaleNote.value}</span>
-            </a>
-            <open-search
-              class='print:hidden!'
-              locale={locale}
-              trigger={searchTriggerLabel.value}
-              dialog={searchDialogLabel.value}
-              input={searchInputLabel.value}
-              placeholder={searchPlaceholder.value}
-              results={searchResultsLabel.value}
-              empty={searchEmptyMessage.value}
-              message={searchEmptyMessage.value}
-              close={searchCloseLabel.value}
-              suggestion-label={searchSuggestionsLabel.value}
-              term1={searchTerm1.value}
-              term2={searchTerm2.value}
-              term3={searchTerm3.value}
-              docs-href={searchDocsHref.value}
-              docs-label={searchDocsLabel.value}
-            ></open-search>
+          <div class='oe-header-actions ms-auto'>
             <span
               class='oe-theme-controls'
               role='group'
@@ -335,7 +305,7 @@ function Layout(props: {
               </button>
             </span>
             <a
-              class='oe-header-repo inline-flex h-9 w-9 items-center justify-center rounded-full border-0 p-0 text-foreground transition-all hover:bg-primary/[5.44%] hover:text-primary focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[3px]'
+              class='oe-header-repo'
               href={repositoryHref.value}
               target='_blank'
               rel='noopener noreferrer'
@@ -349,6 +319,36 @@ function Layout(props: {
               >
                 <path d='M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z' />
               </svg>
+            </a>
+            <open-search
+              class='print:hidden!'
+              locale={locale}
+              trigger={searchTriggerLabel.value}
+              dialog={searchDialogLabel.value}
+              input={searchInputLabel.value}
+              placeholder={searchPlaceholder.value}
+              results={searchResultsLabel.value}
+              empty={searchEmptyMessage.value}
+              message={searchEmptyMessage.value}
+              close={searchCloseLabel.value}
+              suggestion-label={searchSuggestionsLabel.value}
+              term1={searchTerm1.value}
+              term2={searchTerm2.value}
+              term3={searchTerm3.value}
+              docs-href={searchDocsHref.value}
+              docs-label={searchDocsLabel.value}
+            ></open-search>
+            <a
+              class='inline-flex h-9 items-center justify-center rounded-full border-0 bg-transparent px-2 font-mono text-(length:--text-xs) tracking-[0.02em] text-foreground no-underline whitespace-nowrap transition-all duration-150 ease-[ease] hover:bg-primary/[5.44%] hover:text-primary focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[3px]'
+              href={switchLocaleHref.value}
+              data-locale-switch
+            >
+              <span class='oe-locale-full'>{switchLocaleLabel.value}</span>
+              <span class='oe-locale-short'>
+                <span class='sr-only'>{switchLocaleLabel.value}</span>
+                <span aria-hidden='true'>{switchLocaleShort.value}</span>
+              </span>
+              <span class='sr-only'>{switchLocaleNote.value}</span>
             </a>
             <details class='oe-site-menu' data-pagefind-ignore>
               <summary

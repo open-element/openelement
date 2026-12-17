@@ -105,6 +105,14 @@ Language links preserve the current section when the heading IDs match.
 Set `alignedSections: true` only if translators keep sections in the same
 order. For outlines of equal length, unmatched IDs then map by position.
 
+## Mobile navigation
+
+The default theme collapses chapter navigation on small screens and keeps
+search and translation controls reachable when the site title is long.
+With multiple translations, open the current language to choose another.
+Chapter and language links work without JavaScript. A custom header owns
+the sizing of its own content.
+
 ## Customize the default theme
 
 Oros includes Vite and Tailwind CSS. Set `theme: './theme.css'` in

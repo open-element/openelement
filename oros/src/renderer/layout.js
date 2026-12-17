@@ -1,6 +1,6 @@
 import { sitemapXml } from '../application/sitemap.ts';
 import { checkOutput, emit } from '../output.js';
-import { escapeHtml as text, trustedHtml, wrapInDocument } from '@openelement/element/html';
+import { trustedHtml, wrapInDocument } from '@openelement/element/html';
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -12,6 +12,8 @@ import {
   Skip,
   CopyButton,
   Header,
+  Brand,
+  Languages,
   Search,
   Modal,
   Language,
@@ -77,11 +79,18 @@ function render(page, index, options, locale) {
   }
   // Only developer-provided header markup and the sanitized article cross the
   // trusted HTML boundary. All authored labels are escaped by Element.
-  const identity = header ? header({ lang, title, href }) : text(brand ?? '');
+  const identity = header ? header({ lang, title, href }) : Brand({ title: brand ?? '' });
+  const switcher =
+    languages.length > 1
+      ? Languages({
+          label: new Intl.DisplayNames([lang], { type: 'language' }).of(lang),
+          content: trustedHtml(languages.join('')),
+        })
+      : languages.join('');
   const masthead = Header({
     identity: hash('sha256', identity).slice(0, 16),
     content: trustedHtml(
-      [identity, search ? Search({ label: t('search') }) : '', ...languages].join(''),
+      [identity, search ? Search({ label: t('search') }) : '', switcher].join(''),
     ),
   });
   const content = Layout({

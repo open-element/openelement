@@ -1,3 +1,4 @@
+@import "@openelement/ui/site-header.css";
 @reference "oros-theme";
 
 @font-face {
@@ -12,37 +13,21 @@
   font-weight: 100 800;
   font-display: swap;
 }
-.identity, .brand, .publisher, .actions, .actions a, .actions button:not([hidden]) {
-  @apply flex items-center min-h-11;
-}
-.identity { @apply gap-2; width: calc(var(--rail) - 2rem) }
-.brand { @apply text-2xl font-bold tracking-tighter gap-2 text-ink }
-.brand::before {
-  content: "";
-  @apply size-8;
+header .oe-brand { @apply text-ink }
+.oe-brand-mark {
   background: light-dark(#5046cc, #ada6ff);
   mask: url(/mark.svg) center / contain no-repeat;
 }
-.publisher { @apply text-sm text-muted }
+.publisher { @apply flex items-center min-h-11 text-sm text-muted }
 .publisher:hover, header [hreflang]:hover { @apply underline }
-.actions { @apply order-1 ms-auto }
-.actions > * { @apply w-11 justify-center rounded-lg }
-.actions > :hover, .oros-copy:hover { @apply text-accent bg-wash }
+header pagefind-modal-trigger { margin-inline: 0 }
+.oros-copy:hover { @apply text-accent bg-wash }
 .sun, [data-theme="dark"] .moon { @apply hidden }
 [data-theme="dark"] .sun { @apply inline }
-header [hreflang] { @apply gap-2 }
-header [hreflang]::before { content: ""; @apply h-5; border-inline-start: 1px solid var(--edge) }
-
+header [hreflang] { @apply text-xs font-mono whitespace-nowrap }
 @media (max-width: 50rem) {
   .publisher { @apply hidden }
-  .identity { @apply w-auto me-auto }
-  .actions { @apply m-0 }
-}
-@media (max-width: 23rem) {
-  header { @apply px-2 gap-0 whitespace-nowrap }
-  .brand { @apply text-xl gap-1 }
-  .brand::before { @apply w-7 }
-  header [hreflang] { @apply gap-1 text-sm }
+  header .pf-trigger-btn { border-color: transparent !important; background: transparent !important }
 }
 /* The Pagefind dialog owns search state and the input. */
 .search-grouping { @apply hidden mx-4 my-2 text-muted text-sm }
