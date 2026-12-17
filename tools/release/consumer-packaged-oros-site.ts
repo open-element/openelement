@@ -147,7 +147,7 @@ try {
       '--input-type=module',
       '-e',
       `import { buildSite } from '@openelement/oros/generator';
-       await buildSite({ input: ['ar-EG.md', 'en.md', 'zh.md'], title: 'Long <tag> brand', output: 'rtl', origin: 'https://example.org', labels: {
+       await buildSite({ input: ['ar-EG.md', 'en.md', 'zh.md'], title: 'Long <tag> brand '.repeat(20), output: 'rtl', origin: 'https://example.org', labels: {
          ar: { pages: 'وثائق <tag>' }, 'ar-EG': { copy: 'نسخ "><img>' }
        } });`,
     ],
@@ -166,6 +166,7 @@ try {
   assert.ok(rtl.includes('وثائق &lt;tag&gt;') && rtl.includes('نسخ '));
   assert.ok(rtl.includes('On this page') && rtl.includes('Copy manually'));
   assert.doesNotMatch(rtl, /<(?:img|tag)>/);
+  if (process.argv[2]) await cp(join(tmp, 'rtl'), process.argv[2], { recursive: true });
   const target = join(source, 'dist');
   const stage = await mkdtemp(join(source, 'dist-stage-'));
   try {

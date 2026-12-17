@@ -28,10 +28,37 @@ async function run(cwd: string, command: string, ...args: string[]) {
 
 async function verifyDocumentation(output: string) {
   const server = await serveStatic(output);
+  const fixture = await serveStatic(join(root, 'rtl'));
   try {
     for (const engine of [chromium, firefox, webkit]) {
       const browser = await engine.launch();
       try {
+        for (const javaScriptEnabled of [true, false]) {
+          const reader = await browser.newPage({ javaScriptEnabled, hasTouch: true });
+          reader.setDefaultTimeout(8000);
+          for (const [width, height] of [
+            [320, 640],
+            [640, 320],
+          ] as const) {
+            await reader.setViewportSize({ width, height });
+            await reader.goto(fixture.origin + '/ar-EG.html');
+            const trigger = reader.locator('.oros-languages summary');
+            await trigger.tap();
+            const links = reader.locator('.oros-languages a:visible');
+            assert.equal(await links.count(), 2);
+            assert.equal(await reader.evaluate(() => document.documentElement.scrollWidth), width);
+            for (const link of await links.all()) {
+              const box = await link.boundingBox();
+              assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.height >= 44);
+            }
+            if (javaScriptEnabled) {
+              await reader.keyboard.press('Escape');
+              assert.equal(await links.count(), 0);
+              assert.ok(await trigger.evaluate((el) => el === document.activeElement));
+            }
+          }
+          await reader.close();
+        }
         const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
         page.setDefaultTimeout(8000);
         await page.goto(server.origin + '/zh/guide.html');
@@ -341,6 +368,7 @@ async function verifyDocumentation(output: string) {
       }
     }
   } finally {
+    await fixture.close();
     await server.close();
   }
 }
@@ -386,7 +414,7 @@ try {
   const oros = tarballPath(orosPackage);
   const built = await runProcess(
     process.execPath,
-    ['tools/release/consumer-packaged-oros-site.ts'],
+    ['tools/release/consumer-packaged-oros-site.ts', join(root, 'rtl')],
     repoRoot,
     { env: { OROS_ARCHIVE: oros }, timeoutMs: 300_000 },
   );

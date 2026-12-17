@@ -1,5 +1,12 @@
 # Oros by openElement
 
+## 0.1.3
+
+The default header keeps search and language controls within reach on narrow
+screens, even with a long site title. Sites with multiple translations get a
+native language menu that works without JavaScript. With JavaScript enabled,
+Escape closes the menu and returns focus to its trigger.
+
 ## 0.1.2
 
 Oros can now build documentation inside an existing openElement Router
