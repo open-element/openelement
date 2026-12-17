@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   type ApiReferenceBuild,
@@ -131,24 +131,16 @@ async function buildApiReference(): Promise<ApiReferenceBuild> {
 
 import { buildErrorCodes } from './error-codes.ts';
 import { buildInstallCommand } from './install-command.ts';
-import { emitSummary } from './checker-io.ts';
 import { QUICKSTART_INSTALL_COMMAND } from '../../www/lib/quickstart.ts';
 
 // Supply the same framework metadata to the workspace and isolated site builds.
-export async function writeReference(siteRoot: string) {
+export async function referenceModule() {
   const { failures, ...apiReference } = await buildApiReference();
   const { failures: errorFailures, ...errorCodes } = await buildErrorCodes();
   const install = await buildInstallCommand();
   assert.deepEqual([...failures, ...errorFailures, ...install.failures], []);
   assert.equal(QUICKSTART_INSTALL_COMMAND, install.command);
-  const output = join(siteRoot, 'app/data/_generated-reference.ts');
-  const content = `export const apiReference = ${JSON.stringify(apiReference)};
+  return `export const apiReference = ${JSON.stringify(apiReference)};
 export const errorCodes = ${JSON.stringify(errorCodes)};
 `;
-  await writeFile(output, content);
-  emitSummary(
-    `Prepared ${apiReference.packages.length} packages, ${apiReference.elements.length} components and ${errorCodes.diagnostics.length + errorCodes.runtime.length} error records.`,
-  );
 }
-
-if (import.meta.main) await writeReference(join(repoRoot, 'www'));

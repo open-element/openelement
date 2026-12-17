@@ -94,7 +94,6 @@ test('default clean removes generated output and preserves user content', async 
     'dist-test-ssg-render/index.html',
     'tests/fixtures/router-nitro/.nitro/cache.json',
     'tests/fixtures/router-nitro/.output-node/server.js',
-    'tests/e2e/starter-smoke/work/package.json',
     'playwright-report/index.html',
     'test-results/report.json',
     'coverage/lcov.info',

@@ -5,6 +5,7 @@ import {
   type PackageInfo,
 } from '../lib/package-graph.ts';
 import { runCaptured } from '../lib/node-command.ts';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -64,6 +65,10 @@ test('dependency admission uses the final archive manifest and its compressed by
         return Promise.resolve([version]);
       }),
     ).resolves.toEqual(new Map([[router, []]]));
+    // The deterministic writer rejects duplicates. Replay its member before the end blocks.
+    const tar = gunzipSync(archive);
+    await writeFile(tarballPath(pkg), gzipSync(Buffer.concat([tar.subarray(0, 1024), tar])));
+    await expect(readPackedCandidate(pkg)).rejects.toThrow('duplicate archive member');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

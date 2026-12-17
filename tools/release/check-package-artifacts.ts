@@ -9,10 +9,8 @@
  */
 
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { decodeText, scanPackedPackage, verifyManual } from './pack-surface-scan.ts';
-import { extractTarGz, parseTarGz } from '../lib/tarball-inspect.ts';
 import { runCommand } from '../lib/node-command.ts';
 import {
   type PackageInfo,
@@ -20,34 +18,28 @@ import {
   releasePublishOrder,
   tarballPath,
 } from '../lib/package-graph.ts';
-import { assertPackedDryRun } from './publish-npm-candidate.ts';
+import { assertPackedDryRun, readPackedArchive } from './publish-npm-candidate.ts';
 import {
   type PackageScanResult,
   cssExportSubpaths,
   findCustomElementsManifestViolations,
-  scanExtractedPackage,
+  scanArchiveFiles,
 } from './check-package-artifacts-scans.ts';
 import { ATTW_VERSION, PUBLINT_VERSION, repoRoot } from './check-package-artifacts-policy.ts';
 
 async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean): Promise<PackageScanResult> {
   const tarball = tarballPath(pkg);
-  const bytes = await readFile(tarball);
+  const { members, packedBytes } = await readPackedArchive(pkg);
   const files = new Map<string, string>();
   let unpackedBytes = 0;
-  function collect(path: string, data: Uint8Array) {
+  for (const [path, data] of members) {
     unpackedBytes += data.byteLength;
     const text = decodeText(data);
-    if (text !== null) files.set(path, text);
+    if (text !== null) files.set('package/' + path, text);
   }
-  function surface() {
-    verifyManual((path) => files.get('package/' + path));
-    return scanPackedPackage(pkg.name, files);
-  }
-  if (surfaceOnly) {
-    for (const entry of await parseTarGz(bytes))
-      if (entry.type === 'file') collect(entry.path, entry.data);
-    return { packageName: pkg.name, violations: surface() };
-  }
+  verifyManual((path) => files.get('package/' + path));
+  const violations = scanPackedPackage(pkg.name, files);
+  if (surfaceOnly) return { packageName: pkg.name, violations };
 
   // publint/ATTW are pure-JS verifiers, run through npx at their pinned
   // versions.
@@ -66,28 +58,18 @@ async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean): Promise<Pa
     ...cssExportSubpaths(pkg.exports).flatMap((subpath) => ['--exclude-entrypoints', subpath]),
   ]);
 
-  const temp = await mkdtemp(join(tmpdir(), 'openelement-artifact-'));
-  try {
-    await extractTarGz(bytes, temp, collect);
-    const packageRoot = join(temp, 'package');
-    console.log(
-      `[artifact-size] ${pkg.name}: packed=${bytes.byteLength}B unpacked=${unpackedBytes}B`,
-    );
-    const result = scanExtractedPackage(pkg.name, packageRoot);
+  console.log(`[artifact-size] ${pkg.name}: packed=${packedBytes}B unpacked=${unpackedBytes}B`);
+  const result = scanArchiveFiles(pkg.name, members);
+  result.violations.push(...violations);
+  if (pkg.name === '@openelement/ui')
     result.violations.push(
-      ...surface(),
       ...findCustomElementsManifestViolations(
         pkg.name,
-        packageRoot,
-        join(repoRoot, 'packages', 'ui', 'custom-elements.json'),
+        members.get('custom-elements.json'),
+        await readFile(join(repoRoot, 'packages/ui/custom-elements.json')),
       ),
     );
-    return result;
-  } finally {
-    await rm(temp, {
-      recursive: true,
-    });
-  }
+  return result;
 }
 
 async function main(): Promise<void> {

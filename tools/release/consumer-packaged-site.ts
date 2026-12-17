@@ -8,8 +8,8 @@ import { chromium, firefox, webkit } from '@playwright/test';
 import { serveStatic } from '../lib/static-server.ts';
 import { tmpdir } from 'node:os';
 import { readPackedCandidate } from './publish-npm-candidate.ts';
-import { dryRunOros } from './oros-dry-run.ts';
-import { tarballPath } from '../lib/package-graph.ts';
+import { stageOros } from './oros-dry-run.ts';
+import { readPackage, tarballPath } from '../lib/package-graph.ts';
 import { OROS_DIR } from '../lib/release-roster.ts';
 import { findTags } from '../lib/built-html.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
@@ -393,9 +393,11 @@ async function inventory(dir: string) {
 }
 
 try {
-  const candidate = await dryRunOros(repoRoot);
+  const local = await readPackage(join(repoRoot, OROS_DIR));
+  assert.ok(local && local.name === '@openelement/oros');
+  const candidate = await stageOros(repoRoot, local);
   const registry = process.argv.includes('--registry-oros');
-  const orosPackage = { ...candidate, dir: registry ? root : join(repoRoot, OROS_DIR) };
+  const orosPackage = registry ? { ...local, dir: root } : local;
   if (registry) {
     const spec = orosPackage.name + '@' + orosPackage.version;
     await run(
@@ -411,9 +413,17 @@ try {
     console.log('Verified npm archive for both sites', spec, candidate.integrity);
   }
   const oros = tarballPath(orosPackage);
+  const candidates: Record<string, string> = {
+    ...packedFileSpecs(packages),
+    '@openelement/oros': 'file:' + oros,
+  };
   const built = await runProcess(
     process.execPath,
-    ['tools/release/consumer-packaged-oros-site.ts', join(root, 'rtl')],
+    [
+      'tools/release/consumer-packaged-oros-site.ts',
+      join(root, 'rtl'),
+      candidates['@openelement/ui'],
+    ],
     repoRoot,
     { env: { OROS_ARCHIVE: oros }, timeoutMs: 300_000 },
   );
@@ -429,14 +439,10 @@ try {
     await cp(join(source, name), join(site, name));
   }
   // Materialize the framework's documentation input independently of the workspace site.
-  const { writeReference } = await import('../repo/generate-reference.ts');
-  await writeReference(site);
+  const { referenceModule } = await import('../repo/generate-reference.ts');
+  await writeFile(join(site, 'app/data/_generated-reference.ts'), await referenceModule());
   const manifest = join(site, 'package.json');
   const pkg = JSON.parse(await readFile(manifest, 'utf8'));
-  const candidates: Record<string, string> = {
-    ...packedFileSpecs(packages),
-    '@openelement/oros': 'file:' + oros,
-  };
   for (const deps of [pkg.dependencies, pkg.devDependencies]) {
     for (const name of Object.keys(deps)) {
       if (candidates[name]) deps[name] = candidates[name];

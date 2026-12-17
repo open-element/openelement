@@ -23,9 +23,15 @@ try {
   const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
   manifest.devDependencies['@openelement/oros'] = 'file:' + packed;
   // The official header consumes UI's CSS. Ordinary Oros projects need no UI package.
-  execFileSync('pnpm', ['pack', '--pack-destination', tmp], { cwd: join(root, 'packages/ui') });
-  const ui = JSON.parse(await readFile(join(root, 'packages/ui/package.json'), 'utf8'));
-  manifest.devDependencies['@openelement/ui'] = 'file:./openelement-ui-' + ui.version + '.tgz';
+  let ui = process.argv[3];
+  if (!ui) {
+    const archive = execFileSync('pnpm', ['pack', '--pack-destination', tmp, '--json'], {
+      cwd: join(root, 'packages/ui'),
+      encoding: 'utf8',
+    });
+    ui = 'file:' + resolve(tmp, JSON.parse(archive).filename);
+  }
+  manifest.devDependencies['@openelement/ui'] = ui;
   await writeFile(join(tmp, 'package.json'), JSON.stringify(manifest));
   execFileSync('npm', ['install', ...CONSUMER_NPM_FLAGS], { cwd: tmp, stdio: 'inherit' });
   for (const view of ['shell', 'reference-view']) {

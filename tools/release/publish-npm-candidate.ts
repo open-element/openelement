@@ -38,12 +38,18 @@ export async function readPackedCandidate(pkg: PackageIdentity): Promise<PackedC
 /** Bind content checks and registry identity to the same compressed bytes. */
 export async function readPackedArchive(pkg: PackageIdentity) {
   const bytes = await readFile(tarballPath(pkg));
-  const entries = await parseTarGz(bytes);
+  const members = new Map<string, Uint8Array>();
+  for (const { type, path, data } of await parseTarGz(bytes)) {
+    if (type === 'directory') continue;
+    if (type !== 'file') throw Error('Unsupported package member: ' + path);
+    const relative = path.slice('package/'.length);
+    if (!path.startsWith('package/') || members.has(relative))
+      throw Error('Invalid or duplicate archive member: ' + path);
+    members.set(relative, data);
+  }
   const read = (file: string) => {
-    const matches = entries.filter((item) => item.path === 'package/' + file);
-    if (matches.length === 1 && matches[0]?.type === 'file')
-      return new TextDecoder().decode(matches[0].data);
-    return undefined;
+    const data = members.get(file);
+    return data && new TextDecoder().decode(data);
   };
   const source = read('package.json');
   if (source === undefined) {
@@ -54,7 +60,7 @@ export async function readPackedArchive(pkg: PackageIdentity) {
     throw new Error(`packed manifest does not identify ${pkg.name}@${pkg.version}`);
   }
   const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
-  return { candidate: { manifest, integrity }, read };
+  return { candidate: { manifest, integrity }, read, members, packedBytes: bytes.byteLength };
 }
 
 /** Only npm's explicit E404 is an absence. Every other registry failure stops the release. */

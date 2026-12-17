@@ -24,7 +24,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc",
     "test": "vitest run --root ../.. --project element",
     "browser:compile": "node __wtr__/tools/compile-fixtures.ts",
     "browser:install": "npm ci --prefix __wtr__ --ignore-scripts --no-audit --no-fund",

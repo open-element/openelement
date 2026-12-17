@@ -29,6 +29,9 @@
     "./style-sheet": "./src/style-sheet.ts",
     "./void-tags": "./src/void-tags.ts"
   },
+  "scripts": {
+    "typecheck": "tsc"
+  },
   "files": [
     "src",
     "README.md",

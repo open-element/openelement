@@ -1,3 +1,4 @@
+import { probeCreateInitializerAlias } from './published-consumer-create-alias.ts';
 import { assertUiLabBuildArtifacts } from './consumer-packaged-ui-app-build-assertions.ts';
 import { assembleUiAppliance } from './consumer-packaged-ui-app-appliance.ts';
 import { qualifyPackedDiagnosticsCompatibility } from './packed-diagnostics-compat.ts';
@@ -281,18 +282,11 @@ async function main(): Promise<void> {
         ],
       });
 
-      // Lifecycle leg 2 — typecheck: `tsc --noEmit` through the starter's own
-      // script.
-      const typecheck = await runProcess('pnpm', ['run', 'typecheck'], starter);
-      if (!typecheck.success) {
-        throw new Error(`Packed starter typecheck failed:\n${typecheck.output}`);
+      await probeCreateInitializerAlias(setup.tarballFor('@openelement/create'));
+      for (const task of ['typecheck', 'lint', 'test']) {
+        const result = await runProcess('pnpm', ['run', task], starter);
+        if (!result.success) throw new Error(`Packed starter ${task} failed:\n${result.output}`);
       }
-      console.log(`Packed starter typecheck passed for ${PACKAGE_VERSION}.`);
-
-      // Lifecycle leg 3 — run the starter's shipped Node test for /api/ping.
-      const test = await runProcess('pnpm', ['run', 'test'], starter);
-      if (!test.success) throw new Error(`Packed starter test script failed:\n${test.output}`);
-      console.log('Packed starter test script passed.');
     }
 
     await runPackedStarterBuild(starter, generatedDependencies);

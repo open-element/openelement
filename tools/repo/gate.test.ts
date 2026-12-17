@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { openNodeTestProjects } from './run-root-tests.ts';
 import process from 'node:process';
 import {
   parseGateStep,
@@ -199,28 +198,18 @@ test('generate:all runs each workspace generator with the manifest before CEM', 
   expect(steps.indexOf('@openelement/ui#generate:ui-manifest')).toBeLessThan(
     steps.indexOf('@openelement/ui#generate:ui-cem'),
   );
-  expect(steps.toSorted()).toEqual(
-    [...tasks, 'tools/repo/generate-theme-init.ts', 'tools/repo/generate-reference.ts'].sort(),
-  );
+  expect(steps.toSorted()).toEqual([...tasks, 'tools/repo/generate-theme-init.ts'].sort());
 });
 function scriptsAt(path: string): Record<string, string> {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).scripts;
 }
 
-test('verify checks tracked outputs before the site build and retains standalone coverage', async () => {
+test('verify checks tracked outputs before the site build and retains standalone coverage', () => {
   const scripts = scriptsAt('../../package.json');
-  const root = gateStepLists(scripts, ['check', 'verify', 'site:build']);
+  const root = gateStepLists(scripts, ['check', 'verify']);
   const source = gateStepLists(scriptsAt('./package.json'), ['gate:source']).get('gate:source')!;
-  const { vitest, projects } = await openNodeTestProjects(
-    fileURLToPath(new URL('../..', import.meta.url)),
-  );
-  await vitest.close();
-  expect(scripts.test).toBe('vp run --no-cache site:build && node tools/repo/run-root-tests.ts');
+  expect(scripts.test).toBe('vp run --no-cache site:build && vp run --no-cache test:node');
   const generate = 'generate:all';
-  expect(root.get('site:build')).toEqual([
-    'tools/repo/generate-reference.ts',
-    '@openelement/www#build',
-  ]);
   expect(scriptsAt('../../www/package.json').build).not.toContain('../tools/');
   const theme = 'tools/repo/generate-theme-init.ts --check';
   const tracked = ['@openelement/ui#ui-manifest:check', '@openelement/ui#ui-cem:check', theme];
@@ -229,7 +218,6 @@ test('verify checks tracked outputs before the site build and retains standalone
     expect(scriptsAt(`../../packages/${name}/package.json`).test).toBe(
       `vitest run --root ../.. --project ${name}`,
     );
-    expect(projects).toContain(name);
     const step = `@openelement/${name}#test`;
     expect(source).toContain(step);
     return step;
@@ -275,11 +263,7 @@ test('the root release gates differ only in the single producer before all packe
       steps.filter((step) => step === pack || step === publish),
       name,
     ).toEqual([producer]);
-    expect(steps.slice(0, steps.indexOf(producer)), name).toEqual([
-      ...release.get('gate:release')!,
-      'generate:all',
-      '@openelement/tools-repo#typecheck',
-    ]);
+    expect(steps.slice(0, steps.indexOf(producer)), name).toEqual(release.get('gate:release'));
     expect(steps.at(-1)).toBe('tools/release/consumer-packaged-site.ts');
     const checks = steps.slice(steps.indexOf(producer) + 1);
     expect(checks.slice(0, 2), name).toEqual([
@@ -339,5 +323,6 @@ test('only exact main dispatches reuse full CI browser and packed consumer proof
   }
   expect(rest).toContain('@openelement/tools-repo#component-abi:stock-consumer:check');
   expect(rest).toContain('@openelement/tools-release#pack:dry-run');
-  expect(rest).toContain('@openelement/e2e-starter-smoke#gate');
+  expect(rest).toContain('@openelement/e2e-starter-smoke#typecheck');
+  expect(all).not.toContain('@openelement/e2e-starter-smoke#gate');
 });

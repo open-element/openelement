@@ -2,38 +2,16 @@
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tarballPath, readPackage } from '../lib/package-graph.ts';
+import { type PackageInfo, tarballPath, readPackage } from '../lib/package-graph.ts';
 import { OROS_DIR, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { parseLineVersion, prereleaseChannel, releaseSections } from '../lib/version.ts';
 import { verifyManual } from './pack-surface-scan.ts';
 import { alreadyPublished, readPackedArchive } from './publish-npm-candidate.ts';
 
-export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
-  const dir = join(root, OROS_DIR);
-  const pkg = await readPackage(dir);
-  if (pkg?.name !== '@openelement/oros' || RETAINED_PACKAGE_NAMES.includes(pkg.name)) {
-    throw new Error('Expected Oros outside the framework publication set');
-  }
-  const { name, version } = pkg;
-  // The framework exception for 1.0.0 prereleases does not apply to Oros.
-  const tag = parseLineVersion(version).prerelease ? prereleaseChannel(version) : 'latest';
-  if (!tag) throw new Error(`Unsupported Oros prerelease channel: ${version}`);
-  if (
-    dispatch &&
-    (!['dry-run', 'publish'].includes(dispatch.OPERATION ?? '') ||
-      dispatch.INPUT_VERSION !== version ||
-      dispatch.INPUT_TAG !== tag ||
-      !dispatch.GITHUB_OUTPUT)
-  )
-    throw Error('Expected an explicit Oros operation, exact version and matching channel');
-  const sections = releaseSections(await readFile(join(dir, 'CHANGELOG.md'), 'utf8'));
-  if (!sections.find((section) => section.heading === version)?.notes) {
-    throw new Error(`Missing oros/CHANGELOG.md entry for ${version}`);
-  }
+export async function stageOros(root: string, pkg: PackageInfo) {
+  const dir = pkg.dir;
   execFileSync(process.execPath, [join(dir, 'scripts/stage.js')], { cwd: root });
-  const archive = tarballPath(pkg);
   const { candidate, read } = await readPackedArchive(pkg);
-  const { integrity } = candidate;
   verifyManual(read);
   const { exports, repository, publishConfig } = JSON.parse(read('package.json')!);
   if (
@@ -58,6 +36,34 @@ export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
       throw new Error(`Oros archive is missing declarations for ${key}`);
     }
   }
+  return candidate;
+}
+
+export async function dryRunOros(root: string, dispatch?: NodeJS.ProcessEnv) {
+  const dir = join(root, OROS_DIR);
+  const pkg = await readPackage(dir);
+  if (pkg?.name !== '@openelement/oros' || RETAINED_PACKAGE_NAMES.includes(pkg.name)) {
+    throw new Error('Expected Oros outside the framework publication set');
+  }
+  const { name, version } = pkg;
+  // The framework exception for 1.0.0 prereleases does not apply to Oros.
+  const tag = parseLineVersion(version).prerelease ? prereleaseChannel(version) : 'latest';
+  if (!tag) throw new Error(`Unsupported Oros prerelease channel: ${version}`);
+  if (
+    dispatch &&
+    (!['dry-run', 'publish'].includes(dispatch.OPERATION ?? '') ||
+      dispatch.INPUT_VERSION !== version ||
+      dispatch.INPUT_TAG !== tag ||
+      !dispatch.GITHUB_OUTPUT)
+  )
+    throw Error('Expected an explicit Oros operation, exact version and matching channel');
+  const sections = releaseSections(await readFile(join(dir, 'CHANGELOG.md'), 'utf8'));
+  if (!sections.find((section) => section.heading === version)?.notes) {
+    throw new Error(`Missing oros/CHANGELOG.md entry for ${version}`);
+  }
+  const candidate = await stageOros(root, pkg);
+  const { integrity } = candidate;
+  const archive = tarballPath(pkg);
   const output = execFileSync(
     'npm',
     [

@@ -1,9 +1,7 @@
 /**
- * Packed-artifact scanners: publish-surface and template-script violations, the custom-elements manifest rules, the per-file runtime scan under its host policy, scanExtractedPackage and the CSS export subpath helper.
+ * Packed-artifact scanners: publish-surface and template-script violations, the custom-elements manifest rules, the per-file runtime scan under its host policy, scanArchiveFiles and the CSS export subpath helper.
  */
 import ts from 'typescript';
-import { join } from 'node:path';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { stripComments } from '../lib/text.ts';
 import { declarationHost, extractStaticModuleSpecifiers } from '../lib/typescript-ast.ts';
 import {
@@ -142,13 +140,12 @@ function extension(path: string): string {
  */
 export function findCustomElementsManifestViolations(
   packageName: string,
-  packageRoot: string,
-  expectedManifestPath: string,
+  packed: Uint8Array | undefined,
+  expected: Buffer,
 ): ArtifactViolation[] {
   if (packageName !== '@openelement/ui') return [];
   const relative = 'custom-elements.json';
-  const packedPath = join(packageRoot, relative);
-  if (!existsSync(packedPath)) {
+  if (!packed) {
     return [
       {
         path: `${packageName}/${relative}`,
@@ -158,15 +155,13 @@ export function findCustomElementsManifestViolations(
       },
     ];
   }
-  const expected = readFileSync(expectedManifestPath);
-  const packed = readFileSync(packedPath);
-  if (!packed.equals(expected)) {
+  if (!expected.equals(packed)) {
     return [
       {
         path: `${packageName}/${relative}`,
         message:
           'packed Custom Elements Manifest is stale (bytes differ from ' +
-          `'${expectedManifestPath}'); run pnpm --filter @openelement/ui run generate:ui-cem and ` +
+          `packages/ui/custom-elements.json); run pnpm --filter @openelement/ui run generate:ui-cem and ` +
           're-run pack:dry-run',
       },
     ];
@@ -344,8 +339,13 @@ function scanRuntimeFile(
   }
 }
 
-export function scanExtractedPackage(packageName: string, packageRoot: string): PackageScanResult {
-  const manifest = readFileSync(`${packageRoot}/package.json`, 'utf8');
+export function scanArchiveFiles(
+  packageName: string,
+  files: ReadonlyMap<string, Uint8Array>,
+): PackageScanResult {
+  const manifestBytes = files.get('package.json');
+  if (!manifestBytes) throw Error(packageName + ': missing package.json');
+  const manifest = Buffer.from(manifestBytes).toString();
   // Keep diagnostic order (manifest, imports, file policy, UI notices) across one inventory.
   const violations: ArtifactViolation[] = [];
   const manifestAndImports: ArtifactViolation[] = [];
@@ -358,13 +358,8 @@ export function scanExtractedPackage(packageName: string, packageRoot: string): 
 
   const forbiddenPaths = FORBIDDEN_LEGACY_PATHS[packageName] ?? [];
   const forbiddenSourcePatterns = FORBIDDEN_LEGACY_SOURCE_PATTERNS[packageName] ?? [];
-  const files = new Set<string>();
-  for (const entry of readdirSync(packageRoot, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    const entryPath = `${entry.parentPath}/${entry.name}`;
-    const relative = entryPath.slice(packageRoot.length + 1);
+  for (const [relative, bytes] of files) {
     if (relative.split('/').includes('node_modules')) continue;
-    files.add(relative);
     if (isRawTypeScript(relative)) {
       violations.push({
         path: `${packageName}/${relative}`,
@@ -380,7 +375,8 @@ export function scanExtractedPackage(packageName: string, packageRoot: string): 
     }
     const ext = extension(relative);
     let source = relative === 'package.json' ? manifest : undefined;
-    const text = () => (source ??= readFileSync(entryPath, 'utf8'));
+    const text = () =>
+      (source ??= Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString());
     if (RUNTIME_EXTENSIONS.has(ext) || relative.endsWith('.d.ts'))
       scanImports(packageName, relative, text(), declared, manifestAndImports);
     if (PUBLISH_SURFACE_EXTENSIONS.has(ext)) {

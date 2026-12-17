@@ -26,7 +26,7 @@
   ],
   "scripts": {
     "test": "vitest run --root ../.. --project router",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc"
   },
   "dependencies": {
     "@hono/vite-dev-server": "^0.25.3",

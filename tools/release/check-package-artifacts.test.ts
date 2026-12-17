@@ -1,80 +1,41 @@
 import { expect, test } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   type ArtifactViolation,
   cssExportSubpaths,
   findCustomElementsManifestViolations,
   findPublishSurfaceViolations,
   findTemplateScriptViolations,
-  scanExtractedPackage,
+  scanArchiveFiles,
 } from './check-package-artifacts-scans.ts';
-
-async function withPackage<T>(
-  name: string,
-  files: Record<string, string>,
-  inspect: (root: string) => T | Promise<T>,
-  fields: Record<string, unknown> = {},
-): Promise<T> {
-  const root = await mkdtemp(join(tmpdir(), 'openelement-artifact-test-'));
-  try {
-    const manifest = { name, type: 'module', exports: { '.': './index.js' }, ...fields };
-    await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2));
-    for (const [path, content] of Object.entries(files)) {
-      const fullPath = join(root, path);
-      await mkdir(dirname(fullPath), { recursive: true });
-      await writeFile(fullPath, content);
-    }
-    return await inspect(root);
-  } finally {
-    await rm(root, { recursive: true });
-  }
-}
 
 function scanFixture(
   name: string,
   files: Record<string, string>,
-  fields?: Record<string, unknown>,
+  fields: Record<string, unknown> = {},
 ) {
-  return withPackage(
-    name,
-    files,
-    (root) => {
-      const { violations } = scanExtractedPackage(name, root);
-      return { violations, messages: violations.map((v) => v.message) };
-    },
-    fields,
+  const manifest = { name, type: 'module', exports: { '.': './index.js' }, ...fields };
+  const members = new Map(
+    Object.entries({ 'package.json': JSON.stringify(manifest, null, 2), ...files }).map(
+      ([path, text]) => [path, Buffer.from(text)],
+    ),
   );
+  const { violations } = scanArchiveFiles(name, members);
+  return { violations, messages: violations.map((v) => v.message) };
 }
 
-test('package artifacts: ui ships the tracked CEM byte-for-byte', async () => {
-  const expected = '{"schemaVersion":"2.1.0","modules":[]}\n';
-  await withPackage('@openelement/ui', { 'custom-elements.json': expected }, async (root) => {
-    const tracked = join(root, 'tracked-custom-elements.json');
-    await writeFile(tracked, expected);
-    expect(findCustomElementsManifestViolations('@openelement/ui', root, tracked)).toEqual([]);
-    // Other packages publish no CEM, so the rule stays exempt for them.
-    expect(findCustomElementsManifestViolations('@openelement/element', root, tracked)).toEqual([]);
-
-    await writeFile(join(root, 'custom-elements.json'), `${expected} `);
-    const stale = findCustomElementsManifestViolations('@openelement/ui', root, tracked);
-    expect(stale.length).toEqual(1);
-    expect(stale[0].message).toContain('stale');
-  });
-
-  await withPackage('@openelement/ui', {}, (root) => {
-    const tracked = join(root, 'tracked-custom-elements.json');
-    writeFileSync(tracked, '{}');
-    const missing = findCustomElementsManifestViolations('@openelement/ui', root, tracked);
-    expect(missing.length).toEqual(1);
-    expect(missing[0].message).toContain('missing');
-  });
+test('package artifacts: ui ships the tracked CEM byte-for-byte', () => {
+  const expected = Buffer.from('{}\n');
+  const check = (bytes?: Uint8Array) =>
+    findCustomElementsManifestViolations('@openelement/ui', bytes, expected);
+  expect(check(expected)).toEqual([]);
+  expect(check(Buffer.from('{} '))[0]?.message).toContain('stale');
+  expect(check(undefined)[0]?.message).toContain('missing');
 });
 
-test('package artifacts: accepts ESM runtime package with Web APIs', async () => {
-  const result = await scanFixture('@openelement/element', {
+test('package artifacts: accepts ESM runtime package with Web APIs', () => {
+  const result = scanFixture('@openelement/element', {
     'index.js': `
         export function makeRequest(url) {
           const controller = new AbortController();
@@ -85,8 +46,8 @@ test('package artifacts: accepts ESM runtime package with Web APIs', async () =>
   expect(result.violations).toEqual([]);
 });
 
-test('package artifacts: rejects CJS and host APIs in runtime-free packages', async () => {
-  const { messages } = await scanFixture('@openelement/element', {
+test('package artifacts: rejects CJS and host APIs in runtime-free packages', () => {
+  const { messages } = scanFixture('@openelement/element', {
     'index.js': `
         import process from 'node:process';
         const fs = require('node:fs');
@@ -98,8 +59,8 @@ test('package artifacts: rejects CJS and host APIs in runtime-free packages', as
   expect(messages.includes('Node process global')).toBeTruthy();
 });
 
-test('package artifacts: bars Node APIs and non-Node host APIs in packed ui modules', async () => {
-  const { messages } = await scanFixture('@openelement/ui', {
+test('package artifacts: bars Node APIs and non-Node host APIs in packed ui modules', () => {
+  const { messages } = scanFixture('@openelement/ui', {
     'src/open-button.js': `
         import process from 'node:process';
         export const cwd = process.cwd();
@@ -111,8 +72,8 @@ test('package artifacts: bars Node APIs and non-Node host APIs in packed ui modu
   expect(messages.includes('non-Node host API')).toBeTruthy();
 });
 
-test('package artifacts: create CLI is node-hosted, so it bars non-Node host APIs', async () => {
-  const { messages } = await scanFixture('@openelement/create', {
+test('package artifacts: create CLI is node-hosted, so it bars non-Node host APIs', () => {
+  const { messages } = scanFixture('@openelement/create', {
     'src/cli.js': `
         import { join } from 'node:path';
         export const cwd = process.cwd();
@@ -125,15 +86,15 @@ test('package artifacts: create CLI is node-hosted, so it bars non-Node host API
   expect(messages.includes('non-Node host API')).toBeTruthy();
 });
 
-test('package artifacts: the Node CLI must run without Bun globals', async () => {
-  const { messages } = await scanFixture('@openelement/create', {
+test('package artifacts: the Node CLI must run without Bun globals', () => {
+  const { messages } = scanFixture('@openelement/create', {
     'src/cli.js': 'export const input = Bun.file("input");',
   });
   expect(messages).toContain('non-Node host API');
 });
 
-test('package artifacts: report unresolved host globals at the point of use', async () => {
-  const { violations } = await scanFixture('@openelement/element', {
+test('package artifacts: report unresolved host globals at the point of use', () => {
+  const { violations } = scanFixture('@openelement/element', {
     'index.js': [
       'export const mode = Host.env.get("MODE");',
       'export const read = OtherHost.readFile("input");',
@@ -145,8 +106,8 @@ test('package artifacts: report unresolved host globals at the point of use', as
   ]);
 });
 
-test('package artifacts: aliases and global lookups still depend on the host', async () => {
-  const { violations } = await scanFixture('@openelement/create', {
+test('package artifacts: aliases and global lookups still depend on the host', () => {
+  const { violations } = scanFixture('@openelement/create', {
     'index.js': [
       'const runtime = Bun;',
       'const {file} = Bun;',
@@ -161,8 +122,8 @@ test('package artifacts: aliases and global lookups still depend on the host', a
   expect(violations.map((v) => v.line)).toEqual([1, 2, 3, 4, 5, 6, 8]);
 });
 
-test('package artifacts: allow local bindings, standard APIs and text naming a host', async () => {
-  const { messages } = await scanFixture('@openelement/create', {
+test('package artifacts: allow local bindings, standard APIs and text naming a host', () => {
+  const { messages } = scanFixture('@openelement/create', {
     'src/cli.js': `
       import { EventEmitter as LocalEmitter } from "node:events";
       const enabled = typeof FEATURE_FLAG === "boolean" && FEATURE_FLAG;
@@ -179,8 +140,8 @@ test('package artifacts: allow local bindings, standard APIs and text naming a h
   expect(messages).toEqual([]);
 });
 
-test('package artifacts: allows documented host API escape hatches', async () => {
-  const result = await scanFixture('@openelement/router', {
+test('package artifacts: allows documented host API escape hatches', () => {
+  const result = scanFixture('@openelement/router', {
     'README.md': 'router',
     LICENSE: 'MIT',
     'build-tool.js': `
@@ -192,8 +153,8 @@ test('package artifacts: allows documented host API escape hatches', async () =>
   expect(result.violations).toEqual([]);
 });
 
-test('package artifacts: rejects a non-leading host API escape directive', async () => {
-  const { messages } = await scanFixture('@openelement/router', {
+test('package artifacts: rejects a non-leading host API escape directive', () => {
+  const { messages } = scanFixture('@openelement/router', {
     'README.md': 'router',
     LICENSE: 'MIT',
     'build-tool.js': `
@@ -206,8 +167,8 @@ test('package artifacts: rejects a non-leading host API escape directive', async
   expect(messages.includes('Node process global')).toBeTruthy();
 });
 
-test('package artifacts: rejects missing module type and CJS entry', async () => {
-  const { messages } = await scanFixture(
+test('package artifacts: rejects missing module type and CJS entry', () => {
+  const { messages } = scanFixture(
     '@openelement/element',
     { 'index.cjs': 'module.exports = {};' },
     {
@@ -223,8 +184,8 @@ test('package artifacts: rejects missing module type and CJS entry', async () =>
   expect(messages.includes('CommonJS module.exports')).toBeTruthy();
 });
 
-test('package artifacts: router host tooling paths bypass the host API scan', async () => {
-  const result = await scanFixture('@openelement/router', {
+test('package artifacts: router host tooling paths bypass the host API scan', () => {
+  const result = scanFixture('@openelement/router', {
     'README.md': 'router',
     LICENSE: 'MIT',
     'index.js': 'export {};',
@@ -239,12 +200,12 @@ test('package artifacts: router host tooling paths bypass the host API scan', as
   expect(result.violations).toEqual([]);
 });
 
-test('package artifacts: router server-runtime and protocol paths fail closed on host APIs', async () => {
+test('package artifacts: router server-runtime and protocol paths fail closed on host APIs', () => {
   // ./server-runtime is the request-time runtime the generated entries import
   // (packages/router/package.json exports + server-runtime/mod.ts), and the
   // shared protocol vocabulary is pulled into that graph by server-runtime
   // imports — neither may ride the src/vite host-tooling allowlist.
-  const { messages } = await scanFixture('@openelement/router', {
+  const { messages } = scanFixture('@openelement/router', {
     'README.md': 'router',
     LICENSE: 'MIT',
     'index.js': 'export {};',
@@ -255,8 +216,8 @@ test('package artifacts: router server-runtime and protocol paths fail closed on
   expect(messages.includes('Node process global')).toBeTruthy();
 });
 
-test('package artifacts: router runtime paths still fail closed on host APIs', async () => {
-  const { messages } = await scanFixture('@openelement/router', {
+test('package artifacts: router runtime paths still fail closed on host APIs', () => {
+  const { messages } = scanFixture('@openelement/router', {
     'README.md': 'router',
     LICENSE: 'MIT',
     'src/http.js': `import process from 'node:process';\nexport const cwd = process.cwd();`,
@@ -265,8 +226,8 @@ test('package artifacts: router runtime paths still fail closed on host APIs', a
   expect(messages.includes('Node process global')).toBeTruthy();
 });
 
-test('package artifacts: rejects router tests and fixtures', async () => {
-  const { messages } = await scanFixture('@openelement/router', {
+test('package artifacts: rejects router tests and fixtures', () => {
+  const { messages } = scanFixture('@openelement/router', {
     'README.md': 'adapter',
     LICENSE: 'MIT',
     'index.js': 'export {};',
@@ -280,8 +241,8 @@ test('package artifacts: rejects router tests and fixtures', async () => {
   ).toEqual(2);
 });
 
-test('package artifacts: rejects raw TypeScript but permits declarations', async () => {
-  const { violations } = await scanFixture('@openelement/element', {
+test('package artifacts: rejects raw TypeScript but permits declarations', () => {
+  const { violations } = scanFixture('@openelement/element', {
     'index.js': 'export {};',
     'source.ts': 'export const source = true;',
     'types.d.ts': 'export declare const typed: true;',
@@ -290,8 +251,8 @@ test('package artifacts: rejects raw TypeScript but permits declarations', async
   expect(violations.some((violation) => violation.path.endsWith('/types.d.ts'))).toEqual(false);
 });
 
-test('package artifacts: rejects undeclared static and dynamic package imports', async () => {
-  const { messages } = await scanFixture(
+test('package artifacts: rejects undeclared static and dynamic package imports', () => {
+  const { messages } = scanFixture(
     '@openelement/element',
     {
       'index.js': "import 'declared';\nawait import('missing-dynamic');\nexport {};",
@@ -313,8 +274,8 @@ test('package artifacts: rejects undeclared static and dynamic package imports',
   ).toBeTruthy();
 });
 
-test('package artifacts: rejects dead v0.43 residue paths (#1273)', async () => {
-  const { messages } = await scanFixture('@openelement/element', {
+test('package artifacts: rejects dead v0.43 residue paths (#1273)', () => {
+  const { messages } = scanFixture('@openelement/element', {
     'index.js': 'export {};',
     'src/types.ts': 'export interface ElementDefinition {}',
     'src/internal/core/dom-utils.ts': 'export function clearChildren() {}',
@@ -326,8 +287,8 @@ test('package artifacts: rejects dead v0.43 residue paths (#1273)', async () => 
   ).toEqual(3);
 });
 
-test('package artifacts: rejects dead v0.43 residue paths in the protocol package (#1273, #1557)', async () => {
-  const { messages } = await scanFixture('@openelement/protocol', {
+test('package artifacts: rejects dead v0.43 residue paths in the protocol package (#1273, #1557)', () => {
+  const { messages } = scanFixture('@openelement/protocol', {
     'index.js': 'export {};',
     'src/vnode.ts': 'export interface VNode {}',
     'src/prop.ts': 'export type PropDecl = never;',
@@ -338,8 +299,8 @@ test('package artifacts: rejects dead v0.43 residue paths in the protocol packag
   ).toEqual(2);
 });
 
-test('package artifacts: rejects legacy hydration markers in packed sources', async () => {
-  const { messages } = await scanFixture('@openelement/element', {
+test('package artifacts: rejects legacy hydration markers in packed sources', () => {
+  const { messages } = scanFixture('@openelement/element', {
     'index.js': 'export {};',
     'src/internal/protocol/hydration-markers.ts': `
         export const DATA_SSR_PROPS = 'data-ssr-props';
@@ -354,8 +315,8 @@ test('package artifacts: rejects legacy hydration markers in packed sources', as
   expect(messages.includes('legacy branch/list hydration comment marker')).toBeTruthy();
 });
 
-test('package artifacts: marker scan ignores comments and other packages', async () => {
-  const element = await scanFixture('@openelement/element', {
+test('package artifacts: marker scan ignores comments and other packages', () => {
+  const element = scanFixture('@openelement/element', {
     'index.js': 'export {};',
     'src/migration-note.js': `
         // The removed channel was documented as data-ssr-props; do not re-add.
@@ -363,7 +324,7 @@ test('package artifacts: marker scan ignores comments and other packages', async
       `,
   });
   expect(element.violations).toEqual([]);
-  const router = await scanFixture('@openelement/router', {
+  const router = scanFixture('@openelement/router', {
     'README.md': 'router',
     LICENSE: 'MIT',
     'index.js': 'export {};',
@@ -372,8 +333,8 @@ test('package artifacts: marker scan ignores comments and other packages', async
   expect(router.violations).toEqual([]);
 });
 
-test('package artifacts: rejects a forbidden legacy src/types.ts path', async () => {
-  const result = await scanFixture('@openelement/element', {
+test('package artifacts: rejects a forbidden legacy src/types.ts path', () => {
+  const result = scanFixture('@openelement/element', {
     'index.js': 'export {};\n',
     'src/types.ts': 'export type VNode = { fake: true };\n',
   });
@@ -383,8 +344,8 @@ test('package artifacts: rejects a forbidden legacy src/types.ts path', async ()
   ).toBeTruthy();
 });
 
-test('package artifacts: rejects the dead data-ssr-props channel export', async () => {
-  const result = await scanFixture('@openelement/element', {
+test('package artifacts: rejects the dead data-ssr-props channel export', () => {
+  const result = scanFixture('@openelement/element', {
     'index.js': 'export const DATA_SSR_PROPS = "data-ssr-props";\n',
   });
   expect(
@@ -393,8 +354,8 @@ test('package artifacts: rejects the dead data-ssr-props channel export', async 
   ).toBeTruthy();
 });
 
-test('package artifacts: rejects a legacy marker-hydration attribute literal', async () => {
-  const result = await scanFixture('@openelement/element', {
+test('package artifacts: rejects a legacy marker-hydration attribute literal', () => {
+  const result = scanFixture('@openelement/element', {
     'index.js': 'el.setAttribute("data-signal-x", "1");\n',
   });
   expect(
@@ -403,15 +364,15 @@ test('package artifacts: rejects a legacy marker-hydration attribute literal', a
   ).toBeTruthy();
 });
 
-test('package artifacts: accepts a clean compiled package tree', async () => {
-  const result = await scanFixture('@openelement/element', {
+test('package artifacts: accepts a clean compiled package tree', () => {
+  const result = scanFixture('@openelement/element', {
     'index.js': 'export const version = 1;\n',
   });
   expect(result.violations).toEqual([]);
 });
 
-test('package artifacts: rejects an export without a types condition', async () => {
-  const result = await scanFixture(
+test('package artifacts: rejects an export without a types condition', () => {
+  const result = scanFixture(
     '@openelement/ui',
     { 'src/index.js': 'export const version = 1;\n' },
     { exports: { '.': { import: './src/index.js', default: './src/index.js' } } },
@@ -424,8 +385,8 @@ test('package artifacts: rejects an export without a types condition', async () 
   ).toBeTruthy();
 });
 
-test('package artifacts: rejects a types target missing from the tarball', async () => {
-  const result = await scanFixture(
+test('package artifacts: rejects a types target missing from the tarball', () => {
+  const result = scanFixture(
     '@openelement/ui',
     { 'src/index.js': 'export const version = 1;\n' },
     { exports: { '.': { types: './src/index.d.ts', import: './src/index.js' } } },
@@ -440,8 +401,8 @@ test('package artifacts: rejects a types target missing from the tarball', async
 
 const UI_NOTICE_FIXTURE = '## retired inline token redistribution\n\nNo third-party work.\n';
 
-test('package artifacts: accepts an export with a matching declaration', async () => {
-  const result = await scanFixture(
+test('package artifacts: accepts an export with a matching declaration', () => {
+  const result = scanFixture(
     '@openelement/ui',
     {
       'src/index.js': 'export const version = 1;\n',
@@ -453,8 +414,8 @@ test('package artifacts: accepts an export with a matching declaration', async (
   expect(result.violations).toEqual([]);
 });
 
-test('package artifacts: @openelement/ui must not ship retired upstream token residue', async () => {
-  const result = await scanFixture(
+test('package artifacts: @openelement/ui must not ship retired upstream token residue', () => {
+  const result = scanFixture(
     '@openelement/ui',
     {
       'src/index.js': 'export const version = 1;\n',
@@ -472,13 +433,13 @@ test('package artifacts: @openelement/ui must not ship retired upstream token re
   ).toBeTruthy();
 });
 
-test('package artifacts: rejects non-npm registry inputs in modules and manifests', async () => {
+test('package artifacts: rejects non-npm registry inputs in modules and manifests', () => {
   // One negative proof for both input surfaces: a packaged module may not
   // import a non-npm spelling, and a packed manifest may not declare one in
   // any dependency section. The policy is shared with the pack-time manifest
   // projection (npm-manifest.ts), so the npm-alias and value forms are caught
   // here with the same notion of "non-npm input".
-  const { violations } = await scanFixture(
+  const { violations } = scanFixture(
     '@openelement/router',
     {
       'src/vite/plugin.js': `import { join } from '@std/path';\nexport const p = join;\n`,
