@@ -24,15 +24,6 @@ import {
   validateIslandMediaQuery,
 } from './delivery.ts';
 
-// #868: the browser runtimes are real modules (island-scheduler.ts,
-// form-enhancement-loader.ts) bundled via the virtual:open-client-runtime specifiers
-// resolved by build-client.ts. The generated entry only wires them; no
-// toString() serialization, no import-free constraint, no string copy.
-export const VIRTUAL_RUNTIME_SPECIFIERS = {
-  scheduler: 'virtual:open-client-runtime/scheduler',
-  enhance: 'virtual:open-client-runtime/enhance',
-} as const;
-
 const URL_OR_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const SAFE_RELATIVE_SPECIFIER_RE = /^\.{1,2}\/[A-Za-z0-9_./@-]+$/;
 const SAFE_ROOT_SPECIFIER_RE = /^\/[A-Za-z0-9_./@-]+$/;

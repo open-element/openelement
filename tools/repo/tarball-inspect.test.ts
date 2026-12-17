@@ -21,7 +21,7 @@ import {
   readTreeEntries,
   type TarFileEntry,
 } from '../lib/deterministic-tar.ts';
-import { discoverSourcePaths } from './check-file-size.ts';
+import { execFileSync } from 'node:child_process';
 import { extractTarGz, parseTar, parseTarGz, tarGzFileManifest } from '../lib/tarball-inspect.ts';
 
 const repoRoot = join(import.meta.dirname!, '..', '..');
@@ -104,28 +104,14 @@ test('rejects malformed sizes and incomplete file data', () => {
 const PLATFORM_TAR_USAGE =
   /\b(?:spawnCommandSync|spawnCommand|runStep|execFileSync|execFile|spawnSync|spawn|runWithOutput|run)\s*\(\s*['"]tar['"]/u;
 
-/** Source roots whose `.ts` files can invoke the platform tar. */
-const SOURCE_ROOTS = ['apps', 'packages', 'tests', 'tools', 'www'];
-
-// Include unignored new sources, but skip transient fixtures owned by concurrent tests.
-async function sourceFiles(): Promise<string[]> {
-  return (await discoverSourcePaths(repoRoot))
-    .filter(
-      (path) =>
-        SOURCE_ROOTS.some((root) => path.startsWith(`${root}/`)) &&
-        path.endsWith('.ts') &&
-        !path.includes('node_modules/') &&
-        !path.includes('/dist/') &&
-        !path.includes('/.openElement/') &&
-        !path.includes('/.output/') &&
-        !path.includes('_generated-') &&
-        !path.includes('/templates/'),
-    )
-    .sort();
-}
-
 test('npm archive consumers do not spawn platform tar', async () => {
-  const files = await sourceFiles();
+  const files = execFileSync(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.ts'],
+    { cwd: repoRoot, encoding: 'utf8' },
+  )
+    .split('\0')
+    .filter(Boolean);
   expect(files.length, 'source scan found no files').toBeGreaterThan(0);
   const offenders: string[] = [];
   for (const file of files) {

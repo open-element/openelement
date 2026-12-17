@@ -9,12 +9,11 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInstallCommand } from '../../packages/create/src/install-command.ts';
 import { readPackages, tarballPath } from '../lib/package-graph.ts';
-import { extractTarGz } from '../lib/tarball-inspect.ts';
 import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import { runWithOutput } from '../lib/node-command.ts';
 import { CREATE_BIN } from './npm-manifest.ts';
@@ -28,14 +27,16 @@ const CREATE_ALIAS_PACKAGE = '@openelement/create';
  * artifact, packed-CLI invocation and printed usage. Throws on any mismatch;
  * returns the evidence when the coverable layers hold.
  */
-export async function probeCreateInitializerAlias(archive: string, extractDir?: string) {
+export async function probeCreateInitializerAlias(archive: string, appDir?: string) {
   const tarball = resolve(archive);
   if (!existsSync(tarball)) {
     throw new Error(
       `packed create tarball missing at ${tarball}; run the tools-release pack first`,
     );
   }
-  const root = await mkdtemp(join(tmpdir(), 'openelement-create-alias-'));
+  const root = await mkdtemp(
+    join(appDir ? dirname(appDir) : tmpdir(), 'openelement-create-alias-'),
+  );
   // The cache lives inside the probe tree and starts empty: `--offline` can
   // then only answer from cache, so a registry resolution must fail as a
   // cache miss instead of silently qualifying a previously cached copy.
@@ -85,16 +86,9 @@ export async function probeCreateInitializerAlias(archive: string, extractDir?: 
     const execBin = Object.keys(CREATE_BIN).sort()[0]!;
     const execCwd = join(root, 'exec');
     await mkdir(execCwd);
-    const execCommand = [
-      'exec',
-      '--yes',
-      `--package=${tarball}`,
-      ...offlineFlags,
-      '--',
-      execBin,
-      'alias-exec-app',
-      '--no-install',
-    ];
+    const appName = appDir ? basename(appDir) : 'alias-exec-app';
+    const initializer = ['exec', '--yes', `--package=${tarball}`, ...offlineFlags, '--', execBin];
+    const execCommand = [...initializer, appName, '--no-install'];
     const exec = await npmRun(execCommand, execCwd);
     const execOutput = `${exec.stdout}\n${exec.stderr}`;
     if (!exec.success) {
@@ -103,7 +97,7 @@ export async function probeCreateInitializerAlias(archive: string, extractDir?: 
           `through the initializer exec form:\n${execOutput.slice(-12_000)}`,
       );
     }
-    const generatedApp = join(execCwd, 'alias-exec-app');
+    const generatedApp = join(execCwd, appName);
     if (!existsSync(join(generatedApp, 'package.json'))) {
       throw new Error(`the npm exec form generated no app at ${generatedApp}`);
     }
@@ -114,13 +108,8 @@ export async function probeCreateInitializerAlias(archive: string, extractDir?: 
       );
     }
 
-    // 3. The packed CLI as a file, plus its printed usage text.
-    const destination = extractDir ?? join(root, 'extract');
-    // The npm-tarball family has ONE reader (audit S4-09): the packed CLI is
-    // materialized from the shipped member bytes, never by a second engine.
-    await extractTarGz(await readFile(tarball), destination);
-    const packedCli = join(destination, 'package', 'src', 'cli.js');
-    const usage = await runWithOutput('node', [packedCli], { cwd: root });
+    // Exercise no-argument usage through the same offline npm bin.
+    const usage = await npmRun(initializer, execCwd);
     const usageOutput = `${usage.stdout}\n${usage.stderr}`;
     if (usage.success) {
       throw new Error(
@@ -140,6 +129,7 @@ export async function probeCreateInitializerAlias(archive: string, extractDir?: 
       );
     }
 
+    if (appDir) await rename(generatedApp, appDir);
     return {
       aliasExecution:
         'not offline-coverable: npm resolves the alias from the registry and the candidate version ' +
@@ -147,7 +137,7 @@ export async function probeCreateInitializerAlias(archive: string, extractDir?: 
       aliasPackage: CREATE_ALIAS_PACKAGE,
       aliasResolutionEvidence: resolutionLine.trim(),
       execCommand,
-      generatedApp,
+      generatedApp: appDir ?? generatedApp,
       usageLine: printed,
     };
   } finally {

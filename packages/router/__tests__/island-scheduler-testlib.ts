@@ -1,4 +1,4 @@
-// Sibling-test helpers for the island-scheduler suites (ADR-0189 split): fake
+// Sibling-test helpers for the island-scheduler suites: fake
 // document/timers/window, tree + shadow-tree element builders, the strategy
 // table and the late-host fixtures the scheduler concerns share. Not a test file.
 

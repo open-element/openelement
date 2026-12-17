@@ -1,5 +1,6 @@
 import type { PackageInfo } from '../lib/package-graph.ts';
-import { hashFileTree } from './npm-manifest.ts';
+import { readTreeEntries } from '../lib/deterministic-tar.ts';
+import { assertOnlyApprovedManifestChanges } from './npm-manifest.ts';
 import {
   NpmSlowPropagationError,
   NpmVerifyTimeoutError,
@@ -311,7 +312,7 @@ test('findRawTypeScriptPayload flags sources but keeps declarations and template
     await writeFile(`${root}/nested/view.tsx`, 'export const view = <div />;');
     await writeFile(`${root}/nested/template.tsx.tmpl`, '<div />');
 
-    expect(findRawTypeScriptPayload(Object.keys(await hashFileTree(root)))).toEqual([
+    expect(findRawTypeScriptPayload(readTreeEntries(root).map((entry) => entry.path))).toEqual([
       'nested/source.ts',
       'nested/view.tsx',
     ]);
@@ -367,31 +368,34 @@ test('readPackageSourceManifest derives an empty pair when files is missing (M4-
 test('findAbsoluteFileUrlPayload fails closed on machine paths in inline maps', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pack-absolute-urls-'));
   try {
-    const leaks = async () =>
-      findAbsoluteFileUrlPayload(root, Object.keys(await hashFileTree(root)));
+    const leaks = () =>
+      findAbsoluteFileUrlPayload(
+        root,
+        readTreeEntries(root).map((entry) => entry.path),
+      );
     // A generic file:// URL in a comment is authored content, not a leak.
     await writeFile(
       `${root}/clean.js`,
       "export const x = 1; // see 'file:///client/islands/client.js'\n",
     );
     await writeFile(`${root}/plain.txt`, 'file:///Users/somebody/project\n');
-    expect(await leaks()).toEqual([]);
+    expect(leaks()).toEqual([]);
 
     await writeFile(
       `${root}/mapped.js`,
       'export {};\n//# sourceMappingURL=data:application/json;base64,' +
         btoa(JSON.stringify({ sources: ['file:///Users/somebody/project/src/a.ts'] })),
     );
-    expect(await leaks()).toEqual(['mapped.js']);
+    expect(leaks()).toEqual(['mapped.js']);
 
     await writeFile(
       `${root}/portable.js`,
       'export {};\n//# sourceMappingURL=data:application/json;base64,' +
         btoa(JSON.stringify({ sources: ['../src/a.ts'] })),
     );
-    expect(await leaks()).toEqual(['mapped.js']);
+    expect(leaks()).toEqual(['mapped.js']);
     await writeFile(`${root}/bad.mjs`, '//# sourceMappingURL=data:application/json;base64,eA==');
-    expect(await leaks()).toEqual(['bad.mjs', 'mapped.js']);
+    expect(leaks()).toEqual(['bad.mjs', 'mapped.js']);
   } finally {
     await rm(root, { recursive: true });
   }
@@ -899,4 +903,10 @@ test('git cleanliness uses one normalized evidence allowlist', () => {
       ].join('\n'),
     ),
   ).toEqual([' M tools/real-change.ts']);
+});
+
+test('pack rejects changing exports alongside approved metadata', () => {
+  expect(() =>
+    assertOnlyApprovedManifestChanges({ exports: '.' }, { exports: './other', description: 'ok' }),
+  ).toThrow('unapproved manifest fields (failing closed): exports');
 });

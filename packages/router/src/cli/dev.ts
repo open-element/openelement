@@ -217,9 +217,6 @@ export async function runDevCli(argv: string[] = []): Promise<void> {
   }
 }
 
-// The Node floor is checked before the `import.meta.main` dispatch below: on
-// Node < 24.2 that flag is `undefined`, so an ungated packed entry would exit 0
-// having done nothing at all.
 enforceNodeFloor();
 
 if (import.meta.main) {

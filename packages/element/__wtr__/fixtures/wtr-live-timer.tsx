@@ -19,25 +19,13 @@
 import { signal } from '@openelement/element';
 import { onConnect } from '@openelement/element/lifecycle';
 
-/**
- * Local stand-in for the router's `defineIslandConfig` (the element-browser
- * project resolves only the element package and the ui modules). The compiler's
- * sidecar locator matches the STATEMENT SHAPE — `export const openElement =
- * <call>({...})` — and never the callee, so this fixture exercises the real
- * reader without pulling the router into the browser graph. The emitted module
- * keeps no authored statement, so the stand-in itself never ships.
- */
-function defineIslandConfig<T extends object>(config: T): T {
-  return config;
-}
-
-export const openElement = defineIslandConfig({
+export const openElement = {
   hydrate: 'only',
   ssr: false,
   dsd: false,
   root: 'shadow',
   styles: ['./wtr-live-timer.css'],
-});
+};
 
 function WtrLiveTimer() {
   const elapsed = signal('0.0');

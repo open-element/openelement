@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the client build's VITE CONFIGURATION and CHUNK GROUPING — the inline build's resolve/define/build options and the code-splitting rules that keep the shared element-runtime chunk, the helper chunk and each island's own chunk apart. It is one configuration fact, so the chunk rules and the plugin mounting order live together; the boundary is that it only assembles options — the preparation stage owns the facts, the adapters own the hooks and the manifests stage owns the post-build joins.
 /**
  * @openelement/router - CLI: Client Island Build — inline Vite configuration
  *

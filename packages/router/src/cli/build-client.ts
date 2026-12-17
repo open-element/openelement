@@ -1,4 +1,3 @@
-// Module split (ADR-0189): the client island build is ONE build lifecycle — the prepared context (setup), the inline Vite configuration and chunk rules (config), the bundler adapters (plugins) and the post-build manifest joins (manifests) — so this entry keeps the pipeline order that makes those stages agree; the boundary is unchanged: a library module exporting buildClient() for closeBundle() in the open:build plugin, producing dist/client/islands/*.js plus the manifest consumed by SSG post-processing, with a required ctx and no globalThis fallback.
 /**
  * @openelement/router - CLI: Client Island Build
  *
@@ -15,7 +14,6 @@
 
 import { build as viteBuild, type Plugin } from 'vite';
 import { resolve as resolvePath } from 'pathe';
-import { runtimeModulePath } from '../vite/internal/runtime-module-path.ts';
 import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
@@ -53,20 +51,10 @@ async function buildClient(
   });
   if (state === null) return null;
 
-  // The client runtime modules the generated entry reaches through virtual
-  // specifiers. They are resolved HERE, in the build entry: the
-  // runtime-consumption guard (tools/lib/vp-pack.test.ts) names this file as
-  // the runtimeModulePath consumer, and the adapter module receives the
-  // resolved paths as data instead of re-resolving them.
-  const clientRuntimeModules = {
-    documentIslands: runtimeModulePath('./ssg/document-islands.ts'),
-    scheduler: runtimeModulePath('./ssg/island-scheduler.ts'),
-    enhance: runtimeModulePath('./ssg/form-enhancement-loader.ts'),
-  };
   const outputDir = resolvePath(state.root, state.outDir);
   const retained = new Set(publicFiles);
   const clientPlugins = [
-    ...createClientBuildPlugins(state, clientRuntimeModules),
+    ...createClientBuildPlugins(state),
     {
       name: 'open:client-output',
       generateBundle: {

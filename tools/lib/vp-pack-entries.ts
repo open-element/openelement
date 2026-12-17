@@ -1,3 +1,4 @@
+import { runtimeSources } from '../../packages/router/src/vite/internal/runtime-module-path.ts';
 /**
  * Pack entries and the synthesized manifest: the Router bin/client-runtime entry
  * contract, the export-target classifiers, `vpPackEntries`, and the raw packed
@@ -5,43 +6,7 @@
  */
 import type { PackageInfo } from './package-graph.ts';
 
-/**
- * The Router `openelement` bin entry (#1633), package-relative. One source
- * for two consumers: the pack entry list below (the module graph has no
- * public import edge to a bin target, so it must be an explicit entry) and
- * the packed manifest's `bin` declaration (`tools/release/npm-manifest.ts`
- * derives the emitted `./src/cli/cli.js` from this).
- */
-export const ROUTER_BIN_ENTRY = 'src/cli/cli.ts' as const;
-
-/**
- * The #868 client runtime modules, delivered by file path. `build-client.ts`
- * resolves them by path when it generates the consumer's client entry, and
- * that entry imports their factories by name — no package-internal import
- * edge keeps them reachable, so they are explicit pack entries. The two roots
- * (`island-scheduler`, `form-enhancement-loader`) resolve directly. Their
- * relative value imports also need stable emitted paths (G0.5 §2).
- */
-export const ROUTER_CLIENT_RUNTIME_ENTRIES = [
-  'src/vite/internal/ssg/island-scheduler.ts',
-  'src/vite/internal/ssg/document-islands.ts',
-  'src/vite/internal/ssg/document-island-catalogue.ts',
-  'src/vite/internal/ssg/form-enhancement-loader.ts',
-  'src/vite/internal/ssg/enhance-client.ts',
-  'src/vite/internal/ssg/enhanced-history.ts',
-  'src/vite/internal/ssg/form-enhance.ts',
-  'src/vite/internal/ssg/island-lifecycle.ts',
-  // Wave-5 split: the strategy installers are path-consumed by the emitted
-  // client entry, so they need a stable packed .js path like the lifecycle module.
-  'src/vite/internal/ssg/island-strategy-installers.ts',
-  'src/vite/internal/ssg/morph-align.ts',
-  'src/vite/internal/ssg/morph-focus-restore.ts',
-  'src/vite/internal/ssg/morph-scroll-restore.ts',
-  'src/vite/internal/ssg/morph-webkit-fix.ts',
-  // The generated entry's static document-services specifier is emitted as
-  // text. Its resolver path has no import edge in the pack module graph.
-  'src/vite/internal/ssg/element-document-services.ts',
-] as const;
+import router from '../../packages/router/package.json' with { type: 'json' };
 
 /** Package exports as a subpath -> source-target record, or null when absent. */
 export function exportsMap(pkg: PackageInfo): Record<string, string> | null {
@@ -133,11 +98,12 @@ export function vpPackEntries(pkg: PackageInfo): string[] {
     push('src/internal/compiled/runtime/observability.ts');
   }
   if (pkg.name === '@openelement/router') {
-    for (const entry of ROUTER_CLIENT_RUNTIME_ENTRIES) push(entry);
+    for (const name of runtimeSources.values()) push(`src/vite/internal/ssg/${name}.ts`);
     // The bin target is not an exports subpath (bins are declared in the
     // manifest, written by the coordinator), so the pack needs it as an
     // explicit entry — the module graph has no public import edge to it.
-    push(ROUTER_BIN_ENTRY);
+    for (const [alias, target] of Object.entries(router.bin))
+      push(requireSrcModule(pkg, alias, target));
   }
   return entries;
 }

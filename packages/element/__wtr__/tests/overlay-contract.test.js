@@ -1,12 +1,8 @@
+import { describe, it, assert } from 'vitest';
 /**
  * Overlay matrix (#1339 §5 case 8, Beta.2.2): the dialog/dropdown slice
  * of the alpha-maturation "First cases", run against the REAL production
- * packages/ui components compiled through the pilot's official fixture path
- * (tools/compile-fixtures.ts -> generated/open-dialog.ts /
- * generated/open-dropdown.ts; their component-recipes.ts / host-state.ts
- * imports are served from packages/ui/src by the ui-source plugin — no
- * copies, no parallel fakes).
- *
+ * packages/ui components compiled in place by the Element Vite plugin.
  * Contracts asserted in Chromium, Firefox and WebKit:
  *   - Escape closes (dialog cancel handler; popover native light dismiss),
  *   - light dismiss on an outside pointer press (dropdown popover),
@@ -19,10 +15,9 @@
  * events do not trigger native cancel/light-dismiss. No sleeps: every async
  * settle is awaited through waitFor predicates.
  */
-import { assert } from 'chai';
 import { userEvent } from 'vitest/browser';
-import { OpenDialogElement } from '../generated/open-dialog.ts';
-import { OpenDropdownElement } from '../generated/open-dropdown.ts';
+import { OpenDialogElement } from '../../../ui/src/open-dialog.tsx';
+import { OpenDropdownElement } from '../../../ui/src/open-dropdown.tsx';
 import { waitFor } from './helpers.js';
 
 customElements.define('open-dialog', OpenDialogElement);

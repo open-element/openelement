@@ -60,8 +60,7 @@ coordinator accepts both forms and stops on the first failure.
 - Workspace steps run with `--no-cache`. Tool paths run directly under Node.
 - Install first: `pnpm install --frozen-lockfile`. The `vp` shim resolves at
   `node_modules/.bin/vp`; a missing shim fails closed with that diagnosis.
-- Discovery is canonical: the workspace list comes from
-  `pnpm-workspace.yaml` and every task from its package's `scripts`
+- Discovery uses `pnpm -r list --depth -1 --json` and reads each member’s `scripts`
   (`tools/repo/workspace-tasks.ts`). Task names below are checked against
   those facts.
 
@@ -177,7 +176,7 @@ the verified snapshot occupies `www/dist` for the existing upload setting.
   evidence of stale files that generation could overwrite. It runs all Node
   projects once, including Element and Router.
 - **Base CI** on pull requests and main pushes runs `vp run check`,
-  `vp run generate:all`, site and tools typechecks, the interface snapshot and
+  tracked output checks, site content generation, site and tools typechecks, the interface snapshot and
   governance checks. The [workflow](../.github/workflows/autoflow-ci.yml)
   selects Element, Router, UI, Create, tools, Compiler and www tests, plus the
   web component interop fixture. It also runs the Element Chromium gate, site

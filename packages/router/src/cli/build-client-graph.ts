@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the client build's REACHABILITY stage — which declared islands are observable in the rendered site or request-time sources, and which server-renderable roots seed the style-edge discovery walk. The stage is one traversal over the resolver's own graph, so the source scan, the island-delivery tag projection and the server-rendered seed set live together; the boundary is that this module reads authored sources and files only — it never builds, transforms or emits.
 /**
  * @openelement/router - CLI: Client Island Build — source-graph reachability
  *

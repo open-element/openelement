@@ -1,4 +1,3 @@
-// Module split (ADR-0189): this module owns the artifact's SHAPE ADMISSION — the structural parser that turns an unknown JSON value into a normalized artifact or the first stable UNPROVEN reason. Every rejection is fail-closed: the checker never judges a document it could not fully understand; the boundary is that it admits shapes and does not compute the predicate.
 /**
  * browser-entry-graph-artifact — artifact shape admission.
  *

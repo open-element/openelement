@@ -1,6 +1,14 @@
 {
   "name": "@openelement/protocol",
   "version": "1.0.0-alpha.20",
+  "description": "Cross-system contracts and tiny pure predicates for the OpenElement framework.",
+  "keywords": [
+    "openelement",
+    "web-components",
+    "protocol",
+    "contracts",
+    "ir"
+  ],
   "type": "module",
   "license": "MIT",
   "exports": {

@@ -1,11 +1,3 @@
-/**
- * assertTrustedHeadHtml and assertAllowlistedHeadFragment rows.
- *
- * Split from `head-injection.test.ts` (Alpha18 wave 3b): the tests are moved
- * verbatim (their names are unchanged); the route-fragment constant lives in
- * `head-injection-testlib.ts`.
- */
-
 import { test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
@@ -13,7 +5,8 @@ import {
   assertAllowlistedHeadFragment,
   assertTrustedHeadHtml,
 } from '../src/internal/head-safety.ts';
-import { ROUTE_FRAGMENT_CONTEXT } from './head-injection-testlib.ts';
+
+const ROUTE_FRAGMENT_CONTEXT = 'head.dangerouslyHeadFragments';
 
 test('assertTrustedHeadHtml: accepts complete safe style elements', () => {
   assertTrustedHeadHtml('<style>body { color: red; }</style>', 'test-input');

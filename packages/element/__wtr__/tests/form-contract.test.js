@@ -1,3 +1,4 @@
+import { describe, it, assert } from 'vitest';
 /**
  * Element browser conformance (#1333): form contract slice on the compiled side, against real
  * browser form semantics: required controls, reset/restore, and submitter
@@ -16,8 +17,7 @@
  * live on its ElementInternals, not on the host element — probed in Chromium
  * during this suite; see README.)
  */
-import { assert } from 'chai';
-import { WtrFieldElement } from '../generated/wtr-field.ts';
+import { WtrFieldElement } from '../fixtures/wtr-field.tsx';
 import { formDataForSubmitter, typeInto } from './helpers.js';
 
 customElements.define('wtr-field', WtrFieldElement);

@@ -64,11 +64,7 @@ export const DEFAULT_TARGETS: readonly string[] = [
 ];
 
 /** Opt-in extras: reinstallable dependency trees, never touched by default. */
-export const DEEP_TARGETS: readonly string[] = [
-  'node_modules',
-  'packages/element/__wtr__/node_modules',
-  'tests/fixtures/*/node_modules',
-];
+export const DEEP_TARGETS: readonly string[] = ['node_modules', 'tests/fixtures/*/node_modules'];
 
 const ALLOWLIST = new Set([...DEFAULT_TARGETS, ...DEEP_TARGETS]);
 

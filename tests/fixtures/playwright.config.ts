@@ -68,6 +68,7 @@ export default defineConfig({
   use: {
     baseURL: port ? `http://127.0.0.1:${Number(port)}` : webServer.url,
     screenshot: 'only-on-failure',
+    trace: env.CI ? 'retain-on-failure' : 'off',
   },
   webServer: port ? undefined : webServer,
   projects: (['chromium', 'firefox', 'webkit'] as const).map((browserName) => ({

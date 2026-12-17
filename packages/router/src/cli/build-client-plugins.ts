@@ -1,17 +1,7 @@
-// Module split (ADR-0189): this module owns the client build's ADAPTERS — the Vite/Rollup plugin surfaces mounted into the inline client build: the virtual client entry, the activation-chunk emission, the island identity resolution pass, the preact-render-to-string exclusion, and the report-only browser-entry-graph observer. They are the seam between the build stages and the bundler, so they stay together; the boundary is that no plugin here decides what to build — it only adapts the prepared state to bundler hooks.
-/**
- * @openelement/router - CLI: Client Island Build — bundler adapters
- *
- * Extracted from `cli/build-client.ts` (1698 lines) by the Alpha18 size pass:
- * the build stage is unchanged, only its module boundary moved.
- */
 import type { PluginOption } from 'vite';
 import {
-  DOCUMENT_ISLANDS_RUNTIME_SPECIFIER,
-  ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
   REGISTER_ISLAND_RUNTIME_SPECIFIER,
   registerIslandRuntime,
-  resolveElementDocumentServicesModule,
 } from '../vite/internal/ssg/entry-client-codegen.ts';
 import {
   RESOLVED_CLIENT_ENTRY_ID,
@@ -19,7 +9,10 @@ import {
 } from '../vite/internal/ssg/client-entry-virtual-id.ts';
 export { RESOLVED_CLIENT_ENTRY_ID, VIRTUAL_CLIENT_ENTRY_ID };
 import { ISLAND_ACTIVATION_PREFIX } from '../vite/internal/ssg/document-island-catalogue.ts';
-import { VIRTUAL_RUNTIME_SPECIFIERS } from '../vite/internal/ssg/entry-generators.ts';
+import {
+  resolveClientRuntime,
+  VIRTUAL_RUNTIME_SPECIFIERS,
+} from '../vite/internal/runtime-module-path.ts';
 import {
   ELEMENT_RUNTIME_ENTRY_SPECIFIER,
   documentServiceModuleIds,
@@ -30,35 +23,7 @@ import { browserEntryGraphPlugin } from '../vite/internal/browser-entry-graph.ts
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import type { ClientBuildState } from './build-client-setup.ts';
 
-export interface ClientBuildPluginsInput {
-  readonly root: string;
-  readonly clientOutDir: string;
-  readonly clientBase: string;
-  readonly activationModules: ClientBuildState['activationModules'];
-  readonly activationReferences: ClientBuildState['activationReferences'];
-  readonly activationFiles: ClientBuildState['activationFiles'];
-  readonly directActivationSources: ClientBuildState['directActivationSources'];
-  readonly islandModuleIds: ClientBuildState['islandModuleIds'];
-  readonly parsedModuleIds: ClientBuildState['parsedModuleIds'];
-  readonly packageSpecifiers: ClientBuildState['packageSpecifiers'];
-  readonly declaredIslandSpecifiers: ClientBuildState['declaredIslandSpecifiers'];
-  readonly entryHasClientJs: boolean;
-  readonly runtimeState: ClientBuildState['runtimeState'];
-  readonly buildClientEntryCode: ClientBuildState['buildClientEntryCode'];
-}
-
-/** The bundler-adapter plugin list, in the order the identity/emission passes require. */
-export interface ClientRuntimeModulePaths {
-  readonly documentIslands: string;
-  readonly scheduler: string;
-  readonly enhance: string;
-}
-
-/** The bundler-adapter plugin list, in the order the identity/emission passes require. */
-export function createClientBuildPlugins(
-  input: ClientBuildPluginsInput,
-  runtimeModules: ClientRuntimeModulePaths,
-): PluginOption[] {
+export function createClientBuildPlugins(input: ClientBuildState): PluginOption[] {
   const {
     root,
     clientOutDir,
@@ -96,22 +61,7 @@ export function createClientBuildPlugins(
       resolveId(id) {
         if (id === VIRTUAL_CLIENT_ENTRY_ID) return RESOLVED_CLIENT_ENTRY_ID;
         if (activationModules.has(id) || id === REGISTER_ISLAND_RUNTIME_SPECIFIER) return '\0' + id;
-        if (id === DOCUMENT_ISLANDS_RUNTIME_SPECIFIER) return runtimeModules.documentIslands;
-        // #868: the client runtimes resolve to their real source modules,
-        // so they typecheck, bundle and minify like any other module.
-        if (id === VIRTUAL_RUNTIME_SPECIFIERS.scheduler) {
-          return runtimeModules.scheduler;
-        }
-        if (id === VIRTUAL_RUNTIME_SPECIFIERS.enhance) {
-          return runtimeModules.enhance;
-        }
-        // The generated entry reaches document services
-        // through a stable virtual id (so the emitted entry text is
-        // machine-independent); the selector and its one resolution rule
-        // live together in entry-client-codegen.ts.
-        const documentServices = resolveElementDocumentServicesModule(id);
-        if (documentServices !== null) return documentServices;
-        return null;
+        return resolveClientRuntime(id);
       },
       load(id) {
         if (id === RESOLVED_CLIENT_ENTRY_ID) return buildClientEntryCode();
@@ -199,7 +149,7 @@ export function createClientBuildPlugins(
           }
           if (entryHasClientJs) {
             const services = await this.resolve(
-              ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
+              VIRTUAL_RUNTIME_SPECIFIERS.documentServices,
               RESOLVED_CLIENT_ENTRY_ID,
             );
             if (!services) this.error('The document-services runtime entry does not resolve.');

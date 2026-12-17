@@ -209,7 +209,7 @@ test('verify checks tracked outputs before the site build and retains standalone
   const root = gateStepLists(scripts, ['check', 'verify']);
   const source = gateStepLists(scriptsAt('./package.json'), ['gate:source']).get('gate:source')!;
   expect(scripts.test).toBe('vp run --no-cache site:build && vp run --no-cache test:node');
-  const generate = 'generate:all';
+  const generate = '@openelement/www#generate:content';
   expect(scriptsAt('../../www/package.json').build).not.toContain('../tools/');
   const theme = 'tools/repo/generate-theme-init.ts --check';
   const tracked = ['@openelement/ui#ui-manifest:check', '@openelement/ui#ui-cem:check', theme];

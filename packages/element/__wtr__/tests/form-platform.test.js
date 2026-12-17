@@ -1,7 +1,8 @@
+import { describe, it, assert } from 'vitest';
 /**
  * Element browser platform matrix: the real-browser form/platform
  * contract rows that the contract suite (form-contract.test.js) does not already
- * cover. Every case runs the compiled FACE (generated/wtr-field.ts) inside a
+ * cover. Every case runs the compiled FACE (fixtures/wtr-field.tsx) inside a
  * real form in Chromium, Firefox and WebKit:
  *
  *   1. formnovalidate on a submitter bypasses the constraint validation that
@@ -25,9 +26,8 @@
  *
  * Style: no sleeps; async settling is awaited through waitFor predicates.
  */
-import { assert } from 'chai';
 import { userEvent } from 'vitest/browser';
-import { WtrFieldElement } from '../generated/wtr-field.ts';
+import { WtrFieldElement } from '../fixtures/wtr-field.tsx';
 import { formDataForSubmitter, typeInto, waitFor } from './helpers.js';
 
 customElements.define('wtr-field', WtrFieldElement);

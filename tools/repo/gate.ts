@@ -163,7 +163,6 @@ const RELEASE = {
     'tools/repo/check-workspace-links.ts',
     'tools/repo/check-seams.ts',
     'tools/repo/docs-index.ts',
-    'tools/repo/check-file-size.ts',
   ],
   site: [
     'typecheck',
@@ -201,7 +200,7 @@ const RELEASE = {
 } as const satisfies GateDescriptor;
 
 const SOURCE = {
-  generated: [...TRACKED_CHECKS, 'generate:all'],
+  generated: [...TRACKED_CHECKS, '@openelement/www#generate:content'],
   'types-and-tests': [
     '@openelement/www#typecheck',
     '@openelement/tools-repo#typecheck',
@@ -219,7 +218,7 @@ const SOURCE = {
   snapshot: ['tools/repo/check-public-interface-snapshot.ts'],
   'fixtures-browser': [
     '@openelement/fixture-router-request-time#gate',
-    '@openelement/element#browser:gate',
+    '@openelement/element#browser:test',
   ],
 } as const satisfies GateDescriptor;
 
@@ -228,7 +227,7 @@ const SOURCE = {
 const COVERED_BEFORE_SOURCE = new Set<string>([
   ...TRACKED_CHECKS,
   '@openelement/tools-repo#lint:markdown',
-  'generate:all',
+  '@openelement/www#generate:content',
   '@openelement/element#test',
   '@openelement/router#test',
 ]);

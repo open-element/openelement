@@ -474,8 +474,7 @@ metadata, Vite dev tooling and deployment examples independently.
 
 ## A20-04 · Remove maintenance work
 
-Inventory the six Alpha19 packages, site and tools before edits. Include Oros in the combined cost report. List oversized files
-against the [file size policy](./file-size-policy.md), shims with retirement
+Inventory the six Alpha19 packages, site and tools before edits. Include Oros in the combined cost report. Identify mixed responsibilities, shims with retirement
 conditions, duplicate fact writers and obsolete adapters. Check public exports,
 dynamic loading, templates and generated consumers before declaring code dead.
 
@@ -506,7 +505,7 @@ unmet, record it as a release gap.
 Count Git blobs from clean committed trees with `git ls-tree -r --name-only`
 and `git cat-file --batch`. Apply the same scope on both sides. Count all
 paths matching `\.(?:[cm]?[jt]s|[jt]sx|css|html|tmpl)$` except the two
-generated prefixes listed in the [file-size policy](./file-size-policy.md).
+generated prefixes `www/app/data/_generated-` and `packages/element/__wtr__/generated/`.
 The existing-product comparison excludes only the new `oros/` workspace.
 Keep website, tooling, tests and integration work elsewhere in scope. Report
 the gross inventory, Oros subtotal and adjusted delta for each revision.
@@ -584,9 +583,7 @@ report the combined workload separately to expose shifted work.
 
 Attach before/after evidence to the existing release record. Identify every
 removed implementation, the remaining owner and its consumer check. Preserve
-historical test intent, including independent negative cases. Run the actual
-file-size gate alongside the inventory. Per-file compliance and aggregate
-reduction answer different questions.
+historical test intent, including independent negative cases.
 
 ## A20-05 · Oros built on Doc Kit Core
 

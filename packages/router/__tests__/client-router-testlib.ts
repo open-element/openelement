@@ -1,4 +1,4 @@
-// Sibling-test helpers for the client-router suites (ADR-0189 split): URLPattern guard,
+// Sibling-test helpers for the client-router suites: URLPattern guard,
 // matcher-engine corpus, the Navigation-API fake browser and the process-level
 // unhandledRejection trap, plus the View Transitions document stubs. Not a test file.
 

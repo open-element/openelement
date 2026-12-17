@@ -1,9 +1,7 @@
 /**
  * Claim-phase cursor and activation primitives.
  *
- * Split from `claim-emission.ts` (Alpha18 L1) so the claim walk, the per-node
- * write families and this machinery each stay under the file-size ceiling. This
- * module owns the shared `{node}` cursor contract, the module-level activation
+ * This module owns the shared `{node}` cursor contract, the module-level activation
  * queue (M08-2 B2) and its owner/nested discipline, the compare-write slot
  * scheduler, and the mismatch helper every claim family reports through. The
  * namespace/directory assertions are a node-write primitive

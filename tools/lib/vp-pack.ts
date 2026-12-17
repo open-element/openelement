@@ -1,6 +1,4 @@
 import {
-  ROUTER_BIN_ENTRY,
-  ROUTER_CLIENT_RUNTIME_ENTRIES,
   exportsMap,
   isAmbientDeclarationTarget,
   isAssetExportTarget,
@@ -8,6 +6,7 @@ import {
   vpPackEntries,
 } from './vp-pack-entries.ts';
 import type { PackageInfo } from './package-graph.ts';
+import { posix } from 'node:path';
 import { isBuiltin } from 'node:module';
 import { realpathSync, copyFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolveModuleURL } from 'exsolve';
@@ -24,55 +23,26 @@ import { formatJson } from '@openelement/element/build-utils';
  * untracked-but-not-gitignored ones, so gitignored scratch never ships.
  */
 export async function notIgnoredFiles(dir: string): Promise<Set<string>> {
-  const result = await runWithOutput('git', ['-C', dir, 'ls-files', '-co', '--exclude-standard']);
+  const result = await runWithOutput('git', [
+    '-C',
+    dir,
+    'ls-files',
+    '-z',
+    '-co',
+    '--exclude-standard',
+  ]);
   if (!result.success) {
     throw new Error(`[vp-pack] git ls-files failed in ${dir}:\n${result.stderr}`);
   }
-  return new Set(
-    result.stdout
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== ''),
-  );
+  return new Set(result.stdout.split('\0').filter(Boolean));
 }
 
-// npm-files publish glob -> anchored RegExp for package-relative paths.
-// Supports the dialect the workspace manifests use: `**/`, trailing `**`,
-// single `*`, `?`, and bare names (exact file or directory prefix).
-export function publishGlobToRegExp(pattern: string): RegExp {
-  let source = '';
-  for (let index = 0; index < pattern.length; index++) {
-    if (pattern.startsWith('**/', index)) {
-      source += '(?:[^/]+/)*';
-      index += 2;
-      continue;
-    }
-    if (pattern.startsWith('**', index)) {
-      source += '.*';
-      index++;
-      continue;
-    }
-    const char = pattern[index]!;
-    if (char === '*') source += '[^/]*';
-    else if (char === '?') source += '[^/]';
-    else if (/[A-Za-z0-9_/]/.test(char)) source += char;
-    else source += '\\' + char;
-  }
-  if (!/[*?]/.test(pattern)) {
-    source += '(?:/.*)?';
-  }
-  return new RegExp('^' + source + '$');
-}
-
-function publishScopePredicate(
-  include: readonly string[],
-  exclude: readonly string[],
-): (relative: string) => boolean {
-  const includeMatchers = (include.length > 0 ? include : ['**']).map(publishGlobToRegExp);
-  const excludeMatchers = exclude.map(publishGlobToRegExp);
-  return (relative: string) =>
-    includeMatchers.some((matcher) => matcher.test(relative)) &&
-    !excludeMatchers.some((matcher) => matcher.test(relative));
+export function publishScopePredicate(include: readonly string[], exclude: readonly string[]) {
+  return (relative: string): boolean => {
+    const matches = (pattern: string) =>
+      relative.startsWith(pattern + '/') || posix.matchesGlob(relative, pattern);
+    return (!include.length || include.some(matches)) && !exclude.some(matches);
+  };
 }
 
 /** Root workspace/package config files that never copy verbatim as payload. */
@@ -191,8 +161,6 @@ export function assembleVpPackageTree(options: AssembleVpPackageTreeOptions): vo
  */
 
 export {
-  ROUTER_BIN_ENTRY,
-  ROUTER_CLIENT_RUNTIME_ENTRIES,
   exportsMap,
   isAmbientDeclarationTarget,
   isAssetExportTarget,

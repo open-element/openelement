@@ -387,7 +387,6 @@ export function checkCommands(files: Map<string, string>, corpus: Corpus): Findi
 
       if (head === 'pnpm') {
         const rest = words.slice(1);
-        if (['dlx', 'install', 'view', 'exec', 'list'].includes(rest[0] ?? '')) continue;
         let directory: string | null = null;
         let packageName: string | null = null;
         let cursor = 0;
@@ -406,6 +405,7 @@ export function checkCommands(files: Map<string, string>, corpus: Corpus): Findi
           }
           cursor += 1;
         }
+        if (['dlx', 'install', 'view', 'exec', 'list'].includes(rest[cursor] ?? '')) continue;
         const task = rest[cursor] === 'run' ? rest[cursor + 1] : rest[cursor];
         if (task === undefined || !TASK_TOKEN.test(task)) continue;
         const known =

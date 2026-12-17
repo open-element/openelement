@@ -70,7 +70,7 @@ export function findWorkspaceShadowFailures(
 
 /**
  * Read the workspace member list via the canonical discovery
- * (workspace-tasks.ts owns workspace parsing); members without a declared
+ * (pnpm resolves workspace membership); members without a declared
  * package name are not node_modules residents and are skipped here.
  */
 function workspaceMembers(workspaces: WorkspaceTasks[]): WorkspaceMember[] {

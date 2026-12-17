@@ -4,7 +4,7 @@
  *
  * WHY IT IS A FUNCTION COMPONENT. The class/decorator author form retired with
  * the Alpha16 closeout, so the browser suite's compiled fixture is authored in
- * the shipped lane: one `defineIslandConfig` sidecar (the element facts the
+ * the shipped lane: one `openElement` sidecar (the element facts the
  * generated class needs) plus one default-exported function component. The
  * property rows deliberately keep the retired fixture's PUBLIC shape — a
  * reflected `count`, a non-reflected `label`, and the `items` array — because
@@ -18,10 +18,9 @@
  * generated class owns; the property write is what converts/reflects and what
  * re-runs the text binding (the shell's props channel).
  */
-import { defineIslandConfig } from '@openelement/router';
 import { useHost } from '@openelement/element/lifecycle';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'light',
   properties: {
     count: { reflect: true, default: 0 },
@@ -37,7 +36,7 @@ export const openElement = defineIslandConfig({
       ],
     },
   },
-});
+};
 
 function ProgramCounter(props: { count: number; label: string; items: { id: string; text: string }[] }) {
   // The host is the owning element; the fixture's own declared rows are what

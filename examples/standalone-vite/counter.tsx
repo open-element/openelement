@@ -1,14 +1,10 @@
 import { signal } from '@openelement/element';
 
-function defineIslandConfig<T>(config: T): T {
-  return config;
-}
-
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'proof-counter',
   hydrate: 'only',
   root: 'shadow',
-});
+};
 
 export default function Counter() {
   const count = signal(0);

@@ -1,6 +1,14 @@
 {
   "name": "@openelement/create",
   "version": "1.0.0-alpha.20",
+  "description": "Project generator for the OpenElement Web Components framework.",
+  "keywords": [
+    "openelement",
+    "web-components",
+    "scaffolding",
+    "generator",
+    "starter"
+  ],
   "type": "module",
   "exports": {
     ".": "./src/cli.ts",

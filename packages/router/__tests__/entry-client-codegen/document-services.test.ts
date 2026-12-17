@@ -1,3 +1,7 @@
+import {
+  VIRTUAL_RUNTIME_SPECIFIERS,
+  resolveClientRuntime,
+} from '../../src/vite/internal/runtime-module-path.ts';
 /**
  * These tests pin the document bootstrap's own import and installation order.
  * The emitted-chunk guard separately checks the entry's static graph.
@@ -7,11 +11,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, vi } from 'vitest';
 import { startDocumentIslands } from '../../src/vite/internal/ssg/document-islands.ts';
-import {
-  ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
-  generateClientEntry,
-  resolveElementDocumentServicesModule,
-} from '../../src/vite/internal/ssg/entry-client-codegen.ts';
+import { generateClientEntry } from '../../src/vite/internal/ssg/entry-client-codegen.ts';
 import { buildClientIslandEntries } from '../../src/vite/internal/ssg/client-island-entries.ts';
 
 // .../packages/router/__tests__/entry-client-codegen -> repository root
@@ -41,7 +41,7 @@ test('the generated-lane entry statically imports and installs both document ser
   // The static import exists and names the stable virtual id (never a
   // filesystem path: the entry is a virtual module, and an absolute path would
   // bake the build machine's checkout into the emitted bytes).
-  expect(entry).toContain(ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER);
+  expect(entry).toContain(VIRTUAL_RUNTIME_SPECIFIERS.documentServices);
   expect(entry).toMatch(/^import \{[^}]*ensureDeepFragmentNavigation[^}]*\} from '/m);
   expect(entry).toContain('ensurePreHydrationClickCapture as __installPreHydrationCapture');
 
@@ -72,7 +72,7 @@ test.each([false, true])(
     const entry = generateClientEntry(withIsland ? [generatedLaneEntry()] : [], {
       enhancedForms: true,
     });
-    expect(entry).toContain(ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER);
+    expect(entry).toContain(VIRTUAL_RUNTIME_SPECIFIERS.documentServices);
     expect(entry).toContain('__installDeepFragments();');
     expect(entry.includes('__installPreHydrationCapture(document, __tags);')).toBe(withIsland);
     expect(entry.includes('ensurePreHydrationClickCapture')).toBe(withIsland);
@@ -179,7 +179,7 @@ test('a native island keeps document services available before form enhancement 
     [{ tagName: 'native-card', modulePath: '/abs/app/islands/native-card.tsx', strategy: 'load' }],
     { enhancedForms: true },
   );
-  expect(code).toContain(ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER);
+  expect(code).toContain(VIRTUAL_RUNTIME_SPECIFIERS.documentServices);
   expect(code).toContain('return import("/abs/app/islands/native-card.tsx")');
   expect(code).not.toMatch(/^__loadElementRuntime\(\);/m);
   expect(code.match(/__installDeepFragments\(\);/g)).toHaveLength(1);
@@ -188,9 +188,7 @@ test('a native island keeps document services available before form enhancement 
 });
 
 test('the specifier resolves to the wrapper, and the wrapper reaches no executor entry', () => {
-  const wrapperPath = resolveElementDocumentServicesModule(
-    ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
-  );
+  const wrapperPath = resolveClientRuntime(VIRTUAL_RUNTIME_SPECIFIERS.documentServices);
   expect(wrapperPath, 'the document-services virtual id has no resolution rule').not.toBeNull();
   const wrapper = readFileSync(wrapperPath!, 'utf8');
   // The wrapper re-exports from the narrow element subpath — never the root

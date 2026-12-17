@@ -4,7 +4,7 @@
  * The `sideEffects` declaration in package.json is read by bundlers for in-repo
  * builds (vite resolves this package from source), while the packed artifact
  * carries its own compiled-.js mirror written by the release manifest
- * (tools/release/npm-manifest.ts SIDE_EFFECTS). One side without the other is
+ * (tools/release/npm-manifest.ts packedMetadata). One side without the other is
  * the #1425 incident: the claim install tree-shaken out of consumer bundles
  * while the artifact still looked correct.
  *

@@ -4,53 +4,14 @@
  * Package scripts select individual projects. Dependency pins live in package.json.
  */
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { element } from './packages/compiler/src/vite.ts';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
-const rootDir = fileURLToPath(new URL('.', import.meta.url));
-
-/**
- * Browser-instance matrix for the element-browser project.
- *   default | 'chromium' → [chromium]           (PR-layer subset)
- *   'firefox' | 'webkit' → [that engine]        (single-engine attribution:
- *                                        the browser:negative proofs drive
- *                                        each engine separately in serial, so
- *                                        one failing engine can never
- *                                        masquerade as three proven engines)
- *   'full'               → [chromium, firefox, webkit]  (release matrix)
- * anything else → hard error (fail closed, never a silently smaller run)
- */
-function matrixInstances(): Array<{ browser: string }> {
-  const matrix = process.env.OE_BROWSER_MATRIX ?? 'chromium';
-  switch (matrix) {
-    case 'chromium':
-    case '':
-      return [{ browser: 'chromium' }];
-    case 'firefox':
-      return [{ browser: 'firefox' }];
-    case 'webkit':
-      return [{ browser: 'webkit' }];
-    case 'full':
-      return [{ browser: 'chromium' }, { browser: 'firefox' }, { browser: 'webkit' }];
-    default:
-      throw new Error(`unknown OE_BROWSER_MATRIX: ${matrix}`);
-  }
-}
-
-/**
- * Launch-failure negative seam (browser:negative only). When
- * OE_BROWSER_LAUNCH_EXECUTABLE is set, the playwright provider is
- * constructed with `launchOptions.executablePath` — the documented provider
- * option (@vitest/browser-playwright exports playwright({ launchOptions });
- * `resolveLaunchOptions` reads ONLY these call-site options, never
- * `browser.providerOptions` from the config tree, so a CLI/`providerOptions`
- * route cannot produce a genuine launch failure) — pointing the browser at
- * the given (deliberately nonexistent) executable. Unset on every real
- * lane: the provider is constructed exactly as before, so normal launch
- * behavior is untouched.
- */
-const launchExecutable = process.env.OE_BROWSER_LAUNCH_EXECUTABLE;
+const browsers = ['chromium', 'firefox', 'webkit'];
+const matrix = process.env.OE_BROWSER_MATRIX || 'chromium';
+if (matrix !== 'full' && !browsers.includes(matrix))
+  throw new Error('unknown OE_BROWSER_MATRIX: ' + matrix);
 
 export default defineConfig({
   // Set JSX explicitly because the test transform does not inherit each package's tsconfig.
@@ -152,7 +113,19 @@ export default defineConfig({
         },
       },
       {
+        // Vite scans JSX before the compiler removes all runtime JSX calls.
+        optimizeDeps: { exclude: ['react/jsx-dev-runtime'] },
         plugins: [
+          element({
+            generatedElementSite(id) {
+              const match =
+                /^packages\/(?:element\/__wtr__\/fixtures|ui\/src)\/((?:wtr|open)-[a-z-]+)\.tsx$/.exec(
+                  id,
+                );
+              if (!match) return null;
+              return { tag: match[1] === 'wtr-counter' ? 'oe-program-counter' : match[1] };
+            },
+          }),
           {
             // The __wtr__ conformance suite's sheet channel (#1558): the ui
             // fixture modules import their component `.css` sheets, and this
@@ -186,95 +159,6 @@ export default defineConfig({
             },
           },
         ],
-        resolve: {
-          alias: [
-            // The __wtr__ conformance suite's working-tree contract: the bare
-            // runtime specifier and the production ui source modules resolve
-            // to THIS tree, never to a published artifact.
-            {
-              // The generated-element lane's emitted module imports the
-              // internal shell and runtime subpaths; the bare alias below
-              // would rewrite them into `src/index.ts/internal/...`, so the
-              // specific entries come first.
-              find: '@openelement/element/internal/compiled/generated-element/shell',
-              replacement: `${rootDir}packages/element/src/internal/compiled/generated-element/shell.ts`,
-            },
-            {
-              // The generated leaf's closed entry (M11-3). Listed AFTER the
-              // facade because these are distinct exact specifiers, not
-              // prefixes of one another — the alias matcher is exact.
-              find: '@openelement/element/internal/compiled/leaf-runtime',
-              replacement: `${rootDir}packages/element/src/internal/compiled/leaf-runtime.ts`,
-            },
-            {
-              // The lifecycle-intrinsic subpath (A16-LANE-M, M10-P1/P4). The
-              // bare element alias below would rewrite this into
-              // `src/index.ts/lifecycle`, so the specific entry comes first —
-              // same rule as the generated-element entries above. Listed here
-              // rather than relying on the exports map because the browser
-              // conformance project resolves only through this table.
-              find: '@openelement/element/lifecycle',
-              replacement: `${rootDir}packages/element/src/lifecycle.ts`,
-            },
-            {
-              // The document-services subpath (generated-lane page floor). Same
-              // rule as the lifecycle entry above: the bare element alias below
-              // would rewrite this into `src/index.ts/document-services`, so the
-              // specific entry comes first. This subpath must resolve for the
-              // browser conformance project too, because it is the surface the
-              // generated client entry now imports statically and the suite
-              // pins its zero-executor closure.
-              find: '@openelement/element/document-services',
-              replacement: `${rootDir}packages/element/src/document-services.ts`,
-            },
-            {
-              // The shared component-logger subpath (#1804 B-1). Same rule as
-              // the lifecycle entry above: the bare element alias below would
-              // rewrite this into `src/index.ts/logger`, so the specific entry
-              // comes first. This table is a hand-maintained second source of
-              // truth (P6), so it is guarded by the consumer-form drift test
-              // `packages/element/__tests__/browser-alias-table-drift.test.ts`
-              // — a new `@openelement/element/<sub>` import in the browser
-              // consumer graph fails that test until an exact entry is added
-              // here.
-              find: '@openelement/element/logger',
-              replacement: `${rootDir}packages/element/src/logger.ts`,
-            },
-            {
-              find: '@openelement/element/jsx-runtime',
-              replacement: `${rootDir}packages/element/src/jsx-runtime.ts`,
-            },
-            {
-              find: '@openelement/element',
-              replacement: `${rootDir}packages/element/src/index.ts`,
-            },
-            {
-              find: /^\.\/component-recipes\.ts$/,
-              replacement: `${rootDir}packages/ui/src/component-recipes.ts`,
-            },
-            {
-              // Generated UI fixtures import the shared host store relatively.
-              find: /^\.\/host-state\.ts$/,
-              replacement: `${rootDir}packages/ui/src/host-state.ts`,
-            },
-            {
-              find: /^\.\/dialog-machine\.ts$/,
-              replacement: `${rootDir}packages/ui/src/dialog-machine.ts`,
-            },
-            {
-              find: /^\.\/dropdown-machine\.ts$/,
-              replacement: `${rootDir}packages/ui/src/dropdown-machine.ts`,
-            },
-            {
-              find: /^\.\/input-machine\.ts$/,
-              replacement: `${rootDir}packages/ui/src/input-machine.ts`,
-            },
-            {
-              find: /^\.\/button-machine\.ts$/,
-              replacement: `${rootDir}packages/ui/src/button-machine.ts`,
-            },
-          ],
-        },
         test: {
           name: 'element-browser',
           include: ['packages/element/__wtr__/tests/**/*.test.js'],
@@ -285,16 +169,9 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(
-              launchExecutable ? { launchOptions: { executablePath: launchExecutable } } : {},
-            ),
-            instances: matrixInstances(),
+            provider: playwright(),
+            instances: (matrix === 'full' ? browsers : [matrix]).map((browser) => ({ browser })),
           },
-          // The wtr suites follow web-test-runner's injected-globals convention
-          // (bare describe/it, chai imported explicitly), so only this project
-          // opts into vitest globals — the node projects stay explicit-import
-          // (globals: false), matching what the codemod emits.
-          globals: true,
         },
       },
     ],

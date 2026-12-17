@@ -1,6 +1,15 @@
 {
   "name": "@openelement/ui",
   "version": "1.0.0-alpha.20",
+  "description": "Experimental reference Web Components and UI primitives built on the OpenElement runtime.",
+  "keywords": [
+    "openelement",
+    "web-components",
+    "ui",
+    "design-tokens",
+    "experimental"
+  ],
+  "customElements": "custom-elements.json",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

@@ -51,7 +51,7 @@ annotation.
 - [ADR-0186-component-abi-metadata-and-version-range.md](./ADR-0186-component-abi-metadata-and-version-range.md) — AMENDED: stock Router package discovery and validation (2026-12-01). Packed checks share the stock consumer for lifecycle, styles and types (2026-12-11)
 - [ADR-0187-component-package-producer-entry.md](./ADR-0187-component-package-producer-entry.md) — AMENDED: the package producer stages validated artifacts for stock Router discovery and consumption (2026-12-01)
 - [ADR-0188-navigation-api-browser-floor.md](./ADR-0188-navigation-api-browser-floor.md)
-- [ADR-0189-file-size-ceiling.md](./ADR-0189-file-size-ceiling.md) — AMENDED: retain code ceilings and remove the documentation ceiling (2026-12-15)
+- [ADR-0189-file-size-ceiling.md](./ADR-0189-file-size-ceiling.md) — RETIRED by ADR-0200
 - [ADR-0190-generated-component-capabilities.md](./ADR-0190-generated-component-capabilities.md) — AMENDED: consolidated owner-approved package islands, experience-edition capabilities, JSON property seeds, and fallback and recovery
 - [ADR-0191-package-manifest-conditions.md](./ADR-0191-package-manifest-conditions.md)
 - [ADR-0192-design-review.md](./ADR-0192-design-review.md)
@@ -62,3 +62,4 @@ annotation.
 - [ADR-0197-scoped-owners.md](./ADR-0197-scoped-owners.md)
 - [ADR-0199-published-minimums.md](./ADR-0199-published-minimums.md)
 - [ADR-0198-static-finalizer.md](./ADR-0198-static-finalizer.md)
+- [ADR-0200-module-boundaries.md](./ADR-0200-module-boundaries.md)

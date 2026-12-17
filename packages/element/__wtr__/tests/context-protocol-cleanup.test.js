@@ -1,8 +1,8 @@
-import { assert } from 'chai';
+import { afterEach, beforeEach, it, assert } from 'vitest';
 import { secondaryContext, themeContext, themeWrites } from '../fixtures/context-token.ts';
 import ProtocolContextReader, {
   ProtocolContextReader__ssr,
-} from '../generated/wtr-context-protocol.ts';
+} from '../fixtures/wtr-context-protocol.tsx';
 
 const readerTag = 'wtr-context-protocol';
 customElements.define(

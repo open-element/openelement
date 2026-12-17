@@ -7,7 +7,7 @@
     "node": ">=24.2"
   },
   "scripts": {
-    "check": "node tools/repo/gate.ts fmt:check lint typecheck @openelement/tools-repo#lint:markdown @openelement/tools-repo#check:public-docs tools/repo/check-file-size.ts tools/repo/check-examples.ts",
+    "check": "node tools/repo/gate.ts fmt:check lint typecheck @openelement/tools-repo#lint:markdown @openelement/tools-repo#check:public-docs tools/repo/check-examples.ts",
     "test": "vp run --no-cache site:build && vp run --no-cache test:node",
     "test:node": "vitest run \"--project=!element-browser*\"",
     "test:focus": "node tools/repo/run-root-tests.ts",

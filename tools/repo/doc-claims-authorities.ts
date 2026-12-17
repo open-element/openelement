@@ -135,7 +135,11 @@ export async function readAuthorities(root: string = repoRoot): Promise<Authorit
           .replaceAll('\\', '/')
           .replace(/(^|\/)package\.json$/, '') || '.';
       scriptsByDirectory.set(dir, scripts);
-      if (dir === '.') scriptsByPackage.set('root', scripts);
+      if (dir === '.') {
+        scriptsByPackage.set('root', scripts);
+        const floor = (json.engines as { node?: string } | undefined)?.node;
+        if (floor) addVersion(floor + '.0');
+      }
       if (typeof json.name === 'string') {
         scriptsByPackage.set(json.name, scripts);
         if (json.exports) exportsByPackage.set(json.name, new Set(Object.keys(json.exports)));
@@ -157,12 +161,6 @@ export async function readAuthorities(root: string = repoRoot): Promise<Authorit
   for (const pin of Object.values(DEV_SERVER_DEPENDENCY_OVERRIDES)) addVersion(pin);
   const nodePin = join(root, '.node-version');
   if (existsSync(nodePin)) addVersion(readFileSync(nodePin, 'utf8').trim());
-  const nodeFloorSource = join(root, 'packages/create/src/node-version.ts');
-  if (existsSync(nodeFloorSource)) {
-    const floor = /MINIMUM_NODE_VERSION = '([^']+)'/.exec(readFileSync(nodeFloorSource, 'utf8'));
-    if (floor) addVersion(floor[1]!);
-  }
-
   const templateScripts = new Set<string>();
   for (const manifest of [...templates, join(root, 'examples/standalone-vite/package.json')]) {
     if (!existsSync(manifest)) continue;
