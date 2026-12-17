@@ -308,29 +308,31 @@ test.describe('Unified page structure', () => {
   test('the hub, guides, reference, and errors share one desktop sidebar frame', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1467, height: 900 });
-    const frames = [];
-    for (const path of [
-      '/zh/docs/',
-      '/zh/guide/getting-started/',
-      '/zh/reference/',
-      '/zh/errors/',
-    ]) {
-      await page.goto(path);
-      const frame = page.locator('.oe-content-frame');
-      const sidebar = frame.locator(':scope > nav');
-      await expect(sidebar).toBeVisible();
-      frames.push({
-        clientWidth: await page.evaluate(() => document.documentElement.clientWidth),
-        frame: (await frame.boundingBox())!,
-        sidebar: (await sidebar.boundingBox())!,
-      });
-    }
-    for (const current of frames) {
-      expect(current.frame.width).toBeCloseTo(1240, 0);
-      expect(current.frame.x).toBeCloseTo((current.clientWidth - current.frame.width) / 2, 0);
-      expect(current.sidebar.x).toBeCloseTo(current.frame.x, 0);
-      expect(current.sidebar.width).toBeCloseTo(frames[0].sidebar.width, 0);
+    for (const width of [1467, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const frames = [];
+      for (const path of [
+        '/zh/docs/',
+        '/zh/guide/getting-started/',
+        '/zh/reference/',
+        '/zh/errors/',
+      ]) {
+        await page.goto(path);
+        const frame = page.locator('.oe-content-frame');
+        const sidebar = frame.locator(':scope > nav');
+        await expect(sidebar).toBeVisible();
+        frames.push({
+          clientWidth: await page.evaluate(() => document.documentElement.clientWidth),
+          frame: (await frame.boundingBox())!,
+          sidebar: (await sidebar.boundingBox())!,
+        });
+      }
+      for (const current of frames) {
+        expect(current.frame.width).toBeCloseTo(current.clientWidth - width * 0.1, 0);
+        expect(current.frame.x).toBeCloseTo((current.clientWidth - current.frame.width) / 2, 0);
+        expect(current.sidebar.x).toBeCloseTo(current.frame.x, 0);
+        expect(current.sidebar.width).toBeCloseTo(frames[0].sidebar.width, 0);
+      }
     }
   });
 
