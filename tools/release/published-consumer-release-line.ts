@@ -15,8 +15,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { join, resolve } from 'node:path';
 import { formatError } from '@openelement/element';
 import { runWithOutput } from '../lib/node-command.ts';
-import { releaseTag } from './release-tag.ts';
-import { normalizeVersion } from './published-consumer-options.ts';
+import { releaseTag } from '../lib/version.ts';
 
 /** Repository root, the default cwd for reading a release line out of git. */
 const repoRoot = resolve(import.meta.dirname!, '../..');
@@ -271,4 +270,8 @@ export async function assertStarterIsPackageManagerNeutral(
   if (!isDeepStrictEqual(actual, expected)) {
     throw new Error(`${context} has pnpm overrides different from ${releaseVite.source}`);
   }
+}
+
+export function normalizeVersion(version: string): string {
+  return version.startsWith('v') ? version.slice(1) : version;
 }

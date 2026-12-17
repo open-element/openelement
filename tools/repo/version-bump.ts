@@ -73,11 +73,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { wwwReleaseAnchorDrift } from '../lib/www-release-anchor.ts';
 import { spawnCommand } from '../lib/node-command.ts';
-import type {
-  GeneratedOutputPreview,
-  StampPoint,
-  VersionBumpPlan,
-  VersionEdit,
+import {
+  type GeneratedOutputPreview,
+  type StampPoint,
+  type VersionBumpPlan,
+  type VersionEdit,
+  historicalReleaseNameFindings,
+  validateVersion,
 } from './version-bump-shipped.ts';
 import {
   ADMITTED_TARGET_SOURCE,
@@ -88,16 +90,13 @@ import {
   isReleaseLineShape,
   workspaceMemberConfigPaths,
   workspaceMemberStamps,
-} from './version-bump-targets.ts';
-import {
   readAdmittedTarget,
   rewriteAdmittedTarget,
   rewriteConfigVersion,
   rewriteCreateVersion,
   rewriteReadmeSourceLine,
   rewriteReleaseState,
-} from './version-bump-rewrites.ts';
-import { historicalReleaseNameFindings, validateVersion } from './version-bump-shipped.ts';
+} from './version-bump-targets.ts';
 
 /** Build the stamp plan without touching the filesystem beyond reads. */
 export async function planVersionBump(

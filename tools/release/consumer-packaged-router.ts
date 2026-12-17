@@ -14,10 +14,9 @@
  * URLPattern types are Router-owned per `route-table.ts`, not a DOM-lib
  * version assumption.
  */
-import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
+import { CONSUMER_NPM_FLAGS, runConsumerOrThrow } from './consumer-packaged-process.ts';
 import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
-import { runProcess } from './consumer-packaged-process.ts';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -30,12 +29,6 @@ const tarballs = await resolvePackedAppTarballs([
   '@openelement/compiler',
 ]);
 const [router, , protocol, compiler] = tarballs;
-
-async function run(command: string, args: string[], cwd: string): Promise<string> {
-  const result = await runProcess(command, args, cwd);
-  if (!result.success) throw new Error(`${command} ${args.join(' ')} failed:\n${result.output}`);
-  return result.output;
-}
 
 const STRICT_TSCONFIG = {
   compilerOptions: {
@@ -75,7 +68,7 @@ async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
       2,
     ),
   );
-  await run('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
+  await runConsumerOrThrow('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
   const manifest = JSON.parse(
     await readFile(join(tmp, 'node_modules/@openelement/router/package.json'), 'utf8'),
   );
@@ -118,8 +111,8 @@ if (await post.text() !== 'ok') throw new Error('POST mismatch');
 `,
     );
     await writeFile(join(tmp, 'tsconfig.json'), JSON.stringify(STRICT_TSCONFIG));
-    await run('node', ['node_modules/typescript/bin/tsc'], tmp);
-    await run('node', ['adapter.ts'], tmp);
+    await runConsumerOrThrow('node', ['node_modules/typescript/bin/tsc'], tmp);
+    await runConsumerOrThrow('node', ['adapter.ts'], tmp);
     return;
   }
   await writeFile(
@@ -184,8 +177,8 @@ console.log('packed Router Route Mode PASS');
       throw new Error(`Route Mode installed optional runtime: ${absent}`);
     }
   }
-  await run('node', ['node_modules/typescript/bin/tsc'], tmp);
-  const output = await run('node', ['route-mode.mjs'], tmp);
+  await runConsumerOrThrow('node', ['node_modules/typescript/bin/tsc'], tmp);
+  const output = await runConsumerOrThrow('node', ['route-mode.mjs'], tmp);
   if (!output.includes('packed Router Route Mode PASS')) {
     throw new Error('Router probe did not run');
   }
@@ -235,7 +228,7 @@ const context = createRequestContext({
 if (context.path !== '/items/42') throw new Error('request context failed');
 `,
   );
-  await run('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
+  await runConsumerOrThrow('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
   if (!existsSync(join(tmp, 'node_modules/@openelement/element'))) {
     throw new Error('Framework Mode root did not install the declared Element peer');
   }
@@ -258,7 +251,7 @@ type DeliveryStrategies = Assert<Equal<
 >>;
 `,
   );
-  await run('node', ['node_modules/typescript/bin/tsc'], tmp);
+  await runConsumerOrThrow('node', ['node_modules/typescript/bin/tsc'], tmp);
   await writeFile(
     join(tmp, 'root.mjs'),
     `import { createRequestContext } from '@openelement/router';
@@ -267,7 +260,7 @@ if (context.path !== '/items/42' || context.searchParams.get('view') !== 'full')
 console.log('packed Router Framework Mode root PASS');
 `,
   );
-  const output = await run('node', ['root.mjs'], tmp);
+  const output = await runConsumerOrThrow('node', ['root.mjs'], tmp);
   if (!output.includes('packed Router Framework Mode root PASS')) {
     throw new Error('Framework Mode root probe did not run');
   }

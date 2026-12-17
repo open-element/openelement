@@ -13,13 +13,11 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInstallCommand } from '../../packages/create/src/install-command.ts';
-import { readPackages } from '../lib/package-graph.ts';
+import { readPackages, tarballPath } from '../lib/package-graph.ts';
 import { extractTarGz } from '../lib/tarball-inspect.ts';
 import { PACKAGE_VERSION } from '../lib/release-roster.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
 import { runWithOutput } from '../lib/node-command.ts';
 import { CREATE_BIN } from './npm-manifest.ts';
-import { tail } from './published-consumer-options.ts';
 
 const CREATE_ALIAS_SCOPE = '@openelement';
 const CREATE_ALIAS_PACKAGE = '@openelement/create';
@@ -73,7 +71,7 @@ export async function probeCreateInitializerAlias(archive: string, extractDir?: 
     if (resolutionLine === undefined) {
       throw new Error(
         `npm create ${CREATE_ALIAS_SCOPE} did not resolve to ${CREATE_ALIAS_PACKAGE}; the ` +
-          `initializer alias mapping changed:\n${tail(aliasOutput)}`,
+          `initializer alias mapping changed:\n${aliasOutput.slice(-12_000)}`,
       );
     }
     if (existsSync(join(aliasCwd, 'alias-resolution-app'))) {
@@ -102,7 +100,7 @@ export async function probeCreateInitializerAlias(archive: string, extractDir?: 
     if (!exec.success) {
       throw new Error(
         'npm exec from the packed create tarball failed; the candidate artifact cannot run ' +
-          `through the initializer exec form:\n${tail(execOutput)}`,
+          `through the initializer exec form:\n${execOutput.slice(-12_000)}`,
       );
     }
     const generatedApp = join(execCwd, 'alias-exec-app');
@@ -112,7 +110,7 @@ export async function probeCreateInitializerAlias(archive: string, extractDir?: 
     if (!execOutput.includes(`${CREATE_ALIAS_PACKAGE} ${PACKAGE_VERSION}`)) {
       throw new Error(
         `the generated app handoff box does not name ${CREATE_ALIAS_PACKAGE} ${PACKAGE_VERSION}; ` +
-          `a stale or foreign artifact answered the exec:\n${tail(execOutput)}`,
+          `a stale or foreign artifact answered the exec:\n${execOutput.slice(-12_000)}`,
       );
     }
 

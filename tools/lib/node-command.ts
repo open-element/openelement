@@ -5,12 +5,11 @@ import { statSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export type RunCommandOptions = Pick<
-  CommandOptions,
-  'env' | 'stdin' | 'stdout' | 'stderr' | 'signal'
-> & { cwd?: string | URL };
+type RunCommandOptions = Pick<CommandOptions, 'env' | 'stdin' | 'stdout' | 'stderr' | 'signal'> & {
+  cwd?: string | URL;
+};
 
-export interface RunWithOutputResult {
+interface RunWithOutputResult {
   success: boolean;
   code: number;
   stdout: string;
@@ -47,7 +46,7 @@ export async function runCommand(
   }
 }
 
-export type RunWithOutputOptions = Pick<RunCommandOptions, 'cwd' | 'env' | 'signal' | 'stdin'>;
+type RunWithOutputOptions = Pick<RunCommandOptions, 'cwd' | 'env' | 'signal' | 'stdin'>;
 
 /** Run a command capturing stdout/stderr and return the result without throwing. */
 export async function runWithOutput(
@@ -141,9 +140,9 @@ export interface CommandResult {
   stderr: Uint8Array;
 }
 
-export type CommandStdio = 'piped' | 'inherit' | 'null';
+type CommandStdio = 'piped' | 'inherit' | 'null';
 
-export interface CommandOptions {
+interface CommandOptions {
   args?: string[];
   cwd?: string;
   /**
@@ -201,7 +200,7 @@ function mergedEnv(env: CommandOptions['env']): NodeJS.ProcessEnv | undefined {
 // ---------------------------------------------------------------------------
 
 /** The spawn target a command resolves to (win32 only; posix always yields null). */
-export interface SpawnPlan {
+interface SpawnPlan {
   args: string[];
   file: string;
   /**

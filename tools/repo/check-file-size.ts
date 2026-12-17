@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { emitSummary, reportPathArg } from './checker-io.ts';
-import { spawnCommand } from '../lib/node-command.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 
 /** Shared by the file-size checker and its Markdown report. */
 const THRESHOLDS: Readonly<Record<FileCategory, number>> = {
@@ -81,22 +81,18 @@ export function evaluateFileSizes(files: readonly ScannedFile[]): string[] {
 }
 
 export async function discoverSourcePaths(repoRoot: string): Promise<string[]> {
-  const result = await spawnCommand('git', {
-    args: ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-    cwd: repoRoot,
-    stdout: 'piped',
-    stderr: 'piped',
-  });
+  const result = await runWithOutput(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+    { cwd: repoRoot },
+  );
   if (!result.success) {
     throw new Error(
-      `file-size: git ls-files failed (${new TextDecoder().decode(result.stderr).trim() || result.code}) — ` +
+      `file-size: git ls-files failed (${result.stderr.trim() || result.code}) — ` +
         'the tree cannot be enumerated; failing closed',
     );
   }
-  return new TextDecoder()
-    .decode(result.stdout)
-    .split('\0')
-    .filter((path) => path !== '');
+  return result.stdout.split('\0').filter((path) => path !== '');
 }
 
 /** Read, classify and count every scanned file of the worktree. */

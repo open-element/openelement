@@ -37,7 +37,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { emitSummary } from './checker-io.ts';
 import { PACKAGE_VERSION, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
-import { npmTarballName } from '../lib/npm-tarball.ts';
+import { npmTarballName } from '../lib/package-graph.ts';
 
 const EXAMPLES_DIR = 'examples';
 export const EXAMPLES_README = 'examples/README.md';

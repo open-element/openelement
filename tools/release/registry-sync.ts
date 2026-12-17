@@ -39,7 +39,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compare } from 'semver';
-import { spawnCommand } from '../lib/node-command.ts';
+import { npmViewJson } from './npm-release-verifier.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 import { npmPublishTag, tryParseLineVersion } from '../lib/version.ts';
 import { registryTagDifferences } from './publish-npm-tags.ts';
 import { fileURLToPath } from 'node:url';
@@ -84,31 +85,8 @@ export interface RegistryEvidence {
 /** Read-only evidence surface: one package name in, registry answers out. */
 export type RegistryEvidenceQuery = (packageName: string) => Promise<RegistryEvidence>;
 
-function decode(value: Uint8Array): string {
-  return new TextDecoder().decode(value);
-}
-
-/** Read both registry facts from a single npm view response. */
 export async function npmRegistryEvidence(packageName: string): Promise<RegistryEvidence> {
-  const result = await spawnCommand('npm', {
-    args: ['view', packageName, 'dist-tags', 'versions', '--json', '--prefer-online'],
-    stdin: 'null',
-    stdout: 'piped',
-    stderr: 'piped',
-  });
-  if (!result.success) {
-    throw new Error(
-      `npm view ${packageName} dist-tags versions failed: ${decode(result.stderr).trim()}`,
-    );
-  }
-  let answer: unknown;
-  try {
-    answer = JSON.parse(decode(result.stdout));
-  } catch (error) {
-    throw new Error(
-      `npm view ${packageName} dist-tags versions returned invalid JSON: ${String(error)}`,
-    );
-  }
+  let answer = await npmViewJson(packageName, 'dist-tags', 'versions');
   // npm 12 wraps a single multi-field record in a result list.
   if (Array.isArray(answer) && answer.length === 1) answer = answer[0];
   if (
@@ -344,16 +322,13 @@ export async function syncRegistryState(options: {
     const runGenerator =
       options.runGenerator ??
       (async (script: string) => {
-        const result = await spawnCommand('pnpm', {
-          args: ['--dir', 'www', 'run', script],
+        const result = await runWithOutput('pnpm', ['--dir', 'www', 'run', script], {
           cwd: options.root,
           stdin: 'null',
-          stdout: 'piped',
-          stderr: 'piped',
         });
         if (!result.success) {
           throw new Error(
-            `registry sync: ${script} failed: ${decode(result.stderr).trim() || `exit ${result.code}`}`,
+            `registry sync: ${script} failed: ${result.stderr.trim() || `exit ${result.code}`}`,
           );
         }
       });

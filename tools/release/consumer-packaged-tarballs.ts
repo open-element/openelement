@@ -8,10 +8,9 @@ import { DEV_SERVER_STARTER_PIN, HONO_STARTER_PIN } from '../../packages/create/
 import { stat } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
-import { readPackages } from '../lib/package-graph.ts';
+import { readPackages, tarballPath } from '../lib/package-graph.ts';
 import { formatPnpmOverrides } from './starter-pnpm-config.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
-import { spawnCommand } from '../lib/node-command.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 import { repoRoot } from './consumer-packaged-process.ts';
 
 export interface PackedAppTarball {
@@ -32,21 +31,17 @@ interface HeadCommit {
  * tarballs correspond to it, so the consumer leg refuses to run.
  */
 async function readHeadCommit(): Promise<HeadCommit> {
-  let result: Awaited<ReturnType<typeof spawnCommand>>;
+  let result: Awaited<ReturnType<typeof runWithOutput>>;
   try {
-    result = await spawnCommand('git', {
-      args: ['-C', repoRoot, 'log', '-1', '--format=%H %ct', 'HEAD'],
-      stdout: 'piped',
-      stderr: 'piped',
-    });
+    result = await runWithOutput('git', ['-C', repoRoot, 'log', '-1', '--format=%H %ct', 'HEAD']);
   } catch (cause) {
     throw new Error(
       `cannot read HEAD commit time (git is unavailable): ${(cause as Error).message} — ` +
         'the packed-consumer freshness guard needs a git checkout to compare against',
     );
   }
-  const stdout = new TextDecoder().decode(result.stdout).trim();
-  const stderr = new TextDecoder().decode(result.stderr).trim();
+  const stdout = result.stdout.trim();
+  const stderr = result.stderr.trim();
   const [sha, seconds] = stdout.split(' ');
   const committedAtMs = Number(seconds) * 1000;
   if (!result.success || !/^[0-9a-f]{40}$/.test(sha ?? '') || !Number.isFinite(committedAtMs)) {
@@ -142,33 +137,18 @@ export const consumerDevPeers = {
   hono: HONO_STARTER_PIN,
 } as const;
 
-/** Lifecycle scripts for the isolated native app and its installed Router. */
-export function consumerScripts(): Record<string, string> {
-  return {
-    dev: 'vite',
-    check: 'tsc --noEmit',
-    build: 'node node_modules/@openelement/router/src/cli/build.js',
-    start: 'node node_modules/@openelement/router/src/cli/start.js',
-  };
-}
-
-export function consumerTsConfig(): Record<string, unknown> {
-  return {
-    compilerOptions: {
-      target: 'ES2022',
-      module: 'ESNext',
-      moduleResolution: 'bundler',
-      lib: ['ES2023', 'DOM', 'DOM.Iterable'],
-      jsx: 'react-jsx',
-      jsxImportSource: '@openelement/element',
-      strict: true,
-      skipLibCheck: true,
-      noEmit: true,
-      allowImportingTsExtensions: true,
-    },
-    include: ['app', 'vite.config.ts'],
-  };
-}
+export const consumerCompilerOptions = {
+  target: 'ES2022',
+  module: 'ESNext',
+  moduleResolution: 'bundler',
+  lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+  jsx: 'react-jsx',
+  jsxImportSource: '@openelement/element',
+  strict: true,
+  skipLibCheck: true,
+  noEmit: true,
+  allowImportingTsExtensions: true,
+} as const;
 
 /**
  * Pin the pnpm consumer's transitive framework edges to the candidate tarballs

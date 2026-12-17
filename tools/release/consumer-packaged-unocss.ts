@@ -57,7 +57,8 @@ import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from './starter-pnpm-config.ts';
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { formatJson } from '@openelement/element/build-utils';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   runProcess,
@@ -66,37 +67,213 @@ import {
 import {
   consumerPnpmOverridesYaml,
   consumerDevPeers,
+  consumerCompilerOptions,
   packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
 import { withServer } from './consumer-packaged-server.ts';
 
-import {
-  CARD,
-  CARD_CSS,
-  LAB,
-  NESTED_PAGE,
-  PAGE,
-  SHADOW_LAYOUT,
-  TOKENS,
-  UNO_CONFIG,
-  APP_CONFIG,
-  VITE_CONFIG,
-} from './consumer-packaged-unocss-sources.ts';
-
-import { assertProbeTokenUniqueness } from './consumer-packaged-unocss-assertions.ts';
 import { devConsumptionSession, verifyUnoStyles } from './consumer-packaged-unocss-dev-session.ts';
 
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
+
+const sources = {
+  /** The application's `uno.config.ts`: ordinary UnoCSS configuration. */
+  'uno.config.ts': `import { defineConfig, presetWind4 } from 'unocss';
+
+export default defineConfig({
+  presets: [presetWind4()],
+  theme: {
+    colors: {
+      ink: 'var(--probe-ink)',
+      paper: 'var(--probe-paper)',
+      brand: 'var(--probe-brand)',
+    },
+  },
+  shortcuts: [['probe-card', 'rounded-lg p-3']],
+});
+`,
+
+  /**
+   * The token source: plain CSS the adapter includes verbatim, plus one bare-import
+   * composition, so the packed leg exercises the resolution step too.
+   */
+  'app/styles/tokens.css': `@import 'open-props/style';
+
+:root {
+  --probe-ink: var(--gray-12);
+  --probe-paper: var(--gray-0);
+  --probe-brand: var(--violet-7);
+}
+`,
+
+  'openelement.config.ts': `import { defineConfig } from '@openelement/router';
+
+export default defineConfig({
+  unocss: {
+    theme: ['app/styles/tokens.css'],
+  },
+  // The packed UI package's islands are admitted the way any consumer admits
+  // them; nothing here reaches into the package's source.
+  packageIslands: ['@openelement/ui'],
+  head: {
+    title: 'Packed UnoCSS consumer',
+    description: 'The out-of-repo UnoCSS qualification app.',
+  },
+});
+`,
+
+  'vite.config.ts': `import { openElement } from '@openelement/router/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
+  plugins: [openElement()],
+});
+`,
+
+  /**
+   * The page: a light-DOM utility the engine must compile, a declared shortcut,
+   * and a shadow-root component whose utilities belong to the COMPONENT sheet.
+   */
+  'app/routes/index.tsx': `import { definePage } from '@openelement/router';
+// The light-root component remains a real generated island in the DOM. The
+// server function route owns the page root and composes generated elements by
+// tag, as required by the compiler's server-component boundary.
+import '../islands/packed-lab.tsx';
+
+export function PackedPage() {
+  return <packed-lab></packed-lab>;
+}
+
+export default definePage(PackedPage, { head: { title: 'Packed UnoCSS consumer' } });
+`,
+
+  // One generated element per module. Keep the card and light-root page as
+  // separate compiler inputs, then let the server page compose both by tag.
+  'app/islands/probe-card.tsx': `import { defineIslandConfig } from '@openelement/router';
+
+// An island, so the build emits the client chunk that defines it; the browser
+// probe verifies its upgrade and computed styles.
+export const openElement = defineIslandConfig({
+  tag: 'probe-card',
+  hydrate: 'load',
+  ssr: true,
+  root: 'shadow',
+  styles: ['./probe-card.css'],
+});
+
+export default function ProbeCard() {
+  return (
+    <div class='probe-card gap-2'>
+      <span class='probe-shadow-utility p-4'>shadow utilities</span>
+    </div>
+  );
+}
+`,
+
+  'app/islands/packed-lab.tsx': `import { defineIslandConfig } from '@openelement/router';
+// Same registration path: the shadow layout is an intrinsic JSX tag here.
+import '../components/probe-shadow-layout.tsx';
+
+export const openElement = defineIslandConfig({
+  tag: 'packed-lab',
+  root: 'light',
+  hydrate: 'load',
+  ssr: true,
+});
+
+export default function PackedLab() {
+  return (
+    <div class='packed-lab p-6 bg-paper text-ink'>
+      <h1 class='text-2xl font-semibold'>Packed UnoCSS consumer</h1>
+      <p class='probe-document-utility mt-3'>document utilities</p>
+      <probe-card></probe-card>
+      <probe-shadow-layout></probe-shadow-layout>
+      <open-button variant='primary'>packed button</open-button>
+    </div>
+  );
+}
+`,
+
+  /**
+   * The shadow layout: a `shadow` component that renders a light-root page
+   * INSIDE its own shadow tree (no slot — the child is part of this component's
+   * template, so the child's DOM lands in the enclosing shadow). Its shell
+   * utility (`p-5` → 20px) must reach this shadow tree, and its DSD template is
+   * the delivery that carries the sheets the nested light page consumes.
+   */
+  'app/components/probe-shadow-layout.tsx': `import { defineIslandConfig } from '@openelement/router';
+// The nested page's module must load for its generated registration to exist
+// (the JSX tag is intrinsic; the import is the registration path).
+import './probe-nested-page.tsx';
+
+export const openElement = defineIslandConfig({ tag: 'probe-shadow-layout', root: 'shadow' });
+
+export default function ProbeShadowLayout() {
+  return (
+    <div class='probe-layout-shell p-5'>
+      <probe-nested-page></probe-nested-page>
+    </div>
+  );
+}
+`,
+
+  /**
+   * The light-root page the shadow layout contains. Its utility (`p-9` → 36px)
+   * and its probe class appear in NO other app source (enforced by
+   * {@linkcode assertProbeTokenUniqueness}), so a computed 36px inside the
+   * enclosing shadow can only come from a rule delivered there — never from a
+   * rule the parent component happened to carry.
+   */
+  'app/components/probe-nested-page.tsx': `import { defineIslandConfig } from '@openelement/router';
+
+export const openElement = defineIslandConfig({ tag: 'probe-nested-page', root: 'light' });
+
+export default function ProbeNestedPage() {
+  return <div class='probe-nested-utility p-9 bg-paper'>nested light page</div>;
+}
+`,
+
+  'app/islands/probe-card.css': `/* Authored CSS rides the app's own import path: this sheet is bound to
+   probe-card's shadow root, so its rule reaches that tree and nothing else. */
+.probe-card {
+  outline: 1px solid transparent;
+}
+`,
+};
+
+function assertProbeTokenUniqueness(files: Record<string, string>): void {
+  const exclusives: ReadonlyArray<readonly [token: string, owner: string]> = [
+    ['p-9', 'app/components/probe-nested-page.tsx'],
+    ['probe-nested-utility', 'app/components/probe-nested-page.tsx'],
+    ['p-5', 'app/components/probe-shadow-layout.tsx'],
+    ['probe-layout-shell', 'app/components/probe-shadow-layout.tsx'],
+  ];
+  for (const [token, owner] of exclusives) {
+    for (const [path, text] of Object.entries(files)) {
+      if (path === owner) continue;
+      if (text.includes(token)) {
+        throw new Error(
+          `probe token "${token}" must be unique to ${owner}, but ${path} also carries it — ` +
+            'a shared rule could satisfy the shadow-layout probe without a shadow delivery',
+        );
+      }
+    }
+  }
+}
 
 async function main(): Promise<void> {
   const scratch = await mkdtemp(join(tmpdir(), 'openelement-packed-unocss-'));
   try {
     const tarballs = await resolvePackedAppTarballs();
     const app = join(scratch, 'app');
-    await mkdir(join(app, 'app', 'components'), { recursive: true });
-    await mkdir(join(app, 'app', 'routes'), { recursive: true });
-    await mkdir(join(app, 'app', 'styles'), { recursive: true });
+    assertProbeTokenUniqueness(sources);
+    for (const [path, content] of Object.entries(sources)) {
+      const file = join(app, path);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, content);
+    }
 
     const specs = packedFileSpecs(tarballs);
     const fileRef = (name: string): string => {
@@ -106,38 +283,32 @@ async function main(): Promise<void> {
 
     await writeFile(
       join(app, 'package.json'),
-      `${JSON.stringify(
-        {
-          name: 'packed-unocss-consumer',
-          private: true,
-          type: 'module',
-          scripts: {
-            dev: 'vite',
-            build: 'oe build',
-            start: 'oe start',
-            typecheck: 'tsc --noEmit',
-          },
-          dependencies: {
-            '@openelement/element': fileRef('@openelement/element'),
-            '@openelement/router': fileRef('@openelement/router'),
-            '@openelement/ui': fileRef('@openelement/ui'),
-            '@openelement/protocol': fileRef('@openelement/protocol'),
-            // The engine resolves from THIS application's tree — the claim the
-            // leg exists to test.
-            unocss: '66.10.0',
-            'open-props': '1.7.23',
-            vite: ROOT_DEV_PINS.vite,
-            typescript: ROOT_DEV_PINS.typescript,
-          },
-          devDependencies: {
-            ...consumerDevPeers,
-          },
-          engines: { node: '>=24.2' },
-          packageManager: 'pnpm@12.8.1',
+      formatJson({
+        name: 'packed-unocss-consumer',
+        private: true,
+        type: 'module',
+        scripts: {
+          dev: 'vite',
+          build: 'oe build',
+          start: 'oe start',
+          typecheck: 'tsc --noEmit',
         },
-        null,
-        2,
-      )}\n`,
+        dependencies: {
+          '@openelement/element': fileRef('@openelement/element'),
+          '@openelement/router': fileRef('@openelement/router'),
+          '@openelement/ui': fileRef('@openelement/ui'),
+          '@openelement/protocol': fileRef('@openelement/protocol'),
+          // The engine resolves from THIS application's tree — the claim the
+          // leg exists to test.
+          unocss: '66.10.0',
+          'open-props': '1.7.23',
+          vite: ROOT_DEV_PINS.vite,
+          typescript: ROOT_DEV_PINS.typescript,
+        },
+        devDependencies: consumerDevPeers,
+        engines: { node: '>=24.2' },
+        packageManager: 'pnpm@12.8.1',
+      }),
       'utf8',
     );
 
@@ -146,68 +317,17 @@ async function main(): Promise<void> {
       consumerPnpmOverridesYaml(tarballs, STARTER_DEV_SERVER_PNPM_OVERRIDES),
       'utf8',
     );
-    await writeFile(join(app, 'uno.config.ts'), UNO_CONFIG, 'utf8');
-    await writeFile(join(app, 'openelement.config.ts'), APP_CONFIG, 'utf8');
-    await writeFile(join(app, 'vite.config.ts'), VITE_CONFIG, 'utf8');
     await writeFile(
       join(app, 'tsconfig.json'),
-      `${JSON.stringify(
-        {
-          compilerOptions: {
-            // The starter template's documented typecheck surface
-            // (packages/create/templates/tsconfig.json.tmpl): `*.css` imports
-            // type through the element package's published
-            // `@openelement/element/css-modules` declaration, and JSX
-            // type-checks against the packed element types.
-            target: 'ES2022',
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            lib: ['ES2022', 'DOM', 'DOM.Iterable'],
-            jsx: 'react-jsx',
-            jsxImportSource: '@openelement/element',
-            types: ['@openelement/element/css-modules'],
-            strict: true,
-            skipLibCheck: true,
-            noEmit: true,
-            allowImportingTsExtensions: true,
-          },
-          include: ['app', 'vite.config.ts', 'openelement.config.ts', 'uno.config.ts'],
+      formatJson({
+        compilerOptions: {
+          ...consumerCompilerOptions,
+          lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+          types: ['@openelement/element/css-modules'],
         },
-        null,
-        2,
-      )}\n`,
-      'utf8',
+        include: ['app', 'vite.config.ts', 'openelement.config.ts', 'uno.config.ts'],
+      }),
     );
-    await writeFile(join(app, 'app', 'styles', 'tokens.css'), TOKENS, 'utf8');
-    await writeFile(join(app, 'app', 'routes', 'index.tsx'), PAGE, 'utf8');
-    await mkdir(join(app, 'app', 'islands'), { recursive: true });
-    await writeFile(join(app, 'app', 'islands', 'packed-lab.tsx'), LAB, 'utf8');
-    await writeFile(
-      join(app, 'app', 'components', 'probe-shadow-layout.tsx'),
-      SHADOW_LAYOUT,
-      'utf8',
-    );
-    await writeFile(join(app, 'app', 'components', 'probe-nested-page.tsx'), NESTED_PAGE, 'utf8');
-    await writeFile(join(app, 'app', 'islands', 'probe-card.tsx'), CARD, 'utf8');
-    await writeFile(join(app, 'app', 'islands', 'probe-card.css'), CARD_CSS, 'utf8');
-
-    // The shadow-layout probes are only honest when the probe tokens are
-    // unique: a utility or probe class the layout shares with the nested page
-    // could be satisfied by a rule the PARENT delivered, and the measurement
-    // would pass without any shadow delivery. Enforce the exclusivity the
-    // assertions rely on, at staging time.
-    assertProbeTokenUniqueness({
-      'app/uno.config.ts': UNO_CONFIG,
-      'app/openelement.config.ts': APP_CONFIG,
-      'app/vite.config.ts': VITE_CONFIG,
-      'app/styles/tokens.css': TOKENS,
-      'app/routes/index.tsx': PAGE,
-      'app/islands/packed-lab.tsx': LAB,
-      'app/components/probe-shadow-layout.tsx': SHADOW_LAYOUT,
-      'app/components/probe-nested-page.tsx': NESTED_PAGE,
-      'app/islands/probe-card.tsx': CARD,
-      'app/islands/probe-card.css': CARD_CSS,
-    });
 
     const install = await runProcess('pnpm', ['install', '--no-frozen-lockfile'], app, {
       timeoutMs: INSTALL_TIMEOUT_MS,
@@ -253,14 +373,17 @@ async function main(): Promise<void> {
     // island, its own `uno.config.ts`, and its own plain-CSS token source.
     await writeFile(
       join(app, 'openelement.config.ts'),
-      APP_CONFIG.replace("  packageIslands: ['@openelement/ui'],\n", ''),
+      sources['openelement.config.ts'].replace("  packageIslands: ['@openelement/ui'],\n", ''),
       'utf8',
     );
     // The page rendered the package component by tag; with the package gone the
     // tag would be an unknown element, so the page drops it too.
     await writeFile(
       join(app, 'app', 'islands', 'packed-lab.tsx'),
-      LAB.replace("        <open-button variant='primary'>packed button</open-button>\n", ''),
+      sources['app/islands/packed-lab.tsx'].replace(
+        "        <open-button variant='primary'>packed button</open-button>\n",
+        '',
+      ),
       'utf8',
     );
 

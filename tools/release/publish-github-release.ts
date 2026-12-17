@@ -1,8 +1,7 @@
 /** Finish the GitHub Release for the verified npm candidate. */
-import { releaseSections, releaseTag } from './release-tag.ts';
+import { releaseSections, releaseTag } from '../lib/version.ts';
 import { runCommand, runWithOutput } from '../lib/node-command.ts';
-import type { EvidenceSource } from './evidence-bind-contract.ts';
-import { createGhSource } from './evidence-bind-source.ts';
+import { type EvidenceSource, createGhSource } from './evidence-bind-source.ts';
 import { verifyPublishSelection } from './verify-publish-selection.ts';
 
 interface GitHubPublishIo extends Pick<EvidenceSource, 'getTagSha' | 'getRelease'> {

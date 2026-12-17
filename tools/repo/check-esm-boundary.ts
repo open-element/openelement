@@ -17,7 +17,7 @@ function importViolation(node: ts.Node, path: string): string | undefined {
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
-import { spawnCommand } from '../lib/node-command.ts';
+import { runWithOutput } from '../lib/node-command.ts';
 
 interface EsmViolation {
   where: string;
@@ -122,14 +122,9 @@ export function scanExportsConditions(
 }
 
 async function trackedFiles(): Promise<string[]> {
-  const command = await spawnCommand('git', {
-    args: ['ls-files', '-z'],
-    stdout: 'piped',
-    stderr: 'null',
-  });
-  const { code, stdout } = command;
-  if (code !== 0) throw new Error('git ls-files failed');
-  return new TextDecoder().decode(stdout).split('\0').filter(Boolean);
+  const { success, stdout } = await runWithOutput('git', ['ls-files', '-z']);
+  if (!success) throw new Error('git ls-files failed');
+  return stdout.split('\0').filter(Boolean);
 }
 
 if (import.meta.main) {

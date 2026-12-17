@@ -23,6 +23,14 @@ export interface PackageInfo {
   importValues: Record<string, string>;
 }
 
+export function npmTarballName(pkg: Pick<PackageInfo, 'name' | 'version'>): string {
+  return `${pkg.name.replace('@', '').replace('/', '-')}-${pkg.version}.tgz`;
+}
+
+export function tarballPath(pkg: Pick<PackageInfo, 'dir' | 'name' | 'version'>): string {
+  return `${pkg.dir}/${npmTarballName(pkg)}`;
+}
+
 /**
  * Normalize an @openelement/* specifier to its package base, or null when the
  * specifier is not internal (or points at the package itself).

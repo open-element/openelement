@@ -1,25 +1,22 @@
 #!/usr/bin/env node
 import {
+  normalizeVersion,
   releaseLineStarterContract,
   assertStarterIsPackageManagerNeutral,
   DEV_SERVER_PACKAGE,
   type ReleaseLineStarterContract,
 } from './published-consumer-release-line.ts';
+import { parseArgs } from 'node:util';
+import { formatJson } from '@openelement/element/build-utils';
+import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import {
-  type QualificationReport,
-  type StepReport,
-  nodeConsumerManifest,
-  parseQualificationOptions,
-  tail,
-  writeReport,
-} from './published-consumer-options.ts';
-import {
+  type GateDecision,
   admitsRelease,
   cdnAvailabilityDecision,
   npmAvailabilityDecision,
 } from './published-consumer-registry.ts';
 import { runWithOutput } from '../lib/node-command.ts';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp, rm, writeFile, readFile, realpath } from 'node:fs/promises';
 import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
@@ -27,6 +24,87 @@ import { prepublishAliasMain } from './published-consumer-create-alias.ts';
 import { pathToFileURL } from 'node:url';
 import { findPackageJSON } from 'node:module';
 import { existsSync } from 'node:fs';
+
+type QualificationMode = 'starter' | 'runtime' | 'all';
+
+interface QualificationOptions {
+  mode: QualificationMode;
+  reportPath: string;
+  version: string;
+}
+
+interface StepReport {
+  command: string[];
+  cwd: string;
+  durationMs: number;
+  exitCode: number;
+  name: string;
+  stderr: string;
+  stdout: string;
+}
+
+interface QualificationReport {
+  availability?: { npm: GateDecision; jsDelivr?: GateDecision };
+  environment: Record<string, string>;
+  mode: QualificationMode;
+  platform: { arch: string; os: string };
+  startedAt: string;
+  steps: StepReport[];
+  version: string;
+}
+
+export function parseQualificationOptions(
+  args: readonly string[],
+  environment: Record<string, string | undefined> = process.env,
+): QualificationOptions {
+  const { values } = parseArgs({
+    args: [...args],
+    options: {
+      mode: { type: 'string' },
+      report: { type: 'string' },
+      version: { type: 'string' },
+    },
+  });
+  const mode = values.mode ?? 'all';
+  if (mode !== 'starter' && mode !== 'runtime' && mode !== 'all') {
+    throw new Error(`--mode must be starter, runtime, or all; received ${mode}`);
+  }
+  return {
+    mode,
+    reportPath: values.report ?? 'published-consumer-report.json',
+    version: normalizeVersion(
+      values.version || environment.OPEN_ELEMENT_PUBLISHED_VERSION || PACKAGE_VERSION,
+    ),
+  };
+}
+
+/**
+ * The runtime-mode node-consumer manifest. `@openelement/router/vite`
+ * top-level-imports vite (packages/router/src/vite/plugin-config.ts), and the
+ * published router declares vite only as an OPTIONAL peer — npm never
+ * auto-installs optional peers, so the verifier's dependency set must carry
+ * the tagged release's dev pin (same pin the packaged-element author proof
+ * installs through consumer-packaged-element.ts). This is a harness gap, not
+ * a product defect: the `./vite` subpath requires vite by definition.
+ */
+export function nodeConsumerManifest(
+  version: string,
+  vitePin: string,
+): {
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+  private: boolean;
+  type: 'module';
+} {
+  return {
+    dependencies: Object.fromEntries(
+      ['element', 'router'].map((pkg) => [`@openelement/${pkg}`, version]),
+    ),
+    devDependencies: { vite: vitePin },
+    private: true,
+    type: 'module',
+  };
+}
 
 const FRAMEWORK_PACKAGES = ['@openelement/router', '@openelement/element'] as const;
 
@@ -196,8 +274,8 @@ async function qualificationMain(args: readonly string[]): Promise<void> {
       durationMs: Math.round(performance.now() - started),
       exitCode: result.code,
       name,
-      stderr: tail(result.stderr),
-      stdout: tail(result.stdout),
+      stderr: result.stderr.slice(-12_000),
+      stdout: result.stdout.slice(-12_000),
     };
     report.steps.push(step);
     console.log(`[published-consumer] ${name}: exit ${result.code} (${step.durationMs}ms)`);
@@ -300,7 +378,8 @@ async function qualificationMain(args: readonly string[]): Promise<void> {
       if (!admitsRelease(cdn)) throw new Error(cdn.reason);
     }
   } finally {
-    await writeReport(options.reportPath, report);
+    await mkdir(dirname(options.reportPath), { recursive: true });
+    await writeFile(options.reportPath, formatJson(report));
     await rm(root, { recursive: true }).catch(() => undefined);
   }
 

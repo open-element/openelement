@@ -49,9 +49,9 @@ export const NPM_INSTALL_TIMEOUT_MS = 20 * 60_000;
 export const BUILD_TIMEOUT_MS = 10 * 60_000;
 export const TYPES_TIMEOUT_MS = 5 * 60_000;
 export const SERVER_READY_TIMEOUT_MS = 3 * 60_000;
-export const BROWSER_TIMEOUT_MS = 5 * 60_000;
+const BROWSER_TIMEOUT_MS = 5 * 60_000;
 
-export interface ProcessRunResult {
+interface ProcessRunResult {
   success: boolean;
   output: string;
   /**
@@ -106,9 +106,10 @@ export async function runConsumerOrThrow(
   command: string,
   args: string[],
   cwd: string,
-): Promise<void> {
+): Promise<string> {
   const result = await runProcess(command, args, cwd);
-  if (!result.success) throw new Error(result.output);
+  if (!result.success) throw new Error(`${command} ${args.join(' ')} failed:\n${result.output}`);
+  return result.output;
 }
 
 // Let the OS choose from its ephemeral range (same rationale as

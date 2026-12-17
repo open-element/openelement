@@ -29,10 +29,10 @@ import { join } from 'node:path';
  * The match ends at the specifier — the project name that follows is a free
  * example.
  */
-export const DOCUMENTED_COMMAND =
+const DOCUMENTED_COMMAND =
   /(?:npm exec|npx|pnpm dlx)\b[^`\n]*?@openelement\/create(?:@[^\s`]+)?|npm create\s+@openelement(?:@[^\s`]+)?/g;
 
-export const DOCUMENTED_SPECIFIER = /@openelement\/create(?:@[^\s`]+)?/;
+const DOCUMENTED_SPECIFIER = /@openelement\/create(?:@[^\s`]+)?/;
 
 /**
  * The comparable shape of an install command: its package specifier with the
@@ -223,7 +223,7 @@ function canonicalPrefix(command: string): string {
   return canonicalCommand.split(/\s+/).slice(0, command.trim().split(/\s+/).length).join(' ');
 }
 
-export interface InstallCommandBuild {
+interface InstallCommandBuild {
   command: string;
   failures: string[];
 }

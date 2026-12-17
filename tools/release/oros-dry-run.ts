@@ -2,11 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tarballPath } from '../lib/npm-tarball.ts';
-import { readPackage } from '../lib/package-graph.ts';
+import { tarballPath, readPackage } from '../lib/package-graph.ts';
 import { OROS_DIR, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
-import { parseLineVersion, prereleaseChannel } from '../lib/version.ts';
-import { releaseSections } from './release-tag.ts';
+import { parseLineVersion, prereleaseChannel, releaseSections } from '../lib/version.ts';
 import { verifyManual } from './pack-surface-scan.ts';
 import { alreadyPublished, readPackedArchive } from './publish-npm-candidate.ts';
 

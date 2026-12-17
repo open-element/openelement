@@ -2,8 +2,15 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { satisfies, validRange } from 'semver';
-import { topologicalSort, type PackageInfo } from '../lib/package-graph.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
+import { join } from 'node:path';
+import { runCaptured } from '../lib/node-command.ts';
+import {
+  readPackages,
+  releasePublishOrder,
+  topologicalSort,
+  type PackageInfo,
+  tarballPath,
+} from '../lib/package-graph.ts';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { parseTarGz } from '../lib/tarball-inspect.ts';
 import { NpmViewError, npmView } from './npm-release-verifier.ts';
@@ -129,4 +136,45 @@ export async function planPackedPublish(
   }
   const order = topologicalSort(dependencies);
   return new Map(order.map((name) => [name, dependencies.get(name)!]));
+}
+
+/** Bind a publish dry run to the clean checkout and the ordered candidate archives. */
+export async function cleanPackedSource(repoRoot: string): Promise<string> {
+  const status = await runCaptured(
+    ['git', 'status', '--porcelain=v1', '--untracked-files=normal'],
+    {
+      cwd: repoRoot,
+    },
+  );
+  if (status !== '') {
+    throw new Error(`Prepacked dry-run requires a clean checkout:\n${status}`);
+  }
+  return (await runCaptured(['git', 'rev-parse', 'HEAD'], { cwd: repoRoot })).trim();
+}
+
+export async function packedDryRunDigest(
+  source: string,
+  packages: readonly PackageInfo[],
+): Promise<string> {
+  const archives = await Promise.all(
+    packages.map(async (pkg) => {
+      const { manifest, integrity } = await readPackedCandidate(pkg);
+      return [manifest.name, manifest.version, integrity];
+    }),
+  );
+  return createHash('sha256')
+    .update(JSON.stringify([source, archives]))
+    .digest('hex');
+}
+
+export async function assertPackedDryRun(repoRoot: string, expected: string): Promise<void> {
+  if (!/^[0-9a-f]{64}$/u.test(expected)) {
+    throw new Error('Missing or invalid same-job publish dry-run digest');
+  }
+  const source = await cleanPackedSource(repoRoot);
+  const packages = releasePublishOrder(await readPackages(join(repoRoot, 'packages')));
+  if ((await packedDryRunDigest(source, packages)) !== expected) {
+    throw new Error('Same-job publish dry-run digest differs from the checkout or archives');
+  }
+  console.log(`Checked ${packages.length} archives from npm publish dry-run at ${source}`);
 }
