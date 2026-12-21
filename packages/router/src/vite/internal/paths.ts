@@ -8,6 +8,14 @@
 /** Default build output directory name (relative to the app root). */
 export const DEFAULT_OUT_DIR = 'dist';
 
+/** Root-hosted Pages resources for external speculation rules. */
+export const SPECULATION_FILES = ['speculation-rules.json', '_headers'] as const;
+export const SPECULATION_HEADERS: string = `/*
+  Speculation-Rules: "/${SPECULATION_FILES[0]}"
+/${SPECULATION_FILES[0]}
+  Content-Type: application/speculationrules+json
+`;
+
 /** Content-addressed stylesheet owned by the SSG view-transition postprocessor. */
 export const SSG_VIEW_TRANSITION_STYLE_PREFIX = 'assets/open-view-transition-';
 const SSG_VIEW_TRANSITION_STYLE_PATH = new RegExp(

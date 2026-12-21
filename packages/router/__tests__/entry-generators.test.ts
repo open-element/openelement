@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { parseSync } from 'vite';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { IDLE_FALLBACK_TIMEOUT_MS } from '@openelement/element';
@@ -19,16 +20,9 @@ const REJECTED_ISLAND_MODULE_PATHS = [
   '',
 ] as const;
 
-// #868: the generated entry is a real ESM module now (static imports for the
-// bundled runtimes), so `new Function` cannot parse it directly. Strip the
-// single-line import prologue and syntax-check the remaining wiring.
+// Parse the complete emitted module, including imports and import.meta.url.
 function assertEntrySyntax(code: string): void {
-  const body = code.replace(/^import .*;\n/gm, '');
-  try {
-    new Function(body);
-  } catch (e) {
-    expect(true, `Syntax error: ${String(e)}`).toEqual(false);
-  }
+  expect(parseSync('client.js', code, { lang: 'js' }).errors).toEqual([]);
 }
 
 // #868 budget: the client entry must stay a thin wiring shell. Before the
@@ -78,6 +72,13 @@ test('whole-entry scheduler imports follow the admitted strategy inventory', () 
     strategy: 'media' as const,
     media: '(min-width: 700px)',
   };
+  const doc = { catalogue: 'document' } as const;
+  expect(generateClientEntry([visible], doc)).not.toContain('matchMedia');
+  const gated = generateClientEntry([visible, media], doc);
+  expect(gated).toContain(
+    "() => typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 700px)') : null",
+  );
+  assertEntrySyntax(gated);
   const options = { specializeScheduler: true };
   const neither = generateClientEntry([entry, { ...visible, strategy: 'none' }], options);
   expect(neither).toContain('createIslandSchedulerWithStrategies as __schedule');

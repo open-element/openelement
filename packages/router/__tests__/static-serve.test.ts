@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
+import { publicFileDigest } from '../src/vite/internal/publish-manifest.ts';
 import {
   contentTypeFor,
   dispatchRequest,
@@ -771,3 +772,50 @@ test('dispatchRequest: a request-time server can never resurrect the private nam
     await rm(root, { recursive: true });
   }
 });
+
+test.each([false, true])(
+  'dynamic misses see file changes and private aliases immediately (manifest %s)',
+  async (sealed) => {
+    const root = await makePrivateArtifactDist();
+    try {
+      const publicFiles = new Map(
+        Object.entries({ edit: 'exact', 'edit.html': 'static' }).map(([path, text]) => {
+          const sha256 = publicFileDigest(Buffer.from(text));
+          return [path, { path, size: text.length, sha256, cacheControl: 'no-cache' }] as const;
+        }),
+      );
+      let calls = 0;
+      const get = (path: string, method = 'GET') =>
+        dispatchRequest(new Request('http://example.test' + path, { method }), {
+          distDir: root,
+          ...(sealed ? { publicFiles } : {}),
+          serverMod: {
+            default: () => {
+              calls++;
+              return Promise.resolve(new Response('dynamic'));
+            },
+          },
+        });
+      expect(await (await get('/edit')).text()).toBe('dynamic');
+      await writeFile(join(root, 'edit.html'), 'static');
+      expect(await (await get('/edit')).text()).toBe('static');
+      await writeFile(join(root, 'edit'), 'exact');
+      expect(await (await get('/edit')).text()).toBe('exact');
+      await rm(join(root, 'edit.html'));
+      await symlink(join(root, 'server', 'index.js'), join(root, 'edit.html'));
+      expect((await get('/edit')).status).toBe(404);
+      expect((await get('/%65dit', 'HEAD')).status).toBe(404);
+      expect((await get('/%73erver/missing')).status).toBe(404);
+      expect((await get('/%zz')).status).toBe(400);
+      expect(calls).toBe(1);
+      await rm(join(root, 'edit.html'));
+      await rm(join(root, 'edit'));
+      expect(await (await get('/edit')).text()).toBe('dynamic');
+      expect(calls).toBe(2);
+      await writeFile(join(root, 'edit.html'), 'mutate');
+      expect(await (await get('/edit')).text()).toBe(sealed ? 'dynamic' : 'mutate');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

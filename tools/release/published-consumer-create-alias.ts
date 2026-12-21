@@ -116,12 +116,8 @@ export async function probeCreateInitializerAlias(archive: string, appDir?: stri
         'the packed CLI no-argument usage path exited 0; exit 1 is its documented code',
       );
     }
-    const canonical = createInstallCommand().trim();
-    const printed = usageOutput
-      .split('\n')
-      .find((line) => line.includes('@openelement'))
-      ?.replace(/^Usage \(Alpha\): /, '')
-      .trim();
+    const canonical = `Usage: ${createInstallCommand()}`;
+    const printed = usageOutput.split('\n').find((line) => line.startsWith('Usage:'));
     if (printed !== canonical) {
       throw new Error(
         'the packed CLI does not print the canonical install command:\n' +

@@ -111,7 +111,7 @@ function OpenDialog(props: { open: boolean; label: string; closeLabel: string })
   });
 
   return (
-    <div style='display:contents'>
+    <div class='contents'>
       <slot
         name='trigger'
         onClick={(event: Event) => {

@@ -1,7 +1,5 @@
-import { createHash } from 'node:crypto';
-import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
@@ -11,12 +9,10 @@ import { assertPackedAppBoundaries } from './consumer-packaged-graphs.ts';
 import {
   BUILD_TIMEOUT_MS,
   TYPES_TIMEOUT_MS,
-  assertConsumerDoesNotResolveIntoRepository,
-  assertInstalledDevServerOverrides,
+  assertRouterPeersAbsent,
   repoRoot,
   runProcess,
   runPackedBrowsers,
-  CONSUMER_NPM_FLAGS,
 } from './consumer-packaged-process.ts';
 import {
   assertIncludes,
@@ -25,7 +21,7 @@ import {
   withServer,
 } from './consumer-packaged-server.ts';
 import {
-  consumerDevPeers,
+  installPacked,
   consumerCompilerOptions,
   packedFileSpecs,
   resolvePackedAppTarballs,
@@ -155,11 +151,9 @@ async function install(
       dependencies: {
         ...pinnedTarballs,
         vite: ROOT_DEV_PINS.vite,
-        ...consumerDevPeers,
       },
       overrides: {
         ...pinnedTarballs,
-        '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES,
       },
       devDependencies: {
         typescript: ROOT_DEV_PINS.typescript,
@@ -171,65 +165,51 @@ async function install(
     formatJson({ compilerOptions: consumerCompilerOptions, include: ['app', 'vite.config.ts'] }),
   );
 
-  const install = await runProcess(
-    'npm',
-    ['install', ...CONSUMER_NPM_FLAGS, '--package-lock', '--lockfile-version=3'],
-    tmp,
-    { timeoutMs: BUILD_TIMEOUT_MS },
-  );
-  if (!install.success) {
-    throw new Error(`Packed package installation failed:\n${install.output}`);
-  }
-
-  const nodeModules = join(tmp, 'node_modules');
-  await assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Packed native app', {
-    requiredPackages: tarballs.map(({ name }) => name),
-  });
-  await assertInstalledDevServerOverrides(tmp);
-  const lockPath = join(tmp, 'package-lock.json');
-  let lock: {
-    lockfileVersion?: unknown;
-    packages?: Record<string, { version?: string; integrity?: string }>;
-  } | null;
-  try {
-    lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  } catch (cause) {
-    throw new Error(`Packed native app could not read or parse ${lockPath}`, { cause });
-  }
-  if (
-    lock?.lockfileVersion !== 3 ||
-    typeof lock.packages !== 'object' ||
-    lock.packages === null ||
-    Array.isArray(lock.packages)
-  ) {
-    throw new Error(
-      `Packed native app expected a version 3 npm lockfile with a packages map at ${lockPath}`,
-    );
-  }
-  const lockedPaths = Object.keys(lock.packages);
-  for (const { name, path } of tarballs) {
-    const entry = `node_modules/${name}`;
-    const installed = JSON.parse(readFileSync(join(nodeModules, name, 'package.json'), 'utf8')) as {
-      name?: string;
-      version?: string;
-    };
-    const digest = createHash('sha512').update(readFileSync(path)).digest('base64');
-    if (
-      installed.name !== name ||
-      installed.version !== PACKAGE_VERSION ||
-      lock.packages[entry]?.version !== PACKAGE_VERSION ||
-      lock.packages[entry]?.integrity !== `sha512-${digest}` ||
-      lockedPaths.some((key) => key.endsWith(`/${entry}`))
-    ) {
-      throw new Error(`Packed native app did not install one exact candidate copy of ${name}`);
-    }
-  }
+  await installPacked(tmp, tarballs);
+  assertRouterPeersAbsent(tmp, ['@hono/vite-dev-server', 'hono']);
 
   // Copy only the authored application and Vite config; the scratch
   // consumer supplies its own package graph, scripts and typecheck config.
   const fixture = join(repoRoot, 'tests', 'fixtures', 'router-native-framework');
   await cp(join(fixture, 'app'), join(tmp, 'app'), { recursive: true });
   await cp(join(fixture, 'vite.config.ts'), join(tmp, 'vite.config.ts'));
+}
+
+async function checkNativePeers(tmp: string) {
+  const code = 'OE_ADAPTER_NATIVE_PEER_MISSING';
+  const cli = 'node_modules/@openelement/router/src/cli/cli.js';
+  for (const [name, command] of [
+    ['@openelement/compiler', 'npm install --save-dev @openelement/compiler'],
+    ['@openelement/element', 'npm install @openelement/element'],
+  ] as const) {
+    const path = join(tmp, 'node_modules', name);
+    const hidden = join(tmp, 'removed-peer');
+    await rename(path, hidden);
+    try {
+      assertRouterPeersAbsent(tmp, [name]);
+      for (const args of [['dev'], ['build', '--diagnostics-file=peer.json']]) {
+        const result = await runProcess('node', [cli, ...args], tmp, { timeoutMs: 30000 });
+        if (
+          result.success ||
+          result.timedOut ||
+          !result.output.includes('[' + code + ']') ||
+          !result.output.includes(command)
+        )
+          throw new Error(`Expected oe ${args[0]} to diagnose missing ${name}: ${result.output}`);
+      }
+      const report = JSON.parse(readFileSync(join(tmp, 'peer.json'), 'utf8'));
+      if (
+        report.ok !== false ||
+        report.diagnostics.length !== 1 ||
+        report.diagnostics[0].code !== code ||
+        !report.diagnostics[0].hint.includes(command)
+      )
+        throw new Error(`Build report disagrees with CLI for missing ${name}`);
+      console.log('Packed Native dev and build diagnosed missing ' + name);
+    } finally {
+      await rename(hidden, path);
+    }
+  }
 }
 
 async function qualifyNotes() {
@@ -240,6 +220,7 @@ async function qualifyNotes() {
   );
   try {
     await install(tmp, tarballs);
+    await checkNativePeers(tmp);
     const check = await runProcess('npm', ['run', 'check'], tmp, {
       timeoutMs: TYPES_TIMEOUT_MS,
     });

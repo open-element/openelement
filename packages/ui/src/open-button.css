@@ -123,7 +123,7 @@
 }
 :host([variant='accent']) .btn:active {
   transform: translateY(0);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-pressed, var(--shadow-sm));
 }
 
 /* The form-associated custom state: the host's ElementInternals state, which

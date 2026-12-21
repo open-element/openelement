@@ -9,6 +9,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   markerText,
+  matchesTextSlotMarker,
   parseRangeMarker,
   parseTextSlotMarker,
   textSlotMarker,
@@ -35,6 +36,21 @@ describe('text slot marker vocabulary', () => {
     });
   });
 
+  test('claim matches only the expected canonical boundary, including at the safe limit', () => {
+    for (const end of [false, true]) {
+      for (const ordinal of [0, 9, 10, 100, Number.MAX_SAFE_INTEGER]) {
+        const text = markerText(textSlotMarker(ordinal, end));
+        expect(matchesTextSlotMarker(text, ordinal, end)).toBe(true);
+        expect(matchesTextSlotMarker(text, ordinal, !end)).toBe(false);
+        expect(matchesTextSlotMarker(text, ordinal - 1, end)).toBe(false);
+      }
+      const prefix = end ? 'oe:/t:' : 'oe:t:';
+      for (const digits of ['9007199254740992', '9007199254740993', '9999999999999999']) {
+        expect(matchesTextSlotMarker(prefix + digits, Number(digits), end)).toBe(false);
+      }
+    }
+  });
+
   test.each([
     '',
     'oe:t:',
@@ -58,6 +74,7 @@ describe('text slot marker vocabulary', () => {
     '/t:0',
   ])('rejects a non-text-slot value: %j', (value) => {
     expect(parseTextSlotMarker(value)).toBeNull();
+    expect(matchesTextSlotMarker(value, 1, false)).toBe(false);
   });
 
   test('the two vocabularies do not parse each other', () => {

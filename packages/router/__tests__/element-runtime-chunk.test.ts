@@ -1,15 +1,5 @@
-/**
- * @openelement/router - internal/element-runtime-chunk.ts tests (#1544)
- *
- * The shared element-runtime chunk's grouping identity: the package root is
- * anchored by a package.json-name walk from a module id the client build's
- * resolver answered, the group matches exactly the ids under that root
- * (segment boundary, query-stripped, separator-normalized), and the native
- * build's emitted-chunk guard fails closed on a wrong layout — zero grouped
- * runtime modules, a runtime split across chunks, or a runtime homed inside
- * an island chunk — per-island runtime copies must never ship silently.
- */
-
+// Attribute emitted modules by package identity and check their ownership
+// and reachability independently of the bundler’s choice of filenames.
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -18,11 +8,10 @@ import { afterAll, expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
 import {
-  ELEMENT_RUNTIME_CHUNK_NAME,
   type ElementRuntimeIdentity,
   documentServiceModuleIds,
   isDocumentServiceModule,
-  elementRuntimeChunkName,
+  isElementRuntimeModule,
   collectElementRuntimeChunks,
   elementRuntimePreloads,
   elementPackageRootOf,
@@ -125,7 +114,7 @@ test('win32 resolver id form: the B2 entry-graph guard accepts the resolved clos
   // The eager document-services surface is excluded from the runtime identity,
   // so a document-services module in the entry's static closure is not one.
   expect(isDocumentServiceModule(GRAPH_DOCUMENT_SERVICES_CAPTURE, identity)).toBe(true);
-  expect(elementRuntimeChunkName(GRAPH_DOCUMENT_SERVICES_CAPTURE, identity)).toBeUndefined();
+  expect(isElementRuntimeModule(GRAPH_DOCUMENT_SERVICES_CAPTURE, identity)).toBe(false);
 
   // The exact shape of the Windows CI failure: one emitted runtime chunk that
   // carries a document-services module, reached statically from the entry.
@@ -244,49 +233,23 @@ const INSTALLED_IDENTITY: ElementRuntimeIdentity = {
   packageRoot: '/site/node_modules/@openelement/element',
 };
 
-test('elementRuntimeChunkName matches exactly the module ids under the package root', () => {
-  expect(elementRuntimeChunkName('/site/packages/element/src/index.ts', WORKSPACE_IDENTITY)).toBe(
-    ELEMENT_RUNTIME_CHUNK_NAME,
+test('runtime membership handles installed and linked modules, queries and package boundaries', () => {
+  for (const identity of [WORKSPACE_IDENTITY, INSTALLED_IDENTITY]) {
+    for (const path of [
+      '/src/index.ts',
+      '/src/internal/core/errors.ts',
+      '/src/jsx-runtime.ts?v=123',
+    ]) {
+      expect(isElementRuntimeModule(identity.packageRoot + path, identity)).toBe(true);
+    }
+    for (const path of ['', '-next/src/index.ts', '-evil/src/index.ts']) {
+      expect(isElementRuntimeModule(identity.packageRoot + path, identity)).toBe(false);
+    }
+  }
+  expect(isElementRuntimeModule('/site/app/islands/open-counter.ts', WORKSPACE_IDENTITY)).toBe(
+    false,
   );
-  expect(
-    elementRuntimeChunkName(
-      '/site/packages/element/src/internal/core/errors.ts',
-      WORKSPACE_IDENTITY,
-    ),
-  ).toBe(ELEMENT_RUNTIME_CHUNK_NAME);
-  // The installed layout groups identically: same package name, other root.
-  expect(
-    elementRuntimeChunkName(
-      '/site/node_modules/@openelement/element/src/jsx-runtime.ts',
-      INSTALLED_IDENTITY,
-    ),
-  ).toBe(ELEMENT_RUNTIME_CHUNK_NAME);
-});
-
-test('elementRuntimeChunkName never matches on a substring or sibling-prefix hit', () => {
-  // Sibling directory sharing the trailing segment: boundary must refuse it.
-  expect(
-    elementRuntimeChunkName('/site/packages/element-next/src/index.ts', WORKSPACE_IDENTITY),
-  ).toBe(undefined);
-  // A package whose path merely contains the root as a substring.
-  expect(
-    elementRuntimeChunkName('/site/packages/element-evil/src/index.ts', WORKSPACE_IDENTITY),
-  ).toBe(undefined);
-  // The root itself is a directory, not a module.
-  expect(elementRuntimeChunkName(WORKSPACE_IDENTITY.packageRoot, WORKSPACE_IDENTITY)).toBe(
-    undefined,
-  );
-  // Foreign modules never match.
-  expect(elementRuntimeChunkName('/site/app/islands/open-counter.ts', WORKSPACE_IDENTITY)).toBe(
-    undefined,
-  );
-});
-
-test('elementRuntimeChunkName strips query suffixes and a null identity matches nothing', () => {
-  expect(
-    elementRuntimeChunkName('/site/packages/element/src/index.ts?v=123', WORKSPACE_IDENTITY),
-  ).toBe(ELEMENT_RUNTIME_CHUNK_NAME);
-  expect(elementRuntimeChunkName('/site/packages/element/src/index.ts', null)).toBe(undefined);
+  expect(isElementRuntimeModule('/site/packages/element/src/index.ts', null)).toBe(false);
 });
 
 test('the runtime may span chunks with arbitrary names and unique module owners', () => {
@@ -365,10 +328,7 @@ test('runtime preloads follow static edges and preserve the configured base URL'
 //
 // The entry is the one client chunk EVERY page loads, so a static edge from it
 // to the shared runtime makes the runtime an unconditional download on pages
-// whose island manifest is empty. This guard is the property itself, and it is
-// the one that survives Vite renaming its preload helper: the helper-group
-// guard above would then match nothing and pass, while this one fails the
-// moment the runtime reappears in the entry's static closure.
+// whose island manifest is empty. Check the emitted edges regardless of module names.
 
 /** One emitted chunk record, `imports` written as rolldown writes them. */
 function emittedChunk(
@@ -386,8 +346,8 @@ function emittedChunk(
   };
 }
 
-const RUNTIME_FILE = `islands/${ELEMENT_RUNTIME_CHUNK_NAME}-Bh4sh.js`;
-const HELPER_FILE = 'islands/vite-helper-r-i9IPxf.js';
+const RUNTIME_FILE = 'islands/shared-Bh4sh.js';
+const HELPER_FILE = 'islands/shared-r-i9IPxf.js';
 const ISLAND_FILE = 'islands/island-open-search-BRyKVKhp.js';
 
 test('requireEntryStaticGraphFreeOfRuntime accepts the post-B2 entry graph', () => {
@@ -399,7 +359,7 @@ test('requireEntryStaticGraphFreeOfRuntime accepts the post-B2 entry graph', () 
     requireEntryStaticGraphFreeOfRuntime(
       [
         emittedChunk('islands/client.js', ['\0virtual:open-client-entry'], [HELPER_FILE], true),
-        emittedChunk(HELPER_FILE, ['\0vite/preload-helper.js'], []),
+        emittedChunk(HELPER_FILE, ['\0virtual:shared-dependency'], []),
         emittedChunk(RUNTIME_FILE, ['/site/packages/element/src/index.ts'], []),
         emittedChunk(
           ISLAND_FILE,
@@ -450,7 +410,7 @@ test('requireEntryStaticGraphFreeOfRuntime ignores dynamic edges', () => {
     requireEntryStaticGraphFreeOfRuntime(
       [
         emittedChunk('islands/client.js', ['\0virtual:open-client-entry'], [HELPER_FILE], true),
-        emittedChunk(HELPER_FILE, ['\0vite/preload-helper.js'], []),
+        emittedChunk(HELPER_FILE, ['\0virtual:shared-dependency'], []),
         emittedChunk(ISLAND_FILE, ['/site/app/islands/open-search.tsx'], [RUNTIME_FILE]),
         emittedChunk(RUNTIME_FILE, ['/site/packages/element/src/index.ts'], []),
       ],
@@ -466,7 +426,7 @@ test('requireEntryStaticGraphFreeOfRuntime passes when the graph carries no runt
     requireEntryStaticGraphFreeOfRuntime(
       [
         emittedChunk('islands/client.js', ['\0virtual:open-client-entry'], [HELPER_FILE], true),
-        emittedChunk(HELPER_FILE, ['\0vite/preload-helper.js'], []),
+        emittedChunk(HELPER_FILE, ['\0virtual:shared-dependency'], []),
       ],
       WORKSPACE_IDENTITY,
     ),

@@ -240,7 +240,10 @@ test('CSS entries in build.rollupOptions.input are sealed into dist-public and p
 
   const files = {
     'package.json': '{"name":"css-entry-publish","private":true,"type":"module"}',
-    'assets/site-chrome.css': ':root { --chrome-accent: #0f172a; }\nbody { margin: 0; }\n',
+    'assets/site-chrome.css':
+      ':root { --chrome-accent: #0f172a; }\nbody { background: url("./icon.svg"); }\n',
+    'assets/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 1"/></svg>',
+    'assets/declared.js': 'console.log("declared")',
     'vite.config.ts': `
 import { fileURLToPath } from 'node:url';
 import { openElement } from '@openelement/router/vite';
@@ -248,10 +251,12 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   build: {
+    assetsInlineLimit: 0,
     rollupOptions: {
-      input: [fileURLToPath(new URL('./assets/site-chrome.css', import.meta.url))],
+      input: ['site-chrome.css','declared.js'].map(name => fileURLToPath(new URL('./assets/'+name, import.meta.url))),
       output: {
-        assetFileNames: (asset) =>
+        entryFileNames: 'assets/[name].js',
+        assetFileNames: (asset) => asset.names.includes('icon.svg') ? 'media/icon.svg' :
           asset.names.includes('site-chrome.css')
             ? 'assets/site-chrome.css'
             : 'assets/[name]-[hash][extname]',
@@ -264,6 +269,8 @@ export default defineConfig({
       name: 'private-build-note',
       generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'build-note.txt', source: 'workspace-only' });
+        this.emitFile({ type: 'asset', fileName: 'private/icon.svg', originalFileName:'private/icon.svg', source:'unrelated icon' });
+        this.emitFile({ type: 'asset', fileName: 'assets/declared.js.map', source: 'unrelated map' });
       },
     },
   ],
@@ -298,6 +305,12 @@ export default function Home() { return <main>chrome css published</main>; }
   await expect(readFile(join(dist, 'build-note.txt'), 'utf8')).resolves.toBe('workspace-only');
   const published = checkPublishOutput(dist);
   expect(published.files.has('assets/site-chrome.css')).toBe(true);
+  expect(published.files.has('media/icon.svg')).toBe(true);
+  expect(published.files.has('assets/declared.js')).toBe(true);
+  for (const file of ['private/icon.svg', 'assets/declared.js.map']) {
+    expect(await readFile(join(dist, file), 'utf8')).toContain('unrelated');
+    expect.soft(published.files.has(file), file).toBe(false);
+  }
   expect(published.files.has('build-note.txt')).toBe(false);
   await expect(readFile(join(published.root, 'assets/site-chrome.css'), 'utf8')).resolves.toContain(
     '--chrome-accent',

@@ -134,6 +134,15 @@ describe('version literals', () => {
 });
 
 describe('package subpaths', () => {
+  test('installed manuals resolve only at the generated export of a shipped package', async () => {
+    const { exportsByPackage } = await readAuthorities();
+    const check = (path: string) =>
+      pick(run({ 'README.md': `Read \`${path}\`.` }, { exportsByPackage }), 'subpath');
+    expect(check('@openelement/router/agent-docs.json')).toEqual([]);
+    expect(check('@openelement/router/agent-doc.json')).toHaveLength(1);
+    expect(exportsByPackage.get('@acme/leaf-kit')?.has('./agent-docs.json')).toBe(false);
+  });
+
   test('a retired subpath is a finding', () => {
     const findings = pick(
       run({ 'packages/router/README.md': 'Import `@openelement/router/cli/deploy`.' }),

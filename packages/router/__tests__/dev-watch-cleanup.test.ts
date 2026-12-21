@@ -11,7 +11,7 @@
  * landing while the initial package scan still awaits must install nothing on
  * that server.
  */
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { expect, test, vi } from 'vitest';
 import { join } from 'node:path';
@@ -51,14 +51,7 @@ async function wait(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Test watcher with chokidar's synchronous `closed` flag. Vite's real
- * `server.close()` flips it before `closeBundle` runs, so the fake servers
- * model that order explicitly. Tests that pass a plain `TestFileWatcher`
- * model Vite's flag-less `NoopWatcher` instead.
- */
 class FakeWatcher extends TestFileWatcher {
-  closed = false;
   /** Watch paths this hook family added. */
   readonly added: string[] = [];
 
@@ -68,6 +61,7 @@ class FakeWatcher extends TestFileWatcher {
 }
 
 interface FakeServerHandle<W extends TestFileWatcher = FakeWatcher> {
+  environment: object;
   server: unknown;
   watcher: W;
   sent: unknown[];
@@ -82,12 +76,14 @@ function createFakeServer<W extends TestFileWatcher>(
   invalidated: string[],
   normal: boolean,
 ): FakeServerHandle<W> {
+  const graphs = testDevModuleGraphs((id) => invalidated.push(id));
   return {
+    environment: graphs.environments.client,
     server: {
       config: { root: dir },
       watcher,
       hot: { send: (payload: unknown) => sent.push(payload) },
-      ...testDevModuleGraphs((id) => invalidated.push(id)),
+      ...graphs,
       httpServer: normal ? { on: () => {}, off: () => {} } : null,
       pluginContainer: { resolveId: () => Promise.resolve(null) },
     },
@@ -133,6 +129,7 @@ test('dev startup scans walk the optimized dependency’s client source from a c
   const missing = join(dir, 'missing.js');
   const optimized = join(dir, 'custom-vite-cache/deps/conditional.js');
   const externalFile = join(dir, 'custom-vite-cache/deps/external.js');
+  const unmapped = join(dir, 'custom-vite-cache/unmapped.js');
   const core = (
     createOpenPlugin({
       routesDir,
@@ -141,6 +138,7 @@ test('dev startup scans walk the optimized dependency’s client source from a c
   ).find((plugin) => (plugin as { name?: string }).name === 'open:core')!;
   const fake = createFakeServer(dir, new FakeWatcher(), [], [], false);
   const resolveId = vi.fn((specifier: string) => {
+    if (specifier === 'unmapped') return Promise.resolve({ id: unmapped });
     if (specifier === 'conditional') return Promise.resolve({ id: `${optimized}?v=hash` });
     if (specifier === 'virtual:probe') return Promise.resolve({ id: '\0virtual:probe' });
     if (specifier === 'external') {
@@ -150,16 +148,27 @@ test('dev startup scans walk the optimized dependency’s client source from a c
     return Promise.resolve(null);
   });
   const ssrResolveId = vi.fn(() => Promise.resolve({ id: join(dir, 'node.js') }));
-  const isOptimizedDepFile = vi.fn((id: string) => id.startsWith(optimized) || id === externalFile);
+  const isOptimizedDepFile = vi.fn(
+    (id: string) => id.startsWith(optimized) || id === externalFile || id === unmapped,
+  );
   const { environments } = testDevModuleGraphs();
+  const warnOnce = vi.fn();
   const server = Object.assign(fake.server as object, {
+    config: { root: dir, logger: { warnOnce } },
     pluginContainer: { resolveId },
     environments: {
       client: {
         ...environments.client,
         depsOptimizer: {
           isOptimizedDepFile,
-          metadata: { depInfoList: [{ file: optimized, src: browserEntry }] },
+          getOptimizedDepId: (dep: { id: string }) =>
+            dep.id === 'conditional' ? `${optimized}?v=hash` : unmapped,
+          metadata: {
+            depInfoList: [
+              { id: 'conditional', file: join(dir, 'bundle.js'), src: browserEntry },
+              { id: 'unmapped', file: unmapped },
+            ],
+          },
         },
         pluginContainer: { resolveId, buildStart: () => core.buildStart!() },
       },
@@ -171,7 +180,7 @@ test('dev startup scans walk the optimized dependency’s client source from a c
     await mkdir(routesDir);
     await writeFile(
       routeFile,
-      `${INDEX_ROUTE}\nimport 'conditional';\nimport 'virtual:probe';\nimport 'external';\n`,
+      `${INDEX_ROUTE}\nimport 'conditional';\nimport 'unmapped';\nimport 'virtual:probe';\nimport 'external';\n`,
     );
     await writeFile(browserEntry, "import './missing.js';\n");
     await core.configureServer!(server);
@@ -183,14 +192,73 @@ test('dev startup scans walk the optimized dependency’s client source from a c
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(`[OE_MODULE_WALK_SOURCE_UNREADABLE] ${missing}`),
     );
+    expect(warnOnce).toHaveBeenCalledWith(expect.stringContaining('unmapped'));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining(unmapped));
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining(optimized));
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining(externalFile));
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('virtual:probe'));
   } finally {
     warn.mockRestore();
-    fake.watcher.closed = true;
     core.closeBundle!();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('real Vite client scan preserves plugin redirects and browser exports with a custom cache', async () => {
+  const { createServer } = await import('vite');
+  const { createOpenPluginState } = await import('../src/vite/plugin-config.ts');
+  const { createConfigureServerHook } = await import('../src/vite/plugin-watch.ts');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oe-client-scan-')));
+  const pkg = join(root, 'node_modules', 'conditional');
+  const importer = join(root, 'main.js');
+  try {
+    await mkdir(pkg, { recursive: true });
+    await writeFile(
+      join(pkg, 'package.json'),
+      JSON.stringify({
+        name: 'conditional',
+        type: 'module',
+        exports: { browser: './browser.js', default: './server.js' },
+      }),
+    );
+    await writeFile(join(pkg, 'browser.js'), 'export default "browser"');
+    await writeFile(join(pkg, 'server.js'), 'export default "server"');
+    await writeFile(importer, "import 'redirected';");
+    const state = createOpenPluginState();
+    state.viteRoot = root;
+    const server = await createServer({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      cacheDir: 'custom-cache',
+      server: { middlewareMode: true, watch: null },
+      optimizeDeps: { include: ['conditional'] },
+      plugins: [
+        {
+          name: 'redirect',
+          enforce: 'pre',
+          resolveId(id, from) {
+            if (id === 'redirected') return this.resolve('conditional', from);
+          },
+        },
+        { name: 'scan', ...createConfigureServerHook(state) },
+      ],
+    });
+    try {
+      const client = server.environments.client;
+      const answer = await client.pluginContainer.resolveId('redirected', importer);
+      expect(client.depsOptimizer?.isOptimizedDepFile(answer!.id)).toBe(true);
+      const source = await state.devScanResolver!.resolve('redirected', importer);
+      expect(source?.id).toBe(join(pkg, 'browser.js'));
+      // Resolution can finish before the optimizer writes the module.
+      // Consume it before closing the server and deleting its cache.
+      const transformed = await client.transformRequest(answer!.id);
+      expect(transformed?.code).toContain('browser');
+    } finally {
+      await server.close();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 
@@ -206,8 +274,6 @@ test('normal and middleware server shapes share the closeBundle cleanup, idempot
       // what happens AFTER close is the contract under test.
       invalidated.length = 0;
       sent.length = 0;
-      // Vite's order: watcher.close() flips `closed` before closeBundle.
-      watcher.closed = true;
       core.closeBundle!();
       core.closeBundle!();
       await wait(60);
@@ -247,7 +313,6 @@ test('an executing rescan stops before invalidation and reload once the server c
     await wait(40); // debounce elapsed; the mock rescan is now awaiting its gate
     expect(rescanMocks.rescanRoutes).toHaveBeenCalledTimes(1);
 
-    watcher.closed = true;
     core.closeBundle!();
     gate.resolve();
     await wait(30);
@@ -294,7 +359,6 @@ test('coalesced events share a scan and an edit during that scan starts a fresh 
     expect(snapshots).toEqual([INDEX_ROUTE, INDEX_ROUTE, editedRoute]);
   } finally {
     complete.resolve();
-    watcher.closed = true;
     core.closeBundle!();
     await rm(dir, { recursive: true, force: true });
   }
@@ -306,7 +370,6 @@ test('closeBundle leaves the shared route/island watch paths registered', async 
     const { core, watcher } = await configuredPlugin(dir, false);
     const unwatch = vi.fn();
     Object.assign(watcher, { unwatch });
-    watcher.closed = true;
     core.closeBundle!();
     expect(
       unwatch,
@@ -326,9 +389,8 @@ test('a restart close disposes only the outgoing server, leaving the replacement
     // BEFORE the outgoing server closes (closeBundle).
     const replacement = await addServer(false);
 
-    // Vite close order: watcher.close() flips the flag, then closeBundle.
-    outgoing.watcher.closed = true;
-    core.closeBundle!();
+    core.closeBundle!.call({ environment: outgoing.environment });
+    core.closeBundle!.call({ environment: outgoing.environment });
 
     // The outgoing server is no longer wired to its watcher.
     rescanMocks.rescanRoutes.mockClear();
@@ -353,9 +415,8 @@ test('a restart close disposes only the outgoing server, leaving the replacement
     expect(replacement.invalidated, 'the replacement server still invalidates').not.toEqual([]);
 
     // Closing the replacement disposes the rest; a second close is a no-op.
-    replacement.watcher.closed = true;
-    core.closeBundle!();
-    core.closeBundle!();
+    core.closeBundle!.call({ environment: replacement.environment });
+    core.closeBundle!.call({ environment: replacement.environment });
     replacement.sent.length = 0;
     replacement.invalidated.length = 0;
     rescanMocks.rescanRoutes.mockClear();
@@ -386,7 +447,6 @@ test('a close during initial discovery installs no listeners on that server', as
     // Do not await: configureServer parks on the buildStart await AFTER
     // registering its placeholder, so this close lands inside that window.
     const configuring = core.configureServer!(server.server);
-    watcher.closed = true;
     core.closeBundle!();
     await configuring;
 
@@ -407,7 +467,7 @@ test('a close during initial discovery installs no listeners on that server', as
   }
 });
 
-test('a flag-less watcher (NoopWatcher shape) keeps the conservative full cleanup', async () => {
+test('a direct close without a hook context cleans up listeners', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'oe-watch-noop-'));
   try {
     const { core, routesDir } = await createHarness(dir);
@@ -418,8 +478,6 @@ test('a flag-less watcher (NoopWatcher shape) keeps the conservative full cleanu
     await core.configureServer!(server.server);
     rescanMocks.rescanRoutes.mockClear();
 
-    // No `closed` field: closeBundle cannot attribute the close to a server,
-    // so it must fall back to disposing every registration (legacy behavior).
     core.closeBundle!();
 
     watcher.emit('change', join(routesDir, 'index.tsx'));

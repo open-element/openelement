@@ -23,7 +23,7 @@ import {
 import type { FrameworkOptions } from './framework.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 
-import { formatError } from '@openelement/element';
+import { formatError } from '@openelement/protocol/errors';
 import { createLogger } from '@openelement/element';
 import { type ClassCandidateRegistry, createClassCandidateRegistry } from '@openelement/compiler';
 import { RouteScanDiagnostics } from './internal/ssg/route-scanner.ts';

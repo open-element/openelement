@@ -1,6 +1,6 @@
 /**
  * The fixed condition markers are owned by `markers.ts`; the one-position
- * checks are owned by `claim-invariants.ts`. The wire is the existing `oe:when`
+ * checks are owned by `claim-markers.ts`. The wire is the existing `oe:when`
  * anchor plus `oe:/when`, with no branch id. These tests pin the spelling,
  * mutual exclusion from the other marker families, and the fail-closed
  * identity of the claim checks.
@@ -18,8 +18,8 @@ import {
   assertWhenAnchor,
   assertWhenEndMarker,
   isWhenEndMarker,
-  LEAF_CLAIM_MISMATCH,
-} from '../../src/internal/compiled/runtime/claim-invariants.ts';
+} from '../../src/internal/compiled/runtime/claim-markers.ts';
+import { LEAF_CLAIM_MISMATCH } from '../../src/internal/compiled/runtime/claim-invariants.ts';
 
 function comment(nodeValue: string | null): Node {
   return { nodeType: 8, nodeValue } as unknown as Node;

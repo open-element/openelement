@@ -26,9 +26,14 @@ function scanFixture(
 }
 
 test('package artifacts: ui ships the tracked CEM byte-for-byte', () => {
-  const expected = Buffer.from('{}\n');
-  const check = (bytes?: Uint8Array) =>
-    findCustomElementsManifestViolations('@openelement/ui', bytes, expected);
+  const expected = Buffer.from('{"modules":[{"path":"src/button.js"}]}\n');
+  const check = (bytes?: Uint8Array, includeModule = true) => {
+    const members = new Map<string, Uint8Array>();
+    if (bytes) members.set('custom-elements.json', bytes);
+    if (includeModule) members.set('src/button.js', Buffer.from('export class Button {}'));
+    return findCustomElementsManifestViolations('@openelement/ui', members, expected);
+  };
+  expect(check(expected, false)[0]?.message).toContain('src/button.js');
   expect(check(expected)).toEqual([]);
   expect(check(Buffer.from('{} '))[0]?.message).toContain('stale');
   expect(check(undefined)[0]?.message).toContain('missing');
@@ -657,4 +662,11 @@ test('publish surface: the live shipped surface is clean (green half of every ru
     );
   }
   expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
+});
+
+test('package artifacts distinguish bundle metadata from CommonJS exports', () => {
+  const scan = (code: string) => scanFixture('@openelement/element', { 'index.js': code }).messages;
+  expect(scan("export const hasDefault=entry=>entry.exports.includes('default')")).toEqual([]);
+  expect(scan("exports.name='example'")).toContain('CommonJS exports.*');
+  expect(scan("module.exports.name='example'")).toContain('CommonJS module.exports');
 });

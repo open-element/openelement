@@ -9,7 +9,6 @@ import {
   validateClientIslandEntry,
   validateIslandModuleSpecifier,
 } from './entry-generators.ts';
-import { VITE_PRELOAD_HELPER_ID } from '../vite-helper-chunk.ts';
 import { ISLAND_ACTIVATION_PREFIX } from './document-island-catalogue.ts';
 import type { ClientIslandDeliveryEntry, ClientIslandDeliveryInput } from './delivery.ts';
 
@@ -49,6 +48,10 @@ function islandImportFactory(
       ${islandDefinition(entry, attachDevLiveStyles, workspaceRoot)}
     });
   }`;
+}
+
+function mediaQueryExpression(query: string): string {
+  return `typeof window.matchMedia === 'function' ? window.matchMedia(${quoteSingle(query)}) : null`;
 }
 
 /** JavaScript single-quoted literal used in the media-query evidence. */
@@ -138,6 +141,10 @@ function activationGroups(entries: AdmittedClientIslandEntry[]) {
   return groups;
 }
 
+function activationSpecifier(tag: string): string {
+  return ISLAND_ACTIVATION_PREFIX + tag;
+}
+
 function activationGroupKey(entry: AdmittedClientIslandEntry): string {
   return `${entry.modulePath}\u0000${entry.strategy}\u0000${entry.media ?? ''}`;
 }
@@ -187,8 +194,12 @@ function sharedActivationFactory(
 
 export const REGISTER_ISLAND_RUNTIME_SPECIFIER = 'virtual:open-client-register-island';
 
-export const registerIslandRuntime = `export function register(tag, getConstructor) {
+// The external bootstrap follows the rendered hosts. An early private activation
+// must leave registration to the document bootstrap. Even a truncated response
+// can reach interactive, so do not queue registration on readystatechange.
+export const registerIslandRuntime: string = `export function register(tag, getConstructor) {
   if (customElements.get(tag)) return;
+  if (document.readyState === 'loading' && !document.querySelector('body > script[type="module"][src][data-oe-islands]')) return;
   const Ctor = getConstructor();
   if (typeof Ctor !== 'function') {
     throw new Error('[openElement] Capability module did not export a constructor for ' + tag);
@@ -201,7 +212,6 @@ export interface IslandActivationModule {
   readonly strategy: AdmittedClientIslandEntry['strategy'];
   readonly tags: string[];
   readonly constructorExports: string[];
-  readonly media: string | undefined;
   readonly direct: boolean;
   readonly code: string;
 }
@@ -242,13 +252,12 @@ export function createIslandActivationModules(
       const path = quoteGeneratedJavaScriptValue(first.modulePath);
       const callback = register.length === 1 ? register[0] : `{ ${register.join('; ')} }`;
       return [
-        ISLAND_ACTIVATION_PREFIX + first.tagName,
+        activationSpecifier(first.tagName),
         {
           modulePath: first.modulePath,
           strategy: first.strategy,
           tags: entries.map((entry) => entry.tagName),
           constructorExports,
-          media: first.media,
           direct,
           code: scoped
             ? `import { supportsScopedOwners } from '${VIRTUAL_RUNTIME_SPECIFIERS.scheduler}';\nexport default ${scoped};`
@@ -285,8 +294,8 @@ interface GenerateClientEntryOptions {
   enhancedForms?: boolean;
   /** Build/dev callers supply the whole merged client-entry island inventory. */
   specializeScheduler?: boolean;
-  /** Production entries take activation descriptors from the current document. */
-  responseCatalogue?: boolean;
+  /** Production reads per-document descriptors or imports a site-wide set. Omitted in dev. */
+  catalogue?: 'document' | 'site';
   styleEntry?: string;
   /** Dev-only sheet objects attached before defining the owner. */
   devLiveStyleSheets?: readonly DevLiveStyleSheetGroup[];
@@ -327,43 +336,6 @@ export function generateClientEntry(
       return '// openElement Client Entry - All islands are hydrate:none (SSR-only), zero client JS\n';
     }
     return '// openElement Client Entry - No islands detected, zero client JS needed\n';
-  }
-
-  if (options.responseCatalogue && admittedIslands.length > 0) {
-    const imports = [
-      `import { startDocumentIslands } from '${VIRTUAL_RUNTIME_SPECIFIERS.documentIslands}';`,
-      `import { __vitePreload as preload } from ${quoteGeneratedJavaScriptValue(VITE_PRELOAD_HELPER_ID)};`,
-    ];
-    if (options.enhancedForms) {
-      imports.push(
-        `import { observeFormEnhancement } from '${VIRTUAL_RUNTIME_SPECIFIERS.enhance}';`,
-      );
-    }
-    const handlers = [
-      ...new Set(
-        admittedIslands
-          .map((island) => island.strategy)
-          .filter((strategy) => strategy === 'visible' || strategy === 'media'),
-      ),
-    ];
-    if (handlers.length > 0) {
-      const bindings = handlers.map((strategy) =>
-        strategy === 'visible' ? 'installVisibleStrategy' : 'installMediaStrategy',
-      );
-      imports.push(
-        `import { ${bindings.join(', ')} } from '${VIRTUAL_RUNTIME_SPECIFIERS.scheduler}';`,
-      );
-    }
-    const strategies = handlers.map(
-      (strategy) => `${strategy}: install${strategy === 'visible' ? 'Visible' : 'Media'}Strategy`,
-    );
-    return `${styleImport}${imports.join('\n')}\nstartDocumentIslands({
-      bootstrapUrl: import.meta.url,
-      preload,
-      idleFallbackTimeoutMs: ${IDLE_FALLBACK_TIMEOUT_MS},
-      strategies: { ${strategies.join(', ')} },
-      ${options.enhancedForms ? `enhance: (log, tags, observeVisible) => observeFormEnhancement({ log, tags, observeVisible, win: window, doc: document, actionHeader: ${quoteGeneratedJavaScriptValue(ACTION_FETCH_HEADER)} }),` : ''}
-    });`;
   }
 
   // ── F16 dev live-sheet channel ────────────────────────────────────────────
@@ -425,6 +397,23 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
   const groupFactories = new Map<AdmittedClientIslandEntry[], string>();
   const workspaceRoot = options.workspaceRoot;
   [...groupsByKey.values()].forEach((group, index) => {
+    if (options.catalogue) {
+      const tag = group[0]!.tagName;
+      const id = quoteGeneratedJavaScriptValue(activationSpecifier(tag));
+      if (options.catalogue === 'document' && group.length === 1) {
+        groupFactories.set(group, `tag => import(${id}).then(m => m.default(tag))`);
+        return;
+      }
+      const load = `import(${id}).then(m => m.default(${quoteGeneratedJavaScriptValue(tag)}))`;
+      if (group.length === 1) groupFactories.set(group, `() => ${load}`);
+      else {
+        activationLines.push(
+          `var pending${index}; function load${index}() { return pending${index} ??= ${load}; }`,
+        );
+        groupFactories.set(group, `load${index}`);
+      }
+      return;
+    }
     const scoped = scopedFactory(group, devLiveTags);
     if (scoped) {
       activationLines.push(`var __activation${index}Promise;`);
@@ -437,12 +426,39 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
   const islandMap = admittedIslands
     .map((entry) => {
       const group = groupsByKey.get(activationGroupKey(entry));
-      const factory = group && groupFactories.get(group);
-      return `  ${quoteGeneratedJavaScriptValue(entry.tagName)}: ${
-        factory || islandImportFactory(entry, devLiveTags.has(entry.tagName), workspaceRoot)
-      }`;
+      const factory =
+        (group && groupFactories.get(group)) ||
+        islandImportFactory(entry, devLiveTags.has(entry.tagName), workspaceRoot);
+      const key = quoteGeneratedJavaScriptValue(entry.tagName);
+      if (options.catalogue !== 'document') return `  ${key}: ${factory}`;
+      const media =
+        entry.strategy === 'media' && entry.media !== undefined
+          ? `, () => ${mediaQueryExpression(entry.media)}`
+          : '';
+      return `  ${key}: [${quoteSingle(entry.strategy)}, ${factory}${media}]`;
     })
     .join(',\n');
+
+  if (options.catalogue === 'document' && admittedIslands.length) {
+    const strategies = [...new Set(admittedIslands.map((i) => i.strategy))].filter(
+      (strategy) => strategy === 'visible' || strategy === 'media',
+    );
+    const bindings = strategies.map((strategy) =>
+      strategy === 'visible' ? 'installVisibleStrategy' : 'installMediaStrategy',
+    );
+    return `${styleImport}
+      import { startDocumentIslands } from '${VIRTUAL_RUNTIME_SPECIFIERS.documentIslands}';
+      ${bindings.length ? `import { ${bindings.join(', ')} } from '${VIRTUAL_RUNTIME_SPECIFIERS.scheduler}';` : ''}
+      ${options.enhancedForms ? `import { observeFormEnhancement } from '${VIRTUAL_RUNTIME_SPECIFIERS.enhance}';` : ''}
+      ${activationLines.join('\n')}
+      startDocumentIslands({
+        bootstrapUrl: import.meta.url,
+        entries: { ${islandMap} },
+        idleFallbackTimeoutMs: ${IDLE_FALLBACK_TIMEOUT_MS},
+        strategies: { ${strategies.map((s, i) => s + ': ' + bindings[i]).join(', ')} },
+        ${options.enhancedForms ? `enhance: (log, tags, observeVisible) => observeFormEnhancement({ log, tags, observeVisible, win: window, doc: document, actionHeader: ${quoteGeneratedJavaScriptValue(ACTION_FETCH_HEADER)} }),` : ''}
+      });`;
+  }
 
   const tags = admittedIslands.map((i) => quoteGeneratedJavaScriptValue(i.tagName)).join(', ');
   const loadTags = admittedIslands
@@ -465,10 +481,7 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
   const mediaTags = mediaEntries.map((i) => quoteSingle(i.tagName)).join(', ');
   const mediaQueries = mediaEntries
     .map(
-      (i) =>
-        `    ${quoteGeneratedJavaScriptValue(
-          i.tagName,
-        )}: typeof window.matchMedia === 'function' ? window.matchMedia(${quoteSingle(i.media!)}) : null`,
+      (i) => `    ${quoteGeneratedJavaScriptValue(i.tagName)}: ${mediaQueryExpression(i.media!)}`,
     )
     .join(',\n');
 

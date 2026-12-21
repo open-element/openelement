@@ -5,13 +5,13 @@ import { gotoEnhanceReady } from './enhance-ready.ts';
 
 const graphPath = new URL('../dist/client/.vite/oe-browser-entry-graph.json', import.meta.url);
 
-async function enhancementPath(): Promise<string> {
+async function clientPaths() {
   const graph: BrowserEntryGraphArtifact = JSON.parse(await readFile(graphPath, 'utf8'));
   const enhancer = graph.chunks.find((chunk) =>
     chunk.modules.some((module) => /\/enhance-client\.[jt]s$/.test(module.id)),
   );
   expect(enhancer?.isDynamicEntry).toBe(true);
-  return '/client/' + enhancer!.file;
+  return { graph, entry: '/client/' + graph.entry.chunkFile, enhance: '/client/' + enhancer!.file };
 }
 
 function requestedScripts(page: Page): string[] {
@@ -48,11 +48,12 @@ test('a dynamic document with no client capability loads no JavaScript', async (
 test('an unrelated interactive document skips form code on load and after interaction', async ({
   page,
 }) => {
-  const enhance = await enhancementPath();
+  const { entry, enhance } = await clientPaths();
   const scripts = requestedScripts(page);
   const counterResponse = await page.goto('/client-capabilities?mode=island');
   const html = await counterResponse!.text();
-  expect(html).toContain('/client/islands/client.js');
+  expect(html).toContain(`src="${entry}"`);
+  expect(scripts).toContain(entry);
   expect(html).not.toContain(enhance);
   const counter = page.locator('note-counter');
   await expect(counter.locator('#count')).toHaveText('0');
@@ -63,7 +64,7 @@ test('an unrelated interactive document skips form code on load and after intera
 });
 
 test('a form-only document requests enhancement and morphs its 422 response', async ({ page }) => {
-  const enhance = await enhancementPath();
+  const { graph, entry, enhance } = await clientPaths();
   const scripts = requestedScripts(page);
   await gotoEnhanceReady(page, '/client-capabilities?mode=form');
   const [submission] = await Promise.all([
@@ -73,13 +74,15 @@ test('a form-only document requests enhancement and morphs its 422 response', as
   expect(submission.request().resourceType()).toBe('fetch');
   expect(submission.status()).toBe(422);
   await expect(page.getByRole('status')).toHaveText('Submitted through enhancement');
-  expect(scripts.some((path) => path.endsWith('/client.js'))).toBe(true);
+  expect(scripts).toContain(entry);
   expect(scripts.filter((path) => path === enhance)).toHaveLength(1);
-  expect(scripts.filter((path) => /\/(?:element-runtime-|island-)/.test(path))).toEqual([]);
+  const allowed = staticFiles(graph, [graph.entry.chunkFile, enhance.slice('/client/'.length)]);
+  for (const island of graph.islands) expect(allowed.has(island.chunkFile), island.tag).toBe(false);
+  for (const path of scripts) expect(allowed.has(path.slice('/client/'.length)), path).toBe(true);
 });
 
 test('a form remains a native POST if the enhancement import fails', async ({ page }) => {
-  const enhance = await enhancementPath();
+  const { enhance } = await clientPaths();
   await page.route(`**${enhance}`, (route) => route.abort());
   await page.goto('/client-capabilities?mode=form');
   const [submission] = await Promise.all([
@@ -94,7 +97,7 @@ test('a form remains a native POST if the enhancement import fails', async ({ pa
 test('an island can reveal a previously absent enhanced form in open shadow DOM', async ({
   page,
 }) => {
-  const enhance = await enhancementPath();
+  const { enhance } = await clientPaths();
   const scripts = requestedScripts(page);
   await page.addInitScript(() => {
     document.addEventListener('open:enhance-ready', () => {

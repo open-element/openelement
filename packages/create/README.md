@@ -4,15 +4,10 @@ Project scaffolding CLI for openElement applications.
 
 Docs and guides: <https://openelement.org>.
 
-The default command currently runs `@openelement/create@1.0.0-alpha.20`.
-Check the current tags with `npm view @openelement/create dist-tags`.
-
 `@openelement/create` defaults to the showcase starter with a static-first landing page with two islands, a static
 About page, an `/api/ping` server route, and a Tailwind design-token sheet.
 Its lifecycle scripts are plain Node commands and the manifest has no
-`packageManager` pin. The starter pins the optional dev server’s transitive dependencies in root
-`package.json` overrides for npm and Bun 1.4+, Yarn 4 resolutions, and pnpm 12
-overrides in `pnpm-workspace.yaml`.
+`packageManager` pin.
 
 ## Usage
 
@@ -34,9 +29,6 @@ The build writes an uploadable public directory at `dist-public/` and a
 request-time server at `dist/server/`. [Deployment](https://openelement.org/guide/deployment/)
 
 ### Create a documentation site
-
-The Oros template requires the Alpha20 generator and Oros 0.1.0 or later.
-Once both packages are available on npm, run
 
 ```bash
 npm create @openelement@latest my-docs -- --template oros
@@ -97,7 +89,7 @@ pnpm dlx --package=@openelement/create openelement-create my-app
 
 The scaffolded project runs on Node.js 24.2+ under npm, pnpm, yarn, or bun.
 Keep using the package manager that installed its dependencies. For a checkout
-whose source version is ahead of npm, the [source preview](../../README.md#preview-the-source-checkout)
+whose source version is ahead of npm, the [source preview](https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout)
 builds the starter against the checkout’s packages.
 
 ## Requirements
@@ -108,8 +100,7 @@ builds the starter against the checkout’s packages.
   install command instead of scaffolding a project it cannot run.
 - **Generated project:** Node.js 24.2+ (the floor the packed `@openelement/*`
   engines declare and CI exercises) and any one of npm, pnpm, yarn, or bun for
-  the lifecycle scripts. The showcase dev-server settings target npm, pnpm 12,
-  Yarn 4 and Bun 1.4+.
+  the lifecycle scripts.
   The scaffold ships a `.node-version` pinning 24.18.0, the development line
   this repository pins at its root.
 - **git (optional):** `git init` runs by default and skips silently when git
@@ -145,7 +136,6 @@ builds the starter against the checkout’s packages.
 - `tests/` - Node tests, including one for the `/api/ping` response
 - `public/` - static assets
 - `README.md`, `AGENTS.md` and `.gitignore` - starter docs, agent entry point and ignore rules
-- `pnpm-workspace.yaml` - pnpm-only overrides for the standalone starter
 - `.node-version` - the Node development pin (`24.18.0`; the supported floor
   stays `24.2`)
 

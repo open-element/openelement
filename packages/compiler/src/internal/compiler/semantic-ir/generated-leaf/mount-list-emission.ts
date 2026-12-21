@@ -97,6 +97,7 @@ export function emitEntryBuilder(
   anchor: SpanLike,
   context: ElementContext,
   entry: ListEntryFacts = {},
+  controlledSelect = false,
 ): void {
   const { indexName, indexParam, locals } = entry;
   const hasIndex = indexName !== undefined && indexParam !== undefined;
@@ -139,7 +140,7 @@ export function emitEntryBuilder(
   const rebindLocals = emitEntryLocalBindings(state, locals ?? [], true);
   for (const node of prepared) {
     const sink: SinkEntry[] = [];
-    emitNode(state, node, sink, records, context);
+    emitNode(state, node, sink, records, context, controlledSelect);
     if (singleElement) {
       push(state, `const ${entryNodes} = [${sink.map(({ name }) => name).join(', ')}];`);
     } else appendSinkToArray(state, sink, entryNodes);
@@ -301,6 +302,7 @@ export function emitList(
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   context: ElementContext,
+  controlledSelect = false,
 ): void {
   const itemsRecord = recordFor(state, node.items, records);
   if (itemsRecord === null || !declareReads(state, itemsRecord)) return;
@@ -359,6 +361,7 @@ export function emitList(
       node.span,
       context,
       listEntryFacts(node),
+      controlledSelect,
     );
   } finally {
     state.listDepth -= 1;

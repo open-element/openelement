@@ -26,7 +26,7 @@
  *   - Utility helpers (ssg-helpers.ts)
  */
 
-import { mkdirSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
 import { basename, dirname, join, relative } from 'pathe';
 import type {
@@ -45,10 +45,11 @@ import {
 import { createLogger } from '@openelement/element';
 import { expandDynamicRoutes, expandI18nLocales } from './ssg-dynamic.ts';
 import { renderRequestTimeServerModule } from './ssg-helpers.ts';
+import { SPECULATION_FILES, SPECULATION_HEADERS } from '../paths.ts';
 import { pruneSsgOutput, writeSsgOutputManifest } from './output-manifest.ts';
 import { classifyPageArtifact, dispatchPageRender, pageArtifactPath } from './page-artifact.ts';
-import { ownsPageUrl, type SsgRouteLookup } from './page-url-forms.ts';
-import { resetIslandManifests } from './island-manifest.ts';
+import { localePagePath, ownsPageUrl, type SsgRouteLookup } from './page-url-forms.ts';
+import { resetIslandManifests, routeFromRelativePath } from './island-manifest.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { SSG_PRERENDER_ENV_KEY } from '../server-runtime/response-channel.ts';
@@ -463,19 +464,54 @@ export async function ssgRender(
   let speculationRulesJson: string | undefined;
   if (options.speculation) {
     const specOpts =
-      typeof options.speculation === 'boolean'
+      typeof options.speculation !== 'object'
         ? {}
         : (options.speculation as Record<string, unknown>);
+    // Only speculate on emitted static pages, including their locale copies.
+    // Never publish the concrete params of a dynamic route in a shared head.
+    const paths = new Set(prerenderTargets);
+    const i18n = evidence.i18nOptions;
+    if (i18n)
+      for (const locale of i18n.locales) {
+        if (locale === i18n.defaultLocale) continue;
+        for (const path of prerenderTargets) {
+          const copy = localePagePath(path, locale, i18n.locales);
+          if (copy) paths.add(copy);
+        }
+      }
     speculationRulesJson = buildSpeculationRulesJson(
       specOpts,
-      routeInfo.map((r) => ({ path: r.path, type: 'page' as const })),
+      generatedPages
+        .filter((file) => file.endsWith('.html') && basename(file) !== '404.html')
+        .map((file) => routeFromRelativePath(relative(outputDir, file)))
+        .filter((path) => paths.has(path))
+        .map((path) => ({ path, type: 'page' })),
     );
     if (speculationRulesJson === '') speculationRulesJson = undefined;
+  }
+
+  const external = options.speculation === 'headers';
+  if (external) {
+    if (options.base && options.base !== '/')
+      throw Error('Speculation headers require a root deployment');
+    if (!speculationRulesJson) throw Error('Speculation headers require a static page');
+    const [rules, headers] = SPECULATION_FILES;
+    for (const name of SPECULATION_FILES) {
+      if (
+        phase1PublicFiles.some((file) => file.toLowerCase() === name) ||
+        existsSync(resolveBuildOutputPath(outputDir, name))
+      )
+        throw Error(name + ' is reserved for speculation headers');
+    }
+    writeFileSync(resolveBuildOutputPath(outputDir, rules), speculationRulesJson, { flag: 'wx' });
+    writeFileSync(resolveBuildOutputPath(outputDir, headers), SPECULATION_HEADERS, { flag: 'wx' });
+    speculationRulesJson = undefined;
   }
 
   const cspPolicy = options.middleware?.csp?.policy;
   const publicFiles = [
     ...phase1PublicFiles,
+    ...(external ? SPECULATION_FILES : []),
     ...generatedPages.map((page) => relative(outputDir, page)),
   ];
   const { viewTransitionStyle } = finalizeHtmlDocuments(outputDir, {
@@ -498,7 +534,7 @@ export async function ssgRender(
   if (cspPolicy !== undefined) log.info('CSP meta tag injected');
 
   // Publishing and pruning both use the inventory of files this run wrote.
-  writeSsgOutputManifest(outputDir, generatedPages, viewTransitionStyle);
+  writeSsgOutputManifest(outputDir, generatedPages, viewTransitionStyle, external);
 
   // ── Build manifest (via ctx) ───────────────────────────────
   await evidence.onPrintBuildManifest?.(

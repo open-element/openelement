@@ -26,8 +26,8 @@ import { diag } from './emission-text.ts';
  *   reset the context.
  * - In foreign content, text and children projections remain outside the
  *   admitted text boundary even though SVG elements can be claimed.
- * - The select family is kept as a conservative slice boundary; its insertion
- *   mode is not part of this slice's qualified contract.
+ * - Option labels retain text and comments. Keep direct dynamic text under
+ *   select and optgroup outside the qualified contract.
  *
  * A dynamic-text slot under one of these cannot carry the boundary pair; the
  * generator refuses the component with a source-located diagnostic instead of
@@ -114,6 +114,7 @@ function textContextWalker(state: EmitState): TextContextWalker {
  * the refusal without accepting `<table>{x}</table>` or `<tr>{x}</tr>`.
  */
 export function textContextForChild(context: TextParserContext, tag: string): TextParserContext {
+  if (context.kind === 'select' && tag === 'option') return { kind: 'select', tag };
   if (context.kind !== 'flow' && context.kind !== 'foster') return context;
   if (context.kind === 'foster') {
     if (TEXT_TABLE_FLOW_TAGS.has(tag)) {
@@ -151,7 +152,7 @@ function textContextReason(context: TextParserContext): string {
     case 'foster':
       return `the HTML parser foster-parents non-whitespace text out of the table (current <${context.tag}>); the generated claim cannot find it in place`;
     case 'select':
-      return 'the select family is a conservative boundary of this text-boundary slice; its insertion mode is not part of the qualified contract';
+      return 'in the select family, place dynamic text inside an option label';
     case 'flow':
       return 'this context exposes comments as Comment nodes';
   }
@@ -176,7 +177,8 @@ function findTextContextViolation(
 ): TextContextViolation | null {
   for (const node of nodes) {
     if (node.kind === 'dynamic-text') {
-      if (context.kind !== 'flow') return { node, context, detail: 'dynamic text' };
+      if (context.kind !== 'flow' && !(context.kind === 'select' && context.tag === 'option'))
+        return { node, context, detail: 'dynamic text' };
       continue;
     }
     if (node.kind === 'text') {

@@ -175,7 +175,7 @@ test('node floor: create refuses a simulated old host and writes nothing', () =>
       encoding: 'utf8',
     });
     expect(help.status, help.stderr).toEqual(0);
-    expect(help.stdout).toContain('Usage (Alpha):');
+    expect(help.stdout).toContain('Usage:');
     const shortVersion = spawnSync(process.execPath, ['--import', seam, createCli, '-v'], {
       cwd: dir,
       encoding: 'utf8',

@@ -32,7 +32,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { checkSeams, formatSeamsSummary, readBaseSeams } from './check-seams.ts';
 import { splitTableCells, type SeamViolation } from './check-seams-evidence.ts';
 import { checkSeamsMarkdown, checkShimInventory } from './check-seams.ts';
@@ -233,6 +233,9 @@ test('the passing summary states the verified history layer only when the seam l
 test('the merge-base seam list is read from the registry revision, marked rows included', () => {
   const root = mkdtempSync(join(tmpdir(), 'oe-seams-base-'));
   try {
+    // A scratch repository must use its own index and object store.
+    for (const key of Object.keys(process.env))
+      if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
     const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
     const decoder = new TextDecoder();
     const git = (args: string[]) =>
@@ -268,6 +271,7 @@ test('the merge-base seam list is read from the registry revision, marked rows i
     expect([...state!.keys()].sort()).toEqual(['Marked seam | alias', 'Unmarked seam']);
     expect(readBaseSeams('/nonexistent-root-for-tracking-proof')).toBeNull();
   } finally {
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -428,7 +432,7 @@ test('the live seams registry is clean (this is the drift guard, not a smoke tes
   expect(formatSeamsSummary(report).includes('NOT verified')).toBe(baseState === null);
 });
 
-test('shim rows require a tracked location, valid line range and retirement condition', () => {
+test('shim rows require a tracked file or directory and retirement condition', () => {
   const root = mkdtempSync(join(tmpdir(), 'oe-shim-'));
   try {
     const dir = join(root, 'docs/architecture');
@@ -445,9 +449,9 @@ test('shim rows require a tracked location, valid line range and retirement cond
       );
       checkShimInventory(root, new Set(['adapter.ts']));
     };
-    check('adapter.ts:1');
+    check('adapter.ts');
     expect(() => check('missing.ts')).toThrow(/invalid path/);
-    expect(() => check('adapter.ts:1-2')).toThrow(/invalid lines/);
+    expect(() => check('adapter.ts:1')).toThrow(/invalid path/);
     expect(() => check('adapter.ts', '')).toThrow(/invalid row/);
   } finally {
     rmSync(root, { recursive: true, force: true });

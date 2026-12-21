@@ -3,9 +3,9 @@
  *
  * Cell grid (real artifacts only, no fabricated compatibility):
  *
- *                       Alpha18 element     candidate A20 element
+ *                       Alpha18 element     candidate element
  *   Alpha18 package     green (consume)     fail closed (runtime pin)
- *   candidate A20 pkg   fail closed         green (consume)
+ *   candidate pkg   fail closed         green (consume)
  *
  * Each cell installs verified `file:` tarballs into a fresh app outside the
  * repository, proves the exact-pin contract through the independent compiler
@@ -34,12 +34,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ArtifactUnavailableError,
+  isArtifactUnavailable,
   REPO_ROOT,
   resolveAllArtifacts,
   type ResolvedArtifacts,
 } from './fetch-artifacts.ts';
-import { CacheError, verifyMaterializedArtifact } from './cache.ts';
+import { verifyMaterializedArtifact } from './cache.ts';
 import {
   LockValidationError,
   compareCell,
@@ -107,14 +107,11 @@ export interface MatrixFailureClassification {
 
 export function classifyMatrixFailure(error: unknown): MatrixFailureClassification {
   const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-  if (error instanceof ArtifactUnavailableError || error instanceof OfflineInstallIncompleteError) {
+  if (isArtifactUnavailable(error) || error instanceof OfflineInstallIncompleteError) {
     return { status: 'UNRUN', exitCode: 3, reason: error.message };
   }
   if (error instanceof LockValidationError) {
     return { status: 'FAIL', exitCode: 2, reason: error.message };
-  }
-  if (error instanceof CacheError) {
-    return { status: 'FAIL', exitCode: 1, reason: message };
   }
   return { status: 'FAIL', exitCode: 1, reason: message };
 }
@@ -306,7 +303,7 @@ async function main(): Promise<void> {
       evidence.unrun = {
         stage: 'artifacts',
         reason: classification.reason,
-        artifactId: error instanceof ArtifactUnavailableError ? error.artifactId : 'unknown',
+        artifactId: isArtifactUnavailable(error) ? error.artifactId : 'unknown',
       };
       evidence.cells = [];
       evidence.summary = { cells: 0, passed: 0, failed: 0, unrun: 1 };

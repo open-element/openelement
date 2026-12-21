@@ -8,7 +8,7 @@ import { resolveIslandHydrate } from './internal/ssg/island-scanner.ts';
 import { routeFromRelativePath } from './internal/ssg/island-manifest.ts';
 import { SERVER_MANIFEST_VERSION } from './internal/ssg/ssg-render.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
-import { formatError } from '@openelement/element';
+import { formatError } from '@openelement/protocol/errors';
 import { buildError } from '../internal/error-codes.ts';
 import { DEFAULT_OUT_DIR, OPEN_ELEMENT_DIR } from './internal/paths.ts';
 import { walkFileEntries } from './internal/html-files.ts';

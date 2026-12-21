@@ -3,8 +3,7 @@
  *
  * `oe dev` / `openelement dev` boots the framework's own dev server: the
  * project's `vite.config.ts` (which registers `openElement()`) is loaded
- * through Vite, and the plugin's `@hono/vite-dev-server` bridge — loaded
- * lazily on the first dev hook, `apply: 'serve'` — turns the SSR pipeline on.
+ * through Vite. The plugin serves the generated handler after Vite assets.
  * There is no second dev implementation here: this module owns the process
  * lifecycle (config load, listen, the CLI's own failure rendering) and Vite
  * owns the server.
@@ -23,14 +22,14 @@
  */
 
 import process from 'node:process';
-import { formatError } from '@openelement/element';
+import { formatError } from '@openelement/protocol/errors';
 import { errorToEnvelope } from '@openelement/protocol/diagnostics';
 import { OpenElementError } from '@openelement/protocol/errors';
 import {
   buildFailureEnvelopes,
   formatDiagnosticLine,
-  formatNativeRouteScanFailure,
-} from '../vite/internal/build-diagnostics.ts';
+  formatNativeBuildFailure,
+} from '../vite/internal/failure-diagnostics.ts';
 import { enforceNodeFloor } from './node-version.ts';
 
 const USAGE = [
@@ -154,7 +153,7 @@ function routeScanCauseLine(error: unknown): string | undefined {
 
 function renderDevFailure(error: unknown, debug: boolean): string {
   const message =
-    formatNativeRouteScanFailure(error) ??
+    formatNativeBuildFailure(error) ??
     routeScanCauseLine(error) ??
     (error instanceof OpenElementError && error.phase === 'build'
       ? formatDiagnosticLine(errorToEnvelope(error))
@@ -169,7 +168,7 @@ async function main(argv: string[]): Promise<void> {
   cliDebug = options.debug;
 
   // Vite is an OPTIONAL peer of @openelement/router (the same contract the
-  // build and the lazy dev-server bridge have): a consumer that never runs
+  // build has): a consumer that never runs
   // `dev` must not need it, and a consumer that does gets one line naming
   // what to install instead of ERR_MODULE_NOT_FOUND.
   let createServer: typeof import('vite').createServer;

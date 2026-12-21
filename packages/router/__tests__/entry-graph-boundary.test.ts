@@ -53,7 +53,7 @@ function resolveSpecifier(spec: string, fromFile: string): string | null {
       return null;
     }
   }
-  const pkgMatch = spec.match(/^@openelement\/(element|router)(\/.*)?$/);
+  const pkgMatch = spec.match(/^@openelement\/(element|router|compiler|protocol)(\/.*)?$/);
   if (!pkgMatch) return null;
   const [, pkg, suffix] = pkgMatch;
   // The generated export map keys are bare ('document', 'router/http', '.').
@@ -128,6 +128,23 @@ function graphRootsFromGenerated(source: string): string[] {
   }
   return roots;
 }
+
+test.each([
+  '.',
+  'http',
+  'router',
+  'hono',
+  'cli/start',
+  'cli/dev',
+  'cli/build',
+  'document',
+  'vite/http',
+])('router %s loads without Native packages', (key) => {
+  // Dev is a bin command only.
+  const file = key === 'cli/dev' ? 'src/cli/dev.ts' : OPENELEMENT_EXPORT_FILES.router![key]!;
+  const { seen } = walkModuleGraph([resolve(REPO_ROOT, 'packages/router', file)]);
+  expect([...seen].filter((path) => /packages\/(element|compiler)\//.test(path))).toEqual([]);
+});
 
 test('element/html and element/authoring leaves are kernel-free', () => {
   for (const leaf of ['html.ts', 'authoring.ts']) {

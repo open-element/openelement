@@ -338,7 +338,7 @@ describe('compact leaf claim codegen', () => {
     expect(compiled.code).toContain('const __oe_loc = (line, column) =>');
     expect(compiled.code).toContain('const __oe_empty = [];');
     expect(compiled.code).toContain(
-      'function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column)',
+      'function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column, ns, retained)',
     );
     expect(compiled.code.match(/__oe_claimEl\(/g)?.length).toBeGreaterThanOrEqual(13);
     expect(compiled.code.match(/__oe_loc\(/g)?.length).toBeGreaterThanOrEqual(10);

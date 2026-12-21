@@ -11,16 +11,15 @@ The Route Mode subpaths (`@openelement/router/router`,
 at runtime. Route Mode pulls no
 Vite, Nitro, Element, or Node host dependencies into its module graph.
 
-Framework Mode authoring — the package root (`definePage`,
-`defineIslandConfig`, the action protocol) and the Element route-data types it
-re-exports — depends on the `@openelement/element` runtime. The `./document`
-subpath (the resolved-page seam used by the native serializer) is
-Framework Mode surface too: it depends on Element's trusted-HTML contract
-through the shared head-safety predicates, so it is not part of the
-Element-free Route Mode closure. Element is declared as an
-optional peer so a Route Mode install stays lean; install it explicitly when
-you import from the package root or use Framework Mode. The declarations are
-checked against that contract by a strict, isolated npm consumer.
+The root authoring API, including `definePage`, `defineIslandConfig` and
+route data types, works without Element or the openElement compiler.
+Both packages are optional peers of the published Router.
+Use `resolvePageDocument` from `@openelement/router/document` to resolve
+the title, metadata, canonical links and locale before serialization.
+
+See [Install](#install) for Native dependencies and upgrade instructions.
+
+Use `@openelement/router/vite/http` to build a request-time HTTP application with an optional browser entry.
 
 Host tooling lives behind explicit subpath exports (`./vite`, `./cli/build`,
 `./cli/start`); Vite is an optional peer, so a Route Mode install does not pull
@@ -33,7 +32,7 @@ subpath. The `./nitro-mount`
 deployment subpath instead expects the deploying application to install
 `nitro` itself: declaring it as a peer would make npm auto-place
 `nitro@3.0.0`, whose own `vite@^7` peer conflicts with the tooling's
-`vite@^8` requirement and breaks a bare `npm install`.
+`vite@>=8.1.7` requirement and breaks a bare `npm install`.
 
 The `./vite` and `./cli/*` tooling subpaths run under Node at **build
 time** — `openElement()` is invoked from the project's `vite.config.ts` and
@@ -44,7 +43,9 @@ Workers fixtures), not every runtime that can load ESM.
 
 Author pages and islands as JSX or TSX function components. A server function
 page exports its component and passes it to `definePage()` in the route
-module. Router prerenders this page by default.
+module. Use the exported name as the first argument. An inline function
+inside `definePage(...)` has no generated server renderer. Router prerenders
+this page by default.
 
 ```tsx
 // app/routes/index.tsx
@@ -84,14 +85,15 @@ client island chunks, runs SSG, and writes post-processed HTML. Use
 packages explicitly. For a leaner setup, use `openPipeline()` from the same
 Vite subpath.
 
-A Vite-mode consumer installs the host packages the tooling peers on:
+When a site configures a script for every document through `head.scripts`,
+that script can add islands after the initial render. The production client
+entry includes the lazy imports for all admitted islands once. Each island
+keeps its activation strategy. With no global script, the Router selects
+the catalogue for each response so unrelated islands can stay out of it.
 
-- `vite` (required by the facade and both CLI subpaths), and
-- `@hono/vite-dev-server` (optional peer; required only by the dev server —
-  it is loaded lazily, so `build`/`start` never resolve it, and dev mode
-  fails closed with an install hint when it is missing).
-
-Consumers install them as dev dependencies (the generated starter does this).
+Install `vite@>=8.1.7` as a dev dependency for the facade, dev and build.
+Vite serves the application assets. Remaining requests run through the
+generated fetch handler, including any configured middleware.
 
 The generated server entry itself has no HTTP-framework dependency: it
 composes on the internal WinterCG layer (#1560 — the request scope, the
@@ -193,8 +195,8 @@ import { createRouter } from '@openelement/router/router/client';
 import { createRouteMiddleware } from '@openelement/router/http';
 ```
 
-`createRequestContext()` is available from the package root. Install Element
-when importing from that entry.
+Import `createRequestContext()` from the package root. It works with Router
+alone. Native component applications also install Element and Compiler.
 
 ## Authoring API
 
@@ -244,17 +246,154 @@ surface stays free of host dependencies.
 npm install @openelement/router
 ```
 
-Route Mode only uses these subpaths and needs nothing else. Framework Mode
-(the package root) also needs Element:
+The package root and Route Mode work with this installation. Native
+applications using `@openelement/router/vite` also need Element and the
+compiler. The Starter supplies both. When upgrading an existing Native
+application, add the compiler to your development dependencies before
+running dev or build.
 
 ```bash
-npm install @openelement/router @openelement/element
+npm install @openelement/element
+npm install --save-dev @openelement/compiler vite
 ```
 
 Note that the `./vite` and `./cli/*` tooling subpaths are **build-time**
 modules — run builds through the Node-hosted `openelement` bin
 (`openelement build`) or the Vite CLI.
 For qualified request-time deployment targets, see [Nitro deploy mount](#nitro-deploy-mount).
+
+## Explicit HTTP application
+
+Install Router and Vite. An application can use an existing template library
+without the Native compiler, Element or Hono. In `vite.config.ts`, declare
+the request handler and an optional browser module.
+
+```ts
+import { httpApp } from '@openelement/router/vite/http';
+
+export default {
+  plugins: [
+    httpApp({
+      server: 'app/server.ts',
+      client: 'app/client.ts',
+      stylesheet: 'app/quote.css',
+      prerender: ['/quotes'],
+    }),
+  ],
+};
+```
+
+In `app/server.ts`, export the same handler used by the Nitro mount.
+A complete Response can carry a redirect, multiple cookies or a streaming body.
+
+```ts
+import { createRouteMiddleware } from '@openelement/router/http';
+
+const routes = createRouteMiddleware([
+  { path: '/quotes', handlers: {
+    GET: () => new Response('<a href="/quotes/42">Quote 42</a>', {
+      headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public' },
+    }),
+  } },
+  { path: '/quotes/:id', handlers: {
+    GET: (_, { params }) => Response.json({ id: params.id }),
+  } },
+]);
+
+export default ({ req }: { req: Request }) =>
+  routes(req, () => Promise.resolve(new Response(null, { status: 404 })));
+```
+
+For HTML, pass a `definePage` function to `createPageHandler` from
+`@openelement/router/document` and register its return value as GET. The
+loader can return data or a complete Response. Templates travel through
+layouts as values. Your renderer receives the final view, resolved document
+and request context and returns the HTML body. Include a module script for
+`/client.js` on pages that need it. Omit the client option for server-only
+applications.
+
+Link the optional stylesheet with `<link rel="stylesheet" href="/style.css">`.
+Vite resolves relative images from the CSS file. HTTP builds default to
+`assetsInlineLimit: 0` so even small images get separate URLs. CSS and server
+`?url` imports share Vite's `build.assetsDir`, including an empty string for
+the output root. The link works without a browser entry. Keep generated
+entry and asset names out of the public directory.
+In development the browser entry connects to Vite. CSS edits can update
+in place. A module edit can reload the page and reset unsaved form data.
+When rendering an HTML GET throws, a development error document keeps that
+connection available for the next edit. Returned Responses pass through.
+
+Run `oe dev` for development, then `oe build` and `oe start` for production.
+This entry uses explicit HTTP routes and ordinary document navigation. It
+does not scan Native route files. Keep server source out of the Vite public
+directory. Publish only `dist-public` as static assets.
+
+### Browser modules per page
+
+With `client: 'app/edit.ts'`, importing `./edit.ts?url` from a sibling
+server module gives you `/client.js` in development and production.
+To add a second entry, change the option to
+`client: ['app/edit.ts', 'app/print.ts']`. Keep the same server import.
+Vite provides TypeScript declarations for `?url` in `vite/client`.
+
+```ts
+import { createPageHandler } from '@openelement/router/document';
+import editUrl from './edit.ts?url';
+
+const edit = createPageHandler(editPage, {
+  client: editUrl,
+  render: renderDocument,
+});
+```
+
+In array mode server imports of JS or TS modules with `?url` must name a
+declared client entry. Use relative imports to reference the same files
+declared relative to the project root. The URL points to a source module
+in dev and a hashed file in production. Router supplies the module URL in
+`document.clientScripts` to the page serializer. Render each descriptor
+once with the template library's attribute escaping. Omit the page client
+for pages with no script. Complete Responses bypass the serializer.
+
+### Public HTTP pages
+
+By default every HTTP page renders on request. List concrete public paths in
+`prerender` to run anonymous GETs against the built handler in one fresh Node
+worker per build. Use `/` or clean paths such as `/quotes` and `/quotes/books`.
+Segments accept letters, numbers, hyphens, underscores and tildes. The build
+writes `index.html` under each path. GET and HEAD can use these files. On
+`oe start`, POST still reaches the application.
+
+Only list content that is identical for everyone. The handler must return
+200 with `Content-Type: text/html` (optionally `charset=utf-8`) and exactly
+`Cache-Control: public`. Other headers, including Set-Cookie and Vary, fail
+the build because a static file cannot preserve them. Static hosts set
+their own cache policy. Keep personalized pages and query-dependent output
+out of this list. A public header is the application's assertion about its
+data. Router cannot detect personal information in HTML.
+
+### Upgrading a site with islands
+
+Production HTML references a hashed client entry. Use the URL in the
+document or the emitted asset manifest. The fixed `/client/islands/client.js`
+URL serves the development build.
+
+Publish the new entry and its dependencies before switching HTML. Keep
+the previous entry and its entire import graph available while readers
+can still load that version, including during rollback. Configure retention at the
+host and revalidate HTML on each visit.
+
+### Static speculation rules
+
+For a site served at the domain root on Cloudflare Pages, set
+`speculation: 'headers'` in `openelement.config.ts`. SSG writes a shared
+`/speculation-rules.json` and a Pages `_headers` file. Reserve both names
+for the build. Deploy the verified public output with header processing
+enabled. Other hosts need equivalent response headers for HTML
+(`Speculation-Rules: "/speculation-rules.json"`) and the rules file
+(`Content-Type: application/speculationrules+json`).
+
+Ordinary links work without speculative loading. Omit the setting or use
+`false` to turn it off. The existing `true` setting embeds rules in HTML.
 
 ## License
 
@@ -282,3 +421,69 @@ Expect 405, POST and null. A 404 indicates an unmatched path. Submit a POST
 to the same URL and check for status 200 and the text `saved`.
 
 The installed `./agent-docs.json` index links to this task for the exact package version.
+
+## Offline task — Stream HTML from an HTTP page
+
+- Environment: `Fetch`
+- Entry: `@openelement/router/document`
+- Symbols: `createPageHandler`, `ReadableStream`
+
+Run this module with Node.js 24.2+ and Router installed. It needs no Vite
+plugin or Native renderer.
+
+```js
+import { definePage } from '@openelement/router';
+import { createPageHandler } from '@openelement/router/document';
+const page = definePage(() => '<main><h1>Quotes</h1>', {});
+const get = createPageHandler(page, {
+  render(first) {
+    const bytes = new TextEncoder();
+    return new ReadableStream({
+      start(controller) { controller.enqueue(bytes.encode(first)); },
+      pull(controller) {
+        controller.enqueue(bytes.encode('<p>Ready</p></main>'));
+        controller.close();
+      },
+    });
+  },
+});
+const url = new URL('https://example.org/quotes');
+const response = await get(new Request(url), { url, params: {} });
+const reader = response.body.getReader();
+const text = new TextDecoder();
+console.log(text.decode((await reader.read()).value));
+console.log(text.decode((await reader.read()).value));
+```
+
+Expect the heading first and the paragraph second at this reader. A proxy
+can buffer the response. Decide redirects and status before streaming.
+Use trusted HTML or escape data in your renderer. Forward request cancellation
+to suppliers and release them in the stream's cancel callback.
+
+For streaming islands, finish the host and its shadow template before loading
+its external module. A registered tag can upgrade later hosts while parsing.
+Keep a useful HTML link or form while the module loads. Test with scripts
+disabled and with an edit before the second section arrives.
+
+Incremental static regeneration (ISR) belongs to the application. Cache
+only complete, successful, anonymous public representations. Bypass
+personalized requests. Keep the last good snapshot if a later section fails.
+The build's `prerender` list alone does not schedule regeneration.
+
+## Offline task — Keep a form error in its own island
+
+- Environment: `Browser`
+- Entry: `@openelement/router`
+- Symbols: `fail`, `definePage`, `data-open-region`
+
+Give each repeated shadow host a unique, stable id. Put the form and its
+error message inside the same named region in that shadow tree. Use
+`method="post"` and `data-open-enhance` on the form. Return
+`fail(422, { message: 'Check quantity' })` from the action and display
+the message from `context.actionData` in the page props.
+
+Submit the second of two forms. Expect one POST and an error only in the
+second region. Check that the edited input still has its original value
+and node identity. With JavaScript off, check the full HTML response.
+If the browser navigates, verify that the response preserves the host
+ancestry and region name. Duplicate host ids make the target ambiguous.

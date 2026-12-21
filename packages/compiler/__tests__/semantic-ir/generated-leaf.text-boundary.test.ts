@@ -371,7 +371,7 @@ describe('M08 text boundary — restricted parser contexts refuse, never fall ba
     ['tbody', '<table><tbody>{props.value}</tbody></table>', /foster-parents/],
     ['tr', '<table><tbody><tr>{props.value}</tr></tbody></table>', /foster-parents/],
     ['colgroup', '<table><colgroup>{props.value}</colgroup></table>', /foster-parents/],
-    ['select', '<select><option>{props.value}</option></select>', /select family/],
+    ['select', '<select>{props.value}</select>', /select family/],
     ['svg', '<svg><text>{props.value}</text></svg>', /namespace/],
     ['math', '<math><mi>{props.value}</mi></math>', /namespace/],
     ['noscript', '<noscript><p>{props.value}</p></noscript>', /scripting flag/],

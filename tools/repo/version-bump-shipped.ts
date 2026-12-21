@@ -97,6 +97,7 @@ export type StampPoint =
   | 'workspace-member'
   | 'create-anchor'
   | 'release-state'
+  | 'abi-lock'
   | 'admitted-target'
   | 'readme-line';
 
@@ -122,7 +123,7 @@ export interface VersionBumpPlan {
   /** Version the tree carries now (from the release-line anchor, PACKAGE_CONFIGS[0]). */
   currentVersion: string;
   targetVersion: string;
-  /** Text-point edits (the eleven release-line points + lagging member stamps). */
+  /** Text-point edits (the twelve release-line points + lagging member stamps). */
   edits: VersionEdit[];
   /**
    * Every non-release-line workspace member's disposition, stamped or not —

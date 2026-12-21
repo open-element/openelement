@@ -1,14 +1,15 @@
 /** Discover compiled static components reachable from local route imports. */
-import { readFileSync } from 'node:fs';
 import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
-import { readScannedSource } from '../scan-pass.ts';
+import { createScanPass, readScannedSource } from '../scan-pass.ts';
 import { isAbsolute, relative, resolve } from 'pathe';
 import type { RouteEntry } from '../../framework.ts';
 import type { StaticComponentDecl } from '@openelement/protocol/ssg';
 import { normalizeSeparators } from '@openelement/element/build-utils';
-import { analyzeModuleSemantics } from '@openelement/compiler';
-import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
-import { readComponentDeclaration, type ComponentDeclaration } from '../component-declaration.ts';
+import {
+  readComponentDeclaration,
+  sidecarSourceFile,
+  type ComponentDeclaration,
+} from '../component-declaration.ts';
 import type { IslandStyleDeclaration } from '../island-style-declarations.ts';
 import { readPageModuleFacts } from './page-classification.ts';
 import { readPageArgument } from './page-module-source.ts';
@@ -209,10 +210,11 @@ function pageModuleStyleDeclaration(
  * the same declaration reader every other pass uses; classification owns the
  * verdict, this scan only makes sure the module is walked.
  */
-function readPageComponentSpecifier(
+async function readPageComponentSpecifier(
   route: RouteEntry,
   routeFile: string,
-): { readonly specifier: string } | undefined {
+  sources: ModuleScanSources,
+): Promise<{ readonly specifier: string } | undefined> {
   // The route scan already parsed the exact `definePage<Data>(Page)` argument
   // and carries its import binding here. Reuse that fact so this reachability
   // walk cannot disagree with the page classifier about generic calls or the
@@ -223,19 +225,14 @@ function readPageComponentSpecifier(
     // Adapter integrations and legacy tests may hand this scanner a plain
     // RouteEntry. Keep that input working through the same TypeScript parser
     // that owns the route-scan fact; do not maintain a second call-shape regex.
-    let source: string;
-    try {
-      source = readFileSync(routeFile, 'utf8');
-    } catch {
+    const source = await readScannedSource(sources, routeFile).catch(() => undefined);
+    if (source === undefined || !sources.analyzeRouterModule(source, routeFile).definePage)
       return undefined;
-    }
-    if (
-      !analyzeModuleSemantics(source, routeFile, { vocabulary: ROUTER_MODULE_VOCABULARY })
-        .definePage
-    ) {
-      return undefined;
-    }
-    argument = readPageArgument(source, route.filePath);
+    argument = readPageArgument(
+      source,
+      route.filePath,
+      sidecarSourceFile(source, routeFile, sources),
+    );
   }
   return argument?.kind === 'import' ? { specifier: argument.specifier } : undefined;
 }
@@ -245,8 +242,7 @@ export async function scanStaticComponents(
 ): Promise<StaticComponentScanResult> {
   // The caller that owns the build's compiler project passes its scan sources;
   // a direct scan gets an explicit project of its own (no module-level global, DUP-01).
-  const analyze =
-    options.sources?.analyzeRouterModule ?? createDirectScanSources().analyzeRouterModule;
+  const sources = options.sources ?? createScanPass(createDirectScanSources());
   const root = resolve(options.root);
   const routeRoot = resolve(root, options.routesDir);
   const islandRoot = resolve(root, options.islandsDir);
@@ -255,7 +251,7 @@ export async function scanStaticComponents(
     .map((route) => resolve(routeRoot, route.filePath));
   const walk = await walkModuleGraph(options.resolve, seeds, {
     maxModules: options.maxModules,
-    sources: options.sources,
+    sources,
   });
   // The walk's boundaries travel on the result — the bound stop leads, and
   // the walk's own per-module diagnostics follow — so every caller reports
@@ -283,7 +279,7 @@ export async function scanStaticComponents(
   for (const route of options.routes) {
     if (route.type !== 'page' || route.special) continue;
     const routeFile = resolve(routeRoot, route.filePath);
-    const pageFacts = readPageComponentSpecifier(route, routeFile);
+    const pageFacts = await readPageComponentSpecifier(route, routeFile, sources);
     if (pageFacts === undefined) continue;
     const target = await options.resolve.resolve(pageFacts.specifier, routeFile).catch(() => null);
     const resolved = target?.external ? undefined : target?.id.split('?', 1)[0];
@@ -310,7 +306,7 @@ export async function scanStaticComponents(
     try {
       // DUP-02: the walk already read this module through the pass; read the
       // SAME bytes again only when no pass owns the scan.
-      const scanned = await readScannedSource(options.sources, file);
+      const scanned = await readScannedSource(sources, file);
       if (scanned === undefined) continue;
       source = scanned;
     } catch {
@@ -323,11 +319,11 @@ export async function scanStaticComponents(
     // same carrier keyed by the PAGE's own tag; the route link fact resolves it
     // (see `deriveRouteDocumentStyleLinks`).
     if (inside(routeRoot, file) && !inside(islandRoot, file)) {
-      const pageDeclaration = pageModuleStyleDeclaration(source, file, root, options.sources);
+      const pageDeclaration = pageModuleStyleDeclaration(source, file, root, sources);
       if (pageDeclaration !== undefined) styleDeclarations.push(pageDeclaration);
       continue;
     }
-    const semantics = analyze(source, file);
+    const semantics = sources.analyzeRouterModule(source, file);
     const collect = !inside(routeRoot, file) && !inside(islandRoot, file);
     // A CLASS static component carries its tag in the `@element` decorator
     // (`defaultCompiledTag`); a GENERATED-lane page-local component carries it in
@@ -340,7 +336,7 @@ export async function scanStaticComponents(
     // authoritative reporter of that diagnostic, and one bad module must not
     // abort route discovery for the whole app.
     const pageLocal = collect
-      ? pageLocalDeclaration(source, file, root, '', semantics, options.sources)
+      ? pageLocalDeclaration(source, file, root, '', semantics, sources)
       : undefined;
     const tagName: string | undefined = collect
       ? (semantics.defaultCompiledTag ?? pageLocal?.declaration.tag)

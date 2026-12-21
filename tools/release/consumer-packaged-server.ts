@@ -44,6 +44,16 @@ interface ConsumerServerExercise {
   afterReady?: (baseUrl: string) => Promise<void>;
 }
 
+export function npmServerScript(mode: 'dev' | 'start'): ConsumerServerExercise['launch'] {
+  return (port) => ({
+    command: 'npm',
+    args:
+      mode === 'dev'
+        ? ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort']
+        : ['run', 'start'],
+  });
+}
+
 export async function exerciseServer(spec: ConsumerServerExercise): Promise<number> {
   const { label, cwd, probes } = spec;
   const port = await runConsumerServer(

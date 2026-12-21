@@ -1,10 +1,9 @@
 /**
  * Router build wiring for the qualify harnesses (#1472).
  *
- * All three consumers build their temporary app with the in-repo Router
- * build CLI; this module owns the build-script string, the CLI path
- * arithmetic, the build run, and the generated-artifact lookups (server entry
- * location).
+ * The app's build script selects the Router CLI. Source fixtures use the
+ * in-repo CLI path helper. Packed consumers keep the installed Starter script.
+ * Both use the same build runner and generated server entry lookup.
  */
 
 import { stat } from 'node:fs/promises';

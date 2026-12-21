@@ -12,10 +12,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { compileServerComponentModule } from '@openelement/compiler';
 import { PageErrorCode } from '../src/internal/error-codes.ts';
-import {
-  renderFunctionPage,
-  renderFunctionPageAwaited,
-} from '../src/vite/internal/server-runtime/page-render.ts';
+import { renderFunctionPage, renderFunctionPageAwaited } from '../src/internal/page-render.ts';
 import { createServerComponentSourceResolver } from '../src/vite/internal/server-component-host.ts';
 import { collectShadowClassCandidates } from '../src/vite/internal/collect-shadow-candidates.ts';
 import { createClassCandidateRegistry } from '@openelement/compiler';

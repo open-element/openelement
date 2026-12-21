@@ -4,19 +4,20 @@
  * procedure lives in the internal release procedure (not published); #1524 extends the
  * stamp to every pnpm-workspace member).
  *
- * A version bump is the ELEVEN release-line text points, the workspace-member
+ * A version bump is the TWELVE release-line text points, the workspace-member
  * version stamps, and the tracked generated outputs — not one file — and
  * hand-editing them burned two release rounds in alpha.2 and the alpha.8
  * stamp (#1515 missed the tracked generated manifest):
  *
  *   1-6.  packages/{protocol,element,compiler,router,create,ui}/package.json `version`
  *   7.    packages/create/src/version.ts `CREATE_VERSION`
- *   8.    docs/release/release-state.json `sourceVersion` and `activeTarget`
+ *   8.    docs/release/release-state.json `sourceVersion`, `maturity` and `activeTarget`
  *         (the activeTarget carries the `v` prefix)
  *   9.    tools/repo/check-release-state-machine.ts `ADMITTED_ACTIVE_TARGET`
  *         (the ONE admitted-train owner; the state-machine fixture imports it
  *         instead of re-spelling the value, so no twin stamp exists)
- *   10-11. the root README.md / README.zh.md source-tree lines
+ *   10.   ABI matrix candidate pins, filenames and mismatch expectations
+ *   11-12. the root README.md / README.zh.md source-tree lines
  *   +     every OTHER pnpm-workspace member whose `version` sits on the
  *         release line's shape (same major.minor.patch base, prerelease
  *         train) is stamped to the target from wherever it lags — the private
@@ -52,8 +53,7 @@
  *   - release-state.json `registry` dist-tags and `latestPrerelease` — they
  *     record what the REGISTRY serves, which lags the source version until
  *     the packages actually publish;
- *   - the root README npm examples and packages/create/README.md's pinned
- *     install example — they describe versions available on npm;
+ *   - the root README npm examples — they describe versions available on npm;
  *   - pnpm-lock.yaml — workspace links are recorded as `workspace:*` with no
  *     version token, so a bump normally produces no lock diff.
  *
@@ -67,6 +67,7 @@
  * constant, so there is no twin copy to stamp or to fall stale.
  */
 
+import { validateLock } from '../../tests/fixtures/abi-matrix/lock.ts';
 import { PACKAGE_CONFIGS, readConfigVersion, resolvePackageSubset } from '../lib/release-roster.ts';
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -82,6 +83,7 @@ import {
   validateVersion,
 } from './version-bump-shipped.ts';
 import {
+  ABI_LOCK,
   ADMITTED_TARGET_SOURCE,
   GENERATED_MANIFEST,
   README_SOURCE_LINES,
@@ -97,6 +99,12 @@ import {
   rewriteReadmeSourceLine,
   rewriteReleaseState,
 } from './version-bump-targets.ts';
+
+function candidateVersion(text: string): string {
+  const lock: unknown = JSON.parse(text);
+  validateLock(lock);
+  return lock.candidate.targetVersion;
+}
 
 /** Build the stamp plan without touching the filesystem beyond reads. */
 export async function planVersionBump(
@@ -167,6 +175,26 @@ export async function planVersionBump(
     rewriteReleaseState(stateBefore, currentVersion, targetVersion),
   );
 
+  const lock = await readFile(join(root, ABI_LOCK), 'utf8');
+  if (candidateVersion(lock) !== currentVersion) {
+    throw new Error(`${ABI_LOCK} must match the source version ${currentVersion}`);
+  }
+  // The fixture component has its own version, even when it coincides with the runtime.
+  const updated =
+    JSON.stringify(
+      JSON.parse(lock),
+      function (key, value) {
+        if (key === 'fileName' && this.role !== 'package') {
+          return value.replace(`-${currentVersion}.tgz`, `-${targetVersion}.tgz`);
+        }
+        if (key === 'version' && this.kind === 'component-package') return value;
+        return value === currentVersion ? targetVersion : value;
+      },
+      2,
+    ) + '\n';
+  if (candidateVersion(updated) !== targetVersion) throw new Error(`Cannot stamp ${ABI_LOCK}`);
+  pushEdit(ABI_LOCK, 'abi-lock', lock, updated);
+
   const admittedBefore = await readFile(join(root, ADMITTED_TARGET_SOURCE), 'utf8');
   pushEdit(
     ADMITTED_TARGET_SOURCE,
@@ -197,7 +225,7 @@ export async function planVersionBump(
 }
 
 /**
- * The stamp surface after a bump must all carry one version — the eleven
+ * The stamp surface after a bump must all carry one version — the twelve
  * release-line points, every release-line-shaped workspace member, the
  * tracked generated manifest — and the www source-line anchor must stay
  * derived from release bookkeeping truth (the anchor audit rides the same
@@ -233,6 +261,9 @@ export async function inconsistencyFailures(root: string, expected: string): Pro
   if (match?.[1] !== expected) {
     failures.push(`${VERSION_SOURCE}: CREATE_VERSION ${String(match?.[1])} != ${expected}`);
   }
+
+  const candidate = candidateVersion(await readFile(join(root, ABI_LOCK), 'utf8'));
+  if (candidate !== expected) failures.push(`${ABI_LOCK}: candidate ${candidate} != ${expected}`);
 
   const state = await readFile(join(root, RELEASE_STATE), 'utf8');
   let parsedState: { sourceVersion?: unknown; activeTarget?: unknown };
@@ -456,7 +487,7 @@ async function main(): Promise<void> {
     `version-bump: stamp points (release line + workspace members) + generated outputs ` +
       `consistent at ${target}. ` +
       'Still by hand (release bookkeeping, not this knob): the CHANGELOG entry. ' +
-      'Registry dist-tags, latestPrerelease, and the create README pinned example ' +
+      'Registry dist-tags and latestPrerelease ' +
       'move only when the packages actually publish.',
   );
 }

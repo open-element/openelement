@@ -13,22 +13,6 @@ if (!dev) {
     assert.doesNotMatch(source, /ships in five business days/);
   }
 }
-async function navigateReadOnlyQuote(page, url) {
-  if (!dev) return page.goto(url);
-  // WebKit can report load before Vite finishes starting the dev client.
-  const [, response] = await Promise.all([
-    page.waitForEvent(
-      'console',
-      (message) =>
-        page.url() === url &&
-        message.location().url.endsWith('/@vite/client') &&
-        message.text() === '[vite] connected.',
-    ),
-    page.goto(url),
-  ]);
-  return response;
-}
-
 for (const engine of [chromium, firefox, webkit]) {
   const browser = await engine.launch();
   try {
@@ -39,11 +23,12 @@ for (const engine of [chromium, firefox, webkit]) {
     page.on('request', (request) => {
       if (request.resourceType() === 'script') scripts.push(request.url());
     });
-    const read = await navigateReadOnlyQuote(page, `${base}/`);
+    const read = await page.goto(`${base}/`);
     assert.equal(read.status(), 200);
     assert.match(await read.text(), /Notebook ships in five business days/);
+    assert.equal(await page.locator('script:not([src]),style,[style]').count(), 0);
     if (!dev) assert.equal(scripts.length, 0);
-    const invalid = await navigateReadOnlyQuote(page, `${base}/edit?quantity=0`);
+    const invalid = await page.goto(`${base}/edit?quantity=0`);
     assert.equal(invalid.status(), 200);
     assert.match(await page.locator('main').textContent(), /Invalid quote/);
     assert.equal(await page.locator('quote-editor').count(), 0);
@@ -51,13 +36,22 @@ for (const engine of [chromium, firefox, webkit]) {
     const gate = new Promise((resolve) => {
       release = resolve;
     });
-    await page.route('**/client/islands/client.js', async (route) => {
+    // Hold all browser scripts, including content-hashed production entries.
+    const script = page.waitForRequest((request) => request.resourceType() === 'script');
+    await page.route('**/*', async (route) => {
+      if (route.request().resourceType() !== 'script') return route.continue();
       await gate;
       await route.continue();
     });
     const navigation = await page.goto(`${base}/edit`, { waitUntil: 'commit' });
     assert.equal(navigation.status(), 200);
     await page.waitForSelector('quote-editor');
+    await script;
+    assert.equal(await page.locator('script:not([src]),style,[style]').count(), 0);
+    assert.equal(
+      await page.evaluate(() => ['quote-editor'].some((tag) => customElements.get(tag))),
+      false,
+    );
     await page.locator('quote-editor').evaluate((host) => {
       window.beforeSelect = host.shadowRoot.querySelector('select');
       window.beforeOutput = host.shadowRoot.querySelector('output');

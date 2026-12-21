@@ -368,6 +368,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   if (hasPages && pageClient) {
     lines.push(`const __clientDocumentResources = (...args) => {
       const resources = __resources(...args);
+      resources.scripts.push({ type: 'module', src: import.meta.env.BASE_URL + '@vite/client' });
       resources.scripts.push({ type: 'module', src: import.meta.env.BASE_URL + ${quoteGeneratedJavaScriptValue(pageClient)} });
       return resources;
     };`);
@@ -496,12 +497,6 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   lines.push('// start CLI, e2e fixture server, Nitro production entry) shares one');
   lines.push('// composed handler.');
   lines.push('export const openElementHandler = __app.handler;');
-  if (desc.fetchMiddleware?.length) {
-    lines.push('');
-    // The dev server (@hono/vite-dev-server) reads this named export instead of
-    // the default app when middleware.use is configured (see plugin.ts).
-    lines.push('export const openElementDevFetch = __app.devFetch;');
-  }
   lines.push('');
   lines.push('export const openElementRuntimeAdapter = __app.runtimeAdapter;');
   lines.push('');

@@ -77,10 +77,15 @@ async function probe(upgraded: string[], framework: boolean) {
       const pkg = await manifest(installed(name));
       assert.equal(pkg.name, name);
       assert.equal(pkg.version, upgraded.includes(name) ? newer : PACKAGE_VERSION, name);
-      if (name === router) assert.equal(pkg.peerDependenciesMeta[element].optional, true);
+      if (name === router) {
+        assert.equal(pkg.peerDependenciesMeta[element].optional, true);
+        assert.equal(pkg.peerDependenciesMeta[compiler].optional, true);
+      }
       for (const target of edges[name]) {
         const range = (
-          name === router && target === element ? pkg.peerDependencies : pkg.dependencies
+          name === router && (target === element || target === compiler)
+            ? pkg.peerDependencies
+            : pkg.dependencies
         )[target];
         assert.equal(range, '>=' + PACKAGE_VERSION, name + ' → ' + target);
         assert(satisfies(newer, range) && !satisfies('0.0.0', range));

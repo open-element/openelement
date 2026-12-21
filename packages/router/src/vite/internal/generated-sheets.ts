@@ -212,9 +212,7 @@ export function generatedSheetsPlugin(sheets: readonly GeneratedSheet[]): Plugin
     },
     /**
      * Resolve every digest placeholder to the emitted asset's own URL —
-     * through Vite's own file-name mapping (`getFileName`), the same API the
-     * style-edge placeholder pass uses, so the framework never spells a hashed
-     * name itself.
+     * through the bundler's public file-name mapping (`getFileName`).
      */
     generateBundle(_options, bundle) {
       for (const sheet of sheets) {

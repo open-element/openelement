@@ -76,7 +76,7 @@ const COMPONENT_MANIFEST = {
 const INDEX_ROUTE = `/** @jsxImportSource @openelement/element */
 import { definePage } from '@openelement/router';
 
-function IndexPage() {
+export function IndexPage() {
   return (
     <main class='home'>
       <probe-card label='initial'></probe-card>

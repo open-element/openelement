@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { GeneratedComponentModuleAnalysis } from '@openelement/compiler';
 import ts from 'typescript';
+import { syntaxDiagnostics } from './syntax-diagnostics.ts';
 import { COMPILED_ENTRY_MARKER } from './package-component-module.ts';
 import { createRecipeForwardedValueChecker, localValueImports } from './recipe-forwarded-value.ts';
 import type { ModuleScanSources } from './scan-module-sources.ts';
@@ -390,12 +391,9 @@ function hasExplicitExport(source: ts.SourceFile, name: string): boolean {
 
 /** Only statically read ESM can prove the absence of a value export. */
 function isStaticEsm(source: ts.SourceFile): boolean {
-  const { parseDiagnostics } = source as ts.SourceFile & {
-    readonly parseDiagnostics?: readonly ts.Diagnostic[];
-  };
   if (
     !/\.(?:[jt]sx?|m[jt]s)$/.test(source.fileName) ||
-    parseDiagnostics?.length !== 0 ||
+    syntaxDiagnostics(source).length !== 0 ||
     !ts.isExternalModule(source)
   )
     return false;

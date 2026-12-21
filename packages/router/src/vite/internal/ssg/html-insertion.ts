@@ -10,7 +10,7 @@
  * untouched (insertion is idempotent).
  */
 
-import { escapeAttr } from '@openelement/element/html';
+import { escapeAttr } from '@openelement/protocol/framework';
 import { visitRenderedTags } from './rendered-html.ts';
 import type { PageIslandManifest } from './island-manifest.ts';
 

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { createDocumentStyleResources, wrapInDocument } from '@openelement/element';
 import { resolvePageDocument } from '../src/document.ts';
-import { localeFromPath } from '../src/vite/internal/server-runtime/page-render.ts';
+import { localeFromPath } from '../src/internal/page-render.ts';
 import {
   documentWrapOptionsLines,
   requestTimePageContextLines,

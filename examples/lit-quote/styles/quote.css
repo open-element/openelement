@@ -1,0 +1,28 @@
+body {
+  margin: 0;
+  background: #f4f5ef;
+  color: #172e32;
+  font: 1.125rem/1.5 system-ui, sans-serif;
+}
+
+article {
+  max-width: 26rem;
+  margin: 10vh auto;
+  padding: 2rem;
+  border-top: 4px solid #147363;
+  background: white;
+}
+
+h1 {
+  margin: 0;
+  padding-left: 2.5rem;
+  background: url('./notebook.svg?no-inline') left center / 2rem no-repeat;
+  font-size: 1.65rem;
+}
+
+
+@media print {
+  [data-print], a {
+    display: none;
+  }
+}

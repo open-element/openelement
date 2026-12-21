@@ -1,9 +1,8 @@
 /**
  * @openelement/router — dev island client plugin (#951).
  *
- * Production serves the island client entry as a built file at
- * `<base>client/islands/client.js` (cli/build-client.ts), injected into HTML
- * post-build. In dev there is no client build, so the URL used to fall
+ * Production reads a hashed client URL from the asset manifest. In dev
+ * the fixed `<base>client/islands/client.js` URL used to fall
  * through to the SSR dev server and 500 ("Import
  * 'file:///client/islands/client.js' failed") — the island entry was treated
  * as a file path that does not exist, and islands never hydrated.

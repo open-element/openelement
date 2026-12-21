@@ -3,7 +3,7 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect } from 'vitest';
+import { afterAll, beforeAll, expect, onTestFinished } from 'vitest';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { documentResponse } from '../src/vite/internal/server-runtime/wintercg.ts';
@@ -54,6 +54,7 @@ export const FUNCTION_ROUTE_SOURCE = [
 
 export async function scanOneRoute(fileName: string, source: string) {
   const dir = await mkdtemp(join(tmpdir(), 'oe-function-page-'));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, fileName), source, 'utf8');
   const routes = await scanRoutes(dir);
   expect(routes).toHaveLength(1);

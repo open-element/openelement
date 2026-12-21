@@ -3,7 +3,6 @@ import {
   normalizeVersion,
   releaseLineStarterContract,
   assertStarterIsPackageManagerNeutral,
-  DEV_SERVER_PACKAGE,
   type ReleaseLineStarterContract,
 } from './published-consumer-release-line.ts';
 import { parseArgs } from 'node:util';
@@ -18,7 +17,7 @@ import {
 import { runWithOutput } from '../lib/node-command.ts';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdir, mkdtemp, rm, writeFile, readFile, realpath } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import { prepublishAliasMain } from './published-consumer-create-alias.ts';
 import { pathToFileURL } from 'node:url';
@@ -153,15 +152,6 @@ export function runtimeOnlyStarterManifest(manifest: string): string {
   return `${JSON.stringify(runtime, null, 2)}\n`;
 }
 
-async function assertDevServerPins(
-  pluginManifest: string,
-  pins: Readonly<Record<string, string>>,
-): Promise<void> {
-  const plugin = pathToFileURL(await realpath(pluginManifest));
-  for (const [name, expected] of Object.entries(pins))
-    await assertInstalledVersion(name, plugin, expected);
-}
-
 export async function assertPublishedStarterInstall(
   appDir: string,
   version: string,
@@ -170,33 +160,18 @@ export async function assertPublishedStarterInstall(
 ): Promise<void> {
   const from = pathToFileURL(join(appDir, 'package.json'));
   for (const name of FRAMEWORK_PACKAGES) await assertInstalledVersion(name, from, version);
-  const server = release.devServer;
-  if (mode === 'development') {
-    await assertInstalledVersion('vite', from, release.pin);
-    const pluginManifest = findPackageJSON(DEV_SERVER_PACKAGE, from);
-    if (!pluginManifest) throw new Error(`Cannot resolve ${DEV_SERVER_PACKAGE} from ${appDir}`);
-    await assertDevServerPins(pluginManifest, server.pins);
-    return;
-  }
-
+  if (mode === 'development') await assertInstalledVersion('vite', from, release.pin);
   // npm keeps omitted entries in its lockfile. Check that no matching entry
   // actually exists on disk, including nested installations.
   const lock = JSON.parse(await readFile(join(appDir, 'package-lock.json'), 'utf8')) as {
     packages: Record<string, unknown>;
   };
-  const devServerNames = [DEV_SERVER_PACKAGE, 'hono', ...Object.keys(server.pins)];
+  const forbidden = new Set(['@hono/vite-dev-server', 'hono']);
+  if (mode === 'runtime-only') forbidden.add('vite');
   for (const path of Object.keys(lock.packages)) {
     const name = path.split('node_modules/').at(-1);
-    const installed = join(appDir, path, 'package.json');
-    if (!name || !devServerNames.includes(name) || !existsSync(installed)) continue;
-    if (mode === 'runtime-only') {
-      throw new Error(
-        `Runtime-only starter installed the dev-server dependency ${name} at ${path}`,
-      );
-    }
-    // npm can retain a declared devDependency when Router also names it as
-    // an optional peer. Its installed tree must still honor the release pins.
-    if (name === DEV_SERVER_PACKAGE) await assertDevServerPins(installed, server.pins);
+    if (name && forbidden.has(name) && existsSync(join(appDir, path, 'package.json')))
+      throw new Error(`${mode} starter installed unexpected dependency ${name} at ${path}`);
   }
 }
 

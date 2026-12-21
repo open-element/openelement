@@ -1,4 +1,4 @@
-import { isValidTagName } from '@openelement/element/authoring';
+import { isValidTagName } from '@openelement/protocol/island';
 import type { IslandConfig } from '../authoring-island.ts';
 import { hasControlCharacter } from './control-characters.ts';
 

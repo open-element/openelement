@@ -19,6 +19,27 @@ npm run dev
 
 上面的命令使用已发布的起步项目。如果生成的文件与示例不同，请先[预览当前源码](https://github.com/open-element/openelement/blob/main/README.zh.md#预览当前源码)，再用 pnpm 运行后续命令。[发布状态](/zh/changelog)
 
+## 从已安装的包读取离线手册
+
+在使用 Router 的项目目录里运行下面的命令。它读取这个项目实际解析到的版本，并打印一个可以离线运行的请求方法示例。需要 Node.js 和已安装的包。这里使用兼容 POSIX 的 shell。
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+const url = import.meta.resolve('@openelement/router/agent-docs.json');
+const read = file => JSON.parse(readFileSync(new URL(file, url), 'utf8'));
+const { name, version, tasks } = read(url);
+console.log(name, version);
+const task = tasks.find(t => t.symbols?.includes('createRouteMiddleware'));
+if (!task) throw Error('No matching task in this version');
+console.log(read(task.file).find(section => section.anchor === task.anchor).markdown);
+JS
+```
+
+让 Agent 先读项目的 `AGENTS.md`，再按 `entry`、`symbols` 或 `diagnostics` 查任务。把示例保存为项目中的 `.mjs` 并运行，预期输出为 `405 POST null`。更换依赖或进入子项目后重新解析索引。
+
+使用 Router 或 Compiler 的 Vite 插件需要 Vite 8.1.7 或更高版本。只处理 Fetch 请求时无需安装 Vite。
+
 ## 验证
 
 - **文件已生成。** 在新项目中打开 `app/routes/index.tsx`。

@@ -13,9 +13,7 @@ import { escapeRegExp } from '../../../tools/lib/text.ts';
 import type { QualifyBrowserName } from '../../lib/qualify-harness/drive-chromium.ts';
 import process from 'node:process';
 
-export const repoRoot = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
 export const fixtureDir = dirname(fileURLToPath(import.meta.url));
-export const PROJECT_NAME = 'third-party-web-components-app';
 
 // Each package range covers all its subpaths.
 export const THIRD_PARTY_IMPORTS = {

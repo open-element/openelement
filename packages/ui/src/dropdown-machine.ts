@@ -19,9 +19,6 @@
  * `composed: false` event's propagation path truncates at the shadow
  * boundary, so the host (or anything light-side) never sees them, while the
  * shadow root — the last node on the truncated path — does, in either phase.
- * The content's `position-anchor` half is applied lazily at `beforetoggle`
- * (the spec fires it before the open flip, so the anchor is in place before
- * the popover can become visible).
  *
  * Functions take the host explicitly — the same host the lifecycle `env`
  * provides — so the unit harness drives them without connecting an element.
@@ -48,6 +45,7 @@ type TriggerAria = {
  * names exist, so a typo is a compile error instead of a silent second slot.
  */
 type DropdownState = {
+  anchorSheet: CSSStyleSheet | undefined;
   triggerAria: TriggerAria;
   focusWired: boolean;
   connectionGeneration: number;
@@ -122,63 +120,35 @@ function syncDropdownTriggerAria(host: DropdownHost, disconnected = false): void
   }
 }
 
-export function clearDropdownTriggerAria(host: DropdownHost): void {
+export function disconnectDropdown(host: DropdownHost): void {
+  const sheet = state.read(host, 'anchorSheet', () => undefined);
+  const root = host.shadowRoot;
+  if (sheet && root) {
+    const index = root.adoptedStyleSheets.indexOf(sheet);
+    if (index !== -1) root.adoptedStyleSheets.splice(index, 1);
+    state.write(host, 'anchorSheet', undefined);
+  }
   syncDropdownTriggerAria(host, true);
 }
 
-/**
- * Assign the realm-unique anchor name and apply the HOST half (`anchor-name`).
- * Idempotent: an author-assigned name (a public property write re-entering
- * through the change channel) re-applies the same value, and the
- * instance-assigned name never changes after activation.
- *
- * The CONTENT half (`position-anchor`) is NOT applied here: a reconnect
- * re-claims the retained nodes against the compiled static seeds, and a
- * runtime-written inline style would count as an extra static attribute
- * (`OEIR_LEAF_CLAIM_MISMATCH`). The content half lives only inside the open
- * window instead — applied at `beforetoggle`, removed on close and on
- * dispose — so the closed element's static surface stays exactly the compiled
- * declaration, and the anchor is still in place before any open is
- * observable.
- */
+/* The stylesheet uses this one inherited value on the host and popover. */
 export function syncDropdownAnchor(host: DropdownHost): void {
-  if (host.anchorName === '') {
-    // #1061: every instance anchors its popover to its own host. The same
-    // counter realm serves server and client, so assignments can never
-    // collide.
-    host.anchorName = `--open-dropdown-trigger-${nextInstanceId()}`;
-  }
-  host.style.setProperty('anchor-name', host.anchorName);
-  // The content half is a CSS custom property read by the authored sheet
-  // (`.content { position-anchor: var(--oe-dropdown-anchor) }`), so setting it
-  // here covers BOTH the closed element and a rename inside the open window —
-  // and it never puts a runtime inline style on the compiled leaf, which a
-  // reconnect claim would count as an extra static attribute.
-  host.style.setProperty('--oe-dropdown-anchor', host.anchorName);
-}
-
-/**
- * Drop the content's runtime `position-anchor` so the closed element's
- * static surface matches the compiled seeds again (a reconnect re-claims the
- * retained nodes against them). Removing the LAST declaration leaves a
- * residual `style=""` attribute on this engine, and the claim counts
- * attributes, not declarations — an extra `style` member fails the seed
- * compare (`OEIR_LEAF_CLAIM_MISMATCH`). An empty declaration block therefore
- * drops the attribute itself: only an element with no inline declarations
- * left is affected, so an authored style attribute would never be touched.
- */
-function dropContentPositionAnchor(content: HTMLElement): void {
-  // The anchor identity now rides the host's custom property, so this leaf
-  // never receives one. The function stays as the single place that guarantees
-  // the compiled leaf's inline surface is empty: a stale inline style from an
-  // older build (or an engine hiccup) would otherwise fail the reconnect
-  // claim's static-seed compare.
-  if (content.hasAttribute('style')) content.removeAttribute('style');
-}
-
-export function clearDropdownPositionAnchor(host: DropdownHost): void {
-  const content = dropdownContent(host);
-  if (content !== null) dropContentPositionAnchor(content);
+  if (host.anchorName === '') host.anchorName = `--open-dropdown-trigger-${nextInstanceId()}`;
+  const root = host.shadowRoot;
+  const view = host.ownerDocument.defaultView;
+  if (!root || !view || !host.isConnected) return;
+  // WebKit can retain the old anchor when an adopted :host rule is edited
+  // in place. Prepare the new rule before adoption, keeping author data out
+  // of the CSS source.
+  const previous = state.read(host, 'anchorSheet', () => undefined);
+  const sheet = new view.CSSStyleSheet();
+  sheet.insertRule(':host {}');
+  const rule = sheet.cssRules[0] as CSSStyleRule;
+  rule.style.setProperty('--oe-dropdown-anchor', host.anchorName);
+  const index = previous ? root.adoptedStyleSheets.indexOf(previous) : -1;
+  if (index === -1) root.adoptedStyleSheets.push(sheet);
+  else root.adoptedStyleSheets.splice(index, 1, sheet);
+  state.write(host, 'anchorSheet', sheet);
 }
 
 /** True when the focus event's composed path runs through this popover's content. */
@@ -225,19 +195,7 @@ function watchDropdownFocusReturn(host: DropdownHost): void {
     const toggle = event as ToggleEvent;
     const content = event.target;
     if (!(content instanceof HTMLElement) || content !== dropdownContent(host)) return;
-    if (toggle.newState === 'closed') {
-      // The open window ends at the SYNCHRONOUS closed flip: the popover's
-      // state is observable as closed from here, while the queued toggle
-      // task can land later — dropping the runtime content anchor here
-      // keeps the closed element's static surface (which a reconnect
-      // re-claims against the compiled seeds) clean the moment the close
-      // is observable.
-      dropContentPositionAnchor(content);
-      return;
-    }
     if (toggle.newState !== 'open') return;
-    // The anchor identity already lives on the host's custom property, so an
-    // open needs no write on this compiled leaf.
     state.write(host, 'popoverHadFocus', false);
     state.write(host, 'previouslyFocused', deepActiveElement());
   };
@@ -245,16 +203,10 @@ function watchDropdownFocusReturn(host: DropdownHost): void {
     const toggle = event as ToggleEvent;
     const content = event.target;
     if (!(content instanceof HTMLElement) || content !== dropdownContent(host)) return;
-    // Toggle events are QUEUED tasks: the task for a close that happened before
-    // a disconnect can land AFTER the reconnect claim and re-drop the content
-    // half the new connection just re-seeded (observed: activation cleared the
-    // residue and this stale task wrote `style=""` back). The drop is therefore
-    // gated on the connection generation the listener was wired for, so a task
-    // from a dead connection is a no-op.
+    // Ignore queued work from an earlier connection.
     if (state.read(host, 'connectionGeneration', () => 0) !== generation) return;
     if (host.isConnected) syncDropdownTriggerAria(host);
     if (toggle.newState !== 'closed') return;
-    dropContentPositionAnchor(content);
     const hadFocus = state.read(host, 'popoverHadFocus', () => false);
     const previous = state.read(host, 'previouslyFocused', () => null as HTMLElement | null);
     state.write(host, 'previouslyFocused', null);
@@ -331,12 +283,6 @@ export function activateDropdown(host: DropdownHost): void {
   // outlived its connection cannot mutate the fresh claim.
   disposeDropdownFocusWiring(host);
   state.write(host, 'connectionGeneration', state.read(host, 'connectionGeneration', () => 0) + 1);
-  // A reconnect re-claims the retained nodes against the compiled static
-  // seeds, and a disconnect can leave the runtime content half behind (no
-  // closed beforetoggle fires on a detached root). Activation therefore
-  // starts from the seed surface: the closed element carries no inline style,
-  // and the open window re-applies it at beforetoggle.
-  clearDropdownPositionAnchor(host);
   syncDropdownAnchor(host);
   watchDropdownFocusReturn(host);
   if (host.isConnected) syncDropdownTriggerAria(host);

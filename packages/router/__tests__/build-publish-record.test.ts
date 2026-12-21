@@ -95,10 +95,12 @@ async function breakPage(root: string): Promise<void> {
 import { definePage } from '@openelement/router';
 
 export function HomePage() {
-  throw new Error('audit S5-01 render failure');
+  return <main>broken</main>;
 }
 
-export default definePage(HomePage, { head: { title: 'publish record fixture' } });
+export default definePage(HomePage, {
+  head: () => { throw new Error('audit S5-01 render failure'); },
+});
 `,
   );
 }
@@ -137,6 +139,7 @@ test(
     await breakPage(root);
     const failed = run('packages/router/src/cli/build.ts', [], root);
     expect(failed.status, 'the broken page must fail the build').not.toBe(0);
+    expect(failed.stdout + failed.stderr).toContain('audit S5-01 render failure');
     // Phase 1 already rewrote dist; the previous record must not survive to
     // certify a snapshot this failed build did not produce.
     expect(existsSync(join(dist, 'publish-manifest.json'))).toEqual(false);

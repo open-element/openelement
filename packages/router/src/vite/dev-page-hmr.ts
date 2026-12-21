@@ -1,14 +1,12 @@
 import ts from 'typescript';
+import { syntaxDiagnostics } from './internal/syntax-diagnostics.ts';
 import type { ErrorPayload } from 'vite';
 import type { RouteEntry } from './framework.ts';
 
 // Keep the working document during incomplete saves. Vite displays the
 // parser error directly instead of requesting a page known to fail SSR.
 export function pageSyntaxError(file: ts.SourceFile): ErrorPayload['err'] | undefined {
-  const { parseDiagnostics } = file as ts.SourceFile & {
-    readonly parseDiagnostics?: readonly ts.Diagnostic[];
-  };
-  const error = parseDiagnostics?.[0];
+  const error = syntaxDiagnostics(file)[0];
   if (!error && file.statements.length) return;
   const { line, character } = file.getLineAndCharacterOfPosition(error?.start ?? 0);
   return {
@@ -104,6 +102,9 @@ export function pageTextEdit(
 export const DEV_PAGE_CLIENT = 'client/open-page-hmr.js';
 export const pageClientCode = `
 if (import.meta.hot) {
+  if (document.body?.hasAttribute('data-open-error')) {
+    import.meta.hot.on('open:ssr-retry', () => location.reload());
+  }
   import.meta.hot.on('open:page-text', ({path, tags, from, to, layout}) => {
     const base = import.meta.env.BASE_URL;
     const raw = location.pathname;

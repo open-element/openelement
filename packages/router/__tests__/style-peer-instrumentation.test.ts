@@ -75,7 +75,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { afterAll, expect, test } from 'vitest';
+import { afterAll, expect, onTestFinished, test } from 'vitest';
 import { PresetErrorCode } from '../src/internal/error-codes.ts';
 import { createUnocssTestApp } from './unocss-test-app.ts';
 
@@ -176,9 +176,8 @@ interface Trace {
 
 /** The probe: plan → integration → a real Vite build through its own plugins. */
 const PROBE = `
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const root = process.argv[2];
 const config = JSON.parse(process.argv[3]);
@@ -276,7 +275,7 @@ for (const method of ['compileComponents', 'compileDocument']) {
 // both sheet modules the way the generated client entry does.
 
 const { build } = await import(${JSON.stringify(import.meta.resolve('vite'))});
-const scratch = mkdtempSync(join(tmpdir(), 'oe-a15-probe-entry-'));
+const scratch = dirname(reportFile);
 const entryFile = join(scratch, 'entry.mjs');
 writeFileSync(
   entryFile,
@@ -361,6 +360,7 @@ function probe(root: string, config: ProbeConfig): Trace {
  */
 function bareRoot(): string {
   const root = mkdtempSync(join(tmpdir(), 'oe-a15-bare-app-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(root, 'package.json'), '{"name":"a15-bare-app","type":"module"}\n', 'utf8');
   return root;
 }

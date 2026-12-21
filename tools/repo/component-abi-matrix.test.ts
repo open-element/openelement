@@ -21,10 +21,18 @@
  */
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createScratchFixture } from './component-abi-matrix-test-helpers.ts';
 import { COMPONENT_ABI_DIAGNOSTIC } from '../../packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts';
 import {
@@ -47,6 +55,7 @@ import {
 import {
   ArtifactUnavailableError,
   candidateKey,
+  createCandidateTree,
   describeCandidate,
   parseArgs,
   type CandidateState,
@@ -625,13 +634,17 @@ describe('candidate artifact keys', () => {
     expect(first).toContain(base.version);
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   function candidateRepo() {
     const repo = scratch();
-    // A hook may export the caller's Git directory and index, overriding -C.
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
-    );
-    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { env });
+    // Setup, candidate discovery and replay must all see the fixture's own Git state.
+    for (const key of Object.keys(process.env)) {
+      if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
+    }
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args]);
     git('init', '--quiet');
     mkdirSync(join(repo, 'packages/element'), { recursive: true });
     writeFileSync(
@@ -662,6 +675,66 @@ describe('candidate artifact keys', () => {
     );
     expect(() => describeCandidate(repo, lock)).toThrow('does not match locked target');
   });
+
+  test('candidate overlays distinguish links from files and skip embedded repositories', () => {
+    const { repo, git } = candidateRepo();
+    git('init', '--quiet', 'nested');
+    mkdirSync(join(repo, 'source'));
+    const file = join(repo, 'source/extra');
+    writeFileSync(file, 'first');
+    const link = join(repo, 'link');
+    symlinkSync('source', link, 'dir');
+    const before = describeCandidate(repo, lock);
+    expect(before.untrackedFiles).toEqual(['link', 'source/extra']);
+    writeFileSync(file, 'second');
+    const changed = describeCandidate(repo, lock);
+    expect(changed.overlayKey).not.toBe(before.overlayKey);
+    unlinkSync(link);
+    symlinkSync('nested', link, 'dir');
+    expect(describeCandidate(repo, lock).overlayKey).not.toBe(changed.overlayKey);
+  });
+
+  test('replays staged, untracked and linked paths without copying nested repositories', () => {
+    const { repo, git } = candidateRepo();
+    git('init', '--quiet', 'nested');
+    writeFileSync(join(repo, 'added.txt'), 'staged');
+    git('add', 'added.txt');
+    writeFileSync(join(repo, 'added.txt'), 'edited');
+    mkdirSync(join(repo, 'source'));
+    writeFileSync(join(repo, 'source/data'), 'draft');
+    symlinkSync('source', join(repo, 'link'), 'dir');
+    symlinkSync('missing', join(repo, 'dangling'), 'file');
+    const outside = scratch();
+    symlinkSync(outside, join(repo, 'outside'), 'dir');
+    const candidate = describeCandidate(repo, lock);
+    writeFileSync(join(outside, 'ignored'), 'outside the candidate');
+    const tree = createCandidateTree(repo, candidate, scratch(), lock);
+    expect(readlinkSync(join(tree, 'link'))).toBe('source');
+    expect(readlinkSync(join(tree, 'dangling'))).toBe('missing');
+    expect(readlinkSync(join(tree, 'outside'))).toBe(outside);
+    expect(readFileSync(join(tree, 'link/data'), 'utf8')).toBe('draft');
+    expect(readFileSync(join(tree, 'added.txt'), 'utf8')).toBe('edited');
+    expect(existsSync(join(tree, 'nested'))).toBe(false);
+    expect(describeCandidate(tree, lock).overlayKey).toBe(candidate.overlayKey);
+  });
+
+  test.each(['large.txt', 'draft.txt', 'link'])(
+    'rejects stale candidate bytes when %s changes before replay',
+    (file) => {
+      const { repo } = candidateRepo();
+      writeFileSync(join(repo, 'draft.txt'), 'original');
+      symlinkSync('draft.txt', join(repo, 'link'), 'file');
+      const candidate = describeCandidate(repo, lock);
+      const path = join(repo, file);
+      if (file === 'link') {
+        unlinkSync(path);
+        symlinkSync('large.txt', path, 'file');
+      } else writeFileSync(path, 'changed');
+      expect(() => createCandidateTree(repo, candidate, scratch(), lock)).toThrow(
+        /candidate overlay changed/,
+      );
+    },
+  );
 
   test('the overlay key covers the entire patch beyond the default subprocess buffer', () => {
     const { repo, git } = candidateRepo();
@@ -719,6 +792,15 @@ describe('matrix failure classification (UNRUN is never PASS)', () => {
     expect(classification.exitCode).toBe(3);
     expect(classification.exitCode).not.toBe(0);
     expect(classification.reason).toContain('npm registry unreachable');
+  });
+
+  test('an offline artifact miss is unavailable, not a corrupt archive', () => {
+    const error = new OfflineCacheIncompleteError('element-a20', 'stale');
+    expect(classifyMatrixFailure(error)).toEqual({
+      status: 'UNRUN',
+      exitCode: 3,
+      reason: error.message,
+    });
   });
 
   test('an invalid lock is a usage failure (exit 2), other failures exit 1', () => {

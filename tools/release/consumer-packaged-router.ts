@@ -3,8 +3,8 @@
  *
  * Two contracts are proven against the final tarballs, never workspace source:
  *
- *  1. Route Mode (`@openelement/router/router`, `/http`, `/router/client`)
- *     installs and typechecks with Element and Hono absent, `strict`, and
+ *  1. Route Mode, document rendering and the Nitro mount
+ *     installs and typechecks with Compiler, Element and Hono absent, `strict`, and
  *     `skipLibCheck: false` on the supported TypeScript floor (5.9.3).
  *  2. Framework Mode (the package root) installs Element alongside Router,
  *     typechecks the documented root with the same strict settings, and
@@ -14,12 +14,23 @@
  * URLPattern types are Router-owned per `route-table.ts`, not a DOM-lib
  * version assumption.
  */
-import { CONSUMER_NPM_FLAGS, runConsumerOrThrow } from './consumer-packaged-process.ts';
-import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
+import { packedMixedConsumer } from './consumer-packaged-mixed.ts';
+import { packedLitConsumer } from './consumer-packaged-lit.ts';
+import {
+  assertRouterPeersAbsent,
+  repoRoot,
+  runConsumerOrThrow,
+} from './consumer-packaged-process.ts';
+import {
+  installPacked,
+  type PackedAppTarball,
+  packedFileSpecs,
+  resolvePackedAppTarballs,
+} from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 
 const tarballs = await resolvePackedAppTarballs([
@@ -28,7 +39,7 @@ const tarballs = await resolvePackedAppTarballs([
   '@openelement/protocol',
   '@openelement/compiler',
 ]);
-const [router, , protocol, compiler] = tarballs;
+const [router, element, protocol, compiler] = tarballs;
 
 const STRICT_TSCONFIG = {
   compilerOptions: {
@@ -41,34 +52,24 @@ const STRICT_TSCONFIG = {
   },
 };
 
-async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
+async function strictConsumer(tmp: string, framework: boolean, hono?: string) {
+  await mkdir(tmp);
+  // Route Mode receives Protocol transitively, without either Native peer.
   await writeFile(
     join(tmp, 'package.json'),
-    JSON.stringify(
-      {
-        name: 'openelement-router-route-mode-consumer',
-        private: true,
-        type: 'module',
-        dependencies: {
-          '@openelement/router': `file:${router.path}`,
-          ...(hono && { hono }),
-        },
-        devDependencies: { typescript: '5.9.3' },
-        // The packed router's REGULAR transitive workspace pins (#1557:
-        // protocol, compiler) have no published copy before release day, and
-        // Route Mode must keep Element absent (it ships as a peer in the
-        // packed manifest) — overrides redirect only those two, installing
-        // nothing by themselves.
-        overrides: {
-          '@openelement/protocol': `file:${protocol.path}`,
-          '@openelement/compiler': `file:${compiler.path}`,
-        },
-      },
-      null,
-      2,
-    ),
+    JSON.stringify({
+      private: true,
+      type: 'module',
+      dependencies: { ...packedFileSpecs(framework ? tarballs : [router]), ...(hono && { hono }) },
+      devDependencies: { typescript: '5.9.3' },
+      overrides: packedFileSpecs([protocol]),
+    }),
   );
-  await runConsumerOrThrow('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
+  await installPacked(tmp, framework ? tarballs : [router, protocol]);
+}
+
+async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
+  await strictConsumer(tmp, false, hono);
   const manifest = JSON.parse(
     await readFile(join(tmp, 'node_modules/@openelement/router/package.json'), 'utf8'),
   );
@@ -115,13 +116,27 @@ if (await post.text() !== 'ok') throw new Error('POST mismatch');
     await runConsumerOrThrow('node', ['adapter.ts'], tmp);
     return;
   }
-  await writeFile(
-    join(tmp, 'tsconfig.json'),
-    JSON.stringify({ ...STRICT_TSCONFIG, include: ['route-mode.ts'] }, null, 2),
-  );
+  await writeFile(join(tmp, 'tsconfig.json'), JSON.stringify(STRICT_TSCONFIG));
   await writeFile(
     join(tmp, 'route-mode.ts'),
-    `import { URLPatternRouter, type RouteRecord } from '@openelement/router/router';
+    `import { createRequestContext, defineConfig, definePage, type LoaderContext } from '@openelement/router';
+const context = createRequestContext({request: new Request('https://example.test/items/42?view=full')});
+if (context.searchParams.get('view') !== 'full') throw new Error('request context failed');
+const config = defineConfig({});
+const loader = (ctx: LoaderContext) => ctx.request.url;
+void config; void definePage; void loader;
+import { createPageHandler } from '@openelement/router/document';
+import { createOpenElementNitroHandler } from '@openelement/router/nitro-mount';
+const serve = createOpenElementNitroHandler<{ price: number }>({
+  handler: (req, context) => {
+    const price: number | undefined = context?.env?.price;
+    // @ts-expect-error The host binding retains its declared type.
+    const text: string | undefined = context?.env?.price;
+    return Response.json({ url: req.url, price });
+  },
+});
+void serve; void createPageHandler;
+import { URLPatternRouter, type RouteRecord } from '@openelement/router/router';
 import { createRouteMiddleware } from '@openelement/router/http';
 import { createRouter, type RouterInstance } from '@openelement/router/router/client';
 const records: RouteRecord[] = [{ path: '/items/:id', methods: ['GET'] }];
@@ -138,7 +153,10 @@ void createRouter; void typedOnly;
   );
   await writeFile(
     join(tmp, 'route-mode.mjs'),
-    `import { URLPatternRouter } from '@openelement/router/router';
+    `import './route-mode.ts';
+import { defineIslandConfig } from '@openelement/router';
+defineIslandConfig({root:'shadow'});
+import { URLPatternRouter } from '@openelement/router/router';
 import { createRouteMiddleware } from '@openelement/router/http';
 const table = new URLPatternRouter([{ id: 'item', path: '/items/:id', methods: ['GET'] }]);
 const match = table.resolve(new URL('https://example.test/items/42?view=full'), '', 'GET');
@@ -165,18 +183,15 @@ try {
 console.log('packed Router Route Mode PASS');
 `,
   );
-  for (const absent of [
-    'node_modules/@openelement/element',
-    'node_modules/hono',
-    'node_modules/@hono/vite-dev-server',
-    'node_modules/preact',
-    'node_modules/lit',
-    'node_modules/@lit-labs/ssr',
-  ]) {
-    if (existsSync(join(tmp, absent))) {
-      throw new Error(`Route Mode installed optional runtime: ${absent}`);
-    }
-  }
+  assertRouterPeersAbsent(tmp, [
+    '@openelement/element',
+    '@openelement/compiler',
+    'hono',
+    '@hono/vite-dev-server',
+    'preact',
+    'lit',
+    '@lit-labs/ssr',
+  ]);
   await runConsumerOrThrow('node', ['node_modules/typescript/bin/tsc'], tmp);
   const output = await runConsumerOrThrow('node', ['route-mode.mjs'], tmp);
   if (!output.includes('packed Router Route Mode PASS')) {
@@ -185,29 +200,12 @@ console.log('packed Router Route Mode PASS');
 }
 
 async function frameworkRootConsumer(tmp: string): Promise<void> {
-  await writeFile(
-    join(tmp, 'package.json'),
-    JSON.stringify(
-      {
-        name: 'openelement-router-root-consumer',
-        private: true,
-        type: 'module',
-        dependencies: packedFileSpecs(tarballs),
-        devDependencies: { typescript: '5.9.3' },
-      },
-      null,
-      2,
-    ),
-  );
-  await writeFile(
-    join(tmp, 'tsconfig.json'),
-    JSON.stringify({ ...STRICT_TSCONFIG, include: ['root.ts', 'delivery-check.d.ts'] }, null, 2),
-  );
-  // The documented root: Framework Mode authoring. Element must resolve for
-  // these declarations; the consumer installs it exactly as the README says.
+  await strictConsumer(tmp, true);
+  await writeFile(join(tmp, 'tsconfig.json'), JSON.stringify(STRICT_TSCONFIG));
+  // Native applications install both peers alongside Router.
   await writeFile(
     join(tmp, 'root.ts'),
-    `import { createRequestContext, definePage } from '@openelement/router';
+    `import { createRequestContext, defineIslandConfig, definePage, type IslandDeliveryStrategy } from '@openelement/router';
 import type {
   FunctionPageComponent,
   LoaderContext,
@@ -225,70 +223,74 @@ const context = createRequestContext({
   request: new Request('https://example.test/items/42?view=full'),
   params: { id: '42' },
 });
-if (context.path !== '/items/42') throw new Error('request context failed');
+if (context.path !== '/items/42' || context.searchParams.get('view') !== 'full') throw new Error('request context failed');
+const delivery = {
+  load: undefined, idle: undefined, visible: undefined, only: undefined, none: undefined,
+  media: '(min-width: 48rem)',
+} satisfies Record<IslandDeliveryStrategy, string | undefined>;
+for (const hydrate of Object.keys(delivery) as IslandDeliveryStrategy[]) {
+  const media = delivery[hydrate];
+  const result = defineIslandConfig({ hydrate, media });
+  if (result.hydrate !== hydrate || result.media !== media) throw new Error('delivery mismatch: ' + hydrate);
+}
 `,
   );
-  await runConsumerOrThrow('npm', ['install', ...CONSUMER_NPM_FLAGS], tmp);
   if (!existsSync(join(tmp, 'node_modules/@openelement/element'))) {
     throw new Error('Framework Mode root did not install the declared Element peer');
   }
-  // The declaration bundler keeps this tuple private. Check a copy in the same
-  // lexical scope without exposing it or changing the installed package. Its
-  // imports are package specifiers resolved by the consumer's TypeScript.
-  const delivery = await readFile(
-    join(tmp, 'node_modules/@openelement/router/src/internal/island-media.d.ts'),
-    'utf8',
-  );
-  await writeFile(
-    join(tmp, 'delivery-check.d.ts'),
-    `${delivery}
-type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
-  (<T>() => T extends B ? 1 : 2) ? true : false;
-type Assert<T extends true> = T;
-type DeliveryStrategies = Assert<Equal<
-  typeof ISLAND_DELIVERY_STRATEGIES,
-  readonly ['load', 'idle', 'visible', 'only', 'none', 'media']
->>;
-`,
-  );
   await runConsumerOrThrow('node', ['node_modules/typescript/bin/tsc'], tmp);
-  await writeFile(
-    join(tmp, 'root.mjs'),
-    `import { createRequestContext } from '@openelement/router';
-const context = createRequestContext({ request: new Request('https://example.test/items/42?view=full') });
-if (context.path !== '/items/42' || context.searchParams.get('view') !== 'full') throw new Error('request context failed');
-console.log('packed Router Framework Mode root PASS');
-`,
-  );
-  const output = await runConsumerOrThrow('node', ['root.mjs'], tmp);
-  if (!output.includes('packed Router Framework Mode root PASS')) {
-    throw new Error('Framework Mode root probe did not run');
-  }
+  await runConsumerOrThrow('node', ['root.ts'], tmp);
 }
 
-const routeModeTmp = await mkdtemp(join(tmpdir(), 'openelement-packed-router-routemode-'));
-const rootTmp = await mkdtemp(join(tmpdir(), 'openelement-packed-router-root-'));
+// Each consumer has its own dependency tree. Never install in the common parent.
+const root = await mkdtemp(join(tmpdir(), 'oe-packed-router-'));
+async function example(name: string) {
+  const dir = join(root, name);
+  await cp(join(repoRoot, 'examples', name), dir, {
+    recursive: true,
+    filter: (path) =>
+      !['node_modules', 'dist', 'dist-public', '.output', '.nitro'].includes(basename(path)),
+  });
+  return dir;
+}
+
+async function installExample(dir: string, ...packages: PackedAppTarball[]) {
+  await installPacked(dir, packages, {
+    args: ['--prefer-offline', ...packages.map(({ path }) => path)],
+  });
+}
+
 try {
-  await routeModeConsumer(routeModeTmp);
-  console.log(`Packed Router Route Mode passed for ${PACKAGE_VERSION} without Element.`);
-  // Exercise the floor and the host-selected version independently.
-  for (const version of ['5.0.0', router.importValues.hono]) {
-    const tmp = await mkdtemp(join(tmpdir(), 'openelement-packed-hono-'));
-    try {
-      await routeModeConsumer(tmp, version);
-      const installed = JSON.parse(
-        await readFile(join(tmp, 'node_modules/hono/package.json'), 'utf8'),
-      );
-      console.log(
-        `Packed Router adapter passed with Hono ${installed.version} (requested ${version}).`,
-      );
-    } finally {
-      await rm(tmp, { recursive: true, force: true });
-    }
+  await routeModeConsumer(join(root, 'route'));
+  console.log(
+    `Packed Router Route Mode passed for ${PACKAGE_VERSION} without Element or Compiler.`,
+  );
+  for (const [i, version] of ['5.0.0', router.importValues.hono].entries()) {
+    const tmp = join(root, 'hono-' + i);
+    await routeModeConsumer(tmp, version);
+    const installed = JSON.parse(
+      await readFile(join(tmp, 'node_modules/hono/package.json'), 'utf8'),
+    );
+    console.log(
+      `Packed Router adapter passed with Hono ${installed.version} (requested ${version}).`,
+    );
   }
-  await frameworkRootConsumer(rootTmp);
+  const lit = await example('lit-quote');
+  await installExample(lit, protocol, router);
+  const deployed = join(root, 'nitro');
+  await mkdir(deployed);
+  await packedLitConsumer(lit, deployed);
+
+  const mixed = await example('mixed-quote');
+  const author = join(mixed, 'author');
+  const app = join(mixed, 'app');
+  await installExample(author, protocol, compiler);
+  await runConsumerOrThrow('node', ['build.js'], author);
+  await installExample(app, protocol, element, router);
+  await packedMixedConsumer(app);
+
+  await frameworkRootConsumer(join(root, 'framework'));
   console.log(`Packed Router Framework Mode root passed for ${PACKAGE_VERSION} with Element.`);
 } finally {
-  await rm(routeModeTmp, { recursive: true }).catch(() => undefined);
-  await rm(rootTmp, { recursive: true }).catch(() => undefined);
+  await rm(root, { recursive: true, force: true });
 }

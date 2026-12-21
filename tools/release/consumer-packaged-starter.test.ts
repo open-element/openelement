@@ -2,15 +2,11 @@ import {
   readPackedStarterManifest,
   stagePackedStarterDependencies,
 } from './consumer-packaged-starter-setup.ts';
-import {
-  formatPnpmOverrides,
-  readStarterPnpmOverrides,
-  STARTER_DEV_SERVER_PNPM_OVERRIDES,
-} from './starter-pnpm-config.ts';
+import { parse } from 'yaml';
 import { pathToFileURL } from 'node:url';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { assertUiLabBuildArtifacts } from './consumer-packaged-ui-app-build-assertions.ts';
 import {
@@ -23,7 +19,7 @@ test.each([
   { label: 'starter', appliance: false },
   { label: 'UI appliance', appliance: true },
 ])(
-  'packed $label rewires its dependencies and keeps the shipped overrides',
+  'packed $label rewires its dependencies and pins only the candidate archives',
   async ({ appliance }) => {
     const tmp = await mkdtemp(join(tmpdir(), 'packed-starter-manifest-'));
     try {
@@ -40,11 +36,6 @@ test.each([
         '@acme/utility-widget': 'file:../widget packs~1/widget.tgz',
       };
       await mkdir(starter);
-      await writeFile(
-        join(starter, 'pnpm-workspace.yaml'),
-        formatPnpmOverrides(STARTER_DEV_SERVER_PNPM_OVERRIDES),
-      );
-
       await stagePackedStarterDependencies(
         { starter, tarballFor },
         { ...manifest, dependencies: appliance ? withWidget : { ...manifest.dependencies } },
@@ -63,14 +54,15 @@ test.each([
         devDependencies: manifest.devDependencies,
         scripts: manifest.scripts,
       });
-      expect(await readStarterPnpmOverrides(starter, 'Packed starter')).toEqual({
-        ...STARTER_DEV_SERVER_PNPM_OVERRIDES,
-        '@openelement/router': `file:${tarballFor('@openelement/router')}`,
-        '@openelement/element': `file:${tarballFor('@openelement/element')}`,
-        '@openelement/protocol': `file:${tarballFor('@openelement/protocol')}`,
-        '@openelement/compiler': `file:${tarballFor('@openelement/compiler')}`,
-        ...(appliance && { '@openelement/ui': `file:${tarballFor('@openelement/ui')}` }),
-      });
+      expect(parse(await readFile(join(starter, 'pnpm-workspace.yaml'), 'utf8')).overrides).toEqual(
+        {
+          '@openelement/router': `file:${tarballFor('@openelement/router')}`,
+          '@openelement/element': `file:${tarballFor('@openelement/element')}`,
+          '@openelement/protocol': `file:${tarballFor('@openelement/protocol')}`,
+          '@openelement/compiler': `file:${tarballFor('@openelement/compiler')}`,
+          ...(appliance && { '@openelement/ui': `file:${tarballFor('@openelement/ui')}` }),
+        },
+      );
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }

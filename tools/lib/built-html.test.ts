@@ -21,6 +21,7 @@ import {
   findTagsNamed,
   hasAttribute,
   highlightedCodeText,
+  inlineResource,
 } from './built-html.ts';
 
 test('highlighted commands preserve text across nested spans and reject other elements', () => {
@@ -180,4 +181,21 @@ test('raw text cannot introduce tags or consume a later real tag as a comment', 
     '<script>const s = "<!--";</script><style>b::after{content:"<a>"}</style><a>real</a>';
   expect(findTags(html).map((tag) => tag.name)).toEqual(['script', 'style', 'a']);
   expect(findTags('<script>const s = "<a>fake</a>"')).toEqual([]);
+});
+
+test('external-only pages reject inline resources and ignore text examples', () => {
+  for (const html of [
+    '<script type="speculationrules">{}</script>',
+    '<script src=" "></script>',
+    '<script src="/client.js">unexpected()</ScRiPt >',
+    '<style></style>',
+    '<b STYLE="">',
+    '<button onClick=send()>',
+    '<img src=" data:image/png,x">',
+    '<img srcset="/small.png 1x, data:image/png,x 2x">',
+    '<a href="javascript:run()">',
+  ])
+    expect(inlineResource(findTags(html)), html).toBeDefined();
+  const external = '<script src="/client.js"> \n </script><textarea><b style="x"></textarea>';
+  expect(inlineResource(findTags(external))).toBeUndefined();
 });

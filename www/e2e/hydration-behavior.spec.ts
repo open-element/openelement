@@ -57,6 +57,9 @@ test.describe('compiled activation on shipped islands', () => {
   test('theme binding patches the existing DSD node in place', async ({ page }) => {
     await waitForHydratedSearch(page);
 
+    // The global theme script already admits every activation. Keep that
+    // inventory in the shared client module across document navigations.
+    await expect(page.locator('script[type="application/open-islands+json"]')).toHaveCount(0);
     const button = page.getByRole('button', { name: 'Toggle theme' });
     const ssrButton = await button.elementHandle();
     expect(ssrButton).not.toBeNull();
@@ -98,7 +101,7 @@ test.describe('compiled activation on shipped islands', () => {
     test(`search remembers a trusted activation before the client entry on ${route}`, async ({
       page,
     }) => {
-      const entry = await holdScript(page, '**/client/islands/client.js');
+      const entry = await holdScript(page, '**/client/islands/client-*.js');
       const trigger = page.getByRole('button', { name, exact: true });
       const dialog = page.getByRole('dialog', { name, exact: true });
       try {

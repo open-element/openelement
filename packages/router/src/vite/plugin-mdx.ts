@@ -101,21 +101,6 @@ export function mdxPlugin(options: OpenMdxPluginOptions = {}): Plugin {
   let command: 'build' | 'serve' = 'build';
   /** This composition's active slot registration revocation. */
   let revokeScanLowering: (() => void) | undefined;
-  /**
-   * The last dev server this instance served. A Vite restart reuses the plugin
-   * instance and runs the replacement server's `configureServer` BEFORE the
-   * outgoing server's `closeBundle`, so the close path must attribute itself to
-   * the right server (the plugin-watch restart rule).
-   */
-  let lastDevServer: ViteDevServer | undefined;
-  /**
-   * The Vite ENVIRONMENTS belonging to {@linkcode lastDevServer}. The
-   * `closeBundle` hook runs once per closing environment and its plugin context
-   * names that environment (`this.environment`), so environment identity is the
-   * exact server attribution — see `closeBundle`. It is the one attribution
-   * that works for a watch-disabled dev server, whose `NoopWatcher` exposes no
-   * boolean `closed` flag (audit RK-07).
-   */
   let lastDevEnvironments: ReadonlySet<object> | undefined;
 
   // This plugin is the ONE publisher of the lowering slot: composing it is the
@@ -178,7 +163,6 @@ export function mdxPlugin(options: OpenMdxPluginOptions = {}): Plugin {
     },
 
     configureServer(server: ViteDevServer) {
-      lastDevServer = server;
       // The server's close identity: `closeBundle` runs per closing environment,
       // and only the environments recorded here belong to the LAST server.
       lastDevEnvironments = new Set<object>(Object.values(server.environments));
@@ -192,40 +176,9 @@ export function mdxPlugin(options: OpenMdxPluginOptions = {}): Plugin {
       // closed. The next pass's `buildStart` re-arms, and the next composition's
       // own publish replaces the registration.
       if (command !== 'serve') return;
-      // A DEV server's release is attributed to the LAST server this instance
-      // served, so a restart's outgoing close cannot revoke the registration the
-      // replacement just published (its `configResolved`/`configureServer` ran
-      // before this hook).
-      //
-      // Attribution is by ENVIRONMENT IDENTITY first (audit RK-07): Vite calls
-      // this hook once per environment of the server being closed, and the
-      // hook's plugin context names it (`this.environment`). That is the only
-      // exact attribution for a watch-disabled dev server: Vite's `NoopWatcher`
-      // (`server.watch: null`) exposes no boolean `closed`, and after a restart
-      // BOTH the outgoing and the replacement server carry that shape — reading
-      // the missing flag as "not closed" returned before every revocation, so a
-      // closed watch-disabled server kept the active lowering (and a later scan
-      // lowered `.mdx` through that closed composition's captured root). An
-      // outgoing restart server's environments are not in this set, so its
-      // close is skipped.
-      //
-      // The watcher flag stays as the fallback for a caller that drives the
-      // hook without a Vite plugin context (a host, a test): a chokidar watcher
-      // that is provably open is a superseded close; a watcher with no boolean
-      // flag cannot prove anything, so the close is treated as attributable and
-      // released conservatively — the same conservative fallback the core
-      // plugin applies to a flag-less watcher (`plugin-watch.ts`).
-      const closingEnvironment = (this as { environment?: object } | undefined)?.environment;
-      if (lastDevServer !== undefined) {
-        if (closingEnvironment !== undefined && lastDevEnvironments !== undefined) {
-          if (!lastDevEnvironments.has(closingEnvironment)) return;
-        } else {
-          const closed = (lastDevServer.watcher as unknown as { closed?: unknown }).closed;
-          if (typeof closed === 'boolean' && closed !== true) return;
-        }
-        lastDevServer = undefined;
-        lastDevEnvironments = undefined;
-      }
+      const environment = this?.environment;
+      if (environment && lastDevEnvironments && !lastDevEnvironments.has(environment)) return;
+      lastDevEnvironments = undefined;
       revokeScanLowering?.();
       revokeScanLowering = undefined;
     },

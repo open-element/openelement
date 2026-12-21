@@ -1,9 +1,9 @@
 /**
  * tools/repo/version-bump.test.ts — stamp contract (#1415, #1508, #1524).
  *
- * The dry run is the acceptance surface: it must report exactly the four
+ * The dry run is the acceptance surface: it must report exactly the six
  * package manifests, the CREATE_VERSION anchor, the release-state bookkeeping
- * pair, the admitted-train owner constant, and the two README source-tree
+ * pair, the ABI lock, the admitted-train owner constant, and the two README source-tree
  * lines — plus every release-line-shaped workspace member that
  * lags the train (#1524), and the generated-output preview. `--write` is
  * exercised against copies of the tree pieces the knob owns (never the live
@@ -20,6 +20,7 @@ import {
   resolvePackageSubset,
 } from '../lib/release-roster.ts';
 import {
+  ABI_LOCK,
   ADMITTED_TARGET_SOURCE,
   GENERATED_MANIFEST,
   isReleaseLineShape,
@@ -123,12 +124,17 @@ test('version-bump: the release-state rewriter moves bookkeeping, never registry
   const state = `{
   "sourceVersion": "1.0.0-alpha.2",
   "activeTarget": "v1.0.0-alpha.2",
+  "maturity": "alpha",
   "registry": { "latest": "0.43.3", "alpha": "1.0.0-alpha.2" },
   "latestPrerelease": { "version": "1.0.0-alpha.2", "state": "complete" }
 }`;
   const rewritten = rewriteReleaseState(state, '1.0.0-alpha.2', '1.0.0-alpha.3');
   expect(rewritten).toContain('"sourceVersion": "1.0.0-alpha.3"');
   expect(rewritten).toContain('"activeTarget": "v1.0.0-alpha.3"');
+  const beta = rewriteReleaseState(state, '1.0.0-alpha.2', '1.0.0-beta.1');
+  expect(JSON.parse(beta).maturity).toBe('beta');
+  expect(JSON.parse(beta).registry).toEqual(JSON.parse(state).registry);
+  expect(JSON.parse(rewriteReleaseState(beta, '1.0.0-beta.1', '1.0.0')).maturity).toBe('stable');
   // The registry-facing fields stay at the published version by design.
   expect(rewritten).toContain('"alpha": "1.0.0-alpha.2"');
   expect(rewritten).toContain('"version": "1.0.0-alpha.2"');
@@ -204,7 +210,7 @@ test('version-bump: dry run reports every point against the live tree', async ()
     readConfigVersion(await readFile(join(repoRoot, PACKAGE_CONFIGS[0]), 'utf8')),
   );
   expect(plan.currentVersion !== target).toBeTruthy();
-  // The eleven release-line points: six configs + anchor + release-state +
+  // The twelve release-line points: six configs + anchor + release-state + ABI lock +
   // the admitted-train owner constant + two README lines. The state-machine
   // fixture imports the owner constant, so no twin stamp point exists.
   expect(
@@ -213,6 +219,7 @@ test('version-bump: dry run reports every point against the live tree', async ()
     ...PACKAGE_CONFIGS,
     VERSION_SOURCE,
     RELEASE_STATE,
+    ABI_LOCK,
     ADMITTED_TARGET_SOURCE,
     ...README_SOURCE_LINES.map((line) => line.path),
   ]);
@@ -284,13 +291,13 @@ test('version-bump: consistency check reports the points that lag', async () => 
   ).toEqual(laggingNow);
   // A different expected version reports every stamp point: 6 configs + anchor
   // + state sourceVersion/activeTarget + admitted owner + two READMEs +
-  // generated manifest = 13, plus every member riding the tree's train (the
+  // ABI lock + generated manifest = 14, plus every member riding the tree's train (the
   // #1524 stamps — none can carry a 9.9.9 target); the www anchor audit is
   // expected-version-independent, so it adds nothing here on a healthy tree.
   const allMembers = await planVersionBump(repoRoot, '9.9.9');
   const trainMembers = allMembers.members.filter((member) => member.status !== 'skipped').length;
   const failures = await inconsistencyFailures(repoRoot, '9.9.9');
-  expect(failures.length).toEqual(13 + trainMembers);
+  expect(failures.length).toEqual(14 + trainMembers);
   // The skipped (non-release-line) fixtures stay exempt from the stamp check.
   expect(allMembers.members.some((member) => member.status === 'skipped')).toBeTruthy();
   expect(
@@ -331,6 +338,12 @@ async function writePackageConfigs(root: string, version: string) {
 }
 async function writeReleaseFixture(root: string, version: string) {
   await writePackageConfigs(root, version);
+  const lock = await readFile(join(repoRoot, ABI_LOCK), 'utf8');
+  await mkdir(join(root, ABI_LOCK, '..'), { recursive: true });
+  await writeFile(
+    join(root, ABI_LOCK),
+    lock.replaceAll(JSON.parse(lock).candidate.targetVersion, version),
+  );
   await mkdir(join(root, 'packages/create/src'), { recursive: true });
   await writeFile(join(root, VERSION_SOURCE), `export const CREATE_VERSION = '${version}';\n`);
   await mkdir(join(root, 'docs/release'), { recursive: true });
@@ -348,6 +361,27 @@ async function writeReleaseFixture(root: string, version: string) {
   await mkdir(join(root, 'packages/ui/src'), { recursive: true });
   await writeFile(join(root, GENERATED_MANIFEST), `{\n  "version": "${version}"\n}`);
 }
+
+test('version-bump: a matching component version stays independent of the candidate runtime', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'opx-test-'));
+  try {
+    await writeReleaseFixture(root, '1.0.0');
+    const plan = await planVersionBump(root, '1.0.1');
+    const edit = plan.edits.find((item) => item.point === 'abi-lock')!;
+    const { artifacts } = JSON.parse(edit.after);
+    expect(artifacts['component-package-a20']).toMatchObject({
+      version: '1.0.0',
+      runtimePin: '1.0.1',
+      outputs: [{ fileName: 'acme-leaf-kit-1.0.0.tgz' }],
+    });
+    expect(artifacts['element-a20'].outputs[0].fileName).toBe('openelement-element-1.0.1.tgz');
+    for (const [id, artifact] of Object.entries(JSON.parse(edit.before).artifacts)) {
+      if (id.endsWith('-a18')) expect(artifacts[id]).toEqual(artifact);
+    }
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
 
 test('version-bump: per-package subset stamps only the selected manifests (T7)', async () => {
   expect(resolvePackageSubset([' router ', '@openelement/ui', 'router'])).toEqual([
@@ -459,7 +493,7 @@ test('version-bump: a write against a fixture tree moves every release-line poin
     await writeReleaseFixture(root, version);
 
     const plan = await planVersionBump(root, next);
-    expect(plan.edits.length).toEqual(11);
+    expect(plan.edits.length).toEqual(12);
     for (const edit of plan.edits) {
       await writeFile(join(root, edit.path), edit.after, 'utf8');
     }
@@ -522,7 +556,7 @@ test('version-bump: workspace members ride the stamp on a fixture tree (#1524)',
     );
 
     const plan = await planVersionBump(root, next);
-    // Eleven release-line points + the lagging workspace root (#1534) + the
+    // Twelve release-line points + the lagging workspace root (#1534) + the
     // one lagging member. The admitted train is stamped in its ONE owner
     // module; the state-machine fixture imports it and is never edited.
     expect(plan.edits.map((edit) => edit.path)).toEqual([
@@ -531,6 +565,7 @@ test('version-bump: workspace members ride the stamp on a fixture tree (#1524)',
       'www/package.json',
       VERSION_SOURCE,
       RELEASE_STATE,
+      ABI_LOCK,
       ADMITTED_TARGET_SOURCE,
       ...README_SOURCE_LINES.map((line) => line.path),
     ]);

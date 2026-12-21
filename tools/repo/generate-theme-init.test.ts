@@ -126,7 +126,7 @@ function expectContractFacts(
 ): void {
   const theme = resolveThemePreference(preference, prefersLight);
   expect(document.attributes.get('data-theme'), 'data-theme').toBe(theme);
-  expect(document.documentElement.style.colorScheme, 'colorScheme').toBe(theme);
+  expect(document.documentElement.style).toEqual({});
   // The control's three-state marker is the preference alphabet, normalized by
   // the contract accessor — not a shell-local `saved === 'light'`/`'dark'` copy.
   expect(document.documentElement.dataset.themeMode, 'data-theme-mode').toBe(preference);

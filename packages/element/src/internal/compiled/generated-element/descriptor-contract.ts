@@ -114,8 +114,8 @@ export interface GeneratedElementDescriptor<P extends object = Record<string, un
    *
    * - value shape — a declared string `value` property is the form value
    *   source; an optional declared boolean `required` enables the valueMissing
-   *   mirror and an optional declared boolean non-reflecting `disabled`
-   *   enables the fieldset-enabled state.
+   *   mirror and an optional declared boolean `disabled` may reflect to
+   *   the native attribute. Fieldset changes never write the authored row.
    * - button shape — no declared `value` row: the element stays form-associated
    *   (`form.elements` membership, external `form=<id>` association) but
    *   publishes no form value, makes no validity claim and maps no reset or

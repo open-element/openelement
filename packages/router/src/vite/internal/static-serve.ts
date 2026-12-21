@@ -11,7 +11,7 @@
  * mount.
  */
 
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import mime from 'mime';
 import { pathToFileURL } from 'node:url';
 import { basename, extname, join, normalize, relative, resolve } from 'pathe';
@@ -98,30 +98,45 @@ export function isPrivateArtifactRequest(distDir: string, pathname: string): boo
     if (isMalformedUrlError(err)) return false;
     throw err;
   }
+  return inspectStatic(distDir, decoded).kind === 'private';
+}
+
+// A dynamic URL usually has no static spelling. Probe for presence before
+// canonicalizing the tree. Never cache a miss or authorize a read from it.
+function inspectStatic(distDir: string, decoded: string) {
   const normalized = normalize(`/${decoded.replace(/^\/+/, '')}`);
   const firstSegment = normalized.replace(/^\/+/, '').split(SEP)[0] ?? '';
-  if (firstSegment.toLowerCase() === PRIVATE_ARTIFACT_DIR) return true;
+  if (firstSegment.toLowerCase() === PRIVATE_ARTIFACT_DIR) return { kind: 'private' } as const;
+
+  const base = resolve(distDir);
+  const candidates = staticFileCandidatesFrom(decoded).filter((candidate) => {
+    const path = resolve(join(base, candidate));
+    return isWithin(base, path) && existsSync(path);
+  });
+  if (!candidates.length) return { kind: 'miss' } as const;
 
   let root: string;
   try {
-    root = normalize(realpathSync(resolve(distDir)));
+    root = normalize(realpathSync(base));
   } catch {
-    return false;
+    return { kind: 'miss' } as const;
   }
   const privateRoot = privateArtifactRoot(root);
-  if (privateRoot === null) return false;
-  for (const candidate of staticFileCandidatesFrom(decoded)) {
-    const filePath = resolve(join(root, candidate));
-    if (!isWithin(root, filePath)) continue;
-    let realPath: string;
-    try {
-      realPath = normalize(realpathSync(filePath));
-    } catch {
-      continue;
+  if (privateRoot !== null) {
+    // A private alias rejects the entire request, even if an earlier
+    // spelling would otherwise serve a public file.
+    for (const candidate of candidates) {
+      const filePath = resolve(join(root, candidate));
+      if (!isWithin(root, filePath)) continue;
+      try {
+        if (isWithin(privateRoot, normalize(realpathSync(filePath))))
+          return { kind: 'private' } as const;
+      } catch {
+        continue;
+      }
     }
-    if (isWithin(privateRoot, realPath)) return true;
   }
-  return false;
+  return { kind: 'candidates', root, candidates } as const;
 }
 
 /**
@@ -180,26 +195,18 @@ function tryStaticOutcome(
   pathname: string,
   publicFiles?: PublicFiles,
 ): StaticOutcome {
-  let candidates: string[];
+  let decoded: string;
   try {
-    candidates = staticFileCandidates(pathname);
+    decoded = decodeRequestPath(pathname);
   } catch (err) {
     if (isMalformedUrlError(err)) {
       return { kind: 'response', response: new Response('Bad Request', { status: 400 }) };
     }
     throw err;
   }
-  // The private namespace is decided before any candidate is read. The same
-  // predicate is applied again to each candidate's realpath below: the first
-  // call is the boundary's own answer, the second is the point-of-read check
-  // that a symlink swapped between the two cannot bypass.
-  if (isPrivateArtifactRequest(distDir, pathname)) return { kind: 'private' };
-  let root: string;
-  try {
-    root = normalize(realpathSync(resolve(distDir)));
-  } catch {
-    return { kind: 'miss' };
-  }
+  const inspected = inspectStatic(distDir, decoded);
+  if (inspected.kind !== 'candidates') return inspected;
+  const { root, candidates } = inspected;
   const privateRoot = privateArtifactRoot(root);
   for (const candidate of candidates) {
     const filePath = resolve(join(root, candidate));
@@ -291,7 +298,7 @@ export function tryErrorDocument(
  * takes a Nitro v3 event ({ req, env? }) and resolves to the Response.
  */
 export interface RequestTimeServerModule {
-  default?: (event: { req: Request; env?: Record<string, string> }) => Promise<Response>;
+  default?: (event: { req: Request; env?: Record<string, unknown> }) => Promise<Response>;
   isRequestTimePath?: (pathname: string) => boolean;
 }
 

@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { publicQuote } from './quote-snapshot.js';
+import current from './dist/server/index.js';
+import candidate from './candidate/server/index.js';
+
+async function check(serve, path, total) {
+  const response = await serve({ req: new Request('http://localhost' + path) });
+  assert.equal(response.status, 200, path);
+  const body = await response.text();
+  const html = body.replace(/<!--[\s\S]*?-->/g, '');
+  const totals = [...html.matchAll(/>Total: (\d+)</g)].map((match) => Number(match[1]));
+  assert.deepEqual(totals, path.startsWith('/stream/') ? [total, total] : [total], path);
+  return body;
+}
+
+await check(current, '/lit/2', 20);
+const tags = ['quote-lines', 'quote-total'];
+const definitions = tags.map((tag) => customElements.get(tag));
+assert(definitions.every(Boolean));
+await Promise.all([
+  check(current, '/stream/3', 30),
+  check(candidate, '/lit/2', 34),
+  check(candidate, '/stream/3', 51),
+  check(current, '/4', 40),
+  check(candidate, '/4', 68),
+]);
+await check(current, '/lit/2', 20);
+await check(current, '/2', 20);
+tags.forEach((tag, index) => assert.equal(customElements.get(tag), definitions[index]));
+
+// Documents can request either build's modules throughout a rollout or rollback.
+const retained = new Map();
+async function revision(directory, serve) {
+  const manifest = JSON.parse(await readFile(directory + '/publish-manifest.json', 'utf8'));
+  assert.equal(manifest.complete, true);
+  const paths = new Set();
+  for (const { path, sha256 } of manifest.files) {
+    if (!path.endsWith('.js')) continue;
+    const bytes = await readFile(directory + '/' + path);
+    assert.equal(hash('sha256', bytes), sha256, path);
+    if (retained.has(path)) assert.equal(retained.get(path), sha256, path);
+    retained.set(path, sha256);
+    paths.add('/' + path);
+  }
+
+  let renders = 0;
+  const cache = publicQuote(
+    (args) => {
+      renders++;
+      return serve(args);
+    },
+    'http://localhost',
+    { shareStreams: true },
+  );
+  return async (total) => {
+    const html = await check(({ req }) => cache.handle(req, assert.fail), '/stream/2', total);
+    assert.equal(renders, 1, directory);
+    const entries = Array.from(html.matchAll(/ (?:data-entry|src)="([^"]+)"/g), (m) => m[1]);
+    assert.equal(new Set(entries).size, 3);
+    for (const entry of entries) assert(paths.has(entry), entry);
+    return html;
+  };
+}
+
+const original = await revision('dist', current);
+const next = await revision('candidate', candidate);
+const [first, second] = await Promise.all([original(20), next(34)]);
+assert.equal(await next(34), second);
+assert.equal(await original(20), first);

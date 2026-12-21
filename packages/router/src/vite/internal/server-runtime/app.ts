@@ -15,7 +15,7 @@
  * The generated entry still owns route wiring: it imports the route modules,
  * emits the per-route GET/POST/404 wiring, registers components through the
  * guard, and re-exports the factory results under the contract names the
- * consumers read (`default` app, `openElementHandler`, `openElementDevFetch`,
+ * consumers read (`default` app, `openElementHandler`,
  * `openElementRuntimeAdapter`, `__setRequestTimeClientScript`).
  *
  * Imports stay on the kernel-free leaves: element/logger,
@@ -32,16 +32,13 @@ import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream
 import type { LayoutPlan } from '@openelement/protocol/ssg';
 import type { ClientIslandAsset } from '@openelement/protocol/client-assets';
 import type { ClientScriptDescriptor } from '../../../loading/module/nonce.ts';
-import {
-  ISLAND_CATALOGUE_SCRIPT_TYPE,
-  resolveDocumentIslandCatalogue,
-} from '../ssg/document-island-catalogue.ts';
+import { resolveDocumentIslandCatalogue } from '../ssg/document-island-catalogue.ts';
 import { contextTags, scanRenderedTags } from '../ssg/rendered-html.ts';
 import { createActionBodyLimit } from './action-runtime.ts';
 import { createLayoutRuntime, createStatusHtml } from './document-runtime.ts';
 import type { LayoutRuntime, StatusHtmlRenderer } from './document-runtime.ts';
-import { createPagePropsRuntime } from './page-render.ts';
-import type { PagePropsRuntime } from './page-render.ts';
+import { createPagePropsRuntime } from '../../../internal/page-render.ts';
+import type { PagePropsRuntime } from '../../../internal/page-render.ts';
 import { createNativePageRenderer } from './renderer-runtime.ts';
 import type {
   NativePageRendererDeps,
@@ -113,10 +110,6 @@ export interface GeneratedApp {
    * configured (#858).
    */
   handler: (request: Request, context?: { env?: unknown; platform?: unknown }) => Promise<Response>;
-  /** Dev-server boundary export, present only with `middleware.use` (#858). */
-  devFetch?: {
-    fetch: (request: Request, env: unknown, executionContext: unknown) => Promise<Response>;
-  };
   /** Deployment adapter record (`openElementRuntimeAdapter`). */
   runtimeAdapter: Record<string, unknown>;
   /** Per-path page handler table the generated GET/POST wiring populates. */
@@ -143,12 +136,12 @@ export interface GeneratedApp {
     entryPreloads?: readonly string[],
   ): void;
   /** wrapInDocument `scripts` descriptors for the rendered document (#951). */
-  clientScriptDescriptors(html?: string, executableHead?: string): ClientScriptDescriptor[];
+  clientScriptDescriptors(html?: string, executableHead?: string): BootstrapScript[];
   clientDocumentResources(
     html?: string,
     executableHead?: string,
   ): {
-    scripts: ClientScriptDescriptor[];
+    scripts: BootstrapScript[];
     entryPreloads?: readonly string[];
   };
   locales: readonly string[];
@@ -164,11 +157,12 @@ export interface GeneratedApp {
 
 const DATA_SCRIPT_TYPES = new Set([
   'application/json',
-  ISLAND_CATALOGUE_SCRIPT_TYPE,
   'application/ld+json',
   'importmap',
   'speculationrules',
 ]);
+
+type BootstrapScript = ClientScriptDescriptor & { islandTags?: string[] };
 
 type TagAttributes = ReadonlyMap<string, string>;
 
@@ -288,7 +282,14 @@ function documentClientFacts(
       canRunElementScript(name, attributes);
     return !authoredCode;
   };
+  // A global head script can introduce any host. In that case scanning a
+  // large document cannot narrow the catalogue.
+  if (executableHead && !authoredCode) {
+    const complete = scanRenderedTags(executableHead, inspectScript);
+    authoredCode ||= !complete;
+  }
   if (
+    !authoredCode &&
     html !== undefined &&
     (needsWalk.test(html) || [...islands].some((tag) => !tag.includes('-')))
   ) {
@@ -298,10 +299,6 @@ function documentClientFacts(
       if (inOpenShadow && attributes?.get('id')) fragments = true;
       return inspectScript(name, attributes);
     });
-    authoredCode ||= !complete;
-  }
-  if (executableHead && !authoredCode) {
-    const complete = scanRenderedTags(executableHead, inspectScript);
     authoredCode ||= !complete;
   }
   return { observed, enhanced, fragments, authoredCode, opaque };
@@ -333,10 +330,7 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
   let requestTimeIslands: Readonly<Record<string, ClientIslandAsset>> | undefined;
   let requestTimeEntryPreloads: readonly string[] = [];
   const fetchMiddleware = config.fetchMiddleware ?? [];
-  const clientScriptDescriptors = (
-    html?: string,
-    executableHead?: string,
-  ): ClientScriptDescriptor[] => {
+  const clientScriptDescriptors = (html?: string, executableHead?: string): BootstrapScript[] => {
     const src = config.devClientScriptSrc || requestTimeClientScriptSrc;
     if (!src) return [];
     const islands = config.devClientScriptSrc ? devIslandTags : requestTimeIslandTags;
@@ -356,13 +350,7 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
       facts.observed,
       facts.authoredCode || facts.opaque || facts.enhanced,
     );
-    if (
-      catalogue.length === 0 &&
-      !Object.values(requestTimeIslands).some((asset) => asset.activation)
-    )
-      return [module];
-    const code = JSON.stringify(catalogue).replaceAll('<', '\\u003c');
-    return [{ type: ISLAND_CATALOGUE_SCRIPT_TYPE, code }, module];
+    return catalogue.length ? [{ ...module, islandTags: catalogue }] : [module];
   };
 
   // The composed handler contract (#858): fetch middleware
@@ -384,18 +372,6 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
     app,
     requestScope: app.requestScope,
     handler,
-    ...(fetchMiddleware.length > 0
-      ? {
-          devFetch: {
-            // The dev server (@hono/vite-dev-server) reads this named export
-            // instead of the default app when middleware.use is configured
-            // (see plugin.ts); it adapts the (request, env, executionCtx) call
-            // shape onto the same composed handler every other runtime uses.
-            fetch: (request: Request, env: unknown, executionContext: unknown) =>
-              handler(request, { env: env || {}, platform: executionContext }),
-          },
-        }
-      : {}),
     runtimeAdapter: {
       ...createRuntimeAdapter({ name: 'openelement', fetch: handler }),
     },

@@ -140,11 +140,12 @@ function extension(path: string): string {
  */
 export function findCustomElementsManifestViolations(
   packageName: string,
-  packed: Uint8Array | undefined,
+  members: ReadonlyMap<string, Uint8Array>,
   expected: Buffer,
 ): ArtifactViolation[] {
   if (packageName !== '@openelement/ui') return [];
   const relative = 'custom-elements.json';
+  const packed = members.get(relative);
   if (!packed) {
     return [
       {
@@ -166,7 +167,17 @@ export function findCustomElementsManifestViolations(
       },
     ];
   }
-  return [];
+  const { modules } = JSON.parse(expected.toString('utf8'));
+  return modules.flatMap(({ path }: { path: string }) =>
+    path.endsWith('.js') && members.has(path)
+      ? []
+      : [
+          {
+            path: packageName + '/' + relative,
+            message: 'Custom Elements Manifest points to a missing JavaScript module: ' + path,
+          },
+        ],
+  );
 }
 
 function dependencyName(specifier: string): string | null {

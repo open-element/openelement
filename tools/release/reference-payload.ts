@@ -8,9 +8,8 @@ import {
   type BrowserEntryGraphArtifact,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import { readViteClientManifest } from '../../packages/router/src/vite/client-asset-manifest.ts';
-import { ISLAND_CATALOGUE_SCRIPT_TYPE } from '../../packages/router/src/vite/internal/ssg/document-island-catalogue.ts';
 import type { PageIslandManifest } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
-import { attributeValue, findScriptElements, findTagsNamed } from '../lib/built-html.ts';
+import { attributeValue, findTags, inlineResource } from '../lib/built-html.ts';
 import { readBrowserEntryGraph } from '../lib/browser-entry-graph-reader.ts';
 import {
   type ClientManifestRecord,
@@ -63,48 +62,33 @@ interface ByteSizes {
   brotli: number;
 }
 
-function documentScripts(html: string) {
-  // This is the reference starter's emitted HTML. Fail if it starts shipping
-  // inline code, whose gzip transfer cannot be separated from the HTML. Both
-  // channels read the ONE built-HTML parser (audit S5-03), so a serializer
-  // swap that keeps the document meaningful cannot silently change a gate's
-  // answer.
+function documentScripts(html: string, bootstrap: string) {
+  // Inline bytes cannot be separated from the compressed HTML transfer.
+  const elements = findTags(html);
+  const resource = inlineResource(elements);
+  if (resource) throw new Error(`Reference home has an inline ${resource}`);
   const urls = new Set<string>();
-  const activations = new Map<string, string>();
-  let hasCatalogue = false;
-  for (const script of findScriptElements(html)) {
-    const type = attributeValue(script, 'type')?.toLowerCase();
-    if (type === ISLAND_CATALOGUE_SCRIPT_TYPE) {
-      if (hasCatalogue) throw new Error('Reference home has two island catalogues');
-      hasCatalogue = true;
-      const rows: unknown = JSON.parse(script.content);
-      if (!Array.isArray(rows)) throw new Error('Reference home island catalogue must be an array');
-      for (const row of rows) {
-        if (
-          !Array.isArray(row) ||
-          typeof row[0] !== 'string' ||
-          typeof row[2] !== 'string' ||
-          activations.has(row[0])
-        ) {
-          throw new Error('Reference home island catalogue has an invalid or duplicate activation');
-        }
-        activations.set(row[0], row[2]);
-      }
-      continue;
+  const selected = new Set<string>();
+  for (const script of elements) {
+    if (script.name !== 'script') continue;
+    const src = attributeValue(script, 'src')!;
+    urls.add(src);
+    const tags = attributeValue(script, 'data-oe-islands');
+    if (tags === undefined) continue;
+    if (src !== bootstrap || selected.size) throw new Error('Unexpected island selection');
+    for (const tag of tags.split(' ')) {
+      if (!tag || selected.has(tag)) throw new Error('Invalid or duplicate island selection');
+      selected.add(tag);
     }
-    if (type && !['module', 'text/javascript', 'application/javascript'].includes(type)) continue;
-    const src = attributeValue(script, 'src');
-    if (src) urls.add(src);
-    else if (script.content.trim())
-      throw new Error('Reference home has executable inline JavaScript');
   }
-  for (const link of findTagsNamed(html, 'link')) {
+  for (const link of elements) {
+    if (link.name !== 'link') continue;
     if (attributeValue(link, 'rel')?.toLowerCase() !== 'modulepreload') continue;
     const href = attributeValue(link, 'href');
     if (!href) throw new Error('Reference home has a modulepreload without href');
     urls.add(href);
   }
-  return { urls, activations };
+  return { urls, selected };
 }
 
 export function referencePayloadUrls(
@@ -126,7 +110,7 @@ export function referencePayloadUrls(
 
   const graph = clientImportGraph(viteManifest);
   const bootstrap = clientChunkUrl(browserArtifact.entry.chunkFile);
-  const { urls: htmlRoots, activations } = documentScripts(html);
+  const { urls: htmlRoots, selected } = documentScripts(html, bootstrap);
   if (!htmlRoots.has(bootstrap)) throw new Error('Reference home is missing its client bootstrap');
   const urlByTag = new Map(
     browserArtifact.islands.map(({ tag, chunkFile }) => [tag, clientChunkUrl(chunkFile)]),
@@ -136,12 +120,17 @@ export function referencePayloadUrls(
       activationChunkFile ? [[tag, clientChunkUrl(activationChunkFile)] as const] : [],
     ),
   );
-  for (const [tag, url] of activations) {
-    if (expectedActivations.get(tag) !== url) {
+  const activations = new Map<string, string>();
+  const all = selected.size === 1 && selected.has('*');
+  if (all && !expectedActivations.size) throw new Error('No document activations for wildcard');
+  for (const tag of all ? expectedActivations.keys() : selected) {
+    const url = expectedActivations.get(tag);
+    if (!url || !graph.get(bootstrap)?.dynamic.includes(url)) {
       throw new Error(`Reference home island activation is missing from the client graph: ${tag}`);
     }
+    activations.set(tag, url);
   }
-  const islandUrls = new Set(urlByTag.values());
+  const islandUrls = new Set([...urlByTag.values(), ...expectedActivations.values()]);
   for (const island of activeIslands) {
     if (
       urlByTag.get(island.tagName) !== island.chunkUrl ||

@@ -208,3 +208,21 @@ test('#1455: every five-entry permutation preserves the maximal tail-preferred c
   }
   check([]);
 });
+
+test('fallback keeps the longest chain containing the focused row across a distant move', () => {
+  const { doc, parent, entries, tail } = fixture(7);
+  const editor = doc.createElement('input');
+  (entries[1]!.nodes[1] as FElement).appendChild(editor);
+  Object.defineProperty(parent, 'getRootNode', { value: () => ({ activeElement: editor }) });
+  const moved = new Set<FNode>();
+  const insert = parent.insertBefore.bind(parent);
+  parent.insertBefore = (node, reference) => {
+    moved.add(node);
+    return insert(node, reference);
+  };
+  // [0,2,3,4,5,6] is longer, but would detach the editor. Keep [0,1,5,6].
+  const next = [0, 2, 3, 4, 1, 5, 6].map((i) => entries[i]!);
+  reconcileEachEntries(next, parent, tail, entries);
+  expect(parent.childNodes).toEqual([...next.flatMap((entry) => entry.nodes), tail]);
+  expect(moved).toEqual(new Set(entries.slice(2, 5).flatMap((entry) => entry.nodes)));
+});

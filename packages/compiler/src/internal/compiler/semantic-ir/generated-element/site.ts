@@ -296,9 +296,8 @@ export function admitGeneratedElementSite(
  * - **value shape** — `formAssociated: true` plus the ordinary declared string
  *   `value` property, which is the form value source. Optional declared boolean
  *   `required`/`disabled` properties enable the required→valueMissing mirror
- *   and the fieldset-disabled state. A reflected `disabled` row is refused
- *   because the shell deliberately writes the property, not the attribute, so
- *   the fieldset/authored state stays reversible (#1226).
+ *   and the fieldset-disabled state. An authored `disabled` property may
+ *   reflect to the native attribute. The fieldset callback never writes it.
  * - **button shape** — `formAssociated: true` without a declared `value` row
  *   (the open-button contract): the element stays form-associated (it is listed
  *   in `form.elements` and an external `form=<id>` association resolves), but
@@ -358,12 +357,11 @@ function admitGeneratedElementForm(
     ];
   }
   const disabled = byName.get('disabled');
-  if (disabled?.reflect) {
+  if (disabled?.reflect && disabled.attribute !== 'disabled') {
     return [
       refuse(
         declarationByName.get('disabled')?.node ?? defaultExport,
-        'the form property "disabled" must not reflect to its attribute: the fieldset/authored ' +
-          'disabled state must stay reversible',
+        'the form property "disabled" can only reflect to the native disabled attribute',
       ),
     ];
   }

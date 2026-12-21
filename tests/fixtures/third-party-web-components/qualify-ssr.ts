@@ -1,20 +1,14 @@
-/**
- * Third-party Web Components qualification — app scaffold and SSR verification.
- *
- * Extracted from `qualify.ts` (1382 lines) by the Alpha18 size pass: the
- * fresh-app scaffold/build step and the SSR-form assertions. The scaffold and
- * its source-file list are unchanged.
- */
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { runCommand } from '../../../tools/lib/node-command.ts';
-import { runRouterBuild } from '../../lib/qualify-harness/build-router.ts';
-import { scaffoldApp } from '../../lib/qualify-harness/scaffold-app.ts';
 import {
-  applyWorkspaceAliases,
-  installAppDependencies,
-} from '../../lib/qualify-harness/workspace-alias.ts';
-import { PROJECT_NAME, fixtureDir, repoRoot, THIRD_PARTY_IMPORTS } from './qualify-corpus.ts';
+  installPackedStarterDependencies,
+  preparePackedStarter,
+  readPackedStarterManifest,
+  stagePackedStarterDependencies,
+} from '../../../tools/release/consumer-packaged-starter-setup.ts';
+import { runRouterBuild } from '../../lib/qualify-harness/build-router.ts';
+import { fixtureDir, THIRD_PARTY_IMPORTS } from './qualify-corpus.ts';
 
 export async function verifySsrHtml(appDir: string): Promise<void> {
   const html = await readFile(join(appDir, 'dist', 'third-party-wc', 'index.html'), 'utf8');
@@ -62,52 +56,41 @@ export const FIXTURE_SOURCE_FILES = [
   'app/islands/wc-unused-late.tsx',
   'app/client/wc-late-hosts.ts',
   // A3: the Stencil source and its build config, compiled in the temp app.
-  'app/stencil/wc-stencil-host.tsx',
-  'app/stencil/tsconfig.json',
-  'stencil.config.ts',
+  'stencil/src/wc-stencil-host.tsx',
+  'stencil/tsconfig.json',
+  'stencil/stencil.config.ts',
 ] as const;
 
-/**
- * Create a temp app from packages/create, patch it to consume the third-party
- * WC fixture, copy the fixture sources in, and build it. Returns the app dir.
- */
+// The installed Create CLI and the application live in sibling directories.
+// Install only after the exact candidate archives and library pins are in place.
 export async function prepareFixtureApp(tmpRoot: string): Promise<string> {
-  const appDir = await scaffoldApp({
-    workDir: tmpRoot,
-    projectName: PROJECT_NAME,
-    createCli: join(repoRoot, 'packages', 'create', 'src', 'cli.ts'),
-    // --no-install: the scaffold's default install resolves `^<version>`
-    // framework ranges against the registry, and the candidate version is
-    // unpublished at gate time — that install is the release:check
-    // ERR_PNPM_NO_MATCHING_VERSION trap (T3). applyWorkspaceAliases rewrites
-    // those deps to workspace `link:` entries and installAppDependencies below
-    // runs the real install against them.
-    extraArgs: ['--no-install'],
-    copySources: { fromRoot: fixtureDir, files: FIXTURE_SOURCE_FILES },
+  const setup = await preparePackedStarter(tmpRoot);
+  const appDir = setup.starter;
+  const manifest = await readPackedStarterManifest(appDir);
+  Object.assign(manifest.dependencies, THIRD_PARTY_IMPORTS, {
+    '@lit-labs/ssr': '3.3.1',
+    '@lit-labs/ssr-client': '1.1.8',
   });
-  await applyWorkspaceAliases(appDir, {
-    repoRoot,
-    extraImports: THIRD_PARTY_IMPORTS,
-    // This fixture pins island activation to the load strategy: the slot-first
-    // probes capture pre-upgrade DOM only when hydration does not race them.
-    transformViteConfig: (text) =>
-      text.replace(
-        "packageIslands: ['@acme/components'],",
-        "packageIslands: ['@acme/components'],\n    island: { upgradeStrategy: 'load' },",
-      ),
+  await stagePackedStarterDependencies(setup, manifest);
+  await installPackedStarterDependencies(setup, {
+    installLabel: 'Third-party Web Components',
+    consumerLabel: 'Third-party Web Components',
   });
-  // The install materializes the scaffolded app's npm dependencies up front
-  // (same mechanism as the web-component-interop qualify harness), so
-  // vite.config.ts resolves when the build loads it.
-  await installAppDependencies(appDir);
-  // A3: compile the fixture's own Stencil host before the router build, which
-  // imports its dist-custom-elements output. A nonzero exit fails the fixture
-  // loudly — there is no silent fallback to "no Stencil host".
-  await runCommand(
-    join(appDir, 'node_modules', '.bin', 'stencil'),
-    ['build', '--config', 'stencil.config.ts'],
-    { stdin: 'null', cwd: appDir },
-  );
+  for (const file of FIXTURE_SOURCE_FILES) {
+    const dest = join(appDir, file);
+    await mkdir(dirname(dest), { recursive: true });
+    await copyFile(join(fixtureDir, file), dest);
+  }
+  for (const file of ['material.ts', 'route.ts']) {
+    await copyFile(join(fixtureDir, 'adapter', file), join(appDir, 'tests', file));
+  }
+  // Stencil owns its decorator settings and declaration output. The app
+  // consumes the emitted component and types, including after OE cleans dist.
+  const bin = join(appDir, 'node_modules', '.bin');
+  const stencil = { stdin: 'null', cwd: join(appDir, 'stencil') } as const;
+  await runCommand(join(bin, 'stencil'), ['build'], stencil);
+  await runCommand(join(bin, 'tsc'), ['--noEmit'], stencil);
   await runRouterBuild(appDir);
+  await runCommand('pnpm', ['run', 'typecheck'], { stdin: 'null', cwd: appDir });
   return appDir;
 }

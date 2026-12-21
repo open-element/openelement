@@ -28,7 +28,7 @@ import {
 } from './internal/recipe-component-edges.ts';
 import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import { styleAssetGraphId } from './internal/style-assets-identity.ts';
-import { devClientModulePath } from './internal/dev-client-path.ts';
+import { devStyleDigest, refreshDevSheet } from './internal/style-assets-dev.ts';
 import { invalidateModuleNode } from './internal/module-graph-invalidation.ts';
 import {
   resolveViteServerComponentSource,
@@ -304,37 +304,19 @@ export function createCompilerHooks(
     },
 
     async handleHotUpdate(hmr) {
-      // A sheet file edit moves the RESOURCE's bytes; it does not change a
-      // module's generated shape and must not reload the page (S-C1.3). The
-      // edge's adapter is re-evaluated: its hot-accept refetches the dev
-      // resource and `replace()`s the same live sheet object, so every root that
-      // holds it re-renders. The server half is invalidated too, so the next
-      // document render declares the same resource with the new bytes behind it.
+      // The adapter URL and code stay stable. Notify only its subscribers
+      // and invalidate server render inputs for the next document.
       const styleEdges = /\.css$/.test(hmr.file) ? styleEdgesForFile(state.ctx, hmr.file) : [];
       if (styleEdges.length > 0) {
         for (const edge of styleEdges) {
           const graphId = styleAssetGraphId(edge.moduleId);
           for (const environment of Object.values(hmr.server.environments)) {
-            const loaded = environment.moduleGraph.idToModuleMap.get(graphId);
+            const loaded = environment.moduleGraph.getModuleById(graphId);
             if (loaded === undefined) continue;
-            const url = devClientModulePath(loaded);
-            invalidateModuleNode(environment.moduleGraph, loaded);
-            // The client module is the one a browser holds: hand it the update
-            // so its hot-accept refetches. Sending an update for a module the
-            // client never loaded would make Vite fall back to a full reload,
-            // which this lane must never be the cause of.
-            if (environment.name === 'client' && url !== undefined) {
-              environment.hot.send({
-                type: 'update',
-                updates: [
-                  {
-                    type: 'js-update',
-                    path: url,
-                    acceptedPath: url,
-                    timestamp: Date.now(),
-                  },
-                ],
-              });
+            if (environment.name === 'client') {
+              refreshDevSheet(hmr.server, devStyleDigest(edge.moduleId));
+            } else {
+              invalidateModuleNode(environment.moduleGraph, loaded);
             }
           }
         }

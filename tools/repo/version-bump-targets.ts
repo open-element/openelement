@@ -1,5 +1,5 @@
 /**
- * Version-bump targets: the eleven release-line text points, the tracked generated manifest, the README source lines, the release-line shape predicate, and the pnpm-workspace member stamp enumeration (including the root manifest).
+ * Version-bump targets: the twelve release-line text points, the tracked generated manifest, the README source lines, the release-line shape predicate, and the pnpm-workspace member stamp enumeration (including the root manifest).
  */
 import ts from 'typescript';
 import { escapeRegExp } from '../lib/text.ts';
@@ -12,7 +12,10 @@ import { readWorkspaces } from './workspace-tasks.ts';
 /** The embedded create-CLI version anchor. */
 export const VERSION_SOURCE = 'packages/create/src/version.ts';
 
-/** Registry-truth record: `sourceVersion` + `activeTarget` are stamp points. */
+/** Exact candidate runtime and compiled component pins. */
+export const ABI_LOCK = 'tests/fixtures/abi-matrix/abi-matrix.lock.json';
+
+/** The source release line changes independently of the registry snapshot. */
 export const RELEASE_STATE = 'docs/release/release-state.json';
 
 /** The ONE owner of the admitted-train value (`ADMITTED_ACTIVE_TARGET`). */
@@ -169,7 +172,12 @@ export function rewriteReleaseState(text: string, from: string, to: string): str
   if (!source.test(text) || !target.test(text)) {
     throw new Error(`${RELEASE_STATE} does not carry sourceVersion/activeTarget "${from}"`);
   }
-  return text.replace(source, `$1${to}$2`).replace(target, `$1${to}$2`);
+  const stage = parse(to)?.prerelease[0];
+  const maturity = stage === undefined ? 'stable' : stage;
+  const updated = text.replace(source, `$1${to}$2`).replace(target, `$1${to}$2`);
+  // Other prerelease channels have no corresponding maturity in the release schema.
+  if (maturity !== 'alpha' && maturity !== 'beta' && maturity !== 'stable') return updated;
+  return updated.replace(/("maturity"\s*:\s*")(?:alpha|beta|stable)"/u, `$1${maturity}"`);
 }
 
 /** The one admitted-train constant's binding name. */

@@ -17,7 +17,7 @@ import type { GeneratedElementForm } from './form.ts';
 import type { createGeneratedElementContext } from './context.ts';
 import { descriptorError } from './descriptor.ts';
 import type { NormalizedDescriptor } from './descriptor.ts';
-import type { RegionState } from './driver-ownership.ts';
+import type { Connecting, RegionState } from './driver-ownership.ts';
 
 /** The element surface the shell adds beyond `HTMLElement`. */
 export interface GeneratedElement extends HTMLElement {
@@ -111,7 +111,7 @@ export interface ElementState {
    * shell detaches that projection on disconnect so a later connect can mount.
    */
   regionState: RegionState;
-  connecting: boolean;
+  connecting: Connecting;
   reflecting: boolean;
   /** The first connect reconciled pre-upgrade own data properties. */
   ownPropertiesReconciled: boolean;

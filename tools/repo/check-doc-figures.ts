@@ -57,7 +57,7 @@ export async function gzip9FileBytes(file: string): Promise<number> {
  * files (never a hand list here), actuals from dist (html count, sitemap
  * locs, manifests, pagefind entry, chunk raw+gzip bytes, per-route
  * payloads, total byte sum). A route payload is the eager download closure:
- * the route's manifest chunk set plus `client.js`, closed over the static-import
+ * the route's manifest chunk set plus the entry, closed over the static-import
  * edges the client build records in dist/client/.vite/manifest.json — so shared
  * chunks that ride along on every page are counted no matter which chunk
  * file hosts them. Byte-size totals from `du` are deliberately NOT gated:
@@ -262,7 +262,8 @@ export async function checkDocFigures(): Promise<string[]> {
   }
 
   function chunkStem(docName: string): string {
-    // Doc names are either the full filename (`client.js`) or the emitted
+    if (docName === 'client') return graph.entry.chunkFile.slice('islands/'.length);
+    // Doc names are either the full filename or the emitted
     // chunk stem without its content hash (`island-open-layout`).
     const hits = [...chunkSize.keys()].filter(
       (file) =>
@@ -303,7 +304,7 @@ export async function checkDocFigures(): Promise<string[]> {
     }
     const urls = payloadClosure(eagerImports, [
       ...(manifest.islands as Array<{ chunkUrl: string }>).map((island) => island.chunkUrl),
-      '/client/islands/client.js',
+      `/client/${graph.entry.chunkFile}`,
     ]);
     let bytes = 0;
     for (const url of urls) {
@@ -436,7 +437,7 @@ export async function checkDocFigures(): Promise<string[]> {
       /\|\s*`([^`(|]+?)`(?:\([^)]*\))?\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|/g,
     )) {
       const name = row[1].trim();
-      if (!/^(client\.js|element-runtime|island-|open-)/.test(name)) continue;
+      if (!/^(client$|element-runtime|island-|open-)/.test(name)) continue;
       const sizes = chunkSize.get(chunkStem(name));
       if (!sizes) continue;
       check(scope + `chunk ${name} raw`, Number(row[2].replaceAll(',', '')), sizes.raw, 0.01);

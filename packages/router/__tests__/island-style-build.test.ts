@@ -292,7 +292,7 @@ test('without any styles declaration the document declares no marked link', () =
   expect(plainHtml.includes('data-oe-static-styles')).toBe(false);
 });
 
-test("a client-only island's styles declaration adds its sheet import — and nothing to the shared chunks", () => {
+test("a client-only island's stylesheet changes its module and the entry's import path only", () => {
   expect(plainBuild.code).toBe(0);
   expect(styledBuild.code).toBe(0);
   // 2026-11-20 (the `ssr: false` client style-adoption slice): the fixture's
@@ -316,12 +316,23 @@ test("a client-only island's styles declaration adds its sheet import — and no
   const cssFile = styledCssAssets[0]!;
   expect(styledChunk).toContain(cssFile);
   expect(styledChunk).not.toContain('color:#010203');
-  // Every OTHER island and shared chunk stays byte-identical: the declaration
-  // adds work to the island that declares it, never to a sibling or the
-  // runtime.
+  // The external bootstrap imports this chunk by its content-addressed name.
+  // Only that path may change. Siblings and runtime chunks still match byte for byte.
+  expect(styledArtifacts.size).toBe(plainArtifacts.size);
+  const plainEntry = plainManifest.entry.split('/').at(-1)!;
+  const styledEntry = styledManifest.entry.split('/').at(-1)!;
+  expect(plainArtifacts.has(plainEntry)).toBe(true);
+  expect(styledEntry).not.toBe(plainEntry);
   for (const [name, bytes] of plainArtifacts) {
-    // Its activation façade carries Vite's hashed island import and preload edges.
-    if (name === plainIslandName || name.startsWith(`activate-${STYLED_TAG}-`)) continue;
+    if (name === plainIslandName) continue;
+    if (name === plainEntry) {
+      const entry = bytes.toString('utf8');
+      expect(entry).toContain(plainIslandName!);
+      expect(styledArtifacts.get(styledEntry)?.toString('utf8')).toBe(
+        entry.replaceAll(plainIslandName!, styledIslandName!),
+      );
+      continue;
+    }
     expect(styledArtifacts.has(name), `${name} must exist in the styled build`).toBe(true);
     expect(styledArtifacts.get(name)!.equals(bytes), `${name} must be byte-identical`).toBe(true);
   }

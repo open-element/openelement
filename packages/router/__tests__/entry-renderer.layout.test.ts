@@ -9,7 +9,7 @@
 
 import { expect, test } from 'vitest';
 import { buildEntryDescriptor, renderEntry } from '../src/vite/internal/ssg/index.ts';
-import { routeMeta } from '../src/vite/internal/server-runtime/page-render.ts';
+import { routeMeta } from '../src/internal/page-render.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
 import { basicRoutes, loadLayoutRuntime, pageModule } from './entry-renderer-testlib.ts';
 

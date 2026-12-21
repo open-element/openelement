@@ -25,8 +25,7 @@
  * HMR: on the Tailwind path the peer registers every scanned/loaded file as a
  * watch file, so a `theme.css` edit reaches the browser as a Vite `css-update`
  * for the served entry, and the client re-requests the link with a `?t=` stamp,
- * which both `.*\.css$` and `\?t\=\d+$` in the Hono dev server's exclude list
- * let through to Vite (the versioned-module trap #1582 names). On the generated
+ * so Vite can serve the fresh stylesheet. On the generated
  * path the sheet is outside Vite's CSS graph, so a change that can move it
  * bumps the served version, re-points the head link and asks for one reload —
  * the same contract (no stale styles, no runtime DOM write) with an explicit

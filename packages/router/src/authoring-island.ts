@@ -1,5 +1,6 @@
 /** Island delivery declarations and their normalization in `defineIslandConfig`. */
-import { ERROR_PREFIX, isValidTagName } from '@openelement/element/authoring';
+import { ERROR_PREFIX } from '@openelement/protocol/errors';
+import { isValidTagName } from '@openelement/protocol/island';
 import {
   ISLAND_DELIVERY_STRATEGIES,
   isIslandDeliveryStrategy,
@@ -74,7 +75,8 @@ export interface IslandConfig {
   dsd?: boolean;
   /**
    * Client delivery strategy. The `load`, `idle` and `visible` strategies
-   * schedule imports. The `media` strategy requires a matching media query.
+   * schedule imports. With `visible`, the first nearby host triggers registration
+   * for the whole tag in its registry. The `media` strategy requires a matching media query.
    * Use `only` for browser-only rendering and `none` to omit the client chunk.
    */
   hydrate?: IslandDeliveryStrategy;

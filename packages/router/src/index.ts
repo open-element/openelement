@@ -42,8 +42,8 @@ export type {
   ProblemDetails,
   ServerRouteContext,
   ServerRouteMetadata,
-} from '@openelement/element';
-export { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/element/authoring';
+} from '@openelement/protocol/data';
+export { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/protocol/data';
 
 // OpenElement-owned request context contract and convenience constructor.
 // This is the single canonical RequestContext authority. Adapters build it

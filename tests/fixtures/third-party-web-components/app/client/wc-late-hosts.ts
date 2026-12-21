@@ -95,21 +95,19 @@ defineStencilHost();
  * honest late-host shape is an append into their own light DOM (projected
  * through a slot) — the scheduler has to find that too.
  */
-export function installLateLightHosts(root: ShadowRoot | null): void {
-  if (!root) return;
-  const append = (selector: string, tag: string): void => {
-    const host = root.querySelector(selector);
-    if (!host || host.querySelector(tag)) return;
-    host.appendChild(document.createElement(tag));
-  };
-  append('sl-button', 'wc-open-light');
-  append('md-filled-button', 'wc-open-light');
-  const ion = root.querySelector('ion-button');
-  if (ion && !ion.querySelector('wc-open-light')) {
-    // The Stencil consumer path registers explicitly; mirror the fixture's
-    // existing guarded define so this works whether or not the bare import's
-    // side effect survived the bundler.
-    if (!customElements.get('ion-button')) defineIonButton();
-    ion.appendChild(document.createElement('wc-open-light'));
+const lateChildren = new WeakMap<Element, HTMLElement>();
+
+export function installLateLightHosts(root: ShadowRoot | null, signal: AbortSignal): void {
+  if (!root || signal.aborted) return;
+  if (!customElements.get('ion-button')) defineIonButton();
+  for (const host of root.querySelectorAll('sl-button, md-filled-button, ion-button')) {
+    if (host.querySelector('wc-open-light')) continue;
+    // Restore the authored children before a reconnect claims this region.
+    const child = lateChildren.get(host) ?? document.createElement('wc-open-light');
+    lateChildren.set(host, child);
+    signal.addEventListener('abort', () => {
+      if (child.parentNode === host) child.remove();
+    }, { once: true });
+    host.appendChild(child);
   }
 }

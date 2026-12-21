@@ -222,3 +222,33 @@ Decision:
   A rollback restores the whole retired set, never a single dependency.
 - This ruling authorizes removal only; it is not a release action and changes no
   version line.
+
+## Proposed amendment (2026-12-20) for Beta 1 application renderers
+
+Allow an application to use its own renderer for a complete document or
+one subtree, including server rendering and hydration with Lit. This extends
+the client-only interoperability scope above. The retired `./lit` and
+`./lit-ssr` exports stay retired. The former `renderer: 'lit'` option still
+receives a migration diagnostic. No framework-owned Lit adapter returns.
+
+Route Mode matches explicit requests. The HTTP Vite entry serves the
+application handler and builds the declared browser entries. A handler
+can return its own Response, including a stream or redirect. For managed
+pages Router runs the loader, page, layouts and error handling. The
+application renders the resulting value and chooses where the browser
+scripts appear. That renderer owns serialization and adoption of its DOM.
+In the [mixed example](../../examples/mixed-quote/README.md) the Native
+shell projects light DOM through a slot and Lit owns the quoted lines.
+The components exchange properties and events across that boundary.
+
+The Native preset owns its compiler project and file discovery. Generic
+HTTP and Lit applications can omit both Element and Compiler. This keeps
+existing Native pages on their compiler path without forcing an application
+to compile its templates into elements. The tradeoff is that the application
+must keep its server and browser renderers compatible and choose its own
+recovery policy during development.
+
+See the [Router import review](../architecture/beta1-plan.md#b1-01-router-compiler-import-review)
+and [packed consumer](../../tools/release/consumer-packaged-router.ts).
+Rollback restores the earlier app configuration, manifest, lock and built
+assets together. A Native application must retain its compatible Compiler.

@@ -13,7 +13,7 @@ import {
 } from './internal/island-property-attributes.ts';
 import { checkIslandStyleList } from './internal/island-style-specifiers.ts';
 import { authoringError, IslandErrorCode } from './internal/error-codes.ts';
-import { ERROR_PREFIX } from '@openelement/element/authoring';
+import { ERROR_PREFIX } from '@openelement/protocol/errors';
 import type { IslandPropertyConfig } from './authoring-island.ts';
 
 export function validateIslandMedia(media: unknown): string {

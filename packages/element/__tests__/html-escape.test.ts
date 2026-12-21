@@ -216,6 +216,20 @@ test('wrapInDocument: script descriptors serialize byte-identically to the retir
   expect(out.includes('nonce')).toEqual(false);
 });
 
+test('wrapInDocument escapes island selectors on the external bootstrap', () => {
+  const out = wrapInDocument('x', {
+    cspNonce: 'nonce123',
+    scripts: [
+      { type: 'module', src: '/entry.js', islandTags: ['x-card', 'x-"&'] },
+      { type: 'module', src: '/other.js', islandTags: [] },
+    ],
+  });
+  expect(out).toContain(
+    '<script type="module" src="/entry.js" data-oe-islands="x-card x-&quot;&amp;" nonce="nonce123"></script>',
+  );
+  expect(out).toContain('<script type="module" src="/other.js" nonce="nonce123"></script>');
+});
+
 test('wrapInDocument: a valid CSP nonce reaches EVERY generated script tag', () => {
   const out = wrapInDocument('x', {
     cspNonce: 'abc123+/=_-',

@@ -65,10 +65,9 @@ test('open-dropdown: activation wires the focus-return listeners on the retained
   expect(additions).toEqual({ focusin: 1, beforetoggle: 1, toggle: 1, slotchange: 1 });
   const anchor = el.anchorName;
   expect(anchor).not.toEqual('');
-  // Both anchor halves: the host carries `anchor-name` and the custom property
-  // the authored sheet reads; the compiled content leaf stays style-free.
-  expect(el.style.getPropertyValue('anchor-name')).toEqual(anchor);
-  expect(el.style.getPropertyValue('--oe-dropdown-anchor')).toEqual(anchor);
+  expect(
+    el.shadowRoot.adoptedStyleSheets[0].cssRules[0].style.getPropertyValue('--oe-dropdown-anchor'),
+  ).toEqual(anchor);
 
   // A reconnect re-runs activation: the previous generation's listeners come
   // off FIRST and the new generation wires exactly once more, so a queued task
@@ -113,22 +112,24 @@ test('open-dropdown: element teardown removes the wiring once, idempotently', as
 // ─── open-dropdown: the anchor identity is a host custom property ───────────
 
 test('open-dropdown: renaming the anchor moves the host custom property the sheet reads', async () => {
-  const { syncDropdownAnchor, clearDropdownPositionAnchor } =
-    await import('../src/dropdown-machine.ts');
+  const { syncDropdownAnchor, disconnectDropdown } = await import('../src/dropdown-machine.ts');
   const content = { matches: () => false, togglePopover: () => {} };
   const el = dropdownHostWith(content);
   syncDropdownAnchor(el);
-  expect(el.style.getPropertyValue('--oe-dropdown-anchor')).toEqual(el.anchorName);
+  expect(
+    el.shadowRoot.adoptedStyleSheets[0].cssRules[0].style.getPropertyValue('--oe-dropdown-anchor'),
+  ).toEqual(el.anchorName);
 
+  const sheet = el.shadowRoot.adoptedStyleSheets[0];
   el.anchorName = '--author-renamed';
   syncDropdownAnchor(el);
-  expect(el.style.getPropertyValue('anchor-name')).toEqual('--author-renamed');
-  expect(el.style.getPropertyValue('--oe-dropdown-anchor')).toEqual('--author-renamed');
-
-  // The content leaf never receives an inline declaration, so the reconnect
-  // claim's static-seed compare stays satisfied; the guard clears a stale one.
-  clearDropdownPositionAnchor(el);
-  expect(content.hasAttribute('style')).toEqual(false);
+  expect(
+    el.shadowRoot.adoptedStyleSheets[0].cssRules[0].style.getPropertyValue('--oe-dropdown-anchor'),
+  ).toEqual('--author-renamed');
+  expect(el.shadowRoot.adoptedStyleSheets).toHaveLength(1);
+  expect(el.shadowRoot.adoptedStyleSheets).not.toContain(sheet);
+  disconnectDropdown(el);
+  expect(el.shadowRoot.adoptedStyleSheets).toEqual([]);
 });
 
 // ─── open-input is a generated (function-component) element ─────────────────

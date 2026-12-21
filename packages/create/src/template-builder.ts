@@ -1,12 +1,6 @@
 import { posix } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import {
-  CREATE_VERSION,
-  DEV_SERVER_DEPENDENCY_OVERRIDES,
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-  TAILWIND_STARTER_PIN,
-} from './version.ts';
+import { CREATE_VERSION, TAILWIND_STARTER_PIN } from './version.ts';
 
 // npm package-name ceiling (validate-npm-package-name); a generated project
 // directory must stay a legal package name so `npm init`-style flows and
@@ -64,6 +58,7 @@ export function inPlaceProjectName(directory: string): string {
 interface ProductVersions {
   router: string;
   element: string;
+  compiler: string;
 }
 
 /**
@@ -76,6 +71,7 @@ export function resolveVersions(): ProductVersions {
   return {
     router: CREATE_VERSION,
     element: CREATE_VERSION,
+    compiler: CREATE_VERSION,
   };
 }
 
@@ -106,7 +102,6 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['AGENTS.md.tmpl', 'AGENTS.md'],
   ['public/openelement-mark.svg', 'public/openelement-mark.svg'],
   ['package.json.tmpl', 'package.json'],
-  ['pnpm-workspace.yaml.tmpl', 'pnpm-workspace.yaml'],
   ['tsconfig.json.tmpl', 'tsconfig.json'],
   ['vite.config.ts.tmpl', 'vite.config.ts'],
   // #1411: framework options live in openelement.config.ts; the starter ships
@@ -147,11 +142,8 @@ function versionTokens(v: ProductVersions): Record<string, string> {
   return {
     ['$' + '{v.router}']: v.router,
     ['$' + '{v.element}']: v.element,
+    ['$' + '{v.compiler}']: v.compiler,
     ['$' + '{v.tailwind}']: TAILWIND_STARTER_PIN,
-    ['$' + '{v.devServer}']: DEV_SERVER_STARTER_PIN,
-    ['$' + '{v.hono}']: HONO_STARTER_PIN,
-    ['$' + '{v.honoNodeServer}']: DEV_SERVER_DEPENDENCY_OVERRIDES['@hono/node-server'],
-    ['$' + '{v.minimatch}']: DEV_SERVER_DEPENDENCY_OVERRIDES.minimatch,
   };
 }
 

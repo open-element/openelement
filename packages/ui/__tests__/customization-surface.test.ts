@@ -65,6 +65,7 @@ const PINNED_VARS: Record<string, string[]> = {
     '--color-white',
     '--default-transition-duration',
     '--ease-out',
+    '--shadow-pressed',
     '--shadow-sm',
     '--spacing',
     '--text-base',
@@ -117,6 +118,7 @@ const PINNED_VARS: Record<string, string[]> = {
     '--color-white',
     '--color-zinc-950',
     '--shadow-2xl',
+    '--shadow-overlay',
     '--spacing',
   ],
   // The trigger's display and the content's min-width/padding/font moved to
@@ -136,6 +138,7 @@ const PINNED_VARS: Record<string, string[]> = {
     '--radius-lg',
     '--radius-xl',
     '--shadow-2xl',
+    '--shadow-overlay',
     '--spacing',
   ],
 };

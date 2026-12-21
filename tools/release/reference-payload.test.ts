@@ -50,7 +50,6 @@ const browser = {
 };
 
 const html = `<!doctype html><link rel="modulepreload" href="/client/runtime.js">
-<script type="application/json">{"example":true}</script>
 <script type="module" src="/client/client.js"></script>`;
 
 const page: Pick<PageIslandManifest, 'islands'> = {
@@ -118,10 +117,54 @@ describe('Client payload closure', () => {
       );
       const inline = `${html}<script>void 0;${endTag}`;
       expect(() => referencePayloadUrls(viteManifest, browser, inline, page)).toThrow(
-        'Reference home has executable inline JavaScript',
+        'Reference home has an inline script',
       );
     },
   );
+
+  test.each([
+    '<style>body { margin: 0 }</style>',
+    '<p style="display:none"></p>',
+    '<button onclick="run()"></button>',
+    '<img src="data:image/png;base64,AA==">',
+    '<a href="javascript:void(0)">link</a>',
+    '<script src="/client/client.js">unexpected()</script>',
+  ])('rejects inline resources on the reference home (%s)', (markup) => {
+    expect(() => referencePayloadUrls(viteManifest, browser, html + markup, page)).toThrow(
+      'Reference home has an inline',
+    );
+  });
+
+  test('validates the selected lazy imports and excludes unrelated activation facades', () => {
+    const graph = {
+      ...browser,
+      islands: browser.islands.map((row) => ({
+        ...row,
+        activationChunkFile: 'activate-' + row.chunkFile,
+      })),
+    };
+    const manifest = {
+      ...viteManifest,
+      entry: { ...viteManifest.entry, dynamicImports: ['first', 'second', 'other'] },
+      first: { file: 'activate-counter.js', dynamicImports: ['counter'] },
+      second: { file: 'activate-timer.js', dynamicImports: ['timer'] },
+      other: { file: 'activate-settings.js', dynamicImports: ['settings'] },
+    };
+    const selected = html.replace('<script ', '<script data-oe-islands="my-counter live-timer" ');
+    const measure = (body: string) => referencePayloadUrls(manifest, graph, body, page).home;
+    const all = selected.replace('my-counter live-timer', '*');
+    expect(measure(all)).toContain('/client/activate-settings.js');
+    expect(() => measure(selected.replace('live-timer', '*'))).toThrow('missing');
+    expect(() => referencePayloadUrls(viteManifest, browser, all, page)).toThrow('wildcard');
+    expect(measure(selected)).toContain('/client/activate-counter.js');
+    expect(measure(selected)).not.toContain('/client/activate-settings.js');
+    expect(() => measure(html)).toThrow('missing from the client graph');
+    expect(() => measure(selected.replace('live-timer', 'my-counter'))).toThrow('duplicate');
+    expect(() => measure(selected.replace('live-timer', 'unknown-host'))).toThrow('missing');
+    expect(() =>
+      measure(selected + '<script type="application/open-islands+json">[]</script>'),
+    ).toThrow('inline script');
+  });
 
   test('rejects a missing Vite edge and a stale page manifest', () => {
     const missingControls = { ...viteManifest };

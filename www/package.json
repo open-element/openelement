@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
-    "@hono/vite-dev-server": ">=0.25.3",
+    "@openelement/compiler": ">=1.0.0-alpha.20",
     "@openelement/oros": "0.1.3",
     "@playwright/test": "1.59.1",
     "@tailwindcss/vite": "4.3.3",
@@ -37,7 +37,6 @@
     "@types/semver": "7.8.0",
     "@zag-js/combobox": "1.43.3",
     "@zag-js/vanilla": "1.43.3",
-    "hono": ">=5.0.0",
     "semver": "7.8.6",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3"

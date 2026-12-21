@@ -26,7 +26,7 @@ import {
   rescanRoutes,
 } from './plugin-rescans.ts';
 import { refreshRecipeModuleGraph } from './plugin-scan-recipe.ts';
-import { collectPackageAdmission, publishPackageAdmission } from './plugin-scan-packages.ts';
+import { collectPackageAdmission } from './plugin-scan-packages.ts';
 import { RESOLVED_ENTRY_ID } from './plugin-virtual-modules.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { OpenPluginState } from './plugin-config.ts';
@@ -40,7 +40,6 @@ import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts'
 import {
   isInsideNodeModules,
   localSourceKeys,
-  watcherClosedState,
   type WatchRegistration,
 } from './internal/dev-watch-registration.ts';
 import {
@@ -87,11 +86,7 @@ export function createConfigureServerHook(
   const registrations = new Map<ViteDevServer, WatchRegistration>();
   return {
     async configureServer(server: ViteDevServer) {
-      // FLAKE-01: a request that lands while the asynchronous recipe re-derive
-      // runs can cache a stale SSR evaluation failure (Vite's SSR runner
-      // rethrows `ssrError` until the module is invalidated). Re-prove cached
-      // failures at the next request so the refreshed facts are served instead
-      // of replaying the old 500 forever (internal/dev-ssr-error-recovery.ts).
+      // FLAKE-01: allow a failed SSR evaluation during a rescan to recover.
       installDevSsrErrorRecovery(server);
       // The project tree every registration below anchors at: Vite's resolved
       // config root (`state.viteRoot`, assigned in configResolved) — never the
@@ -100,6 +95,7 @@ export function createConfigureServerHook(
       // edit produced no event and the dev server never reloaded.
       const projectRootPath = projectRoot(state);
       const registration: WatchRegistration = {
+        environments: new Set(Object.values(server.environments ?? {})),
         dispose: null,
         leaveDiagnosticsScope: null,
         closed: false,
@@ -113,9 +109,8 @@ export function createConfigureServerHook(
       // Register the placeholder BEFORE the scan await: a close landing in
       // that window must be attributable to this exact server and cancellable.
       registrations.set(server, registration);
-      // Vite can return an optimized ID before writing the prebundle. The
-      // optimizer records the resolved client source as soon as it assigns that
-      // ID, so both scans walk the real file with the original client conditions.
+      // Keep client export conditions and plugin redirects. Re-resolving
+      // the original specifier independently would lose those redirects.
       const client = server.environments?.client;
       const container = client?.pluginContainer ?? server.pluginContainer;
       const devScanResolver: ModuleWalkResolver = {
@@ -125,9 +120,16 @@ export function createConfigureServerHook(
           if (answer.external) return answer;
           const optimizer = client?.depsOptimizer;
           if (optimizer?.isOptimizedDepFile(answer.id) !== true) return answer;
-          const file = answer.id.split('?', 1)[0];
-          const source = optimizer.metadata.depInfoList.find((entry) => entry.file === file)?.src;
-          return source === undefined ? answer : { ...answer, id: source };
+          const source = optimizer.metadata.depInfoList.find(
+            (entry) => optimizer.getOptimizedDepId(entry) === answer.id || entry.file === answer.id,
+          )?.src;
+          if (source) return { ...answer, id: source };
+          // A prebundle can be pending or lack an authored source (a chunk).
+          // Never scan generated cache files as application code.
+          server.config.logger.warnOnce(
+            `[openElement] Cannot scan optimized import "${specifier}" from ${importer ?? 'the app'}: Vite did not report a source file.`,
+          );
+          return null;
         },
       };
       state.devScanResolver = devScanResolver;
@@ -146,14 +148,8 @@ export function createConfigureServerHook(
         releaseDevScanResolver();
         throw error;
       }
-      // If this server closed while the scan was in flight (Vite flipped its
-      // watcher flag, or closeBundle already cancelled the placeholder), add
-      // no watch paths, listeners or debounce state to a dead server.
-      if (
-        registration.closed ||
-        registrations.get(server) !== registration ||
-        watcherClosedState(server) === true
-      ) {
+      // A close during the scan cancels the placeholder.
+      if (registration.closed || registrations.get(server) !== registration) {
         if (registrations.get(server) === registration) registrations.delete(server);
         registration.leaveDiagnosticsScope?.();
         releaseDevScanResolver();
@@ -180,6 +176,24 @@ export function createConfigureServerHook(
       const changedFiles = new Set<string>();
       let rescanTimer: ReturnType<typeof setTimeout> | undefined;
       let rescanQueue = Promise.resolve();
+      // A Vite reload may arrive before the debounced island scan publishes the renderer.
+      // Hold document requests only. Module loads must remain available during the scan.
+      let scanning = false;
+      const documents = new Set<() => void>();
+      server.middlewares?.use((req, res, next) => {
+        if (
+          (!rescanTimer && !scanning) ||
+          req.method !== 'GET' ||
+          !req.headers.accept?.includes('text/html')
+        )
+          return next();
+        documents.add(next);
+        res.once('close', () => documents.delete(next));
+      });
+      const resumeDocuments = () => {
+        for (const next of documents) next();
+        documents.clear();
+      };
 
       const recipeClosureKeys = localSourceKeys(() => state.recipeModuleGraph?.files);
       const packageClosureKeys = localSourceKeys(() => state.packageAdmissionFiles);
@@ -206,7 +220,8 @@ export function createConfigureServerHook(
         rescanTimer = setTimeout(() => {
           rescanTimer = undefined;
           if (closed) return;
-          rescanQueue = rescanQueue
+          scanning = true;
+          const current = rescanQueue
             .then(async () => {
               // A close that landed while this pass waited in the queue must
               // stop it before it touches the module graph or the client.
@@ -242,9 +257,7 @@ export function createConfigureServerHook(
                   { sources },
                 );
                 if (closed) return;
-                if (typeof server.restart !== 'function') {
-                  publishPackageAdmission(state, admission);
-                } else if (
+                if (
                   // Audit RK-08: the gate compares the ADMITTED MANIFESTS'
                   // CONTENT VERSION, never the objects a consumer holds. The
                   // admission re-reads every manifest through the one shared
@@ -400,7 +413,13 @@ export function createConfigureServerHook(
               if (closed) return;
               patchedPage = 'reload';
               reportRecoveryFailure(log, 'Descriptor rescan failed', err);
+            })
+            .finally(() => {
+              if (current !== rescanQueue) return;
+              scanning = false;
+              if (!rescanTimer) resumeDocuments();
             });
+          rescanQueue = current;
         }, 25);
       };
 
@@ -453,16 +472,7 @@ export function createConfigureServerHook(
         log.info(
           `openelement.config.ts changed - restarting the dev server (Vite config is frozen per run)`,
         );
-        const restart = (server as unknown as { restart?: () => unknown }).restart;
-        if (typeof restart === 'function') {
-          void restart.call(server);
-          return;
-        }
-        // No restart hook (older Vite): surface the need instead of serving
-        // stale options.
-        log.warn(
-          'Restart the dev server (`oe dev`, or the equivalent dev script of your package manager) to apply the new openelement.config.ts options.',
-        );
+        void server.restart();
       };
       if (state.resolvedConfigFile !== null) server.watcher.add(state.resolvedConfigFile);
       server.watcher.on('change', onAppConfigChanged);
@@ -485,6 +495,7 @@ export function createConfigureServerHook(
           rescanTimer = undefined;
         }
         changedFiles.clear();
+        resumeDocuments();
         for (const [event, listener] of listeners) server.watcher.off(event, listener);
         server.watcher.off('change', onAppConfigChanged);
       };
@@ -495,36 +506,15 @@ export function createConfigureServerHook(
     // event exists). Returning a post-middleware hook from `configureServer`
     // would be wrong here: Vite runs that value, it does not dispose with it.
     closeBundle() {
-      const entries = [...registrations];
-      let identified = false;
-      for (const [server, registration] of entries) {
-        const watcherClosed = watcherClosedState(server);
-        // A watcher shape without the flag cannot be attributed to any server:
-        // leave it for the conservative fallback below (or for a later
-        // identifiable close when it is mixed with chokidar-shaped watchers).
-        if (watcherClosed === undefined) continue;
-        identified = true;
-        // A restart runs the replacement server's configureServer first, so
-        // its watcher is still open while this hook serves the outgoing
-        // server. Only the server Vite has closed is ours to dispose.
-        if (!watcherClosed) continue;
+      // A replacement can already be live when the outgoing environment closes.
+      const environment = this?.environment;
+      for (const [server, registration] of registrations) {
+        if (environment && !registration.environments.has(environment)) continue;
         registration.closed = true;
         registration.dispose?.();
         registration.leaveDiagnosticsScope?.();
         registrations.delete(server);
       }
-      if (identified) return;
-      // NoopWatcher (`server.watch: null`) exposes no `closed` flag, so this
-      // close cannot be attributed to a server. Conservatively keep the
-      // pre-restart-fix behavior for that shape: dispose every registration.
-      // With no identifiable replacement there is nothing a partial pass could
-      // preserve correctly; a serve scope rides a registration, so a watcher-less close also ends a replacement's scope (seams.md row 93; dev-diagnostics-scope.test.ts).
-      for (const [, registration] of entries) {
-        registration.closed = true;
-        registration.dispose?.();
-        registration.leaveDiagnosticsScope?.();
-      }
-      registrations.clear();
     },
   };
 }

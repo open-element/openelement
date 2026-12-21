@@ -11,11 +11,18 @@ export function buildSpeculationRulesJson(
   options: SpeculationRulesOptions,
   routes?: SpeculationRoute[],
 ): string {
+  const exclude = [...(options.exclude ?? [])];
+  // A document predicate accepts one operator. href_matches accepts an array.
+  function predicate(pattern: string | string[]) {
+    const match = { href_matches: pattern };
+    return exclude.length ? { and: [match, { not: { href_matches: exclude } }] } : match;
+  }
+
+  const rules: Record<string, unknown[]> = {};
   if (options.prerender?.length || options.prefetch?.length) {
-    const rules: Record<string, unknown[]> = {};
     if (options.prerender?.length) {
       rules.prerender = options.prerender.map((pattern) => ({
-        where: { href_matches: pattern },
+        where: predicate(pattern),
         ...(options.eagerness && options.eagerness !== 'moderate'
           ? { eagerness: options.eagerness }
           : {}),
@@ -23,55 +30,42 @@ export function buildSpeculationRulesJson(
     }
     if (options.prefetch?.length) {
       rules.prefetch = options.prefetch.map((pattern) => ({
-        where: { href_matches: pattern },
+        where: predicate(pattern),
       }));
     }
-    addExclusions(rules, options.exclude ?? []);
     return quoteGeneratedJavaScriptValue(rules);
   }
 
   if (!routes?.length) return '';
   const staticPaths = routes
     .filter((route) => route.type === 'page' && !route.path.includes(':'))
-    .map((route) => route.path);
+    // Treat static paths as literals before adding URLPattern operators.
+    .map((route) => route.path.replace(/[+*?(){}\\]/g, '\\$&'));
   if (!staticPaths.length) return '';
 
-  const prerenderPaths = staticPaths.filter((path) => path.split('/').filter(Boolean).length <= 1);
-  const prefetchPaths = staticPaths
-    .filter((path) => path.split('/').filter(Boolean).length > 1)
-    // Match the page itself AND its sub-paths (#798): '/blog/post/*' alone
-    // never matches '/blog/post', so the nested-page prefetch was inert.
-    .flatMap((path) => [path, `${path}/*`]);
-  const rules: Record<string, unknown[]> = {};
-  if (prerenderPaths.length) {
-    rules.prerender = prerenderPaths.map((pattern) =>
-      pattern === '/'
-        ? { source: 'list', urls: ['/'], eagerness: 'moderate' }
-        : { where: { href_matches: pattern }, eagerness: 'conservative' },
-    );
+  const prerender: unknown[] = [];
+  const top: string[] = [];
+  const nested: string[] = [];
+  for (const route of routes) {
+    if (route.type === 'api') exclude.push(route.path, `${route.path}/*`);
   }
-  if (prefetchPaths.length) {
-    rules.prefetch = prefetchPaths.map((pattern) => ({ where: { href_matches: pattern } }));
-  }
-  addExclusions(
-    rules,
-    // Defensive: the only production caller (internal/ssg/ssg-render.ts)
-    // passes page routes only, so this API-route exclusion currently never
-    // fires. Kept so future callers that hand in the full route table get
-    // correct behavior (#847).
-    routes.filter((route) => route.type === 'api').map((route) => `${route.path}/*`),
-  );
-  return quoteGeneratedJavaScriptValue(rules);
-}
-
-function addExclusions(rules: Record<string, unknown[]>, patterns: string[]): void {
-  if (!patterns.length) return;
-  const orMatches = patterns.map((pattern) => ({ href_matches: pattern }));
-  for (const key of ['prerender', 'prefetch']) {
-    for (const rule of (rules[key] ?? []) as Record<string, unknown>[]) {
-      if (rule.where && typeof rule.where === 'object') {
-        (rule.where as Record<string, unknown>).not = { or_matches: orMatches };
-      }
+  for (const path of staticPaths) {
+    if (path === '/') {
+      // List rules cannot express a user exclusion. Match home links instead.
+      prerender.push(
+        options.exclude?.length
+          ? { where: predicate('/'), eagerness: 'moderate' }
+          : { source: 'list', urls: ['/'], eagerness: 'moderate' },
+      );
+    } else if (path.split('/').filter(Boolean).length === 1) {
+      top.push(`${path}{/}?`);
+    } else {
+      // Match both the page and its sub-paths (#798).
+      nested.push(`${path}{/*}?`);
     }
   }
+  if (top.length) prerender.push({ where: predicate(top), eagerness: 'conservative' });
+  if (prerender.length) rules.prerender = prerender;
+  if (nested.length) rules.prefetch = [{ where: predicate(nested) }];
+  return quoteGeneratedJavaScriptValue(rules);
 }

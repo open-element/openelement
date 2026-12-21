@@ -3,6 +3,8 @@
  * adopted as one claim range, and the declared literal the claim compares.
  */
 
+import type { FunctionModelElement } from '../../semantic-core/function-model.ts';
+import { formValue } from './form-value.ts';
 import type {
   FunctionModelComponent,
   FunctionModelNode,
@@ -48,23 +50,6 @@ export function elementContext(parent: ElementContext, tag: string): ElementCont
   if (tag === 'svg') return 'svg';
   if (parent !== 'html') return parent;
   return directoryParentAllowed(tag) ? 'html' : 'restricted-html';
-}
-
-// HTML's foreign-content parser adjusts these local names. createElementNS
-// preserves the supplied spelling, so mount and claim need the same mapping.
-// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
-const svgLocalNames = new Map(
-  `altGlyph altGlyphDef altGlyphItem animateColor animateMotion animateTransform clipPath
-   feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting
-   feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR
-   feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting
-   feSpotLight feTile feTurbulence foreignObject glyphRef linearGradient radialGradient textPath`
-    .split(/\s+/)
-    .map((name) => [name.toLowerCase(), name]),
-);
-
-export function svgLocalName(tag: string): string {
-  return svgLocalNames.get(tag) ?? tag;
 }
 
 // The integration point itself is SVG. Only its children switch to HTML.
@@ -117,7 +102,7 @@ function isNestedHostTag(tag: string): boolean {
  */
 function isStaticDirectoryElement(node: FunctionModelNode): boolean {
   if (node.kind !== 'element') return false;
-  if (!directoryParentAllowed(node.tag)) return false;
+  if (!directoryParentAllowed(node.tag) || formValue(node)) return false;
   if (isNestedHostTag(node.tag)) return false;
   for (const attribute of node.attributes) {
     if (attribute.kind !== 'static' || !ATTRIBUTE_PATTERN.test(attribute.name)) return false;
@@ -127,6 +112,12 @@ function isStaticDirectoryElement(node: FunctionModelNode): boolean {
     if (!isStaticDirectoryElement(child)) return false;
   }
   return true;
+}
+
+// The nested-host serializer groups direct children by slot without range
+// markers. Descendants inside an intrinsic wrapper still own their ranges.
+export function staticChildDirectory(parent: FunctionModelElement): FunctionModelNode[] | null {
+  return isNestedHostTag(parent.tag) ? null : staticElementDirectory(parent.children);
 }
 
 /**

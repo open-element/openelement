@@ -87,10 +87,11 @@ test('T1 real router CLI build emits a normalized, MET browser-entry graph', asy
   expect(artifact.app.base).toBe('/');
   expect(artifact.element.packageRoot).toBe('packages/element');
   expect(artifact.entry.moduleId).toBe('\0virtual:open-client-entry');
-  expect(artifact.entry.chunkFile).toBe('islands/client.js');
+  expect(artifact.entry.chunkFile).toMatch(/^islands\/client-[\w-]{8}\.js$/);
   // An SSR-only component is present in the rendered document and absent from
   // browser attribution. Admitting it to the observer would make the graph incomplete.
   const html = await readFile(join(root, 'dist', 'index.html'), 'utf8');
+  expect(html).toContain(`src="/client/${artifact.entry.chunkFile}"`);
   expect(html).toMatch(/<probe-ssr-only[^>]*><template shadowrootmode="open"/);
   expect(artifact.islands).toHaveLength(1);
   expect(artifact.islands[0]!.tag).toBe('probe-counter');

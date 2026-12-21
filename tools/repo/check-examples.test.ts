@@ -7,18 +7,11 @@
  * tarball reference names exactly the six retained packages at the current
  * source version (the drift the release bump used to leave behind).
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test } from 'vitest';
-import { parse } from 'yaml';
-import {
-  DEV_SERVER_DEPENDENCY_OVERRIDES,
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-} from '../../packages/create/src/version.ts';
-import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../release/starter-pnpm-config.ts';
 import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import {
   EXAMPLES_README,
@@ -79,6 +72,15 @@ test('a well-formed examples tree passes and reports its declared rows', async (
     ['alpha', 'gated'],
     ['beta', 'manual'],
   ]);
+});
+
+test('a separate author and app still need one gate row for their example', async () => {
+  const files = baseFiles();
+  delete files['examples/alpha/package.json'];
+  files['examples/alpha/author/package.json'] = '{}';
+  files['examples/alpha/app/package.json'] = '{}';
+  const report = await checkExamples(await scratchRoot(files));
+  expect(report.violations).toEqual([]);
 });
 
 test('the real repository tree passes', async () => {
@@ -142,6 +144,15 @@ test('a stale candidate tarball version is a violation', async () => {
   expect(report.violations.join('\n')).toContain('do not match the source version');
 });
 
+test('the quote version placeholder still requires all candidate packages', async () => {
+  const first = TARBALLS[0]!.replace(PACKAGE_VERSION, '${candidate}');
+  const files = baseFiles({
+    'examples/beta/README.md': `# Beta\n\nnot part of the release gate\n\n${first}\n`,
+  });
+  const report = await checkExamples(await scratchRoot(files));
+  expect(report.violations.join('\n')).toContain(TARBALLS[1]!);
+});
+
 test('an incomplete candidate install set is a violation', async () => {
   const files = baseFiles({
     'examples/beta/README.md': `# Beta\n\nnot part of the release gate\n\n${TARBALLS[0]}\n`,
@@ -172,17 +183,4 @@ test('the parser ignores prose and malformed rows instead of guessing', () => {
     ].join('\n'),
   );
   expect(rows).toEqual([{ example: 'alpha', status: 'gated', evidence: '`tools/consumer.ts`' }]);
-});
-
-test('Quote, Router and workspace installations follow the Create dev server policy', async () => {
-  const read = (file: string) => readFile(join(REPO_ROOT, file), 'utf8');
-  const quote = JSON.parse(await read('examples/quote/package.json'));
-  const router = JSON.parse(await read('packages/router/package.json'));
-  const peers = { '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN, hono: HONO_STARTER_PIN };
-  expect(quote.devDependencies).toMatchObject(peers);
-  expect(router.peerDependencies).toMatchObject(peers);
-  expect(quote.overrides).toEqual(DEV_SERVER_DEPENDENCY_OVERRIDES);
-  expect(parse(await read('pnpm-workspace.yaml')).overrides).toMatchObject(
-    STARTER_DEV_SERVER_PNPM_OVERRIDES,
-  );
 });

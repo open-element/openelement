@@ -3,8 +3,9 @@
  * shapes, coercion defaults, names and live versus snapshot reads.
  */
 
+import { parseSync } from 'vite';
 import { expect, test } from 'vitest';
-import ts from 'typescript';
+import type ts from 'typescript';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { typescriptParser } from '../../src/internal/compiler/semantic-core/parse-module.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
@@ -313,16 +314,7 @@ test('the emitted module with property rows parses as JavaScript', () => {
   const compiled = compileGeneratedElementIfAdmitted(island(TABLE, counter()), FILE, {
     site: SITE,
   });
-  const parsed = ts.createSourceFile(
-    'generated-element.js',
-    compiled!.code,
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.ScriptKind.JS,
-  );
-  const diagnostics = (parsed as unknown as { parseDiagnostics?: readonly unknown[] })
-    .parseDiagnostics;
-  expect(diagnostics ?? []).toEqual([]);
+  expect(parseSync('generated-element.js', compiled!.code).errors).toEqual([]);
 });
 
 test('a property row is a plain descriptor input the shell normalizes', () => {

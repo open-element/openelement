@@ -84,7 +84,7 @@ function expectPluginOrder(plugins: ReturnType<typeof createOpenPlugin>): void {
     'open:element-style-links',
     'open:virtual-entry',
     'open:build-trigger',
-    '@hono/vite-dev-server',
+    'open:dev-server',
     'open:island-transform',
     'open:build',
     // #951: dev-only (apply: 'serve') island client entry serving.
@@ -347,17 +347,17 @@ test('openPlugin: build plugin exists', () => {
 
 // ─── Dev Server Plugin ────────────────────────────────────────
 
-test('openPlugin: dev server plugin is @hono/vite-dev-server', () => {
+test('openPlugin: dev server plugin is open:dev-server', () => {
   const plugins = createOpenPlugin({});
-  const devServerPlugin = plugins.find((p) => p.name === '@hono/vite-dev-server')!;
+  const devServerPlugin = plugins.find((p) => p.name === 'open:dev-server')!;
 
   expect(devServerPlugin).toEqual(expect.anything());
 });
 
-test('openPlugin: SSG mode (default) includes @hono/vite-dev-server', () => {
+test('openPlugin: SSG mode (default) includes open:dev-server', () => {
   const plugins = createOpenPlugin({});
   expectPluginOrder(plugins);
-  expect(plugins.find((p) => p.name === '@hono/vite-dev-server')).toEqual(expect.anything());
+  expect(plugins.find((p) => p.name === 'open:dev-server')).toEqual(expect.anything());
 });
 
 // ─── packageIslands Option ────────────────────────────────────

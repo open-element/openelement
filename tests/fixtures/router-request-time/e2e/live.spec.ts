@@ -8,6 +8,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import {
+  clientChunkUrl,
+  clientImportGraph,
+  payloadClosure,
+} from '../../../../tools/lib/payload-closure.ts';
+import {
   BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
   type BrowserEntryGraphArtifact,
 } from '../../../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
@@ -886,8 +891,20 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
     ) as BrowserEntryGraphArtifact;
     const visibleChunk = graph.islands.find(({ tag }) => tag === 'visible-probe');
     expect(visibleChunk?.strategy).toBe('visible');
-    const clientEntry = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === `/client/${graph.entry.chunkFile}`,
+    // Vite can move the scheduler into a shared static import. Check only
+    // what the browser actually receives for the entry, excluding lazy chunks.
+    const manifest = JSON.parse(
+      await readFile(new URL('../dist/client/.vite/manifest.json', import.meta.url), 'utf8'),
+    );
+    const startup = payloadClosure(clientImportGraph(manifest), [
+      clientChunkUrl(graph.entry.chunkFile),
+    ]);
+    const sources = Promise.all(
+      [...startup].map(async (path) => {
+        const response = await page.waitForResponse((res) => new URL(res.url()).pathname === path);
+        expect(response.ok()).toBe(true);
+        return response.text();
+      }),
     );
     const visibleChunkRequests: string[] = [];
     page.on('request', (request) => {
@@ -898,7 +915,7 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
     await page.goto('/visible-probe');
     // This host exists only at request time. The app-wide admitted inventory
     // must retain visible handling even though prerendered HTML has no host.
-    const clientSource = await (await clientEntry).text();
+    const clientSource = (await sources).join('\n');
     expect(clientSource).toContain('IntersectionObserver');
     expect(clientSource).not.toContain('has no supported matchMedia result');
     const probe = page.locator('visible-probe');
@@ -910,6 +927,7 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
       const pageHost = document.querySelector('visible-page');
       const insideShadow = pageHost?.shadowRoot?.querySelector('visible-probe') ?? null;
       return {
+        belowFold: !!insideShadow && insideShadow.getBoundingClientRect().top > innerHeight,
         inPageShadow: insideShadow !== null,
         inDocument: document.querySelector('visible-probe') !== null,
         hydrated: insideShadow?.getAttribute('data-hydrated') ?? null,
@@ -917,6 +935,7 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
       };
     });
     expect(beforeScroll.inPageShadow).toEqual(true);
+    expect(beforeScroll.belowFold).toBe(true);
     expect(beforeScroll.inDocument).toEqual(false);
     expect(beforeScroll.hydrated).toBeNull();
     expect(beforeScroll.ready).not.toContain('visible');

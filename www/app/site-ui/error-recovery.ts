@@ -354,6 +354,17 @@ export const runtimeSpecific: Readonly<Record<string, Recovery>> = {
       '在路由模块中保留一个受支持的页面入口，将无关组件声明移到其他模块后重新构建。',
     ],
   },
+  OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION: {
+    guide: 'routes',
+    en: [
+      'The function passed to definePage has no generated server renderer.',
+      'In the route module, export a named function that returns JSX, such as export function Page() { return <main />; }. Pass the name to export default definePage(Page) and rebuild.',
+    ],
+    zh: [
+      '传给 definePage 的函数没有生成服务端渲染器。',
+      '在路由模块中导出返回 JSX 的具名函数，例如 export function Page() { return <main />; }。用 export default definePage(Page) 传入函数名，再重新构建。',
+    ],
+  },
   OE_ROUTE_STYLE_UNRESOLVED_IMPORT: {
     guide: 'styles',
     en: [

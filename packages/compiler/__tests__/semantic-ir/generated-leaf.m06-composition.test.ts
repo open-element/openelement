@@ -1,7 +1,8 @@
 /** Check authored reusable JSX and children-projection model links and refusals. */
 
+import { parseSync } from 'vite';
 import { describe, expect, test } from 'vitest';
-import ts from 'typescript';
+
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 import { FILE, codes, generate } from './generated-leaf-testlib.ts';
@@ -176,16 +177,7 @@ function C(props) {
   test('generated recipe modules are deterministic and parse as JavaScript', () => {
     const first = generate(RECIPE_TREE).module!;
     expect(generate(RECIPE_TREE).module).toBe(first);
-    const source = ts.createSourceFile(
-      'leaf.js',
-      first,
-      ts.ScriptTarget.ES2022,
-      true,
-      ts.ScriptKind.JS,
-    );
-    const parseDiagnostics =
-      (source as unknown as { parseDiagnostics?: readonly unknown[] }).parseDiagnostics ?? [];
-    expect(parseDiagnostics).toHaveLength(0);
+    expect(parseSync('leaf.js', first).errors).toEqual([]);
   });
 
   test('JSX inside a non-initializer expression still fails closed (superseded whole-component refusal)', () => {
@@ -490,15 +482,6 @@ function B(props) { return <span><A><B /></A></span>; }
   test('children projection output is deterministic and parses as JavaScript', () => {
     const first = generate(CHILDREN_TREE).module!;
     expect(generate(CHILDREN_TREE).module).toBe(first);
-    const source = ts.createSourceFile(
-      'leaf.js',
-      first,
-      ts.ScriptTarget.ES2022,
-      true,
-      ts.ScriptKind.JS,
-    );
-    const parseDiagnostics =
-      (source as unknown as { parseDiagnostics?: readonly unknown[] }).parseDiagnostics ?? [];
-    expect(parseDiagnostics).toHaveLength(0);
+    expect(parseSync('leaf.js', first).errors).toEqual([]);
   });
 });

@@ -21,7 +21,7 @@ import { islandStyleDeclarations } from './island-style-declarations.ts';
 import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
 import { readPageLocalGeneratedSite } from './component-declaration.ts';
 import { owningPackageName, packageNameAt } from '@openelement/compiler/internal/package-identity';
-import type { StyleAssetEmission, StyleAssetEmitContext } from './style-assets-edge.ts';
+import type { StyleAssetEmission } from './style-assets-edge.ts';
 import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 import { scanSourcesForProject, type ModuleScanSources } from './scan-module-sources.ts';
 import { readScannedSource } from './scan-pass.ts';
@@ -68,7 +68,7 @@ export interface ServerRenderedSeeds {
 export function serverRenderedStyleEdgesPlugin(
   styleContext: object,
   seeds: ServerRenderedSeeds,
-  emission: Pick<StyleAssetEmission, 'emit'>,
+  emission: StyleAssetEmission,
   candidates: ClassCandidateRegistry,
   /**
    * The packages this app ADMITTED (the scanned manifests — explicit and
@@ -125,7 +125,6 @@ export function serverRenderedStyleEdgesPlugin(
   scanSources?: ModuleScanSources,
 ): Plugin {
   let admitted = false;
-  let edges: Map<string, RegisteredStyleRequest> | undefined;
   /**
    * The Vite build's resolved root, recorded by this plugin's own
    * `configResolved` — the workspace-root search below must start from the
@@ -170,7 +169,7 @@ export function serverRenderedStyleEdgesPlugin(
     async buildStart() {
       if (admitted) return;
       admitted = true;
-      edges = await discoverServerRenderedModules
+      const edges = await discoverServerRenderedModules
         .call(
           this,
           styleContext,
@@ -192,18 +191,7 @@ export function serverRenderedStyleEdgesPlugin(
           if (error instanceof CompiledElementError) recordCompilerDiagnostics(error.diagnostics);
           throw error;
         });
-    },
-    // The module-LOADING phase: reaching a sheet's text through Vite's `?inline`
-    // CSS module is only possible while the toolchain is loading modules (a
-    // build's plugin context has no transform-phase equivalent). The emission
-    // runs once, at the first module the graph asks for, from the facts the
-    // discovery above registered.
-    async load() {
-      if (edges === undefined) return null;
-      const discovered = edges;
-      edges = undefined;
-      await emitServerRenderedEdges.call(this, discovered, emission);
-      return null;
+      await emission.emit(this, edges.values());
     },
   };
 }
@@ -505,24 +493,5 @@ function reportUnadmittedComponentPackages(
         `and any Tailwind requirement it declares is not compiled. Add "${packageName}" to ` +
         '`packageIslands` in openelement.config.ts to admit its declarations.',
     );
-  }
-}
-
-/**
- * The EMISSION half: emit every discovered edge through the build's ONE
- * emission state. It needs the module-loading phase (a `?inline` load per
- * sheet), which is why it is the pass's `load` hook and not part of discovery.
- * Never by awaiting the virtual module's own `load` hook, which nests one load
- * inside another (the cycle that left packed sheets unemitted) — the await
- * happens inside this hook, so the work is owned by the build rather than
- * detached from it.
- */
-async function emitServerRenderedEdges(
-  this: { load(options: { id: string }): Promise<unknown> },
-  edges: Map<string, RegisteredStyleRequest>,
-  emission: Pick<StyleAssetEmission, 'emit'>,
-): Promise<void> {
-  for (const request of edges.values()) {
-    await emission.emit(this as unknown as StyleAssetEmitContext, request);
   }
 }

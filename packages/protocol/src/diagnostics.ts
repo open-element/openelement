@@ -293,3 +293,31 @@ export function errorToEnvelope(
     ...(options.hint !== undefined ? { hint: options.hint } : {}),
   };
 }
+
+/** Source location and message retained across compiler and build errors. */
+export interface ProjectableCompilerDiagnostic {
+  code: string;
+  message: string;
+  file: string;
+  line: number;
+  character: number;
+}
+
+/**
+ * Project the compiler's already-structured diagnostics onto the protocol's
+ * {@linkcode DiagnosticEnvelope} shape. An empty list projects to an empty
+ * list — the caller keeps its own fallback rather than inventing a record.
+ */
+export function compilerDiagnosticsToEnvelopes(
+  diagnostics: ReadonlyArray<ProjectableCompilerDiagnostic>,
+): DiagnosticEnvelope[] {
+  return diagnostics.map((diagnostic) => ({
+    code: diagnostic.code,
+    severity: 'error',
+    phase: 'build',
+    message: diagnostic.message,
+    file: diagnostic.file,
+    line: diagnostic.line,
+    column: diagnostic.character,
+  }));
+}

@@ -15,6 +15,8 @@ import {
 
 afterAll(teardownSuite);
 
+const entryPattern = /^client\/islands\/client-[\w-]{8}\.js$/;
+
 test('an API-only build retires its previous client output with emptyOutDir disabled', async () => {
   const root = await makeRouterFixture();
   const config = join(root, 'vite.config.ts');
@@ -34,7 +36,7 @@ test('an API-only build retires its previous client output with emptyOutDir disa
   const oldClientFiles = [...checkPublishOutput(dist).files.keys()].filter((file) =>
     file.startsWith('client/'),
   );
-  expect(oldClientFiles).toContain('client/islands/client.js');
+  expect(oldClientFiles).toContainEqual(expect.stringMatching(entryPattern));
   expect(oldClientFiles.some((file) => file.endsWith('.css'))).toBe(true);
   const oldClientBytes = await Promise.all(
     oldClientFiles.map((path) => readFile(join(dist, path))),
@@ -106,7 +108,7 @@ test('an API-only rebuild retains public and working client files when a dormant
   expect(interactive.code, interactive.output).toBe(0);
   const interactivePublish = checkPublishOutput(dist).files;
   expect(interactivePublish.has('index.html')).toBe(true);
-  expect(interactivePublish.has('client/islands/client.js')).toBe(true);
+  expect([...interactivePublish.keys()]).toContainEqual(expect.stringMatching(entryPattern));
   const unownedHtml = '<probe-counter></probe-counter>';
   await writeFixtureFile(join(dist, 'host-note.html'), unownedHtml);
   await writeFixtureFile(join(dist, 'client/islands/author-note.js'), 'working file');
@@ -209,7 +211,12 @@ test('current public and Vite entry HTML can each reach an island without page r
     );
   }
 
-  const collision = 'client/islands/client.js';
+  const preflight = await runRouterBuild(root);
+  expect(preflight.code, preflight.output).toBe(0);
+  const collision = [...checkPublishOutput(dist).files.keys()].find((path) =>
+    entryPattern.test(path),
+  )!;
+  expect(collision).toBeDefined();
   await writeFixtureFile(join(root, 'public', collision), 'author output');
   const failed = await runRouterBuild(root);
   expect(failed.code, failed.output).not.toBe(0);
@@ -221,7 +228,7 @@ test('current public and Vite entry HTML can each reach an island without page r
   const result = await runRouterBuild(root);
   expect(result.code, result.output).toBe(0);
   const publicFiles = checkPublishOutput(dist).files;
-  for (const name of ['index.html', 'vite-page.html', 'client/islands/client.js']) {
+  for (const name of ['index.html', 'vite-page.html', collision]) {
     expect(publicFiles.has(name), name).toBe(true);
   }
   for (const name of ['index.html', 'vite-page.html']) {
@@ -252,3 +259,26 @@ test('current public and Vite entry HTML can each reach an island without page r
     expect(publicFiles.has(path)).toBe(false);
   }
 }, 120_000);
+
+test('changing only a lazy module versions the entry referenced by the document', async () => {
+  const root = await makeRouterFixture();
+  async function build() {
+    const result = await runRouterBuild(root);
+    expect(result.code, result.output).toBe(0);
+    const output = checkPublishOutput(join(root, 'dist'));
+    const html = await readFile(join(output.root, 'index.html'), 'utf8');
+    const path = html.match(/src="\/(client\/islands\/client[^"]*\.js)"/)?.[1];
+    expect(path).toBeDefined();
+    expect(output.files.has(path!)).toBe(true);
+    return { path: path!, files: output.files };
+  }
+  const previous = await build();
+  await writeFixtureFile(
+    join(root, 'app/utils/probe-lazy.ts'),
+    'export function run() { console.info("changed"); }',
+  );
+  const current = await build();
+  expect(current.path).not.toBe(previous.path);
+  expect(current.files.has(previous.path)).toBe(false);
+  expect(current.files.get(current.path)?.cacheControl).toContain('immutable');
+}, 60000);

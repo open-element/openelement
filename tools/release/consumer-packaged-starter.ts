@@ -258,7 +258,6 @@ async function main(): Promise<void> {
     await installPackedStarterDependencies(setup, {
       installLabel: 'Starter',
       consumerLabel: 'Packed consumer',
-      checkDevServerOverrides: true,
     });
 
     if (!buildOnly) {

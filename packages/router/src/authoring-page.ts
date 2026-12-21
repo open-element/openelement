@@ -1,5 +1,6 @@
 /** Page descriptors, `definePage`, and the default projection from request data to page props. */
-import { ERROR_PREFIX, isDangerousKey } from '@openelement/element/authoring';
+import { ERROR_PREFIX } from '@openelement/protocol/errors';
+import { isDangerousKey } from '@openelement/protocol/forbidden-sinks';
 import { authoringError, PageErrorCode } from './internal/error-codes.ts';
 
 type PageRenderingMode = 'static' | 'dynamic';

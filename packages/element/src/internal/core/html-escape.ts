@@ -23,47 +23,8 @@ const log = createLogger('html-escape');
 import type { SafeHtml, UnsafeHtml } from '@openelement/protocol/framework';
 export type { SafeHtml, UnsafeHtml };
 
-/**
- * Escape a string for safe HTML text content or double/single-quoted attribute
- * insertion. Returns `str` unchanged with zero allocation when none of the five
- * HTML-significant characters (`&`, `<`, `>`, `"`, `'`) is present.
- */
-export function escapeHtml(str: string): string {
-  if (typeof str !== 'string') return '';
-  const length = str.length;
-  let last = 0;
-  let out = '';
-  for (let index = 0; index < length; index += 1) {
-    const code = str.charCodeAt(index);
-    let replacement: string;
-    if (code === 38) replacement = '&amp;';
-    else if (code === 60) replacement = '&lt;';
-    else if (code === 62) replacement = '&gt;';
-    else if (code === 34) replacement = '&quot;';
-    else if (code === 39) replacement = '&#39;';
-    else continue;
-    if (last < index) out += str.slice(last, index);
-    out += replacement;
-    last = index + 1;
-  }
-  if (last === 0) return str;
-  return last < length ? out + str.slice(last) : out;
-}
-
-/**
- * Escape an HTML attribute value.
- *
- * Delegates to `escapeHtml` so both share the exact five-character replacement
- * contract (consolidated in #633).
- *
- * Empty-value conventions remain intentionally distinct by design:
- * - `escapeHtml` returns '' for non-string input.
- * - `escapeAttrValue` (below) coerces via `String()` and is the boundary
- *   meant for unknown/variable attribute values.
- */
-export function escapeAttr(value: string): string {
-  return escapeHtml(value);
-}
+import { escapeAttr, escapeHtml } from '@openelement/protocol/framework';
+export { escapeAttr, escapeHtml };
 
 /** Escape a value for use as an attribute value (double-quoted) */
 export function escapeAttrValue(value: unknown): string {
@@ -86,6 +47,8 @@ export { VOID_TAGS } from '@openelement/protocol/void-tags';
  * framework-generated script tag uniformly.
  */
 interface DocumentScriptDescriptor {
+  /** The server selects host names only. All executable imports stay in the external entry. */
+  islandTags?: readonly string[];
   /** External script URL (attribute-escaped at serialization). */
   src?: string;
   /** Inline script body. Trusted input: never concatenate user content. */
@@ -312,6 +275,8 @@ function buildScriptTags(scripts: DocumentScriptDescriptor[], nonce: string | un
     const attrs: string[] = [];
     if (script.type) attrs.push(`type="${escapeAttrValue(script.type)}"`);
     if (script.src) attrs.push(`src="${escapeAttrValue(script.src)}"`);
+    if (script.src && script.islandTags?.length)
+      attrs.push(`data-oe-islands="${escapeAttrValue(script.islandTags.join(' '))}"`);
     if (nonce) attrs.push(`nonce="${nonce}"`);
     // Inline bodies are trusted framework/developer input (same boundary as
     // headExtras with allowHeadExtrasScripts). The `<\/script` guard keeps a

@@ -44,6 +44,13 @@ Declarative shadow DOM for third-party components is not automatic. It is only
 part of the contract when the third-party library itself supports server-side
 shadow rendering. Otherwise, light-DOM/client-upgrade fallback is expected.
 
+For example, keep Shoelace 2.20.1 `sl-switch` as a host with its label
+in light DOM. In the [snapshot probe](../../tests/fixtures/third-party-web-components/qualify-snapshot.ts),
+replaying its rendered shadow markup as a declarative shadow root
+produced two inputs after registration. The original input kept focus
+and its checked state while the upgraded switch reported `checked=false`.
+This result applies to that snapshot technique and library version.
+
 ## Late Hosts
 
 An island activates only when the page actually carries a host for its tag, so
@@ -60,6 +67,13 @@ component may create the host later:
 Either way the island activates once its host appears, and the activation is
 idempotent: one `open:ready` entry per tag, exactly one module fetch. A page
 that never hosts the tag still fetches nothing.
+
+If your own `onConnect` code appends children inside a region that
+openElement will claim again, restore the authored child list when the
+connection ends. Pass `{ signal: env.signal }` to event listeners, check
+`env.signal.aborted` after asynchronous imports, and remove only the
+nodes your callback inserted. The [late-host fixture](../../tests/fixtures/third-party-web-components/app/client/wc-late-hosts.ts)
+keeps each temporary child for reuse when its parent reconnects.
 
 **Closed shadow roots are not supported.** `element.attachShadow({ mode:
 'closed' })` leaves `element.shadowRoot` null, and the platform exposes no API
@@ -194,7 +208,9 @@ Run the fixture with:
 pnpm --dir tests/fixtures/third-party-web-components run smoke
 ```
 
-The fixture source lives under `tests/fixtures/third-party-web-components/` and is copied
-into a fresh generated OpenElement app during the smoke run.
+The smoke command builds local npm archives. The installed Create CLI
+generates a fresh application for the [fixture](../../tests/fixtures/third-party-web-components/README.md).
+The Stencil host and consuming application each run their own typecheck.
+Use `smoke:packed` to verify an existing set of local archives.
 The same run prints the deterministic capability matrix to standard output so
 CI can retain it as ordinary job output without committing generated evidence.

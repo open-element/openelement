@@ -1,14 +1,3 @@
-/**
- * Per-server watcher registration and the pure helpers the dev watcher hooks
- * use.
- *
- * Everything here is a value shape or a pure function: the identity-keyed
- * registration shape, the module-graph invalidation helpers, the local-closure
- * key memo and the watcher's closed-state probe. The hook lifecycle itself
- * (configureServer / closeBundle) stays in `plugin-watch.ts`.
- */
-
-import type { ViteDevServer } from 'vite';
 import { realPathKey } from './real-path-key.ts';
 
 /** POSIX spelling of a path for segment tests (Windows separators are not `/`). */
@@ -36,6 +25,7 @@ export function localSourceKeys(
 
 /** One dev server's live watcher hook set, keyed by the `ViteDevServer` identity. */
 export interface WatchRegistration {
+  readonly environments: ReadonlySet<object>;
   /**
    * Installed only after the initial package scan resolves. A close that lands
    * while that scan is still awaiting finds the placeholder and cancels it.
@@ -49,20 +39,4 @@ export interface WatchRegistration {
   leaveDiagnosticsScope: (() => void) | null;
   /** Set when `closeBundle` has attributed a close to this server. */
   closed: boolean;
-}
-
-/**
- * Whether this server's watcher can prove it is closed.
- *
- * Chokidar's `FSWatcher.close()` sets `closed = true` synchronously, and
- * Vite's `server.close()` invokes `watcher.close()` before the plugin
- * container's `closeBundle` (`Promise.allSettled([watcher.close(), ...,
- * environment.close(), ...])`), so by the time this hook runs the outgoing
- * server's flag is already flipped. Vite's `NoopWatcher` (watch disabled)
- * exposes no such field, so `undefined` means "cannot attribute a close to
- * this server".
- */
-export function watcherClosedState(server: ViteDevServer): boolean | undefined {
-  const closed = (server.watcher as unknown as { closed?: unknown }).closed;
-  return typeof closed === 'boolean' ? closed : undefined;
 }

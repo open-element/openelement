@@ -1,32 +1,17 @@
-/**
- * FLAKE-01 contract — the dev server re-proves cached SSR evaluation failures
- * at the next request instead of replaying them forever.
- *
- * Vite's SSR compatibility runner caches a failed evaluation on the module
- * graph (`ssrError`, rethrown by `ssrLoadModule` before any re-evaluation) and
- * only an explicit invalidation clears it. The dev watcher's recipe re-derive
- * is asynchronous, so a request that lands inside its window can cache the
- * intermediate child-side failure AFTER the rescan already invalidated the
- * modules — from then on every request would serve that stale 500, which is the
- * observed CI signature (`[500, false]` for the whole poll window) this audit
- * row (FLAKE-01) pins.
- *
- * `internal/dev-ssr-error-recovery.ts` owns the recovery: at request start, a
- * cached error means "the runner may rethrow it for a request that never ran",
- * so the errored nodes are invalidated with Vite's own `invalidateModule` and
- * the page is re-proven against the CURRENT facts. This suite pins the unit
- * contract (which nodes are cleared, env isolation, no-op paths) and one real
- * dev-server round-trip (a poisoned entry recovers to a rendered page).
- */
-
+// FLAKE-01: the next request must recover from a failed SSR evaluation,
+// including a dependency that failed during a recipe refresh.
+import { EventEmitter } from 'node:events';
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { EnvironmentModuleNode, ViteDevServer } from 'vite';
-import { recoverDevSsrErrors } from '../src/vite/internal/dev-ssr-error-recovery.ts';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import type { ViteDevServer } from 'vite';
+import {
+  installDevSsrErrorRecovery,
+  recoverDevSsrErrors,
+} from '../src/vite/internal/dev-ssr-error-recovery.ts';
 import { openElement } from '../src/vite/app-vite.ts';
-import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
+import { RESOLVED_ENTRY_ID, VIRTUAL_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 
 interface FakeNode {
   id: string;
@@ -71,6 +56,34 @@ function fakeServer(graphs: Record<string, FakeGraph>): ViteDevServer {
 }
 
 describe('the recovery clears exactly the cached evaluation errors', () => {
+  test.each([
+    { statusCode: 200, writableFinished: true, recover: false },
+    { statusCode: 404, writableFinished: true, recover: false },
+    { statusCode: 500, writableFinished: true, recover: true },
+    { statusCode: 200, writableFinished: false, recover: true },
+  ])(
+    'response $statusCode finished=$writableFinished scans only on failure',
+    ({ statusCode, writableFinished, recover }) => {
+      const child = nodeOf('/lazy.js');
+      const ssr = fakeGraph([nodeOf(RESOLVED_ENTRY_ID), child]);
+      const client = fakeGraph([nodeOf('/client.js')]);
+      const server = fakeServer({ ssr, client });
+      const use = vi.fn();
+      const next = vi.fn();
+      const response = Object.assign(new EventEmitter(), { statusCode, writableFinished });
+      installDevSsrErrorRecovery(Object.assign(server, { middlewares: { use } }));
+      const scans = [ssr, client].map((graph) => vi.spyOn(graph.idToModuleMap, 'values'));
+      use.mock.calls[0]![0]({}, response, next);
+      expect(next).toHaveBeenCalledOnce();
+      for (const scan of scans) expect(scan).not.toHaveBeenCalled();
+      if (recover) child.ssrError = new Error('lazy dependency failed after entry load');
+      response.emit('close');
+      for (const scan of scans) expect(scan).toHaveBeenCalledTimes(recover ? 1 : 0);
+      expect(ssr.invalidated).toEqual(recover ? ['/lazy.js'] : []);
+      expect(client.invalidated).toEqual([]);
+    },
+  );
+
   test('a clean graph is untouched (common request path)', () => {
     const entry = nodeOf('\0entry');
     const graph = fakeGraph([entry, nodeOf('/app/page.tsx')]);
@@ -170,6 +183,12 @@ function writeFixture(): void {
   writeFileSync(join(FIXTURE_DIR, 'app/components/page-home.tsx'), PAGE_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/probe-card.tsx'), ISLAND_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), ROUTE_TSX, 'utf8');
+  writeFileSync(
+    join(FIXTURE_DIR, 'probe.js'),
+    `
+    if (process.env.OE_TEST_SSR_PROBE === 'child') throw new Error('transient child error');
+  `,
+  );
   symlinkSync('../../../..', join(FIXTURE_DIR, 'node_modules/@openelement/router'), 'dir');
   symlinkSync(
     '../../../../../element',
@@ -196,7 +215,18 @@ beforeAll(async () => {
       configFile: false,
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
       server: { host: '127.0.0.1', port: 0 },
-      plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+      plugins: [
+        openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+        {
+          name: 'test:ssr-transient-failure',
+          transform(code, id) {
+            if (id === RESOLVED_ENTRY_ID)
+              return `import '/probe.js';
+          if (process.env.OE_TEST_SSR_PROBE === 'entry') throw new Error('transient entry error');
+          ${code}`;
+          },
+        },
+      ],
     });
   } finally {
     if (ambientNodeEnv === undefined) delete process.env.NODE_ENV;
@@ -215,36 +245,42 @@ afterAll(async () => {
 });
 
 async function fetchPage(): Promise<{ status: number; body: string }> {
-  const response = await fetch(`${base}/`);
+  const response = await fetch(`${base}/`, { headers: { accept: 'text/html' } });
   return { status: response.status, body: await response.text() };
 }
 
-test(
-  'a poisoned SSR entry recovers at the next request (real dev server)',
+test.each(['entry', 'child'])(
+  'a transient %s failure recovers on the next HTTP request without editing files',
   { timeout: 120_000 },
-  async () => {
-    const initial = await fetchPage();
-    expect(initial.status).toBe(200);
-    expect(initial.body).toContain('probe-card');
-
-    const ssrGraph = server.environments.ssr!.moduleGraph;
-    const entry = ssrGraph.getModuleById(RESOLVED_ENTRY_ID) as
-      | (EnvironmentModuleNode & { ssrError: Error | null })
-      | undefined;
-    expect(entry, 'the SSR entry module is in the graph after the first request').toBeDefined();
-    // Exactly the state the in-flight race leaves behind: a cached failure on
-    // the entry (Vite rethrows it before re-evaluating the module).
-    entry!.ssrError = new Error('test: stale cached SSR evaluation failure');
-
-    // The middleware installed by open:core drops cached errors and re-proves
-    // the page against the current module graph.
+  async (source) => {
+    server.environments.ssr!.moduleGraph.invalidateAll();
+    const report = vi.spyOn(server.config.logger, 'error');
+    vi.stubEnv('OE_TEST_SSR_PROBE', source);
+    try {
+      const failed = await fetchPage();
+      expect(failed.status).toBe(500);
+      expect(report).toHaveBeenCalledWith(expect.stringContaining(`transient ${source} error`));
+      expect(failed.body).not.toContain(`transient ${source} error`);
+      expect(failed.body).toContain('/@vite/client');
+      expect(failed.body).not.toMatch(/<script\b(?![^>]*\bsrc=)/i);
+    } finally {
+      report.mockRestore();
+      vi.unstubAllEnvs();
+    }
     const recovered = await fetchPage();
     expect(recovered.status).toBe(200);
     expect(recovered.body).toContain('probe-card');
-    expect(entry!.ssrError ?? null).toBeNull();
-
-    // A clean graph stays a plain request (no repeated invalidation).
-    const again = await fetchPage();
-    expect(again.status).toBe(200);
+    expect((await fetchPage()).status).toBe(200);
   },
 );
+
+test('a separate failed SSR load cannot poison the first HTTP request', async () => {
+  server.environments.ssr!.moduleGraph.invalidateAll();
+  vi.stubEnv('OE_TEST_SSR_PROBE', 'child');
+  try {
+    await expect(server.ssrLoadModule(VIRTUAL_ENTRY_ID)).rejects.toThrow('transient child error');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect((await fetchPage()).status).toBe(200);
+});

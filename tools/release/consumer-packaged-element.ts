@@ -1,4 +1,6 @@
+import { proveOrderEmbed, proveOrderScopes } from './consumer-packaged-element-embed.ts';
 import ts from 'typescript';
+import { buildOrderHosts, proveOrderHosts } from './consumer-packaged-element-orders.ts';
 import { provePackedShadowBrowsers } from './consumer-packaged-element-shadow-matrix.ts';
 import { stagePackedShadowLeg } from './consumer-packaged-element-shadow-leg.ts';
 import { buildPackedBoard } from './consumer-packaged-element-board.ts';
@@ -203,7 +205,7 @@ export default {
   return { counterAssets, declarationWalk };
 }
 
-// Single-file cohesion is a deliberate trade against small-parts granularity (comply-or-explain, design-principles.md:16-19): the packed-Element consumer proof is ONE qualification lifecycle — fresh-tarball assertion, one hermetic npm install, one scratch author project, one packed-declaration walk, then the generated Vite, generated-CE and packed-shadow legs whose real-browser assertions all read that same installed tree through one local HTTP server — so splitting per leg would fork the install, freshness, teardown and boundary scans; the boundary is that it qualifies the PACKED tarballs only (no workspace source, no router installed) and each leg states its own scope limits instead of claiming the M12/M13 matrices.
+// Single-file cohesion is a deliberate trade against small-parts granularity (comply-or-explain, design-principles.md:16-19): the packed-Element consumer proof is ONE qualification lifecycle — fresh-tarball assertion, isolated author and consumer installs, one scratch author project, one packed-declaration walk, then the generated Vite, generated-CE and packed-shadow legs whose real-browser assertions all read that same installed tree through loopback HTTP servers — so splitting per leg would fork the install, freshness, teardown and boundary scans; the boundary is that it qualifies the PACKED tarballs only (no workspace source, no router installed) and each leg states its own scope limits instead of claiming the M12/M13 matrices.
 /** Packed Element generated author -> Vite compile -> separate plain-HTML browser proof (#1338). */
 
 const [element, compiler, protocol] = await resolvePackedAppTarballs([
@@ -223,6 +225,7 @@ try {
   });
 
   await buildPackedBoard(author, consumer);
+  const orders = await buildOrderHosts(author, consumer, element.path, protocol.path);
 
   // Qualification server on node:http via the shared fetch adapter.
   const counterAssetPaths = new Set(counterAssets.map((file) => `/assets/${file}`));
@@ -232,8 +235,9 @@ try {
     hostname: '127.0.0.1',
     port: 0,
     handler: async (request) => {
-      const path = new URL(request.url).pathname;
+      const { pathname: path, searchParams } = new URL(request.url);
       const files: Record<string, string> = {
+        ...orders.routes,
         '/generated.js': 'generated.js',
         '/generated': 'generated.html',
         '/board': 'board.html',
@@ -248,14 +252,26 @@ try {
         '/shadow-seed': 'shadow-seed.html',
         '/shadow-seed-mismatch': 'shadow-seed-mismatch.html',
       };
-      const file = counterAssetPaths.has(path) ? path.slice(1) : (files[path] ?? 'index.html');
+      const remote = path.startsWith('/vendor/v1/');
+      const resource = remote ? orders.routes[path.slice('/vendor/v1'.length)] : undefined;
+      if (remote && !resource)
+        return new Response(null, { status: 404, headers: { 'access-control-allow-origin': '*' } });
+      const file =
+        resource ?? (counterAssetPaths.has(path) ? path.slice(1) : (files[path] ?? 'index.html'));
       return new Response(await readFile(join(consumer, file), 'utf8'), {
         headers: {
+          ...(remote && !searchParams.has('deny-cors')
+            ? { 'access-control-allow-origin': '*' }
+            : {}),
           'content-type': /\.js$/.test(file)
             ? 'text/javascript'
-            : /\.map$/.test(file)
-              ? 'application/json'
-              : 'text/html',
+            : file.endsWith('.css')
+              ? 'text/css'
+              : file.endsWith('.svg')
+                ? 'image/svg+xml'
+                : /\.map$/.test(file)
+                  ? 'application/json'
+                  : 'text/html',
         },
       });
     },
@@ -283,6 +299,9 @@ try {
         );
         assert.strictEqual(await button.textContent(), 'Count: 1');
         assert.strictEqual(await button.getAttribute('title'), '1');
+        await proveOrderHosts(page, serverOrigin);
+        await proveOrderScopes(page, serverOrigin);
+        await proveOrderEmbed(page, serverOrigin + '/vendor/v1/', orders, serve.serveFetch);
         assert.deepEqual(errors, []);
         console.log(
           `PASS ${type.name()} ${browser.version()}: packed standalone Vite example registered and updated 0 → 1`,

@@ -121,10 +121,10 @@ describe('bounded formAssociated admission', () => {
         ),
       ],
       [
-        'reflected disabled',
+        'disabled reflected to a different attribute',
         island(
           "formAssociated: true, properties: { value: { default: '' }, " +
-            'disabled: { reflect: true, default: false } }',
+            "disabled: { attribute: 'data-disabled', reflect: true, default: false } }",
           '{ value: string; disabled: boolean }',
         ),
       ],
@@ -133,6 +133,17 @@ describe('bounded formAssociated admission', () => {
       const error = laneError(source);
       expect(codes(error), label).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.FORM_VALUE_UNSUPPORTED]);
     }
+  });
+
+  test('a value control can reflect authored disabled to its native attribute', () => {
+    const source = VALID.replace(
+      'disabled: { default: false }',
+      'disabled: { default: false, reflect: true }',
+    );
+    const compiled = compileGeneratedElementIfAdmitted(source, FILE, { site: SITE });
+    expect(compiled!.code).toContain(
+      '{ name: "disabled", attribute: "disabled", type: "boolean", reflect: true, default: false }',
+    );
   });
 
   test('the button shape admits formAssociated without a declared value row', () => {
@@ -265,13 +276,19 @@ describe('shell descriptor form validation', () => {
         } as unknown as GeneratedElementDescriptor,
       ],
       [
-        'reflected disabled in the value shape',
+        'disabled reflected to a different attribute',
         {
           tag: 'x-form-probe',
           formAssociated: true,
           properties: [
             { name: 'value', attribute: null, type: 'string', reflect: false, default: '' },
-            { name: 'disabled', attribute: null, type: 'boolean', reflect: true, default: false },
+            {
+              name: 'disabled',
+              attribute: 'data-disabled',
+              type: 'boolean',
+              reflect: true,
+              default: false,
+            },
           ],
           createRecipe: base.createRecipe,
         } as unknown as GeneratedElementDescriptor,

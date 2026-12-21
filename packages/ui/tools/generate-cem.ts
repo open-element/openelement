@@ -31,6 +31,7 @@ import type {
 } from '@openelement/element';
 import Ajv from 'ajv';
 import type { ErrorObject } from 'ajv';
+import type { CustomElementField } from 'custom-elements-manifest';
 
 const UI_PACKAGE_JSON = new URL('../package.json', import.meta.url);
 const UI_MANIFEST = new URL('../src/generated-manifest.json', import.meta.url);
@@ -50,6 +51,7 @@ interface CemType {
 }
 
 interface CemAttribute {
+  fieldName?: string;
   name: string;
   type: CemType;
   default?: string;
@@ -98,7 +100,7 @@ interface CemClassDeclaration {
    */
   superclass?: { name: string; package: string };
   attributes?: CemAttribute[];
-  members: unknown[];
+  members: CustomElementField[];
   events?: CemEvent[];
   slots?: CemSlot[];
   cssParts?: CemCssPart[];
@@ -154,6 +156,7 @@ function withDescription<T extends object>(
 function buildAttribute(attribute: OpenElementAttribute): CemAttribute {
   return {
     name: attribute.name,
+    ...(attribute.fieldName ? { fieldName: attribute.fieldName } : {}),
     type: { text: attribute.type ?? 'string' },
     ...(attribute.default !== undefined ? { default: attribute.default } : {}),
     ...(attribute.description ? { description: attribute.description } : {}),
@@ -192,13 +195,13 @@ function buildCssProperty(property: {
 }
 
 /**
- * The CEM module path for one declaration, relative to the package root.
+ * Source entry for a component, relative to the package root.
  * `generate-ui-manifest.ts` does not persist its scan `file` today, so the
  * path derives from the declaration's own package subpath through the
  * package.json export map (e.g. `@openelement/ui/open-button` ->
  * `./src/open-button.tsx`). A future `file` field wins when present.
  */
-function modulePathFor(declaration: UiDeclaration, exportsMap: Record<string, unknown>): string {
+function sourcePathFor(declaration: UiDeclaration, exportsMap: Record<string, unknown>): string {
   if (typeof declaration.file === 'string' && declaration.file !== '') {
     return `src/${declaration.file.replace(/^\.?\//, '')}`;
   }
@@ -229,6 +232,24 @@ function buildClassDeclaration(
     throw new Error(`Declaration '${declaration.tagName}' has no className`);
   }
   const attributes = (declaration.attributes ?? []).map(buildAttribute);
+  const members: CustomElementField[] = [
+    ...(declaration.attributes ?? []).map(
+      ({ name, fieldName, type = 'string', default: value, reflects }) => ({
+        kind: 'field' as const,
+        name: fieldName ?? name,
+        attribute: name,
+        type: { text: type },
+        default: type === 'string' ? JSON.stringify(value) : value,
+        reflects: reflects === true,
+      }),
+    ),
+    ...(declaration.propertyOnly ?? []).map(({ name, type, default: value }) => ({
+      kind: 'field' as const,
+      name,
+      type: { text: type },
+      default: type === 'string' ? JSON.stringify(value) : value,
+    })),
+  ];
   const events = (declaration.events ?? []).map(buildEvent);
   const slots = (declaration.slots ?? []).map(buildSlot);
   const cssParts = (declaration.cssParts ?? []).map(buildCssPart);
@@ -236,7 +257,9 @@ function buildClassDeclaration(
 
   return {
     kind: 'javascript-module',
-    path: modulePathFor(declaration, exportsMap),
+    // Consumers resolve the named constructor from the emitted JS facade.
+    // The archive gate verifies this path against the actual package contents.
+    path: sourcePathFor(declaration, exportsMap).replace(/\.tsx?$/, '.js'),
     declarations: [
       {
         kind: 'class',
@@ -254,12 +277,7 @@ function buildClassDeclaration(
               },
             }
           : {}),
-        members: (declaration.propertyOnly ?? []).map(({ name, type, default: value }) => ({
-          kind: 'field',
-          name,
-          type: { text: type },
-          default: JSON.stringify(value),
-        })),
+        members,
         ...(attributes.length > 0 ? { attributes } : {}),
         ...(events.length > 0 ? { events } : {}),
         ...(slots.length > 0 ? { slots } : {}),

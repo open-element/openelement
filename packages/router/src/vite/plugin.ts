@@ -21,7 +21,8 @@ import { OpenElementBuildContext } from './build-context.ts';
 import { buildPlugin } from './build.ts';
 import { islandTransformPlugin, layoutAdmissionFromOptions } from './island-transform.ts';
 import { devIslandClientPlugin } from './dev-island-client.ts';
-import { lazyHonoDevServer } from './dev-server.ts';
+import { DEV_PAGE_CLIENT } from './dev-page-hmr.ts';
+import { nativeDevServer } from './dev-server.ts';
 import { devStylePlugin } from './dev-style.ts';
 import { devStyleComponentsPlugin } from './dev-style-components.ts';
 import { createDevStyleSession } from './internal/dev-style-session.ts';
@@ -133,26 +134,7 @@ export function createOpenPlugin(
   ];
 
   plugins.push(
-    lazyHonoDevServer((honoDevServer) => ({
-      entry: VIRTUAL_ENTRY_ID,
-      // with middleware.use configured, the entry
-      // exposes openElementDevFetch — the dev-server-shaped adapter over the
-      // same composed fetch-middleware handler that the start CLI, the e2e
-      // fixture server, and the Nitro entry use. Without it, the default
-      // export (the WinterCG app, #1560) answers fetch(request, env, ctx)
-      // directly, so the dev path is unchanged.
-      ...(state.resolvedOptions.middleware?.use?.length ? { export: 'openElementDevFetch' } : {}),
-      injectClientScript: true,
-      // #951: the upstream exclude regexes test req.url WITH its query
-      // string, so vite's versioned module URLs (/.vite/deps/x.js?v=hash —
-      // the optimized-dependency form of every bare import in the dev island
-      // client graph) fell through to the Hono app and 404'd. Extend the
-      // defaults to let versioned module requests reach Vite.
-      exclude: [...honoDevServer.defaultOptions.exclude, /\?v=[A-Za-z0-9]+$/],
-    })),
-  );
-
-  plugins.push(
+    nativeDevServer(VIRTUAL_ENTRY_ID, DEV_PAGE_CLIENT),
     // The layout convention module lives outside islandsDir
     // (`app/layout.tsx`): the gate admits exactly the resolved layout
     // module with its resolved tag (router-convention ↔ element-compile-gate
@@ -162,8 +144,7 @@ export function createOpenPlugin(
       layoutAdmissionFromOptions(state.resolvedOptions.layout),
     ),
     buildPlugin(state.resolvedOptions, state.ctx, compilerProject),
-    // #951: dev-only serving of the island client entry at the same public
-    // URL the production build emits (<base>client/islands/client.js).
+    // Dev serves a stable URL while production uses the emitted entry hash.
     devIslandClientPlugin(state.resolvedOptions, state.ctx),
   );
 

@@ -12,7 +12,9 @@
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError, wrapInDocument } from '@openelement/element';
-import { resolvePageDocument } from '../src/document.ts';
+import { createRouteMiddleware } from '../src/http.ts';
+import { definePage } from '../src/authoring-page.ts';
+import { createPageHandler, resolvePageDocument } from '../src/document.ts';
 import type { PageHead, PagePropsContext } from '../src/index.ts';
 
 function ctx(overrides: Partial<PagePropsContext> = {}): PagePropsContext {
@@ -481,4 +483,107 @@ test('the framework client script list fails resolution when a descriptor is mal
     );
   }
   expect(resolvePageDocument(undefined, ctx(), [])).toEqual({ links: [] });
+});
+
+test('explicit HTTP pages preserve template values, data and nested layouts per request', async () => {
+  const steps: string[] = [];
+  const page = definePage<{ amount: number }>(
+    (props: { amount: number }) => ({ price: props.amount }),
+    {
+      head(ctx) {
+        steps.push('head');
+        return { title: 'Quote ' + ctx.params.id };
+      },
+      props(ctx) {
+        steps.push('props');
+        return { amount: ctx.data!.amount };
+      },
+    },
+  );
+  const handler = createPageHandler(page, {
+    client: '/client/assets/edit-12345678.js',
+    load: (_, route) => Promise.resolve({ amount: Number(route.params.id) * 25 }),
+    layouts: [(child) => ({ outer: child }), (child) => Promise.resolve({ inner: child })],
+    render(view, doc, ctx) {
+      expect(doc.clientScripts).toEqual([
+        { type: 'module', src: '/client/assets/edit-12345678.js' },
+      ]);
+      return JSON.stringify([view, doc.title, ctx.request?.method]);
+    },
+  });
+  const run = createRouteMiddleware([{ path: '/quote/:id', handlers: { GET: handler } }]);
+  const response = await run(new Request('http://example.test/quote/3'), () =>
+    Promise.resolve(new Response(null, { status: 404 })),
+  );
+  expect(await response.json()).toEqual([{ outer: { inner: { price: 75 } } }, 'Quote 3', 'GET']);
+  expect(steps).toEqual(['props', 'head']);
+});
+
+test('explicit HTTP pages skip projection and head for a loader response and render an error once', async () => {
+  let heads = 0;
+  const page = definePage((props: { message: string }) => props.message, {
+    head: () => {
+      heads++;
+      return { title: 'Quote' };
+    },
+    error: () => ({ message: 'retry' }),
+  });
+  const redirect = new Response('body', { status: 307, headers: { location: '/login' } });
+  const handler = createPageHandler(page, {
+    load(_, ctx) {
+      if (ctx.params.id === 'private') return redirect;
+      throw Error('no quote');
+    },
+    render(view) {
+      return String(view);
+    },
+  });
+  const run = createRouteMiddleware([{ path: '/quote/:id', handlers: { GET: handler } }]);
+  const get = (id: string) =>
+    run(new Request('http://example.test/quote/' + id), () =>
+      Promise.resolve(new Response(null, { status: 404 })),
+    );
+  expect(await get('private')).toBe(redirect);
+  expect(redirect.bodyUsed).toBe(false);
+  expect(heads).toBe(0);
+  const failure = await get('failed');
+  expect(failure.status).toBe(500);
+  expect(await failure.text()).toBe('retry');
+  expect(heads).toBe(1);
+});
+
+test('a client belongs to its handler and never changes a loader response', async () => {
+  const page = definePage(() => 'content');
+  const raw = new Response('untouched', { headers: { 'x-custom': '1' } });
+  const scripted = createPageHandler(page, {
+    client: '/client/form.js',
+    load: () => raw,
+    render() {
+      throw Error('Unexpected serialization');
+    },
+  });
+  const plain = createPageHandler(page, {
+    render(view, doc) {
+      expect(doc.clientScripts).toBeUndefined();
+      return String(view);
+    },
+  });
+  const run = createRouteMiddleware([
+    { path: '/form', handlers: { GET: scripted } },
+    { path: '/', handlers: { GET: plain } },
+  ]);
+  const get = (path: string) =>
+    run(new Request('http://example.test' + path), () => Promise.reject(Error('missing')));
+  expect(await get('/form')).toBe(raw);
+  expect(raw.bodyUsed).toBe(false);
+  expect(await (await get('/')).text()).toBe('content');
+  for (const client of [
+    'https://example.test/app.js',
+    '//other/app.js',
+    '/\\other/app.js',
+    'javascript:alert(1)',
+    '',
+  ]) {
+    expect(() => createPageHandler(page, { client, render: () => '' })).toThrow(/root-relative/);
+  }
 });

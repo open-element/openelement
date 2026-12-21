@@ -17,7 +17,7 @@ export default defineConfig({
       './site-css.css',
     ],
   },
-  speculation: true,
+  speculation: 'headers',
   build: { manifestBudget: SITE_BUDGET },
   i18n: { locales: [...SITE_LOCALES], defaultLocale: SITE_DEFAULT_LOCALE },
 });

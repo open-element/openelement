@@ -1,5 +1,6 @@
 import ts from 'typescript';
-import { analyzeModuleSemantics } from '@openelement/compiler';
+import { sidecarSourceFile } from '../component-declaration.ts';
+import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
 
 const EXECUTABLE_ELEMENTS = new Set(['script', 'iframe', 'object', 'embed', 'svg', 'math']);
 const SCRIPT_URL_ATTRIBUTES = new Set([
@@ -26,8 +27,12 @@ function literal(node: ts.Node): boolean {
  * functions: literal JSX plus local primitive signal state. All other code
  * keeps the opaque fallback. This never decides compilation or admission.
  */
-export function closedIslandSource(source: string, file: string): readonly string[] | undefined {
-  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+export function closedIslandSource(
+  source: string,
+  file: string,
+  sources: ModuleScanSources = createDirectScanSources(),
+): readonly string[] | undefined {
+  const ast = sidecarSourceFile(source, file, sources);
   let signal: string | undefined;
   let islandPolicy: string | undefined;
   let component: ts.FunctionDeclaration | undefined;
@@ -220,6 +225,6 @@ export function closedIslandSource(source: string, file: string): readonly strin
   }
 
   if (!safeMarkup(render.expression)) return undefined;
-  const facts = analyzeModuleSemantics(source, file);
+  const facts = sources.analyzeRouterModule(source, file);
   return facts.enhancedForm ? undefined : facts.referencedCustomElementTags;
 }

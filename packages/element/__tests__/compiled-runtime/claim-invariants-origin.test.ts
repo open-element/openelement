@@ -1,6 +1,6 @@
 /**
  * Element-runtime focus for the authored-origin extension of the generated-leaf
- * claim helpers (`claim-invariants.ts`).
+ * claim helpers (`claim-invariants.ts` and `claim-markers.ts`).
  *
  * The origin is a compile-time constant supplied by the generator; the runtime
  * only appends it to the existing message. These tests pin:
@@ -21,19 +21,21 @@
 import { describe, expect, test } from 'vitest';
 import {
   asciiLower,
-  assertEachAnchor,
-  assertEachEndMarker,
   assertElementInHtmlNamespace,
   assertStaticAttributeSeed,
-  assertTextSlotMarker,
-  assertWhenAnchor,
-  assertWhenEndMarker,
   type ClaimOrigin,
   LEAF_CLAIM_MISMATCH,
   leafClaimMismatch,
-  readEntryKeyMarker,
   staticAttributeSeedMismatch,
 } from '../../src/internal/compiled/runtime/claim-invariants.ts';
+import {
+  assertEachAnchor,
+  assertEachEndMarker,
+  assertTextSlotMarker,
+  assertWhenAnchor,
+  assertWhenEndMarker,
+  readEntryKeyMarker,
+} from '../../src/internal/compiled/runtime/claim-markers.ts';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -425,6 +427,7 @@ describe('zero-allocation static attribute seed fast paths', () => {
     const lower = 'data-oe-item-1';
     expect(asciiLower(lower)).toBe(lower);
     expect(asciiLower('DATA-Live-Attr')).toBe('data-live-attr');
+    expect(asciiLower('DATA-İΣÉ-KEY')).toBe('data-İΣÉ-key');
   });
 
   test('count mismatch still precedes order/value mismatch when dynamicNames are skipped', () => {

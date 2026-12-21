@@ -88,21 +88,14 @@ export const ServeErrorCode = {
 } as const;
 
 /**
- * Stable codes for the optional-peer server adapters (`vite/dev-server.ts`
- * and `hono-adapter.ts`). Phase `ssr`: the adapter cannot mount or serve until
+ * Stable codes for missing adapter dependencies. Native resolution runs in
+ * the build phase. Hono uses the SSR phase. The adapter cannot run until
  * the peer is installed, and the caller classifies the missing peer by code
  * while the original resolution failure stays on `cause`.
  */
 export const AdapterErrorCode = {
-  /** Dev mode was requested without `@hono/vite-dev-server` installed. */
-  HONO_DEV_SERVER_MISSING: 'OE_ADAPTER_HONO_DEV_SERVER_MISSING',
-  /**
-   * `@hono/vite-dev-server` resolved but its module threw while loading
-   * (a broken install, a failing transitive import, or module evaluation
-   * throwing). Distinct from MISSING so a host does not tell the user to
-   * install a package that is already present.
-   */
-  HONO_DEV_SERVER_LOAD_FAILED: 'OE_ADAPTER_HONO_DEV_SERVER_LOAD_FAILED',
+  /** The Native Vite adapter requires the Element runtime and the compiler. */
+  NATIVE_PEER_MISSING: 'OE_ADAPTER_NATIVE_PEER_MISSING',
   /** The Hono adapter was imported without the optional `hono` peer installed. */
   HONO_MISSING: 'OE_ADAPTER_HONO_MISSING',
   /** `hono` resolved but its module threw while loading. */

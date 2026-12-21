@@ -374,7 +374,11 @@ test('ssgRender emits document speculation only when enabled', async () => {
         headers: { 'Content-Type': 'text/html; charset=UTF-8' },
       }),
   );
-  const bundle = createMockBundle({ default: app });
+  const bundle = createMockBundle({
+    default: app,
+    renderRoute: () => Promise.resolve(renderedPage('localized')),
+    getStaticPaths: () => Promise.resolve([{ slug: 'draft' }]),
+  });
   bundle.routeInfo!.push({
     path: '/blog/:slug',
     tagName: 'blog-post',
@@ -387,15 +391,42 @@ test('ssgRender emits document speculation only when enabled', async () => {
       'type="speculationrules"',
     );
 
-    await ssgRender(bundle, { root, outDir: 'opt-in', speculation: true });
+    await ssgRender(bundle, { root, outDir: 'opt-in', speculation: true }, localeOptions());
+    expect(await pathExists(join(root, 'opt-in', 'zh/blog/draft/index.html'))).toBe(true);
     const html = await readFile(join(root, 'opt-in', 'index.html'), 'utf8');
     const payload = /<script type="speculationrules">([\s\S]*?)<\/script>/.exec(html)?.[1];
     expect(JSON.parse(payload!)).toEqual({
       prerender: [
         { source: 'list', urls: ['/'], eagerness: 'moderate' },
-        { where: { href_matches: '/about' }, eagerness: 'conservative' },
+        { where: { href_matches: ['/about{/}?', '/zh{/}?'] }, eagerness: 'conservative' },
       ],
+      prefetch: [{ where: { href_matches: ['/zh/about{/*}?'] } }],
     });
+
+    const external = { root, outDir: 'external', speculation: 'headers' } as const;
+    const dir = join(root, external.outDir);
+    await ssgRender(bundle, external, localeOptions());
+    await ssgRender(bundle, external, localeOptions());
+    expect(await readFile(join(dir, 'speculation-rules.json'), 'utf8')).toBe(payload!.trim());
+    expect(await readFile(join(dir, '_headers'), 'utf8')).toContain(
+      'Speculation-Rules: "/speculation-rules.json"',
+    );
+    for (const file of ['index.html', 'zh/about/index.html', 'zh/blog/draft/index.html'])
+      expect(await readFile(join(dir, file), 'utf8')).not.toContain('type="speculationrules"');
+    await ssgRender(bundle, { root, outDir: external.outDir }, localeOptions());
+    for (const file of ['_headers', 'speculation-rules.json']) {
+      expect(await pathExists(join(dir, file))).toBe(false);
+      await writeFile(join(dir, file), 'authored');
+      await expect(ssgRender(bundle, external, localeOptions())).rejects.toThrow(/reserved/);
+      await expect(
+        ssgRender(bundle, { ...external, phase1PublicFiles: [file] }, localeOptions()),
+      ).rejects.toThrow(/reserved/);
+      expect(await readFile(join(dir, file), 'utf8')).toBe('authored');
+      await rm(join(dir, file));
+    }
+    await expect(
+      ssgRender(bundle, { ...external, base: '/sub/' }, localeOptions()),
+    ).rejects.toThrow(/root/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

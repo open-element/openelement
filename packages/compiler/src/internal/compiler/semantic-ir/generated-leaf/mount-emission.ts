@@ -23,6 +23,8 @@
  * `component-emission.ts` already import, re-exported below.
  */
 
+import { emitFormSetter, formValue, optionDependencies } from './form-value.ts';
+import { svgLocalName } from '../../semantic-core/svg-names.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import { emitRuntimeSignalSlot, runtimeSignalTracking } from './runtime-signal-slot.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
@@ -52,10 +54,9 @@ import { emissionNodes, textOrdinal } from './structure-emission-view.ts';
 import {
   type ElementContext,
   elementContext,
-  svgLocalName,
   namespaceCode,
   childContext,
-  staticElementDirectory,
+  staticChildDirectory,
 } from './structure-directory.ts';
 import { type SinkEntry, appendSinkToElement } from './mount-sink.ts';
 import { registerMountDispatcher } from './mount-dispatch.ts';
@@ -90,6 +91,7 @@ export function emitNode(
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   context: ElementContext = 'html',
+  controlledSelect = false,
 ): void {
   const span = node.span;
   if (node.kind === 'text') {
@@ -108,7 +110,7 @@ export function emitNode(
     // interior emit its own `oe:r` pair. The child list is normalized on the
     // same gate as every other claimable surface.
     for (const child of emissionNodes(state, node.children))
-      emitNode(state, child, sink, records, context);
+      emitNode(state, child, sink, records, context, controlledSelect);
     return;
   }
   if (node.kind === 'condition') {
@@ -116,7 +118,7 @@ export function emitNode(
     return;
   }
   if (node.kind === 'list') {
-    emitList(state, node, sink, records, context);
+    emitList(state, node, sink, records, context, controlledSelect);
     return;
   }
   if (node.kind === 'element') {
@@ -148,7 +150,44 @@ export function emitNode(
           ? `${namespaceCode(current, state.hostVar)} === 1 ? ${createSvg} : ${createHtml}`
           : createHtml;
     push(state, `const ${varName} = ${create};`, node.span);
-    for (const attribute of node.attributes) {
+    const valueAttr = formValue(node);
+    const emitChildren = () => {
+      const ranges =
+        state.emitDirectoryMarkers && current === 'html' ? staticChildDirectory(node) : null;
+      if (ranges !== null)
+        emitMountedDirectory(state, ranges, records, { kind: 'element', name: varName });
+      else {
+        const children = childContext(current, node.tag);
+        for (const child of emissionNodes(state, node.children)) {
+          const childSink: SinkEntry[] = [];
+          emitNode(
+            state,
+            child,
+            childSink,
+            records,
+            children,
+            node.tag === 'select' ? !!valueAttr : controlledSelect,
+          );
+          appendSinkToElement(state, childSink, varName);
+        }
+      }
+    };
+    // Selection depends on the mounted options and the final multiple flag.
+    const ordered = valueAttr
+      ? [...node.attributes.filter((a) => a !== valueAttr), valueAttr]
+      : node.attributes;
+    for (const attribute of ordered) {
+      if (controlledSelect && node.tag === 'option' && attribute.name.toLowerCase() === 'selected')
+        continue;
+      const options =
+        attribute === valueAttr && node.tag === 'select'
+          ? optionDependencies(state, node, records)
+          : [];
+      let setter: string | undefined;
+      if (attribute === valueAttr) {
+        emitChildren();
+        setter = emitFormSetter(state, node, varName, false);
+      }
       if (attribute.kind === 'dynamic' && CONSUMED_ATTRIBUTE_CHANNELS.has(attribute.channel)) {
         // `key` is list identity, consumed by the enclosing list emitter; it is
         // never written to the DOM as an attribute.
@@ -156,6 +195,13 @@ export function emitNode(
       }
       if (!attributeAdmitted(state, attribute, span)) continue;
       if (attribute.kind === 'static') {
+        if (setter) {
+          const write = `${setter}(${JSON.stringify(attribute.value)})`;
+          push(state, `${write};`, attribute.span);
+          if (options.length)
+            emitDependencySubscriptions(state, options, `() => ${write}`, attribute.span);
+          continue;
+        }
         if (unsafeStreamFrameAttribute(attribute.name, attribute.value)) {
           diag(
             state,
@@ -190,8 +236,9 @@ export function emitNode(
       }
       const record = recordFor(state, attribute.expression, records);
       if (record === null || !declareReads(state, record)) continue;
-      const dependencies = dependencyNames(state, record);
-      if (dependencies === null) continue;
+      const reads = dependencyNames(state, record);
+      if (reads === null) continue;
+      const dependencies = options.length ? [...reads, ...options] : reads;
       // Compare after coercion so each refresh still observes the authored
       // expression and repairs DOM edits. A custom element can observe an
       // assignment even when the assigned value matches.
@@ -208,7 +255,7 @@ export function emitNode(
           record,
           tracking,
           attribute.span,
-          (value) => emitAttributeWrite(state, varName, attribute, record, mode, value),
+          (value) => emitAttributeWrite(state, varName, attribute, record, mode, value, setter),
           state.listDepth > 0 ? (refresh) => registerRefresh(state, refresh) : undefined,
           attribute.accessor ?? '',
         );
@@ -216,7 +263,7 @@ export function emitNode(
       }
       if (dependencies.length === 0) {
         if (!readsEntryLocal(state, record)) {
-          emitAttributeWrite(state, varName, attribute, record, 'mount');
+          emitAttributeWrite(state, varName, attribute, record, 'mount', undefined, setter);
           continue;
         }
         if (mode === 'compare' && simpleEntryRead(record) && !needsAttributeGuard(attribute.name)) {
@@ -236,27 +283,14 @@ export function emitNode(
       const refresh = nextName(state, 'refresh');
       push(state, `function ${refresh}() {`, attribute.span);
       state.indent += 1;
-      emitAttributeWrite(state, varName, attribute, record, mode);
+      emitAttributeWrite(state, varName, attribute, record, mode, undefined, setter);
       state.indent -= 1;
       push(state, `}`);
       push(state, `${refresh}();`);
       emitDependencySubscriptions(state, dependencies, refresh, attribute.span);
       registerRefresh(state, refresh);
     }
-    const ranges =
-      state.emitDirectoryMarkers && current === 'html'
-        ? staticElementDirectory(node.children)
-        : null;
-    if (ranges !== null)
-      emitMountedDirectory(state, ranges, records, { kind: 'element', name: varName });
-    else {
-      const children = childContext(current, node.tag);
-      for (const child of emissionNodes(state, node.children)) {
-        const childSink: SinkEntry[] = [];
-        emitNode(state, child, childSink, records, children);
-        appendSinkToElement(state, childSink, varName);
-      }
-    }
+    if (!valueAttr) emitChildren();
     sink.push({ kind: 'node', name: varName });
     return;
   }

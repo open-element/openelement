@@ -10,8 +10,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, vi } from 'vitest';
+import { installMediaStrategy } from '../../src/vite/internal/ssg/island-scheduler.ts';
 import { startDocumentIslands } from '../../src/vite/internal/ssg/document-islands.ts';
-import { generateClientEntry } from '../../src/vite/internal/ssg/entry-client-codegen.ts';
+import {
+  createIslandActivationModules,
+  generateClientEntry,
+  registerIslandRuntime,
+} from '../../src/vite/internal/ssg/entry-client-codegen.ts';
 import { buildClientIslandEntries } from '../../src/vite/internal/ssg/client-island-entries.ts';
 
 // .../packages/router/__tests__/entry-client-codegen -> repository root
@@ -34,6 +39,40 @@ function generatedLaneEntry(): ReturnType<typeof buildClientIslandEntries>[numbe
     compilerBehaviorDecls: [],
   })[0]!;
 }
+
+test('a premature activation cannot claim a partial host or queue work on a truncated response', async () => {
+  const { register } = await import(
+    'data:text/javascript,' + encodeURIComponent(registerIslandRuntime)
+  );
+  const doc = { readyState: 'loading', querySelector: vi.fn().mockReturnValue(null) };
+  const definitions = new Map();
+  const define = vi.fn((tag, ctor) => definitions.set(tag, ctor));
+  const getConstructor = vi.fn(() => class {});
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('customElements', { get: (tag: string) => definitions.get(tag), define });
+  try {
+    register('order-rows', getConstructor);
+    expect(getConstructor).not.toHaveBeenCalled();
+    expect(define).not.toHaveBeenCalled();
+    // A bootstrap that has already received its host names can still run
+    // before the parser reaches EOF. A later call must not define twice.
+    doc.querySelector.mockReturnValue({});
+    register('order-rows', getConstructor);
+    expect(doc.querySelector).toHaveBeenCalledWith(
+      'body > script[type="module"][src][data-oe-islands]',
+    );
+    expect(define).toHaveBeenCalledTimes(1);
+    doc.readyState = 'interactive';
+    doc.querySelector.mockClear();
+    register('order-rows', getConstructor);
+    register('another-row', getConstructor);
+    expect(doc.querySelector).not.toHaveBeenCalled();
+    expect(getConstructor).toHaveBeenCalledTimes(2);
+    expect([...definitions.keys()]).toEqual(['order-rows', 'another-row']);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 test('the generated-lane entry statically imports and installs both document services', () => {
   const entry = generateClientEntry([generatedLaneEntry()]);
@@ -83,11 +122,26 @@ test.each([false, true])(
   },
 );
 
+test.each(['site', 'document'] as const)(
+  '%s entry reuses one emitted activation for tags sharing a module',
+  (catalogue) => {
+    const island = { ...generatedLaneEntry(), tags: ['gen-page', 'gen-panel'] };
+    const activations = createIslandActivationModules([island]);
+    expect(activations.size).toBe(1);
+    const [specifier] = activations.keys();
+    const entry = generateClientEntry([island], { catalogue });
+    expect(entry.includes('startDocumentIslands')).toBe(catalogue === 'document');
+    expect(entry.split(JSON.stringify(specifier))).toHaveLength(2);
+    expect(entry).toContain('"gen-panel"');
+    expect(entry).not.toContain(island.modulePath);
+  },
+);
+
 test.each([false, true])(
   'catalogue entry includes form wiring only when enabled: %s',
   (enhancedForms) => {
     const entry = generateClientEntry([generatedLaneEntry()], {
-      responseCatalogue: true,
+      catalogue: 'document',
       enhancedForms,
     });
     expect(entry.includes('observeFormEnhancement({')).toBe(enhancedForms);
@@ -95,61 +149,81 @@ test.each([false, true])(
   },
 );
 
+test('document delivery evaluates only selected media gates and reuses them on rescan', () => {
+  const src = 'https://example.test/entry.js';
+  const matches = vi.fn(() => null);
+  const unrelated = vi.fn(() => null);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.stubGlobal('document', {
+    addEventListener: vi.fn(),
+    readyState: 'loading',
+    querySelectorAll: () => [{ src, getAttribute: () => 'x-first x-first' }],
+  });
+  vi.stubGlobal('window', {});
+  vi.stubGlobal('addEventListener', vi.fn());
+  try {
+    const load = vi.fn(async () => {});
+    startDocumentIslands({
+      bootstrapUrl: src,
+      entries: { 'x-first': ['media', load, matches], 'x-other': ['media', load, unrelated] },
+      idleFallbackTimeoutMs: 1,
+      strategies: { media: installMediaStrategy },
+      enhance: (_log, _tags, rescan) => {
+        rescan();
+        return rescan;
+      },
+    });
+    expect(matches).toHaveBeenCalledTimes(1);
+    expect(unrelated).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 test.each([
-  { catalogue: null, tags: [] },
-  { catalogue: '[]', tags: [] },
-  {
-    catalogue: '[["gen-page","visible","/gen.js"],["x-card","visible","/card.js"]]',
-    tags: ['gen-page', 'x-card'],
-  },
-  {
-    catalogue:
-      '[["x-one","visible","/group.js",null,["/group.css"]],["x-two","visible","/group.js"]]',
-    tags: ['x-one', 'x-two'],
-  },
+  { selection: null, tags: [] },
+  { selection: '*', tags: ['gen-page', 'x-card'] },
+  { selection: '* unknown-tag', tags: [] },
+  { selection: 'x-card *', tags: ['x-card'] },
+  { selection: '', tags: [] },
+  { selection: 'constructor __proto__ /evil.js unknown-tag', tags: [] },
+  { selection: 'gen-page x-card gen-page', tags: ['gen-page', 'x-card'] },
 ])(
-  'document bootstrap installs capture only for declared activations: $catalogue',
-  async ({ catalogue, tags }) => {
+  'document bootstrap installs capture only for admitted activations: $selection',
+  async ({ selection, tags }) => {
     const addEventListener = vi.fn();
     const src = 'https://example.test/client.js';
-    const previousElementSibling =
-      catalogue === null
-        ? null
-        : {
-            matches: (selector: string) =>
-              selector === 'script[type="application/open-islands+json"]',
-            textContent: catalogue,
-          };
+    const getAttribute = (attr: string) => (attr === 'data-oe-islands' ? selection : null);
     const scan = vi.fn();
     const enhance = vi.fn(() => scan);
     const defer = vi.fn<(callback: () => void, delay: number) => void>();
-    const preload = vi.fn(() => new Promise<never>(() => {}));
     vi.stubGlobal('document', {
       addEventListener,
       readyState: 'loading',
-      querySelectorAll: () => [{ src, previousElementSibling }],
+      querySelectorAll: () => [
+        { src, getAttribute },
+        { src: src + '.other', getAttribute: () => 'x-card' },
+      ],
     });
     vi.stubGlobal('window', { setTimeout: defer });
     vi.stubGlobal('addEventListener', vi.fn());
     try {
       startDocumentIslands({
         bootstrapUrl: src,
-        preload,
+        entries: {
+          'gen-page': ['visible', () => Promise.resolve()],
+          'x-card': ['visible', () => Promise.resolve()],
+        },
         idleFallbackTimeoutMs: 1,
         strategies: {
           visible: ({ map }, { load }) => {
             if (tags[0] === 'gen-page') {
               // Start before enhance binds its callback, resolve after binding.
-              map['gen-page'] = () => Promise.resolve();
+              expect(Object.keys(map)).toEqual(tags);
               expect(load('gen-page')).toBe(true);
-            }
-            if (tags[0] === 'x-one') {
-              expect(map['x-two']!()).toBe(map['x-one']!());
-              expect(preload).toHaveBeenCalledExactlyOnceWith(
-                expect.any(Function),
-                ['/group.css'],
-                src,
-              );
             }
             return () => {};
           },

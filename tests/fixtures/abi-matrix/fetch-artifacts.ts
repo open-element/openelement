@@ -31,6 +31,9 @@ import { parseTarGz } from '../../../tools/lib/tarball-inspect.ts';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
+  symlinkSync,
+  lstatSync,
+  readlinkSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -45,6 +48,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnCommandSync } from '../../../tools/lib/node-command.ts';
 import {
   CACHE_DIR_NAME,
+  OfflineCacheIncompleteError,
   CacheError,
   artifactKey,
   ensureArtifact,
@@ -73,6 +77,12 @@ export class ArtifactUnavailableError extends Error {
     this.name = 'ArtifactUnavailableError';
     this.artifactId = artifactId;
   }
+}
+
+export function isArtifactUnavailable(
+  error: unknown,
+): error is ArtifactUnavailableError | OfflineCacheIncompleteError {
+  return error instanceof ArtifactUnavailableError || error instanceof OfflineCacheIncompleteError;
 }
 
 /** The candidate commit and working-tree overlay used to build artifacts. */
@@ -182,7 +192,8 @@ export function describeCandidate(repoRoot: string, lock: MatrixLock): Candidate
   const diff = gitBytes(repoRoot, ['diff', 'HEAD', '--binary']);
   const untrackedFiles = gitText(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z'])
     .split('\0')
-    .filter((file) => file.length > 0)
+    // Git reports opaque embedded repositories as directory entries ending in /.
+    .filter((file) => file.length > 0 && !file.endsWith('/'))
     .sort();
   const version = readPackageVersion(join(repoRoot, 'packages/element/package.json'));
   const target = lock.candidate.targetVersion;
@@ -194,7 +205,13 @@ export function describeCandidate(repoRoot: string, lock: MatrixLock): Candidate
   const overlayParts = [
     `patch:${sha256Bytes(diff)}`,
     ...untrackedFiles.map((file) => {
-      const bytes = readFileSync(join(repoRoot, file));
+      const path = join(repoRoot, file);
+      const entry = lstatSync(path);
+      if (entry.isSymbolicLink()) {
+        return `symlink:${file}:${sha256Bytes(readlinkSync(path, { encoding: 'buffer' }))}`;
+      }
+      if (!entry.isFile()) throw new CacheError(`unsupported candidate entry: ${file}`);
+      const bytes = readFileSync(path);
       return `untracked:${file}:${sha256Bytes(bytes)}`;
     }),
   ];
@@ -305,7 +322,12 @@ async function fetchNpmArtifact(
 }
 
 /** Create a detached temporary worktree at `commit` and reproduce the candidate overlay. */
-function createCandidateTree(repoRoot: string, candidate: CandidateState, scratch: string): string {
+export function createCandidateTree(
+  repoRoot: string,
+  candidate: CandidateState,
+  scratch: string,
+  lock: MatrixLock,
+): string {
   const tree = join(scratch, 'candidate-tree');
   const added = git(repoRoot, ['worktree', 'add', '--detach', tree, candidate.commit], 120_000);
   if (added.code !== 0) {
@@ -318,7 +340,7 @@ function createCandidateTree(repoRoot: string, candidate: CandidateState, scratc
   if (diff.length > 0) {
     const patchFile = join(scratch, 'candidate-overlay.patch');
     writeFileSync(patchFile, diff);
-    const applied = git(tree, ['apply', '--binary', '--whitespace=nowarn', patchFile]);
+    const applied = git(tree, ['apply', '--index', '--binary', '--whitespace=nowarn', patchFile]);
     if (applied.code !== 0) {
       throw new CacheError(
         `cannot replay the uncommitted working-tree changes into the temporary candidate tree: ` +
@@ -327,8 +349,21 @@ function createCandidateTree(repoRoot: string, candidate: CandidateState, scratc
     }
   }
   for (const file of candidate.untrackedFiles) {
-    mkdirSync(dirname(join(tree, file)), { recursive: true });
-    copyFileSync(join(repoRoot, file), join(tree, file));
+    const source = join(repoRoot, file);
+    const destination = join(tree, file);
+    mkdirSync(dirname(destination), { recursive: true });
+    const entry = lstatSync(source);
+    if (entry.isSymbolicLink())
+      symlinkSync(readlinkSync(source, { encoding: 'buffer' }), destination);
+    else if (entry.isFile()) copyFileSync(source, destination);
+    else throw new CacheError(`unsupported candidate entry: ${file}`);
+  }
+  // A registry fetch can separate key selection from replay. Check the
+  // build inputs before publishing anything under the previously chosen key.
+  if (describeCandidate(tree, lock).overlayKey !== candidate.overlayKey) {
+    throw new CacheError(
+      'candidate overlay changed during replay. Rerun the matrix with stable inputs.',
+    );
   }
   return tree;
 }
@@ -385,7 +420,7 @@ function buildCandidateArtifacts(
   const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-matrix-cand-')));
   log(`candidate build tree: ${scratch}`);
   try {
-    const tree = createCandidateTree(REPO_ROOT, candidate, scratch);
+    const tree = createCandidateTree(REPO_ROOT, candidate, scratch, lock);
     prepareCandidateTree(tree);
     runStep(
       'candidate pack:dry-run',
@@ -733,7 +768,7 @@ async function main(): Promise<void> {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await main().catch((error: unknown) => {
-    if (error instanceof ArtifactUnavailableError) {
+    if (isArtifactUnavailable(error)) {
       console.error(`UNRUN ${error.message}`);
       process.exitCode = 3;
       return;

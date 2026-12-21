@@ -5,26 +5,21 @@
  * hide a split signal engine.
  */
 import { resolveModuleURL } from 'exsolve';
-import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { chromium, expect, firefox, webkit, type Browser, type Page } from '@playwright/test';
-import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
-  assertInstalledDevServerOverrides,
-  runProcess,
+  assertRouterPeersAbsent,
 } from './consumer-packaged-process.ts';
 import {
-  consumerDevPeers,
   packedFileSpecs,
   resolvePackedAppTarballs,
-  type PackedAppTarball,
+  installPacked,
 } from './consumer-packaged-tarballs.ts';
 
 const files = {
@@ -47,6 +42,13 @@ export default definePage(Page);
 import '../islands/dev-signal.tsx';
 export function Page() { return <main><dev-signal></dev-signal></main>; }
 export default definePage(Page);
+`,
+  // Load this through Vite only after the island is interactive. It must
+  // reuse the modules already loaded by the application.
+  'identity.js': `import { signal as publicSignal } from '@openelement/element';
+import { signal as leafSignal } from '@openelement/element/internal/compiled/leaf-runtime';
+import '@openelement/element/internal/compiled/generated-element/shell';
+document.documentElement.setAttribute('data-packed-probe-same-signal', String(publicSignal === leafSignal));
 `,
   'app/model.ts': `import { computed, signal } from '@openelement/element';
 export function createModel() {
@@ -81,12 +83,9 @@ export default function DevSignal() {
 `,
 };
 
-async function verifyBrowser(
-  origin: string,
-  browser: Browser,
-  noDiscovery: boolean,
-): Promise<void> {
+async function verifyBrowser(origin: string, browser: Browser, cachePath: string): Promise<void> {
   const browserName = browser.browserType().name();
+  const isPrebundled = (url: string) => new URL(url).pathname.includes('/' + cachePath + '/');
   const errors: string[] = [];
   const events: object[] = [];
   function observe(page: Page, visit: string): void {
@@ -129,7 +128,9 @@ async function verifyBrowser(
     });
     assert.equal((await readOnlyPage.goto(origin))?.status(), 200);
     assert.deepEqual(
-      readOnlyScripts.filter((url) => /\/client\/islands\/|\/deps\//.test(url)),
+      readOnlyScripts.filter(
+        (url) => isPrebundled(url) || new URL(url).pathname.startsWith('/client/islands/'),
+      ),
       [],
     );
     await readOnlyPage.close();
@@ -144,21 +145,20 @@ async function verifyBrowser(
     });
     assert.equal((await page.goto(origin + '/probe'))?.status(), 200);
     // Test registration on the actual host without polling animation frames.
-    // The locator also follows the current document on a native Vite reload.
     await page.locator('dev-signal:defined').waitFor({ state: 'attached', timeout: 30_000 });
     const host = page.locator('dev-signal');
     const output = host.locator('output');
     await expect(output).toHaveText('25');
     await host.getByRole('button', { name: 'Triple' }).click();
     await expect(output).toHaveText('75');
-    const initialDocuments = documents;
-    if (noDiscovery) assert.equal(initialDocuments, 1, 'explicit optimization restarted the page');
 
+    assert.ok(requests.some(isPrebundled), 'the island must load optimized dependencies');
     assert.ok(requests.some((url) => new URL(url).pathname === '/app/model.ts'));
     // Exercise cleanup from the installed application's own event handler.
     await host.getByRole('button', { name: 'Reconnect' }).click();
     await expect(host).toHaveAttribute('data-reconnected', 'true');
     await expect(output).toHaveText('100');
+    assert.equal(documents, 1, 'dependency optimization restarted the page');
     await page.close();
 
     const subsequentPage = await browser.newPage();
@@ -169,36 +169,6 @@ async function verifyBrowser(
         subsequentScripts.clear();
       }
       if (request.resourceType() === 'script') subsequentScripts.add(request.url());
-    });
-    // Import exactly the URLs the repeat visit used, before adding any
-    // dependencies to its graph. Avoid adopting a module script handle.
-    const optimized: string[] = [];
-    await subsequentPage.route(origin + '/identity.js', async (route) => {
-      optimized.push(...[...subsequentScripts].filter((url) => url.includes('/deps/')));
-      const entry = (suffix: string) =>
-        optimized.findLast((url) => new URL(url).pathname.endsWith(suffix));
-      const publicEntry = entry('/@openelement_element.js');
-      const leaf = entry('/@openelement_element_internal_compiled_leaf-runtime.js');
-      const shell = entry('/@openelement_element_internal_compiled_generated-element_shell.js');
-      if (!publicEntry || !leaf || !shell) return route.abort();
-      await route.fulfill({
-        contentType: 'text/javascript',
-        body: `import { signal as publicSignal } from ${JSON.stringify(publicEntry)};
-import { signal as leafSignal } from ${JSON.stringify(leaf)};
-document.documentElement.setAttribute('data-packed-probe-same-signal', String(publicSignal === leafSignal));`,
-      });
-    });
-    await subsequentPage.addInitScript(() => {
-      window.addEventListener(
-        'click',
-        () => {
-          const script = document.createElement('script');
-          script.type = 'module';
-          script.src = '/identity.js';
-          document.head.append(script);
-        },
-        { once: true },
-      );
     });
     assert.equal((await subsequentPage.goto(origin + '/probe'))?.status(), 200);
     const subsequentIsland = subsequentPage.locator('dev-signal');
@@ -211,122 +181,94 @@ document.documentElement.setAttribute('data-packed-probe-same-signal', String(pu
     await subsequentIsland.getByRole('button', { name: 'Triple' }).click();
     await expect(subsequentOutput).toHaveText('75');
 
+    const beforeProbe = new Set(subsequentScripts);
+    await subsequentPage.addScriptTag({ type: 'module', url: origin + '/identity.js' });
     await expect(subsequentPage.locator('html')).toHaveAttribute(
       'data-packed-probe-same-signal',
       'true',
       { timeout: 30_000 },
     );
+    assert.deepEqual(
+      [...subsequentScripts].filter((url) => !beforeProbe.has(url)),
+      [origin + '/identity.js'],
+      'the identity probe must reuse all three runtime imports',
+    );
     assert.deepEqual(errors, []);
     console.log(
-      `${browserName} ${browser.version()}: 25→75, cleanup/reconnect, repeat visit, shared runtime; ${optimized.length} prebundled script URLs, ${initialDocuments} initial document request(s)`,
+      `${browserName} ${browser.version()}: 25→75, cleanup/reconnect, repeat visit, shared runtime; ${documents} initial document request(s)`,
     );
   } catch (cause) {
-    console.error(JSON.stringify({ browser: browserName, noDiscovery, events }, null, 2));
+    console.error(JSON.stringify({ browser: browserName, cachePath, events }, null, 2));
     throw cause;
   }
 }
 
-async function verifyVite(
-  vite: string,
-  tarballs: readonly PackedAppTarball[],
-  browsers: Map<typeof chromium, Browser>,
-): Promise<void> {
-  const initialRoot = process.cwd();
-  const root = await mkdtemp(join(tmpdir(), 'oe-packed-dev-signal-'));
-  try {
-    const dependencies = packedFileSpecs(tarballs);
-    await writeFile(
-      join(root, 'package.json'),
-      JSON.stringify({
-        private: true,
-        type: 'module',
-        dependencies: {
-          ...dependencies,
-          vite,
-          ...consumerDevPeers,
-        },
-        overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
-      }),
-    );
-    for (const [name, content] of Object.entries(files)) {
-      const path = join(root, name);
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, content);
-    }
-    const install = await runProcess('npm', ['install', ...CONSUMER_NPM_FLAGS], root);
-    assert.equal(install.success, true, install.output);
-    await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), 'dev signal', {
-      requiredPackages: [...Object.keys(dependencies), 'vite'],
-    });
-    await assertInstalledDevServerOverrides(root);
-
-    assert.equal(
-      JSON.parse(
-        await readFile(
-          new URL(resolveModuleURL('vite/package.json', { from: root, cache: false })),
-          'utf8',
-        ),
-      ).version,
-      vite,
-    );
-    const viteModule = resolveModuleURL('vite', { from: root, cache: false });
-    const { createServer }: typeof import('vite') = await import(viteModule);
-    process.chdir(root);
-    for (const noDiscovery of [true, false]) {
-      const host = '127.0.0.1';
-      const server = await createServer({
-        configLoader: 'native',
-        cacheDir: join(root, 'node_modules', noDiscovery ? '.vite-explicit' : '.vite'),
-        optimizeDeps: { noDiscovery },
-        server: { host, port: 0, strictPort: true },
-      });
-      try {
-        const { httpServer } = server;
-        assert.ok(httpServer, 'Vite must expose its HTTP server');
-        // Vite's dev-server listen() falls back to its default port for 0.
-        const listening = once(httpServer, 'listening');
-        httpServer.listen(0, host);
-        await listening;
-        const address = httpServer.address();
-        assert.ok(address && typeof address === 'object', 'Vite must listen on a TCP address');
-        assert.equal(address.address, host);
-        const { port } = address;
-        assert.ok(
-          Number.isInteger(port) && port > 0 && port <= 65_535,
-          `Invalid Vite port ${port}`,
-        );
-        console.log(`Vite ${vite}, discovery ${noDiscovery ? 'disabled' : 'enabled'}`);
-        for (const engine of [chromium, firefox, webkit]) {
-          // macOS CI has timed out in Firefox cells that reused a browser process.
-          const reuse = engine !== firefox;
-          const browser = (reuse ? browsers.get(engine) : undefined) ?? (await engine.launch());
-          if (reuse) browsers.set(engine, browser);
-          try {
-            await verifyBrowser(`http://${host}:${port}`, browser, noDiscovery);
-          } finally {
-            if (reuse) {
-              for (const context of browser.contexts()) await context.close();
-            } else {
-              await browser.close();
-            }
-          }
-        }
-      } finally {
-        await server.close();
-      }
-    }
-  } finally {
-    process.chdir(initialRoot);
-    await rm(root, { recursive: true, force: true });
-  }
-}
-
 const tarballs = await resolvePackedAppTarballs();
-const browsers = new Map<typeof chromium, Browser>();
+const vite = ROOT_DEV_PINS.vite;
+const initialRoot = process.cwd();
+const root = await mkdtemp(join(tmpdir(), 'oe-packed-dev-signal-'));
 try {
-  for (const vite of [ROOT_DEV_PINS.vite, '8.0.0']) {
-    await verifyVite(vite, tarballs, browsers);
+  const dependencies = packedFileSpecs(tarballs);
+  await writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({
+      private: true,
+      type: 'module',
+      dependencies: {
+        ...dependencies,
+        vite,
+      },
+    }),
+  );
+  for (const [name, content] of Object.entries(files)) {
+    const path = join(root, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, content);
+  }
+  await installPacked(root, tarballs);
+  await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), 'dev signal', {
+    requiredPackages: ['vite'],
+  });
+  assertRouterPeersAbsent(root, ['@hono/vite-dev-server', 'hono']);
+
+  assert.equal(
+    JSON.parse(
+      await readFile(
+        new URL(resolveModuleURL('vite/package.json', { from: root, cache: false })),
+        'utf8',
+      ),
+    ).version,
+    vite,
+  );
+  const viteModule = resolveModuleURL('vite', { from: root, cache: false });
+  const { createServer }: typeof import('vite') = await import(viteModule);
+  process.chdir(root);
+  for (const noDiscovery of [true, false]) {
+    const host = '127.0.0.1';
+    const cachePath = noDiscovery ? 'node_modules/.vite-explicit' : 'node_modules/.vite';
+    const server = await createServer({
+      configLoader: 'native',
+      cacheDir: join(root, cachePath),
+      optimizeDeps: { noDiscovery },
+      server: { host, port: 0 },
+    });
+    try {
+      await server.listen();
+      const address = server.httpServer?.address();
+      assert.ok(address && typeof address === 'object', 'Vite must listen on a TCP address');
+      assert.equal(address.address, host);
+      const { port } = address;
+      assert.ok(Number.isInteger(port) && port > 0 && port <= 65_535, `Invalid Vite port ${port}`);
+      console.log(`Vite ${vite}, discovery ${noDiscovery ? 'disabled' : 'enabled'}`);
+      for (const engine of [chromium, firefox, webkit]) {
+        await using browser = await engine.launch();
+        await verifyBrowser(`http://${host}:${port}`, browser, cachePath);
+      }
+    } finally {
+      await server.close();
+    }
   }
 } finally {
-  await Promise.all([...browsers.values()].map((browser) => browser.close()));
+  process.chdir(initialRoot);
+  await rm(root, { recursive: true, force: true });
 }

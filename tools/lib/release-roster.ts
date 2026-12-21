@@ -20,6 +20,9 @@ import releaseState from '../../docs/release/release-state.json' with { type: 'j
 /** The release-line version the retained packages carry (`1.0.0-alpha.N`). */
 export const PACKAGE_VERSION: string = releaseState.sourceVersion;
 
+/** Public index generated for each retained package during packing. */
+export const PACKAGED_MANUAL_EXPORT = './agent-docs.json';
+
 /** Every retained package name, in release-state declaration (publish-priority) order. */
 export const RETAINED_PACKAGE_NAMES: readonly string[] = Object.freeze(
   releaseState.packages.map((entry) => entry.name),

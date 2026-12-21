@@ -497,7 +497,7 @@ export function generateLeafModule(
   const text = (preamble?.text ?? '') + [...headerLines, ...chunks].join('\n');
   if (
     options.deferArtifactParseCheck !== true &&
-    !parsesGeneratedModule(text, 'generated-leaf.js')
+    !parsesGeneratedModule(text, preamble ? 'generated-leaf.ts' : 'generated-leaf.js')
   ) {
     return refusedModule([
       {

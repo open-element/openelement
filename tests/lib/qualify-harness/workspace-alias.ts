@@ -4,7 +4,6 @@ import { workspacePaths, readPackages } from '../../../tools/lib/package-graph.t
 import { runCommand } from '../../../tools/lib/node-command.ts';
 import { readJson } from './json-file.ts';
 import { routerBuildScript } from './build-router.ts';
-import { ensureOwnWorkspaceRoot } from './workspace-isolation.ts';
 
 export interface ApplyWorkspaceAliasesOptions {
   repoRoot: string;
@@ -83,28 +82,9 @@ export async function applyWorkspaceAliases(
   await writeFile(viteConfigPath, viteText);
 }
 
-/**
- * Install the app's npm dependencies with pnpm. The app directory must be its
- * OWN workspace root: the repository's pnpm-workspace.yaml (membership globs,
- * allowBuilds allowlist, root lockfile) governs THIS
- * checkout, not a consumer project that merely sits inside it — the same
- * contract the starter smoke documents for its clean-machine simulation.
- * ensureOwnWorkspaceRoot (workspace-isolation.ts) provides that isolation
- * while keeping a shipped Vite+ catalog byte-intact — the bare `packages: []`
- * overwrite it replaced once destroyed the scaffold's catalog and CI died
- * with ERR_PNPM_CATALOG_ENTRY_NOT_FOUND_FOR_SPEC (alpha.14, run 38057211080).
- *
- * --no-frozen-lockfile: the scaffolded app's manifest is rewritten here
- * (link: entries + fixture pins) after the create CLI ran with --no-install —
- * the qualify fixtures pass that flag (see scaffold-app.ts) so the
- * not-yet-published `^<version>` ranges are never resolved against the
- * registry. Whether the scaffold wrote a lockfile (only without --no-install)
- * or none exists yet, CI runners imply frozen installs, and this manifest
- * rewrite is exactly the change a frozen install refuses
- * (ERR_PNPM_OUTDATED_LOCKFILE) — same rationale as the starter smoke's file://
- * rewiring (#1530).
- */
+// This fresh scaffold has fixture-specific links. Isolate its installation
+// from the checkout and fail if the scaffold already supplied a workspace.
 export async function installAppDependencies(appDir: string): Promise<void> {
-  await ensureOwnWorkspaceRoot(appDir);
+  await writeFile(join(appDir, 'pnpm-workspace.yaml'), 'packages: []\n', { flag: 'wx' });
   await runCommand('pnpm', ['install', '--no-frozen-lockfile'], { stdin: 'null', cwd: appDir });
 }

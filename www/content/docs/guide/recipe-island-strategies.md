@@ -20,7 +20,7 @@ export const openElement = defineIslandConfig({ hydrate: 'visible', ssr: true, d
 
 - `load` — first-screen controls: navigation, search, theme. Imported and upgraded as early as possible.
 - `idle` — everything interactive but non-critical: counters, forms, tabs. Scheduled into idle opportunities; the actual timing depends on the scheduler's fallback (idle callback, animation frame, or a fixed timeout).
-- `visible` — below-the-fold weight: comments, charts, embeds. An IntersectionObserver gates the fetch until scroll-in.
+- `visible` — below-the-fold weight: comments, charts, embeds. The first instance near the viewport triggers one import for that tag. For an expensive per-instance effect such as starting a chart animation, observe visibility inside the component too.
 - `media` — capability-gated weight: declare the media query in the island's `media` field and the chunk loads only while it matches.
 - `only` — browser-only components that cannot produce reliable DSD (canvas, media, WebGL). The server emits the host tag and serialized props; SSR is skipped.
 - `none` — SSR-only: the server serializes the component but the build never emits its chunk. Use it for components delivered as server HTML.

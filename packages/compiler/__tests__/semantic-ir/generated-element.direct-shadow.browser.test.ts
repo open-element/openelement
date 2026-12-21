@@ -611,3 +611,113 @@ test('a malformed native static claim marker fails with no shadow-region writes 
     count: '1',
   });
 });
+
+test('direct shadow lists replay once, reorder keyed rows and reconnect in place', async () => {
+  const code = compile(
+    'oe-rows',
+    `
+import { defineIslandConfig } from '@openelement/router';
+import { signal } from '@openelement/element';
+export const openElement = defineIslandConfig({ root: 'shadow', delegatesFocus: true });
+export default function Rows(){
+  const rows = signal([1,2]);
+  return <section><button onClick={() => rows.value = [rows.value[1], rows.value[0]]}>swap</button>
+    <table>{rows.value.map(n => <tr key={n}><td>{n}</td></tr>)}</table></section>;
+}`,
+  );
+  expect(code).toContain(DIRECT);
+  writeFileSync(join(dir, 'rows.js'), code);
+  const graph = await bundle('direct-list', [
+    "export { default as Rows, Rows__ssrHost as ssr } from './rows.js';",
+    `export { ensurePreHydrationClickCapture as capture } from ${JSON.stringify(join(REPO_ROOT, 'packages/element/src/document-services.ts'))};`,
+  ]);
+  expect(graph.modules.some((id) => id.endsWith('/generated-element/shell-class.ts'))).toBe(false);
+  await using page = await browser.newPage();
+  await page.addScriptTag({ path: graph.file });
+  const result = await page.evaluate(() => {
+    const { Rows, ssr, capture } = window.__oeDirect as unknown as {
+      Rows: CustomElementConstructor;
+      ssr: () => string;
+      capture: typeof window.__oeDirect.installCapture;
+    };
+    capture(document, ['oe-rows']);
+    document.body.setHTMLUnsafe(ssr());
+    const host = document.querySelector('oe-rows')!;
+    const root = host.shadowRoot!;
+    const button = root.querySelector('button')!;
+    const rows = () => [...root.querySelectorAll('tr')];
+    const initial = rows();
+    const order = () => rows().map((row) => initial.indexOf(row));
+    button.click();
+    customElements.define('oe-rows', Rows);
+    const replay = order();
+    host.remove();
+    button.click();
+    document.body.append(host);
+    const reconnect = order();
+    button.click();
+    return { replay, reconnect, live: order(), same: button === root.querySelector('button') };
+  });
+  expect(result).toEqual({ replay: [1, 0], reconnect: [1, 0], live: [0, 1], same: true });
+});
+
+test('reconnect preserves appended attributes on retained controls while first claim stays strict', async () => {
+  await using page = await browser.newPage();
+  await page.route('https://oe-direct.test/**', (route) => route.fulfill({ body: '' }));
+  await page.goto('https://oe-direct.test/');
+  await page.addScriptTag({ path: mixed.file });
+  const result = await page.evaluate(() => {
+    const { Counter, Generic, counterSsr, genericSsr } = window.__oeDirect;
+    const errors: string[] = [];
+    window.addEventListener('error', (event) => {
+      errors.push(event.message);
+      event.preventDefault();
+    });
+    const frame = document.createElement('div');
+    frame.setHTMLUnsafe(
+      counterSsr(undefined, undefined, undefined, ['/counter.css']) + genericSsr(),
+    );
+    const hosts = Array.from(frame.children);
+    const buttons = hosts.map(
+      (host, i) => host.shadowRoot!.querySelectorAll('button')[i === 0 ? 1 : 0]!,
+    );
+    buttons.forEach((button) => (button.title = 'unexpected'));
+    customElements.define('my-counter', Counter);
+    customElements.define('oe-mixed-generic', Generic);
+    document.body.append(frame);
+    const rejected = errors.splice(0).map((message) => message.includes('static attribute seed'));
+    frame.remove();
+    for (const button of buttons) {
+      button.removeAttribute('title');
+      button.addEventListener('click', () => (button.title = 'hit'));
+    }
+    document.body.append(frame);
+    buttons.forEach((button) => button.click());
+    frame.remove();
+    buttons.forEach((button) => button.click());
+    document.body.append(frame);
+    buttons.forEach((button) => button.click());
+    const successful = errors.splice(0);
+    frame.remove();
+    const counterRoot = hosts[0]!.shadowRoot!;
+    for (const node of Array.from(counterRoot.childNodes)) node.replaceWith(node.cloneNode(true));
+    buttons[1]!.id = 'changed';
+    document.body.append(frame);
+    return {
+      rejected,
+      errors: successful,
+      refused: errors.map((message) => message.includes('static attribute')),
+      titles: buttons.map((button) => button.title),
+      count: hosts[0]!.shadowRoot!.querySelector('#count')!.textContent,
+      label: buttons[1]!.textContent,
+    };
+  });
+  expect(result).toEqual({
+    rejected: [true, true],
+    refused: [true, true],
+    errors: [],
+    titles: ['hit', 'hit'],
+    count: '2',
+    label: 'default:2',
+  });
+});

@@ -50,7 +50,7 @@ import process from 'node:process';
 import { join } from 'pathe';
 import type { Server } from 'node:http';
 import { serveFetch, type FetchHandler, type RequestOriginPolicy } from '../internal/node-http.ts';
-import { formatError } from '@openelement/element';
+import { formatError } from '@openelement/protocol/errors';
 import { DEFAULT_OUT_DIR } from '../vite/internal/paths.ts';
 import { checkPublishOutput } from '../vite/internal/publish-manifest.ts';
 import { extractServeMode, type ServeMode } from '../internal/serve-mode.ts';

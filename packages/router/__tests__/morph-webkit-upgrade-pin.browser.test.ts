@@ -288,6 +288,59 @@ for (const engine of ENGINES) {
       });
     }
 
+    for (const peer of ['light', 'shadow']) {
+      test(`422 stays inside the submitting shadow tree beside a same-named ${peer} region`, async () => {
+        const page = await browser.newPage();
+        const requests: string[] = [];
+        try {
+          await page.route('https://fixture.test/**', (route) => {
+            const request = route.request();
+            requests.push(request.method());
+            const echo = request.method() === 'POST';
+            const form = (key: string) =>
+              `<form method="post" data-open-enhance data-open-region="card"><input name="draft">` +
+              `<button>Save</button><output>${key}${echo ? ' rejected' : ''}</output></form>`;
+            const card = (key: string) =>
+              `<article id="${key}"><template shadowrootmode="open"><section id="editor">` +
+              `<template shadowrootmode="open">${form(key)}</template></section></template></article>`;
+            return route.fulfill({
+              status: echo ? 422 : 200,
+              contentType: 'text/html',
+              body: (peer === 'light' ? form('first') : card('first')) + card('second'),
+            });
+          });
+          await page.goto('https://fixture.test/');
+          await page.addScriptTag({ path: morph.file });
+          await page.evaluate(() => {
+            (window as unknown as MorphScope).__oeMorph.createEnhanceClient({
+              win: window,
+              doc: document,
+              tags: [],
+              log: console,
+              actionHeader: 'test',
+              observeVisible() {},
+            });
+          });
+          const draft = page.locator('#second input');
+          await draft.fill('typed');
+          const input = await draft.evaluateHandle((el) => el);
+          await page.click('#second button');
+          await expect
+            .poll(() => page.locator('#second output').textContent())
+            .toBe('second rejected');
+          expect(await page.locator('output').allTextContents()).toEqual([
+            'first',
+            'second rejected',
+          ]);
+          expect(await input.evaluate((el) => el.isConnected)).toBe(true);
+          expect(await draft.inputValue()).toBe('typed');
+          expect(requests).toEqual(['GET', 'POST']);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+
     test('scoped DSD preserves local upgrades and input through repeated morphs and repair', async () => {
       const section = (id: string) =>
         `<section id="${id}"><template shadowrootmode="open" shadowrootcustomelementregistry>` +
@@ -391,7 +444,14 @@ for (const engine of ENGINES) {
       try {
         await page.addScriptTag({ path: morph.file });
         const facts = await page.evaluate(() => {
-          class Shell extends HTMLElement {}
+          let clicks = 0;
+          class Shell extends HTMLElement {
+            connectedCallback() {
+              const root = this.shadowRoot;
+              if (!root?.delegatesFocus) return;
+              root.querySelector('button')!.onclick = () => clicks++;
+            }
+          }
           customElements.define('oe-p604-shell', Shell);
           let constructed = 0;
           let connected = 0;
@@ -412,15 +472,20 @@ for (const engine of ENGINES) {
           const ok = client.morph.morphDocument(
             '<!doctype html><html><head><title>morph</title></head><body>' +
               '<div id="live-root"><oe-p604-shell data-state="ssr">' +
-              '<template shadowrootmode="open"><oe-p604-child></oe-p604-child></template>' +
+              '<template shadowrootmode="open" shadowrootdelegatesfocus><button>Activate</button><oe-p604-child></oe-p604-child></template>' +
               '</oe-p604-shell></div></body></html>',
             null,
             null,
           );
           const host = document.querySelector('oe-p604-shell') as HTMLElement | null;
           const inner = host?.shadowRoot?.querySelector('oe-p604-child') ?? null;
+          const button = host?.shadowRoot?.querySelector('button');
+          host?.focus();
+          button?.click();
           return {
             ok,
+            delegated: !!button && host?.shadowRoot?.activeElement === button,
+            clicks,
             dsdInstantiated: host?.shadowRoot !== null,
             hostUpgraded: host instanceof Shell,
             innerUpgraded: inner instanceof ChildDefined,
@@ -431,6 +496,8 @@ for (const engine of ENGINES) {
         });
         expect(facts).toEqual({
           ok: true,
+          delegated: true,
+          clicks: 1,
           dsdInstantiated: true,
           hostUpgraded: true,
           innerUpgraded: true,

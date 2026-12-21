@@ -5,7 +5,7 @@
  * root page ships a server-rendered `renderMode = 'light'` island
  * (open-light-probe, hydrate 'load') whose host carries the internal
  * `data-oe-light` provenance marker. The spec holds the island's chunk
- * response with page.route so client.js evaluates (installing the
+ * response with page.route so the entry evaluates (installing the
  * pre-hydration click capture) while the element stays undefined, then:
  *
  *   1. Asserts the SSR markup is present in light DOM and the element is not
@@ -24,22 +24,13 @@
  * Runs on all three configured browser projects (Chromium, Firefox, WebKit).
  *
  * Note: never assert via networkidle before the release — the held chunk
- * request keeps the network busy by construction. The fixture carries a
- * second (trivial) island so the shared runtime helpers stay in its chunk:
- * client.js must statically import that carrier and import the probe chunk
- * dynamically. `fixture build: the probe chunk stays a dynamic import` below
- * pins that build invariant, otherwise holding the probe chunk would stall
- * client.js evaluation (no click capture, no replay).
+ * request keeps the network busy by construction. Holding the probe must
+ * not delay the entry itself, which installs the click capture listener.
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
-import { strict as assert } from 'node:assert/strict';
 import { expect, test } from '@playwright/test';
+import { browserGraph } from '../browser-graph.ts';
 
-// The island chunk hash changes with every build; match by prefix. client.js
-// statically imports ONE island chunk for its shared runtime helpers —
-// holding that chunk would stall the whole loader (no click capture, no
-// replay). The build check below pins that the probe chunk is not it.
 const CHUNK_URL_PATTERN = '**/client/islands/island-open-light-probe-*.js';
 
 interface PreUpgradeRefs {
@@ -50,22 +41,17 @@ interface PreUpgradeRefs {
 }
 
 test('fixture build: the probe chunk stays a dynamic import', () => {
-  // The delayed-upgrade gate holds the probe chunk. If Rollup ever folds the
-  // shared runtime into it, client.js would statically import it, holding
-  // would stall client.js evaluation, and this spec's premise is gone.
-  // After #1544 the shared element runtime rides its own named chunk
-  // (element-runtime-*.js), so the carrier island no longer needs to be
-  // client.js's static import for the shared helpers to stay loadable.
-  const islandsDir = new URL('../../dist/client/islands/', import.meta.url);
-  const files = readdirSync(islandsDir);
-  const probe = files.find((name) => name.startsWith('island-open-light-probe-'));
-  if (!probe) throw new Error('fixture island chunks missing; build first');
-  const client = readFileSync(new URL('client.js', islandsDir), 'utf8');
-  assert.strictEqual(
-    client.includes(`from"./${probe}"`),
-    false,
-    'client.js must not statically import the probe chunk',
-  );
+  const graph = browserGraph();
+  const probe = graph.islands.find(({ tag }) => tag === 'open-light-probe')?.chunkFile;
+  expect(probe).toBeTruthy();
+  const entry = graph.chunks.find(({ file }) => file === graph.entry.chunkFile);
+  expect(entry?.dynamicImports).toContain(probe);
+  const imports = new Map(graph.chunks.map((chunk) => [chunk.file, chunk.imports]));
+  const eager = new Set([graph.entry.chunkFile]);
+  for (const file of eager) {
+    for (const dependency of imports.get(file)!) eager.add(dependency);
+  }
+  expect([...eager]).not.toContain(probe);
 });
 
 test.describe('light-mode in-place activation', () => {
@@ -101,7 +87,7 @@ test.describe('light-mode in-place activation', () => {
       // way.
       await page.goto('light-probe', { waitUntil: 'domcontentloaded' });
 
-      // client.js has evaluated by the load event (module scripts block it):
+      // the entry has evaluated by the load event (module scripts block it):
       // the click capture listener is installed and the chunk import is in
       // flight. Poll to prove the held request is the one this test gates on.
       await expect.poll(() => chunkRequested).toBe(true);

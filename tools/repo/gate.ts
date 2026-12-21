@@ -116,22 +116,6 @@ export function remainingReleaseSteps(steps: string[], env: NodeJS.ProcessEnv): 
   ) {
     throw new Error('Full CI evidence does not match the release candidate');
   }
-  const verified = new Set([
-    'tools/release/consumer-packaged-starter.ts --with-ui',
-    'tools/release/consumer-packaged-native.ts',
-    '@openelement/tools-release#consumer:packaged-router',
-    'tools/release/consumer-packaged-ui.ts',
-    'tools/release/consumer-packaged-element.ts',
-    'tools/release/consumer-packaged-unocss.ts',
-    '@openelement/www#e2e:browsers',
-    '@openelement/element#browser:gate:full',
-    '@openelement/fixture-router-native-framework#gate',
-    '@openelement/fixture-router-ui-dogfood#gate',
-    '@openelement/fixture-router-static-only#gate',
-    '@openelement/fixture-router-nitro#typecheck',
-    '@openelement/fixture-router-nitro#proof:node',
-    '@openelement/fixture-router-nitro#proof:workers',
-  ]);
   return steps.filter((step) => !verified.has(step));
 }
 
@@ -142,6 +126,35 @@ const TRACKED_CHECKS = [
   '@openelement/ui#ui-cem:check',
   'tools/repo/generate-theme-init.ts --check',
 ] as const;
+
+// Only tasks also run verbatim by the full CI matrices qualify for reuse.
+const routerFixtures = [
+  '@openelement/fixture-router-static-only#gate',
+  '@openelement/fixture-router-native-framework#gate',
+  '@openelement/fixture-router-ui-dogfood#gate',
+] as const;
+const nitroAndSite = [
+  '@openelement/fixture-router-nitro#typecheck',
+  '@openelement/fixture-router-nitro#proof:node',
+  '@openelement/fixture-router-nitro#proof:workers',
+  '@openelement/www#e2e:browsers',
+] as const;
+const packedConsumers = [
+  'tools/release/consumer-packaged-starter.ts --with-ui',
+  'tools/release/consumer-packaged-native.ts',
+  '@openelement/tools-release#consumer:packaged-router',
+  'tools/release/consumer-packaged-element.ts',
+  'tools/release/consumer-packaged-ui.ts',
+] as const;
+const elementBrowsers = '@openelement/element#browser:gate:full';
+const unoConsumer = 'tools/release/consumer-packaged-unocss.ts';
+const verified = new Set<string>([
+  ...routerFixtures,
+  ...nitroAndSite,
+  ...packedConsumers,
+  elementBrowsers,
+  unoConsumer,
+]);
 
 const RELEASE = {
   'release-line': [
@@ -182,20 +195,11 @@ const RELEASE = {
     'tools/repo/check-coverage.ts',
   ],
   fixtures: [
-    '@openelement/fixture-router-static-only#gate',
-    '@openelement/fixture-router-native-framework#gate',
-    '@openelement/fixture-router-ui-dogfood#gate',
+    ...routerFixtures,
     '@openelement/fixture-web-component-interop#typecheck',
     '@openelement/fixture-web-component-interop#test',
   ],
-  browser: [
-    '@openelement/element#browser:gate:full',
-    '@openelement/e2e-starter-smoke#typecheck',
-    '@openelement/fixture-router-nitro#typecheck',
-    '@openelement/fixture-router-nitro#proof:node',
-    '@openelement/fixture-router-nitro#proof:workers',
-    '@openelement/www#e2e:browsers',
-  ],
+  browser: [elementBrowsers, '@openelement/e2e-starter-smoke#typecheck', ...nitroAndSite],
   payload: ['tools/release/reference-payload.ts'],
 } as const satisfies GateDescriptor;
 
@@ -253,18 +257,14 @@ const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor =
     // The stock ABI harness installs the candidate tarballs and rejects
     // stale ones. Keep it downstream of the packed staging producer.
     '@openelement/tools-repo#component-abi:stock-consumer:check',
-    'tools/release/consumer-packaged-starter.ts --with-ui',
-    'tools/release/consumer-packaged-native.ts',
-    '@openelement/tools-release#consumer:packaged-router',
-    'tools/release/consumer-packaged-element.ts',
-    'tools/release/consumer-packaged-ui.ts',
+    ...packedConsumers,
     'tools/release/consumer-mixed-versions.ts',
     'tools/release/consumer-packaged-oros.ts',
-    'tools/release/consumer-packaged-unocss.ts',
+    unoConsumer,
   ],
   'third-party': [
     '@openelement/fixture-third-party-web-components#typecheck',
-    '@openelement/fixture-third-party-web-components#smoke',
+    '@openelement/fixture-third-party-web-components#smoke:packed',
   ],
 });
 

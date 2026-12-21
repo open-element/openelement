@@ -160,48 +160,50 @@ Compiler 生成渲染器和生命周期函数，Element 提供 Custom Element �
 
 ### 产物体积
 
-以下数字于 2026-12-17 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
+以下数字于 2026-12-21 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
 
 | 指标                  | 数值                                     |
 | ------------------- | -------------------------------------- |
 | 预渲染文档               | 66 个 HTML 文件                           |
 | `sitemap.xml` URL 数 | 64                                     |
-| 静态产物总量              | 8.8 MiB（9,224,723 B）                 |
+| 静态产物总量              | 8.5 MiB（8,950,016 B）                 |
 | island manifest     | 66 份——每页一份                             |
-| 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.4 MiB |
+| 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.5 MiB |
 
 ```bash
 # 先重新生成以下全部内容。
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,224,723 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 8,950,016 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # 每种语言 page_count 32
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,359,101 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,525,302 B
 ```
 
 ### Island bundle
 
-下表基于 2026-12-14 的站点构建，列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
+下表基于 2026-12-21 的站点构建，列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
 
 | Chunk                         | 原始字节    | gzip -9 |
 | ----------------------------- | ------- | ------- |
-| 包含 Element 模块的 JavaScript（5 个文件） | 60,292 | 21,652 |
-| `island-open-button` | 11,179 | 3,221 |
-| `island-open-code-block` | 6,256 | 2,481 |
-| `island-open-copy-button` | 7,841 | 2,447 |
+| 包含 Element 模块的 JavaScript（6 个文件） | 74,799 | 26,335 |
+| `island-open-button` | 14,199 | 4,093 |
+| `island-open-code-block` | 6,123 | 2,500 |
+| `island-open-copy-button` | 7,690 | 2,455 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
-| `island-open-layer-strip` | 3,654 | 1,576 |
-| `island-open-page-rail` | 26,658 | 6,716 |
-| `island-open-registry-lookup` | 19,824 | 6,656 |
-| `island-open-search` | 48,802 | 12,175 |
-| `island-open-site-menu` | 5,750 | 2,173 |
-| `island-open-source-toggle` | 5,768 | 2,036 |
-| `island-open-theme-toggle` | 10,416 | 3,188 |
-| `open-search-combobox` | 108,628 | 35,662 |
-| `client.js` | 4,132 | 1,999 |
+| `island-open-layer-strip` | 3,569 | 1,540 |
+| `island-open-page-rail` | 25,627 | 6,553 |
+| `island-open-registry-lookup` | 19,210 | 6,565 |
+| `island-open-search` | 46,015 | 11,800 |
+| `island-open-site-menu` | 5,665 | 2,137 |
+| `island-open-source-toggle` | 5,498 | 2,036 |
+| `island-open-theme-toggle` | 10,383 | 3,195 |
+| `open-search-combobox` | 108,370 | 35,561 |
+| `client` | 5,060 | 2,062 |
+
+生产构建为入口和动态导入的模块生成带内容哈希的文件名。升级或回退时，请保留仍在使用的旧页面引用的全部资源，直到这些页面不再需要它们。
 
 计数器行与中英文首页采用同一份测量数据，采于 {{HOME_COUNTER_DATE}}，使用 `gzip -9 -c "$file"`。传入文件名时，它会写入 gzip 文件头。首页将同一字节数换算成十进制 kB，保留一位小数。
 
@@ -217,9 +219,9 @@ done
 
 | 路由                       | 客户端载荷（原始） | 不同 chunk 数 |
 | ------------------------ | --------- | ---------- |
-| `/guide/mdx` | 163,934 B | 15 |
-| `/guide/getting-started` | 163,934 B | 15 |
-| `/` | 154,112 B | 17 |
+| `/guide/mdx` | 161,297 B | 14 |
+| `/guide/getting-started` | 161,297 B | 14 |
+| `/` | 151,813 B | 16 |
 
 66 份页面 manifest 合计声明了 11 个 island 标签、318 条记录。`open-search`、`open-site-menu` 和 `open-theme-toggle` 出现在每一页，`open-page-rail` 出现在 52 页，`open-code-block` 出现在 46 页，`open-button` 出现在 8 页。`open-copy-button` 出现在两种语言的首页和贡献指南，`open-registry-lookup` 出现在两种语言的错误参考和 API 参考。`open-counter`、`open-layer-strip` 和 `open-source-toggle` 出现在两种语言的首页。
 
@@ -232,11 +234,12 @@ const dist = 'www/dist';
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const manifestDir = `${dist}/island-manifests`;
 const manifests = readdirSync(manifestDir).map((file) => readJson(`${manifestDir}/${file}`));
+const { entry } = readJson(`${dist}/client/.vite/oe-browser-entry-graph.json`);
 const graph = clientImportGraph(readJson(`${dist}/client/.vite/manifest.json`));
 
 for (const route of ['/guide/mdx', '/guide/getting-started', '/']) {
   const { islands } = manifests.find((manifest) => manifest.route === route);
-  const chunks = payloadClosure(graph, ['/client/islands/client.js', ...islands.map((island) => island.chunkUrl)]);
+  const chunks = payloadClosure(graph, [`/client/${entry.chunkFile}`, ...islands.map((island) => island.chunkUrl)]);
   const bytes = [...chunks].reduce((sum, url) => sum + statSync(dist + url).size, 0);
   console.log(route, bytes, chunks.size);
 }

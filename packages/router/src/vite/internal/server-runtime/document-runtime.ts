@@ -13,7 +13,7 @@
  * data are generated data bound at wiring time.
  */
 
-import { localeFromPath } from './page-render.ts';
+import { localeFromPath } from '../../../internal/page-render.ts';
 import type { DocumentStyleSink, PageSsrRenderer, TrustedHtmlValue } from './renderer-runtime.ts';
 import type { LayoutPlan, ResolvedLayout } from '@openelement/protocol/ssg';
 

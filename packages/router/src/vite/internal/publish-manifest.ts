@@ -17,10 +17,19 @@ import {
 } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'pathe';
 import { hasControlCharacter } from '../../internal/control-characters.ts';
-import { DEFAULT_OUT_DIR, publicOutputDir } from './paths.ts';
+import {
+  DEFAULT_OUT_DIR,
+  publicOutputDir,
+  SPECULATION_FILES,
+  SPECULATION_HEADERS,
+} from './paths.ts';
 import { previousOutputFile, rememberPublishOutput } from './publish-invocation.ts';
 import { cacheControlFor } from './static-cache.ts';
-import { openCanonicalRegularFile, readCanonicalRegularFile } from './build-output-path.ts';
+import {
+  openCanonicalRegularFile,
+  readCanonicalRegularFile,
+  writeBuildOutputFile,
+} from './build-output-path.ts';
 
 const MANIFEST_FILE = 'publish-manifest.json';
 
@@ -437,7 +446,34 @@ export function finalizeStaticOutput(
 ): string {
   const { files } = checkPublishOutput(outDir, { allowIncomplete: 'only' });
   const paths = [...files.keys()];
+  // A second producer can replace the host file with its cache policy.
+  // Compose only the exact Router fragment verified in the partial snapshot.
+  const [rules, headers] = SPECULATION_FILES;
+  const stagedRules =
+    files.get(headers)?.sha256 === publicFileDigest(Buffer.from(SPECULATION_HEADERS))
+      ? files.get(rules)?.sha256
+      : undefined;
   const additions = produce(files);
+  if (stagedRules) {
+    const source = normalize(realpathSync(outDir));
+    if (readPublishFile(source, rules).entry.sha256 !== stagedRules)
+      throw Error('Generated speculation rules changed');
+    const text = readPublishFile(source, headers).bytes.toString('utf8');
+    if (text !== SPECULATION_HEADERS) {
+      if (
+        !additions.includes(headers) ||
+        /^\s*Speculation-Rules\s*:|^\/speculation-rules\.json\s*$/im.test(text)
+      )
+        throw Error('Conflicting speculation headers');
+      if (
+        text.split('\n').filter((line) => /^(?:https?:\/\/|\/)/i.test(line.trimStart())).length +
+          2 >
+        100
+      )
+        throw Error('Speculation rules exceed Pages header limit');
+      writeBuildOutputFile(source, headers, text.trimEnd() + '\n' + SPECULATION_HEADERS);
+    }
+  }
   writePublishOutput(outDir, [...paths, ...additions]);
   return checkPublishOutput(outDir).root;
 }

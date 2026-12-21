@@ -181,51 +181,16 @@ test('a rejected lowering load is retried, never cached forever (RK-07)', async 
   expect(recovered?.code).toContain("tag: 'retry-page'");
 });
 
-/** One fake dev composition: its watcher shape and its environment identities. */
-interface FakeDevServer {
-  watcher: { closed?: boolean; close: () => void };
-  environments: Record<string, object>;
+function fakeDevServer() {
+  return { environments: { client: {} } };
 }
 
-/** A fake dev server; `closed` omitted models Vite's flag-less NoopWatcher. */
-function fakeDevServer(closed: boolean | undefined): FakeDevServer {
-  const watcher: { closed?: boolean; close: () => void } = { close: () => {} };
-  if (closed !== undefined) watcher.closed = closed;
-  return { watcher, environments: { client: {} } };
-}
-
-test('a flag-less NoopWatcher dev close releases the active lowering (RK-07)', () => {
+test('a direct dev close without a hook context releases the active lowering (RK-07)', () => {
   const plugin = mdxPlugin();
   resolveConfig(plugin, { root: '/app', command: 'serve' });
   expect(mdxScanLowering()).toBeDefined();
-  (plugin.configureServer as (server: unknown) => void)(fakeDevServer(undefined));
+  (plugin.configureServer as (server: unknown) => void)(fakeDevServer());
 
-  // A direct hook call has no Vite environment to attribute the close, and a
-  // watcher with no boolean `closed` cannot prove it is open: the close is
-  // attributed conservatively (the core plugin's flag-less fallback). The old
-  // code read the missing flag as "not closed" and kept the lowering alive.
-  (plugin.closeBundle as () => void)();
-  expect(mdxScanLowering()).toBeUndefined();
-});
-
-test('a dev restart: the outgoing close cannot revoke the replacement lowering (RK-07)', () => {
-  const plugin = mdxPlugin();
-  resolveConfig(plugin, { root: '/app', command: 'serve' });
-  (plugin.configureServer as (server: unknown) => void)(fakeDevServer(false));
-
-  // A Vite restart reuses the plugin instance and resolves/configures the
-  // replacement composition BEFORE the outgoing server's closeBundle.
-  resolveConfig(plugin, { root: '/app', command: 'serve' });
-  const replacement = fakeDevServer(false);
-  (plugin.configureServer as (server: unknown) => void)(replacement);
-
-  // The outgoing close runs against the LAST server's identity: its watcher is
-  // provably open, so the close is superseded and the replacement stays.
-  (plugin.closeBundle as () => void)();
-  expect(mdxScanLowering(), 'the outgoing close must not revoke the replacement').toBeDefined();
-
-  // The replacement's own close is the release point.
-  replacement.watcher.closed = true;
   (plugin.closeBundle as () => void)();
   expect(mdxScanLowering()).toBeUndefined();
 });
@@ -233,22 +198,22 @@ test('a dev restart: the outgoing close cannot revoke the replacement lowering (
 test('close attribution follows the closing environment, not the watcher flag (RK-07)', () => {
   const plugin = mdxPlugin();
   resolveConfig(plugin, { root: '/app', command: 'serve' });
-  const outgoing = fakeDevServer(undefined);
+  const outgoing = fakeDevServer();
   (plugin.configureServer as (server: unknown) => void)(outgoing);
 
   resolveConfig(plugin, { root: '/app', command: 'serve' });
-  const replacement = fakeDevServer(undefined);
+  const replacement = fakeDevServer();
   (plugin.configureServer as (server: unknown) => void)(replacement);
 
   const closeBundle = plugin.closeBundle as unknown as (this: { environment: object }) => void;
   // The outgoing server's close names one of ITS environments: not the last
   // server's, so the replacement survives even though BOTH watchers are
   // flag-less (a watch-disabled restart).
-  closeBundle.call({ environment: outgoing.environments.client! });
+  closeBundle.call({ environment: outgoing.environments.client });
   expect(mdxScanLowering(), 'an outgoing environment is not the last server').toBeDefined();
 
   // The replacement's own environment close is the release point.
-  closeBundle.call({ environment: replacement.environments.client! });
+  closeBundle.call({ environment: replacement.environments.client });
   expect(mdxScanLowering()).toBeUndefined();
 });
 

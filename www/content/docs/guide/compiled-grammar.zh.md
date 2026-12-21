@@ -8,11 +8,11 @@ section: 'Core'
 
 本页介绍用于生成原生自定义元素的模块。默认导出定义宿主组件。它可以组合本地或导入的函数组件，子组件无需单独注册标签。不支持的写法会在构建时收到诊断。
 
-本页以 Alpha19 为基准，标有「Alpha20 预览」的写法需要新版编译器。Router 示例使用 `defineIslandConfig`。在显式配置 `generatedElementSite` 映射的[独立 Vite 项目](/zh/guide/getting-started)中，Alpha19 也接受普通对象形式的 `openElement`。
+Router 示例使用 `defineIslandConfig`。在显式配置 `generatedElementSite` 映射的[独立 Vite 项目](/zh/guide/getting-started)中，编译器也接受普通对象形式的 `openElement`。
 
-## 从 Alpha19 迁移 TSX 到 Alpha20
+## 编译器能追踪哪些写法
 
-TypeScript 负责类型检查。组件编译器还要确定如何更新 DOM。以下四种写法在 Alpha19 中无法编译，Alpha20 预览版已经支持。
+TypeScript 负责类型检查。组件编译器还要确定如何更新 DOM。
 
 | 可以怎样写 | 运行时行为和限制 |
 | --- | --- |
@@ -113,7 +113,7 @@ export function MyCard__ssrHost(props, lightChildren) { … }
 
 带 rest 的模式，例如 `{ label, ...rest }: { label: string; count: number }`，则在 setup 时执行一次原生解构。具名绑定与 `rest` 都是快照，`rest` 排除 `label`；之后属性更新不会刷新它们。
 
-**Alpha20 预览 · 嵌套解构。** 对于声明了 `attribute: false` 的对象属性 `data`，可以写 `{ data: { name: alias, title = alias.toUpperCase(), ...rest } }`。这些绑定在 setup 时取一次快照。仅当 `title` 为 `undefined` 时才计算默认值，传入 `null` 或空字符串会保留原值。
+**嵌套解构。** 对于声明了 `attribute: false` 的对象属性 `data`，可以写 `{ data: { name: alias, title = alias.toUpperCase(), ...rest } }`。这些绑定在 setup 时取一次快照。仅当 `title` 为 `undefined` 时才计算默认值，传入 `null` 或空字符串会保留原值。
 
 不含 rest 的一层解构可以使用类型匹配的字符串、数字或布尔字面量默认值。在 JSX 中直接读取仍会响应更新。例如 `{ count = 0 }: { count?: number }` 的初始值为零，写入属性后 `<span>{count}</span>` 会更新。sidecar 中的默认值优先。两处都未声明默认值时，必填原语从类型零值开始，可选字符串在传值前保持 `undefined`，可选数字或布尔值则会导致构建失败。
 
@@ -309,7 +309,7 @@ export default function MyProfile() { return 'hello'; }
 
 注意这里*没有*被限制的东西：守卫之前由 props 算出的 `const` 是被承认的（`const text = props.label + '!'`），箭头辅助函数也被承认，而 `function` 声明不被承认。两条前端在这里是有意不同的——函数前端承认表达式形态的 setup，而不是语句形态的 setup。
 
-**Alpha20 预览 · 局部辅助函数。** 在提前返回的分支或列表的 `map` 回调里，可以声明带提前返回的函数。例如，在分支内声明 `function display(value: string) { if (value) return value; return 'empty'; }`，再用 `{display(props.label)}` 渲染。显式传入需要响应更新的值。列表辅助函数也可以读取当前回调的索引。
+**局部辅助函数。** 在提前返回的分支或列表的 `map` 回调里，可以声明带提前返回的函数。例如，在分支内声明 `function display(value: string) { if (value) return value; return 'empty'; }`，再用 `{display(props.label)}` 渲染。显式传入需要响应更新的值。列表辅助函数也可以读取当前回调的索引。
 
 ## JSX 按标签组合
 
@@ -521,9 +521,9 @@ export default function MyToggle(props: { enabled: boolean }) {
 
 内置元素支持字面量以及 `attribute`、`boolean`、`property`、`class`、`event` 和 `ref` 六种动态通道。样式类使用 `class`。字符串和数字会转为文本，数组按顺序展开，对象则选出值为真的键并按键名排序。`null`、`undefined` 和 `false` 不产生类名。结果为空时，运行时会移除 `class` 属性。同一元素上，字面量 `class` 与动态或展开传入的 `class` 冲突会触发 `OEC9042`。`style` 仅支持字面量。
 
-在 Alpha19 中，JSX 展开只有在 JSX 位置的键集静态可确定时才被承认：组件的类型化 props 记录（`<input {...props} />`），或组件内 `const attrs = { … }` 对象字面量（`<input {...attrs} />`）。展开会按源码顺序降级为逐通道的显式写入，因此 SSR、认领与更新走与显式写法完全相同的逐属性规则；后面的显式属性（或展开键）覆盖前面同名的条目——写在 `name="fixed"` 之前的展开不会赢，写在它之后则会。属性值保留各自的通道移除规则（`undefined`/`null` 的展开成员移除该属性；布尔成员保持 presence 语义，绝不渲染 `"false"`），`class` 沿用上面的值形态规则，函数值的展开成员与显式 event 通道一样安装处理器（不产生 SSR 字节）。其余情况以既有编码拒绝：键集不可证明的内置元素展开来源（调用、导入对象、解构后的 props 成员、rest/命名空间成员）、计算属性/方法/嵌套展开的成员，以及保留的 `key`/`ref` 通道。
+JSX 展开的键集必须能在编译时确定。编译器可以识别组件的类型化 props 记录（`<input {...props} />`），或组件内 `const attrs = { … }` 对象字面量（`<input {...attrs} />`）。展开会按源码顺序降级为逐通道的显式写入，因此 SSR、认领与更新走与显式写法完全相同的逐属性规则；后面的显式属性（或展开键）覆盖前面同名的条目——写在 `name="fixed"` 之前的展开不会赢，写在它之后则会。属性值保留各自的通道移除规则（`undefined`/`null` 的展开成员移除该属性；布尔成员保持 presence 语义，绝不渲染 `"false"`），`class` 沿用上面的值形态规则，函数值的展开成员与显式 event 通道一样安装处理器（不产生 SSR 字节）。其余情况以既有编码拒绝：键集不可证明的内置元素展开来源（调用、导入对象、解构后的 props 成员、rest/命名空间成员）、计算属性/方法/嵌套展开的成员，以及保留的 `key`/`ref` 通道。
 
-**Alpha20 预览 · 条件展开。** 编译器可以沿局部别名追踪属性。两个分支必须具有相同的键集。下面的 `attrs` 在 setup 时确定，后写的 `title` 始终覆盖展开值。通过别名修改对象会触发 `OEC9042`。
+**条件展开。** 编译器可以沿局部别名追踪属性。两个分支必须具有相同的键集。下面的 `attrs` 在 setup 时确定，后写的 `title` 始终覆盖展开值。通过别名修改对象会触发 `OEC9042`。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';

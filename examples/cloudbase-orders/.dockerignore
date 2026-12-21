@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!archives/
+!archives/*.tgz
+!dist/
+!dist/**
+!dist-public/
+!dist-public/**
+!start.sh

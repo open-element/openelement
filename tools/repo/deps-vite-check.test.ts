@@ -2,96 +2,78 @@ import { expect, test } from 'vitest';
 import {
   checkBundlerImports,
   checkLockfileVite,
-  checkManifests,
+  checkManifest,
   VITE_DEV_PIN,
 } from './deps-vite-check.ts';
 
-test('vite gate accepts the unified Vite 8 baseline', () => {
+const template = 'packages/create/templates/package.json.tmpl';
+const peer = {
+  peerDependencies: { vite: '>=8.1.7' },
+  peerDependenciesMeta: { vite: { optional: true } },
+};
+
+test('Router and Compiler share the optional Vite minimum', () => {
+  for (const name of ['router', 'compiler']) {
+    const path = `packages/${name}/package.json`;
+    const manifest = { ...peer, dependencies: { vite: VITE_DEV_PIN } };
+    expect(checkManifest(path, manifest)).toEqual([]);
+    expect(checkManifest(path, { ...manifest, peerDependencies: { vite: '>=8.0.0' } })).not.toEqual(
+      [],
+    );
+    expect(checkManifest(path, { ...manifest, peerDependenciesMeta: {} })).not.toEqual([]);
+    expect(checkManifest(path, { ...manifest, peerDependencies: {} })).not.toEqual([]);
+  }
+});
+
+test('Router and Starter must carry the exact development pin in their own slots', () => {
+  expect(checkManifest(template, { devDependencies: { vite: VITE_DEV_PIN } })).toEqual([]);
+  for (const vite of ['^' + VITE_DEV_PIN, '8.0.16', '${v.vite}', 'catalog:']) {
+    expect(checkManifest(template, { devDependencies: { vite } })).not.toEqual([]);
+    expect(
+      checkManifest('packages/router/package.json', { ...peer, dependencies: { vite } }),
+    ).not.toEqual([]);
+  }
+  expect(checkManifest(template, { dependencies: { vite: VITE_DEV_PIN } })).not.toEqual([]);
+});
+
+test('the development range cannot admit an earlier patch', () => {
+  expect(checkManifest('app/package.json', { devDependencies: { vite: '^8.1.6' } })).toHaveLength(
+    1,
+  );
+  expect(checkManifest('app/package.json', { devDependencies: { vite: '^8.1.7' } })).toEqual([]);
+});
+
+test('inspect both dependency slots and reject aliases of retired packages', () => {
   expect(
-    checkManifests([
-      { path: 'package.json', imports: { vite: 'npm:vite@8.0.16' } },
-      {
-        path: 'packages/router/package.json',
-        imports: { vite: 'npm:vite@8.0.16' },
-        peerDependencies: { vite: 'npm:vite@>=8.0.0' },
+    checkManifest('app/package.json', {
+      dependencies: {
+        vite: '^7.1.4',
+        'rolldown-vite': '1.0.0',
+        plugin: 'npm:@openelement/adapter-vite@1.0.0',
+        terser: 'npm:@rollup/plugin-terser@1.0.0',
       },
-    ]),
-  ).toEqual([]);
-  expect(checkLockfileVite({ 'npm:vite@8.0.16': '8.0.16_x' })).toEqual([]);
-  expect(
-    checkBundlerImports([{ path: 'packages/router/src/vite/plugin.ts', text: "from 'vite'" }]),
-  ).toEqual([]);
+      devDependencies: { vite: VITE_DEV_PIN },
+    }),
+  ).toHaveLength(4);
 });
 
-test('vite gate rejects legacy vite majors and transitional paths', () => {
-  const violations = checkManifests([
-    { path: 'tests/fixtures/legacy-example/package.json', imports: { vite: 'npm:vite@^7.1.4' } },
-    {
-      path: 'packages/legacy-x/package.json',
-      imports: { 'rolldown-vite': 'npm:rolldown-vite@1.0.0' },
-    },
-    {
-      path: 'packages/legacy-y/package.json',
-      imports: { plugin: 'npm:@openelement/adapter-vite@1.0.0' },
-    },
-    {
-      path: 'packages/legacy-z/package.json',
-      imports: { terser: 'npm:@rollup/plugin-terser@1.0.0' },
-    },
-    { path: 'packages/legacy-p/package.json', peerDependencies: { vite: 'npm:vite@8.0.16' } },
-  ]);
-  expect(violations.length).toEqual(5);
-});
-
-test('vite gate rejects split lockfile instances and second bundlers', () => {
-  expect(checkLockfileVite({ 'npm:vite@8.0.16': 'a', 'npm:vite@8.0.17': 'b' }).length).toEqual(1);
-  expect(
-    checkBundlerImports([{ path: 'tools/lib/x.ts', text: "import { build } from 'npm:esbuild';" }])
-      .length,
-  ).toEqual(1);
-});
-
-test('vite gate accepts the starter template pinned at the router version', () => {
-  const tmpl = 'packages/create/templates/package.json.tmpl';
-  // The package-manager-neutral scaffold pins vite itself, at exactly the
-  // version packages/router/package.json declares in dependencies.vite.
-  expect(checkManifests([{ path: tmpl, imports: { vite: `npm:vite@${VITE_DEV_PIN}` } }])).toEqual(
+test('read actual resolved Vite versions without counting peer snapshots', () => {
+  const lock = `---\npackages: { pnpm@12.8.1: {} }\n---\npackages:\n  vite@${VITE_DEV_PIN}: {}\n  '@vendor/vite@7.0.0': {}\n`;
+  expect(checkLockfileVite(lock + `snapshots:\n  vite@${VITE_DEV_PIN}(yaml@2.0.0): {}\n`)).toEqual(
     [],
   );
-  // The pin follows the router manifest the caller passes in, not a literal.
-  expect(
-    checkManifests([{ path: tmpl, imports: { vite: 'npm:vite@8.0.17' } }], {
-      routerVitePin: '8.0.17',
-    }),
-  ).toEqual([]);
+  expect(checkLockfileVite(lock + "  'vite@8.1.6': {}\n")).toHaveLength(1);
+  expect(checkLockfileVite('packages: {}')).toHaveLength(1);
+  expect(checkLockfileVite('packages:\n  vite@7.0.0: {}')).toHaveLength(1);
 });
 
-test('vite gate rejects a starter template that drifts from the router pin', () => {
-  const tmpl = 'packages/create/templates/package.json.tmpl';
-  // A different exact version and a range both disagree with the router's own
-  // resolved vite.
-  const drifted = checkManifests([
-    { path: tmpl, imports: { vite: 'npm:vite@8.0.17' } },
-    { path: tmpl, imports: { vite: 'npm:vite@^8.0.0' } },
-  ]);
-  expect(drifted.length).toEqual(2);
-  for (const violation of drifted) {
-    expect(violation.message).toContain(`must pin the router's own vite exactly`);
+test('reject direct and npm-prefixed second bundler imports', () => {
+  for (const source of ['npm:esbuild', 'esbuild', 'rollup', 'rolldown-vite/client']) {
+    expect(
+      checkBundlerImports([{ path: 'tools/lib/x.ts', text: `import { build } from '${source}';` }]),
+    ).toHaveLength(1);
   }
-  // The retired `${v.vite}` scaffold token is not a version at all.
   expect(
-    checkManifests([{ path: tmpl, imports: { vite: 'npm:vite@${v.vite}' } }]).map(
-      (violation) => violation.message,
-    ),
-  ).toEqual([`unparseable vite specifier 'npm:vite@\${v.vite}'`]);
-  // A template that drops the pin entirely has no catalog to fall back on.
-  expect(checkManifests([{ path: tmpl, imports: { 'vite-plus': 'catalog:' } }])).toEqual([
-    {
-      where: `${tmpl} imports.vite`,
-      message:
-        `the starter template must declare vite directly at the router's own version ` +
-        `('${VITE_DEV_PIN}'); the Vite+ catalog is retired and the generated project ` +
-        `has no other source for its vite tree`,
-    },
-  ]);
+    checkBundlerImports([{ path: 'plugin.ts', text: "import { build } from 'vite';" }]),
+  ).toEqual([]);
 });

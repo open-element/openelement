@@ -5,9 +5,7 @@
  */
 
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
 import { join } from 'node:path';
-import process from 'node:process';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import {
   chromium,
@@ -20,6 +18,11 @@ import {
 import type { BrowserEngine } from 'playwright-core';
 import type { ViteDevServer } from 'vite';
 import { styleRequestModuleId } from '../src/vite/internal/style-requests.ts';
+import {
+  devSheetAdapterModule,
+  devStyleDigest,
+  devAuthoredStyleUrl,
+} from '../src/vite/internal/style-assets-dev.ts';
 import { styleAssetGraphId } from '../src/vite/internal/style-assets-identity.ts';
 import { openElement } from '../src/vite/app-vite.ts';
 import { VIRTUAL_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
@@ -136,7 +139,8 @@ export default function DevCssLightCard(props: { label: string }) {
 `;
 
 // Only the two islands own sheets.
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
+const INDEX_ROUTE = `import '../server.ts';
+import { definePage } from '@openelement/router';
 import '../islands/dev-css-card.tsx';
 import '../islands/dev-css-light-card.tsx';
 
@@ -176,6 +180,7 @@ function writeFixture(): void {
   writeFileSync(join(FIXTURE_DIR, 'app/islands/card-sibling.png'), png);
   writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-card.tsx'), CARD_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-light-card.tsx'), LIGHT_CARD_TSX, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/server.ts'), 'export {};');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_ROUTE);
   writeFileSync(ABOUT_ROUTE, INDEX_ROUTE);
   writeFileSync(
@@ -203,48 +208,37 @@ interface DevHandle {
   origin: string;
   server: ViteDevServer;
   /** Every payload the dev server pushed to clients. */
-  hotPayloads: Array<{ type?: string; updates?: Array<{ type?: string; path?: string }> }>;
+  hotPayloads: Array<{
+    event?: string;
+    type?: string;
+    updates?: Array<{ type?: string; path?: string }>;
+  }>;
   close: () => Promise<void>;
 }
 
 async function bootDev(base: '/' | typeof SUBPATH): Promise<DevHandle> {
   const { createServer } = await import('vite');
-  let server: ViteDevServer;
-  const httpServer = createHttpServer((request, response) => {
-    server.middlewares(request, response, () => {
-      response.statusCode = 404;
-      response.end('not found');
-    });
+  // Standalone Vite enforces the public base on module requests. A
+  // middleware-mode harness silently accepts a missing prefix here.
+  const server = await createServer({
+    root: FIXTURE_DIR,
+    base,
+    logLevel: 'silent',
+    configFile: false,
+    oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
+    server: { host: '127.0.0.1', port: 0 },
+    plugins: openElement({
+      routesDir: 'app/routes',
+      islandsDir: 'app/islands',
+      layout: base === SUBPATH ? { tagName: 'fixture-layout', import: './app/layout.tsx' } : false,
+      ...(base === SUBPATH ? { tailwind: {} } : {}),
+    }),
   });
-  // Real dev always serves the DEV branches, even in a production CI shell.
-  const ambientNodeEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'development';
   try {
-    await new Promise<void>((resolve, reject) => {
-      httpServer.once('error', reject);
-      httpServer.listen(0, '127.0.0.1', resolve);
-    });
-    server = await createServer({
-      root: FIXTURE_DIR,
-      base,
-      logLevel: 'silent',
-      configFile: false,
-      oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
-      server: { middlewareMode: true, hmr: { server: httpServer } },
-      plugins: openElement({
-        routesDir: 'app/routes',
-        islandsDir: 'app/islands',
-        layout:
-          base === SUBPATH ? { tagName: 'fixture-layout', import: './app/layout.tsx' } : false,
-        ...(base === SUBPATH ? { tailwind: {} } : {}),
-      }),
-    });
+    await server.listen();
   } catch (error) {
-    httpServer.close();
+    await server.close();
     throw error;
-  } finally {
-    if (ambientNodeEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = ambientNodeEnv;
   }
   const hotPayloads: DevHandle['hotPayloads'] = [];
   const hot = server.environments.client.hot;
@@ -253,7 +247,7 @@ async function bootDev(base: '/' | typeof SUBPATH): Promise<DevHandle> {
     hotPayloads.push(payload as DevHandle['hotPayloads'][number]);
     return originalSend(payload as never);
   };
-  const address = httpServer.address();
+  const address = server.httpServer?.address();
   if (address === null || typeof address !== 'object') throw new Error('dev server did not bind');
   const origin = `http://127.0.0.1:${address.port}`;
   return {
@@ -261,16 +255,7 @@ async function bootDev(base: '/' | typeof SUBPATH): Promise<DevHandle> {
     origin,
     server,
     hotPayloads,
-    close: async () => {
-      try {
-        await new Promise<void>((resolve, reject) => {
-          httpServer.close((error) => (error ? reject(error) : resolve()));
-          httpServer.closeAllConnections();
-        });
-      } finally {
-        await server.close();
-      }
-    },
+    close: () => server.close(),
   };
 }
 
@@ -332,12 +317,18 @@ async function subpathDev(): Promise<DevHandle> {
 }
 
 // Keep the Vite root distinct from process.cwd() for both configurations.
-beforeAll(writeFixture);
+beforeAll(() => {
+  writeFixture();
+  // Vite still optimizes dependencies on browser requests after listen().
+  // Changing NODE_ENV mid-session can trigger a full page reload.
+  vi.stubEnv('NODE_ENV', 'development');
+});
 
 afterAll(async () => {
   try {
     await Promise.all([rootHandle?.close(), subpathHandle?.close()]);
   } finally {
+    vi.unstubAllEnvs();
     rmSync(FIXTURE_DIR, { recursive: true, force: true });
   }
 });
@@ -449,7 +440,6 @@ interface PageState {
   documentSheets: number;
   shadowSheets: number;
   sharedShadowSheet: boolean;
-  loadCount: number;
 }
 
 function readPageState(page: Page): Promise<PageState> {
@@ -480,7 +470,6 @@ function readPageState(page: Page): Promise<PageState> {
         cards.length === 2 &&
         cards[0]?.adoptedStyleSheets?.[0] !== undefined &&
         cards[0]?.adoptedStyleSheets?.[0] === cards[1]?.adoptedStyleSheets?.[0],
-      loadCount: (window as unknown as { __devCssLoads?: number }).__devCssLoads ?? -1,
     };
   });
 }
@@ -490,35 +479,43 @@ async function openPages(
   base: string,
 ): Promise<{ context: BrowserContext; page: Page; served: Set<string>; failed: string[] }> {
   const context = await browser.newContext();
+  const failed: string[] = [];
+  const aborted: string[] = [];
+  const errors: string[] = [];
+  let loads = 0;
   try {
     const page = await context.newPage();
     const served = new Set<string>();
-    const failed: string[] = [];
+    // A counter on window would reset on each full reload.
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads++;
+    });
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
     page.on('response', (response) => {
       if (response.status() >= 400) failed.push(`${response.status()} ${response.url()}`);
       else served.add(response.url());
     });
-    const aborted: string[] = [];
     page.on('requestfailed', (request) => aborted.push(request.url()));
-    await page.addInitScript(() => {
-      (window as unknown as { __devCssLoads: number }).__devCssLoads = 0;
-      window.addEventListener('load', () => {
-        (window as unknown as { __devCssLoads: number }).__devCssLoads += 1;
-      });
-    });
     await page.goto(`${base}/`, { waitUntil: 'load' });
-    await page.waitForFunction(
-      () =>
-        customElements.get('dev-css-card') !== undefined &&
-        customElements.get('dev-css-light-card') !== undefined,
-      undefined,
-      { timeout: 30_000 },
-    );
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            ['dev-css-card', 'dev-css-light-card'].filter((tag) => !customElements.get(tag)),
+          ),
+        { timeout: 30_000 },
+      )
+      .toEqual([]);
+    expect(loads, 'the main document was requested once').toBe(1);
     // A Vite transform superseded during the initial module load may abort,
     // but every requested URL still needs a successful response.
     failed.push(...aborted.filter((url) => !served.has(url)));
     return { context, page, served, failed };
   } catch (error) {
+    console.error('Dev CSS startup failed', { base, loads, failed, aborted, errors });
     await context.close();
     throw error;
   }
@@ -562,7 +559,6 @@ for (const [name, engine] of ENGINE_FACTORIES) {
       expect(state.shadowSheets, 'the shadow root adopted the live dev sheet').toEqual(1);
       expect(state.documentSheets, 'the document adopted the light dev sheet').toEqual(1);
       expect(state.sharedShadowSheet, 'both instances share one sheet object').toBe(true);
-      expect(state.loadCount, 'the document loaded once').toEqual(1);
     } finally {
       await context.close();
     }
@@ -573,18 +569,15 @@ for (const [name, engine] of ENGINE_FACTORIES) {
     const browser = await browserFor(name, engine);
     const { context, page } = await openPages(browser, handle.base);
     try {
-      const adapterUrl = await page.evaluate(
-        () =>
-          performance
-            .getEntriesByType('resource')
-            .map((entry) => entry.name)
-            .find((name) => name.includes('oe-style-asset') && name.endsWith('.js')) ?? '',
-      );
-      expect(adapterUrl, 'the edge adapter module was loaded').not.toBe('');
-
+      // Evaluate the same generated module twice without rewriting Vite's
+      // injected HMR client. The real server edit is covered separately.
+      const key = cardEdgeKey('dev-css-card.tsx', './card.css');
+      const body = devSheetAdapterModule({
+        identity: devStyleDigest(key),
+        url: devAuthoredStyleUrl('/', key),
+      });
       const result = await page.evaluate(
-        async ({ url, readyKey }) => {
-          const text = await fetch(url, { cache: 'no-store' }).then((response) => response.text());
+        async ({ body, readyKey }) => {
           const holder = (
             globalThis as unknown as {
               __openElementDevStyleSheets?: Map<string, { sheet: CSSStyleSheet }>;
@@ -610,8 +603,6 @@ for (const [name, engine] of ENGINE_FACTORIES) {
             url: string,
           ) => Promise<{ default: CSSStyleSheet }>;
           const evaluate = async (suffix: string) => {
-            // The blob has no base URL for the Vite client import.
-            const body = text.replace(/^import[^\n]*@vite\/client[^\n]*\n/m, '');
             const moduleUrl = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
             try {
               return await loadModule(`${moduleUrl}${suffix}`);
@@ -641,7 +632,7 @@ for (const [name, engine] of ENGINE_FACTORIES) {
             window.fetch = realFetch;
           }
         },
-        { url: adapterUrl, readyKey: STYLE_SHEET_READY },
+        { body, readyKey: STYLE_SHEET_READY },
       );
 
       expect(result.before, 'one entry per registered edge').toBeGreaterThan(0);
@@ -863,9 +854,10 @@ test('light and shadow CSS edits update the same base deployment in every engine
     const resource = await fetchResource(handle, href);
     expect(resource.body).toContain('rgb(77, 88, 99)');
     expect(handle.hotPayloads.filter((payload) => payload.type === 'full-reload')).toEqual([]);
-    expect(
-      handle.hotPayloads.flatMap((payload) => payload.updates ?? []).map(({ type }) => type),
-    ).toContain('js-update');
+    expect(handle.hotPayloads).toContainEqual({
+      type: 'custom',
+      event: expect.stringMatching(/^oe:sheet:[a-f0-9]{16}$/),
+    });
   } finally {
     try {
       await Promise.all(contexts.map((context) => context.close()));
@@ -955,7 +947,8 @@ test('a non-root Vite base serves the app, Vite modules and linked styles', asyn
   expect(document.headers.get('content-type')).toContain('text/html');
   const html = await document.text();
   expect(html).toContain(`${SUBPATH}client/islands/client.js`);
-  expect(html).toContain(`${SUBPATH}@vite/client`);
+  expect(html).toContain(`src="${SUBPATH}@vite/client"`);
+  expect(html).not.toMatch(/<script\b(?![^>]*\bsrc=)/i);
   const viteClient = await fetch(`${handle.base}/@vite/client`);
   expect(viteClient.status).toBe(200);
   expect(viteClient.headers.get('content-type')).toMatch(/javascript/);
@@ -991,6 +984,39 @@ test('a non-root Vite base serves the app, Vite modules and linked styles', asyn
     expect(sheet.contentType, `GET ${href}`).toContain('text/css');
   }
 });
+
+test.each(['server.ts', 'islands/dev-css-card.tsx'])(
+  'a new error page under the public base recovers after repairing %s',
+  async (file) => {
+    const handle = await subpathDev();
+    const path = join(FIXTURE_DIR, 'app', file);
+    const original = readFileSync(path, 'utf8');
+    const page = await (await browserFor('chromium', chromium)).newPage();
+    try {
+      writeFileSync(path, original + "\nconst secret = 'private-value'; export const broken = ;");
+      const url = handle.base + '/';
+      await vi.waitFor(
+        async () => {
+          const response = await fetch(url, { headers: { accept: 'text/html' } });
+          expect(response.status).toBe(500);
+          expect(await response.text()).not.toContain('private-value');
+        },
+        { timeout: 10000 },
+      );
+      const response = await page.goto(url, { waitUntil: 'networkidle' });
+      expect(response?.status()).toBe(500);
+      expect(await page.locator('script:not([src])').count()).toBe(0);
+      writeFileSync(path, original);
+      await page.waitForFunction(() => !!customElements.get('dev-css-card'), undefined, {
+        timeout: 10000,
+      });
+      expect(await page.locator('#unrelated').textContent()).toBe('unrelated document text');
+    } finally {
+      await page.close();
+      if (readFileSync(path, 'utf8') !== original) writeFileSync(path, original);
+    }
+  },
+);
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();

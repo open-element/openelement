@@ -42,6 +42,8 @@ export interface HtmlTag {
   readonly start: number;
   /** Offset just past the closing `>`. */
   readonly end: number;
+  /** Present on a script with non-whitespace text, even when it has a src. */
+  readonly hasScriptBody?: true;
 }
 
 /** One paired element: its start tag plus the raw text before its end tag. */
@@ -141,7 +143,11 @@ function scan(
         end = rawEnd.exec(html);
         if (end === null) return;
       } while (end[1]!.toLowerCase() !== tag.name);
-      open(tag);
+      if (tag.name === 'script' && end.index > tag.end && html.slice(tag.end, end.index).trim()) {
+        open({ ...tag, hasScriptBody: true });
+      } else {
+        open(tag);
+      }
       close?.(tag.name, end.index);
       markup.lastIndex = rawEnd.lastIndex;
     } else {
@@ -225,4 +231,22 @@ export function findElements(html: string, name: string): HtmlElement[] {
     },
   );
   return elements;
+}
+
+/** Report the first inline resource in a generated page, including inert script blocks. */
+export function inlineResource(tags: readonly HtmlTag[]): string | undefined {
+  for (const { name, attributes, hasScriptBody } of tags) {
+    if (
+      name === 'style' ||
+      (name === 'script' && (hasScriptBody || !attributes.get('src')?.trim()))
+    )
+      return name;
+    for (const [key, value] of attributes) {
+      if (key === 'style' || /^on[a-z]+$/u.test(key)) return `${name}[${key}]`;
+      if (key === 'srcset' && /(?:^|,)\s*(?:data|javascript):/iu.test(value))
+        return `${name}[${key}]`;
+      if (/^(?:src|href|xlink:href|poster)$/u.test(key) && /^\s*(?:data|javascript):/iu.test(value))
+        return `${name}[${key}]`;
+    }
+  }
 }

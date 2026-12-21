@@ -54,11 +54,3 @@ export function markVerifiedHtmlElement(element: Element): void {
   (verifiedHtmlElements ??= new Set()).add(element);
   lastVerifiedHtmlElement = element;
 }
-
-export function markVerifiedHtmlElementChain(elements: readonly Element[], head: Element): void {
-  const set = (verifiedHtmlElements ??= new Set());
-  for (let index = 0; index < elements.length; index += 1) {
-    set.add(elements[index]!);
-  }
-  lastVerifiedHtmlElement = head;
-}

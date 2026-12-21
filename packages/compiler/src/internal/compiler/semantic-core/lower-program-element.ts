@@ -10,6 +10,7 @@
  * leaf that imports only the type of the shared receiver.
  */
 
+import { intrinsicTagToken } from './svg-names.ts';
 import ts from 'typescript';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/part-program';
@@ -21,7 +22,11 @@ import {
   unwrapServerExpression,
 } from './analyze-module.ts';
 import { classifyIntrinsicAttribute, isComponentTag } from './attribute-classification.ts';
-import { isCustomElementTag, isIntrinsicElementTag } from './module-analysis.ts';
+import {
+  isCustomElementTag,
+  isIntrinsicElementTag,
+  paragraphNestingError,
+} from './module-analysis.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
 import {
   BRANCH_BOUNDARY,
@@ -41,6 +46,8 @@ export const elementMethods = {
     tag: string,
     inList = false,
   ): { elementId: string; isCustomHost: boolean } {
+    const nestingError = paragraphNestingError(node);
+    if (nestingError) this.fail(node, 'OEC9013', nestingError);
     const isCustomHost = isCustomElementTag(tag);
     if (!isIntrinsicElementTag(tag) && !isCustomHost) {
       this.fail(
@@ -68,7 +75,7 @@ export const elementMethods = {
       ? sourceNode.openingElement
       : sourceNode;
     const children = ts.isJsxElement(sourceNode) ? sourceNode.children : [];
-    const tag = tagNameNode.getText(this.sf);
+    const tag = intrinsicTagToken(tagNameNode.getText(this.sf));
     // Server function components (alpha15 server lane): an uppercase JSX tag
     // calls an imported server function component directly.
     if (ts.isIdentifier(tagNameNode) && isComponentTag(tag)) {

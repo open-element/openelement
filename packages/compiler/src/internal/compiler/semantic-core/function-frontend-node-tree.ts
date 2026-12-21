@@ -12,6 +12,8 @@
  * type of the shared receiver.
  */
 
+import { paragraphNestingError } from './module-analysis.ts';
+import { intrinsicTagToken } from './svg-names.ts';
 import ts from 'typescript';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/void-tags';
@@ -35,6 +37,49 @@ function hasMeaningfulVoidChild(child: ts.JsxChild): boolean {
   if (ts.isJsxText(child)) return child.text.trim() !== '';
   if (ts.isJsxExpression(child)) return child.expression !== undefined;
   return true;
+}
+
+function producesRows(node: FunctionModelNode): boolean {
+  switch (node.kind) {
+    case 'element':
+      return node.tag === 'tr';
+    case 'fragment':
+      return node.children.length > 0 && node.children.every(producesRows);
+    case 'list':
+      return node.template.every(producesRows);
+    case 'condition':
+      return node.consequent.every(producesRows) && (node.alternate?.every(producesRows) ?? true);
+    default:
+      return false;
+  }
+}
+
+// Normalize before emission so SSR, mount and claim share the browser's row
+// group, including the anchors of an initially empty keyed list.
+function tableChildren(children: readonly FunctionModelNode[]): FunctionModelNode[] {
+  const result: FunctionModelNode[] = [];
+  let rows: FunctionModelNode[] | undefined;
+  for (const child of children) {
+    if (producesRows(child)) {
+      if (!rows) {
+        rows = [];
+        result.push({
+          kind: 'element',
+          tag: 'tbody',
+          attributes: [],
+          children: rows,
+          span: child.span,
+        });
+      }
+      rows.push(child);
+    } else if (rows && child.kind === 'text' && !child.value.trim()) {
+      rows.push(child);
+    } else {
+      rows = undefined;
+      result.push(child);
+    }
+  }
+  return result;
 }
 
 export const nodeTreeMethods = {
@@ -67,7 +112,7 @@ export const nodeTreeMethods = {
         this.fail(opening.tagName, CODES.form, 'a JSX component tag must be a plain identifier');
         return null;
       }
-      const tag = opening.tagName.getText(this.sourceFile);
+      const tag = intrinsicTagToken(opening.tagName.getText(this.sourceFile));
       if (!isComponentTag(tag)) return this.buildElement(value, opening, tag);
       if (ts.isIdentifier(opening.tagName)) {
         const binding = this.resolved.resolveIdentifier(opening.tagName);
@@ -156,6 +201,11 @@ export const nodeTreeMethods = {
     opening: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
     tag: string,
   ): FunctionModelElement | null {
+    const nestingError = paragraphNestingError(opening.tagName);
+    if (nestingError) {
+      this.fail(opening.tagName, 'OEC9013', nestingError);
+      return null;
+    }
     const tagReason = forbiddenSinkReason('tag', tag);
     if (tagReason !== null) {
       this.fail(opening.tagName, 'OEC9010', `tag <${tag}> is a ${tagReason}`);
@@ -179,7 +229,13 @@ export const nodeTreeMethods = {
     // the SSR producer drops.
     const children =
       ts.isJsxElement(node) && !VOID_TAGS.has(tag) ? this.buildChildren(node.children) : [];
-    return { kind: 'element', tag, attributes, children, span: spanOf(this.sourceFile, node) };
+    return {
+      kind: 'element',
+      tag,
+      attributes,
+      children: tag === 'table' ? tableChildren(children) : children,
+      span: spanOf(this.sourceFile, node),
+    };
   },
 
   buildAttributes(

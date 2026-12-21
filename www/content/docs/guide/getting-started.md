@@ -19,6 +19,27 @@ npm run dev
 
 The command uses the published starter. If your files differ from the examples, [preview the source checkout](https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout) and use pnpm for the remaining steps. [Release status](/changelog)
 
+## Read the installed manual offline
+
+Run this in the project that imports Router, using Node.js and a POSIX shell. It prints the resolved package version and a runnable example for diagnosing HTTP method mismatches.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+const url = import.meta.resolve('@openelement/router/agent-docs.json');
+const read = file => JSON.parse(readFileSync(new URL(file, url), 'utf8'));
+const { name, version, tasks } = read(url);
+console.log(name, version);
+const task = tasks.find(t => t.symbols?.includes('createRouteMiddleware'));
+if (!task) throw Error('No matching task in this version');
+console.log(read(task.file).find(section => section.anchor === task.anchor).markdown);
+JS
+```
+
+Have your agent read the project's `AGENTS.md` first. Select tasks by `entry`, `symbols` or `diagnostics`. Save the example as an `.mjs` file in the project and run it. Expect `405 POST null`. Resolve the index again after an upgrade or when switching projects.
+
+The Router and Compiler Vite plugins require Vite 8.1.7 or newer. Fetch handlers alone need no Vite installation.
+
 ## Verify
 
 - **Files created.** Open `app/routes/index.tsx` in the generated project.

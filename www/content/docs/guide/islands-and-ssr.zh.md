@@ -63,6 +63,14 @@ order: 90
 
 确实无法预渲染的页面声明 `renderIntent: { mode: 'dynamic' }`，通过生成的 `dist/server` 入口按请求渲染。它仍是同一个编译程序——只是由 loader 而不是构建来提供数据——所以把页面在 static 与 dynamic 之间移动，改变的是渲染位置，而不是标记的产生方式。保留静态 GET 但导出 action 的页面照旧保持预渲染，只有它的 POST 会分派到服务器。
 
+## 流式 SSR、岛与公开页面再生成
+
+[混合报价示例](https://github.com/open-element/openelement/tree/main/examples/mixed-quote)使用显式 HTTP 路由。在 `/stream/2` 上，第一个报价及其操作链接先到达，第二个报价仍在生成。禁用 JavaScript 也应能读取报价、使用链接。启用脚本后，在第二段到达前操作第一个报价，确认更新没有被后续 HTML 覆盖。
+
+用 `@openelement/router/document` 的 `createPageHandler` 时，应用的 `render` 可以返回 `ReadableStream`。先确定状态码和响应头。输出完整宿主及声明式 Shadow DOM 后再加载对应的外部脚本。加载同名标签的定义可能同时升级多个实例。让请求取消信号传给上游，并在流取消时释放资源。
+
+示例中的增量静态再生成（ISR）由应用显式启用。普通预览不会自动缓存流。示例只允许一个匿名 GET 地址生成共享快照，两个报价都成功且流结束后才写入。带 Cookie、授权头或查询参数的请求绕过此缓存。第二段失败时保留可读的首段和重试链接，不能用残缺的 HTML 覆盖旧快照。
+
 ## 声明的 islands
 
 在 island 模块中，组件旁的配置声明客户端加载策略。下面的计数器从宿主读取标签，并在每个实例中维护点击次数。
@@ -93,7 +101,7 @@ export default function ProfileCounter(props: { label: string }) {
 
 upgrade 本身是浏览器的 Custom Element 机制。编译生成的服务端渲染器输出 Declarative Shadow DOM。浏览器定义生成元素之后，claim 函数会把模板声明的处理器绑定到现有 DOM。attribute-backed 值来自 sidecar 的 `properties` 声明。不会重建树，不会用字符串查找绑定，也不会从 attribute 合成事件。
 
-**Alpha20 预览 · 局部自定义元素注册表。** 两个 island 可以为同一个 `<x-card>` 标签选择不同的构造器。假设 `app/card.ts` 导出了 `Card` 类，且该模块及其依赖都不会自动全局注册元素。在 `app/islands/account-panel.tsx` 中写入以下内容。
+**实验功能 · 局部自定义元素注册表。** 两个 island 可以为同一个 `<x-card>` 标签选择不同的构造器。假设 `app/card.ts` 导出了 `Card` 类，且该模块及其依赖都不会自动全局注册元素。在 `app/islands/account-panel.tsx` 中写入以下内容。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -115,7 +123,7 @@ export default function Panel() {
 
 要使用第二种卡片实现，可以在另一个 Shadow DOM island 中导入不同的构造器，仍然映射到 `x-card`。两个外层 island 的标签名必须不同，只有子元素的名称属于局部注册表。服务端保留子元素的 HTML 属性和内容，Router 在所属 island 激活时加载构造器。
 
-请在目标浏览器中检查实际的 Shadow Root。Alpha20 验证中，Chromium 147 和 macOS WebKit 26.4 能原地升级子元素。Firefox 148 和本次测试的 Linux WebKit 使用可读的降级内容。开发时修改构造器会重新加载页面，因为原生注册表无法替换已经定义的构造器。
+请在目标浏览器中检查实际的 Shadow Root。开发时修改构造器会重新加载页面，因为原生注册表无法替换已经定义的构造器。
 
 缺少隔离能力时，Router 会保留可读内容并报告激活失败。外部脚本若全局注册同名标签，浏览器仍可能升级这些元素。无法排除这种脚本时，请使用普通 HTML 或独立文档。
 
@@ -208,7 +216,7 @@ openElement 使用浏览器的 Custom Element upgrade 机制。SSG 先写出 HTM
 
 - `load` — 为首屏控件（如导航与主题）立即导入。
 - `idle` — 在浏览器空闲时间为非关键交互组件导入。
-- `visible` — 当 island 接近视口时导入。
+- `visible` — 同一标签的任一实例接近视口时，导入一次模块。注册后，同一注册表中所有已连接的同名实例都会升级，包括仍在屏幕外的实例。
 - `media` — 在声明的媒体查询匹配时导入。
 - `only` — 对无法产出可靠 DSD 的纯浏览器组件跳过 SSR。
 - `none` — 省略客户端 chunk。搭配 `ssr: true` 时只交付服务端 HTML。

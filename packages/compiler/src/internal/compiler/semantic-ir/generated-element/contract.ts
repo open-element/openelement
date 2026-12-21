@@ -224,8 +224,8 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
   TAG_INVALID: 'OEIR_GENERATED_ELEMENT_TAG_INVALID',
   /**
    * The form-associated declaration cannot be mapped to the bounded mechanics:
-   * no declared string `value` property, a non-boolean `required`/`disabled`,
-   * or a reflected `disabled` row (the fieldset state must stay reversible).
+   * a non-string value, required without value, non-boolean required or disabled,
+   * or a value control reflecting disabled to a non-native attribute.
    */
   FORM_VALUE_UNSUPPORTED: 'OEIR_GENERATED_ELEMENT_FORM_VALUE_UNSUPPORTED',
   /**

@@ -14,7 +14,7 @@
  * module (`import '../islands/shared.css'`) name the SAME file, primes both
  * channels, edits the sheet, and asserts BOTH updates are pushed:
  *
- * - a `js-update` for the authored-sheet adapter (the style-edge channel);
+ * - a custom event for the authored-sheet adapter (the style-edge channel);
  * - a `css-update` for the ordinary import (Vite's normal CSS HMR);
  * - never a full reload.
  */
@@ -24,6 +24,7 @@ import process from 'node:process';
 import { createServer, type ViteDevServer } from 'vite';
 import { expect, test } from 'vitest';
 import { styleRequestModuleId } from '../src/vite/internal/style-requests.ts';
+import { devStyleDigest } from '../src/vite/internal/style-assets-dev.ts';
 import { styleAssetGraphId } from '../src/vite/internal/style-assets-identity.ts';
 import { openElement } from '../src/vite/index.ts';
 
@@ -103,7 +104,11 @@ async function createFixture(): Promise<Fixture> {
   return { root, islandFile, plainFile, sheetFile };
 }
 
-type HotPayload = { type?: string; updates?: Array<{ type?: string; path?: string }> };
+type HotPayload = {
+  event?: string;
+  type?: string;
+  updates?: Array<{ type?: string; path?: string }>;
+};
 
 test('a sheet with a style edge AND a plain import updates both consumers', async () => {
   const fixture = await createFixture();
@@ -160,16 +165,8 @@ test('a sheet with a style edge AND a plain import updates both consumers', asyn
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const updates = payloads.flatMap((payload) => payload.updates ?? []);
-    // The style-edge channel's adapter module is re-evaluated (its hot-accept
-    // refetches the dev resource and re-fills the live sheet object)…
-    expect(
-      updates.some((update) => update.path?.includes('oe-style-asset')),
-      `the style-edge adapter receives its module update (${updates
-        .map((update) => update.path)
-        .join(', ')})`,
-    ).toBe(true);
-    // …and the ordinary `import './shared.css'` consumer keeps Vite's normal
-    // CSS HMR instead of being swallowed by the file-level short-circuit.
+    expect(payloads).toContainEqual({ type: 'custom', event: `oe:sheet:${devStyleDigest(key)}` });
+    // The ordinary import still receives Vite's CSS update.
     expect(
       updates.some((update) => update.path?.endsWith('/app/islands/shared.css')),
       `the plain CSS import keeps its module update (${updates

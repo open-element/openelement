@@ -162,20 +162,11 @@ export function resolveSiteTheme(
  * Apply the theme to the document root — the ONLY writer of
  * `html[data-theme]`.
  *
- * Returns whether anything was written. A theme that is already in place
- * writes nothing (no attribute mutation, no style write), which is what makes
- * the two consumers idempotent together: pre-paint wins the first write and
- * hydration is a no-op instead of a second mutation.
+ * The external stylesheet maps data-theme to color-scheme. Hydration
+ * leaves both the pre-paint selection and any author styles untouched.
  */
 export function applyDocumentTheme(root: ThemeDocument, theme: SiteTheme): boolean {
-  let changed = false;
-  if (root.getAttribute('data-theme') !== theme) {
-    root.setAttribute('data-theme', theme);
-    changed = true;
-  }
-  if (root.style && root.style.colorScheme !== theme) {
-    root.style.colorScheme = theme;
-    changed = true;
-  }
-  return changed;
+  if (root.getAttribute('data-theme') === theme) return false;
+  root.setAttribute('data-theme', theme);
+  return true;
 }

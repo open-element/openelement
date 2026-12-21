@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { publicOutputDir } from '../src/vite/internal/paths.ts';
+import { publicOutputDir, SPECULATION_HEADERS } from '../src/vite/internal/paths.ts';
 import {
   checkPackagedPublicFiles,
   checkPublishOutput,
@@ -356,4 +356,59 @@ test('only a verified partial build may admit explicit additional files', () => 
   expect(() => finalizeStaticOutput(dist, produce)).toThrow();
   expect(produce).toHaveBeenCalledTimes(1);
   expect(checkPublishOutput(dist).root).toBe(root);
+});
+
+function stageRules(headers = SPECULATION_HEADERS) {
+  writeFileSync(join(dist, '_headers'), headers);
+  writeFileSync(join(dist, 'speculation-rules.json'), '{}');
+  writePublishOutput(dist, ['_headers', 'speculation-rules.json'], { complete: false });
+}
+
+function cacheRules(count: number) {
+  return Array.from({ length: count }, (_, i) => `/asset-${i}\n  Cache-Control: no-cache\n`).join(
+    '',
+  );
+}
+
+test('Pages cache policies leave room for the two generated header rules', () => {
+  stageRules();
+  const root = finalizeStaticOutput(dist, () => {
+    writeFileSync(join(dist, '_headers'), cacheRules(98));
+    return ['_headers'];
+  });
+  expect(readFileSync(join(root, '_headers'), 'utf8')).toBe(cacheRules(98) + SPECULATION_HEADERS);
+});
+
+test.each([
+  cacheRules(99),
+  '/*\n  speculation-rules: "/other"\n',
+  '/speculation-rules.json\n  Content-Type: text/plain\n',
+])('rejects excess or conflicting Pages rules %#', (text) => {
+  stageRules();
+  expect(() =>
+    finalizeStaticOutput(dist, () => {
+      writeFileSync(join(dist, '_headers'), text);
+      return ['_headers'];
+    }),
+  ).toThrow(/limit|Conflicting/);
+  expect(() => checkPublishOutput(dist)).toThrow();
+});
+
+test.each([SPECULATION_HEADERS, cacheRules(1)])(
+  'leaves unchanged host rules alone %#',
+  (headers) => {
+    stageRules(headers);
+    const root = finalizeStaticOutput(dist, () => []);
+    expect(readFileSync(join(root, '_headers'), 'utf8')).toBe(headers);
+  },
+);
+
+test('rejects replacement of generated rules during finalization', () => {
+  stageRules();
+  expect(() =>
+    finalizeStaticOutput(dist, () => {
+      writeFileSync(join(dist, 'speculation-rules.json'), 'null');
+      return [];
+    }),
+  ).toThrow(/rules changed/);
 });

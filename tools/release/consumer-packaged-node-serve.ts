@@ -25,11 +25,6 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
-import {
-  DEV_SERVER_DEPENDENCY_OVERRIDES,
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-} from '../../packages/create/src/version.ts';
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { NITRO_VERSION } from './nitro-compatibility.ts';
 import {
@@ -37,7 +32,6 @@ import {
   reservePort,
   runProcess,
 } from './consumer-packaged-process.ts';
-import { assertInstalledDevServerOverrides } from './consumer-packaged-process.ts';
 import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
 import {
   checkPackagedPublicFiles,
@@ -60,10 +54,6 @@ const tarballs = await resolvePackedAppTarballs([
 ]);
 const tmp = await mkdtemp(join(tmpdir(), `openelement-packed-serve-${runtime}-`));
 try {
-  // The Node leg also runs Vite dev. npm leaves the router's optional peer
-  // absent unless the scratch app declares it, as the generated starter does.
-  const devDependencies =
-    runtime === 'node' ? { '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN } : {};
   // The unpublished @openelement/* file: pins resolve into the installed
   // node_modules tree instead of the registry. Since #1557 the packed
   // element/router tarballs carry transitive workspace pins (protocol,
@@ -79,10 +69,8 @@ try {
       dependencies: {
         ...packedFileSpecs(tarballs),
         vite: ROOT_DEV_PINS.vite,
-        hono: HONO_STARTER_PIN,
         nitro: NITRO_VERSION,
       },
-      devDependencies,
       // npm otherwise queries the registry for the packed packages' exact
       // cross-workspace version edges even though those packages are direct
       // file: dependencies. Each `$name` reuses that root file: specifier, so
@@ -90,7 +78,6 @@ try {
       // test instead of an absent or already-published registry copy.
       overrides: {
         ...Object.fromEntries(tarballs.map(({ name }) => [name, `$${name}`])),
-        ...(runtime === 'node' && { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES }),
       },
     }),
   );
@@ -102,20 +89,13 @@ try {
     timeoutMs: INSTALL_TIMEOUT_MS,
   });
   if (!install.success) throw new Error(`Packed serve installation failed:\n${install.output}`);
-  if (runtime === 'node') await assertInstalledDevServerOverrides(tmp);
   console.log(`PASS packed-serve-${runtime} install — tarballs installed under an empty npm cache`);
 
   await assertConsumerDoesNotResolveIntoRepository(
     join(tmp, 'node_modules'),
     'Packed serve consumer',
     {
-      requiredPackages: [
-        '@openelement/router',
-        '@openelement/element',
-        'vite',
-        'hono',
-        ...Object.keys(devDependencies),
-      ],
+      requiredPackages: ['@openelement/router', '@openelement/element', 'vite'],
     },
   );
   console.log(`PASS packed-serve-${runtime} boundary — no dependency resolves into the repository`);

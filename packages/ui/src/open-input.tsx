@@ -13,19 +13,10 @@
  * visibility/ARIA surface is authored as inline JSX expressions (the generated
  * lane has no authoring `computed`), and the FORM CONTRACT (setFormValue,
  * validity, reset/restore, fieldset states) is the SHELL's mapping.
- * `input-machine.ts` only projects the live value and the disabled surface.
  *
- * TWO CONSTRAINTS SHAPE THIS TEMPLATE, and both come from the generated lane:
- *
- * 1. No `value={…}` binding. That name classifies as a DOM-IDL `property`
- *    channel, and a property slot makes the whole component mount-only — losing
- *    the SSR producer and the claim path.
- * 2. Every id is STATIC and therefore part of the compiled attribute seed. A
- *    claim verifies each node's static attributes, so an id written at connect
- *    time would fail it with OEIR_LEAF_CLAIM_MISMATCH. A shadow root is its own
- *    id scope, so the same spelling in every instance is correct — the class
- *    lane's realm-unique counter existed only to keep SSR and CSR agreeing on a
- *    document-wide identity, which the shadow boundary makes unnecessary.
+ * The input value binding projects the initial property on mount and uses
+ * the compiler's input adoption path on claim. Static IDs are local to each
+ * shadow root and remain part of the verified attribute seed.
  *
  * @csspart wrapper -The outer input-wrapper div
  * @csspart label -The label element
@@ -45,18 +36,19 @@
  * @status experimental
  */
 import type { JSX } from '@openelement/element/jsx-runtime';
-import { onConnect, onPropertyChange } from '@openelement/element/lifecycle';
 
 import { defineComponentConfig } from './component-config.ts';
-import { syncInputDisabled, syncInputValue, type InputHost } from './input-machine.ts';
+
+type InputHost = HTMLElement & { value: string };
 
 /**
  * Platform facts for the generated element: shadow root with delegated focus,
  * form association (value publication, required and email validity, reset/restore and
  * the fieldset-effective disabled state are the SHELL's mapping), the authored
- * stylesheet, and the eight declared property rows. Only `value` has no
- * attribute wire — it is the live property the form contract and the compiled
- * sinks read.
+ * stylesheet, and the eight declared property rows. FormData reads name from the host attribute.
+ * Authored disabled
+ * changes reflect for native validation and form submission. The fieldset
+ * callback updates only the effective state.
  */
 export const openElement: {
   root: 'shadow';
@@ -67,9 +59,9 @@ export const openElement: {
     type: { default: string };
     placeholder: { default: string };
     label: { default: string };
-    name: { default: string };
+    name: { default: string; reflect: true };
     value: { default: string };
-    disabled: { default: false };
+    disabled: { default: false; reflect: true };
     required: { default: false };
     error: { default: string };
   };
@@ -82,9 +74,9 @@ export const openElement: {
     type: { default: 'text' },
     placeholder: { default: '' },
     label: { default: '' },
-    name: { default: '' },
+    name: { default: '', reflect: true },
     value: { default: '' },
-    disabled: { default: false },
+    disabled: { default: false, reflect: true },
     required: { default: false },
     error: { default: '' },
   },
@@ -111,33 +103,6 @@ function OpenInput(props: {
   const hostOf = (event: Event): InputHost =>
     ((event.currentTarget as HTMLElement).getRootNode() as ShadowRoot).host as InputHost;
 
-  // The fieldset-effective disabled state has ONE consumable channel and this is
-  // it: the shell writes `authorDisabled || effectiveDisabled` into the host's
-  // CustomStateSet, and event-time code reads the same set through the standard
-  // `:state(disabled)` selector (m09-2d-forms.md, seams.md). The `props.disabled`
-  // sink does NOT change on a fieldset disable, so without this guard a user can
-  // still type into a locked control and the keystrokes reach the host's value
-  // row — the class lane prevented that by mirroring `formDisabledCallback` onto
-  // the inner `input`, which the generated lane cannot reach (the shell owns the
-  // internals record, not the component's DOM).
-  const lockedByFieldset = (event: Event): boolean => hostOf(event).matches(':state(disabled)');
-
-  onConnect((env) => {
-    // Only the control's live PROPERTY is written here: values are not part of
-    // the claim's attribute seed, whereas an id written at this point would be.
-    syncInputValue(env.host as InputHost);
-  });
-  onPropertyChange((event) => {
-    const host = event.host as InputHost;
-    if (event.name === 'value') {
-      syncInputValue(host);
-      return;
-    }
-    if (event.name === 'disabled') {
-      syncInputDisabled(host);
-    }
-  });
-
   return (
     <div class='flex flex-col gap-2' part='wrapper'>
       <label
@@ -154,9 +119,12 @@ function OpenInput(props: {
         part='control'
         id='open-input-control'
         data-form-validation='email'
+        data-form-disabled=''
+        data-form-value=''
         type={props.type}
         placeholder={props.placeholder}
         name={props.name}
+        value={props.value}
         disabled={props.disabled}
         required={props.required}
         aria-invalid={props.error === '' ? null : 'true'}
@@ -165,14 +133,9 @@ function OpenInput(props: {
         onInput={(event: Event) => {
           const host = hostOf(event);
           const control = event.target as HTMLInputElement;
-          // A fieldset lock reaches this control ONLY as the host's custom
-          // state (the shell owns the internals record, not this DOM), so the
-          // guard has to be here, at the interaction. Refusing the publish keeps
-          // the value row and FormData clean; re-projecting the row onto the
-          // live control also retracts the keystroke the platform already
-          // inserted, so a locked field never shows text it will not submit.
-          if (lockedByFieldset(event)) {
-            syncInputValue(host);
+          // Synthetic events can still target a disabled control.
+          if (control.disabled) {
+            control.value = host.value;
             return;
           }
           host.value = control.value;
@@ -188,8 +151,8 @@ function OpenInput(props: {
           );
         }}
         onChange={(event: Event) => {
-          if (lockedByFieldset(event)) return;
           const control = event.target as HTMLInputElement;
+          if (control.disabled) return;
           hostOf(event).dispatchEvent(
             new globalThis.CustomEvent('open-change', {
               detail: { value: control.value },

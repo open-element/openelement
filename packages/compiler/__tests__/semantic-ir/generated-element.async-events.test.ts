@@ -109,3 +109,27 @@ test('native event bodies can fetch without exposing fetch to setup or SSR', () 
   ])
     expect(() => compile(body)).toThrow(/OEIR_UNRESOLVED_BINDING.*fetch/);
 });
+
+test('CustomEvent resolves only in native listener bodies and respects local bindings', () => {
+  const send =
+    "event.currentTarget.dispatchEvent(new CustomEvent('change', {detail: 1, bubbles: true, composed: true}))";
+  const button = 'return <button onClick={notify}>send</button>;';
+  for (const body of [
+    'return <button onClick={event => ' + send + '}>send</button>;',
+    'function notify(event) { ' + send + '; }' + button,
+    'const notify = async event => { await Promise.resolve(); ' + send + '; };' + button,
+  ])
+    expect(compile(body)?.code).toMatch(/new\s+CustomEvent\s*\(/);
+  expect(
+    compile('const CustomEvent = () => 42; return <button onClick={() => CustomEvent()}/>;')?.code,
+  ).toContain('const CustomEvent =');
+  for (const body of [
+    'const notify = event => ' + send + '; const ctor = CustomEvent;' + button,
+    'return <p>{CustomEvent.name}</p>;',
+    'return <button onClick={new CustomEvent("early")} />;',
+    'return <button ref={() => new CustomEvent("ref")} />;',
+    'return <button onClick={() => (() => new CustomEvent("nested"))()} />;',
+    'const notify = event => ' + send + '; notify(null);' + button,
+  ])
+    expect(() => compile(body)).toThrow(/OEIR_UNRESOLVED_BINDING.*CustomEvent/);
+});

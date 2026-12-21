@@ -455,3 +455,35 @@ test('consecutive build lifecycles report only their own diagnostics', () => {
   );
   expect(secondMembers.map((envelope) => envelope.message)).toEqual(['second build diagnostic']);
 });
+
+test.each(['@openelement/compiler', '@openelement/element'])(
+  'missing Native peer %s has an actionable build diagnosis',
+  (name) => {
+    const error = Object.assign(new Error(`Cannot find package '${name}' imported from app`), {
+      code: 'ERR_MODULE_NOT_FOUND',
+    });
+    const [failure] = buildFailureEnvelopes(error);
+    expect(failure).toMatchObject({
+      code: 'OE_ADAPTER_NATIVE_PEER_MISSING',
+      phase: 'build',
+      severity: 'error',
+      hint: expect.stringContaining(name),
+    });
+    expect(formatDiagnosticLine(failure!)).toContain('npm install');
+  },
+);
+
+test('a missing transitive import keeps its original failure', () => {
+  const error = Object.assign(
+    new Error(
+      "Cannot find package 'typescript' imported from /app/node_modules/@openelement/compiler/src/index.js",
+    ),
+    {
+      code: 'ERR_MODULE_NOT_FOUND',
+    },
+  );
+  expect(buildFailureEnvelopes(error)[0]).toMatchObject({
+    code: ErrorCode.UNKNOWN,
+    message: error.message,
+  });
+});

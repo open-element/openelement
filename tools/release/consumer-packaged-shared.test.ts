@@ -1,15 +1,17 @@
+import { createHash } from 'node:crypto';
 import {
+  assertPackedInstall,
   assertPackedTarballsFresh,
   consumerPnpmOverridesYaml,
   packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
-import { assertConsumerDoesNotResolveIntoRepository } from './consumer-packaged-process.ts';
-import { DECLARATION_LEAK_PATTERN, declarationTypeEdges } from './consumer-packaged-graphs.ts';
 import {
-  readStarterPnpmOverrides,
-  STARTER_DEV_SERVER_PNPM_OVERRIDES,
-} from './starter-pnpm-config.ts';
+  assertConsumerDoesNotResolveIntoRepository,
+  assertRouterPeersAbsent,
+} from './consumer-packaged-process.ts';
+import { DECLARATION_LEAK_PATTERN, declarationTypeEdges } from './consumer-packaged-graphs.ts';
+import { parse } from 'yaml';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
@@ -69,32 +71,11 @@ test('declaration leak pattern ignores lookalike module names', () => {
   }
 });
 
-test('consumerPnpmOverridesYaml preserves dev-server pins and emits literal file specs', async () => {
-  const app = await mkdtemp(join(tmpdir(), 'packed-overrides-'));
+test('consumerPnpmOverridesYaml emits literal file specs', () => {
   const tarball = { name: '@openelement/router', path: "/tmp/owner's packs/router.tgz" };
-  try {
-    await expect(
-      readStarterPnpmOverrides(app, 'Packed starter', STARTER_DEV_SERVER_PNPM_OVERRIDES),
-    ).rejects.toThrow('pnpm-workspace.yaml');
-    const yaml = consumerPnpmOverridesYaml([tarball], STARTER_DEV_SERVER_PNPM_OVERRIDES);
-    await writeFile(join(app, 'pnpm-workspace.yaml'), yaml);
-    await expect(
-      readStarterPnpmOverrides(app, 'Packed starter', STARTER_DEV_SERVER_PNPM_OVERRIDES),
-    ).resolves.toEqual({
-      ...STARTER_DEV_SERVER_PNPM_OVERRIDES,
-      '@openelement/router': `file:${tarball.path}`,
-    });
-    const inlineOverrides = { ...STARTER_DEV_SERVER_PNPM_OVERRIDES, a: 'alias:catalog:literal' };
-    await writeFile(
-      join(app, 'pnpm-workspace.yaml'),
-      `overrides: ${JSON.stringify(inlineOverrides)} # valid flow mapping\n`,
-    );
-    await expect(
-      readStarterPnpmOverrides(app, 'Packed starter', STARTER_DEV_SERVER_PNPM_OVERRIDES),
-    ).resolves.toEqual(inlineOverrides);
-  } finally {
-    await rm(app, { recursive: true, force: true });
-  }
+  expect(parse(consumerPnpmOverridesYaml([tarball]))).toEqual({
+    overrides: { '@openelement/router': 'file:' + tarball.path },
+  });
 });
 
 test('packed dependency isolation checks physical paths in both discovery modes', async () => {
@@ -182,5 +163,58 @@ test('assertPackedTarballsFresh fails closed on a tarball older than HEAD and na
     expect(message).toContain('pack:dry-run');
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('site installs reject a same-version registry substitute and a second nested copy', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oe-site-lock-'));
+  try {
+    const name = '@openelement/oros';
+    const version = '0.1.3';
+    const path = join(dir, 'candidate.tgz');
+    const entry = 'node_modules/' + name;
+    const candidate = [{ name, version, path }];
+    await mkdir(join(dir, entry), { recursive: true });
+    await writeFile(join(dir, entry, 'package.json'), JSON.stringify({ name, version }));
+    await writeFile(path, 'candidate');
+    const record = {
+      version,
+      integrity: 'sha512-' + createHash('sha512').update('candidate').digest('base64'),
+    };
+    const lock = (packages: object) =>
+      writeFile(join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }));
+    await lock({ [entry]: record });
+    await assertPackedInstall(dir, candidate);
+    await lock({ [entry]: { ...record, integrity: 'sha512-other' } });
+    await expect(assertPackedInstall(dir, candidate)).rejects.toThrow(/one exact candidate copy/);
+    await lock({ [entry]: record, ['node_modules/other/' + entry]: record });
+    await expect(assertPackedInstall(dir, candidate)).rejects.toThrow(/one exact candidate copy/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a packed Router cannot borrow optional peers from an ancestor or its own nested install', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-peer-'));
+  const app = join(root, 'app');
+  const router = join(app, 'node_modules/@openelement/router');
+  const peer = '@openelement/hidden-peer';
+  try {
+    await mkdir(router, { recursive: true });
+    await writeFile(join(app, 'package.json'), '{}');
+    await writeFile(join(router, 'package.json'), '{}');
+    assertRouterPeersAbsent(app, [peer]);
+    for (const base of [root, app, router]) {
+      const dep = join(base, 'node_modules', peer);
+      await mkdir(dep, { recursive: true });
+      await writeFile(
+        join(dep, 'package.json'),
+        JSON.stringify({ name: peer, exports: { './only': './only.js' } }),
+      );
+      expect(() => assertRouterPeersAbsent(app, [peer])).toThrow(/hidden-peer/);
+      await rm(dep, { recursive: true });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

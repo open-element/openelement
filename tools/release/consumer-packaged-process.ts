@@ -1,11 +1,8 @@
 import { startConsumerProcess, waitForProcessClose } from './consumer-process-tree.ts';
 import { relativePathWithin } from '../lib/relative-path-within.ts';
-import { pathToFileURL } from 'node:url';
-import { join, resolve } from 'node:path';
-import { readFile, realpath } from 'node:fs/promises';
-import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
-import { findPackageJSON } from 'node:module';
-import { readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 
 /** Fixture installs must not execute dependency scripts or request npm audit data. */
@@ -23,22 +20,22 @@ export const CONSUMER_NPM_FLAGS = ['--ignore-scripts', '--no-audit', '--no-fund'
 
 export const repoRoot = resolve(import.meta.dirname!, '../..');
 
-/** Verify the dependencies reached from the consumer's real dev-server install. */
-export async function assertInstalledDevServerOverrides(consumer: string): Promise<void> {
-  const appManifest = pathToFileURL(join(consumer, 'package.json'));
-  const devServer = findPackageJSON('@hono/vite-dev-server', appManifest);
-  if (devServer === undefined)
-    throw new Error(`Packed consumer dev server is missing: ${consumer}`);
-  const devServerUrl = pathToFileURL(await realpath(devServer));
-  for (const [name, pinned] of Object.entries(DEV_SERVER_DEPENDENCY_OVERRIDES)) {
-    const manifest = findPackageJSON(name, devServerUrl);
-    const version =
-      manifest === undefined ? undefined : JSON.parse(await readFile(manifest, 'utf8')).version;
-    if (version !== pinned) {
-      throw new Error(`Packed consumer dev server resolves ${name}@${version}; expected ${pinned}`);
+// Start where Router imports its peers. Node also searches the app and its
+// ancestors. Check package directories even when only subpaths are exported.
+export function assertRouterPeersAbsent(app: string, names: readonly string[]): void {
+  let dir = realpathSync(join(app, 'node_modules/@openelement/router'));
+  for (;;) {
+    for (const name of names) {
+      const path = join(dir, 'node_modules', name);
+      if (existsSync(path))
+        throw new Error(`Packed Router can reach unexpected peer ${name} at ${path}`);
     }
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    dir = parent;
   }
 }
+
 // Generous ceilings for the real SSG build and cold-cache vite/dev server
 // boots; a hung packed router must fail the harness instead of stalling CI
 // forever (same contract as consumer-packaged-starter.ts).

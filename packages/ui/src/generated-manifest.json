@@ -112,7 +112,8 @@
         {
           "name": "name",
           "type": "string",
-          "default": ""
+          "default": "",
+          "reflects": true
         },
         {
           "name": "value",
@@ -122,7 +123,8 @@
         {
           "name": "disabled",
           "type": "boolean",
-          "default": "false"
+          "default": "false",
+          "reflects": true
         },
         {
           "name": "required",

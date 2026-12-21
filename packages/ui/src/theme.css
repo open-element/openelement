@@ -74,86 +74,196 @@
      Violet-anchored roles (the brand reads violet); neutral surfaces stay
      zinc so the page base keeps its near-neutral paper feel. ── */
 
-  --color-background: var(--color-white);
-  --color-foreground: var(--color-zinc-950);
+  --color-background: var(--oe-light-background, var(--color-white));
+  --color-foreground: var(--oe-light-foreground, var(--color-zinc-950));
 
-  --color-card: var(--color-white);
-  --color-card-foreground: var(--color-zinc-950);
+  --color-card: var(--oe-light-card, var(--color-white));
+  --color-card-foreground: var(--oe-light-card-foreground, var(--color-zinc-950));
 
-  --color-popover: var(--color-white);
-  --color-popover-foreground: var(--color-zinc-950);
+  --color-popover: var(--oe-light-popover, var(--color-white));
+  --color-popover-foreground: var(--oe-light-popover-foreground, var(--color-zinc-950));
 
-  --color-primary: var(--color-violet-700);
-  --color-primary-foreground: var(--color-violet-50);
+  --color-primary: var(--oe-light-primary, var(--color-violet-700));
+  --color-primary-foreground: var(--oe-light-primary-foreground, var(--color-violet-50));
 
-  --color-secondary: var(--color-violet-100);
-  --color-secondary-foreground: var(--color-violet-900);
+  --color-secondary: var(--oe-light-secondary, var(--color-violet-100));
+  --color-secondary-foreground: var(--oe-light-secondary-foreground, var(--color-violet-900));
 
-  --color-muted: var(--color-zinc-100);
-  --color-muted-foreground: var(--color-zinc-600);
+  --color-muted: var(--oe-light-muted, var(--color-zinc-100));
+  --color-muted-foreground: var(--oe-light-muted-foreground, var(--color-zinc-600));
 
-  --color-accent: var(--color-violet-100);
-  --color-accent-foreground: var(--color-violet-900);
+  --color-accent: var(--oe-light-accent, var(--color-violet-100));
+  --color-accent-foreground: var(--oe-light-accent-foreground, var(--color-violet-900));
 
-  --color-destructive: var(--color-red-700);
-  --color-destructive-foreground: var(--color-white);
+  --color-destructive: var(--oe-light-destructive, var(--color-red-700));
+  --color-destructive-foreground: var(--oe-light-destructive-foreground, var(--color-white));
 
   /* Status inks (non-shadcn addition — see the header note). */
-  --color-success: var(--color-green-800);
-  --color-warning: var(--color-amber-800);
-  --color-info: var(--color-blue-700);
+  --color-success: var(--oe-light-success, var(--color-green-800));
+  --color-warning: var(--oe-light-warning, var(--color-amber-800));
+  --color-info: var(--oe-light-info, var(--color-blue-700));
 
-  --color-border: var(--color-violet-200);
-  --color-input: var(--color-violet-200);
-  --color-ring: var(--color-violet-500);
+  --color-border: var(--oe-light-border, var(--color-violet-200));
+  --color-input: var(--oe-light-input, var(--color-violet-200));
+  --color-ring: var(--oe-light-ring, var(--color-violet-500));
 
-  --color-chart-1: var(--color-violet-500);
-  --color-chart-2: var(--color-sky-500);
-  --color-chart-3: var(--color-emerald-500);
-  --color-chart-4: var(--color-amber-500);
-  --color-chart-5: var(--color-rose-500);
+  --color-chart-1: var(--oe-light-chart-1, var(--color-violet-500));
+  --color-chart-2: var(--oe-light-chart-2, var(--color-sky-500));
+  --color-chart-3: var(--oe-light-chart-3, var(--color-emerald-500));
+  --color-chart-4: var(--oe-light-chart-4, var(--color-amber-500));
+  --color-chart-5: var(--oe-light-chart-5, var(--color-rose-500));
+}
+
+/* Keep the scale values referenced by the authored shadow sheets even
+   when no utility in the page uses a box shadow. */
+@theme static {
+  --shadow-pressed: var(--shadow-sm);
+  --shadow-overlay: var(--shadow-2xl);
+}
+
+/* Match native controls to the selected document palette. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 /* Dark pairs (shadcn v4 convention, selector re-pointed — see header). */
 :root[data-theme='dark'],
 :host([data-theme='dark']) {
-  --color-background: var(--color-zinc-950);
-  --color-foreground: var(--color-zinc-50);
+  --color-background: var(--oe-dark-background, var(--color-zinc-950));
+  --color-foreground: var(--oe-dark-foreground, var(--color-zinc-50));
 
-  --color-card: var(--color-zinc-900);
-  --color-card-foreground: var(--color-zinc-50);
+  --color-card: var(--oe-dark-card, var(--color-zinc-900));
+  --color-card-foreground: var(--oe-dark-card-foreground, var(--color-zinc-50));
 
-  --color-popover: var(--color-zinc-900);
-  --color-popover-foreground: var(--color-zinc-50);
+  --color-popover: var(--oe-dark-popover, var(--color-zinc-900));
+  --color-popover-foreground: var(--oe-dark-popover-foreground, var(--color-zinc-50));
 
-  --color-primary: var(--color-violet-400);
-  --color-primary-foreground: var(--color-violet-950);
+  --color-primary: var(--oe-dark-primary, var(--color-violet-400));
+  --color-primary-foreground: var(--oe-dark-primary-foreground, var(--color-violet-950));
 
-  --color-secondary: var(--color-zinc-800);
-  --color-secondary-foreground: var(--color-zinc-100);
+  --color-secondary: var(--oe-dark-secondary, var(--color-zinc-800));
+  --color-secondary-foreground: var(--oe-dark-secondary-foreground, var(--color-zinc-100));
 
-  --color-muted: var(--color-zinc-800);
-  --color-muted-foreground: var(--color-zinc-400);
+  --color-muted: var(--oe-dark-muted, var(--color-zinc-800));
+  --color-muted-foreground: var(--oe-dark-muted-foreground, var(--color-zinc-400));
 
-  --color-accent: var(--color-zinc-800);
-  --color-accent-foreground: var(--color-zinc-100);
+  --color-accent: var(--oe-dark-accent, var(--color-zinc-800));
+  --color-accent-foreground: var(--oe-dark-accent-foreground, var(--color-zinc-100));
 
-  --color-destructive: var(--color-red-400);
-  --color-destructive-foreground: var(--color-red-950);
+  --color-destructive: var(--oe-dark-destructive, var(--color-red-400));
+  --color-destructive-foreground: var(--oe-dark-destructive-foreground, var(--color-red-950));
 
-  --color-success: var(--color-green-400);
-  --color-warning: var(--color-amber-400);
-  --color-info: var(--color-blue-400);
+  --color-success: var(--oe-dark-success, var(--color-green-400));
+  --color-warning: var(--oe-dark-warning, var(--color-amber-400));
+  --color-info: var(--oe-dark-info, var(--color-blue-400));
 
-  --color-border: var(--color-zinc-800);
-  --color-input: var(--color-zinc-800);
-  --color-ring: var(--color-violet-400);
+  --color-border: var(--oe-dark-border, var(--color-zinc-800));
+  --color-input: var(--oe-dark-input, var(--color-zinc-800));
+  --color-ring: var(--oe-dark-ring, var(--color-violet-400));
 
-  --color-chart-1: var(--color-violet-400);
-  --color-chart-2: var(--color-sky-400);
-  --color-chart-3: var(--color-emerald-400);
-  --color-chart-4: var(--color-amber-400);
-  --color-chart-5: var(--color-rose-400);
+  --color-chart-1: var(--oe-dark-chart-1, var(--color-violet-400));
+  --color-chart-2: var(--oe-dark-chart-2, var(--color-sky-400));
+  --color-chart-3: var(--oe-dark-chart-3, var(--color-emerald-400));
+  --color-chart-4: var(--oe-dark-chart-4, var(--color-amber-400));
+  --color-chart-5: var(--oe-dark-chart-5, var(--color-rose-400));
+}
+
+/* Snapshot the computed document palette on body. Using :root here would
+   make each role depend on itself. Explicitly themed hosts accept only a
+   matching palette. Before upgrade, an unthemed host can inherit either.
+   The fallback scale also works without the document stylesheet. */
+:root:not([data-theme='dark']) > body {
+  --oe-light-background: var(--color-background);
+  --oe-light-foreground: var(--color-foreground);
+  --oe-light-card: var(--color-card);
+  --oe-light-card-foreground: var(--color-card-foreground);
+  --oe-light-popover: var(--color-popover);
+  --oe-light-popover-foreground: var(--color-popover-foreground);
+  --oe-light-primary: var(--color-primary);
+  --oe-light-primary-foreground: var(--color-primary-foreground);
+  --oe-light-secondary: var(--color-secondary);
+  --oe-light-secondary-foreground: var(--color-secondary-foreground);
+  --oe-light-muted: var(--color-muted);
+  --oe-light-muted-foreground: var(--color-muted-foreground);
+  --oe-light-accent: var(--color-accent);
+  --oe-light-accent-foreground: var(--color-accent-foreground);
+  --oe-light-destructive: var(--color-destructive);
+  --oe-light-destructive-foreground: var(--color-destructive-foreground);
+  --oe-light-success: var(--color-success);
+  --oe-light-warning: var(--color-warning);
+  --oe-light-info: var(--color-info);
+  --oe-light-border: var(--color-border);
+  --oe-light-input: var(--color-input);
+  --oe-light-ring: var(--color-ring);
+  --oe-light-chart-1: var(--color-chart-1);
+  --oe-light-chart-2: var(--color-chart-2);
+  --oe-light-chart-3: var(--color-chart-3);
+  --oe-light-chart-4: var(--color-chart-4);
+  --oe-light-chart-5: var(--color-chart-5);
+}
+
+:root[data-theme='dark'] > body {
+  --oe-dark-background: var(--color-background);
+  --oe-dark-foreground: var(--color-foreground);
+  --oe-dark-card: var(--color-card);
+  --oe-dark-card-foreground: var(--color-card-foreground);
+  --oe-dark-popover: var(--color-popover);
+  --oe-dark-popover-foreground: var(--color-popover-foreground);
+  --oe-dark-primary: var(--color-primary);
+  --oe-dark-primary-foreground: var(--color-primary-foreground);
+  --oe-dark-secondary: var(--color-secondary);
+  --oe-dark-secondary-foreground: var(--color-secondary-foreground);
+  --oe-dark-muted: var(--color-muted);
+  --oe-dark-muted-foreground: var(--color-muted-foreground);
+  --oe-dark-accent: var(--color-accent);
+  --oe-dark-accent-foreground: var(--color-accent-foreground);
+  --oe-dark-destructive: var(--color-destructive);
+  --oe-dark-destructive-foreground: var(--color-destructive-foreground);
+  --oe-dark-success: var(--color-success);
+  --oe-dark-warning: var(--color-warning);
+  --oe-dark-info: var(--color-info);
+  --oe-dark-border: var(--color-border);
+  --oe-dark-input: var(--color-input);
+  --oe-dark-ring: var(--color-ring);
+  --oe-dark-chart-1: var(--color-chart-1);
+  --oe-dark-chart-2: var(--color-chart-2);
+  --oe-dark-chart-3: var(--color-chart-3);
+  --oe-dark-chart-4: var(--color-chart-4);
+  --oe-dark-chart-5: var(--color-chart-5);
+}
+
+:host(:not([data-theme])) {
+  --color-background: var(--oe-dark-background, --theme(--color-background inline));
+  --color-foreground: var(--oe-dark-foreground, --theme(--color-foreground inline));
+  --color-card: var(--oe-dark-card, --theme(--color-card inline));
+  --color-card-foreground: var(--oe-dark-card-foreground, --theme(--color-card-foreground inline));
+  --color-popover: var(--oe-dark-popover, --theme(--color-popover inline));
+  --color-popover-foreground: var(--oe-dark-popover-foreground, --theme(--color-popover-foreground inline));
+  --color-primary: var(--oe-dark-primary, --theme(--color-primary inline));
+  --color-primary-foreground: var(--oe-dark-primary-foreground, --theme(--color-primary-foreground inline));
+  --color-secondary: var(--oe-dark-secondary, --theme(--color-secondary inline));
+  --color-secondary-foreground: var(--oe-dark-secondary-foreground, --theme(--color-secondary-foreground inline));
+  --color-muted: var(--oe-dark-muted, --theme(--color-muted inline));
+  --color-muted-foreground: var(--oe-dark-muted-foreground, --theme(--color-muted-foreground inline));
+  --color-accent: var(--oe-dark-accent, --theme(--color-accent inline));
+  --color-accent-foreground: var(--oe-dark-accent-foreground, --theme(--color-accent-foreground inline));
+  --color-destructive: var(--oe-dark-destructive, --theme(--color-destructive inline));
+  --color-destructive-foreground: var(--oe-dark-destructive-foreground, --theme(--color-destructive-foreground inline));
+  --color-success: var(--oe-dark-success, --theme(--color-success inline));
+  --color-warning: var(--oe-dark-warning, --theme(--color-warning inline));
+  --color-info: var(--oe-dark-info, --theme(--color-info inline));
+  --color-border: var(--oe-dark-border, --theme(--color-border inline));
+  --color-input: var(--oe-dark-input, --theme(--color-input inline));
+  --color-ring: var(--oe-dark-ring, --theme(--color-ring inline));
+  --color-chart-1: var(--oe-dark-chart-1, --theme(--color-chart-1 inline));
+  --color-chart-2: var(--oe-dark-chart-2, --theme(--color-chart-2 inline));
+  --color-chart-3: var(--oe-dark-chart-3, --theme(--color-chart-3 inline));
+  --color-chart-4: var(--oe-dark-chart-4, --theme(--color-chart-4 inline));
+  --color-chart-5: var(--oe-dark-chart-5, --theme(--color-chart-5 inline));
 }
 
 /* Forced-colors layer: every role re-seats on a system color. The mapping is

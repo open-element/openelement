@@ -65,7 +65,7 @@ async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean): Promise<Pa
     result.violations.push(
       ...findCustomElementsManifestViolations(
         pkg.name,
-        members.get('custom-elements.json'),
+        members,
         await readFile(join(repoRoot, 'packages/ui/custom-elements.json')),
       ),
     );

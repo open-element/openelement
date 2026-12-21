@@ -1,5 +1,11 @@
 /** Bootstrap the independent Oros site from an archive outside the monorepo. */
-import { CONSUMER_NPM_FLAGS } from './consumer-packaged-process.ts';
+import {
+  installPacked,
+  type PackedAppTarball,
+  packedFileSpecs,
+  resolvePackedAppTarballs,
+} from './consumer-packaged-tarballs.ts';
+import oros from '../../oros/package.json' with { type: 'json' };
 import { cp, glob, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -23,17 +29,34 @@ try {
   const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
   manifest.devDependencies['@openelement/oros'] = 'file:' + packed;
   // The official header consumes UI's CSS. Ordinary Oros projects need no UI package.
-  let ui = process.argv[3];
-  if (!ui) {
+  const framework: PackedAppTarball[] = process.argv.includes('--framework-candidate')
+    ? await resolvePackedAppTarballs([
+        '@openelement/compiler',
+        '@openelement/element',
+        '@openelement/protocol',
+        '@openelement/ui',
+      ])
+    : [];
+  if (framework.length) {
+    const specs = packedFileSpecs(framework);
+    for (const name of Object.keys(manifest.devDependencies)) {
+      if (specs[name]) manifest.devDependencies[name] = specs[name];
+    }
+    manifest.overrides = { ...manifest.overrides, ...specs };
+  } else {
     const archive = execFileSync('pnpm', ['pack', '--pack-destination', tmp, '--json'], {
       cwd: join(root, 'packages/ui'),
       encoding: 'utf8',
     });
-    ui = 'file:' + resolve(tmp, JSON.parse(archive).filename);
+    const ui = { name: '@openelement/ui', path: resolve(tmp, JSON.parse(archive).filename) };
+    framework.push(ui);
+    manifest.devDependencies[ui.name] = 'file:' + ui.path;
   }
-  manifest.devDependencies['@openelement/ui'] = ui;
   await writeFile(join(tmp, 'package.json'), JSON.stringify(manifest));
-  execFileSync('npm', ['install', ...CONSUMER_NPM_FLAGS], { cwd: tmp, stdio: 'inherit' });
+  await installPacked(tmp, [
+    ...framework,
+    { name: oros.name, version: oros.version, path: packed },
+  ]);
   for (const view of ['shell', 'reference-view']) {
     const dist = join(tmp, 'node_modules/@openelement/oros/dist');
     const matches: string[] = [];

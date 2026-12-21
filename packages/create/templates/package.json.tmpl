@@ -17,25 +17,14 @@
     "@openelement/router": ">=${v.router}"
   },
   "devDependencies": {
-    "@hono/vite-dev-server": "${v.devServer}",
+    "@openelement/compiler": ">=${v.compiler}",
     "@tailwindcss/vite": "${v.tailwind}",
     "@types/node": "26.5.0",
-    "hono": "${v.hono}",
     "oxfmt": "0.76.0",
     "oxlint": "1.91.0",
     "tailwindcss": "${v.tailwind}",
     "typescript": "6.0.3",
     "vite": "8.1.7"
-  },
-  "resolutions": {
-    "@hono/vite-dev-server/@hono/node-server": "${v.honoNodeServer}",
-    "@hono/vite-dev-server/minimatch": "${v.minimatch}"
-  },
-  "overrides": {
-    "@hono/vite-dev-server": {
-      "@hono/node-server": "${v.honoNodeServer}",
-      "minimatch": "${v.minimatch}"
-    }
   },
   "engines": {
     "node": ">=24.2"

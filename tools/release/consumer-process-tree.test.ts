@@ -7,6 +7,25 @@ import { expect, test } from 'vitest';
 import { reservePort, runProcess } from './consumer-packaged-process.ts';
 import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
 
+test('a scratch consumer cannot resolve packages through the runner NODE_PATH', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oe-consumer-path-'));
+  try {
+    await writeFile(join(dir, 'oe-parent-only.cjs'), 'module.exports = 1');
+    const result = await runProcess(
+      process.execPath,
+      [
+        '-e',
+        "require('node:assert').throws(() => require.resolve('oe-parent-only.cjs'), { code: 'MODULE_NOT_FOUND' })",
+      ],
+      dir,
+      { env: { NODE_PATH: dir } },
+    );
+    expect(result.success, result.output).toBe(true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('a package script forwards arguments and releases its grandchild server port on disposal', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'oe consumer process '));
   try {

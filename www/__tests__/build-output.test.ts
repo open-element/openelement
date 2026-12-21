@@ -6,6 +6,7 @@
  * (must run after `pnpm run site:build`)
  */
 import { expect, test } from 'vitest';
+import { findTags, inlineResource } from '../../tools/lib/built-html.ts';
 
 import { join } from 'node:path';
 import cem from '../../packages/ui/custom-elements.json' with { type: 'json' };
@@ -36,24 +37,41 @@ import { checkPublishOutput } from '../../packages/router/src/vite/internal/publ
 const DIST = join(import.meta.dirname ?? '.', '..', 'dist');
 
 test('the static reference distinguishes JavaScript properties from attributes', () => {
-  const fields = cem.modules.flatMap((module) =>
-    module.declarations.flatMap((entry) => entry.members ?? []),
+  const elements = cem.modules.flatMap((module) => module.declarations);
+  const properties = elements.flatMap((entry) =>
+    entry.members.filter((field) => !('attribute' in field)),
   );
-  expect(fields.map((field) => field.name)).toEqual(
+  expect(properties.map((field) => field.name)).toEqual(
     expect.arrayContaining(['copyLabel', 'anchorName']),
   );
-  for (const [prefix, label] of [
-    ['', 'JS-only properties'],
-    ['zh/', '仅限 JS 的属性'],
-  ]) {
+  for (const [prefix, attributeLabel, propertyLabel] of [
+    ['', 'HTML attributes', 'JS-only properties'],
+    ['zh/', 'HTML 属性', '仅限 JS 的属性'],
+  ] as const) {
     const html = readFileSync(join(DIST, prefix, 'reference/index.html'), 'utf8').replaceAll(
       '&quot;',
       '"',
     );
-    for (const field of fields)
-      expect(html).toContain(
-        label + '</b>' + field.name + ': ' + field.type.text + ' = ' + field.default,
-      );
+    for (const element of elements) {
+      const section = html.split('id="ce-' + element.tagName + '"')[1]?.split('id="ce-')[0];
+      expect(section, element.tagName).toBeDefined();
+      const attributes: string[] = [];
+      const fields: string[] = [];
+      for (const field of element.members) {
+        const detail = ': ' + field.type.text + ' = ' + field.default;
+        if ('attribute' in field) attributes.push(field.attribute + detail);
+        else fields.push(field.name + detail);
+      }
+      for (const [label, expected] of [
+        [attributeLabel, attributes],
+        [propertyLabel, fields],
+      ] as const) {
+        const actual = section?.split('<b>' + label + '</b>')[1]?.split('</span>')[0];
+        expect(actual, element.tagName + ' ' + label).toBe(
+          expected.length ? expected.join('; ') : undefined,
+        );
+      }
+    }
   }
 });
 
@@ -330,28 +348,7 @@ test('build output: client island JS stays within core budget and ships no showc
   ).toBeTruthy();
 });
 
-test('build output: pages ship exactly two eager scripts — theme-init and the island client (#1552)', () => {
-  expect(existsSync(DIST), `Build output is missing: ${DIST}`).toBeTruthy();
-  // The #1552 retirement removed the vendored Prism runtime and its init
-  // fallback: highlighting compiles into the page HTML at build time, so the
-  // executable eager-script set must be exactly theme-init.js (sync, anti
-  // -flash) + client.js (the island loader). speculationrules / ld+json are
-  // data blocks, not executed scripts, and pagefind loads lazily on search.
-  const eagerScripts = /<script\b[^>]*\bsrc=(["'])(.*?)\1[^>]*>/g;
-  for (const page of [
-    join(DIST, 'index.html'),
-    join(DIST, 'zh', 'guide', 'getting-started', 'index.html'),
-    join(DIST, 'changelog', 'index.html'),
-  ]) {
-    expect(existsSync(page), `Page not built: ${page}`).toBeTruthy();
-    const html = readFileSync(page, 'utf8');
-    const srcs = [...html.matchAll(eagerScripts)].map((m) => m[2]!.split('/').pop());
-    expect(srcs.sort(), `eager scripts on ${page}`).toEqual(['client.js', 'theme-init.js']);
-    expect(html.includes('/assets/vendor/'), `vendored runtime scripts on ${page}`).toBeFalsy();
-  }
-});
-
-test('published site documents link stylesheets and keep inline scripts inert', () => {
+test('every published page links CSS and loads only the theme and client scripts', () => {
   const { root, files } = checkPublishOutput(DIST);
   expect(
     files.has('assets/site-chrome.css'),
@@ -369,18 +366,18 @@ test('published site documents link stylesheets and keep inline scripts inert', 
   }
   const pages = walkHtmlFileEntries(root);
   expect(pages.length).toBeGreaterThan(0);
-  const inertScript = /\btype="(?:application\/(?:ld\+json|open-islands\+json)|speculationrules)"/i;
-  const tagPattern = /<([a-z][\w:-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+  expect(files.has('speculation-rules.json')).toBe(true);
   for (const page of pages) {
     const html = readFileSync(page.absolutePath, 'utf8');
-    for (const [, tag, attributes] of html.matchAll(tagPattern)) {
-      const attrNames = attributes.replace(/"[^"]*"|'[^']*'/g, '""');
-      expect(tag.toLowerCase(), page.relativePath).not.toBe('style');
-      expect(attrNames, page.relativePath).not.toMatch(/\s(?:style|on[a-z]+)\s*=/i);
-      if (tag.toLowerCase() === 'script' && !/\ssrc\s*=/i.test(attrNames)) {
-        expect(attributes, page.relativePath).toMatch(inertScript);
-      }
-    }
+    const resources = findTags(html);
+    expect(inlineResource(resources), page.relativePath).toBeUndefined();
+    const scripts = resources
+      .filter((tag) => tag.name === 'script')
+      .map((tag) => tag.attributes.get('src'));
+    expect(scripts, page.relativePath).toEqual([
+      '/theme-init.js',
+      expect.stringMatching(/^\/client\/islands\/client-[\w-]{8}\.js$/),
+    ]);
     const documentSheet = html.match(/<link rel="stylesheet" href="\/client\/assets\/[^"]+"\s*\/>/);
     const themeScript = html.match(/<script src="\/theme-init\.js"><\/script>/);
     expect(documentSheet, page.relativePath).not.toBeNull();
@@ -461,19 +458,23 @@ test('build output: island runtime is shared and preloaded only by pages that re
   const eagerFiles = staticClosure([graph.entry.chunkFile]);
   const islandFiles = new Set(graph.islands.map((island) => island.chunkFile));
   expect([...islandFiles].filter((file) => eagerFiles.has(file))).toEqual([]);
-  const eagerHelpers = graph.chunks.filter(
-    (chunk) =>
-      eagerFiles.has(chunk.file) &&
-      chunk.modules.some(
-        ({ id, renderedLength }) => id === '\0vite/preload-helper.js' && renderedLength > 0,
-      ),
-  );
-  expect(eagerHelpers, 'The entry eagerly loads one Vite preload helper chunk').toHaveLength(1);
-  expect(eagerHelpers[0]!.imports, 'The eager helper chunk is a leaf').toEqual([]);
+  // On this site the document has one shared dependency. Nested imports
+  // inside search must not pull an island or a second shared copy into it.
+  const shared = [...eagerFiles].filter((file) => file !== graph.entry.chunkFile);
+  expect(shared).toHaveLength(1);
+  const leaf = chunksByFile.get(shared[0]!)!;
+  expect(leaf.imports).toEqual([]);
+  const sharedIds = new Set(leaf.modules.filter((m) => m.renderedLength > 0).map((m) => m.id));
+  expect(sharedIds.size).toBeGreaterThan(0);
+  for (const chunk of graph.chunks) {
+    if (chunk === leaf) continue;
+    for (const { id, renderedLength } of chunk.modules) {
+      if (renderedLength > 0) expect(sharedIds.has(id), id).toBe(false);
+    }
+  }
 
   const elementRoot = graph.element.packageRoot;
-  // These document services install before any island upgrades, so they may
-  // live in the eager closure along with Vite's helper.
+  // These document services install before any island upgrades.
   const documentServiceIds = new Set(
     [
       'src/document-services.ts',
@@ -499,9 +500,18 @@ test('build output: island runtime is shared and preloaded only by pages that re
     moduleOwners.has(`${elementRoot}/src/open-element-styles.ts`),
     'The shared styles runtime must be measured',
   ).toBe(true);
-  expect([...runtimeFiles].filter((file) => eagerFiles.has(file) || islandFiles.has(file))).toEqual(
-    [],
-  );
+  expect([...runtimeFiles].filter((file) => eagerFiles.has(file))).toEqual([]);
+  // An island can contain its own exclusive runtime support. No other
+  // island should fetch that island just to reach a shared dependency.
+  for (const root of islandFiles) {
+    const reached = staticClosure([root]);
+    expect(
+      [...reached].filter((file) => file !== root && islandFiles.has(file)),
+      root,
+    ).toEqual([]);
+  }
+  // The island itself is already scheduled. Preload only its dependencies.
+  for (const file of islandFiles) runtimeFiles.delete(file);
   // RK-01: the executor-entry table retired empty, so there is no runtime-chunk
   // executor id to check; the retirement is pinned above (table + digest).
 

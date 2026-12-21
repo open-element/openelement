@@ -65,6 +65,7 @@ export const OPENELEMENT_EXPORT_FILES: Record<string, Record<string, string>> = 
     'router/client': 'src/router-client.ts',
     'server-runtime': 'src/vite/internal/server-runtime/mod.ts',
     vite: 'src/vite/index.ts',
+    'vite/http': 'src/vite/http.ts',
   },
   ui: {
     '.': 'src/index.ts',

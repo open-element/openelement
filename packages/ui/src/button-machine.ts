@@ -11,7 +11,9 @@ function associatedForm(host: ButtonHost): HTMLFormElement | null {
   if (id === null) return host.closest('form');
   const root = host.getRootNode() as Document | ShadowRoot;
   const owner = root.getElementById?.(id);
-  return owner?.tagName === 'FORM' ? (owner as HTMLFormElement) : null;
+  // Named fields can shadow even tagName and ownerDocument on a form.
+  const Form = host.ownerDocument.defaultView?.HTMLFormElement ?? HTMLFormElement;
+  return owner instanceof Form ? owner : null;
 }
 
 /**
@@ -38,11 +40,14 @@ export function activateButton(host: ButtonHost, event: Event, publishClick: () 
   // recognized — the split follows ownership of the ordering (S2-02).
   publishClick();
 
-  if (host.href !== '') return;
+  // open-click reports the click. Only an uncancelled click may act on the form.
+  // A synchronous listener may disable the host or its fieldset.
+  if (event.defaultPrevented || host.href !== '' || host.disabled || host.matches(':disabled'))
+    return;
 
   const form = associatedForm(host);
   if (form === null) return;
-  const prototype = form.ownerDocument?.defaultView?.HTMLFormElement.prototype;
+  const prototype = host.ownerDocument?.defaultView?.HTMLFormElement.prototype;
   if (host.type === 'submit') submitForm(form, prototype);
   else if (host.type === 'reset') (prototype?.reset ?? form.reset).call(form);
 }

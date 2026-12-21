@@ -9,8 +9,9 @@
  * and a path the emitter cannot represent fails the build with a stable code
  * instead of being emitted as a broken specifier.
  */
+import { parseSync } from 'vite';
 import { expect, test } from 'vitest';
-import ts from 'typescript';
+
 import type { RouteEntry } from '@openelement/protocol/framework';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderEntry } from '../src/vite/internal/ssg/entry-orchestrator.ts';
@@ -19,17 +20,11 @@ function entryFor(routes: RouteEntry[]): string {
   return renderEntry(buildEntryDescriptor(routes));
 }
 
-/** The generated entry must parse as a standalone module with no diagnostics. */
-function parseDiagnostics(code: string): readonly unknown[] {
-  const source = ts.createSourceFile('entry.mjs', code, ts.ScriptTarget.ESNext, true);
-  return (source as unknown as { parseDiagnostics: readonly unknown[] }).parseDiagnostics;
-}
-
 test('a route filename containing an apostrophe is emitted as one quoted specifier', () => {
   const code = entryFor([
     { path: '/', filePath: `it's-a-route.ts`, type: 'page', varName: 'pageIndex' },
   ]);
-  expect(parseDiagnostics(code)).toEqual([]);
+  expect(parseSync('output.js', code).errors).toEqual([]);
   expect(code).toContain(`from "/app/routes/it's-a-route.ts"`);
 });
 
@@ -37,7 +32,7 @@ test('a route filename containing a backslash is escaped, never interpreted', ()
   const code = entryFor([
     { path: '/', filePath: 'back\\slash.ts', type: 'page', varName: 'pageIndex' },
   ]);
-  expect(parseDiagnostics(code)).toEqual([]);
+  expect(parseSync('output.js', code).errors).toEqual([]);
   // JSON.stringify escapes the backslash: the specifier text carries two
   // characters `\\` and resolves to the one-backslash filename.
   expect(code).toContain('from "/app/routes/back\\\\slash.ts"');
@@ -52,7 +47,7 @@ test('a route filename that looks like code cannot terminate the specifier', () 
       varName: 'pageIndex',
     },
   ]);
-  expect(parseDiagnostics(code)).toEqual([]);
+  expect(parseSync('output.js', code).errors).toEqual([]);
   expect(code).toContain(`from "/app/routes/quote';globalThis.__pwned=1;//.ts"`);
   // The payload is inside the literal; no statement follows the import.
   expect(code).not.toContain("from '/app/routes/quote'");
@@ -74,7 +69,7 @@ test('renderer and middleware module paths use the same quoted emission', () => 
     importPath: `/app/middleware/it's-middleware.ts`,
   });
   const code = renderEntry(descriptor);
-  expect(parseDiagnostics(code)).toEqual([]);
+  expect(parseSync('output.js', code).errors).toEqual([]);
   expect(code).toContain(`from "/app/renderers/it's-renderer.ts"`);
   expect(code).toContain(`from "/app/middleware/it's-middleware.ts"`);
 });

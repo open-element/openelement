@@ -1,4 +1,4 @@
-import type { OpenElementRequestHandler, RuntimeContext } from '@openelement/element/build-utils';
+import type { OpenElementRequestHandler, RuntimeContext } from '@openelement/protocol/runtime';
 import type { OpenElementRequestContext } from './model.ts';
 import { createRequestContext, resolveRequestEnv } from './model.ts';
 

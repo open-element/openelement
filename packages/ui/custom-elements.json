@@ -3,7 +3,7 @@
   "modules": [
     {
       "kind": "javascript-module",
-      "path": "src/open-button.tsx",
+      "path": "src/open-button.js",
       "declarations": [
         {
           "kind": "class",
@@ -11,7 +11,68 @@
           "tagName": "open-button",
           "customElement": true,
           "description": "Button or link control with variant/size surfaces and form participation.",
-          "members": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "variant",
+              "attribute": "variant",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"default\"",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "size",
+              "attribute": "size",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"md\"",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "disabled",
+              "attribute": "disabled",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "href",
+              "attribute": "href",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "target",
+              "attribute": "target",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "type",
+              "attribute": "type",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"button\"",
+              "reflects": true
+            }
+          ],
           "attributes": [
             {
               "name": "variant",
@@ -80,7 +141,7 @@
     },
     {
       "kind": "javascript-module",
-      "path": "src/open-input.tsx",
+      "path": "src/open-input.js",
       "declarations": [
         {
           "kind": "class",
@@ -88,7 +149,88 @@
           "tagName": "open-input",
           "customElement": true,
           "description": "Form-associated text input with a label, an error slot and native validity.",
-          "members": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "type",
+              "attribute": "type",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"text\"",
+              "reflects": false
+            },
+            {
+              "kind": "field",
+              "name": "placeholder",
+              "attribute": "placeholder",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": false
+            },
+            {
+              "kind": "field",
+              "name": "label",
+              "attribute": "label",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": false
+            },
+            {
+              "kind": "field",
+              "name": "name",
+              "attribute": "name",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "value",
+              "attribute": "value",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": false
+            },
+            {
+              "kind": "field",
+              "name": "disabled",
+              "attribute": "disabled",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "required",
+              "attribute": "required",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "reflects": false
+            },
+            {
+              "kind": "field",
+              "name": "error",
+              "attribute": "error",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": false
+            }
+          ],
           "attributes": [
             {
               "name": "type",
@@ -196,7 +338,7 @@
     },
     {
       "kind": "javascript-module",
-      "path": "src/open-theme-toggle.tsx",
+      "path": "src/open-theme-toggle.js",
       "declarations": [
         {
           "kind": "class",
@@ -204,7 +346,18 @@
           "tagName": "open-theme-toggle",
           "customElement": true,
           "description": "Theme toggle button for dark/light mode: reads and flips the document's `data-theme` (with an initialization priority chain) and persists the choice; icon visibility follows the current theme attribute.",
-          "members": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "theme",
+              "attribute": "theme",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"dark\"",
+              "reflects": false
+            }
+          ],
           "attributes": [
             {
               "name": "theme",
@@ -239,7 +392,7 @@
     },
     {
       "kind": "javascript-module",
-      "path": "src/open-code-block.tsx",
+      "path": "src/open-code-block.js",
       "declarations": [
         {
           "kind": "class",
@@ -272,7 +425,7 @@
     },
     {
       "kind": "javascript-module",
-      "path": "src/open-dialog.tsx",
+      "path": "src/open-dialog.js",
       "declarations": [
         {
           "kind": "class",
@@ -280,7 +433,38 @@
           "tagName": "open-dialog",
           "customElement": true,
           "description": "Dialog component using native <dialog> element + popover API.",
-          "members": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "open",
+              "attribute": "open",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "label",
+              "attribute": "label",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": false
+            },
+            {
+              "kind": "field",
+              "name": "closeLabel",
+              "attribute": "close-label",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"Close\"",
+              "reflects": false
+            }
+          ],
           "attributes": [
             {
               "name": "open",
@@ -298,6 +482,7 @@
             },
             {
               "name": "close-label",
+              "fieldName": "closeLabel",
               "type": {
                 "text": "string"
               },
@@ -346,7 +531,7 @@
     },
     {
       "kind": "javascript-module",
-      "path": "src/open-dropdown.tsx",
+      "path": "src/open-dropdown.js",
       "declarations": [
         {
           "kind": "class",

@@ -40,18 +40,15 @@ export function parseTsxSourceFile(source: string, fileName: string): ts.SourceF
   return ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
 }
 
-/** Check emitted JavaScript with TypeScript's syntax-only parser. */
+/** Vite intermediates can retain a typed preamble until Vite strips the types. */
 export function parsesGeneratedModule(text: string, fileName: string): boolean {
   const source = ts.createSourceFile(
     fileName,
     text,
     ts.ScriptTarget.ES2022,
     false, // Only syntax diagnostics are read, so parent links are unnecessary.
-    ts.ScriptKind.JS,
   );
-  const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
-    .parseDiagnostics;
-  return (parseDiagnostics ?? []).length === 0;
+  return syntacticDiagnosticsOf(source).length === 0;
 }
 
 function scriptKindForModule(fileName: string): ts.ScriptKind {
@@ -67,7 +64,8 @@ const SYNTAX_COMPILER_OPTIONS: ts.CompilerOptions = {
   jsx: ts.JsxEmit.ReactJSX,
   target: ts.ScriptTarget.ES2022,
   isolatedModules: true,
-  allowNonTsExtensions: true,
+  allowJs: true,
+  types: [],
   noLib: true,
   noResolve: true,
   skipLibCheck: true,
@@ -75,24 +73,12 @@ const SYNTAX_COMPILER_OPTIONS: ts.CompilerOptions = {
 };
 
 function syntacticDiagnosticsOf(sourceFile: ts.SourceFile): readonly ts.Diagnostic[] {
-  const inputFileName = sourceFile.fileName;
-  const normalizedInput = inputFileName.replaceAll('\\', '/');
-  const host: ts.CompilerHost = {
-    getSourceFile: (name) =>
-      name.replaceAll('\\', '/') === normalizedInput ? sourceFile : undefined,
-    writeFile: () => {},
-    getDefaultLibFileName: () => 'lib.d.ts',
-    useCaseSensitiveFileNames: () => false,
-    getCanonicalFileName: (name) => name,
-    getCurrentDirectory: () => '',
-    getNewLine: () => '\n',
-    fileExists: (name) => name.replaceAll('\\', '/') === normalizedInput,
-    readFile: () => '',
-    directoryExists: () => true,
-    getDirectories: () => [],
-  };
+  const host = ts.createCompilerHost(SYNTAX_COMPILER_OPTIONS);
+  host.getSourceFile = () => sourceFile;
+  // noResolve limits the graph but still asks the host to locate imports.
+  host.resolveModuleNameLiterals = (names) => names.map(() => ({ resolvedModule: undefined }));
   return ts
-    .createProgram([inputFileName], SYNTAX_COMPILER_OPTIONS, host)
+    .createProgram([sourceFile.fileName], SYNTAX_COMPILER_OPTIONS, host)
     .getSyntacticDiagnostics(sourceFile);
 }
 
@@ -107,12 +93,6 @@ export const typescriptParser: ParserPort = {
       true,
       scriptKind,
     );
-    const parseDiagnostics = (
-      sourceFile as unknown as { parseDiagnostics?: readonly ts.Diagnostic[] }
-    ).parseDiagnostics;
-    if (scriptKind === ts.ScriptKind.TSX && parseDiagnostics?.length === 0) {
-      return { sourceFile, syntaxDiagnostics: [] };
-    }
     return { sourceFile, syntaxDiagnostics: syntacticDiagnosticsOf(sourceFile) };
   },
 };

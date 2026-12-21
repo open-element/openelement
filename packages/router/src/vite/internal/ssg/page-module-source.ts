@@ -10,6 +10,7 @@
  */
 
 import ts from 'typescript';
+import { unwrapStaticExpression } from './island-sidecar-literal.ts';
 import type { PageArgument, PageModuleFacts } from './page-classification.ts';
 
 /* ------------------------------------------------------------------------- *
@@ -33,21 +34,15 @@ export interface PageModuleSourceFacts {
   readonly functionPage: string | undefined;
 }
 
-/** Describe a `definePage` first argument for the diagnostic reasons. */
-function describeExpression(node: ts.Expression): string {
-  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return 'an inline function';
-  if (ts.isCallExpression(node)) return 'a call expression';
-  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-    return 'a member expression';
-  }
-  if (ts.isConditionalExpression(node)) return 'a conditional expression';
-  return 'a non-identifier expression';
+function isFunctionValue(expression: ts.Expression): boolean {
+  const node = unwrapStaticExpression(expression);
+  return ts.isArrowFunction(node) || ts.isFunctionExpression(node);
 }
 
 /** Resolve one identifier to the module-local declaration or import that binds it. */
 function resolvePageArgumentIdentifier(name: string, sourceFile: ts.SourceFile): PageArgument {
   for (const statement of sourceFile.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) {
+    if (ts.isFunctionDeclaration(statement) && statement.body && statement.name?.text === name) {
       return { kind: 'local', name, binding: 'function' };
     }
     if (ts.isClassDeclaration(statement) && statement.name?.text === name) {
@@ -57,10 +52,9 @@ function resolvePageArgumentIdentifier(name: string, sourceFile: ts.SourceFile):
       for (const declaration of statement.declarationList.declarations) {
         if (!ts.isIdentifier(declaration.name) || declaration.name.text !== name) continue;
         const initializer = declaration.initializer;
-        if (
-          initializer !== undefined &&
-          (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
-        ) {
+        if (!(statement.declarationList.flags & ts.NodeFlags.Const))
+          return { kind: 'unresolved', name };
+        if (initializer !== undefined && isFunctionValue(initializer)) {
           return { kind: 'local', name, binding: 'function' };
         }
         // An arbitrary initializer (class expression included) has no
@@ -114,7 +108,7 @@ export function readPageArgument(
     if (ts.isIdentifier(argument)) {
       return resolvePageArgumentIdentifier(argument.text, sourceFile);
     }
-    return { kind: 'inline', expression: describeExpression(argument) };
+    return { kind: 'inline', functionValue: isFunctionValue(argument) };
   }
   return undefined;
 }

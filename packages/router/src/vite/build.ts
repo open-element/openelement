@@ -10,7 +10,7 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import process from 'node:process';
-import type { Plugin, ResolvedConfig } from 'vite';
+import type { Plugin, ResolvedConfig, Rolldown } from 'vite';
 import type { FrameworkOptions } from './framework.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import type { OpenElementBuildContext } from './build-context.ts';
@@ -20,7 +20,7 @@ import { basename, dirname, join, normalize, resolve } from 'pathe';
 import { createLogger } from '@openelement/element';
 import { stylePlanForApp, type ResolvedStyleSelection } from './internal/style-plan.ts';
 import { stylesheetLinkTag } from './head-injection.ts';
-import { DEFAULT_OUT_DIR } from './internal/paths.ts';
+import { DEFAULT_OUT_DIR, SPECULATION_FILES } from './internal/paths.ts';
 import { RESOLVED_BUILD_TRIGGER_ID, VIRTUAL_BUILD_TRIGGER_ID } from './plugin-virtual-modules.ts';
 
 const log = createLogger('build');
@@ -44,9 +44,7 @@ function extractInputSpecifiers(input: unknown): string[] {
 function collectDeclaredInputPaths(config: ResolvedConfig, root: string): Set<string> {
   const raw = [
     ...extractInputSpecifiers(config.build.rollupOptions?.input),
-    ...extractInputSpecifiers(
-      (config.build as { rolldownOptions?: { input?: unknown } }).rolldownOptions?.input,
-    ),
+    ...extractInputSpecifiers(config.build.rolldownOptions?.input),
   ];
   const declared = new Set<string>();
   for (const specifier of raw) {
@@ -58,30 +56,10 @@ function collectDeclaredInputPaths(config: ResolvedConfig, root: string): Set<st
   return declared;
 }
 
-interface BundleChunkLike {
-  type: 'chunk';
-  facadeModuleId?: string | null;
-  imports?: string[];
-  dynamicImports?: string[];
-  sourcemapFileName?: string | null;
-  viteMetadata?: {
-    importedCss?: Iterable<string>;
-    importedAssets?: Iterable<string>;
-  };
-}
-
-interface BundleAssetLike {
-  type: 'asset';
-  originalFileNames?: string[];
-  source?: string | Uint8Array;
-}
-
-type BundleItemLike = BundleChunkLike | BundleAssetLike;
-
 function collectDeclaredBundleClosure(
   declaredInputs: ReadonlySet<string>,
   root: string,
-  bundle: Readonly<Record<string, BundleItemLike>>,
+  bundle: Readonly<Rolldown.OutputBundle>,
 ): string[] {
   if (declaredInputs.size === 0) return [];
   const admitted = new Set<string>();
@@ -124,22 +102,11 @@ function collectDeclaredBundleClosure(
       for (const dep of item.imports ?? []) enqueue(dep);
       for (const dep of item.dynamicImports ?? []) enqueue(dep);
       enqueue(item.sourcemapFileName);
-      enqueue(`${current}.map`);
-      for (const css of item.viteMetadata?.importedCss ?? []) enqueue(css);
-      for (const asset of item.viteMetadata?.importedAssets ?? []) enqueue(asset);
-    } else if (current.endsWith('.css') && item.source !== undefined) {
-      const cssText =
-        typeof item.source === 'string' ? item.source : Buffer.from(item.source).toString('utf8');
-      for (const [otherName, other] of Object.entries(bundle)) {
-        if (
-          other.type === 'asset' &&
-          (other.originalFileNames?.length ?? 0) > 0 &&
-          cssText.includes(basename(otherName))
-        ) {
-          enqueue(otherName);
-        }
-      }
     }
+    // Vite reports CSS and asset edges on both JS chunks and CSS entries.
+    // A matching basename or a sibling .map alone does not imply ownership.
+    for (const css of item.viteMetadata?.importedCss ?? []) enqueue(css);
+    for (const asset of item.viteMetadata?.importedAssets ?? []) enqueue(asset);
   }
 
   return [...admitted];
@@ -213,11 +180,7 @@ export function buildPlugin(
           return;
         }
         const declaredInputs = collectDeclaredInputPaths(config, root);
-        for (const name of collectDeclaredBundleClosure(
-          declaredInputs,
-          root,
-          bundle as unknown as Readonly<Record<string, BundleItemLike>>,
-        )) {
+        for (const name of collectDeclaredBundleClosure(declaredInputs, root, bundle)) {
           phase1Files.add(name);
         }
       },
@@ -356,7 +319,7 @@ export function buildPlugin(
         throw error;
       }
 
-      const { pages, viewTransitionStyle } = readSsgOutputManifest(outputDir);
+      const { pages, viewTransitionStyle, speculationHeaders } = readSsgOutputManifest(outputDir);
       const publicDocuments = [...phase1PublicFiles, ...pages];
       let islandManifestFiles: string[] = [];
       const clientDelivery = clientOutput?.delivery;
@@ -382,6 +345,7 @@ export function buildPlugin(
         ...publicDocuments,
         ...(clientOutput?.files ?? []),
         ...islandManifestFiles,
+        ...(speculationHeaders ? SPECULATION_FILES : []),
         ...(viewTransitionStyle ? [viewTransitionStyle] : []),
       ];
       ctx.buildArtifacts = collectBuildArtifacts(ctx.buildPlan, publicFiles);

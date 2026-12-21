@@ -194,8 +194,8 @@ function parseArgs(argv: readonly string[]): CliFlags {
 function printUsage(): void {
   // The FIRST line is load-bearing: the starter-smoke gate compares exactly
   // this line against createInstallCommand() (the one documented spelling).
-  console.log(`Usage (Alpha): ${createInstallCommand()}`);
-  console.log('(a versionless install resolves latest — the current 1.0 line)');
+  console.log(`Usage: ${createInstallCommand()}`);
+  console.log('(without a version, npm uses the latest tag)');
   console.log(
     `  <project-name>          target directory: new or empty (default template: ${DEFAULT_TEMPLATE})`,
   );

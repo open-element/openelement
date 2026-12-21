@@ -120,3 +120,26 @@ export interface IslandTransformResult {
   /** Optional source map */
   map?: string;
 }
+
+/** Reserved custom element names per the HTML specification. */
+const RESERVED_CUSTOM_ELEMENT_NAMES = new Set([
+  'annotation-xml',
+  'color-profile',
+  'font-face',
+  'font-face-src',
+  'font-face-uri',
+  'font-face-format',
+  'font-face-name',
+  'missing-glyph',
+]);
+
+/** Potential Custom Element Name regular expression (simplified ASCII subset). */
+const CUSTOM_ELEMENT_NAME_RE = /^[a-z][a-z0-9._]*(-[a-z0-9._]+)+$/;
+
+/** Check if a tag name is a valid custom element name per HTML spec. */
+export function isValidTagName(tagName: string): boolean {
+  if (!tagName || typeof tagName !== 'string') return false;
+  if (tagName.startsWith('xml')) return false;
+  if (RESERVED_CUSTOM_ELEMENT_NAMES.has(tagName)) return false;
+  return CUSTOM_ELEMENT_NAME_RE.test(tagName);
+}

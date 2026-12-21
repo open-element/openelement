@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 /** Build the official site with installed products and no framework source tree. */
-import { CONSUMER_NPM_FLAGS, repoRoot, runProcess } from './consumer-packaged-process.ts';
+import { repoRoot, runProcess } from './consumer-packaged-process.ts';
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,8 +11,12 @@ import { readPackedCandidate } from './publish-npm-candidate.ts';
 import { stageOros } from './oros-dry-run.ts';
 import { readPackage, tarballPath } from '../lib/package-graph.ts';
 import { OROS_DIR } from '../lib/release-roster.ts';
-import { findTags } from '../lib/built-html.ts';
-import { packedFileSpecs, resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
+import { findTags, inlineResource } from '../lib/built-html.ts';
+import {
+  installPacked,
+  packedFileSpecs,
+  resolvePackedAppTarballs,
+} from './consumer-packaged-tarballs.ts';
 
 const packages = await resolvePackedAppTarballs();
 const root = await mkdtemp(join(tmpdir(), 'oe-installed-site-'));
@@ -380,6 +384,8 @@ async function inventory(dir: string) {
   return Promise.all(
     pages.map(async (path) => {
       const tags = findTags(await readFile(join(dir, path), 'utf8'));
+      const resource = inlineResource(tags);
+      if (resource) throw Error(`${path} contains inline ${resource}`);
       return [
         path,
         tags.flatMap(({ name, attributes }) => {
@@ -419,17 +425,16 @@ try {
   };
   const built = await runProcess(
     process.execPath,
-    [
-      'tools/release/consumer-packaged-oros-site.ts',
-      join(root, 'rtl'),
-      candidates['@openelement/ui'],
-    ],
+    ['tools/release/consumer-packaged-oros-site.ts', join(root, 'rtl'), '--framework-candidate'],
     repoRoot,
     { env: { OROS_ARCHIVE: oros }, timeoutMs: 300_000 },
   );
   if (!built.success) throw Error(built.output);
   console.log(built.output);
-  await verifyDocumentation(join(repoRoot, 'oros-site/dist'));
+  const docs = join(repoRoot, 'oros-site/dist');
+  const docsPages = await inventory(docs);
+  console.log('Checked external resources across', docsPages.length, 'Oros pages');
+  await verifyDocumentation(docs);
   // Copy only tracked site files. Even ignored outputs in the source checkout must be absent.
   const files = execFileSync('git', ['ls-files', '-z', '--', '.'], {
     cwd: source,
@@ -448,14 +453,26 @@ try {
       if (candidates[name]) deps[name] = candidates[name];
     }
   }
+  pkg.overrides = { ...pkg.overrides, ...candidates };
   await writeFile(manifest, JSON.stringify(pkg));
-  await run(site, 'npm', 'install', ...CONSUMER_NPM_FLAGS);
+  await installPacked(
+    site,
+    [...packages, { name: local.name, version: local.version, path: oros }],
+    { timeoutMs: 300_000 },
+  );
   await run(site, 'npm', 'run', 'build');
   console.log(await run(site, 'npm', 'exec', '--offline', '--', 'oe', 'publish', '--check'));
-  const actual = await inventory(join(site, 'dist-public'));
+  const output = join(site, 'dist-public');
+  const rules = JSON.parse(await readFile(join(output, 'speculation-rules.json'), 'utf8'));
+  assert.ok(rules.prerender?.length || rules.prefetch?.length);
+  assert.match(
+    await readFile(join(output, '_headers'), 'utf8'),
+    /^ +Speculation-Rules: "\/speculation-rules\.json"$/m,
+  );
+  const actual = await inventory(output);
   assert.deepEqual(actual, await inventory(join(source, 'dist-public')));
   console.log(
-    'Installed site matches workspace routes, canonical links, alternates and IDs across',
+    'External-only installed site matches workspace routes, canonical links, alternates and IDs across',
     actual.length,
     'pages',
   );

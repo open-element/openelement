@@ -55,7 +55,6 @@
 
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from './starter-pnpm-config.ts';
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { dirname, join } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
@@ -66,7 +65,6 @@ import {
 } from './consumer-packaged-process.ts';
 import {
   consumerPnpmOverridesYaml,
-  consumerDevPeers,
   consumerCompilerOptions,
   packedFileSpecs,
   resolvePackedAppTarballs,
@@ -305,18 +303,13 @@ async function main(): Promise<void> {
           vite: ROOT_DEV_PINS.vite,
           typescript: ROOT_DEV_PINS.typescript,
         },
-        devDependencies: consumerDevPeers,
         engines: { node: '>=24.2' },
         packageManager: 'pnpm@12.8.1',
       }),
       'utf8',
     );
 
-    await writeFile(
-      join(app, 'pnpm-workspace.yaml'),
-      consumerPnpmOverridesYaml(tarballs, STARTER_DEV_SERVER_PNPM_OVERRIDES),
-      'utf8',
-    );
+    await writeFile(join(app, 'pnpm-workspace.yaml'), consumerPnpmOverridesYaml(tarballs), 'utf8');
     await writeFile(
       join(app, 'tsconfig.json'),
       formatJson({

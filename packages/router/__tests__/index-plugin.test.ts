@@ -28,7 +28,7 @@ async function project(plugins: ReturnType<typeof openPipeline>) {
 
 test('openPipeline includes the dev server and generates an SSR entry before and after an empty scan', async () => {
   const plugins = openPipeline();
-  expect(plugins.map((plugin) => plugin.name)).toContain('@hono/vite-dev-server');
+  expect(plugins.map((plugin) => plugin.name)).toContain('open:dev-server');
   const { scan, load } = await project(plugins);
   const placeholder = load();
   expect(placeholder).toContain('createGeneratedApp');

@@ -701,7 +701,6 @@ test('external consumer: the SSR bundle and prerendered HTML carry the import co
 
 test('external consumer (#1544/B2): the runtime preload is a per-page projection and the runtime leaves the entry static graph', async () => {
   const distDir = join(fixture.appDir, 'dist');
-  const islandsDir = join(distDir, 'client', 'islands');
   const homeHtml = await readFile(join(distDir, 'index.html'), 'utf8');
   const preloads = [
     ...homeHtml.matchAll(
@@ -711,7 +710,7 @@ test('external consumer (#1544/B2): the runtime preload is a per-page projection
   expect(preloads.length).toBeGreaterThan(0);
 
   const staticHtml = await readFile(join(distDir, 'proof-static', 'index.html'), 'utf8');
-  expect(staticHtml).not.toMatch(/modulepreload|client\.js|data-open-island-prefetch/);
+  expect(staticHtml).not.toMatch(/modulepreload|client(?:-[\w-]+)?\.js|data-open-island-prefetch/);
 
   const graph = JSON.parse(
     await readFile(join(distDir, 'client', '.vite', 'oe-browser-entry-graph.json'), 'utf8'),
@@ -740,18 +739,20 @@ test('external consumer (#1544/B2): the runtime preload is a per-page projection
     expect(home).toContain(preload);
     expect(eager).not.toContain(preload);
   }
-  // The HTML names the activation façade the graph attributes to the host.
-  // The bootstrap is shared with other pages and names no individual island.
+  // The document selects only host names. The external entry owns the lazy imports.
   const counter = graph.islands.find(({ tag }) => tag === 'oe-proof-counter')!;
   expect(counter.activationChunkFile).toBeDefined();
-  expect(homeHtml).toContain(`/client/${counter.activationChunkFile}`);
+  expect(homeHtml).toContain('data-oe-islands="*"');
+  expect(homeHtml).not.toContain('application/open-islands+json');
   const activation = await readFile(join(distDir, 'client', counter.activationChunkFile!), 'utf8');
   if (counter.activationChunkFile !== counter.chunkFile) {
     expect(activation).toContain(counter.chunkFile.split('/').at(-1)!);
     expect(activation).toMatch(/import\(`?["']?\.\//);
   }
-  const entryCode = await readFile(join(islandsDir, 'client.js'), 'utf8');
-  expect(entryCode).not.toContain('oe-proof-counter');
+  const entryCode = await readFile(join(distDir, 'client', graph.entry.chunkFile), 'utf8');
+  expect(entryCode).toContain('oe-proof-counter');
+  expect(entryCode).toContain(counter.activationChunkFile!.split('/').at(-1)!);
+  expect(eager.has(counter.activationChunkFile!)).toBe(false);
 });
 
 test('a native-only package registers both delivery tags without requesting the Element runtime', async () => {
@@ -832,11 +833,23 @@ customElements.define('foreign-badge', class extends HTMLElement {
   expect(code, logs).toBe(0);
   const distDir = join(appDir, 'dist');
   const html = await readFile(join(distDir, 'index.html'), 'utf8');
-  expect(html).toContain('/client/islands/client.js');
   expect(html).not.toContain('data-open-element-runtime-preload');
-  expect(await readdir(join(distDir, 'client', 'islands'))).not.toEqual(
-    expect.arrayContaining([expect.stringMatching(/^element-runtime-/)]),
+  const graph: BrowserEntryGraphArtifact = JSON.parse(
+    await readFile(join(distDir, 'client', '.vite', 'oe-browser-entry-graph.json'), 'utf8'),
   );
+  expect(graph.status).toBe('complete');
+  expect(html).toContain(`src="/client/${graph.entry.chunkFile}"`);
+  const foreignFiles = new Set(graph.islands.map((island) => '/client/' + island.chunkFile));
+  expect(foreignFiles.size).toBe(1);
+  const runtime = graph.chunks
+    .flatMap((c) => c.modules)
+    .filter(
+      (m) =>
+        m.renderedLength > 0 &&
+        m.id.startsWith(graph.element.packageRoot + '/') &&
+        !/\/(?:document-services|pre-upgrade-[^/]+|deep-fragment)\.[jt]s$/.test(m.id),
+    );
+  expect(runtime).toEqual([]);
 
   const { chromium } = await import('@playwright/test');
   const browser = await chromium.launch();
@@ -858,8 +871,7 @@ customElements.define('foreign-badge', class extends HTMLElement {
     await page.getByRole('button', { name: 'Activate native control' }).click();
     expect(await page.locator('foreign-button').getAttribute('data-active')).toBe('true');
     expect(await page.locator('foreign-badge').textContent()).toBe('Registered by its own module');
-    expect([...scripts].filter((url) => /\/island-/.test(url))).toHaveLength(1);
-    expect([...scripts].some((url) => /\/element-runtime-/.test(url))).toBe(false);
+    expect([...scripts].filter((url) => foreignFiles.has(url))).toHaveLength(1);
   } finally {
     await browser.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));

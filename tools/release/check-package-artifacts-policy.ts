@@ -106,7 +106,8 @@ export const RUNTIME_EXTENSIONS = new Set(['.js', '.mjs', '.cjs']);
 export const CJS_PATTERNS: Array<[RegExp, string]> = [
   [/\brequire\s*\(/, 'CommonJS require()'],
   [/\bmodule\.exports\b/, 'CommonJS module.exports'],
-  [/\bexports\./, 'CommonJS exports.*'],
+  // A bundler chunk's .exports is ordinary metadata. module.exports is covered above.
+  [/(?<!\.)\bexports\./, 'CommonJS exports.*'],
   [/\b__dirname\b/, 'CommonJS __dirname'],
   [/\b__filename\b/, 'CommonJS __filename'],
 ];

@@ -58,6 +58,7 @@ export function reconcileEachEntries(
   previous: ReadonlyArray<EachReconcileEntryView>,
 ): void {
   if (parent === null || next.length === 0) return;
+  const moveBefore = (parent as Partial<ParentNode>).moveBefore;
   let stable: Uint8Array | undefined;
   if (previous.length > 0) {
     const oldPosition = new Map<EachReconcileEntryView, number>();
@@ -76,10 +77,25 @@ export function reconcileEachEntries(
       }
     }
     if (matchedCount > 0) {
+      if (typeof moveBefore !== 'function') {
+        // insertBefore detaches the row and blurs its editor. Exclude old
+        // positions crossing that row so every maximal chain contains it.
+        const root = parent.getRootNode?.() as Document | ShadowRoot | undefined;
+        let row: Node | null = root?.activeElement ?? null;
+        while (row && row.parentNode !== parent) row = row.parentNode;
+        if (row) {
+          const pivot = next.findIndex((entry) => entry.nodes.includes(row));
+          if (pivot >= 0 && ordered[pivot]! >= 0) {
+            const old = ordered[pivot]!;
+            for (let i = 0; i < ordered.length; i++) {
+              if (i < pivot ? ordered[i]! > old : ordered[i]! < old) ordered[i] = -1;
+            }
+          }
+        }
+      }
       stable = longestIncreasingStablePositions(ordered);
     }
   }
-  const moveBefore = (parent as Partial<ParentNode>).moveBefore;
   let reference = tail;
   for (let index = next.length - 1; index >= 0; index -= 1) {
     const entry = next[index]!;

@@ -76,11 +76,15 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
     }
   };
 
-  const dispatchThemeChange = (theme: SiteTheme): void => {
+  const dispatchThemeChange = (host: HTMLElement, theme: SiteTheme): void => {
     try {
       if (typeof globalThis.CustomEvent !== 'undefined') {
-        globalThis.dispatchEvent(
-          new globalThis.CustomEvent('open:theme-change', { detail: { theme } }),
+        host.dispatchEvent(
+          new globalThis.CustomEvent('open:theme-change', {
+            detail: { theme },
+            bubbles: true,
+            composed: true,
+          }),
         );
       }
     } catch (error) {
@@ -111,7 +115,7 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
     } catch (error) {
       log.debug('root theme propagation unavailable:', error);
     }
-    dispatchThemeChange(theme);
+    dispatchThemeChange(host, theme);
   };
 
   /**

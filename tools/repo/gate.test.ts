@@ -274,6 +274,9 @@ test('the root release gates differ only in the single producer before all packe
       steps.filter((step) => step === stock),
       name,
     ).toHaveLength(1);
+    // The standalone smoke command would replace the archives already inspected.
+    expect(checks).toContain('@openelement/fixture-third-party-web-components#smoke:packed');
+    expect(steps).not.toContain('@openelement/fixture-third-party-web-components#smoke');
     return steps;
   }
 

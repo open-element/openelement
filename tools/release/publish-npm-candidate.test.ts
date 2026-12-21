@@ -360,6 +360,9 @@ test('a prepacked consumer accepts only the exact archives, order, selection and
   const root = await mkdtemp(join(tmpdir(), 'openelement-packed-dry-run-'));
   const git = (...args: string[]): Promise<string> => runCaptured(['git', ...args], { cwd: root });
   try {
+    // A scratch repository must use its own index and object store.
+    for (const key of Object.keys(process.env))
+      if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
     const packagesDir = join(root, 'packages');
     await git('init', '--quiet');
     await writeFile(join(root, '.gitignore'), '*.tgz\n');
@@ -419,6 +422,7 @@ test('a prepacked consumer accepts only the exact archives, order, selection and
     await commit('-qm', 'New source with same package versions');
     await expect(assertPackedDryRun(root, digest)).rejects.toThrow('digest differs');
   } finally {
+    vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
   }
 });

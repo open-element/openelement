@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { spawnCommandSync, type CommandResult } from '../lib/node-command.ts';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
@@ -41,6 +41,9 @@ function commitInScratchRepo(identity: { name: string; email: string }): {
 } {
   const root = mkdtempSync(join(tmpdir(), 'oe-hook-identity-'));
   try {
+    // A scratch repository must use its own index and object store.
+    for (const key of Object.keys(process.env))
+      if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
     const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
     // The repository's own process helper (single owner for spawning), with
     // stdin closed exactly like the gate dispatch does.
@@ -80,6 +83,7 @@ function commitInScratchRepo(identity: { name: string; email: string }): {
       output: `${decoder.decode(commit.stdout)}${decoder.decode(commit.stderr)}`,
     };
   } finally {
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   }
 }

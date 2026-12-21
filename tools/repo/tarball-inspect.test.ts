@@ -111,7 +111,8 @@ test('npm archive consumers do not spawn platform tar', async () => {
     { cwd: repoRoot, encoding: 'utf8' },
   )
     .split('\0')
-    .filter(Boolean);
+    // Cached paths include unstaged deletions. Scan the working tree.
+    .filter((file) => file && existsSync(join(repoRoot, file)));
   expect(files.length, 'source scan found no files').toBeGreaterThan(0);
   const offenders: string[] = [];
   for (const file of files) {

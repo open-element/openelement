@@ -94,9 +94,8 @@ export interface ClientBuildState {
   readonly clientAssetIslands: ClientAssetIslandInput[];
   readonly packageDeclIdentities: () => { tagName: string; identity: string }[];
   readonly packageSpecifiers: Set<string>;
+  readonly catalogue: 'document' | 'site';
   readonly activationModules: ReturnType<typeof createIslandActivationModules>;
-  readonly activationReferences: Map<string, string>;
-  readonly activationFiles: Map<string, { file: string; css: string[] }>;
   readonly directActivationSources: Set<string>;
   readonly buildClientEntryCode: () => string;
   readonly recipeModuleGraph: RecipeModuleGraphHost;
@@ -370,16 +369,17 @@ export async function prepareClientBuild(
   // The workspace anchor for the generated entry's machine-independent error
   // copy, derived from this build's ROOT — never from a module-load-time cwd.
   const recipeModuleWorkspaceRoot = findBuildWorkspaceRootOrUndefined(root);
+  // A site-wide executable head already requires every admitted factory.
+  // Put the imports in the shared module instead of repeating them per page.
+  const catalogue = ctx.phase3.allowHeadExtrasScripts ? 'site' : 'document';
   const activationModules = createIslandActivationModules(islandEntries);
-  const activationReferences = new Map<string, string>();
-  const activationFiles = new Map<string, { file: string; css: string[] }>();
   const directActivationSources = new Set<string>();
 
   const buildClientEntryCode = (): string =>
     generateClientEntry(islandEntries, {
       enhancedForms,
       specializeScheduler: true,
-      responseCatalogue: true,
+      catalogue,
       ...(recipeModuleWorkspaceRoot === undefined
         ? {}
         : { workspaceRoot: recipeModuleWorkspaceRoot }),
@@ -498,9 +498,8 @@ export async function prepareClientBuild(
     clientAssetIslands,
     packageDeclIdentities,
     packageSpecifiers,
+    catalogue,
     activationModules,
-    activationReferences,
-    activationFiles,
     directActivationSources,
     buildClientEntryCode,
     recipeModuleGraph,

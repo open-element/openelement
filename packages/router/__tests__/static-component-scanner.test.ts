@@ -337,6 +337,30 @@ export default function Nested() { return <span>nested</span>; }`,
       ]);
       expect(declarations[0]).not.toHaveProperty('pageComponent');
     }
+
+    // A plain RouteEntry has no saved page argument. Change the disk copy
+    // between discovery and classification without changing this pass.
+    const base = createDirectScanSources();
+    const pass = createScanPass(base);
+    await pass.readSource(join(root, 'app/routes/index.tsx'));
+    await write(
+      root,
+      'app/routes/index.tsx',
+      routeSource.replace('definePage<PageData>(Page)', 'definePage(() => null)'),
+    );
+    const classify = async (sources: typeof pass) => {
+      const { declarations } = await scanStaticComponents({
+        root,
+        routesDir: 'app/routes',
+        islandsDir: 'app/islands',
+        routes: ROUTES,
+        resolve: resolverFor(root),
+        sources,
+      });
+      return declarations.find((row) => row.tagName === 'x-page')?.pageComponent;
+    };
+    expect(await classify(pass)).toBe(true);
+    expect(await classify(createScanPass(base))).toBeUndefined();
   } finally {
     await rm(root, { recursive: true });
   }

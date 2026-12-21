@@ -1,5 +1,6 @@
 /** Lower server list mappings and their keyed item templates. */
 
+import { intrinsicTagToken } from './svg-names.ts';
 import ts from 'typescript';
 import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
 import { VOID_TAGS } from '@openelement/protocol/part-program';
@@ -200,7 +201,7 @@ export const listMethods = {
     allowKey = false,
   ): ProgramTreeNode {
     const { tagName, attributes } = ts.isJsxElement(element) ? element.openingElement : element;
-    const tag = tagName.getText(this.sf);
+    const tag = intrinsicTagToken(tagName.getText(this.sf));
     const { elementId, isCustomHost } = this.admitElement(tagName, tag, true);
     const attrs: Array<[string, string]> = [];
     const iattrs: Array<[string, string]> = [];

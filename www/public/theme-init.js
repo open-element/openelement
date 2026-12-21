@@ -44,16 +44,10 @@ function resolveSiteTheme(saved, prefersLight) {
     return resolveThemePreference(themePreferenceOf(saved), prefersLight);
 }
 function applyDocumentTheme(root, theme) {
-    let changed = false;
-    if (root.getAttribute('data-theme') !== theme) {
-        root.setAttribute('data-theme', theme);
-        changed = true;
-    }
-    if (root.style && root.style.colorScheme !== theme) {
-        root.style.colorScheme = theme;
-        changed = true;
-    }
-    return changed;
+    if (root.getAttribute('data-theme') === theme)
+        return false;
+    root.setAttribute('data-theme', theme);
+    return true;
 }
   const contract = { isSiteTheme, themePreferenceOf, readThemePreference, persistThemePreference, resolveThemePreference, resolveSiteTheme, applyDocumentTheme };
 

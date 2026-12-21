@@ -11,7 +11,7 @@ import { parse } from 'yaml';
 import { readWorkspaces } from './workspace-tasks.ts';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
+import { PACKAGED_MANUAL_EXPORT, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { CI_QUALIFICATION_JOBS } from '../lib/ci-qualification.ts';
 export const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 // ─────────────────────────────────────────────────────────────────────────────
@@ -142,7 +142,11 @@ export async function readAuthorities(root: string = repoRoot): Promise<Authorit
       }
       if (typeof json.name === 'string') {
         scriptsByPackage.set(json.name, scripts);
-        if (json.exports) exportsByPackage.set(json.name, new Set(Object.keys(json.exports)));
+        if (json.exports) {
+          const entries = new Set(Object.keys(json.exports));
+          if (RETAINED_PACKAGE_NAMES.includes(json.name)) entries.add(PACKAGED_MANUAL_EXPORT);
+          exportsByPackage.set(json.name, entries);
+        }
       }
     }
     addVersion(String(json.version ?? ''));
@@ -158,7 +162,6 @@ export async function readAuthorities(root: string = repoRoot): Promise<Authorit
     }
     addVersion(String(json.packageManager ?? ''));
   }
-  for (const pin of Object.values(DEV_SERVER_DEPENDENCY_OVERRIDES)) addVersion(pin);
   const nodePin = join(root, '.node-version');
   if (existsSync(nodePin)) addVersion(readFileSync(nodePin, 'utf8').trim());
   const templateScripts = new Set<string>();

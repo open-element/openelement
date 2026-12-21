@@ -74,7 +74,7 @@ export {
   renderFunctionPage,
   renderFunctionPageAwaited,
   routeMeta,
-} from './page-render.ts';
+} from '../../../internal/page-render.ts';
 export type {
   PageContext,
   PageDefinition,
@@ -82,7 +82,7 @@ export type {
   PagePropsRuntimeDeps,
   ProjectedProps,
   RouteModule,
-} from './page-render.ts';
+} from '../../../internal/page-render.ts';
 export { createNativePageRenderer } from './renderer-runtime.ts';
 export type {
   NativePageRendererDeps,

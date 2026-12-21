@@ -341,10 +341,7 @@ test('renderEntry: middleware.use composes imported module defaults at the handl
   expect(code.includes('composeFetchMiddleware')).toBeFalsy();
   // The composed handler is the factory result under the same export name.
   expect(code).toContain('export const openElementHandler = __app.handler;');
-  // Dev-server boundary export (@hono/vite-dev-server reads it via the
-  // `export` option when middleware.use is configured).
-  expect(code).toContain('export const openElementDevFetch = __app.devFetch;');
-  // The raw Hono app stays the default export — SSG prerender is unchanged.
+  expect(code).not.toContain('openElementDevFetch');
   expect(code).toContain('export default app');
 });
 

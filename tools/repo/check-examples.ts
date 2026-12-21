@@ -1,20 +1,8 @@
 /**
  * check-examples.ts — the examples' release-gate truth (S6-04).
  *
- * The three trees under `examples/` are not pnpm workspace members: no
- * `pnpm -r` task builds them, and their dependencies are either published npm
- * versions or candidate tarballs a reader installs by hand. S6-04 recorded the
- * two consequences of that status living nowhere:
- *
- *   1. only `examples/standalone-vite` had a gate consumer (the packed-release
- *      consumer proof), while `order-editor` and `quote` were never built by any
- *      gate and nothing stated whether they should be;
- *   2. `examples/quote/README.md` hard-codes the six candidate tarball names
- *      (`openelement-<package>-<sourceVersion>.tgz`), which the release version
- *      bump does not stamp — the next bump would leave dead install commands.
- *
- * Rather than pretending the hand-run examples are release-gated, the checker
- * freezes the documented truth:
+ * Examples install published dependencies or local tarballs outside the workspace.
+ * Resolve the quote example's shell placeholder from the same release ledger.
  *
  *   - `examples/README.md` must declare every example `gated` or `manual`.
  *     A `gated` row must name an existing gate consumer; a `manual` row's own
@@ -145,13 +133,17 @@ function evidencePaths(evidence: string): string[] {
     .filter((token) => token.includes('/') || /\.(?:ts|tsx|js|mjs|json|md)$/u.test(token));
 }
 
-/** Every example directory (a directory carrying a package.json). */
+/** An app can sit beside a separate author project in the example. */
 async function listExamples(root: string): Promise<string[]> {
   const entries = await readdir(join(root, EXAMPLES_DIR), { withFileTypes: true });
   const examples: string[] = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory()) continue;
-    if (await exists(join(root, EXAMPLES_DIR, entry.name, 'package.json'))) {
+    const dir = join(root, EXAMPLES_DIR, entry.name);
+    if (
+      (await exists(join(dir, 'package.json'))) ||
+      (await exists(join(dir, 'app', 'package.json')))
+    ) {
       examples.push(entry.name);
     }
   }
@@ -243,7 +235,8 @@ export async function checkExamples(root: string): Promise<ExamplesReport> {
   const expected = new Set(expectedCandidateTarballs());
   for (const file of await walkTextFiles(join(root, EXAMPLES_DIR))) {
     const content = await readFile(file, 'utf8');
-    const referenced = new Set(content.match(TARBALL_RE) ?? []);
+    const install = content.replaceAll('${candidate}', PACKAGE_VERSION);
+    const referenced = new Set(install.match(TARBALL_RE) ?? []);
     if (referenced.size === 0) continue;
     const relativePath = join(EXAMPLES_DIR, file.slice(join(root, EXAMPLES_DIR).length + 1));
     const stale = [...referenced].filter((name) => !expected.has(name)).sort();

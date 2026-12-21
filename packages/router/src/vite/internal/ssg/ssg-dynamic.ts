@@ -39,7 +39,7 @@ import type {
   SsgRenderOptions,
 } from '@openelement/protocol/ssg';
 import { createLogger } from '@openelement/element';
-import { formatError } from '@openelement/element';
+import { formatError } from '@openelement/protocol/errors';
 import { resolveDynamicRoutePath } from './ssg-helpers.ts';
 import { classifyPageArtifact, dispatchPageRender } from './page-artifact.ts';
 import { localePagePath, ownsPageUrl, type SsgRouteLookup } from './page-url-forms.ts';

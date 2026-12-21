@@ -3,6 +3,8 @@ import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
 import { expect, test, vi } from 'vitest';
+import ts from 'typescript';
+import { pageSyntaxError } from '../src/vite/dev-page-hmr.ts';
 import * as packages from '../src/vite/plugin-scan-packages.ts';
 import { join } from 'node:path';
 import { DEV_STYLE_LINKS_MODULE_ID } from '../src/vite/dev-style-components.ts';
@@ -18,6 +20,23 @@ import {
 } from './test-watcher.ts';
 import { mdxVirtualModuleId } from '../src/vite/internal/mdx-virtual-module.ts';
 import { normalizeModuleId } from '../src/vite/internal/module-id.ts';
+
+test('a broken page reports its syntax location without searching for imported packages', () => {
+  const file = ts.createSourceFile(
+    'page.tsx',
+    "import 'uninstalled-package';\nexport const Page = ;",
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const probes = vi.spyOn(ts.sys, 'directoryExists');
+  try {
+    const error = pageSyntaxError(file);
+    expect(probes).not.toHaveBeenCalled();
+    expect(error?.loc).toEqual({ file: 'page.tsx', line: 2, column: 20 });
+  } finally {
+    probes.mockRestore();
+  }
+});
 
 const INDEX_ROUTE = `import { definePage } from '@openelement/router';
 export const tagName = 'test-index-page';

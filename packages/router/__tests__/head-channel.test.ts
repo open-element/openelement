@@ -303,7 +303,7 @@ test('head convention: a missing module fails the build rather than emitting no 
   });
 });
 
-test('head convention: a non-boolean viewTransition/speculation is rejected by the schema', () => {
+test('head convention: reject unsupported viewTransition and speculation options', () => {
   // A boolean-only key is the alpha.4 contract; the object form is a future
   // widening, and accepting it now would admit options no build reads.
   assertThrowsIncludes(
@@ -317,4 +317,5 @@ test('head convention: a non-boolean viewTransition/speculation is rejected by t
     'speculation',
   );
   assertValidUserConfig({ viewTransition: true, speculation: false });
+  assertValidUserConfig({ speculation: 'headers' });
 });

@@ -8,6 +8,13 @@ npm run dev
 
 Open the URL printed by the dev server. Edit the heading in `app/routes/index.tsx` and save to see the home page update. Then try the counter or [add your first route](https://openelement.org/guide/getting-started/).
 
+## Read help offline
+
+After installation, run `node -p "require('@openelement/router/agent-docs.json').tasks"`.
+The local [agent instructions](./AGENTS.md) explain how to open a task for
+the version this app uses. The starter consumes package manuals directly.
+The separate Oros documentation template uses `oros manual` to **write** one.
+
 ## Explore the app
 
 - Open `/` with JavaScript disabled to see the initial count in the HTML. With JavaScript enabled, `app/islands/my-counter.tsx` hydrates on idle.
@@ -38,7 +45,5 @@ npm start
 After removing the demos, select JS in your browser's Network panel and reload `/` and `/about` in the production preview. Neither page should request scripts. An island in the shared layout can load the app-wide claim bootstrap on every page. Client navigation and enhanced forms can also load JavaScript.
 
 The build writes public files to `dist-public/` and the request-time server to `dist/server/`. Run `npx oe publish --check` before uploading public files. See the [deployment guide](https://openelement.org/guide/deployment/).
-
-Keep the dev server overrides in `package.json` (npm and Bun 1.4+) and `pnpm-workspace.yaml` (pnpm 12). Yarn 4 reads the resolutions in `package.json`.
 
 To create another project, use `npm create @openelement <project-name>`.
