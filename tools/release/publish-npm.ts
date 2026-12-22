@@ -89,13 +89,15 @@ export function npmPublishArgs(
 }
 
 /**
- * Dist-tags a publish advances. The 1.0 prerelease line rides `latest`; the
- * alpha channel also advances `@alpha` like the former `candidateTags`.
+ * Dist-tags a publish advances. The 1.0 prerelease line rides `latest` and
+ * also advances its own channel tag (`@alpha`, `@beta` or `@rc`); older lines
+ * publish only to their channel tag, and stable lines only to `latest`.
  */
 export function publishDistTags(version: string): string[] {
   const channel = prereleaseChannel(version);
-  const primary = channel ? npmPublishTag(version) : 'latest';
-  return primary === 'latest' && channel === 'alpha' ? [primary, 'alpha'] : [primary];
+  if (!channel) return ['latest'];
+  const primary = npmPublishTag(version);
+  return primary === 'latest' ? [primary, channel] : [primary];
 }
 
 /** Tags beyond npm publish's primary dist-tag target. */

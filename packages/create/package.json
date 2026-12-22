@@ -1,6 +1,6 @@
 {
   "name": "@openelement/create",
-  "version": "1.0.0-alpha.20",
+  "version": "1.0.0-beta.1",
   "description": "Project generator for the OpenElement Web Components framework.",
   "keywords": [
     "openelement",

@@ -1,6 +1,6 @@
 {
   "name": "@openelement/ui",
-  "version": "1.0.0-alpha.20",
+  "version": "1.0.0-beta.1",
   "description": "Experimental reference Web Components and UI primitives built on the OpenElement runtime.",
   "keywords": [
     "openelement",

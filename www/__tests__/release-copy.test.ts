@@ -44,7 +44,7 @@ test('release status projects source and registry state independently', () => {
   );
   expect(SOURCE_VERSION).toEqual(releaseState.sourceVersion);
   expect(SOURCE_LINE_PUBLISHED).toBe(
-    releaseState.packages.every((pkg) => pkg.registry?.alpha === releaseState.sourceVersion),
+    releaseState.packages.every((pkg) => pkg.registry?.latest === releaseState.sourceVersion),
   );
 });
 

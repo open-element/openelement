@@ -199,6 +199,15 @@ test('npmPublishArgs separates dry-run, trusted-provenance and local publish inv
     '--access',
     'public',
   ]);
+  expect(npmPublishArgs(tarball, '1.0.0-beta.1', { dryRun: false, githubActions: true })).toEqual([
+    'publish',
+    tarball,
+    '--access',
+    'public',
+    '--provenance',
+    '--tag',
+    'latest',
+  ]);
 });
 
 test('alreadyPublished skips only an exact integrity match and errors on a mismatch', async () => {
@@ -240,14 +249,19 @@ test('assertPackedDryRun rejects a missing or malformed digest before touching t
   );
 });
 
-test('publishDistTags advances latest+alpha for the 1.0 alpha line and keeps other channels single', () => {
+test('publishDistTags advances latest plus the 1.0 prerelease channel and keeps other lines single', () => {
   expect(publishDistTags('1.0.0-alpha.20')).toEqual(['latest', 'alpha']);
-  expect(publishDistTags('1.0.0-beta.1')).toEqual(['latest']);
-  expect(publishDistTags('1.0.0-rc.1')).toEqual(['latest']);
+  expect(publishDistTags('1.0.0-beta.1')).toEqual(['latest', 'beta']);
+  expect(publishDistTags('1.0.0-rc.1')).toEqual(['latest', 'rc']);
   expect(publishDistTags('0.41.0-alpha.1')).toEqual(['alpha']);
+  expect(publishDistTags('0.41.0-beta.1')).toEqual(['beta']);
+  expect(publishDistTags('0.41.0-rc.1')).toEqual(['rc']);
   expect(publishDistTags('1.0.0')).toEqual(['latest']);
   expect(extraPublishTags('1.0.0-alpha.20')).toEqual(['alpha']);
-  expect(extraPublishTags('1.0.0-beta.1')).toEqual([]);
+  expect(extraPublishTags('1.0.0-beta.1')).toEqual(['beta']);
+  expect(extraPublishTags('1.0.0-rc.1')).toEqual(['rc']);
+  expect(extraPublishTags('0.41.0-beta.1')).toEqual([]);
+  expect(extraPublishTags('1.0.0')).toEqual([]);
 });
 
 test('distTagAddArgs builds the npm dist-tag add invocation for an additional tag', () => {
@@ -290,12 +304,64 @@ test('ensureAdditionalDistTags never reads or writes in dry-run and advances alp
   reads.length = 0;
   expect(
     await ensureAdditionalDistTags(
-      { name: '@openelement/ui', version: '1.0.0-beta.1' },
+      { name: '@openelement/ui', version: '0.41.0-beta.1' },
       { dryRun: false, read, move },
     ),
   ).toEqual([]);
   expect(reads).toEqual([]);
   expect(calls).toEqual([]);
+});
+
+test('ensureAdditionalDistTags advances 1.0 beta and guards against a newer beta tag', async () => {
+  const calls: string[] = [];
+  const move = (name: string, version: string, tag: string): Promise<void> => {
+    calls.push(`${name}@${version} ${tag}`);
+    return Promise.resolve();
+  };
+  const pkg = { name: '@openelement/router', version: '1.0.0-beta.1' };
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: true,
+      read: () => Promise.reject(new Error('dry-run must not read dist-tags')),
+      move,
+    }),
+  ).toEqual([]);
+  expect(calls).toEqual([]);
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve(undefined),
+      move,
+    }),
+  ).toEqual(['beta']);
+  expect(calls).toEqual(['@openelement/router@1.0.0-beta.1 beta']);
+  calls.length = 0;
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-beta.1'),
+      move,
+    }),
+  ).toEqual([]);
+  expect(calls).toEqual([]);
+  await expect(
+    ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-beta.2'),
+      move,
+    }),
+  ).rejects.toThrow(
+    '@openelement/router dist-tag beta points to newer 1.0.0-beta.2; refusing to move it back to 1.0.0-beta.1',
+  );
+  expect(calls).toEqual([]);
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-beta.0'),
+      move,
+    }),
+  ).toEqual(['beta']);
+  expect(calls).toEqual(['@openelement/router@1.0.0-beta.1 beta']);
 });
 
 test('planTagAdvance skips an equal tag and refuses to move a newer tag back', async () => {
@@ -353,6 +419,13 @@ test('currentDistTag reads npm view name@tag and treats only E404 as absent', as
     }),
   ).toBe('1.0.0-alpha.19');
   expect(seen).toEqual(['@openelement/router@alpha version']);
+  expect(
+    await currentDistTag('@openelement/router', 'beta', (specifier, field) => {
+      seen.push(`${specifier} ${field}`);
+      return Promise.resolve('1.0.0-beta.1');
+    }),
+  ).toBe('1.0.0-beta.1');
+  expect(seen).toEqual(['@openelement/router@alpha version', '@openelement/router@beta version']);
   expect(
     await currentDistTag('@openelement/router', 'alpha', () =>
       Promise.reject(new NpmViewError('npm view failed: E404 Not Found', false)),

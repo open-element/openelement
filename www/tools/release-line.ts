@@ -35,8 +35,10 @@ const publishedPackages = Object.entries(packages).filter(
   (entry): entry is [string, Record<string, string>] => entry[1] !== null,
 );
 const unreleasedPackages = names.filter((name) => packages[name] === null);
+// A source line is published once every retained package serves it on
+// `latest`; channel tags (alpha/beta/rc) are independent and may trail.
 const sourceLinePublished =
-  names.length > 0 && names.every((name) => packages[name]?.alpha === sourceVersion);
+  names.length > 0 && names.every((name) => packages[name]?.latest === sourceVersion);
 const alphaResolvesTo = packages['@openelement/create']?.alpha ?? 'unknown';
 
 // The one prerelease version every published package serves on `latest`

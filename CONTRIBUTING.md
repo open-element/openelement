@@ -113,3 +113,9 @@ identities) are out of scope.
 ## Release work
 
 Follow the release gate sequence in the [release workflow](./.github/workflows/autoflow-release.yml). Local passes never authorize publication; releases require the exact candidate SHA, green required CI, human review, independent verification, and explicit maintainer approval.
+
+Framework release prep is explicit (the alpha-era `version-bump` helper was retired with the Beta1 tooling reduction):
+1. Choose the target version and set it in the six `packages/*/package.json` manifests, `packages/create/src/version.ts`, the private workspace members on the same release line (`www`, `tools/repo`, `tools/release`), the `README.md`/`README.zh.md` source-preview lines, and the `sourceVersion`/`activeTarget`/`maturity` fields of `docs/release/release-state.json`. Leave the registry blocks and `latestPrerelease` at the last published version until after publish.
+2. Add the matching `CHANGELOG.md` section. Regenerate the tracked UI manifest and site content (`pnpm run generate:all` and `pnpm --filter @openelement/www run generate:content`).
+3. Run `pnpm check`, targeted release/site tests, `pack:dry-run`/`publish:npm:dry-run --record-packed` in a clean snapshot, and the release gate on the candidate SHA.
+4. After an approved on-`main` release dispatch succeeds, manually refresh `docs/release/release-state.json` registry blocks + `latestPrerelease`, `www/content/releases.json`, the generated site content, and create the GitHub Release/tag. The `alpha` dist-tag stays on the last alpha; a `1.0.0-beta.x` release advances `latest` + `beta` (and `1.0.0-rc.x` advances `latest` + `rc`).

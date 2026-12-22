@@ -1,9 +1,9 @@
 {
   "schemaVersion": 4,
-  "sourceVersion": "1.0.0-alpha.20",
-  "activeTarget": "v1.0.0-alpha.20",
+  "sourceVersion": "1.0.0-beta.1",
+  "activeTarget": "v1.0.0-beta.1",
   "nextPlannedTrain": "not scheduled",
-  "maturity": "alpha",
+  "maturity": "beta",
   "registry": {
     "source": "registry.npmjs.org",
     "verifiedAt": "2026-12-15",
