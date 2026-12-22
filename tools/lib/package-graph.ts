@@ -44,18 +44,6 @@ export function normalizeInternalDep(specifier: string, self: string): string | 
   return base === self ? null : base;
 }
 
-/**
- * Normalize a dependency specifier to its @openelement/* package base.
- * Non-internal specifiers pass through unchanged; only self-references
- * normalize to null. Deliberately NOT the same contract as
- * normalizeInternalDep: check-package-graph scans arbitrary specifiers and
- * needs the pass-through form.
- */
-export function normalizeDep(dep: string, self: string): string | null {
-  if (!dep.startsWith('@openelement/')) return dep;
-  return normalizeInternalDep(dep, self);
-}
-
 export function extractOpenImports(source: string): string[] {
   return [
     ...new Set(
@@ -198,39 +186,6 @@ export function buildDependencyGraph(packages: PackageInfo[]): Map<string, strin
   return graph;
 }
 
-export function detectCycles(graph: Map<string, string[]>): string[][] {
-  const cycles: string[][] = [];
-  const visited = new Set<string>();
-  const recStack = new Set<string>();
-
-  function dfs(node: string, path: string[]): void {
-    visited.add(node);
-    recStack.add(node);
-    path.push(node);
-
-    for (const neighbor of graph.get(node) ?? []) {
-      if (!visited.has(neighbor)) {
-        dfs(neighbor, [...path]);
-      } else if (recStack.has(neighbor)) {
-        const cycleStart = path.indexOf(neighbor);
-        if (cycleStart !== -1) {
-          const cycle = path.slice(cycleStart);
-          cycle.push(neighbor);
-          cycles.push(cycle);
-        }
-      }
-    }
-
-    recStack.delete(node);
-  }
-
-  for (const node of graph.keys()) {
-    if (!visited.has(node)) dfs(node, []);
-  }
-
-  return cycles;
-}
-
 export function topologicalSort(graph: Map<string, string[]>): string[] {
   const inDegree = new Map<string, number>();
   const allNodes = [...graph.keys()];
@@ -287,9 +242,8 @@ function sortPackages(packages: PackageInfo[]): PackageInfo[] {
 }
 
 /**
- * Group workspace packages by version (#849). The single-release-line checks
- * in check-package-graph.ts and publish-npm.ts both aggregate this map; a
- * size > 1 means the workspace is not on one release line.
+ * Group workspace packages by version (#849). A size > 1 means the
+ * workspace is not on one release line.
  */
 export function packagesByVersion(packages: PackageInfo[]): Map<string, string[]> {
   const versions = new Map<string, string[]>();

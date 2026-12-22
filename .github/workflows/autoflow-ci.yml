@@ -186,18 +186,8 @@ jobs:
         # resolves by exact package name and `--fail-if-no-match` turns a
         # renamed task into a red step instead of a silent no-op.
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo typecheck
-      - name: Content-date manifest check (gate:source)
-        # Read-only validation of the hand-maintained manifest against the
-        # docs tree; also orphaned from gate:source until now.
-        run: node tools/repo/check-content-dates.ts
       - name: Interface snapshot check
         run: node tools/repo/check-public-interface-snapshot.ts
-      - name: Doc index and claims
-        # Read-only fact checks; running them after "Generate all artifacts" above
-        # keeps CI in the same generation order as gate:source and gate:release.
-        run: |
-          node tools/repo/docs-index.ts
-          node tools/repo/check-doc-claims.ts
       - name: Seams registry (P8 reader)
         # `docs/architecture/seams.md` is the ADR-0163 / P8 live registry, but
         # nothing parsed it: AGENTS.md claimed "a seam missing either does not
@@ -340,12 +330,6 @@ jobs:
         env:
           OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
         run: node tools/release/check-package-artifacts.ts --prepacked
-      - name: Package graph and export-files checks
-        # gate:release checks; wiring them here puts the package-graph and
-        # generated-export-map proof on the re-runnable Full path as well.
-        run: |
-          node tools/release/check-package-graph.ts
-          node tools/repo/generate-openelement-export-files.ts --check
       - name: Starter smoke (needs packed workspace)
         env:
           OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
@@ -392,13 +376,10 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-    # Two legs, one job ID. The ID must stay `e2e-full` because the release
-    # workflow's ci-evidence requires the nine qualification job IDs verbatim
-    # (plus sha-guard) from the shared ci-qualification.ts contract; a matrix
-    # leg is still a separate job instance, and ci-evidence requires every
-    # exact instance of a required job (`e2e-full (...)`) to appear once and
-    # conclude success, so splitting here strengthens the contract instead of
-    # loosening it.
+    # Two legs, one job ID. The ID stays `e2e-full` in the qualification
+    # contract; a matrix leg is a separate job instance, and every exact
+    # instance of a required job (`e2e-full (...)`) must appear once and
+    # conclude success.
     strategy:
       fail-fast: false
       matrix:

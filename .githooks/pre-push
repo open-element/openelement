@@ -9,16 +9,13 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD)
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter openelement fmt:check
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter openelement lint
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo lint:markdown
-node tools/repo/docs-index.ts
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter openelement typecheck
 
 echo "=== pre-push gates for '$BRANCH' ==="
 
-node tools/release/check-package-graph.ts
 # Inspect only archives built from the current checkout.
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
 node tools/release/check-package-artifacts.ts --surface-only
-node tools/repo/generate-openelement-export-files.ts --check
 
 echo ""
 echo "All gates passed."

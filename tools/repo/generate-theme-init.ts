@@ -30,7 +30,28 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import ts from 'typescript';
 import { SEARCH_OPEN_INTENT_KEY } from '../../www/app/site-ui/open-search-shared.ts';
-import { findMachinePath } from './check-no-machine-paths.ts';
+
+/** First machine-specific path marker in generated text, if any. */
+const MACHINE_PATH_MARKERS: Array<[RegExp, string]> = [
+  [/\/Users\/[A-Za-z0-9._-]+\//, 'macOS home path'],
+  [/\/home\/[A-Za-z0-9._-]+\//, 'Linux home path'],
+  [/\/private\/tmp\//, 'private temp path'],
+  [/\/var\/folders\//, 'macOS temp path'],
+  [/\/tmp\/[A-Za-z0-9._-]+\//, 'Linux temp path'],
+  [/\/builds\/[A-Za-z0-9._-]+\//, 'CI builds path'],
+  [/\/root\/[A-Za-z0-9._-]+\//, 'Linux root home path'],
+  [/\/opt\/hostedtoolcache\//, 'hosted toolcache path'],
+  [/[A-Za-z]:\\[A-Za-z0-9._-]+(?:\\[A-Za-z0-9._-]+)+/, 'Windows drive path'],
+  [/[A-Za-z]:\/(?:[A-Za-z0-9._-]+\/){2,}[A-Za-z0-9._-]+/, 'Windows drive path'],
+];
+
+function findMachinePath(text: string): { label: string; match: string } | null {
+  for (const [pattern, label] of MACHINE_PATH_MARKERS) {
+    const match = pattern.exec(text);
+    if (match) return { label, match: match[0] };
+  }
+  return null;
+}
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const CONTRACT_SOURCE = 'packages/ui/src/theme-contract.ts';

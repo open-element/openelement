@@ -60,9 +60,8 @@ coordinator accepts both forms and stops on the first failure.
 - Workspace steps run with `--no-cache`. Tool paths run directly under Node.
 - Install first: `pnpm install --frozen-lockfile`. The `vp` shim resolves at
   `node_modules/.bin/vp`; a missing shim fails closed with that diagnosis.
-- Discovery uses `pnpm -r list --depth -1 --json` and reads each member’s `scripts`
-  (`tools/repo/workspace-tasks.ts`). Task names below are checked against
-  those facts.
+- Task names below are checked by `tools/repo/gate.test.ts` against the
+  `scripts` of the root and workspace manifests.
 
 ### Developer commands
 
@@ -82,12 +81,10 @@ coordinator accepts both forms and stops on the first failure.
 | UI / create / site tests | `vp run --no-cache --fail-if-no-match --filter @openelement/ui test` / `vp run --no-cache --fail-if-no-match --filter @openelement/create test` / `vp run --no-cache --fail-if-no-match --filter @openelement/www test` |
 | Local full verification (check + test + gates) | `vp run verify` |
 | Build the docs site into `www/dist` | `vp run site:build` |
-| Site verification (links, tokens, content) | `vp run site:verify` |
+| Site verify build | `vp run site:verify` |
 | Full release precheck (local writes + network; not read-only) | `vp run release:check` |
 | Site app and Playwright typecheck (after generation) | `vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck` |
-| Content dates (read-only validation) | `node tools/repo/check-content-dates.ts` |
 | Interface snapshot (check / write) | `node tools/repo/check-public-interface-snapshot.ts` / `node tools/repo/check-public-interface-snapshot.ts --write` |
-| Doc figures (measured-output gate) | `node tools/repo/check-doc-figures.ts` |
 | Workflow lint (after any `.github` touch) | `zizmor --offline .` |
 
 For focused feedback, pass one or more exact repository-relative paths such as
@@ -192,15 +189,14 @@ the verified snapshot occupies `www/dist` for the existing upload setting.
   explicit authorization.
 - **Local hooks** in `.githooks/` are installed by `prepare`. Pre-commit checks
   the effective Git author and committer identities before running `fmt:check`
-  and lint. Pre-push runs `fmt:check`, lint, Markdown lint, docs index, typecheck,
-  the release dependency graph, pack dry-run, pack surface and export-files checks.
+  and lint. Pre-push runs `fmt:check`, lint, Markdown lint, typecheck, pack
+  dry-run and the pack surface check.
 
 ## Packed starter JavaScript budget
 
 The packed starter budget checker and its one-off release measurements were
 removed in the 2026-12-22 tooling reduction. The Site's own JavaScript budgets
-remain in `www/__tests__/build-output.test.ts` and the measured-output gate
-(`node tools/repo/check-doc-figures.ts`, run by `vp run site:verify`).
+remain in `www/__tests__/build-output.test.ts`.
 
 ## Tracing why a page ships JavaScript
 
@@ -337,12 +333,8 @@ export function printDiagnostics(text: string): boolean {
 | Ritual | Command | Rule |
 | --- | --- | --- |
 | Interface snapshot | `node tools/repo/check-public-interface-snapshot.ts --write` | Run whenever public exports change; the check rides every PR. |
-| Content dates | `node tools/repo/check-content-dates.ts` | The manifest `www/lib/content-dates.json` is hand-edited inside the content commit itself; the check is read-only validation. |
-| Doc figures | `node tools/repo/check-doc-figures.ts` | The measured-output numbers in the comparison docs must match a fresh `www/dist` measurement; re-baseline on >1% growth. |
 | e2e outline pins | (www e2e specs) | Adding H2 sections to outline-pinned docs requires updating the pins; prefer not adding H2 sections. |
 | Workflow lint | `zizmor --offline .` | Required after touching anything under `.github` — workflows AND composite actions. |
 | Cross-system seams | (register + test) | A seam change registers in `docs/architecture/seams.md` AND ships a consumer-form test (constitution P8, ADR-0163); a seam missing either does not pass the gate. |
 | Shim inventory | `node tools/repo/check-seams.ts` | `docs/architecture/shim-inventory.md` is a hand-maintained registry with a mechanical reader: every row carries an existing tracked path, an owner, a status, and a non-empty retirement condition. The reader rides `gate:source`. |
-| Doc claims | `node tools/repo/check-doc-claims.ts` | Every machine-checkable factual claim in the covered docs (versions, commands, subpaths, CI job counts, ADR and path references, locale parity, the meta-description budget) must agree with the file that owns the fact. Narrative prose is explicitly out of scope; exemptions live in the checker's allowlist and each needs a reason. |
-| ADR index | `node tools/repo/docs-index.ts` | A record must be listed, its links resolvable, and a non-active record annotated `SUPERSEDED` / `RETIRED` / `EXECUTED`; the reader rides `gate:source`. |
 | Publish dispatch | (GitHub Actions) | Requires the exact-SHA `full_qualification` dispatch green FIRST — the exact-SHA contract; a Base-only push run is not evidence. |

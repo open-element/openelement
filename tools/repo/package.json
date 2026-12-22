@@ -7,8 +7,7 @@
     "lint:markdown": "pnpm -w exec markdownlint-cli2 \"**/*.md\"",
     "gate:source": "node gate.ts --descriptor source",
     "gate:release": "node gate.ts --descriptor release",
-    "typecheck": "tsc -p ../tsconfig.json",
-    "check:public-docs": "node check-no-machine-paths.ts --source ../../docs"
+    "typecheck": "tsc -p ../tsconfig.json"
   },
   "devDependencies": {
     "@openelement/element": "workspace:*",

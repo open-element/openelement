@@ -3,7 +3,20 @@ name: Windows packed consumer
 on:
   push:
     branches: ['**']
-    paths: ['.github/workflows/windows-packed-consumer.yml']
+    paths:
+      - '.github/actions/setup-node-workspace/**'
+      - '.github/workflows/windows-packed-consumer.yml'
+      - '.node-version'
+      - '.oxlintrc.json'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.json'
+      - 'vitest.config.ts'
+      - 'tools/**'
+      - 'packages/**'
+      - 'docs/release/release-state.json'
+      - 'tests/lib/**'
   workflow_dispatch:
     inputs:
       expected_sha:

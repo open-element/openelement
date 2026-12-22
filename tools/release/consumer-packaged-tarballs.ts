@@ -4,20 +4,13 @@
  * harness.
  */
 
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
-import { PACKAGE_VERSION, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { readPackages, tarballPath } from '../lib/package-graph.ts';
 import { stringify } from 'yaml';
 import { runWithOutput } from '../lib/node-command.ts';
-import {
-  assertConsumerDoesNotResolveIntoRepository,
-  repoRoot,
-  CONSUMER_NPM_FLAGS,
-  runProcess,
-} from './consumer-packaged-process.ts';
+import { repoRoot } from './consumer-packaged-process.ts';
 
 export interface PackedAppTarball {
   name: string;
@@ -137,19 +130,6 @@ export function packedFileSpecs(tarballs: readonly PackedAppTarball[]): Record<s
   return Object.fromEntries(tarballs.map(({ name, path }) => [name, `file:${path}`]));
 }
 
-export const consumerCompilerOptions = {
-  target: 'ES2022',
-  module: 'ESNext',
-  moduleResolution: 'bundler',
-  lib: ['ES2023', 'DOM', 'DOM.Iterable'],
-  jsx: 'react-jsx',
-  jsxImportSource: '@openelement/element',
-  strict: true,
-  skipLibCheck: true,
-  noEmit: true,
-  allowImportingTsExtensions: true,
-} as const;
-
 /**
  * Pin the pnpm consumer's transitive framework edges to the candidate tarballs
  * for this test only. The override file also gives the
@@ -157,72 +137,4 @@ export const consumerCompilerOptions = {
  */
 export function consumerPnpmOverridesYaml(tarballs: readonly PackedAppTarball[]): string {
   return stringify({ overrides: packedFileSpecs(tarballs) });
-}
-
-type Candidate = PackedAppTarball & { version?: string };
-
-/** Check the lock immediately, before a consumer builds or runs any candidate. */
-export async function installPacked(
-  cwd: string,
-  packages: readonly Candidate[],
-  { args = [], timeoutMs }: { args?: string[]; timeoutMs?: number } = {},
-) {
-  const install = await runProcess(
-    'npm',
-    ['install', ...CONSUMER_NPM_FLAGS, '--package-lock', '--lockfile-version=3', ...args],
-    cwd,
-    { timeoutMs },
-  );
-  if (!install.success)
-    throw new Error(`Packed package installation failed in ${cwd}:\n${install.output}`);
-  await assertPackedInstall(cwd, packages);
-}
-
-/** Equal version strings can hide a registry copy in a local candidate install. */
-export async function assertPackedInstall(
-  tmp: string,
-  tarballs: readonly Candidate[],
-): Promise<void> {
-  const nodeModules = join(tmp, 'node_modules');
-  await assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Packed consumer', {
-    requiredPackages: tarballs.map(({ name }) => name),
-  });
-  const lockPath = join(tmp, 'package-lock.json');
-  let lock: {
-    lockfileVersion?: unknown;
-    packages?: Record<string, { version?: string; integrity?: string }>;
-  } | null;
-  try {
-    lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  } catch (cause) {
-    throw new Error(`Packed consumer could not read or parse ${lockPath}`, { cause });
-  }
-  if (
-    lock?.lockfileVersion !== 3 ||
-    typeof lock.packages !== 'object' ||
-    lock.packages === null ||
-    Array.isArray(lock.packages)
-  ) {
-    throw new Error(
-      `Packed consumer expected a version 3 npm lockfile with a packages map at ${lockPath}`,
-    );
-  }
-  const lockedPaths = Object.keys(lock.packages);
-  for (const { name, path, version = PACKAGE_VERSION } of tarballs) {
-    const entry = `node_modules/${name}`;
-    const installed = JSON.parse(readFileSync(join(nodeModules, name, 'package.json'), 'utf8')) as {
-      name?: string;
-      version?: string;
-    };
-    const digest = createHash('sha512').update(readFileSync(path)).digest('base64');
-    if (
-      installed.name !== name ||
-      installed.version !== version ||
-      lock.packages[entry]?.version !== version ||
-      lock.packages[entry]?.integrity !== `sha512-${digest}` ||
-      lockedPaths.some((key) => key.endsWith(`/${entry}`))
-    ) {
-      throw new Error(`Packed consumer did not install one exact candidate copy of ${name}`);
-    }
-  }
 }

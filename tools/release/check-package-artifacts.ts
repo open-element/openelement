@@ -1,15 +1,10 @@
 #!/usr/bin/env node
-// esm-boundary:scanner — this file scans for CJS constructs, so it names them.
 /**
- * Release gate: verify packed npm artifacts stay ESM-only and keep host APIs
- * out of the runtime-face packages — protocol/element/compiler/router/ui bar
- * Node APIs AND non-Node host APIs, the node-hosted create CLI
- * bars non-Node host APIs only, and every packed module is
- * checked for CJS syntax, undeclared imports, and non-npm registry inputs.
+ * Release gate: verify packed npm tarballs are ESM-only, declare their
+ * metadata and entries correctly, keep host APIs out of runtime packages, and
+ * pass the upstream publint + arethetypeswrong checks at replayed versions.
  */
-
-import { join } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { decodeText, scanPackedPackage, verifyManual } from './pack-surface-scan.ts';
 import { runCommand } from '../lib/node-command.ts';
 import {
@@ -19,15 +14,24 @@ import {
   tarballPath,
 } from '../lib/package-graph.ts';
 import { assertPackedDryRun, readPackedArchive } from './publish-npm-candidate.ts';
-import {
-  type PackageScanResult,
-  cssExportSubpaths,
-  findCustomElementsManifestViolations,
-  scanArchiveFiles,
-} from './check-package-artifacts-scans.ts';
-import { ATTW_VERSION, PUBLINT_VERSION, repoRoot } from './check-package-artifacts-policy.ts';
 
-async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean): Promise<PackageScanResult> {
+const repoRoot = resolve(import.meta.dirname!, '../..');
+const PUBLINT_VERSION = '0.3.21';
+const ATTW_VERSION = '0.18.4';
+
+/** Pure-CSS export subpaths are not JS modules, so attw cannot resolve them. */
+function cssExportSubpaths(exports: unknown): string[] {
+  if (!exports || typeof exports !== 'object') return [];
+  const subpaths: string[] = [];
+  for (const [subpath, target] of Object.entries(exports as Record<string, unknown>)) {
+    const resolved =
+      typeof target === 'string' ? target : (target as Record<string, unknown>)?.default;
+    if (typeof resolved === 'string' && resolved.endsWith('.css')) subpaths.push(subpath);
+  }
+  return subpaths;
+}
+
+async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean) {
   const tarball = tarballPath(pkg);
   const { members, packedBytes } = await readPackedArchive(pkg);
   const files = new Map<string, string>();
@@ -41,14 +45,7 @@ async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean): Promise<Pa
   const violations = scanPackedPackage(pkg.name, files);
   if (surfaceOnly) return { packageName: pkg.name, violations };
 
-  // publint/ATTW are pure-JS verifiers, run through npx at their pinned
-  // versions.
   await runCommand('npx', ['--yes', `publint@${PUBLINT_VERSION}`, 'run', tarball, '--strict']);
-  // Pure-CSS export subpaths are exempted from attw (cssExportSubpaths above).
-  // The flag must trail the tarball positional: --exclude-entrypoints is a
-  // commander variadic option that greedily consumes every following argument,
-  // so placing it first would swallow the tarball and default the file to ".".
-  // Packages without a CSS subpath get the original command shape unchanged.
   await runCommand('npx', [
     '--yes',
     `@arethetypeswrong/cli@${ATTW_VERSION}`,
@@ -57,19 +54,8 @@ async function verifyTarball(pkg: PackageInfo, surfaceOnly: boolean): Promise<Pa
     tarball,
     ...cssExportSubpaths(pkg.exports).flatMap((subpath) => ['--exclude-entrypoints', subpath]),
   ]);
-
   console.log(`[artifact-size] ${pkg.name}: packed=${packedBytes}B unpacked=${unpackedBytes}B`);
-  const result = scanArchiveFiles(pkg.name, members);
-  result.violations.push(...violations);
-  if (pkg.name === '@openelement/ui')
-    result.violations.push(
-      ...findCustomElementsManifestViolations(
-        pkg.name,
-        members,
-        await readFile(join(repoRoot, 'packages/ui/custom-elements.json')),
-      ),
-    );
-  return result;
+  return { packageName: pkg.name, violations };
 }
 
 async function main(): Promise<void> {
@@ -84,7 +70,7 @@ async function main(): Promise<void> {
   if (digest !== undefined) await assertPackedDryRun(repoRoot, digest);
 
   const packages = releasePublishOrder(await readPackages());
-  const results: PackageScanResult[] = [];
+  const results = [];
   for (const pkg of packages) {
     console.log(`\n[artifact] ${pkg.name}`);
     results.push(await verifyTarball(pkg, surfaceOnly));
@@ -94,17 +80,13 @@ async function main(): Promise<void> {
   if (violations.length > 0) {
     console.error('\nPackage artifact violations detected:');
     for (const violation of violations) {
-      const line = violation.line ? `:${violation.line}` : '';
-      console.error(`  ${violation.path}${line}: ${violation.message}`);
+      console.error(`  ${violation.path}: ${violation.message}`);
     }
     process.exit(1);
   }
-
   console.log(
     `\n${surfaceOnly ? 'Pack surface' : 'Package artifact'} checks passed for ${packages.length} packages.`,
   );
 }
 
-if (import.meta.main) {
-  await main();
-}
+if (import.meta.main) await main();

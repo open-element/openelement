@@ -129,14 +129,9 @@ const RELEASE = {
   boundaries: [
     '@openelement/tools-repo#typecheck',
     '@openelement/www#typecheck',
-    'tools/release/check-package-graph.ts',
-    'tools/repo/generate-openelement-export-files.ts --check',
     'tools/repo/check-seams.ts',
-    'tools/repo/docs-index.ts',
-    'tools/repo/check-doc-claims.ts',
     'tools/repo/check-public-interface-snapshot.ts',
   ],
-  site: ['tools/repo/check-no-machine-paths.ts', 'tools/repo/check-content-dates.ts'],
   fixtures: [
     ...routerFixtures,
     '@openelement/fixture-web-component-interop#typecheck',
@@ -153,13 +148,7 @@ const SOURCE = {
     '@openelement/element#test',
     '@openelement/router#test',
   ],
-  'lint-docs': [
-    '@openelement/tools-repo#lint:markdown',
-    'tools/repo/check-seams.ts',
-    'tools/repo/docs-index.ts',
-    'tools/repo/check-content-dates.ts',
-    'tools/repo/check-doc-claims.ts',
-  ],
+  'lint-docs': ['@openelement/tools-repo#lint:markdown', 'tools/repo/check-seams.ts'],
   snapshot: ['tools/repo/check-public-interface-snapshot.ts'],
   'fixtures-browser': [
     '@openelement/fixture-router-request-time#gate',

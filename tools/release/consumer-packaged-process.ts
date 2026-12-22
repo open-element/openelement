@@ -43,10 +43,7 @@ export function assertRouterPeersAbsent(app: string, names: readonly string[]): 
 // contract. The artifact checks consume only files and leave that lifecycle here.
 
 export const NPM_INSTALL_TIMEOUT_MS = 20 * 60_000;
-export const BUILD_TIMEOUT_MS = 10 * 60_000;
-export const TYPES_TIMEOUT_MS = 5 * 60_000;
-export const SERVER_READY_TIMEOUT_MS = 3 * 60_000;
-const BROWSER_TIMEOUT_MS = 5 * 60_000;
+const BUILD_TIMEOUT_MS = 10 * 60_000;
 
 interface ProcessRunResult {
   success: boolean;
@@ -92,21 +89,6 @@ export async function runProcess(
     };
   }
   return { success: status.code === 0, output: child.output(), timedOut: false };
-}
-
-/**
- * Run a consumer command and fail on a non-zero exit, carrying the child's
- * combined output as the error message (the element authoring proof's
- * contract).
- */
-export async function runConsumerOrThrow(
-  command: string,
-  args: string[],
-  cwd: string,
-): Promise<string> {
-  const result = await runProcess(command, args, cwd);
-  if (!result.success) throw new Error(`${command} ${args.join(' ')} failed:\n${result.output}`);
-  return result.output;
 }
 
 // Let the OS choose from its ephemeral range (same rationale as
@@ -166,35 +148,4 @@ function dependencyPaths(nodeModules: string): string[] {
     }
   }
   return candidates;
-}
-
-/** Drive an existing product suite against an isolated installed app. */
-export async function runPackedBrowsers(
-  cwd: string,
-  script: string,
-  url: string,
-  outputDir: string,
-  {
-    args = [],
-    variant = 'production',
-  }: { args?: string[]; variant?: 'dev' | 'ui' | 'production' | 'unocss' | 'unocss-dev' } = {},
-) {
-  const result = await runProcess(
-    'pnpm',
-    ['run', script, '--output', outputDir, ...args],
-    join(repoRoot, cwd),
-    {
-      timeoutMs: BROWSER_TIMEOUT_MS,
-      env: { OE_PACKED_SERVER_PORT: new URL(url).port, OE_PACKED_VARIANT: variant },
-    },
-  );
-  if (!result.success) {
-    const kind = result.timedOut
-      ? 'PROBE-TIMEOUT'
-      : /Timeout \d+ms exceeded|Test timeout|Timed out/i.test(result.output)
-        ? 'PROBE-WAIT-TIMEOUT'
-        : 'ASSERTION-FAILURE';
-    throw new Error(`[${kind}] ${cwd} ${variant} ${url}\n${result.output}`);
-  }
-  console.log(result.output);
 }

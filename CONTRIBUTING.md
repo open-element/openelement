@@ -55,7 +55,7 @@ Write an architecture decision record for a change to any of the following:
 
 Ordinary fixes, test changes, documentation and refactors that preserve these decisions need no ADR. If unsure, document a deliberate difference that would be costly to reverse.
 
-Use `docs/adr/ADR-NNNN-<slug>.md` with the next number. Update the [ADR index](./docs/adr/README.md) in the same commit and match the record’s status, including `AMENDED` where applicable. Verify with `node tools/repo/docs-index.ts`.
+Use `docs/adr/ADR-NNNN-<slug>.md` with the next number. Update the [ADR index](./docs/adr/README.md) in the same commit and match the record’s status, including `AMENDED` where applicable.
 
 ## Choosing and retiring tests
 
@@ -85,8 +85,8 @@ Full qualification also runs the request-time and static-only fixture gates.
 To see the current source checks in order, run
 `node tools/repo/gate.ts --descriptor source --print`.
 
-The [release qualification contract](./tools/lib/ci-qualification.ts)
-requires the exact-candidate Full dispatch with a successful SHA guard and
+The [CI workflow](./.github/workflows/autoflow-ci.yml) release qualification
+contract requires the exact-candidate Full dispatch with a successful SHA guard and
 every one of the seven qualification job IDs (eight instances) successful.
 
 - Single runs include `lint`, `test`, `e2e`, `pack`, `bfcache` and `fresh-install`.

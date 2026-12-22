@@ -5,6 +5,11 @@ name: Release
 # artifacts; repoint only moves channel dist-tags on already-published
 # versions. No push, merge or CI success publishes anything, and an empty or
 # unknown operation is refused by dispatch-guard before any other job runs.
+#
+# Post-publish manual follow-ups: this workflow only publishes npm tarballs
+# and uploads a success receipt. Refreshing the committed registry state
+# (docs/release/release-state.json) and creating the GitHub Release/tag are
+# deliberate manual owner steps; neither is automated here.
 
 on:
   workflow_dispatch:
@@ -51,6 +56,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Require an explicit publish/repoint selection
         env:
           OPERATION: ${{ inputs.operation }}
@@ -64,6 +73,25 @@ jobs:
               exit 1
               ;;
           esac
+      - name: Require main and an exact checked-out SHA
+        env:
+          REF: ${{ github.ref }}
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          if [ "${REF}" != "refs/heads/main" ]; then
+            echo "::error::release operations may only be dispatched from refs/heads/main (got '${REF}'); refusing."
+            exit 1
+          fi
+          if [[ ! "${DISPATCH_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::expected a full 40-character candidate SHA, got '${DISPATCH_SHA}'"
+            exit 1
+          fi
+          actual="$(git rev-parse HEAD)"
+          if [ "${actual}" != "${DISPATCH_SHA}" ]; then
+            echo "::error::checked-out HEAD ${actual} differs from dispatch SHA ${DISPATCH_SHA}; refusing."
+            exit 1
+          fi
+          echo "Release preflight bound to ${actual} on refs/heads/main"
 
   release-gate:
     needs: [dispatch-guard]
@@ -108,11 +136,14 @@ jobs:
           node-version-file: .node-version
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Pack and verify
+      - name: Pack and exercise npm publish dry-run
         id: pack-dry-run
-        run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run --record-packed
-          node tools/release/check-package-artifacts.ts --surface-only
+        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run --record-packed
+
+      - name: Surface-check the digest-bound tarballs
+        env:
+          OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
+        run: node tools/release/check-package-artifacts.ts --surface-only
 
       # Dist-tag writes over trusted publishing need npm >= 12.2.0.
       - name: Install pinned npm (dist-tag OIDC floor)
@@ -131,7 +162,10 @@ jobs:
           fi
 
       - name: Upload the release receipt
-        if: always() && steps.npm-publish.outcome != 'skipped'
+        # publish-npm writes the receipt after every selected package publishes:
+        # upload it on success only; a partial failure is diagnosed from the
+        # publish logs instead of failing a second time on a missing file.
+        if: always() && steps.npm-publish.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-receipt

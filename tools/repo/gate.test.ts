@@ -1,9 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { parseGateStep, runGate, GATE_DESCRIPTORS, resolveGateArgv } from './gate.ts';
-import { readWorkspaces } from './workspace-tasks.ts';
 
 test('gate: green steps all pass with per-step results', async () => {
   const seen: string[] = [];
@@ -74,10 +73,35 @@ function scriptsAt(path: string): Record<string, string> {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).scripts;
 }
 
-test('gate commands resolve to existing files and package tasks', async () => {
-  const workspaces = await readWorkspaces(repoRoot);
-  const packages = new Map(workspaces.map((workspace) => [workspace.name, workspace.tasks]));
-  packages.set('root', scriptsAt('../../package.json'));
+/** Package scripts for every workspace member the gate can dispatch to. */
+function workspaceTasks(): Map<string, Record<string, string>> {
+  const packages = new Map<string, Record<string, string>>([
+    ['root', scriptsAt('../../package.json')],
+  ]);
+  const manifests = globSync(
+    [
+      'packages/*/package.json',
+      'tools/*/package.json',
+      'www/package.json',
+      'oros/package.json',
+      'tests/e2e/*/package.json',
+      'tests/fixtures/*/package.json',
+      'examples/*/package.json',
+    ],
+    { cwd: repoRoot },
+  );
+  for (const file of manifests) {
+    const manifest = JSON.parse(readFileSync(resolve(repoRoot, file), 'utf8')) as {
+      name?: string;
+      scripts?: Record<string, string>;
+    };
+    if (manifest.name) packages.set(manifest.name, manifest.scripts ?? {});
+  }
+  return packages;
+}
+
+test('gate commands resolve to existing files and package tasks', () => {
+  const packages = workspaceTasks();
   for (const [pkg, scripts] of packages) {
     for (const command of Object.values(scripts)) {
       if (!/^node (?:\S+\/)?gate\.ts /.test(command)) continue;
@@ -97,10 +121,8 @@ test('gate commands resolve to existing files and package tasks', async () => {
   }
 });
 
-test('gate descriptors reference existing tools and unique steps', async () => {
-  const workspaces = await readWorkspaces(repoRoot);
-  const packages = new Map(workspaces.map((workspace) => [workspace.name, workspace.tasks]));
-  packages.set('root', scriptsAt('../../package.json'));
+test('gate descriptors reference existing tools and unique steps', () => {
+  const packages = workspaceTasks();
   for (const [name, plan] of Object.entries(GATE_DESCRIPTORS)) {
     const steps = Object.values(plan).flat();
     expect(new Set(steps).size, name).toBe(steps.length);
@@ -132,13 +154,14 @@ test('a gate argv resolves descriptor and phase forms', () => {
   expect(resolveGateArgv(['--descriptor', 'source', '--phase', 'nope'])).toBeUndefined();
 });
 
-test('generate:all runs the workspace generators and theme init', async () => {
-  const workspaces = await readWorkspaces(repoRoot);
-  const generate = workspaces.flatMap((workspace) =>
-    Object.keys(workspace.tasks)
-      .filter((task) => task.startsWith('generate:'))
-      .map((task) => workspace.name + '#' + task),
-  );
+test('generate:all runs the workspace generators and theme init', () => {
+  const generate = [...workspaceTasks()]
+    .filter(([name]) => name !== 'root')
+    .flatMap(([name, tasks]) =>
+      Object.keys(tasks)
+        .filter((task) => task.startsWith('generate:'))
+        .map((task) => name + '#' + task),
+    );
   const command = scriptsAt('../../package.json')['generate:all']!;
   const steps = resolveGateArgv(command.split(/\s+/).slice(2))!;
   expect(steps.indexOf('@openelement/ui#generate:ui-manifest')).toBeLessThan(

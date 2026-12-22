@@ -2,10 +2,12 @@
  * Pack npm tarballs with `vp pack` and optionally publish them.
  *
  * Commands: pack | pack:dry-run | publish:npm | publish:npm:dry-run
- * Flags: --packages a,b (subset) | --record-packed (publish:npm:dry-run only).
+ * Flags: --packages a,b (subset) | --record-packed (publish:npm:dry-run only) |
+ * --receipt (publish commands only; writes .artifacts/release-receipt.json).
  */
-import { assertPublicReleaseVersion, npmPublishTag } from '../lib/version.ts';
+import { assertPublicReleaseVersion, npmPublishTag, prereleaseChannel } from '../lib/version.ts';
 import { formatError } from '@openelement/element';
+import { compare } from 'semver';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { readdirSync, rmSync } from 'node:fs';
 import {
@@ -22,14 +24,28 @@ import {
   assertPackedDryRun,
   cleanPackedSource,
   packedDryRunDigest,
+  planPackedPublish,
+  publishedVersions,
   readPackedCandidate,
 } from './publish-npm-candidate.ts';
 import { deriveAllDependencies } from './npm-manifest-dependencies.ts';
+import { NpmViewError, npmView } from './npm-release-verifier.ts';
 import { packPackage } from './publish-npm-pack.ts';
 
 const COMMANDS = new Set(['pack', 'pack:dry-run', 'publish:npm', 'publish:npm:dry-run']);
 
-function selectPackages(all: PackageInfo[], names: readonly string[]): PackageInfo[] {
+export type PublishCommand = 'pack' | 'pack:dry-run' | 'publish:npm' | 'publish:npm:dry-run';
+
+export interface PublishOptions {
+  command: PublishCommand;
+  dryRun: boolean;
+  publish: boolean;
+  packages?: string[];
+  recordPacked: boolean;
+  receipt: boolean;
+}
+
+export function selectPackages(all: PackageInfo[], names: readonly string[]): PackageInfo[] {
   const shorts = new Map(all.map((pkg) => [pkg.name.replace('@openelement/', ''), pkg]));
   const selected = resolvePackageNames(names, shorts);
   return all.filter((pkg) => selected.has(pkg));
@@ -50,7 +66,7 @@ async function assertCleanWorktree(refusal: string): Promise<void> {
   if (dirty.length > 0) throw new Error(`${refusal}:\n${dirty.join('\n')}`);
 }
 
-function assertVersionConsistency(packages: PackageInfo[]): void {
+export function assertVersionConsistency(packages: PackageInfo[]): void {
   const versions = packagesByVersion(packages);
   if (versions.size <= 1) return;
   const lines = [...versions.entries()].map(
@@ -59,17 +75,120 @@ function assertVersionConsistency(packages: PackageInfo[]): void {
   throw new Error(`Package versions are not consistent:\n${lines.join('\n')}`);
 }
 
+/** Build one package's npm publish invocation without touching the registry. */
+export function npmPublishArgs(
+  tarball: string,
+  version: string,
+  options: { dryRun: boolean; githubActions?: boolean },
+): string[] {
+  const args = ['publish', tarball, '--access', 'public'];
+  if (options.dryRun) args.push('--dry-run');
+  else if (options.githubActions) args.push('--provenance');
+  if (version.includes('-')) args.push('--tag', npmPublishTag(version));
+  return args;
+}
+
+/**
+ * Dist-tags a publish advances. The 1.0 prerelease line rides `latest`; the
+ * alpha channel also advances `@alpha` like the former `candidateTags`.
+ */
+export function publishDistTags(version: string): string[] {
+  const channel = prereleaseChannel(version);
+  const primary = channel ? npmPublishTag(version) : 'latest';
+  return primary === 'latest' && channel === 'alpha' ? [primary, 'alpha'] : [primary];
+}
+
+/** Tags beyond npm publish's primary dist-tag target. */
+export function extraPublishTags(version: string): string[] {
+  return publishDistTags(version).slice(1);
+}
+
+export function distTagAddArgs(name: string, version: string, tag: string): string[] {
+  return ['dist-tag', 'add', `${name}@${version}`, tag];
+}
+
+export type DistTagMover = (name: string, version: string, tag: string) => Promise<void>;
+
+/** Read npm's current owner of a dist-tag; an absent tag/package (E404) reads as undefined. */
+export async function currentDistTag(
+  name: string,
+  tag: string,
+  query: (specifier: string, field: string) => Promise<string> = npmView,
+): Promise<string | undefined> {
+  try {
+    return await query(`${name}@${tag}`, 'version');
+  } catch (error) {
+    if (error instanceof NpmViewError && /\bE404\b/u.test(error.message)) return undefined;
+    throw error;
+  }
+}
+
+/** Add absent/older tags, skip an equal tag, and refuse moving a tag back to an older version. */
+export function planTagAdvance(
+  name: string,
+  tag: string,
+  current: string | undefined,
+  version: string,
+): 'add' | 'skip' {
+  if (current === undefined || current === '') return 'add';
+  const order = compare(current, version);
+  if (order > 0) {
+    throw new Error(
+      `${name} dist-tag ${tag} points to newer ${current}; refusing to move it back to ${version}`,
+    );
+  }
+  return order === 0 ? 'skip' : 'add';
+}
+
+/** Advance the additional channel tags after a publish or an already-published skip. */
+export async function ensureAdditionalDistTags(
+  pkg: Pick<PackageInfo, 'name' | 'version'>,
+  options: {
+    dryRun: boolean;
+    read: (name: string, tag: string) => Promise<string | undefined>;
+    move: DistTagMover;
+    log?: (line: string) => void;
+  },
+): Promise<string[]> {
+  if (options.dryRun) return [];
+  const moved: string[] = [];
+  for (const tag of extraPublishTags(pkg.version)) {
+    const current = await options.read(pkg.name, tag);
+    const action = planTagAdvance(pkg.name, tag, current, pkg.version);
+    if (action === 'skip') {
+      options.log?.(`[npm] ${pkg.name}@${pkg.version}: dist-tag ${tag} already at ${current}`);
+      continue;
+    }
+    await options.move(pkg.name, pkg.version, tag);
+    moved.push(tag);
+    options.log?.(
+      `[npm] ${pkg.name}@${pkg.version}: dist-tag ${tag} advanced${current ? ` from ${current}` : ''}`,
+    );
+  }
+  return moved;
+}
+
+async function moveDistTag(name: string, version: string, tag: string): Promise<void> {
+  await runCommand('npm', distTagAddArgs(name, version, tag));
+}
+
 async function publishPackage(pkg: PackageInfo, dryRun: boolean): Promise<void> {
   assertPublicReleaseVersion(pkg.version);
   const tarball = tarballPath(pkg);
   if (!dryRun && (await alreadyPublished(await readPackedCandidate(pkg)))) {
     console.log(`[npm] ${pkg.name}@${pkg.version} already published; skipping.`);
+    await ensureAdditionalDistTags(pkg, {
+      dryRun,
+      read: currentDistTag,
+      move: moveDistTag,
+      log: console.log,
+    });
     return;
   }
-  const args = ['publish', tarball, '--access', 'public'];
-  if (dryRun) args.push('--dry-run');
-  else if (process.env.GITHUB_ACTIONS === 'true') args.push('--provenance');
-  if (pkg.version.includes('-')) args.push('--tag', npmPublishTag(pkg.version));
+  const args = npmPublishArgs(tarball, pkg.version, {
+    dryRun,
+    githubActions: process.env.GITHUB_ACTIONS === 'true',
+  });
   try {
     await runCommand('npm', args);
   } catch (error) {
@@ -80,45 +199,88 @@ async function publishPackage(pkg: PackageInfo, dryRun: boolean): Promise<void> 
     ) {
       if (await alreadyPublished(await readPackedCandidate(pkg))) {
         console.log(`[npm] ${pkg.name}@${pkg.version} already published; skipping.`);
+        await ensureAdditionalDistTags(pkg, {
+          dryRun,
+          read: currentDistTag,
+          move: moveDistTag,
+          log: console.log,
+        });
         return;
       }
     }
     throw error;
   }
+  await ensureAdditionalDistTags(pkg, {
+    dryRun,
+    read: currentDistTag,
+    move: moveDistTag,
+    log: console.log,
+  });
 }
 
-function parseArgs() {
-  const command = process.argv[2] ?? '';
+export function parsePublishArgs(argv: readonly string[]): PublishOptions {
+  const [command = '', ...rest] = argv;
   if (!COMMANDS.has(command))
     throw new Error(
-      `Usage: node tools/release/publish-npm.ts ${[...COMMANDS].join('|')} [--packages a,b | --record-packed]`,
+      `Usage: node tools/release/publish-npm.ts ${[...COMMANDS].join('|')} [--packages a,b | --record-packed | --receipt]`,
     );
-  const flag = process.argv.findIndex(
-    (arg) => arg === '--packages' || arg.startsWith('--packages='),
-  );
   let packages: string[] | undefined;
-  if (flag !== -1) {
-    const raw = process.argv[flag]!;
-    const value = raw.includes('=') ? raw.slice('--packages='.length) : process.argv[flag + 1];
-    if (!value || value.startsWith('--'))
-      throw new Error('publish-npm: --packages needs a comma-separated package list.');
-    packages = value.split(',');
+  let recordPacked = false;
+  let receipt = false;
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index]!;
+    // `vp run`/pnpm may forward the conventional `--` separator.
+    if (arg === '--') continue;
+    if (arg === '--record-packed') {
+      recordPacked = true;
+      continue;
+    }
+    if (arg === '--receipt') {
+      receipt = true;
+      continue;
+    }
+    if (arg === '--packages' || arg.startsWith('--packages=')) {
+      if (packages !== undefined) throw new Error('publish-npm: --packages may be given once.');
+      const value = arg === '--packages' ? rest[index + 1] : arg.slice('--packages='.length);
+      if (arg === '--packages') index += 1;
+      if (!value || value.startsWith('--'))
+        throw new Error('publish-npm: --packages needs a comma-separated package list.');
+      packages = value.split(',');
+      continue;
+    }
+    throw new Error(`publish-npm: unknown argument '${arg}'.`);
   }
   return {
-    command,
+    command: command as PublishCommand,
     dryRun: command.endsWith(':dry-run'),
     publish: command.startsWith('publish:'),
     packages,
-    recordPacked: process.argv.includes('--record-packed'),
+    recordPacked,
+    receipt,
   };
 }
 
-async function main(): Promise<void> {
-  const { command, dryRun, publish, packages: selectedNames, recordPacked } = parseArgs();
-  const githubOutput = process.env.GITHUB_OUTPUT;
-  if (recordPacked && (command !== 'publish:npm:dry-run' || selectedNames || !githubOutput)) {
+/** Reject flag combinations that would blur a dry run, publish or receipt. */
+export function validatePublishArgs(
+  options: PublishOptions,
+  githubOutput: string | undefined,
+): void {
+  if (
+    options.recordPacked &&
+    (options.command !== 'publish:npm:dry-run' || options.packages !== undefined || !githubOutput)
+  ) {
     throw new Error('--record-packed needs a full publish:npm:dry-run and GITHUB_OUTPUT');
   }
+  if (options.receipt && !options.publish) {
+    throw new Error('--receipt is only valid with publish:npm or publish:npm:dry-run');
+  }
+}
+
+async function main(): Promise<void> {
+  const options = parsePublishArgs(process.argv.slice(2));
+  const { command, dryRun, publish, packages: selectedNames, recordPacked, receipt } = options;
+  const githubOutput = process.env.GITHUB_OUTPUT;
+  validatePublishArgs(options, githubOutput);
   const packedSource = recordPacked ? await cleanPackedSource(process.cwd()) : undefined;
   const allPackages = await readPackages();
   const packages = selectedNames
@@ -141,8 +303,25 @@ async function main(): Promise<void> {
     await Promise.all(packages.map((pkg) => packPackage(pkg, dependencyMap.get(pkg.name) ?? {})));
   }
 
+  let orderedPackages = packages;
+  if (publish && !dryRun) {
+    // A subset may publish only when every hard dependency is either selected
+    // for this run or already satisfies the packed range on npm.
+    const candidates = await Promise.all(packages.map(readPackedCandidate));
+    const plan = await planPackedPublish(candidates, publishedVersions);
+    const byName = new Map(packages.map((pkg) => [pkg.name, pkg]));
+    orderedPackages = [...plan.keys()].map((name) => {
+      const pkg = byName.get(name);
+      if (!pkg) throw new Error(`publish plan names an unselected package: ${name}`);
+      return pkg;
+    });
+    if (orderedPackages.length !== packages.length) {
+      throw new Error('publish plan does not cover the selected packages');
+    }
+  }
+
   if (publish) {
-    for (const pkg of packages) await publishPackage(pkg, dryRun);
+    for (const pkg of orderedPackages) await publishPackage(pkg, dryRun);
     if (recordPacked && githubOutput) {
       if ((await cleanPackedSource(process.cwd())) !== packedSource)
         throw new Error('Checkout changed during the publish dry-run');
@@ -151,12 +330,15 @@ async function main(): Promise<void> {
     }
   }
 
-  if (process.argv.includes('--receipt')) {
+  if (receipt) {
     await mkdir('.artifacts', { recursive: true });
     await writeFile(
       '.artifacts/release-receipt.json',
-      JSON.stringify({ command, packages: packages.map((pkg) => pkg.name), dryRun }, null, 2) +
-        '\n',
+      JSON.stringify(
+        { command, packages: orderedPackages.map((pkg) => pkg.name), dryRun },
+        null,
+        2,
+      ) + '\n',
     );
   }
   console.log(`[npm] ${command} complete. Tarballs:`);
