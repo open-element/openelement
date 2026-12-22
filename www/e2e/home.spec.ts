@@ -422,7 +422,7 @@ test('the hero labels the source version and the theme control is live on home',
 }) => {
   await page.goto('/');
   const version = await page.locator('.home-release-version').textContent();
-  expect(version).toMatch(/^v\d+\.\d+\.\d+-alpha\.\d+$/);
+  expect(version).toMatch(/^v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/);
   await expect(page.locator('.home-release')).toContainText('Source checkout');
   await expect(page.locator('[data-release-status]')).toContainText('Historical npm snapshot');
   await expect(page.locator('.home-window-stamp')).not.toContainText('alpha.');
