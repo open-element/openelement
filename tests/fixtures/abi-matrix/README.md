@@ -122,9 +122,6 @@ the observation and the rows that prove it.
 - `run-matrix.ts` — the four-cell orchestrator, evidence writer, UNRUN verdict.
 
 The tools TypeScript project checks both ABI drivers. The generated consumer
-apps use their own manifests and compiler settings.
-
-Unit tests for the lock/cache/expectation contract live in
-`tools/repo/component-abi-matrix.test.ts` (the `tools` vitest project); the four
-end-to-end cells are the matrix task itself because they need the registry, the
-pinned git history and real builds.
+apps use their own manifests and compiler settings. The Beta1 tools reduction
+retired the automated matrix runner and its unit tests; this fixture remains as
+historical evidence and is not part of the active gate.

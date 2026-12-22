@@ -36,7 +36,7 @@ Status values: **Met** means evidence exists in the repository or was verified t
 | OSPS-LE-02.01 | Source license meets OSI or FSF definition | Met | [LICENSE](../../LICENSE) is MIT, an OSI-approved license | None |
 | OSPS-LE-02.02 | Released-asset license meets OSI or FSF definition | Met | MIT; LICENSE present in every `packages/*/LICENSE` | None |
 | OSPS-LE-03.01 | License in a well-known repository location | Met | [LICENSE](../../LICENSE) at the repository root | None |
-| OSPS-LE-03.02 | License included with released assets | Met | `packages/*/LICENSE`; the package-graph gate requires `LICENSE` in each publish allowlist and on disk ([check-package-graph.ts](../../tools/release/check-package-graph.ts) lines 304, 395-408) | None |
+| OSPS-LE-03.02 | License included with released assets | Met | `packages/*/LICENSE` is present for every published package; npm always includes `LICENSE`, `README` and `package.json` in a packed tarball, and the six packed tarballs are exercised by the pack/publish dry-run | None |
 | OSPS-QA-01.01 | Source repository publicly readable at a static URL | Met | `github.com/open-element/openelement` is public with default branch `main` (verified through the GitHub API) | None |
 | OSPS-QA-01.02 | Publicly readable change history | Met | Public Git history on `main`; [CHANGELOG.md](../../CHANGELOG.md) aggregates user-visible changes | None |
 | OSPS-QA-02.01 | Repository lists direct dependencies | Met | [package.json](../../package.json), [pnpm-lock.yaml](../../pnpm-lock.yaml), [pnpm-workspace.yaml](../../pnpm-workspace.yaml) | None |

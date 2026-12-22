@@ -1,8 +1,8 @@
 # Architecture decisions
 
 The [architecture index](../architecture/README.md) links the current technical
-contracts. The ADR index lists each maintained decision once and
-`tools/repo/docs-index.ts` verifies the links and record status.
+contracts. The ADR index lists each maintained decision once; links and record
+status are maintained by hand and checked by markdownlint.
 
 `AMENDED` identifies a decision with a later amendment. A retained record that
 declares itself superseded, retired or executed must carry the matching index
@@ -41,7 +41,7 @@ annotation.
 - [ADR-0175-alpha16a-m07-decisions-and-current-view.md](./ADR-0175-alpha16a-m07-decisions-and-current-view.md)
 - [ADR-0176-alpha16-plan-amendments-registry.md](./ADR-0176-alpha16-plan-amendments-registry.md)
 - [ADR-0177-internal-artifact-resolution-subpaths.md](./ADR-0177-internal-artifact-resolution-subpaths.md) — AMENDED: the third `/internal/*` subpath `./internal/compiled/leaf-runtime` is named (2026-11-20), and the one written retirement condition now reads across the two surviving internal subpaths with this record as the single owner (`./internal/compiled/runtime` retired with its target module, ADR-0184, 2026-11-28)
-- [ADR-0178-release-line-qualification-anchor.md](./ADR-0178-release-line-qualification-anchor.md)
+- [ADR-0178-release-line-qualification-anchor.md](./ADR-0178-release-line-qualification-anchor.md) — SUPERSEDED: the published-consumer qualification tooling and release-line consumer matrix were retired by the Beta1 tools reduction (2026-12-22)
 - [ADR-0179-unix-philosophy-absorption.md](./ADR-0179-unix-philosophy-absorption.md)
 - [ADR-0180-function-component-lifecycle-intrinsics.md](./ADR-0180-function-component-lifecycle-intrinsics.md)
 - [ADR-0181-generated-element-ssr-and-retention.md](./ADR-0181-generated-element-ssr-and-retention.md)

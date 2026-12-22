@@ -181,7 +181,8 @@ export function createClientBuildPlugins(input: ClientBuildState): PluginOption[
     // it reads the emitted bundle and writes
     // dist/client/.vite/oe-browser-entry-graph.json. It has no hook that can
     // change the graph and no failure path that fails the build; the
-    // `tools/repo/check-browser-entry-graph.ts` checker judges the artifact.
+    // The Beta1 tools reduction retired the standalone checker; artifact
+    // fixtures still read this report-only graph.
     browserEntryGraphPlugin({
       root,
       outDir: clientOutDir,

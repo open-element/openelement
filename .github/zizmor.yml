@@ -3,8 +3,8 @@
 # line-scoped `dangerous-triggers` exception for autoflow-release.yml retired
 # with the trigger itself (Q-Release, 2026-10-13): the workflow no longer
 # carries `on: workflow_run`, its only trigger is workflow_dispatch, and the
-# explicit publish path is guarded in-file (ci-evidence + release-gate +
-# openelement-release environment approval).
+# explicit publish path is guarded in-file (dispatch-guard main/exact-SHA
+# preflight + release-gate + openelement-release environment approval).
 rules:
   self-repository:
     disable: true
