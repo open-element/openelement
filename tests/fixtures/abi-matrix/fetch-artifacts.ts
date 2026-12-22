@@ -210,17 +210,22 @@ export function describeCandidate(repoRoot: string, lock: MatrixLock): Candidate
     `patch:${sha256Bytes(diff)}`,
     ...untrackedFiles.map((file) => {
       const path = join(repoRoot, file);
-      const entry = lstatSync(path);
-      if (entry.isSymbolicLink()) {
-        return `symlink:${file}:${sha256Bytes(readlinkSync(path, { encoding: 'buffer' }))}`;
+      // A path stat followed by a path read can change between the two
+      // operations. Resolve a link directly; otherwise open the entry once
+      // without following a link and prove the opened descriptor is a regular
+      // file before hashing that same fd.
+      try {
+        const target = readlinkSync(path, { encoding: 'buffer' });
+        return `symlink:${file}:${sha256Bytes(target)}`;
+      } catch {
+        // Not a symbolic link; fall through to the descriptor read.
       }
-      if (!entry.isFile()) throw new CacheError(`unsupported candidate entry: ${file}`);
-      // A path re-checked with lstat and then read by name can change between
-      // the check and the read. Open the entry once without following a link,
-      // prove the opened descriptor is a regular file, and hash that same fd.
       let fd: number;
       try {
-        fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+        fd = openSync(
+          path,
+          fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | (fsConstants.O_NONBLOCK ?? 0),
+        );
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ELOOP') {
           throw new CacheError(`candidate entry changed into a symbolic link: ${file}`);
