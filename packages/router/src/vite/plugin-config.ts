@@ -88,6 +88,7 @@ function computeHeadExtras(options: FrameworkOptions, assets: HeadAssets): Criti
 }
 
 export interface OpenPluginState {
+  devPageError?: { path: string; code: string };
   /** The shared build context every phase reads and mutates. */
   readonly ctx: OpenElementBuildContext;
   readonly routeScanDiagnostics: RouteScanDiagnostics;

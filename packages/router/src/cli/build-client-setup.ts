@@ -471,7 +471,11 @@ export async function prepareClientBuild(
   const styleAssetRecords = new Map<string, StyleAssetRecord>();
   // One emission state for this build: the graph path and the server-rendered
   // discovery pass share it (S-C1.4 packed fix).
-  const styleAssetEmission = clientStyleAssetPlugin(ctx, styleAssetRecords);
+  const styleAssetEmission = clientStyleAssetPlugin(
+    ctx,
+    styleAssetRecords,
+    styleIntegration?.createCompilePlugins,
+  );
 
   return {
     ctx,

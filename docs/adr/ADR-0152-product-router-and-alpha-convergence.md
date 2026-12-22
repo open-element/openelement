@@ -1,6 +1,6 @@
 # ADR-0152: Element, Router, and the public 1.0 Alpha baseline
 
-- Status: ACCEPTED / AMENDED (2026-11-03; Lit retirement decision. 2026-11-08 owner ruling: zero-compatibility retirement, implementation authorized)
+- Status: ACCEPTED / AMENDED (2026-11-03; Lit retirement decision. 2026-11-08 owner ruling: zero-compatibility retirement, implementation authorized. 2026-12-22 Beta 1 application renderers, HTTP entry and package boundaries)
 - Supersedes: former 0.44 release topology, five-package boundary, and in-repository UI/application
   qualification
 - Preserves: ADR-0148, exact-SHA release trust, protected promotion, fresh verification, and human
@@ -130,10 +130,12 @@ limit) are the runtime's own WinterCG middleware, and the SSG prerender is the b
 static generator over the same dispatch — no `hono` import remains anywhere in `@openelement/router`
 source. `hono` is an optional peer of `@openelement/router`; the one adapter is
 `@openelement/router/hono` (`createHonoAdapter`), which mounts the entry's WinterCG handler
-inside a consumer's own Hono app and is the only module that resolves the peer. The dev server
-(`@hono/vite-dev-server`, itself an optional peer) and the Nitro production entry consume the
-entry's WinterCG exports (`openElementDevFetch` / `openElementHandler`) directly and need no
-hono. Every public authoring contract is unchanged: `@openelement/router/http` keeps its exact
+inside a consumer's own Hono app and is the only module that resolves the peer. The Nitro
+production entry and the built-in development listener (`packages/router/src/vite/dev-server.ts`,
+added by the 2026-12-22 amendment below) consume the entry's WinterCG export
+`openElementHandler` directly and need no hono; `@hono/vite-dev-server` and the dev-only
+`openElementDevFetch` / `GeneratedApp.devFetch` bridge are retired
+([ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md)). Every public authoring contract is unchanged: `@openelement/router/http` keeps its exact
 WinterCG shape, `_middleware.ts` and `middleware.use` remain `(request, next) => Response`, and
 Route Mode's matching core remains independent.
 
@@ -223,7 +225,7 @@ Decision:
 - This ruling authorizes removal only; it is not a release action and changes no
   version line.
 
-## Proposed amendment (2026-12-20) for Beta 1 application renderers
+## Amendment (2026-12-20; recorded 2026-12-22): Beta 1 application renderers and HTTP boundary
 
 Allow an application to use its own renderer for a complete document or
 one subtree, including server rendering and hydration with Lit. This extends
@@ -252,3 +254,10 @@ See the [Router import review](../architecture/beta1-plan.md#b1-01-router-compil
 and [packed consumer](../../tools/release/consumer-packaged-router.ts).
 Rollback restores the earlier app configuration, manifest, lock and built
 assets together. A Native application must retain its compatible Compiler.
+
+The public `@openelement/router/vite/http` and `@openelement/router/document`
+additions, the `speculation: 'headers'` option and the shared Protocol helper
+surface are recorded in [ADR-0202](./ADR-0202-beta1-http-entry-and-shared-protocol.md).
+The optional Element/Compiler peers, the removal of `@hono/vite-dev-server`, the
+built-in development listener and the Vite `>=8.1.7` floor are recorded in
+[ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).

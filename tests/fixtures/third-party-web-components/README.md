@@ -40,11 +40,15 @@ capability checks. The advisory T0 result also requires evidence from every
 selected engine. The single-engine fields retain the Chromium observations
 when available, otherwise those from the first selected engine.
 
-Ten representatives probe rendered text without JavaScript, `:defined`
+Eleven representatives probe rendered text without JavaScript, `:defined`
 styling, actual slot assignment and pre-upgrade host and child identity.
 Material uses named icon slots. The slotless `wc-lit-host` demonstrates
 host identity and styling independently. It cannot establish child identity
 or projection, so its hydration safety stays `null` and T0 stays unproved.
+The paired `wc-lit-projection` uses the same Lit render method with an
+additional named slot. Its authored label must remain visible without JS,
+keep the original child and appear in the actual assigned nodes after upgrade.
+The report retains both rows so the slotless control cannot earn T0.
 CEM metadata alone cannot establish T1 or T2.
 
 For Shoelace `sl-switch`, the [snapshot probe](./qualify-snapshot.ts)

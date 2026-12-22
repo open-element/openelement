@@ -51,7 +51,7 @@ describe('generated-element SVG subtrees', () => {
     // Both calls select the own-namespace assertion in the shared helper.
     expect(claim.split('assertElementInNamespace(').length - 1).toBe(1);
     expect(claim.split(`"${SVG_NS}"`).length - 1).toBe(1);
-    expect(claim.match(/= __oe_claimEl\(.*?, 1\);/g)).toHaveLength(2);
+    expect(claim.match(/= __oe_claimEl\(.*?, 1, __oe_host\.retained\);/g)).toHaveLength(2);
   });
 
   test('only parser-adjusted SVG names accept canonical mixed case', () => {

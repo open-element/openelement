@@ -66,14 +66,16 @@ test('published-consumer qualification rejects an unknown mode', () => {
   );
 });
 
-test('runtime-mode node-consumer manifest pins vite explicitly (router/vite needs it; an optional peer is never auto-installed)', () => {
+test('runtime-mode node-consumer manifest installs both optional peers explicitly (router/vite needs vite and the compiler; npm never auto-installs optional peers)', () => {
   const manifest = nodeConsumerManifest('1.0.0-alpha.8', '8.0.16');
   expect(manifest.dependencies).toEqual({
     '@openelement/element': '1.0.0-alpha.8',
     '@openelement/router': '1.0.0-alpha.8',
+    '@openelement/compiler': '1.0.0-alpha.8',
   });
-  // The `./vite` subpath top-level-imports vite; the published router declares
-  // it only as an optional peer, so the manifest must carry the canonical pin.
+  // The `./vite` subpath top-level-imports vite and @openelement/compiler; the
+  // published router declares both only as optional peers, so the manifest
+  // must carry the canonical vite pin and the released compiler version.
   expect(manifest.devDependencies.vite).toEqual('8.0.16');
 });
 
@@ -517,6 +519,39 @@ test('release line fails closed on a tag whose template pins no exact vite', asy
       'does not pin an exact vite version (devDependencies.vite=^8.0.0)',
     );
     expect(err.message).toContain('0.0.4');
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test('release line rejects a pre-Beta1 starter tag with an explicit historical diagnostic', async () => {
+  const { repo, git } = await scratchReleaseRepo();
+  try {
+    await writeFile(
+      join(repo, 'packages/create/templates/package.json.tmpl'),
+      JSON.stringify({
+        dependencies: { '@openelement/router': '>=0.44.0', '@openelement/element': '>=0.44.0' },
+        devDependencies: {
+          vite: '8.0.16',
+          '@hono/vite-dev-server': '>=0.25.3',
+          hono: '>=5.0.0',
+        },
+        overrides: { '@hono/vite-dev-server': { '@hono/node-server': '2.1.6' } },
+        resolutions: { '@hono/vite-dev-server/minimatch': '11.0.10' },
+      }),
+    );
+    git('commit', '-qam', 'pre-Beta1 starter shape');
+    git('tag', '0.44.0');
+    const err = await assertRejectsIncludes(
+      () => releaseLineStarterContract('0.44.0', repo),
+      Error,
+      'is a pre-Beta1 starter template',
+    );
+    expect(err.message).toContain('@hono/vite-dev-server');
+    expect(err.message).toContain('hono');
+    expect(err.message).toContain('npm overrides');
+    expect(err.message).toContain('Yarn resolutions');
+    expect(err.message).toContain('0.44.0');
   } finally {
     await rm(repo, { recursive: true, force: true });
   }

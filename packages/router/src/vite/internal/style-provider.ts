@@ -128,6 +128,14 @@ export interface StyleBuildIntegration {
    * for.
    */
   readonly sheetPlugins: Plugin[];
+  /**
+   * Create the engine's CSS transform plugins for the nested build that
+   * compiles AUTHORED `.css` edges (the client style-asset channel). A
+   * factory, not a shared array: the official peer keeps per-build resolver
+   * state and resolved config, so every nested compile must get its own
+   * plugin instances rather than reusing the outer document graph's.
+   */
+  readonly createCompilePlugins: () => Plugin[] | Promise<Plugin[]>;
   /** The component sheet's emission record. */
   readonly componentRecord: SheetFileNameRecord;
   /**
@@ -179,6 +187,7 @@ export async function createStyleBuildIntegration(
       componentRecord,
       documentRecord,
       graphPlugins: [],
+      createCompilePlugins: () => [],
       sheetPlugins: [
         generatedSheetsPlugin([
           {
@@ -223,6 +232,7 @@ export async function createStyleBuildIntegration(
     componentRecord,
     documentRecord: undefined,
     graphPlugins: [tailwindEntryPlugin(root, plan), ...(await tailwindPlugins())],
+    createCompilePlugins: () => tailwindPlugins(),
     sheetPlugins: [
       componentStyleSheetPlugin(root, plan, input.componentSheetCandidates, componentRecord),
     ],

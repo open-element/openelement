@@ -41,9 +41,20 @@ export async function probeSwitchSnapshot(
   // Only replay the pinned local fixture in a new registry, never request HTML.
   const page = await browser.newPage();
   try {
-    const snapshot = hostHtml.replace(
-      '>',
-      () => '><template shadowrootmode="open">' + shadow + '</template>',
+    // Let the browser parse the original host and serialize the template, so
+    // an attribute containing `>` cannot break the insertion.
+    const snapshot = await page.evaluate(
+      ({ html, shadowMarkup }: { html: string; shadowMarkup: string }) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const host = doc.querySelector('sl-switch');
+        if (!host) throw Error('Expected sl-switch host for snapshot replay');
+        const template = doc.createElement('template');
+        template.setAttribute('shadowrootmode', 'open');
+        template.innerHTML = shadowMarkup;
+        host.prepend(template);
+        return host.outerHTML;
+      },
+      { html: hostHtml, shadowMarkup: shadow },
     );
     await load(page, snapshot);
     const result = await page.evaluate(async (src) => {

@@ -4,8 +4,10 @@
  * The checker freezes the examples' release-gate truth: every example declares
  * `gated` or `manual` in `examples/README.md`, a manual example says so in its
  * own README, a gated row names an existing consumer, and every candidate
- * tarball reference names exactly the six retained packages at the current
- * source version (the drift the release bump used to leave behind).
+ * tarball reference names a retained package at the current source version
+ * (the drift the release bump used to leave behind). Canonical six-archive
+ * installs list all six; per-example `$version` walkthroughs may install the
+ * subset of retained packages they use.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -168,6 +170,31 @@ test('the complete candidate install set at the current version passes', async (
   });
   const report = await checkExamples(await scratchRoot(files));
   expect(report.violations).toEqual([]);
+});
+
+test('a $version walkthrough validates its retained-package subset at the current version', async () => {
+  const subset = [
+    TARBALLS[0]!.replace(PACKAGE_VERSION, '$version'),
+    TARBALLS[1]!.replace(PACKAGE_VERSION, '${version}'),
+  ];
+  const files = baseFiles({
+    'examples/beta/README.md': `# Beta\n\nnot part of the release gate\n\n${subset.join('\n')}\n`,
+  });
+  const report = await checkExamples(await scratchRoot(files));
+  expect(report.violations).toEqual([]);
+});
+
+test('a $version walkthrough still rejects a mistyped or non-roster tarball name', async () => {
+  const files = baseFiles({
+    'examples/beta/README.md':
+      '# Beta\n\nnot part of the release gate\n\n' +
+      'openelement-rotuer-$version.tgz\nopenelement-unknown-${version}.tgz\n',
+  });
+  const report = await checkExamples(await scratchRoot(files));
+  const violations = report.violations.join('\n');
+  expect(violations).toContain('openelement-rotuer-');
+  expect(violations).toContain('openelement-unknown-');
+  expect(violations).toContain('do not match the source version');
 });
 
 test('the parser ignores prose and malformed rows instead of guessing', () => {

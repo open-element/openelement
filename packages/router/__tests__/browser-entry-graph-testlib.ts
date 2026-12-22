@@ -9,7 +9,7 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { build as viteBuild } from 'vite';
@@ -325,4 +325,17 @@ export function runChecker(args: string[]): Promise<SubprocessResult> {
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.on('exit', (code) => resolve({ code, stdout, stderr }));
   });
+}
+
+// Read the bundler's tag-to-chunk attribution, independent of filename conventions.
+export async function islandChunks(root: string) {
+  const client = join(root, 'dist', 'client');
+  const graph = readGraphArtifact(await readFile(join(client, GRAPH_ASSET), 'utf8'), root);
+  const chunks = new Map<string, string>();
+  for (const { tag, chunkFile } of graph.islands) {
+    expect(chunks.has(tag), tag).toBe(false);
+    expect(existsSync(join(client, chunkFile)), chunkFile).toBe(true);
+    chunks.set(tag, chunkFile);
+  }
+  return chunks;
 }

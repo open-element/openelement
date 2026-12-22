@@ -11,6 +11,7 @@
  */
 
 import ts from 'typescript';
+import { PageClassificationCode } from './internal/ssg/page-classification.ts';
 import type { RouteEntry } from './framework.ts';
 import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';
 import type { ErrorPayload, Plugin, ViteDevServer } from 'vite';
@@ -246,7 +247,10 @@ export function createConfigureServerHook(
               recipeDirty = false;
               packageDirty = false;
               const sources = createScanPass(scanSourcesOf(state));
-              if (scanRoutesNow) await rescanRoutes(state, sources);
+              if (scanRoutesNow) {
+                state.devPageError = undefined;
+                await rescanRoutes(state, sources);
+              }
               if (closed) return;
               if (scanIslandsNow) await rescanIslands(state, sources);
               if (closed) return;
@@ -412,6 +416,19 @@ export function createConfigureServerHook(
               // last good descriptor.
               if (closed) return;
               patchedPage = 'reload';
+              if (
+                err instanceof Error &&
+                'code' in err &&
+                err.code === PageClassificationCode.UNCOMPILED_PAGE_FUNCTION &&
+                'pagePath' in err &&
+                typeof err.pagePath === 'string'
+              ) {
+                state.devPageError = { path: err.pagePath, code: err.code };
+                server.hot.send({
+                  type: 'error',
+                  err: { message: err.code + ': ' + err.message, stack: '' },
+                });
+              }
               reportRecoveryFailure(log, 'Descriptor rescan failed', err);
             })
             .finally(() => {

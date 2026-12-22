@@ -54,6 +54,7 @@ test.describe('ui dogfood SSR/DSD output', () => {
 
   test('/form emits open-input DSD with the form contract markup and the island entry', async ({
     request,
+    page,
   }) => {
     const response = await request.get('/form');
     expect(response.ok()).toBe(true);
@@ -70,11 +71,24 @@ test.describe('ui dogfood SSR/DSD output', () => {
     expect(html).toMatch(/<input\b[^>]*\bvalue="ada@example\.com"/);
     // The label + required marker are SSR'd inside the shadow template.
     expect(html).toContain('Username');
-    // Hydration delivery: the island client entry is injected.
-    expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/g)).toEqual([
-      expect.stringMatching(
-        /^<script type="module" src="\/client\/islands\/client-[\w-]{8}\.js" data-oe-islands="\*"><\/script>$/,
-      ),
+    // Hydration delivery: the island client entry is injected. Parse the
+    // serialized HTML in the browser instead of matching markup with a regex.
+    const scripts = await page.evaluate((markup: string) => {
+      const doc = new DOMParser().parseFromString(markup, 'text/html');
+      return [...doc.querySelectorAll('script')].map((script) => ({
+        type: script.getAttribute('type'),
+        src: script.getAttribute('src'),
+        islands: script.getAttribute('data-oe-islands'),
+        body: script.textContent,
+      }));
+    }, html);
+    expect(scripts).toEqual([
+      {
+        type: 'module',
+        src: expect.stringMatching(/^\/client\/islands\/client-[\w-]{8}\.js$/),
+        islands: '*',
+        body: '',
+      },
     ]);
   });
 

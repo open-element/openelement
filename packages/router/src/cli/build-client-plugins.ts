@@ -73,10 +73,13 @@ export function createClientBuildPlugins(input: ClientBuildState): PluginOption[
       name: 'open:island-activation-emission',
       buildStart() {
         for (const [id, activation] of activationModules) {
+          const kind = activation.direct ? 'island' : 'activate';
           this.emitFile({
             type: 'chunk',
             id,
-            name: `${activation.direct ? 'island' : 'activate'}-${activation.tags[0]}`,
+            // Document selections already identify their tags. Keep site-wide
+            // names for existing host scripts and per-component asset rules.
+            name: input.catalogue === 'document' ? kind : kind + '-' + activation.tags[0],
             preserveSignature: 'strict',
           });
         }

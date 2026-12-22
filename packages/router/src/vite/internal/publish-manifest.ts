@@ -24,7 +24,7 @@ import {
   SPECULATION_HEADERS,
 } from './paths.ts';
 import { previousOutputFile, rememberPublishOutput } from './publish-invocation.ts';
-import { cacheControlFor } from './static-cache.ts';
+import { cacheControlFor, REVALIDATE_CACHE_CONTROL } from './static-cache.ts';
 import {
   openCanonicalRegularFile,
   readCanonicalRegularFile,
@@ -116,6 +116,7 @@ export function publicTreePaths(root: string): string[] {
 function readPublishFile(
   root: string,
   path: string,
+  stable?: ReadonlySet<string>,
 ): { entry: PublishFile; bytes: Buffer; mode: number } {
   const file = resolve(root, path);
   if (
@@ -138,17 +139,26 @@ function readPublishFile(
       path,
       size: bytes.length,
       sha256: publicFileDigest(bytes),
-      cacheControl: cacheControlFor(path),
+      cacheControl: stable?.has(path) ? REVALIDATE_CACHE_CONTROL : cacheControlFor(path),
     },
     bytes,
     mode,
   };
 }
 
-function inventory(root: string): PublishFile[] {
+// A recorded policy may only narrow caching. Never promote a stable path
+// to immutable based on the manifest or a producer's assertion.
+function revalidated(files: Iterable<PublishFile>): Set<string> {
+  const paths = new Set<string>();
+  for (const file of files)
+    if (file.cacheControl === REVALIDATE_CACHE_CONTROL) paths.add(file.path);
+  return paths;
+}
+
+function inventory(root: string, stable: ReadonlySet<string>): PublishFile[] {
   const paths = publicTreePaths(root);
   const canonicalRoot = normalize(realpathSync(root));
-  return paths.map((path) => readPublishFile(canonicalRoot, path).entry);
+  return paths.map((path) => readPublishFile(canonicalRoot, path, stable).entry);
 }
 
 function serialize(complete: boolean, files: readonly PublishFile[], owner: string): string {
@@ -244,7 +254,12 @@ function stagedPublishOwner(manifest: string): string | undefined {
 export function writePublishOutput(
   outDir: string,
   publicPaths: Iterable<string>,
-  options: { complete?: boolean; invokingProject?: string; rememberOutput?: boolean } = {},
+  options: {
+    stable?: ReadonlySet<string>;
+    complete?: boolean;
+    invokingProject?: string;
+    rememberOutput?: boolean;
+  } = {},
 ): void {
   const complete = options.complete ?? true;
   const sourcePath = resolve(outDir);
@@ -267,14 +282,14 @@ export function writePublishOutput(
   const stage = mkdtempSync(`${publicDir}-stage-`);
   try {
     const files = [...new Set(publicPaths)].sort().map((path) => {
-      const { entry, bytes, mode } = readPublishFile(source, path);
+      const { entry, bytes, mode } = readPublishFile(source, path, options.stable);
       const target = join(stage, entry.path);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, bytes, { flag: 'wx', mode });
       return entry;
     });
     const expected = serialize(complete, files, owner);
-    if (serialize(complete, inventory(stage), owner) !== expected) {
+    if (serialize(complete, inventory(stage, revalidated(files)), owner) !== expected) {
       throw new Error('The public files changed while staging the build output');
     }
     rmSync(publicDir, { recursive: true, force: true });
@@ -410,7 +425,7 @@ export function checkPublishOutput(
           'sitemap/robots producer re-seals the record) and verify again.',
       );
     }
-    const files = inventory(root);
+    const files = inventory(root, revalidated(record.files));
     if (serialize(record.complete, files, record.owner) !== text) {
       throw new Error('Manifest differs from public output');
     }
@@ -428,7 +443,7 @@ export function checkPackagedPublicFiles(
   publicFiles: PublicFiles,
   emptyHostControlFile?: string,
 ): void {
-  const actual = inventory(root).filter(
+  const actual = inventory(root, revalidated(publicFiles.values())).filter(
     (file) => file.path !== emptyHostControlFile || file.size !== 0 || publicFiles.has(file.path),
   );
   if (serializeFiles(actual) !== serializeFiles([...publicFiles.values()])) {
@@ -474,6 +489,8 @@ export function finalizeStaticOutput(
       writeBuildOutputFile(source, headers, text.trimEnd() + '\n' + SPECULATION_HEADERS);
     }
   }
-  writePublishOutput(outDir, [...paths, ...additions]);
+  writePublishOutput(outDir, [...paths, ...additions], {
+    stable: new Set([...revalidated(files.values()), ...additions]),
+  });
   return checkPublishOutput(outDir).root;
 }

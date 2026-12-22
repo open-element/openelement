@@ -45,6 +45,62 @@ progress and all cards still marked to do. Use the IDs below to reconcile
 local evidence. For FULL-01, FULL-02 and their references in B1-02 and
 B1-03, the revised application scope below supersedes old toolkit wording.
 
+## Provenance and status
+
+**Status: not a frozen candidate and not a release acceptance.** This ledger is
+the Beta 1 implementation record. The original integration candidate it records
+is PR #1926 at `b548150741415d3e369aeae4c6729769e62bb45b` (one commit on base
+`a23c1cec4ef49839a489455c1138b3e092f8af44`), recorded on 2026-12-22
+(Asia/Shanghai). Review findings were addressed by follow-up commit(s) on this
+branch (see `git log` and the PR head). The committed-head status below
+documents `b54815074` as the review baseline; local verification of the
+follow-up tree is recorded in the PR description, and hosted checks on the
+current head remain the authority for merge and release qualification.
+
+**Committed-head status at `b54815074` (observed 2026-12-22 16:47 CST,
+GitHub Actions run `51012780975`):** required checks were **not green**.
+`lint` and `pack` passed; `test` failed in
+`packages/create/__tests__/starter-template.test.ts` (README exact-version pin),
+`e2e` failed in `www/e2e/registry-lookup.spec.ts` (stale `speculation` type
+assertion), and `CodeQL` reported 10 alerts (5 high, 4 medium, 1 note). The
+heavy qualification jobs (`e2e-full`, `bfcache`, `node-serve-smoke`,
+`packed-consumer-matrix`, `fresh-install`) were skipped. Locally,
+`pnpm exec vp run --no-cache check` passed. A direct full non-browser run
+reproduced the `create` failure; its 26 `www` missing-`www/dist` failures were
+a run-order artifact (the root `test` script runs `site:build` first), and the
+30 `www` test files / 234 tests passed after `site:build`. This is neither a
+green candidate nor final acceptance; B1-03 remains open, and each section
+names its own remaining limits.
+
+**Toolchain and commands.** Node `v24.18.0`, pnpm `12.8.1`, Vite `8.1.7`;
+browser evidence names Chromium `147.0.7727.15`, Firefox `148.0.2` and WebKit
+`26.4` unless a section states otherwise. The canonical entry points are in
+[the agent contract](../agent-contract.md): `pnpm exec vp run --no-cache check`,
+`pnpm exec vp run --no-cache test:node` (run `pnpm exec vp run --no-cache
+site:build` first when invoking `www` tests directly), `pnpm exec vp run
+--no-cache site:build`, and the per-example `node --test` commands in each
+example README. `node tools/repo/check-seams.ts` reported 235 seam rows at
+`b54815074`; earlier checkpoints that mention 230 seam rows are historical.
+Checkpoint sections name the relevant focused test files and package SHA-256
+digests.
+
+**Tree and checkpoint mapping.**
+
+| Evidence | Identity | What it can establish |
+| --- | --- | --- |
+| Base | `a23c1cec4ef49839a489455c1138b3e092f8af44` (`origin/main`) | Parent commit; its `test` and `e2e` CI jobs were green on 2026-12-17 |
+| Committed candidate | `b548150741415d3e369aeae4c6729769e62bb45b` (PR #1926) | The commit a reviewer can check out; head status above; local `check` pass; two deterministic regressions |
+| Follow-up fixes | commit(s) after `b54815074` on this PR branch | Address the review findings; local check and tests are rerun (see PR description); read hosted checks on that head before treating it as a candidate |
+| Historical checkpoint artifacts | Local uncommitted trees, including `3bb98dd7c3c517ae954dfb6830eb973f5478dea2` (not a commit object in this repository), with Alpha20 version labels and per-section package SHA-256 digests | Local implementation evidence only; it cannot be tied to a commit and does not qualify `b54815074` or any release |
+
+Claims that name a commit are checkable from that commit. Claims in the
+historical checkpoint sections that name only a local tree, local archives or
+an uncommitted working-tree run are retained as local history and must be
+re-run on the exact candidate SHA before being cited as merge or release
+evidence. Hosted CI, a published upgrade or rollback, hosted response headers
+and stream delivery, sustained memory, cloud application acceptance and
+independent verification of a frozen candidate remain open.
+
 ## Applications and ownership
 
 Use one quote and order workflow across published Alpha20, candidate Native,
@@ -3025,6 +3081,10 @@ archives. It measured package size only, with no browser JS saving.
 
 ### Verification checkpoints
 
+The checkpoints in this section are historical local runs at the trees named in
+[Provenance and status](#provenance-and-status), not one qualification run on
+`b54815074`. The committed-head status is recorded there.
+
 Before the URL and registry harness extension, the full source suite passed
 636 files with 6303 passes and two skips. The extended packed Element run
 passed separately. The CEM repack changed only UI. The six artifact
@@ -3108,7 +3168,7 @@ pages (850980 bytes English and 926068 bytes Chinese).
 
 The first root run exposed missing registry clauses and a guard referring
 to a new untracked test. Both form paths now run in the tracked form
-control suite. All 233 seam rows pass. Firefox also timed out waiting
+control suite. All 235 seam rows pass. Firefox also timed out waiting
 for the two dev component definitions before the stale stylesheet check.
 Three isolated Firefox runs and all 16 tests in that file passed without
 a timeout change. The full rerun passed 6337 tests across 635 files with
@@ -3288,8 +3348,8 @@ inherited Git variables during setup but reused them during candidate
 discovery. The tests now isolate both operations and restore the
 environment afterwards. The focused replay passed 98 tests.
 
-- The Node replay on local tree `3bb98dd7c3c517ae954dfb6830eb973f5478dea2` passed 6,345 tests
-  with two skips. All 233 seam rows passed with the temporary index.
+- The Node replay on local tree `3bb98dd7c3c517ae954dfb6830eb973f5478dea2` (a local uncommitted tree, not a commit in this repository; historical only) passed 6,345 tests
+  with two skips. All 235 seam rows passed with the temporary index.
   Seven package type checks, six artifact checks and all 189 Element
   browser tests passed. The request-time fixture passed 264 browser
   tests. Local Nitro Node and Workers runtime probes passed.
@@ -3489,9 +3549,11 @@ finishing late, failed publication and release, failed supplier, purge
 and a foreground request hitting the five-minute limit. Cold and expired
 requests in separate processes can still render concurrently.
 
-The [storage checks](../../examples/mixed-quote/app/check-storage.js),
-ISR and streaming checks passed twice (36 each, with and without exposed
-GC). The packed mixed consumer passed dev and start, including the
+The [storage checks](../../examples/mixed-quote/app/check-storage.js) (15 tests),
+[ISR checks](../../examples/mixed-quote/app/check-isr.js) (21 tests) and
+[streaming checks](../../examples/mixed-quote/app/check-stream.js) (7 tests) —
+43 checks in total — passed twice, with and without exposed GC. The packed
+mixed consumer passed dev and start, including the
 two-price rehearsal. Direct workerd 2026-11-23 discarded a reset orphan,
 preserved a surviving reader and served 12 stale requests with one
 refresh on restart. Hosted delivery and long-running load remain open.
@@ -3644,7 +3706,8 @@ in 92.55 seconds. Of 31,440 requests, 480 disconnected and 30,960
 returned matching HTML. Each round cancelled one orphan and completed
 two renders with no outstanding tasks or storage errors. Median first
 chunk and completion were 1.40 and 1,503 ms. The installed application
-passed 40 checks twice, with and without exposed GC. The mixed consumer
+passed 43 checks twice (15 storage, 21 ISR and 7 streaming), with and without
+exposed GC. The mixed consumer
 passed dev and start in all three engines. Direct workerd 2026-11-23
 passed the reset and surviving-reader checks and served 12 stale hits
 with one refresh after restart. The proxy distinction remains open.

@@ -360,6 +360,7 @@ export function buildPlugin(
       // --publish-partial) stages an INCOMPLETE record that every consumer
       // refuses until that pipeline's final producer re-seals it.
       writePublishOutput(outputDir, publicFiles, {
+        stable: new Set(authored),
         complete: !publishesPartialRecord(),
         invokingProject: invokingProject ?? config.root,
         rememberOutput: invokingProject !== undefined,

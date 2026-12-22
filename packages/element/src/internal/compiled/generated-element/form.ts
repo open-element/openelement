@@ -103,12 +103,16 @@ export class GeneratedElementForm {
     }
   }
 
-  #syncStates(): void {
-    const states = this.#controller.internals?.states;
+  #effectiveDisabledState(): boolean {
     const { disabled } = this.#mapping;
     const authorDisabled =
       disabled !== undefined && this.#host.readProperty(disabled.name) === true;
-    const effective = authorDisabled || this.#effectiveDisabled;
+    return authorDisabled || this.#effectiveDisabled;
+  }
+
+  #syncStates(): void {
+    const states = this.#controller.internals?.states;
+    const effective = this.#effectiveDisabledState();
     this.#syncControlDisabled(effective);
     if (states === undefined) return;
     if (effective) {
@@ -134,11 +138,17 @@ export class GeneratedElementForm {
   syncProperty(property: NormalizedProperty): void {
     if (this.#controller.internals === undefined) return;
     const { value, required, type, disabled } = this.#mapping;
+    if (property.name === disabled?.name) {
+      this.#syncStates();
+      return;
+    }
     if (property.name === value?.name) this.#syncValue();
     else if (property === required || property === type) this.#syncValidity();
-    else if (property.name === disabled?.name) this.#syncStates();
-    // A new branch can replace the control while its fieldset remains disabled.
-    else if (value === null && this.#effectiveDisabled) this.#syncControlDisabled(true);
+    // Any declared-property write can refresh the projection and replace the
+    // marked control (for example a branch on href, type or a variant). Apply
+    // the effective disabled state to whichever control now exists; both an
+    // authored disabled row and a fieldset lock must survive the replacement.
+    this.#syncControlDisabled(this.#effectiveDisabledState());
   }
 
   revalidateAfterProjection(firstClaim = false): void {
@@ -152,7 +162,7 @@ export class GeneratedElementForm {
         this.#host.writeValue(input.value);
       }
     }
-    if (this.#effectiveDisabled) this.#syncControlDisabled(true);
+    this.#syncControlDisabled(this.#effectiveDisabledState());
     if (this.#mapping.type !== undefined) this.#syncValidity();
   }
 

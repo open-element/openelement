@@ -254,8 +254,25 @@ running dev or build.
 
 ```bash
 npm install @openelement/element
-npm install --save-dev @openelement/compiler vite
+npm install --save-dev @openelement/compiler "vite@>=8.1.7 <9"
 ```
+
+### Upgrading from Alpha 20
+
+Update the Native compiler, Element, Router and any precompiled UI packages
+together. Keep the lockfile and deployable output of the last working build.
+Check `npm ls @openelement/compiler @openelement/element vite` in the build
+environment, then rebuild the application. An HTTP-only Lit app can omit
+Compiler and Element when it imports neither package.
+
+Upload new immutable assets before switching the HTML and server together.
+Keep the previous assets available to open tabs through the rollback window.
+Alpha 20 HTML references a stable client entry and an inline catalogue.
+The new HTML selects islands on a hashed module. Serving one generation's
+HTML with a different generation's entry can leave controls inactive.
+To roll back, restore the old HTML, server and matching stable files together.
+Test a cold visit, a cached revisit and an interaction in a tab opened
+before the switch. Verify the form still submits with scripts disabled.
 
 Note that the `./vite` and `./cli/*` tooling subpaths are **build-time**
 modules — run builds through the Node-hosted `openelement` bin
@@ -327,6 +344,21 @@ Run `oe dev` for development, then `oe build` and `oe start` for production.
 This entry uses explicit HTTP routes and ordinary document navigation. It
 does not scan Native route files. Keep server source out of the Vite public
 directory. Publish only `dist-public` as static assets.
+
+### Mounting below the origin root
+
+Set Vite `base: '/shop/'` to serve the application at `/shop/`. With
+`oe dev` and `oe start`, a request to `/shop/quotes?item=1` reaches the
+handler as `/quotes?item=1`. Keep prerender paths application-relative.
+Use `import.meta.env.BASE_URL + 'style.css'` for links and prefix your own
+form actions and redirects the same way. Client `?url` imports already include
+the base. When mounting the generated handler yourself, strip the prefix
+once and serve the public directory at that prefix.
+
+The HTTP build runs application Vite plugins for the SSR build as well.
+Scope browser-only plugins with Vite's `apply` hook. The adapter owns the
+server input and output. Both environments use the application's `define`,
+aliases, mode, environment directory and environment prefix.
 
 ### Browser modules per page
 

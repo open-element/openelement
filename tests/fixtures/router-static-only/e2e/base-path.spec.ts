@@ -25,7 +25,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { gzipSync } from 'node:zlib';
-import { browserGraph } from './browser-graph.ts';
+import { browserGraph, islandPattern } from './browser-graph.ts';
 
 const DIST = new URL('../dist/', import.meta.url);
 const CLIENT_ASSETS_DIR = new URL('client/assets/', DIST);
@@ -166,7 +166,7 @@ test('one external bootstrap selects route-local tags and replays a click before
   const requested = new Promise<void>((resolve) => {
     reached = resolve;
   });
-  await page.route('**/island-subpage-card-*.js', async (route) => {
+  await page.route(islandPattern('subpage-card'), async (route) => {
     reached();
     await blocked;
     await route.continue();
@@ -250,7 +250,7 @@ test('a failed activation remains inert and a fresh navigation can load it', asy
     window.addEventListener('vite:preloadError', () => performance.mark('activation-error'));
   });
   let failures = 0;
-  await page.route('**/island-subpage-card-*.js', async (route) => {
+  await page.route(islandPattern('subpage-card'), async (route) => {
     failures++;
     await route.abort();
   });
@@ -266,7 +266,7 @@ test('a failed activation remains inert and a fresh navigation can load it', asy
   expect(await page.evaluate(() => customElements.get('subpage-card'))).toBeUndefined();
   expect(await page.getByText('carded').isVisible()).toBe(true);
   expect(failures).toEqual(1);
-  await page.unroute('**/island-subpage-card-*.js');
+  await page.unroute(islandPattern('subpage-card'));
   await page.reload();
   await page.waitForFunction(() => !!customElements.get('subpage-card'));
   await page.getByRole('button', { name: 'Show generated child' }).click();

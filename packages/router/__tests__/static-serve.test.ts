@@ -121,6 +121,17 @@ test('staticFileCandidates: exact, /index.html, then .html', () => {
   expect(staticFileCandidates('/x y')).toEqual(['x y', 'x y/index.html', 'x y.html']);
 });
 
+test('staticFileCandidates: a long slash run stays linear (CodeQL js/polynomial-redos)', () => {
+  // `/\/+$/` retried at every slash in this run and took seconds; the linear
+  // trailing-slash scan keeps the same candidates without quadratic work.
+  const run = '/'.repeat(80_000);
+  const rel = `a${run}/leaf`;
+  const started = performance.now();
+  expect(staticFileCandidates(`/${rel}`)).toEqual([rel, `${rel}/index.html`, `${rel}.html`]);
+  expect(performance.now() - started).toBeLessThan(1_500);
+  expect(staticFileCandidates(`/a${run}`)).toEqual([`a${run}`, 'a/index.html']);
+});
+
 test('tryStatic serves files and refuses path escape', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-'));
   try {

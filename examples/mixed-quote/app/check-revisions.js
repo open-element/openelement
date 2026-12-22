@@ -5,11 +5,54 @@ import { publicQuote } from './quote-snapshot.js';
 import current from './dist/server/index.js';
 import candidate from './candidate/server/index.js';
 
+/**
+ * Remove HTML comments with a linear scan that follows the HTML tokenizer's
+ * comment endings (`<!-->`, `<!--->`, `-->` and `--!>`). An unterminated comment
+ * runs to the end of the document. The scan repeats until it finds no opener,
+ * because removing one comment can join its neighbours into a new `<!--`.
+ */
+function stripHtmlComments(html) {
+  let current = html;
+  for (;;) {
+    let out = '';
+    let index = 0;
+    let removed = false;
+    while (index < current.length) {
+      const start = current.indexOf('<!--', index);
+      if (start === -1) {
+        out += current.slice(index);
+        break;
+      }
+      removed = true;
+      out += current.slice(index, start);
+      const at = start + 4;
+      if (current.startsWith('>', at)) {
+        index = at + 1;
+        continue;
+      }
+      if (current.startsWith('->', at)) {
+        index = at + 2;
+        continue;
+      }
+      const normalEnd = current.indexOf('-->', at);
+      const bangEnd = current.indexOf('--!>', at);
+      if (normalEnd === -1 && bangEnd === -1) return out;
+      if (bangEnd !== -1 && (normalEnd === -1 || bangEnd < normalEnd)) {
+        index = bangEnd + 4;
+      } else {
+        index = normalEnd + 3;
+      }
+    }
+    if (!removed) return current;
+    current = out;
+  }
+}
+
 async function check(serve, path, total) {
   const response = await serve({ req: new Request('http://localhost' + path) });
   assert.equal(response.status, 200, path);
   const body = await response.text();
-  const html = body.replace(/<!--[\s\S]*?-->/g, '');
+  const html = stripHtmlComments(body);
   const totals = [...html.matchAll(/>Total: (\d+)</g)].map((match) => Number(match[1]));
   assert.deepEqual(totals, path.startsWith('/stream/') ? [total, total] : [total], path);
   return body;

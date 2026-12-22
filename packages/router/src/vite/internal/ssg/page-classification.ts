@@ -432,11 +432,14 @@ export function classifyPageRoute(
   }
   if (classification.kind === 'uncompiled-function') {
     const component = classification.name ? `function "${classification.name}"` : 'inline function';
-    throw buildError(
-      PageClassificationCode.UNCOMPILED_PAGE_FUNCTION,
-      `[openElement] page route ${route.path} (${route.filePath}): the ${component} passed to definePage has no generated server renderer. ` +
-        'Export a named function returning JSX in the route module and pass its name, for example ' +
-        'export function Page() { return <main />; } export default definePage(Page);',
+    throw Object.assign(
+      buildError(
+        PageClassificationCode.UNCOMPILED_PAGE_FUNCTION,
+        `[openElement] page route ${route.path} (${route.filePath}): the ${component} passed to definePage has no generated server renderer. ` +
+          'Export a named function returning JSX in the route module and pass its name, for example ' +
+          'export function Page() { return <main />; } export default definePage(Page);',
+      ),
+      { pagePath: route.path },
     );
   }
   if (classification.kind === 'unsupported-generated-page') {

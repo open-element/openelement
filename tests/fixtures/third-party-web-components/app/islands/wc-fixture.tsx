@@ -10,7 +10,7 @@
  * fixture: the qualifier only recognises the SSR form through
  * `<wc-fixture><template shadowrootmode` (a DSD template directly after the
  * host tag) and then reads every probe out of `wc-fixture.shadowRoot`. A light
- * root would fail the form check and move all eleven foreign hosts into the
+ * root would fail the form check and move all foreign hosts into the
  * page tree at once.
  *
  * `eventCount` keeps the class lane's `reflect: false, attribute: false` exactly:
@@ -144,6 +144,7 @@ export default function ThirdPartyWcFixture(props: { eventCount: number }) {
       <section id='interop-section'>
         <h2>Bidirectional</h2>
         <wc-lit-host></wc-lit-host>
+        <wc-lit-projection><span slot='label'>Lit nested label</span></wc-lit-projection>
       </section>
       <section id='fast-section'>
         <h2>FAST</h2>

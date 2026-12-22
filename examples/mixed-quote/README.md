@@ -429,3 +429,60 @@ client excludes identity, the Worker negotiates compression and the first
 quote may have to wait for the second. Check timing again behind any
 proxy. The second supplier starts on demand with a zero high water
 mark. An intermediary can request the tail before a browser reads it.
+
+## Measuring the installed server
+
+After building, run this in the isolated app directory.
+
+```sh
+QUOTE_LOAD_ROUNDS=12 node --expose-gc --test check-stream.js
+```
+
+Each round reads 1,000 complete mixed pages and 250 first chunks. It alternates
+reader cancellation with aborting a pending read. The output reports completed
+pages per second, median time to the first HTML chunk, and post-GC heap,
+external memory and RSS in bytes. Compare warmed rounds under the same Node
+version. These in-process timings exclude network and proxy buffering.
+
+## Minimal mixed page
+
+After the author build, try these three files in a copy of the installed app.
+The server uses a Lit template to render the label and an ordinary link.
+The generated Native element takes over the interaction in the browser.
+With scripts disabled, follow the link to get the next quantity.
+
+```js
+// vite.config.js
+import { httpApp } from '@openelement/router/vite/http';
+
+export default { plugins: [httpApp({ server: 'server.js', client: 'client.js' })] };
+```
+
+```js
+// server.js
+import { html, render } from '@lit-labs/ssr';
+import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
+import client from './client.js?url';
+
+export default async function ({ req }) {
+  const raw = new URL(req.url).searchParams.get('n');
+  const n = /^[1-9]\d?$/.test(raw) ? Number(raw) : 1;
+  const page = html`<html lang="en"><title>Quantity</title><main>
+    <h1>Quantity: ${n}</h1>
+    ${n < 99 ? html`<order-quantity quantity=${n}><a href=${'?n=' + (n + 1)}>Add one</a></order-quantity>` : ''}
+  </main><script type="module" src=${client}></script></html>`;
+  return new Response('<!doctype html>' + await collectResult(render(page)), {
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+```
+
+```js
+// client.js
+import Quantity from './quantity.js';
+
+document.addEventListener('quantity-change', ({ detail }) => {
+  location.search = '?n=' + detail;
+});
+customElements.define('order-quantity', Quantity);
+```

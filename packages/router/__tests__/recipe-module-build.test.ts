@@ -20,6 +20,7 @@
  *   naming both the module/line and the cycle chain.
  */
 
+import { islandChunks } from './browser-entry-graph-testlib.ts';
 import { once } from 'node:events';
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -156,12 +157,9 @@ async function createFixture(): Promise<string> {
 
 /** The emitted client island chunks' concatenated bytes (dev-readable markers). */
 async function islandChunkBytes(appDir: string, tag: string): Promise<string> {
-  const islandsDir = join(appDir, 'dist', 'client', 'islands');
-  const files = (await readdir(islandsDir)).filter(
-    (file) => file.startsWith(`island-${tag}-`) && file.endsWith('.js'),
-  );
-  expect(files.length, 'exactly one island chunk').toBe(1);
-  return readFile(join(islandsDir, files[0]!), 'utf8');
+  const file = (await islandChunks(appDir)).get(tag);
+  expect(file).toBeDefined();
+  return readFile(join(appDir, 'dist', 'client', file!), 'utf8');
 }
 
 /** The emitted SSR bundle text (dynamic route: the build keeps dist/server). */

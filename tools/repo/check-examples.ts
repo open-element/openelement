@@ -7,9 +7,12 @@
  *   - `examples/README.md` must declare every example `gated` or `manual`.
  *     A `gated` row must name an existing gate consumer; a `manual` row's own
  *     README must say the example is not part of the release gate.
- *   - Every candidate tarball reference must name exactly the six retained
- *     packages at the CURRENT source version, so a version bump cannot leave a
- *     reader with stale install commands.
+ *   - Every candidate tarball reference must name a retained package at the
+ *     CURRENT source version, so a version bump cannot leave a reader with
+ *     stale install commands. The canonical six-archive surface — literal
+ *     names or the `${candidate}` placeholder — must list all six; the
+ *     per-example `$version` / `${version}` walkthroughs may install the
+ *     subset of retained packages their app needs.
  *
  * The version expectation derives from `docs/release/release-state.json`
  * (`PACKAGE_VERSION`) and the one tarball-naming helper (`npmTarballName`):
@@ -56,6 +59,10 @@ export function expectedCandidateTarballs(): string[] {
 }
 
 const TARBALL_RE = /openelement-[a-z]+-[0-9][0-9A-Za-z.-]*\.tgz/gu;
+/** Placeholders the examples use for the current source version. */
+const VERSION_PLACEHOLDER_RE = /\$\{candidate\}|\$\{version\}|\$version\b/gu;
+/** The shell-variable spelling used by per-example subset installs. */
+const SHELL_VERSION_RE = /\$\{version\}|\$version\b/u;
 
 /** Text surfaces an example may document install commands in. */
 const TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
@@ -235,18 +242,25 @@ export async function checkExamples(root: string): Promise<ExamplesReport> {
   const expected = new Set(expectedCandidateTarballs());
   for (const file of await walkTextFiles(join(root, EXAMPLES_DIR))) {
     const content = await readFile(file, 'utf8');
-    const install = content.replaceAll('${candidate}', PACKAGE_VERSION);
+    const install = content.replaceAll(VERSION_PLACEHOLDER_RE, PACKAGE_VERSION);
     const referenced = new Set(install.match(TARBALL_RE) ?? []);
     if (referenced.size === 0) continue;
     const relativePath = join(EXAMPLES_DIR, file.slice(join(root, EXAMPLES_DIR).length + 1));
     const stale = [...referenced].filter((name) => !expected.has(name)).sort();
-    const missing = [...expected].filter((name) => !referenced.has(name)).sort();
     if (stale.length > 0) {
       violations.push(
         `${relativePath}: candidate tarball name(s) do not match the source version ` +
           `${PACKAGE_VERSION}: ${stale.join(', ')}`,
       );
     }
+    // The canonical six-archive install and literal versioned lists must name
+    // every retained package. A `$version` walkthrough documents only the
+    // archives that example installs; every name it does reference is still
+    // checked against the current roster above.
+    const requiresFullSet = !SHELL_VERSION_RE.test(content) || content.includes('${candidate}');
+    const missing = requiresFullSet
+      ? [...expected].filter((name) => !referenced.has(name)).sort()
+      : [];
     if (missing.length > 0) {
       violations.push(
         `${relativePath}: candidate install set is incomplete for ${PACKAGE_VERSION}: ` +

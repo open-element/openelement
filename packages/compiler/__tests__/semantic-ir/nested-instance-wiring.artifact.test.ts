@@ -425,7 +425,7 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     // boundaries before advancing the cursor and drops one temporary.
     expect(module).not.toContain('assertSafeUrlAttribute');
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '29be2fbc03ec1eb05980f631d6d728d0383e3241a7fa40bdde6258d0a3575437',
+      '1cd505e25a6514ee14a230a78526b38711df8872f9c72c07c75ee9e3468a07e4',
     );
     // A reachable root reference keeps the existing mount-cycle refusal, and the
     // marker adds no diagnostic: with and without the root marker the refusal is
@@ -450,7 +450,7 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(module).not.toContain('generatedElementLedger');
     expect(module).not.toContain('assertSafeUrlAttribute');
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      'fe70715ff0d5dbeea1d7ecce0c3d688c95159eae824e9ba45ae3a1277409a756',
+      '868d6f4118bb8c274b598c379628c249f120993f4df783a52e9044e653bc79d6',
     );
     // Hostless leaf (direct leaf tests) stays byte-identical to the pre-change
     // hostless emission too: no marker, no factory, no alias.

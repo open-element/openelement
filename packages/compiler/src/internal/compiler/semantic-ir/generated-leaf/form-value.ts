@@ -30,9 +30,23 @@ export function optionDependencies(
     if (record) dependencies.push(...(dependencyNames(state, record) ?? []));
   }
   function visit(child: FunctionModelNode) {
-    if (child.kind === 'list') add(child.items);
-    if (child.kind === 'fragment' || (child.kind === 'element' && child.tag === 'optgroup'))
+    if (child.kind === 'list') {
+      // The mapped collection can change the option set, while expressions in
+      // the template can change the value or label of an option that stays.
+      add(child.items);
+      child.template.forEach(visit);
+      return;
+    }
+    if (child.kind === 'condition') {
+      add(child.test);
+      child.consequent.forEach(visit);
+      child.alternate?.forEach(visit);
+      return;
+    }
+    if (child.kind === 'fragment' || (child.kind === 'element' && child.tag === 'optgroup')) {
       child.children.forEach(visit);
+      return;
+    }
     if (child.kind !== 'element' || child.tag !== 'option') return;
     const value = child.attributes.find((attr) => attr.name.toLowerCase() === 'value');
     if (value?.kind === 'dynamic') add(value.expression);

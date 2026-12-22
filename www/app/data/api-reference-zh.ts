@@ -473,7 +473,7 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/router/src/vite/internal/publish-manifest.ts#finalizeStaticOutput', '为 `oe build --publish-partial` 的输出补充文件，校验发布清单并返回可部署的根目录。'],
   ['packages/router/src/vite/internal/static-cache.ts#IMMUTABLE_CACHE_CONTROL', '允许缓存一年，仅适用于内容变化时 URL 也随之变化的哈希资源。'],
   ['packages/router/src/vite/internal/static-cache.ts#REVALIDATE_CACHE_CONTROL', '要求缓存每次复用固定 URL 的资源前都向源站验证，例如 HTML 页面和未加哈希的客户端入口。'],
-  ['packages/ui/src/theme-contract.ts#applyDocumentTheme', '更新文档根元素的 data-theme 和可用的 color-scheme。发生写入时返回 true。'],
+  ['packages/ui/src/theme-contract.ts#applyDocumentTheme', '只将 data-theme 写入文档根元素（html[data-theme] 的唯一写入者）；color-scheme 由外部样式表按 data-theme 映射，不写内联样式。发生写入时返回 true。'],
   ['packages/ui/src/theme-contract.ts#isSiteTheme', '判断值是否为 light 或 dark。'],
   ['packages/ui/src/theme-contract.ts#persistThemePreference', '保存主题偏好。存储不可用或写入失败时返回 false。'],
   ['packages/ui/src/theme-contract.ts#readThemePreference', '读取已保存的主题偏好。存储不可用或值无效时返回 system。'],

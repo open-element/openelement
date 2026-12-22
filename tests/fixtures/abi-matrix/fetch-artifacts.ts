@@ -30,9 +30,13 @@ import { spawnSync } from 'node:child_process';
 import { parseTarGz } from '../../../tools/lib/tarball-inspect.ts';
 import { createHash } from 'node:crypto';
 import {
+  closeSync,
+  constants as fsConstants,
   copyFileSync,
+  fstatSync,
   symlinkSync,
   lstatSync,
+  openSync,
   readlinkSync,
   existsSync,
   mkdirSync,
@@ -211,7 +215,25 @@ export function describeCandidate(repoRoot: string, lock: MatrixLock): Candidate
         return `symlink:${file}:${sha256Bytes(readlinkSync(path, { encoding: 'buffer' }))}`;
       }
       if (!entry.isFile()) throw new CacheError(`unsupported candidate entry: ${file}`);
-      const bytes = readFileSync(path);
+      // A path re-checked with lstat and then read by name can change between
+      // the check and the read. Open the entry once without following a link,
+      // prove the opened descriptor is a regular file, and hash that same fd.
+      let fd: number;
+      try {
+        fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ELOOP') {
+          throw new CacheError(`candidate entry changed into a symbolic link: ${file}`);
+        }
+        throw error;
+      }
+      let bytes: Buffer;
+      try {
+        if (!fstatSync(fd).isFile()) throw new CacheError(`unsupported candidate entry: ${file}`);
+        bytes = readFileSync(fd);
+      } finally {
+        closeSync(fd);
+      }
       return `untracked:${file}:${sha256Bytes(bytes)}`;
     }),
   ];

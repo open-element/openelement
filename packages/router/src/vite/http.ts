@@ -1,7 +1,7 @@
 /** Explicit request-time application. No Native scanner or compiler session. */
 import { existsSync } from 'node:fs';
-import { resolve, relative, isAbsolute, join } from 'pathe';
-import { build, type Plugin, type ResolvedConfig } from 'vite';
+import { resolve, relative, isAbsolute, join, normalize } from 'pathe';
+import { build, type UserConfig, type Plugin, type ResolvedConfig } from 'vite';
 import { prerenderHttpPages } from './internal/http-prerender.ts';
 import { devListener } from './dev-server.ts';
 import { publishCliProject } from './internal/publish-invocation.ts';
@@ -11,7 +11,7 @@ import {
   publishesPartialRecord,
   writePublishOutput,
 } from './internal/publish-manifest.ts';
-import { isPrivateArtifactRequest, type RequestTimeServerModule } from './internal/static-serve.ts';
+import type { RequestTimeServerModule } from './internal/static-serve.ts';
 import { realPathKey } from './internal/real-path-key.ts';
 import { normalizeModuleId } from './internal/module-id.ts';
 import { resolveBuildOutputPath, writeBuildOutputFile } from './internal/build-output-path.ts';
@@ -30,9 +30,40 @@ export interface HttpAppOptions {
 
 const empty = '\0open:http-empty';
 
+/**
+ * The filesystem path a dev-server URL names. `@fs` URLs are absolute; every
+ * other URL is relative to the project root. Undefined means malformed
+ * percent-encoding, which Vite answers with its normal 400 path.
+ */
+function devFilePath(root: string, pathname: string): string | undefined {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname.split(/[?#]/, 1)[0] || '/');
+  } catch {
+    return undefined;
+  }
+  const path = decoded.startsWith('/') ? decoded : '/' + decoded;
+  // Inspect the `@fs` form BEFORE normalizing the URL. A raw `@fs/../..`
+  // spelling is resolved by Vite against the filesystem root, while URL
+  // normalization in the middleware would erase the `@fs` prefix and hide
+  // that the request targets the same absolute file.
+  if (path.startsWith('/@fs/')) {
+    const rest = path.slice('/@fs/'.length);
+    return normalize(/^[A-Za-z]:[\\/]/.test(rest) || rest.startsWith('/') ? rest : '/' + rest);
+  }
+  return resolve(root, path.replace(/^\/+/, ''));
+}
+
+/** True when `child` is `parent` itself or lies below it. */
+function isWithin(parent: string, child: string): boolean {
+  const path = relative(parent, child);
+  return path === '' || (!path.startsWith('..') && !isAbsolute(path));
+}
+
 /** Run a request-time application through oe dev, build and start. */
 export function httpApp(options: HttpAppOptions): Plugin {
   let config: ResolvedConfig;
+  let application: UserConfig;
   let server: string;
   let client: string | undefined;
   const modules = new Map<string, string>();
@@ -45,14 +76,18 @@ export function httpApp(options: HttpAppOptions): Plugin {
     if (!entryPattern.test(path)) return;
     const key = realPathKey(path);
     const url = urls.get(key);
-    if (url) return 'export default ' + JSON.stringify(url);
+    if (url) return 'export default ' + JSON.stringify(config.base + url.slice(1));
     if (split || key === realPathKey(server))
       throw new Error('Undeclared HTTP client module: ' + id);
   }
   return {
     name: 'open:http-app',
     enforce: 'pre',
+    apply: (_, env) => !env.isSsrBuild,
     config(user) {
+      // Let Vite resolve the application again for SSR, without replaying its
+      // client output settings, resolved internal plugins or this adapter.
+      application = { ...user };
       const root = resolve(user.root ?? '.');
       server = resolve(root, options.server);
       client = typeof options.client === 'string' ? resolve(root, options.client) : undefined;
@@ -113,6 +148,8 @@ export function httpApp(options: HttpAppOptions): Plugin {
     },
     configResolved(resolved) {
       config = resolved;
+      if (!config.base.startsWith('/') || config.base.startsWith('//'))
+        throw new Error('HTTP applications require a same-origin absolute base path');
       if (config.publicDir) {
         const path = relative(realPathKey(config.publicDir), realPathKey(server));
         if (!isAbsolute(path) && path !== '..' && !path.startsWith('../'))
@@ -167,6 +204,23 @@ export function httpApp(options: HttpAppOptions): Plugin {
     },
     configureServer(dev) {
       const entry = '/' + relative(config.root, server);
+      // The built server bundle is private, but a top-level `server/` source
+      // directory is not: only the declared entry and `<outDir>/server` are
+      // protected. Vite can reach the output through both plain URLs and
+      // `/@fs/` spellings, so decide on the resolved file identity.
+      const out = resolve(config.root, config.build.outDir);
+      const privateOutput = resolve(out, 'server');
+      const protectedFiles = new Set([normalize(server), realPathKey(server)]);
+      const privateRoots = new Set([normalize(privateOutput), realPathKey(privateOutput)]);
+      const isProtectedPath = (pathname: string): boolean => {
+        const file = devFilePath(config.root, pathname);
+        if (file === undefined) return false;
+        for (const form of new Set([normalize(file), realPathKey(file)])) {
+          if (protectedFiles.has(form)) return true;
+          for (const root of privateRoots) if (isWithin(root, form)) return true;
+        }
+        return false;
+      };
       const serve = devListener(
         dev,
         entry,
@@ -178,14 +232,30 @@ export function httpApp(options: HttpAppOptions): Plugin {
         },
       );
       dev.middlewares.use((req, res, next) => {
-        const url = new URL(req.url ?? '/', 'http://localhost');
-        if (url.pathname === entry || isPrivateArtifactRequest(config.root, url.pathname)) {
+        const raw = req.url ?? '/';
+        const rawPath = raw.split(/[?#]/, 1)[0] || '/';
+        // `new URL('//host/path', base)` reads `host` as an authority, while
+        // Vite still serves that origin-form pathname. Keep both on the path.
+        const url = new URL(
+          raw.startsWith('//') ? '/' + raw.replace(/^\/+/, '') : raw,
+          'http://localhost',
+        );
+        if (!url.pathname.startsWith(config.base)) return next();
+        const path = url.pathname.slice(config.base.length - 1);
+        const rawClean = rawPath.startsWith('//') ? '/' + rawPath.replace(/^\/+/, '') : rawPath;
+        // Vite's transform middleware reads the raw request URL, whose `@fs`
+        // and `..` spelling `new URL` has already folded away. Check both
+        // forms so `/@fs/../../<outDir>/server/...` cannot bypass the guard.
+        const candidates = new Set<string>([path]);
+        if (rawClean.startsWith(config.base))
+          candidates.add(rawClean.slice(config.base.length - 1));
+        if (path === entry || [...candidates].some(isProtectedPath)) {
           res.statusCode = 404;
           res.end();
           return;
         }
-        if (client && url.pathname === '/client.js')
-          req.url = '/' + relative(config.root, client) + url.search;
+        if (client && path === '/client.js')
+          req.url = config.base + relative(config.root, client) + url.search;
         next();
       });
       return () => {
@@ -213,21 +283,31 @@ export function httpApp(options: HttpAppOptions): Plugin {
       const out = resolve(config.root, config.build.outDir);
       const dir = resolveBuildOutputPath(out, 'server', 'directory');
       const files = new Set(Object.keys(bundle));
-      if (config.build.copyPublicDir && config.publicDir && existsSync(config.publicDir))
-        for (const path of authoredPublicPaths(config.publicDir)) {
-          if (files.has(path)) this.error('Conflicting HTTP asset: ' + path);
-          files.add(path);
-        }
-      // Vite populates legacy esbuild defaults when resolving the dev optimizer.
-      // Passing them back as user options warns on every production build.
-      const { optimizeDeps: _devOptimizer, ...ssr } = config.ssr;
+      const stable = new Set(
+        config.build.copyPublicDir && config.publicDir && existsSync(config.publicDir)
+          ? authoredPublicPaths(config.publicDir)
+          : [],
+      );
+      for (const path of stable) {
+        if (files.has(path)) this.error('Conflicting HTTP asset: ' + path);
+        files.add(path);
+      }
+      const mounted = config.base !== '/';
+      const mountEntry = '\0open:http-mount';
       await build({
+        ...application,
         configFile: false,
         plugins: [
           {
             name: 'open:http-server-entry',
             enforce: 'pre',
-            load: (id) => clientUrl(id, emitted),
+            resolveId: (id) => (id === mountEntry ? id : undefined),
+            load(id) {
+              if (id !== mountEntry) return clientUrl(id, emitted);
+              const source = JSON.stringify(server);
+              return `export {default} from ${source}; export * from ${source};
+                export const openElementHttpBase = ${JSON.stringify(config.base)};`;
+            },
             generateBundle(_, output) {
               const entry = output['index.js'];
               if (entry?.type !== 'chunk' || !entry.exports.includes('default'))
@@ -243,25 +323,29 @@ export function httpApp(options: HttpAppOptions): Plugin {
               }
             },
           },
+          ...(application.plugins ?? []),
         ],
         root: config.root,
         mode: config.mode,
         logLevel: config.logLevel,
-        resolve: { alias: config.resolve.alias },
-        ssr,
+        base: config.base,
         build: {
-          ssr: server,
+          ssr: true,
           emitAssets: true,
           assetsDir: config.build.assetsDir,
           assetsInlineLimit: config.build.assetsInlineLimit,
           outDir: dir,
           copyPublicDir: false,
-          rolldownOptions: { output: { entryFileNames: 'index.js' } },
+          rolldownOptions: {
+            input: mounted ? mountEntry : server,
+            output: { entryFileNames: 'index.js' },
+          },
         },
       });
       const project = publishCliProject(config.plugins);
       if (options.prerender?.length) await prerenderHttpPages(out, options.prerender, files);
       writePublishOutput(out, files, {
+        stable,
         complete: !publishesPartialRecord(),
         invokingProject: project ?? config.root,
         rememberOutput: project !== undefined,

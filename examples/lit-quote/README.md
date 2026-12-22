@@ -92,3 +92,30 @@ HOST=127.0.0.1 PORT=4173 node .output/server/index.mjs
 
 Open `http://127.0.0.1:4173/edit`. The Nitro route passes the request to
 the same built handler. Only files in `dist-public` become static assets.
+
+## Minimal Lit page
+
+For a read-only page, use the installed app's dependencies with just these
+two files in a separate copy. Run `npm run dev` or `npm run build` followed by
+`npm start`. There is no browser entry.
+
+```js
+// vite.config.js
+import { httpApp } from '@openelement/router/vite/http';
+
+export default { plugins: [httpApp({ server: 'server.js' })] };
+```
+
+```js
+// server.js
+import { html, render } from '@lit-labs/ssr';
+import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
+
+export default async function ({ req }) {
+  const name = new URL(req.url).searchParams.get('name') || 'Notebook';
+  const page = html`<html lang="en"><title>Quote</title><main><h1>${name}</h1></main></html>`;
+  return new Response('<!doctype html>' + await collectResult(render(page)), {
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+```

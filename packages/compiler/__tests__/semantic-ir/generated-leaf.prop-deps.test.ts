@@ -29,7 +29,7 @@ function Row(props) { return <li>{props.text}</li>; }
 function C(props) { const label = signal('a'); return <Row text={label.value} />; }
 `).module!;
   expect(module).toContain(
-    'const __oe_childHost0 = { bindings: __oe_host.bindings, propDeps: [label], propDepsFor: __oe_host.propDepsFor?.child([["text", [label], []]]) };',
+    'const __oe_childHost0 = { bindings: __oe_host.bindings, propDeps: [label], propDepsFor: __oe_host.propDepsFor?.child([["text", [label], []]]), retained: __oe_host.retained };',
   );
 });
 

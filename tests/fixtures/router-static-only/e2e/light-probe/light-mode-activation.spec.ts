@@ -29,9 +29,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { browserGraph } from '../browser-graph.ts';
-
-const CHUNK_URL_PATTERN = '**/client/islands/island-open-light-probe-*.js';
+import { browserGraph, islandPattern } from '../browser-graph.ts';
 
 interface PreUpgradeRefs {
   host: Element;
@@ -73,7 +71,7 @@ test.describe('light-mode in-place activation', () => {
     const chunkGate = new Promise<void>((resolve) => {
       releaseChunk = resolve;
     });
-    await page.route(CHUNK_URL_PATTERN, async (route) => {
+    await page.route(islandPattern('open-light-probe'), async (route) => {
       chunkRequested = true;
       await chunkGate;
       await route.continue();

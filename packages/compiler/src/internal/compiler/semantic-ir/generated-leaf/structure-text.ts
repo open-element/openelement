@@ -26,8 +26,12 @@ import { diag } from './emission-text.ts';
  *   reset the context.
  * - In foreign content, text and children projections remain outside the
  *   admitted text boundary even though SVG elements can be claimed.
- * - Option labels retain text and comments. Keep direct dynamic text under
- *   select and optgroup outside the qualified contract.
+ * - Option labels retain direct text and comments. An element below an
+ *   `<option>` is outside the HTML option content model: parsers disagree on
+ *   whether it survives (Firefox drops a nested `<span>`), so a nested element
+ *   cannot be claimed. Direct text and dynamic text remain allowed; direct
+ *   dynamic text under select and optgroup stays outside the qualified
+ *   contract.
  *
  * A dynamic-text slot under one of these cannot carry the boundary pair; the
  * generator refuses the component with a source-located diagnostic instead of
@@ -77,7 +81,8 @@ export type TextParserContext =
         | 'noscript'
         | 'foreign'
         | 'foster'
-        | 'select';
+        | 'select'
+        | 'option-nested';
       readonly tag: string;
     };
 
@@ -86,7 +91,11 @@ type RestrictedTextParserContext = Exclude<TextParserContext, { readonly kind: '
 interface TextContextViolation {
   readonly node: FunctionModelNode;
   readonly context: RestrictedTextParserContext;
-  readonly detail: 'dynamic text' | 'static text' | 'a props.children projection';
+  readonly detail:
+    | 'dynamic text'
+    | 'static text'
+    | 'a nested element'
+    | 'a props.children projection';
 }
 
 interface TextContextWalker {
@@ -114,6 +123,11 @@ function textContextWalker(state: EmitState): TextContextWalker {
  * the refusal without accepting `<table>{x}</table>` or `<tr>{x}</tr>`.
  */
 export function textContextForChild(context: TextParserContext, tag: string): TextParserContext {
+  // Any element below an option is outside the HTML option content model;
+  // Firefox's "in select" parser drops it while Chromium/WebKit may keep it.
+  // Fail closed rather than let SSR bytes and the claim disagree.
+  if (context.kind === 'select' && context.tag === 'option')
+    return { kind: 'option-nested', tag: context.tag };
   if (context.kind === 'select' && tag === 'option') return { kind: 'select', tag };
   if (context.kind !== 'flow' && context.kind !== 'foster') return context;
   if (context.kind === 'foster') {
@@ -153,6 +167,8 @@ function textContextReason(context: TextParserContext): string {
       return `the HTML parser foster-parents non-whitespace text out of the table (current <${context.tag}>); the generated claim cannot find it in place`;
     case 'select':
       return 'in the select family, place dynamic text inside an option label';
+    case 'option-nested':
+      return 'the HTML option content model is text only; nested elements are kept or dropped differently across parsers (Firefox drops them, so the generated claim cannot match)';
     case 'flow':
       return 'this context exposes comments as Comment nodes';
   }
@@ -253,11 +269,10 @@ function findTextContextViolation(
       return { node, context, detail: 'a props.children projection' };
     }
     if (node.kind !== 'element') continue;
-    const found = findTextContextViolation(
-      node.children,
-      textContextForChild(context, node.tag),
-      walker,
-    );
+    const childContext = textContextForChild(context, node.tag);
+    if (childContext.kind === 'option-nested')
+      return { node, context: childContext, detail: 'a nested element' };
+    const found = findTextContextViolation(node.children, childContext, walker);
     if (found !== null) return found;
   }
   return null;

@@ -412,3 +412,17 @@ test('rejects replacement of generated rules during finalization', () => {
     }),
   ).toThrow(/rules changed/);
 });
+
+test('authored names resembling hashes stay revalidated through publication and packaging', () => {
+  const path = 'client/assets/user-settings.js';
+  mkdirSync(join(dist, 'client/assets'), { recursive: true });
+  writeFileSync(join(dist, path), 'first');
+  writePublishOutput(dist, [path], { complete: false, stable: new Set([path]) });
+  const root = finalizeStaticOutput(dist, (files) => {
+    expect(files.get(path)?.cacheControl).toBe('no-cache');
+    return [];
+  });
+  const { files } = checkPublishOutput(dist);
+  expect(files.get(path)?.cacheControl).toBe('no-cache');
+  checkPackagedPublicFiles(root, files);
+});

@@ -225,7 +225,8 @@ export async function assertUiLabBuildArtifacts(
   const islandsDir = join(starter, 'dist', 'client', 'islands');
   const islandFiles = existsSync(islandsDir) ? await readdir(islandsDir) : [];
   for (const tag of ['open-button', 'open-dialog', 'open-code-block']) {
-    if (!islandFiles.some((name) => name.startsWith(`island-${tag}`))) {
+    const chunk = graph.islands.find((row) => row.tag === tag)?.chunkFile;
+    if (!chunk || !islandFiles.some((name) => 'islands/' + name === chunk)) {
       throw new Error(
         `Packed UI appliance client build emitted no island-${tag} chunk ` +
           `(islands: ${islandFiles.join(', ')})`,

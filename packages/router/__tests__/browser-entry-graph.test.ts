@@ -98,7 +98,7 @@ test('T1 real router CLI build emits a normalized, MET browser-entry graph', asy
   expect(artifact.islands[0]!.moduleId).toMatch(
     /\.tmp-browser-entry-graph-[^/]+\/app\/islands\/probe-counter\.tsx$/u,
   );
-  expect(artifact.islands[0]!.chunkFile).toMatch(/^islands\/island-probe-counter/u);
+  expect(artifact.islands[0]!.chunkFile).toMatch(/^islands\/island-[\w-]{8}\.js$/u);
   expect(artifact.parsedModuleIds.length).toBeGreaterThan(0);
   // Every module id in the artifact is normalized (no raw absolute ids).
   for (const chunk of artifact.chunks) {

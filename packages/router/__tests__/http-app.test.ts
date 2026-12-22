@@ -1,4 +1,5 @@
 import { mkdtemp, realpath, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { build, createServer } from 'vite';
@@ -435,6 +436,251 @@ it('resolves declared client URLs per page without evaluating browser code on th
     await writeFile(join(root, 'public/app/editor.ts'), 'document.title="shadowed"');
     await expect(build(config())).rejects.toThrow(/conflicts with publicDir/);
     expect(() => checkPublishOutput(out)).toThrow();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps Vite application transforms, config and mount paths through production dispatch', async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oe-http-mount-'));
+  try {
+    await mkdir(join(root, 'env'));
+    await mkdir(join(root, 'public/client/assets'), { recursive: true });
+    await writeFile(join(root, 'public/client/assets/user-settings.js'), 'stable');
+    await writeFile(join(root, 'env/.env.quote'), 'APP_REGION=north');
+    await writeFile(join(root, 'entry.js'), 'console.log("browser")');
+    await writeFile(join(root, 'quote.css'), 'body{color:red}');
+    await writeFile(
+      join(root, 'server.js'),
+      `import url from './entry.js?url'
+ import token from 'virtual:quote'
+ export default async ({req})=>req.method==='POST'?new Response(await req.text()):Response.json([new URL(req.url).pathname, url, import.meta.env.BASE_URL, __BRAND__, import.meta.env.APP_REGION, token, 'REPLACE_ME'])`,
+    );
+    const options = () => ({
+      root,
+      configFile: false as const,
+      mode: 'quote',
+      envDir: 'env',
+      envPrefix: 'APP_',
+      base: '/sub/a/',
+      define: { __BRAND__: '"abc"' },
+      logLevel: 'silent' as const,
+      plugins: [
+        httpApp({ server: 'server.js', client: ['entry.js'], stylesheet: 'quote.css' }),
+        {
+          name: 'quote',
+          resolveId(id: string) {
+            if (id === 'virtual:quote') return '\0quote';
+          },
+          load(id: string) {
+            if (id === '\0quote') return 'export default 42';
+          },
+          transform(code: string, id: string) {
+            if (id.endsWith('/server.js')) return code.replace('REPLACE_ME', 'done');
+          },
+        },
+      ],
+    });
+    const verify = async (get: (path: string) => Promise<Response>) => {
+      const [path, url, ...values] = await (await get('/sub/a/edit')).json();
+      expect([path, ...values]).toEqual(['/edit', '/sub/a/', 'abc', 'north', 42, 'done']);
+      expect(url).toMatch(/^\/sub\/a\//);
+      expect(await (await get(url)).text()).toContain('browser');
+      expect(await (await get('/sub/a/style.css')).text()).toContain('color');
+    };
+    const dev = await createServer(options());
+    try {
+      await dev.listen();
+      await verify((path) =>
+        fetch(new URL(path, dev.resolvedUrls!.local[0]), {
+          headers: { accept: path.endsWith('.css') ? 'text/css' : '*/*' },
+        }),
+      );
+    } finally {
+      await dev.close();
+    }
+    await build(options());
+    const out = join(root, 'dist');
+    const serverMod = await importRequestTimeServer(join(out, 'server/index.js'));
+    const { root: distDir, files: publicFiles } = checkPublishOutput(out);
+    const get = (path: string) =>
+      dispatchRequest(new Request('http://localhost' + path), { distDir, publicFiles, serverMod });
+    await verify(get);
+    expect((await get('/edit')).status).toBe(404);
+    const post = await dispatchRequest(
+      new Request('http://localhost/sub/a/edit', { method: 'POST', body: 'draft' }),
+      { distDir, publicFiles, serverMod },
+    );
+    expect(await post.text()).toBe('draft');
+    expect(
+      [...publicFiles.values()].find((file) => file.path.startsWith('client/assets/page0-'))
+        ?.cacheControl,
+    ).toContain('immutable');
+    expect((await get('/sub/a/client/assets/user-settings.js')).headers.get('cache-control')).toBe(
+      'no-cache',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps server/ source modules reachable in dev while blocking the entry and private output', async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oe-http-server-dir-'));
+  try {
+    await mkdir(join(root, 'server'));
+    await writeFile(
+      join(root, 'server/app.ts'),
+      `import client from './client.ts?url'
+export default ()=>Response.json({client,secret:'server-private'})`,
+    );
+    await writeFile(
+      join(root, 'server/client.ts'),
+      `import {label} from './helper.ts'
+document.title=label`,
+    );
+    await writeFile(join(root, 'server/helper.ts'), "export const label='server-source-ok'");
+    const options = () => ({
+      root,
+      configFile: false as const,
+      logLevel: 'silent' as const,
+      plugins: [httpApp({ server: 'server/app.ts', client: ['server/client.ts'] })],
+    });
+    // Start from a build: the private output must stay unreachable in dev.
+    await build(options());
+    const out = join(root, 'dist');
+    const privateFile = join(out, 'server/index.js');
+    await readFile(privateFile, 'utf8');
+    const serverEntryFile = join(root, 'server/app.ts');
+    // Vite resolves the raw `@fs` remainder against the filesystem root; a
+    // leading `../..` keeps pointing at the same absolute file after the
+    // URL parser has folded it away for the middleware.
+    const traversal = (file: string) => '/@fs/../../' + file.replace(/^\/+/, '');
+    const dev = await createServer({ ...options(), server: { host: '127.0.0.1', port: 0 } });
+    try {
+      await dev.listen();
+      const base = dev.resolvedUrls!.local[0]!;
+      const page = await fetch(base);
+      expect(page.status).toBe(200);
+      expect(await page.json()).toEqual({ client: '/server/client.ts', secret: 'server-private' });
+      const client = await fetch(new URL('/server/client.ts', base));
+      expect(client.status).toBe(200);
+      const clientCode = await client.text();
+      expect(clientCode).toContain('/@vite/client');
+      expect(clientCode).toContain('/server/helper.ts');
+      const helper = await fetch(new URL('/server/helper.ts', base));
+      expect(helper.status).toBe(200);
+      expect(await helper.text()).toContain('server-source-ok');
+      for (const path of [`/server/app.ts`, `/@fs${serverEntryFile}`]) {
+        const response = await fetch(new URL(path, base));
+        expect(response.status, path).toBe(404);
+        expect(await response.text(), path).not.toContain('server-private');
+      }
+      for (const path of [
+        '/dist/server/index.js',
+        '/dist/server/index.js?import',
+        `/@fs${privateFile}`,
+        `/@fs${privateFile}?import`,
+        `/@fs/${privateFile}`,
+        '/%64ist/server/index.js',
+        '/dist/%73erver/index.js',
+      ]) {
+        const response = await fetch(new URL(path, base));
+        expect(response.status, path).toBe(404);
+        expect(await response.text(), path).not.toContain('server-private');
+      }
+      // `fetch(new URL(...))` normalizes dot segments before sending. Send the
+      // raw origin-form path instead, as a browser or proxy could.
+      const rawGet = (path: string) =>
+        new Promise<{ status: number; body: string }>((resolve, reject) => {
+          const target = new URL(base);
+          const req = httpRequest(
+            { hostname: target.hostname, port: target.port, path, method: 'GET' },
+            (res) => {
+              let body = '';
+              res.on('data', (chunk) => (body += chunk));
+              res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+            },
+          );
+          req.on('error', reject);
+          req.end();
+        });
+      for (const path of [traversal(privateFile), traversal(serverEntryFile)]) {
+        const response = await rawGet(path);
+        expect(response.status, path).toBe(404);
+        expect(response.body, path).not.toContain('server-private');
+      }
+    } finally {
+      await dev.close();
+    }
+    const published = checkPublishOutput(out);
+    const serverMod = await importRequestTimeServer(privateFile);
+    const production = await dispatchRequest(new Request('http://example.test/'), {
+      distDir: out,
+      publicFiles: published.files,
+      serverMod,
+    });
+    expect(production.status).toBe(200);
+    const payload = await production.json();
+    expect(payload.secret).toBe('server-private');
+    expect(payload.client).toMatch(/^\/client\/assets\/[\w-]+-[\w-]{8,}\.js$/);
+    expect(published.files.get(payload.client.slice(1))).toBeDefined();
+    expect(await readFile(join(published.root, payload.client.slice(1)), 'utf8')).toContain(
+      'server-source-ok',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('serves a single client module and its helper under server/ in dev', async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oe-http-single-server-'));
+  try {
+    await mkdir(join(root, 'server'));
+    await writeFile(
+      join(root, 'server/app.ts'),
+      `import client from './client.ts?url'
+export default ()=>Response.json({client})`,
+    );
+    await writeFile(
+      join(root, 'server/client.ts'),
+      `import {label} from './helper.ts'
+document.title=label`,
+    );
+    await writeFile(join(root, 'server/helper.ts'), "export const label='single-client-helper'");
+    const options = () => ({
+      root,
+      configFile: false as const,
+      logLevel: 'silent' as const,
+      plugins: [httpApp({ server: 'server/app.ts', client: 'server/client.ts' })],
+    });
+    const dev = await createServer({ ...options(), server: { host: '127.0.0.1', port: 0 } });
+    try {
+      await dev.listen();
+      const base = dev.resolvedUrls!.local[0]!;
+      expect(await (await fetch(base)).json()).toEqual({ client: '/client.js' });
+      const client = await fetch(new URL('/client.js', base));
+      expect(client.status).toBe(200);
+      const clientCode = await client.text();
+      expect(clientCode).toContain('/@vite/client');
+      expect(clientCode).toContain('/server/helper.ts');
+      const helper = await fetch(new URL('/server/helper.ts', base));
+      expect(helper.status).toBe(200);
+      expect(await helper.text()).toContain('single-client-helper');
+      expect((await fetch(new URL('/server/app.ts', base))).status).toBe(404);
+    } finally {
+      await dev.close();
+    }
+    await build(options());
+    const out = join(root, 'dist');
+    const serverMod = await importRequestTimeServer(join(out, 'server/index.js'));
+    const production = await dispatchRequest(new Request('http://example.test/'), {
+      distDir: out,
+      serverMod,
+    });
+    expect(await production.json()).toEqual({ client: '/client.js' });
+    expect(await readFile(join(checkPublishOutput(out).root, 'client.js'), 'utf8')).toContain(
+      'single-client-helper',
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

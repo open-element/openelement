@@ -59,7 +59,12 @@ function decodeRequestPath(pathname: string): string {
 /** Candidate file paths (relative to the static root) for a DECODED path. */
 function staticFileCandidatesFrom(decoded: string): string[] {
   const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
-  const trimmed = rel.replace(/\/+$/, '');
+  // Strip trailing slashes with a linear scan: `/\/+$/` retries at every slash
+  // position when the run is followed by a non-slash, making a long request
+  // path quadratic (CodeQL js/polynomial-redos).
+  let end = rel.length;
+  while (end > 0 && rel.charCodeAt(end - 1) === 47) end -= 1;
+  const trimmed = rel.slice(0, end);
   const candidates = [rel, `${trimmed}/index.html`];
   if (!rel.endsWith('/') && !rel.endsWith('.html')) candidates.push(`${rel}.html`);
   return [...new Set(candidates)];
@@ -298,6 +303,7 @@ export function tryErrorDocument(
  * takes a Nitro v3 event ({ req, env? }) and resolves to the Response.
  */
 export interface RequestTimeServerModule {
+  openElementHttpBase?: string;
   default?: (event: { req: Request; env?: Record<string, unknown> }) => Promise<Response>;
   isRequestTimePath?: (pathname: string) => boolean;
 }
@@ -332,6 +338,15 @@ export async function dispatchRequest(
 ): Promise<Response> {
   const { distDir, publicFiles, serverMod, env, onHandlerError } = options;
   const url = new URL(request.url);
+
+  // Vite strips the mount before calling the development handler. Keep
+  // production admission, static lookup and the Request on that same path.
+  const base = serverMod?.openElementHttpBase;
+  if (base) {
+    if (!url.pathname.startsWith(base)) return new Response('Not Found', { status: 404 });
+    url.pathname = url.pathname.slice(base.length - 1);
+    request = new Request(url, request);
+  }
 
   // Malformed-% parity (M-R7): the static layer answers a malformed
   // percent-encoding with 400 (tryStatic below), while route params

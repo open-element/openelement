@@ -200,6 +200,10 @@ export function createClientBuildConfig(
                   if (id.includes('node_modules/preact') || id.includes('/preact/')) {
                     return 'preact';
                   }
+                  // Document activations already have explicit lazy edges. A
+                  // recursive manual group can pull shared helpers into a host
+                  // chunk, forcing unrelated pages to fetch its code and CSS.
+                  if (state.catalogue === 'document') return null;
                   if (id.includes(`/${islandsDir}/`)) {
                     // Extension list contract: mirrors
                     // resolve.extensions below and scanIslands

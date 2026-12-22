@@ -23,6 +23,7 @@
  *     joined chunk URLs.
  */
 
+import { islandChunks } from './browser-entry-graph-testlib.ts';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
@@ -465,14 +466,12 @@ afterAll(async () => {
 
 test('external consumer in a path with spaces: local and package islands each emit one chunk', async () => {
   const distDir = join(fixture.appDir, 'dist');
-  const clientIslands = await readdir(join(distDir, 'client', 'islands'));
-  // The local island chunk (named by the islandsDir rule) and the package
-  // island chunk (named by the resolved module identity through the build's
-  // own resolver) both exist.
-  const counterChunk = clientIslands.find((file) => file.startsWith('island-oe-proof-counter'));
-  const calloutChunk = clientIslands.find((file) => file.startsWith('island-open-button'));
-  expect(counterChunk, `client islands: ${clientIslands.join(', ')}`).toBeTruthy();
-  expect(calloutChunk, `client islands: ${clientIslands.join(', ')}`).toBeTruthy();
+  const chunks = await islandChunks(fixture.appDir);
+  const counterChunk = chunks.get('oe-proof-counter');
+  const calloutChunk = chunks.get('open-button');
+  expect(counterChunk).toBeDefined();
+  expect(calloutChunk).toBeDefined();
+  expect(calloutChunk).not.toBe(counterChunk);
 
   // The per-page island manifest carries the joined chunk URLs — the client
   // asset manifest's identity join, made visible in the deployable tree.
@@ -489,13 +488,12 @@ test('external consumer in a path with spaces: local and package islands each em
   });
   const counterEntry = entries.find((entry) => entry.tagName === 'oe-proof-counter');
   const calloutEntry = entries.find((entry) => entry.tagName === 'open-button');
-  expect(counterEntry?.chunkUrl).toEqual(`/client/islands/${counterChunk}`);
-  expect(calloutEntry?.chunkUrl).toEqual(`/client/islands/${calloutChunk}`);
+  expect(counterEntry?.chunkUrl).toEqual(`/client/${counterChunk}`);
+  expect(calloutEntry?.chunkUrl).toEqual(`/client/${calloutChunk}`);
 });
 
 test('external consumer: the client chunk bundles the browser condition and the alias target', async () => {
   const distDir = join(fixture.appDir, 'dist');
-  const clientIslands = await readdir(join(distDir, 'client', 'islands'));
   // Single-chunk read, as before the executor-split experiment (withdrawn in
   // 07963b738 — this assertion was not rolled back with it). The pre-split
   // layout is back: the counter island's own chunk IS the whole static closure of
@@ -503,8 +501,8 @@ test('external consumer: the client chunk bundles the browser condition and the 
   // chunk — the assertions judge the client graph's CONTENT, and reading one
   // chunk is the honest unit for a one-importer static edge. Only the counter
   // imports these marker modules, so the test reads its complete static closure.
-  const counterChunk = clientIslands.find((file) => file.startsWith('island-oe-proof-counter'))!;
-  const code = await readFile(join(distDir, 'client', 'islands', counterChunk), 'utf8');
+  const counterChunk = (await islandChunks(fixture.appDir)).get('oe-proof-counter')!;
+  const code = await readFile(join(distDir, 'client', counterChunk), 'utf8');
   // The browser-condition target of @acme/conditions was bundled (not the
   // import or require target), and the user alias resolved into the chunk.
   expect(code).toContain('condition-browser-target');

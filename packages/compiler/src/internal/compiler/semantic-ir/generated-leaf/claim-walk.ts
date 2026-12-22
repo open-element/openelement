@@ -18,6 +18,7 @@
 
 import { emitFormSetter, formValue, optionDependencies } from './form-value.ts';
 import { svgLocalName } from '../../semantic-core/svg-names.ts';
+import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
 import { runtimeSignalTracking } from './runtime-signal-slot.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
@@ -252,7 +253,11 @@ export function emitClaimInto(
           if (formSetter)
             afterOptions.push(() =>
               emitClaimSlot(state, options, attribute.span, () =>
-                push(state, `${formSetter}(${JSON.stringify(attribute.value)});`, attribute.span),
+                push(
+                  state,
+                  `${formSetter}(${quoteGeneratedJavaScriptValue(attribute.value)});`,
+                  attribute.span,
+                ),
               ),
             );
           continue;

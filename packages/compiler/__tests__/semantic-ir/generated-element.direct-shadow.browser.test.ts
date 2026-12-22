@@ -48,6 +48,26 @@ export default function MixedGeneric(props: { label: string }) {
 }
 `;
 
+const retainedChildSource = `
+import { defineIslandConfig } from '@openelement/router';
+import { signal } from '@openelement/element';
+export const openElement = defineIslandConfig({ root: 'shadow' });
+function Child() {
+  return <button id="child" onClick={({ currentTarget }: Event) => {
+    (currentTarget as HTMLElement).title = 'hit';
+  }}>hit</button>;
+}
+export default function RetainedParent() {
+  const count = signal(0);
+  return <section>
+    <Child />
+    <button id="plain">plain</button>
+    <button id="own" onClick={() => count.value++}>own:{count.value}</button>
+    <output>{count.value}</output>
+  </section>;
+}
+`;
+
 interface Bundle {
   readonly file: string;
   readonly code: string;
@@ -60,6 +80,7 @@ declare global {
       Counter: CustomElementConstructor;
       Timer: CustomElementConstructor;
       Generic: CustomElementConstructor;
+      RetainedParent: CustomElementConstructor;
       Reentrant: CustomElementConstructor;
       reentrantSsr: () => string;
       counterRecipe: (
@@ -78,6 +99,7 @@ declare global {
         styles: string[],
       ) => string;
       genericSsr: () => string;
+      retainedSsr: () => string;
       installCapture: typeof import('../../../element/src/document-services.ts').ensurePreHydrationClickCapture;
     };
   }
@@ -138,6 +160,7 @@ beforeAll(async () => {
   const counter = starter('my-counter');
   const timer = starter('live-timer');
   const generic = compile('oe-mixed-generic', genericSource);
+  const retainedChild = compile('oe-retained-parent', retainedChildSource);
   expect(counter).toContain(DIRECT);
   expect(timer).toContain(DIRECT);
   expect(counter).toContain('  mount: MyCounter__mount,');
@@ -148,6 +171,7 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'counter.js'), counter);
   writeFileSync(join(dir, 'timer.js'), timer);
   writeFileSync(join(dir, 'generic.js'), generic);
+  writeFileSync(join(dir, 'retained-child.js'), retainedChild);
   writeFileSync(
     join(dir, 'timer-sheet.ts'),
     `
@@ -167,6 +191,7 @@ beforeAll(async () => {
   mixed = await bundle('mixed', [
     ...shared,
     "export { default as Generic, MixedGeneric__ssrHost as genericSsr } from './generic.js';",
+    "export { default as RetainedParent, RetainedParent__ssrHost as retainedSsr } from './retained-child.js';",
     "export { createMyCounterRecipe as counterRecipe } from './counter.js';",
     `export { LifetimeScope as Owner } from ${JSON.stringify(lifetime)};`,
   ]);
@@ -719,5 +744,84 @@ test('reconnect preserves appended attributes on retained controls while first c
     titles: ['hit', 'hit'],
     count: '2',
     label: 'default:2',
+  });
+});
+
+test('reconnect preserves listener-appended attributes on a child component claim', async () => {
+  await using page = await browser.newPage();
+  await page.route('https://oe-direct.test/**', (route) => route.fulfill({ body: '' }));
+  await page.goto('https://oe-direct.test/');
+  await page.addScriptTag({ path: mixed.file });
+  const result = await page.evaluate(() => {
+    const { RetainedParent, retainedSsr } = window.__oeDirect;
+    const errors: string[] = [];
+    window.addEventListener('error', (event) => {
+      errors.push(event.message);
+      event.preventDefault();
+    });
+    const frame = document.createElement('div');
+    frame.setHTMLUnsafe(retainedSsr());
+    customElements.define('oe-retained-parent', RetainedParent);
+    document.body.append(frame);
+    const host = frame.querySelector('oe-retained-parent')!;
+    const root = host.shadowRoot!;
+    const child = root.querySelector('#child') as HTMLButtonElement;
+    const plain = root.querySelector('#plain') as HTMLButtonElement;
+    const own = root.querySelector('#own') as HTMLButtonElement;
+    const output = root.querySelector('output')!;
+    plain.addEventListener('click', () => {
+      plain.title = 'imperative';
+    });
+    const snapshot = () => ({
+      childTitle: child.title,
+      plainTitle: plain.title,
+      ownText: own.textContent,
+      output: output.textContent,
+      errors: errors.splice(0),
+    });
+    child.click();
+    plain.click();
+    own.click();
+    const first = snapshot();
+    frame.remove();
+    document.body.append(frame);
+    const afterReconnect = snapshot();
+    child.click();
+    plain.click();
+    own.click();
+    const live = snapshot();
+    frame.remove();
+    return {
+      first,
+      afterReconnect,
+      live,
+      sameChild: root.querySelector('#child') === child,
+      samePlain: root.querySelector('#plain') === plain,
+    };
+  });
+  expect(result).toEqual({
+    first: {
+      childTitle: 'hit',
+      plainTitle: 'imperative',
+      ownText: 'own:1',
+      output: '1',
+      errors: [],
+    },
+    afterReconnect: {
+      childTitle: 'hit',
+      plainTitle: 'imperative',
+      ownText: 'own:1',
+      output: '1',
+      errors: [],
+    },
+    live: {
+      childTitle: 'hit',
+      plainTitle: 'imperative',
+      ownText: 'own:2',
+      output: '2',
+      errors: [],
+    },
+    sameChild: true,
+    samePlain: true,
   });
 });

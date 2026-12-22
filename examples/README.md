@@ -27,7 +27,7 @@ Open the URL printed by Vite. Edit [counter.tsx](./standalone-vite/counter.tsx) 
 
 ## Package versions and checks
 
-Standalone Vite uses the published Element and Compiler versions pinned in its package.json. Order editor and Quote use the [six local candidate archives](./quote/README.md). Install the tarballs together so the app resolves one version throughout.
+Standalone Vite uses the published Element and Compiler versions pinned in its package.json. Order editor and Quote use the [six local candidate archives](./quote/README.md); the other walkthroughs install the subset they need from the same pack run. Install the tarballs together so the app resolves one version throughout.
 
 | Example | Release gate | Evidence |
 | --- | --- | --- |

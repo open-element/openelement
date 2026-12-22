@@ -181,6 +181,7 @@ export async function verifyBrowser(
     const expectedTags = [
       'wc-lit-counter',
       'wc-lit-host',
+      'wc-lit-projection',
       'wc-fixture',
       'wc-open-child',
       'wc-native-badge',
@@ -532,6 +533,7 @@ export async function verifyBrowser(
           event: 'lit-count',
         }),
         'wc-lit-host': probe('wc-lit-host'),
+        'wc-lit-projection': probe('wc-lit-projection', { slot: 'Lit nested label' }),
         'sl-button': probe('sl-button', {
           slot: 'Shoelace Button',
           attributeProperty: slButton.variant === 'primary',

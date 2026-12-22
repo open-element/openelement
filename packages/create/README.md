@@ -15,6 +15,8 @@ Its lifecycle scripts are plain Node commands and the manifest has no
 npm create @openelement my-app
 ```
 
+To reproduce the published Alpha 20 starter, run `npm create @openelement@1.0.0-alpha.20 my-app`.
+
 The CLI installs dependencies with the invoking package manager, so the command
 above uses npm even when pnpm is on `PATH`. On a direct CLI invocation with no
 package manager identified, it checks `PATH` in pnpm, npm, yarn, bun order. You

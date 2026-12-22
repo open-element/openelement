@@ -92,6 +92,9 @@ export function emitChildInstance(
   const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
   const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
   const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
+  // A child component claims inside the same retained root as its parent, so
+  // its claim host must see the root's owned nodes for suffix tolerance.
+  const retainedField = `, retained: ${state.hostVar}.retained`;
   const site = { hostVar, scopeVar, nodesVar };
   const retention = state.retention;
   const siteKey = retention?.retainedRefs.has(node) ? siteKeyLiteral(span) : null;
@@ -119,13 +122,13 @@ export function emitChildInstance(
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
     push(
       state,
-      `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)}${namespace}${registry} };`,
+      `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)}${retainedField}${namespace}${registry} };`,
       span,
     );
   } else {
     push(
       state,
-      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${namespace}${registry} };`,
+      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${retainedField}${namespace}${registry} };`,
       span,
     );
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);

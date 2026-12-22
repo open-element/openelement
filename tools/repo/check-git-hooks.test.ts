@@ -44,7 +44,9 @@ function commitInScratchRepo(identity: { name: string; email: string }): {
     // A scratch repository must use its own index and object store.
     for (const key of Object.keys(process.env))
       if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
-    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+    // node-command merges these overrides onto the current environment; pass
+    // only the two git config values instead of threading process.env by hand.
+    const env = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
     // The repository's own process helper (single owner for spawning), with
     // stdin closed exactly like the gate dispatch does.
     const git = (args: string[]): CommandResult =>

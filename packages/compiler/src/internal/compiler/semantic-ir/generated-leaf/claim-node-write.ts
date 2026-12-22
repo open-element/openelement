@@ -183,11 +183,6 @@ function formatStaticAttributeSeedArgs(
   return { attrsExpr, skipExpr };
 }
 
-// Only interactive nodes can accept appended attributes on a retained projection.
-function hasListener(attributes: readonly FunctionModelAttribute[]): boolean {
-  return attributes.some((attr) => attr.kind === 'dynamic' && attr.channel === 'event');
-}
-
 /**
  * Static attribute seed: emit one call into the runtime predicate. The rule
  * itself (ordered exact set, HTML case-folded names, exact values) lives in
@@ -216,15 +211,19 @@ export function emitClaimStaticAttributeSeed(
     attributes,
     controlledOption,
   );
-  const listener = !nestedHost && hasListener(attributes);
-  if (listener) state.usesRetainedNodes = true;
-  const origin = originArgs(anchor, state) || (listener ? ', void 0' : '');
+  // Listener-appended attributes are not detectable for imperative listeners,
+  // so every claimed element passes the retained roots and lets the runtime's
+  // containment predicate decide. Nested custom-element hosts keep their own
+  // host-aware assertion and do not take this argument.
+  const retained = !nestedHost;
+  if (retained) state.usesRetainedNodes = true;
+  const origin = originArgs(anchor, state) || (retained ? ', void 0' : '');
   const assertion = nestedHost
     ? 'assertNestedHostStaticAttributeSeed'
     : 'assertStaticAttributeSeed';
   push(
     state,
-    `${state.helpers.use(assertion)}(${elementVar}, ${attrsExpr}, ${JSON.stringify(where)}, ${skipExpr}${origin}${listener ? `, ${MOUNT_HOST}.retained` : ''});`,
+    `${state.helpers.use(assertion)}(${elementVar}, ${attrsExpr}, ${JSON.stringify(where)}, ${skipExpr}${origin}${retained ? `, ${MOUNT_HOST}.retained` : ''});`,
   );
 }
 
@@ -258,14 +257,9 @@ export function tryEmitCompactElementClaim(
   if (namespace === 'svg') compact.usedSvg = true;
   if (namespace === 'html-in-svg' || namespace === 'inherited' || namespace === 'recipe')
     compact.usedHtmlInSvg = true;
-  const listener = hasListener(attributes);
-  if (listener) state.usesRetainedNodes = true;
+  state.usesRetainedNodes = true;
   const namespaceArg =
-    namespace === undefined
-      ? listener
-        ? ', 0'
-        : ''
-      : `, ${namespaceCode(namespace, state.hostVar)}`;
+    namespace === undefined ? ', 0' : `, ${namespaceCode(namespace, state.hostVar)}`;
   const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(
     state,
     attributes,
@@ -275,7 +269,7 @@ export function tryEmitCompactElementClaim(
   const column = anchor?.column ?? 0;
   push(
     state,
-    `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg}${listener ? `, ${MOUNT_HOST}.retained` : ''});`,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg}, ${MOUNT_HOST}.retained);`,
     anchor,
   );
   return true;

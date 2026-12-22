@@ -25,6 +25,7 @@
 
 import { emitFormSetter, formValue, optionDependencies } from './form-value.ts';
 import { svgLocalName } from '../../semantic-core/svg-names.ts';
+import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import { emitRuntimeSignalSlot, runtimeSignalTracking } from './runtime-signal-slot.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
@@ -196,10 +197,19 @@ export function emitNode(
       if (!attributeAdmitted(state, attribute, span)) continue;
       if (attribute.kind === 'static') {
         if (setter) {
-          const write = `${setter}(${JSON.stringify(attribute.value)})`;
-          push(state, `${write};`, attribute.span);
-          if (options.length)
-            emitDependencySubscriptions(state, options, `() => ${write}`, attribute.span);
+          const write = `${setter}(${quoteGeneratedJavaScriptValue(attribute.value)})`;
+          if (options.length) {
+            const refresh = nextName(state, 'refresh');
+            push(state, `function ${refresh}() {`, attribute.span);
+            state.indent += 1;
+            push(state, `${write};`, attribute.span);
+            state.indent -= 1;
+            push(state, `}`, attribute.span);
+            push(state, `${refresh}();`, attribute.span);
+            emitDependencySubscriptions(state, options, refresh, attribute.span);
+          } else {
+            push(state, `${write};`, attribute.span);
+          }
           continue;
         }
         if (unsafeStreamFrameAttribute(attribute.name, attribute.value)) {

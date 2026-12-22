@@ -94,8 +94,9 @@ The config file accepts the following keys. Unknown keys produce an error.
 - `tailwind` accepts a boolean or `{ theme: ['app/styles/theme.css'] }`. Set it to `true` for the default theme and package-declared sources.
 - `unocss` accepts a boolean or `{ config: 'uno.config.ts', theme: ['app/styles/tokens.css'] }`. Both fields are optional. Use plain CSS for the theme files.
 - `i18n` — `{ locales, defaultLocale }`; the build expands every route under each additional locale prefix.
-- `viewTransition` / `speculation` — booleans. The object forms are a possible future widening of these two keys.
+- `viewTransition` — boolean (default `true`).
   This `viewTransition` is the BUILD-side switch (whether client navigation carries the View Transition meta). It is a different knob from the client router's `viewTransitions` option (`createRouter`, default off) — the switch that wraps each navigation's render in `document.startViewTransition` and stays opt-in for the input-suppression reasons its JSDoc records.
+- `speculation` — `false`, `true` or `'headers'` (off when omitted). `true` embeds speculation rules in each HTML page. `'headers'` emits one shared `/speculation-rules.json` and a Pages `_headers` rule for a root-hosted static build: reserve both filenames, deploy the verified public output with header processing enabled, and on other hosts send `Speculation-Rules: "/speculation-rules.json"` on HTML and serve the rules file as `application/speculationrules+json`. This mode requires a root `base` and at least one static page.
 
 - `build` — `{ manifestBudget }`, an advisory per-entry manifest budget in KB.
 - `middleware` — `{ corsOrigin }` static allowlist data; the origin *callback* lives in a module (`middleware.use` / `middleware.corsOriginModule`), never in the config file.

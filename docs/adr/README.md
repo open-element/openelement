@@ -18,7 +18,7 @@ annotation.
 - [ADR-0142-light-mode-in-place-activation.md](./ADR-0142-light-mode-in-place-activation.md)
 - [ADR-0143-0-44-compiled-element-model-reentry.md](./ADR-0143-0-44-compiled-element-model-reentry.md) — AMENDED: hostless function composition and explicit custom-element boundaries (ADR-0173 and ADR-0174, 2026-10-31)
 - [ADR-0148-compiler-semantic-core-vite-integration-boundary.md](./ADR-0148-compiler-semantic-core-vite-integration-boundary.md) — AMENDED: separate compiler IR, generated-module ABI and HTML/data contracts (ADR-0174, 2026-10-31)
-- [ADR-0152-product-router-and-alpha-convergence.md](./ADR-0152-product-router-and-alpha-convergence.md) — AMENDED: first-party Lit renderer retired in November. Beta 1 proposes application-owned SSR and hydration.
+- [ADR-0152-product-router-and-alpha-convergence.md](./ADR-0152-product-router-and-alpha-convergence.md) — AMENDED: first-party Lit renderer retired in November; Beta 1 adds application-owned SSR and hydration, the explicit HTTP entry and optional Element/Compiler peers (2026-12-22)
 - [ADR-0153-beta2-2-document-seam-and-submission-tuple.md](./ADR-0153-beta2-2-document-seam-and-submission-tuple.md)
 - [ADR-0154-alpha-baseline-removals.md](./ADR-0154-alpha-baseline-removals.md)
 - [ADR-0155-client-only-entry-subpath.md](./ADR-0155-client-only-entry-subpath.md) — AMENDED: retirement condition 2 discharged under the amendment's operative reading (owner-ratified; literal satisfaction not claimed) — `./client-only` retired with the generic claim executor in Alpha17 (ADR-0184, 2026-11-28); condition 1 remains unmet
@@ -63,4 +63,6 @@ annotation.
 - [ADR-0199-published-minimums.md](./ADR-0199-published-minimums.md)
 - [ADR-0198-static-finalizer.md](./ADR-0198-static-finalizer.md)
 - [ADR-0200-module-boundaries.md](./ADR-0200-module-boundaries.md)
-- [ADR-0201-form-state.md](./ADR-0201-form-state.md)
+- [ADR-0201-form-state.md](./ADR-0201-form-state.md) — AMENDED: reflecting `name` on form-associated controls and stylesheet-owned `color-scheme` (2026-12-22)
+- [ADR-0202-beta1-http-entry-and-shared-protocol.md](./ADR-0202-beta1-http-entry-and-shared-protocol.md)
+- [ADR-0203-beta1-optional-framework-peers-and-vite-floor.md](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md)

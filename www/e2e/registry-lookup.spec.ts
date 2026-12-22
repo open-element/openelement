@@ -378,7 +378,7 @@ test('each export list can scroll with the document and return to the same compa
     await expect(option(name)).toContainText('defineConfig()');
     await expect(option(name + '-vite')).toContainText('openElement()');
   }
-  await expect(option('speculation').locator('code').first()).toHaveText('boolean');
+  await expect(option('speculation').locator('code').first()).toHaveText('boolean | "headers"');
   await expect(option('speculation-vite')).toContainText('prerender');
   const action = page.locator('#api-protocol-root-ActionResult');
   await expect(action.locator(':scope > .ref-summary')).toContainText(

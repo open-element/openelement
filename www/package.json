@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
-    "@openelement/compiler": ">=1.0.0-alpha.20",
+    "@openelement/compiler": "workspace:*",
     "@openelement/oros": "0.1.3",
     "@playwright/test": "1.59.1",
     "@tailwindcss/vite": "4.3.3",

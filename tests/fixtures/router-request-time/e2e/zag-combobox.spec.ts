@@ -38,7 +38,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-const LIGHT_CHUNK_PATTERN = '**/client/islands/island-zag-combobox-light-*.js';
+import { islandFile } from './kr2-testlib.ts';
 
 function shadowHost(machineId: string) {
   return `zag-combobox[machine-id="${machineId}"]`;
@@ -237,7 +237,7 @@ test.describe('zag combobox spike (#1149)', () => {
     const chunkGate = new Promise<void>((resolve) => {
       releaseChunk = resolve;
     });
-    await page.route(LIGHT_CHUNK_PATTERN, async (route) => {
+    await page.route('**/client/' + islandFile('zag-combobox-light'), async (route) => {
       chunkRequested = true;
       await chunkGate;
       await route.continue();

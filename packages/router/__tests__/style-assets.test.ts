@@ -342,3 +342,38 @@ describe('CL-8: parent-relative sheet specifiers resolve, never ride verbatim', 
     expect(styleRequestFile('/proj/src/card.ts', 'theme.css')).toEqual('/proj/src/theme.css');
   });
 });
+
+test('the nested authored-sheet compile runs the style engine plugins supplied by the build', async () => {
+  const root = await realpath(join(sheetDir, 'app', 'islands'));
+  const entry = join(root, 'entry.js');
+  await writeFile(entry, `import sheet from '${SPECIFIER}'; console.log(sheet);`);
+  await writeFile(sheetFile, ':host { color: PENDING; }\n');
+  registerStyleEdges(styleContext, entry, [SPECIFIER]);
+  const records = new Map<string, StyleAssetRecord>();
+  const result = await build({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [
+      clientStyleAssetPlugin(styleContext, records, () => [
+        {
+          name: 'proof-css-transform',
+          enforce: 'pre' as const,
+          transform(code: string, id: string) {
+            if (!id.endsWith('.css')) return null;
+            return { code: code.replace('PENDING', 'RESOLVED'), map: null };
+          },
+        },
+      ]),
+    ],
+    build: { write: false, rolldownOptions: { input: entry } },
+  });
+  if (!('output' in result)) throw new Error('Expected a single build output');
+  const sheet = result.output.find(
+    (item): item is Extract<(typeof result.output)[number], { type: 'asset' }> =>
+      item.type === 'asset' && item.fileName.endsWith('.css'),
+  );
+  expect(sheet, 'authored sheet asset emitted').toBeDefined();
+  expect(String(sheet!.source)).toContain('RESOLVED');
+  expect(String(sheet!.source)).not.toContain('PENDING');
+});

@@ -21,9 +21,10 @@
  * mounted in the client build alone and the SSR/loader graph never sees it.
  */
 
+import { islandChunks } from './browser-entry-graph-testlib.ts';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -292,10 +293,7 @@ test('a route loader importing node:* still builds: the server graph is not the 
   expect(existsSync(join(loader.root, 'dist', 'index.html'))).toBeTruthy();
   // The island still made it into the client build — the pass is not "no
   // client graph at all".
-  const islands = (await readdir(join(loader.root, 'dist', 'client', 'islands'))).filter((name) =>
-    name.startsWith('island-probe-counter'),
-  );
-  expect(islands.length).toBeGreaterThan(0);
+  expect((await islandChunks(loader.root)).has('probe-counter')).toBe(true);
 });
 
 test('authored server-only markers reject direct side-effect and transitive imports', () => {

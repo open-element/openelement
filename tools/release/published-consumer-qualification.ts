@@ -79,12 +79,14 @@ export function parseQualificationOptions(
 
 /**
  * The runtime-mode node-consumer manifest. `@openelement/router/vite`
- * top-level-imports vite (packages/router/src/vite/plugin-config.ts), and the
- * published router declares vite only as an OPTIONAL peer — npm never
- * auto-installs optional peers, so the verifier's dependency set must carry
- * the tagged release's dev pin (same pin the packaged-element author proof
- * installs through consumer-packaged-element.ts). This is a harness gap, not
- * a product defect: the `./vite` subpath requires vite by definition.
+ * top-level-imports vite (through the router's Vite plugin modules) and
+ * `@openelement/compiler` (packages/router/src/vite/plugin.ts). The published
+ * router declares both only as OPTIONAL peers — npm never auto-installs
+ * optional peers — so the verifier's dependency set must carry the tagged
+ * release's dev pin for vite and the candidate compiler version (the same
+ * optional-peer rule the packaged-element proof installs through
+ * consumer-packaged-element.ts). This is a harness gap, not a product defect:
+ * the `./vite` subpath requires vite and the compiler by definition.
  */
 export function nodeConsumerManifest(
   version: string,
@@ -97,7 +99,7 @@ export function nodeConsumerManifest(
 } {
   return {
     dependencies: Object.fromEntries(
-      ['element', 'router'].map((pkg) => [`@openelement/${pkg}`, version]),
+      ['element', 'router', 'compiler'].map((pkg) => [`@openelement/${pkg}`, version]),
     ),
     devDependencies: { vite: vitePin },
     private: true,

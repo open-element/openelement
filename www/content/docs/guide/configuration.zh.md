@@ -94,8 +94,9 @@ export default defineConfig({
 - `tailwind` 可设为布尔值或 `{ theme: ['app/styles/theme.css'] }`。设为 `true` 时使用默认主题和组件包声明的样式源。
 - `unocss` 可设为布尔值或 `{ config: 'uno.config.ts', theme: ['app/styles/tokens.css'] }`。两个字段均可省略。建议为 `theme` 提供普通 CSS 文件。
 - `i18n`——`{ locales, defaultLocale }`；构建会在每个额外 locale 前缀下展开所有路由。
-- `viewTransition` / `speculation`——布尔值。对象形式是这两个键将来可能的扩展方向。
+- `viewTransition`——布尔值（默认 `true`）。
   这里的 `viewTransition` 是构建侧开关（客户端导航是否携带 View Transition 元信息）。它与客户端路由的 `viewTransitions` 选项（`createRouter`，默认关）是两个不同的旋钮——后者把每次导航的渲染包进 `document.startViewTransition`，因输入抑制问题保持 opt-in（其 JSDoc 记录了原因）。
+- `speculation`——`false`、`true` 或 `'headers'`（省略即关闭）。`true` 把推测规则内联进每个 HTML 页面；`'headers'` 为根路径部署的静态构建生成共享的 `/speculation-rules.json` 和 Pages `_headers` 规则：保留这两个文件名、在开启响应头处理的已验证公开产物上部署，其他宿主需在 HTML 响应中发送 `Speculation-Rules: "/speculation-rules.json"`，并以 `application/speculationrules+json` 提供规则文件。该模式要求根路径 `base` 且至少有一个静态页面。
 
 - `build`——`{ manifestBudget }`，以 KB 为单位的建议性 manifest 预算。
 - `middleware`——`{ corsOrigin }` 静态白名单数据；来源**回调**放在模块里（`middleware.use` / `middleware.corsOriginModule`），永远不进配置文件。

@@ -104,6 +104,17 @@ export const CORPUS: CorpusEntry[] = [
     },
   },
   {
+    tag: 'wc-lit-projection',
+    library: 'lit',
+    metadata: 'none',
+    expect: {
+      lightDomChildren: ['Lit nested label'],
+      dsdTemplate: false,
+      dataEid: false,
+      admission: 'client-only',
+    },
+  },
+  {
     tag: 'wc-lit-host',
     library: 'lit',
     metadata: 'none',

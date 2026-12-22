@@ -44,6 +44,25 @@ function assertStandalone(manifest: StarterManifest, context: string): void {
 }
 
 /**
+ * Pre-Beta1 starter templates pinned the Hono dev-server and npm/Yarn
+ * overrides; Beta1 ships the package-manager-neutral starter instead. Keep the
+ * historical record readable so an old tag fails with its actual reason rather
+ * than looking like a malformed current starter.
+ */
+function preBeta1StarterShape(manifest: StarterManifest): string | null {
+  const legacy = [
+    ...['@hono/vite-dev-server', 'hono'].filter(
+      (name) =>
+        manifest.dependencies?.[name] !== undefined ||
+        manifest.devDependencies?.[name] !== undefined,
+    ),
+    ...(manifest.overrides !== undefined ? ['npm overrides'] : []),
+    ...(manifest.resolutions !== undefined ? ['Yarn resolutions'] : []),
+  ];
+  return legacy.length > 0 ? legacy.join(', ') : null;
+}
+
+/**
  * Read the starter vite pin `version`'s release carried, from the release tag's
  * own copy of the create template.
  *
@@ -73,6 +92,14 @@ export async function releaseLineStarterContract(
     manifest = JSON.parse(result.stdout) as typeof manifest;
   } catch (error) {
     throw new Error(`${record} is unparseable: ${formatError(error)}`);
+  }
+  const legacy = preBeta1StarterShape(manifest);
+  if (legacy !== null) {
+    throw new Error(
+      `${record} is a pre-Beta1 starter template (${legacy}): this verifier qualifies only the ` +
+        'Beta1+ package-manager-neutral starter. Qualify a pre-Beta1 release with the verifier ' +
+        'from its own tag instead of applying the Beta1 starter contract to it.',
+    );
   }
   const pin = manifest.devDependencies?.vite;
   if (typeof pin !== 'string' || !/^\d+\.\d+\.\d+$/.test(pin)) {

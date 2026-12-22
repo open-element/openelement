@@ -509,6 +509,37 @@ describe('M08 text boundary — restricted parser contexts refuse, never fall ba
     expect(generated.diagnostics).toEqual([]);
     expect(generated.module).toContain('function Fine__claim');
   });
+
+  test('a nested element under an option is refused while direct option labels stay allowed', () => {
+    for (const jsx of [
+      '<select value="a"><option value="a"><span>{props.label}</span></option></select>',
+      '<select value="a"><option value="a"><span>Static</span></option></select>',
+      '<select value="a"><optgroup label="g"><option value="a"><b>{props.label}</b></option></optgroup></select>',
+    ]) {
+      const generated = emit(`function NestedOption(props) { return ${jsx}; }\n`);
+      expect(generated.module, jsx).toBeNull();
+      const diagnostic = generated.diagnostics.find(
+        (item) => item.code === 'OEIR_LEAF_UNSUPPORTED_TEXT_CONTEXT',
+      );
+      expect(diagnostic, jsx).toBeDefined();
+      expect(diagnostic!.message, jsx).toContain('nested element under <option>');
+      expect(diagnostic!.message, jsx).toMatch(/option content model/);
+    }
+
+    for (const jsx of [
+      '<select value="a"><option value="a">Alpha</option><option value="b">{props.label}</option></select>',
+      '<select value="a"><optgroup label="g"><option value="a">{props.label}</option></optgroup></select>',
+      '<select>{["a", "b"].map((item) => <option key={item} value={item}>{item}</option>)}</select>',
+      '<table><tbody>{["a"].map((item) => <tr key={item}><td>{item}</td></tr>)}</tbody></table>',
+    ]) {
+      const generated = emit(`function AllowedOptionShapes(props) { return ${jsx}; }\n`);
+      expect(
+        generated.diagnostics.filter((item) => item.code === 'OEIR_LEAF_UNSUPPORTED_TEXT_CONTEXT'),
+        jsx,
+      ).toEqual([]);
+      expect(generated.module, jsx).not.toBeNull();
+    }
+  });
 });
 
 describe('M08 text boundary — CR/NUL are not claimed as 0-mutation values', () => {

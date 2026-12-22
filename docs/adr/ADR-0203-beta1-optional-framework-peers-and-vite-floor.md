@@ -1,0 +1,64 @@
+# ADR-0203: Optional Element/Compiler peers, built-in dev server and the Vite 8.1.7 floor
+
+- Status: ACCEPTED
+- Date: 2026-12-22
+
+## Decision — optional framework peers
+
+Packaged `@openelement/router` lists `@openelement/element` and
+`@openelement/compiler` in `peerDependencies` with
+`peerDependenciesMeta.<name>.optional = true`, and does not list them in
+`dependencies`. Generic HTTP and Lit applications use Route Mode or the explicit
+`@openelement/router/vite/http` entry with Protocol, Router and Vite only, and
+must not need to install or load the Native compiler or Element. The Native
+`/vite` plugin path still requires both peers; the Router build reports the
+existing missing-peer diagnostic when they are absent.
+
+The `@openelement/create` starter adds `@openelement/compiler` to its generated
+`devDependencies` beside the existing framework dependencies. Existing Native
+applications must add Compiler before upgrading. `@openelement/router/hono`
+remains the only module that resolves the optional `hono` peer; Hono integration
+is not a dependency of Router or of the explicit HTTP entry.
+
+## Decision — built-in development listener
+
+`@hono/vite-dev-server` is removed from Router's dependencies, peers,
+`peerDependenciesMeta`, starter templates, workspace overrides and lockfile.
+The built-in development listener (`packages/router/src/vite/dev-server.ts`,
+using the same `fetchListener` and streaming/abort handling as Node serving)
+loads the live route entry through Vite's module graph and dispatches
+`openElementHandler` directly for Native applications; the HTTP entry passes its
+application handler directly. Vite's own asset handling and HMR remain in front
+of the listener.
+
+The dev-only `GeneratedApp.devFetch` field on
+`@openelement/router/server-runtime` and the generated `openElementDevFetch`
+export are removed. `GeneratedApp.handler` / `openElementHandler` is the handler
+shared by dev, Node and Nitro paths. Consumers that imported the dev-only bridge
+must use `handler` or `openElementHandler` instead.
+
+## Decision — Vite floor
+
+Router and Compiler require Vite `>=8.1.7` (previously `>=8.0.0`) as an optional
+peer; the workspace root and starter pin `8.1.7`. The dependency check requires
+exactly one resolved `vite@8.1.7` in the lockfile and keeps rejecting retired
+bundlers and second first-party bundler orchestration. The floor matches the
+public Vite APIs the adapters use; older 8.0.x installations are not supported.
+
+## Consequences
+
+- Install and pack checks must prove both sets: without Element/Compiler for
+  Route Mode and `/vite/http`, and with both peers for Native Framework Mode and
+  `@openelement/router/vite`. The published consumer qualification must include
+  Compiler wherever it exercises the `/vite` entry.
+- The scaffolded Native starter and existing Native applications declare the
+  Compiler they need; generic HTTP/Lit apps do not. Rollback restores the
+  manifest fields, starter template/lockfile, dev listener and exports together;
+  a mixed Router/Element/Compiler/Protocol version set is outside the minimums in
+  [ADR-0199](./ADR-0199-published-minimums.md).
+- Removing the Hono dev-server package removes a dev-only bridge and its
+  pin/override maintenance. The Hono adapter and its `hono` peer remain for
+  applications that mount Router inside Hono; Nitro and Node serving are
+  unchanged.
+- `GeneratedApp` consumers have one fewer dev-only member; `handler` and
+  `openElementHandler` remain the supported interfaces.

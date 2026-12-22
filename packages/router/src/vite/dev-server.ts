@@ -21,11 +21,14 @@ export function devListener<T>(
   hasClient: boolean,
   dispatch: (mod: T, request: Request) => Response | Promise<Response>,
   errorClient?: () => string,
+  pageError?: (req: Request) => string | undefined,
 ): ReturnType<typeof fetchListener> {
   const { config } = dev;
   return fetchListener(async (req) => {
+    const pageCode = pageError?.(req);
     let loaded = false;
     try {
+      if (pageCode) throw new Error(pageCode);
       const mod = await dev.ssrLoadModule(entry);
       loaded = true;
       return await dispatch(mod as T, req);
@@ -45,15 +48,16 @@ export function devListener<T>(
           ? error.diagnostics[0]
           : undefined;
       const code =
-        typeof diagnostic?.code === 'string' && /^OE[A-Z0-9_]+$/.test(diagnostic.code)
+        pageCode ??
+        (typeof diagnostic?.code === 'string' && /^OE[A-Z0-9_]+$/.test(diagnostic.code)
           ? diagnostic.code
-          : '';
+          : '');
       if (!navigation && !code) throw error;
       config.logger.error(String(error));
       // Native compiler coordinates are already one-based. Only expose a relative source path.
       const location =
         code &&
-        typeof diagnostic.file === 'string' &&
+        typeof diagnostic?.file === 'string' &&
         /^(?:[\w-]+\/)*[\w.-]+\.[cm]?[jt]sx?$/i.test(diagnostic.file) &&
         Number.isInteger(diagnostic.line) &&
         Number.isInteger(diagnostic.character)
@@ -83,7 +87,11 @@ export function devListener<T>(
   }, 'localhost');
 }
 
-export function nativeDevServer(entry: string, errorClient: string): Plugin {
+export function nativeDevServer(
+  entry: string,
+  errorClient: string,
+  pageError?: (req: Request) => string | undefined,
+): Plugin {
   return {
     name: 'open:dev-server',
     apply: 'serve',
@@ -102,6 +110,7 @@ export function nativeDevServer(entry: string, errorClient: string): Plugin {
           dev.watcher.once('change', retry);
           return errorClient;
         },
+        pageError,
       );
       return () => {
         dev.middlewares.use(serve);

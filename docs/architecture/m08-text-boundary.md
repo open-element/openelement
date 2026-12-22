@@ -80,7 +80,8 @@ text and children projection in a restricted context raise the source-located
 | `noscript` | Comment shape depends on whether scripting is enabled. |
 | `svg`, `math` | Claim is HTML-namespace-only for these boundaries. |
 | `table`, `colgroup`, `col`, `thead`, `tbody`, `tfoot`, `tr` | Foster parenting can move text out of the walked region. |
-| `select`, `optgroup`, `option` | Conservative admission boundary. |
+| `select`, `optgroup` | Direct dynamic text is refused; place it inside an option label. |
+| `option` | Direct text and direct dynamic text are admitted. Element descendants are refused: the HTML option content model is text only and parsers disagree (Firefox drops a nested element). |
 
 `td`, `th` and a table-level `caption` restore ordinary flow. Foster-parenting
 contexts admit whitespace-only static text using the HTML space characters.

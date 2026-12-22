@@ -159,3 +159,54 @@ test('an active second supplier stops on request abort or body cancellation', as
     }),
   );
 });
+
+// Opt in to a longer run on a built application. Keep timings out of the
+// correctness gate so a busy host cannot turn an abort regression green or red.
+if (process.env.QUOTE_LOAD_ROUNDS) {
+  test('repeat SSR, first reads and disconnects on the installed server', async (t) => {
+    const rounds = Number(process.env.QUOTE_LOAD_ROUNDS);
+    assert(Number.isSafeInteger(rounds) && rounds > 0);
+    assert(globalThis.gc, 'Run Node with --expose-gc');
+    for (let round = 1; round <= rounds; round++) {
+      const started = performance.now();
+      for (let index = 0; index < 1000; index++) {
+        const req = new Request(new URL('/' + (1 + (index % 99)), url));
+        const response = await serve({ req });
+        assert.equal(response.status, 200);
+        assert.match(await response.text(), /<order-editor/);
+      }
+      const rps = Math.round(1e6 / (performance.now() - started));
+      const first = [];
+      for (let index = 0; index < 250; index++) {
+        const controller = new AbortController();
+        const req = new Request(url, { signal: controller.signal });
+        const start = performance.now();
+        const reader = (await serve({ req })).body.getReader();
+        const chunk = await reader.read();
+        first.push(performance.now() - start);
+        assert.match(new TextDecoder().decode(chunk.value), /<order-editor/);
+        if (index % 2) await reader.cancel();
+        else {
+          const pending = reader.read();
+          controller.abort();
+          await assert.rejects(pending, { name: 'AbortError' });
+        }
+      }
+      await new Promise(setImmediate);
+      globalThis.gc();
+      await new Promise(setImmediate);
+      globalThis.gc();
+      const { heapUsed, rss, external } = process.memoryUsage();
+      t.diagnostic(
+        JSON.stringify({
+          round,
+          rps,
+          firstChunkMedianMs: first.sort((a, b) => a - b)[125],
+          heapUsed,
+          rss,
+          external,
+        }),
+      );
+    }
+  });
+}

@@ -81,10 +81,18 @@ export interface StyleAssetEmission {
  * Compile the discovered sheets together, outside the document CSS graph.
  * Only finished Vite assets cross this boundary. Hash after URL rewriting and
  * scoping so the stylesheet name describes exactly the bytes the browser gets.
+ *
+ * `createCompilePlugins` supplies fresh instances of the selected style
+ * engine's CSS transform plugins for each nested build (Tailwind's official
+ * peer today). The authored sheet is an independent entry, not part of the
+ * document CSS graph, so it needs the engine's transforms mounted here as
+ * well as in the outer build; sharing the outer instances would mix the two
+ * builds' resolved config and per-environment state.
  */
 export function clientStyleAssetPlugin(
   styleContext: object,
   records: Map<string, StyleAssetRecord>,
+  createCompilePlugins?: () => readonly Plugin[] | Promise<readonly Plugin[]>,
 ): Plugin & StyleAssetEmission {
   const emitted = new Map<string, string>();
   const compiled = new Map<string, Promise<Map<string, string>>>();
@@ -92,12 +100,15 @@ export function clientStyleAssetPlugin(
 
   async function compile(context: SheetContext, input: string[]) {
     const { build } = await import('vite');
+    const compilePlugins = createCompilePlugins ? await createCompilePlugins() : [];
     const result = await build({
       configFile: false,
       root: config.root,
       base: config.base,
       publicDir: false,
       logLevel: 'warn',
+      css: config.css,
+      plugins: [...compilePlugins],
       resolve: {
         alias: config.resolve.alias,
         conditions: config.resolve.conditions,
