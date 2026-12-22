@@ -1,0 +1,29 @@
+{
+  "name": "${name}",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "oe dev",
+    "build": "oe build",
+    "start": "oe start",
+    "test": "node --test",
+    "fmt": "oxfmt",
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openelement/router": ">=${v.router}",
+    "hono": "5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.5.0",
+    "oxfmt": "0.76.0",
+    "oxlint": "1.91.0",
+    "typescript": "6.0.3",
+    "vite": "8.1.7"
+  },
+  "engines": {
+    "node": ">=24.2"
+  }
+}

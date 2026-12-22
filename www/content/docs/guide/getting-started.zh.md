@@ -42,6 +42,26 @@ JS
 
 使用 Router 或 Compiler 的 Vite 插件需要 Vite 8.1.7 或更高版本。只处理 Fetch 请求时无需安装 Vite。
 
+## 选择显式 HTTP 起步项目
+
+默认的 showcase 使用 Native 文件路由。如果需要显式 HTTP 入口，可以生成 `http` 模板。它只有一个共享项目：页面、样式、清单和 README 完全相同，只有 `server.ts` 随 `--http=<mode>` 变化。
+
+| 模式 | `server.ts` 的默认导出 | 内部运行方式 |
+| --- | --- | --- |
+| `wintercg`（默认） | `toFetchHandler(app)` | 内部是 Hono 应用，页面通过 `toHonoHandler(createPageHandler(...))` 挂载 |
+| `hono` | 直接导出 `app` | 同一个 Hono 应用，作为 escape hatch 直接导出 |
+| `fetch` | 普通的 `(request, env?, platform?) => Response` 处理器 | 使用 `createRouteMiddleware` 与 `createPageHandler`，不依赖 Hono |
+
+```bash
+npm create @openelement@latest my-http-app -- --template http
+npm create @openelement@latest my-http-app -- --template http --http=hono
+npm create @openelement@latest my-http-app -- --http=fetch
+cd my-http-app
+npm run dev
+```
+
+`--http=<mode>` 会自动选择 `--template http`，只写 `--http` 时使用默认的 `wintercg`。`--http` 不能与 `--template showcase` 或 `--template oros` 同时使用。项目生成后，编辑 `page.ts` 修改页面与文档，编辑 `server.ts` 修改路由或导出的处理器。`oe build` 会把 `/` 预渲染为 `dist-public/index.html`，并把服务端入口写到 `dist/server/index.js`；按[部署指南](/zh/guide/deployment)把该入口部署到支持 WinterCG 的运行时。
+
 ## 验证
 
 - **文件已生成。** 在新项目中打开 `app/routes/index.tsx`。

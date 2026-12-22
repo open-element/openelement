@@ -1,0 +1,35 @@
+/** Minimal document serializer for the starter page; no framework imports. */
+export interface DocumentHead {
+  title?: string;
+  description?: string;
+}
+
+const HTML_ESCAPES: Readonly<Record<string, string>> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+export function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character] ?? character);
+}
+
+export function renderDocument(head: DocumentHead, body: string): string {
+  const title = escapeHtml(head.title ?? "openElement HTTP starter");
+  const description = head.description
+    ? `\n    <meta name="description" content="${escapeHtml(head.description)}" />`
+    : "";
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${title}</title>${description}
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>${body}</body>
+</html>
+`;
+}

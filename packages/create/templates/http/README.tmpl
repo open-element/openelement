@@ -1,0 +1,53 @@
+# openElement HTTP starter
+
+Use Node.js 24.2 or newer. If you skipped installation, run the install command printed by the CLI first. Use the same package manager for installs and scripts. The examples below use npm.
+
+```sh
+npm run dev
+```
+
+Open the URL printed by the dev server. Edit the heading in `page.ts` and save to see the home page update.
+
+This is an explicit HTTP application: `vite.config.ts` registers `httpApp` from `@openelement/router/vite/http`, and `server.ts` exports the HTTP entry. The public boundary is a WinterCG `Request`/`Response` handler. The default `wintercg` variant uses a Hono app internally; `hono` exports that app directly and `fetch` uses no framework.
+
+## What is in the project
+
+- `server.ts` — the explicit HTTP entry: routes for `/` and `/api/hello`, the 404 answer, and the default export. The generated variant is described below.
+- `page.ts` — the `/` page (`definePage`) and its `createPageHandler` binding. `hello()` is the JSON route shared by every variant.
+- `render.ts` — a small document serializer that turns the resolved page head and view into HTML. Replace it with your own template engine or JSX serializer.
+- `public/app.css` — the stylesheet linked from the page.
+- `tests/render.test.ts` — a Node test for the document serializer.
+- `vite.config.ts` — `httpApp({ server: "server.ts", prerender: ["/"] })`: the build prerenders `/` to `dist-public/index.html` and writes the server entry to `dist/server/index.js`.
+
+## Server entry variants
+
+The CLI generates one shared template and swaps only `server.ts`. Choose the entry with `--http=<mode>`; `--http=<mode>` implies `--template http`.
+
+| Mode                 | Default export                                                    | What runs inside                                                                         |
+| -------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `wintercg` (default) | `toFetchHandler(app)` from `@openelement/router/hono`             | A Hono app, with the page mounted through `toHonoHandler(createPageHandler(...))`        |
+| `hono`               | `app` directly                                                    | The same Hono app, exported as the escape hatch                                          |
+| `fetch`              | a plain `(request, env?, platform?) => Promise<Response>` handler | `createRouteMiddleware` and `createPageHandler` from `@openelement/router/http`; no Hono |
+
+To scaffold another variant in a new directory:
+
+```bash
+npx @openelement/create my-app --template http --http=hono
+npx @openelement/create my-app --template http --http=fetch
+```
+
+`--template http` alone selects `wintercg`, and `--http=hono` or `--http=fetch` implies `--template http`. The manifest includes `hono` for the `wintercg` and `hono` variants; the `fetch` variant does not import it, so you can remove it if you stay framework-free.
+
+## Check and preview
+
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm start
+```
+
+`npm start` serves the built `dist/server/index.js` entry and `dist-public/`. Deploy `dist/server/index.js` with a WinterCG-capable runtime, or adapt the exported handler to your host. See the [deployment guide](https://openelement.org/guide/deployment/).
+
+To create another project, use `npm create @openelement <project-name>`.

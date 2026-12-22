@@ -8,6 +8,23 @@ import { CREATE_VERSION, TAILWIND_STARTER_PIN } from './version.ts';
 const MAX_PROJECT_NAME_LENGTH = 214;
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
+/** The scaffold families the CLI can generate. */
+export type TemplateName = 'showcase' | 'oros' | 'http';
+
+/**
+ * The explicit-HTTP starter's server entry variants. All three share one
+ * template; only `server.ts` differs (see {@link HTTP_SERVER_FILES}).
+ */
+export type HttpMode = 'wintercg' | 'hono' | 'fetch';
+
+export const DEFAULT_TEMPLATE: TemplateName = 'showcase';
+export const HTTP_MODES: readonly HttpMode[] = ['wintercg', 'hono', 'fetch'];
+export const DEFAULT_HTTP_MODE: HttpMode = 'wintercg';
+
+export function isHttpMode(value: string): value is HttpMode {
+  return HTTP_MODES.includes(value as HttpMode);
+}
+
 /**
  * L11: validate the scaffold target name before any filesystem work. Returns
  * an actionable message when the name is unsafe, `null` when it is a legal
@@ -133,6 +150,32 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
 ];
 
 /**
+ * The explicit-HTTP starter's shared files. Every HTTP mode gets exactly this
+ * set plus the one `server.ts` entry selected from {@link HTTP_SERVER_FILES},
+ * so the page, manifest, README and stylesheet cannot drift between variants.
+ */
+export const HTTP_TEMPLATE_FILES: readonly (readonly [string, string])[] = [
+  ['gitignore.tmpl', '.gitignore'],
+  ['.node-version', '.node-version'],
+  ['http/README.tmpl', 'README.md'],
+  ['http/AGENTS.md.tmpl', 'AGENTS.md'],
+  ['http/public/app.css', 'public/app.css'],
+  ['http/package.json.tmpl', 'package.json'],
+  ['http/tsconfig.json.tmpl', 'tsconfig.json'],
+  ['http/vite.config.ts.tmpl', 'vite.config.ts'],
+  ['http/render.ts.tmpl', 'render.ts'],
+  ['http/page.ts.tmpl', 'page.ts'],
+  ['http/tests/render.test.ts.tmpl', 'tests/render.test.ts'],
+];
+
+/** The one template payload that changes between HTTP modes. */
+export const HTTP_SERVER_FILES: Readonly<Record<HttpMode, readonly [string, string]>> = {
+  wintercg: ['http/server.wintercg.ts.tmpl', 'server.ts'],
+  hono: ['http/server.hono.ts.tmpl', 'server.ts'],
+  fetch: ['http/server.fetch.ts.tmpl', 'server.ts'],
+};
+
+/**
  * The scaffold's version tokens: the product release line from `versions` and
  * the dev-side pins from `version.ts`. The pins are consumed HERE and written
  * into `package.json.tmpl` as tokens, so the template cannot restate a version
@@ -150,18 +193,31 @@ function versionTokens(v: ProductVersions): Record<string, string> {
 export async function buildTemplates(
   v: ProductVersions,
   projectName: string,
-  template: 'showcase' | 'oros' = 'showcase',
+  template: TemplateName = DEFAULT_TEMPLATE,
+  http: HttpMode = DEFAULT_HTTP_MODE,
 ): Promise<Record<string, string>> {
   assertUnifiedProductVersions(v);
   const invalid = validateProjectName(projectName);
   if (invalid) throw new Error(`Invalid project name "${projectName}". ${invalid}`);
+  if (!isHttpMode(http)) {
+    throw new Error(`Unknown HTTP mode "${String(http)}". Choose ${HTTP_MODES.join(', ')}.`);
+  }
+  if (template !== 'http' && http !== DEFAULT_HTTP_MODE) {
+    throw new Error(`HTTP mode "${http}" is only available with the "http" template.`);
+  }
   const templatesBase = new URL('../templates/', import.meta.url);
   const tokens = {
     ...versionTokens(v),
     ['$' + '{name}']: projectName,
   };
+  const files =
+    template === 'oros'
+      ? OROS_FILES
+      : template === 'http'
+        ? [...HTTP_TEMPLATE_FILES, HTTP_SERVER_FILES[http]]
+        : TEMPLATE_FILES;
   const entries = await Promise.all(
-    (template === 'oros' ? OROS_FILES : TEMPLATE_FILES).map(async ([source, target]) => {
+    files.map(async ([source, target]) => {
       let content = await readFile(new URL(source, templatesBase), 'utf8');
       for (const [token, value] of Object.entries(tokens)) {
         if (content.includes(token)) content = content.replaceAll(token, () => value);

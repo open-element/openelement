@@ -1,0 +1,27 @@
+# Working on this openElement HTTP app
+
+Use the Node.js version in `.node-version` and the package manager that installed the project. The commands below use npm.
+
+## Read the installed manual first
+
+Run `node -p "require('@openelement/router/agent-docs.json').tasks"` here.
+Check `version` in the same index before using an example. Choose the task by
+`entry`, `symbols` or `diagnostics`. Resolve its `file` relative to
+`require.resolve('@openelement/router/agent-docs.json')` and read the record
+with the matching `anchor`. Use the installed README and declarations if there
+is no matching task. Repeat after changing the lockfile.
+
+## Make a change
+
+- This is an explicit HTTP application: `vite.config.ts` registers `httpApp`, and `server.ts` exports the HTTP entry. The public boundary is a WinterCG `Request`/`Response` handler.
+- `page.ts` defines the `/` page and binds it with `createPageHandler`. `render.ts` serializes the resolved document; replace it with your own template serializer when needed. `server.ts` owns the routes, the 404 answer and the default export.
+- Start the dev server with `npm run dev`. Edit `page.ts` for the page and `server.ts` for routes or the HTTP entry. `public/app.css` is the stylesheet linked from the page.
+- The generated `server.ts` is one of three variants: `wintercg` (default) exports `toFetchHandler(app)` around a Hono app; `hono` exports the Hono app directly; `fetch` is a plain fetch handler built with `createRouteMiddleware` and no Hono. Only `server.ts` changes between them.
+- Keep secrets and Node-only imports in server code. Keep `hono` in `dependencies` while `server.ts` imports it; the `fetch` variant does not.
+
+## Verify
+
+- Run `npm run fmt`, `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. Preview with `npm start`.
+- `oe build` prerenders `/` to `dist-public/index.html` and writes the server entry to `dist/server/index.js`. Treat `dist/` and `dist-public/` as generated output and keep `dist/server/` private. Run `npx oe publish --check` before uploading `dist-public/`.
+
+[Agent index](https://openelement.org/llms.txt) · [API reference](https://openelement.org/reference/) · [Diagnostics](https://openelement.org/errors/)

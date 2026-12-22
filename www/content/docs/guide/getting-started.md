@@ -42,6 +42,26 @@ The public HTTP boundary is WinterCG `Request`/`Response`. Hono is a regular Rou
 
 The Router and Compiler Vite plugins require Vite 8.1.7 or newer. Fetch handlers alone need no Vite installation.
 
+## Choose an explicit HTTP starter
+
+The default showcase uses Native file routing. For an explicit HTTP entry, generate the `http` template. It is one shared starter: the page, styles, manifest and README are identical; only `server.ts` changes with `--http=<mode>`.
+
+| Mode | `server.ts` default export | What runs inside |
+| --- | --- | --- |
+| `wintercg` (default) | `toFetchHandler(app)` | Hono app internally; the page is mounted with `toHonoHandler(createPageHandler(...))` |
+| `hono` | `app` directly | The same Hono app, exported as the escape hatch |
+| `fetch` | a plain `(request, env?, platform?) => Response` handler | `createRouteMiddleware` + `createPageHandler`; no Hono |
+
+```bash
+npm create @openelement@latest my-http-app -- --template http
+npm create @openelement@latest my-http-app -- --template http --http=hono
+npm create @openelement@latest my-http-app -- --http=fetch
+cd my-http-app
+npm run dev
+```
+
+`--http=<mode>` implies `--template http`, and a bare `--http` selects `wintercg`. `--http` cannot be combined with `--template showcase` or `--template oros`. Edit `page.ts` for the page and document, and `server.ts` for the routes or the exported handler. `oe build` prerenders `/` to `dist-public/index.html` and writes `dist/server/index.js`; deploy that entry with a WinterCG-capable runtime as described in [Deployment](/guide/deployment).
+
 ## Verify
 
 - **Files created.** Open `app/routes/index.tsx` in the generated project.
