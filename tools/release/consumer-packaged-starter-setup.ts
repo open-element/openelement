@@ -224,7 +224,7 @@ export async function installPackedStarterDependencies(
   });
   if (!install.success)
     throw new Error(`${installLabel} dependency install failed:\n${install.output}`);
-  assertRouterPeersAbsent(starter, ['@hono/vite-dev-server', 'hono']);
+  assertRouterPeersAbsent(starter, ['@hono/vite-dev-server']);
   for (const root of [scaffoldHost, starter]) {
     await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), consumerLabel);
   }

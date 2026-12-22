@@ -11,7 +11,6 @@ import {
   createRequestScope,
   createWinterCgApp,
   documentResponse,
-  matchesMiddlewareScope,
 } from '../src/vite/internal/server-runtime/wintercg.ts';
 import type { WinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
 
@@ -248,15 +247,6 @@ test('use-scoped middleware match Hono-style: /p/* covers /p and below, bare /p 
   }
 });
 
-test('matchesMiddlewareScope covers the generated scope forms', () => {
-  expect(matchesMiddlewareScope('/*', '/anything')).toEqual(true);
-  expect(matchesMiddlewareScope('/api/*', '/api')).toEqual(true);
-  expect(matchesMiddlewareScope('/api/*', '/api/x')).toEqual(true);
-  expect(matchesMiddlewareScope('/api/*', '/apiography')).toEqual(false);
-  expect(matchesMiddlewareScope('/mid', '/mid')).toEqual(true);
-  expect(matchesMiddlewareScope('/mid', '/mid/deep')).toEqual(false);
-});
-
 test('fn-form mounts answer every method with route params and precedence', async () => {
   const app = getApp();
   app.all('/api/hello', (_request, scope) => scope.json({ params: scope.req.param() }));
@@ -284,14 +274,14 @@ test('fn-form mounts answer every method with route params and precedence', asyn
   expect(await missed.text()).toEqual('fallback');
 });
 
-test('middleware wrap the mounts; a short-circuit wins, a pass-through reaches them', async () => {
+test('middleware registered before the mounts wraps them; a short-circuit wins, a pass-through reaches them', async () => {
   const app = getApp();
-  app.all('/api', () => new Response('api'));
   let shortCircuitRan = false;
   app.use('*', () => {
     shortCircuitRan = true;
     return new Response('short-circuited');
   });
+  app.all('/api', () => new Response('api'));
   const short = await app.fetch(new Request('https://app.test/api'));
   expect(await short.text()).toEqual('short-circuited');
   expect(shortCircuitRan).toEqual(true);
@@ -313,6 +303,22 @@ test('middleware wrap the mounts; a short-circuit wins, a pass-through reaches t
   // A path no mount claims falls through the mounts to the route layer.
   const missed = await passing.fetch(new Request('https://app.test/other'));
   expect(await missed.text()).toEqual('route-layer');
+});
+
+test('Hono registration order: a mount registered before middleware answers first', async () => {
+  // Hono owns composition: `.use` and `.all`/`.route` handlers run in
+  // registration order. The generated entry registers every middleware before
+  // the mounts; this pins the underlying Hono ordering directly.
+  const app = getApp();
+  let middlewareRan = false;
+  app.all('/api', () => new Response('api'));
+  app.use('*', (_request, next) => {
+    middlewareRan = true;
+    return next();
+  });
+  const response = await app.fetch(new Request('https://app.test/api'));
+  expect(await response.text()).toEqual('api');
+  expect(middlewareRan).toEqual(false);
 });
 
 test('an unmatched request falls to the notFound terminal; missing terminal answers 404 text', async () => {

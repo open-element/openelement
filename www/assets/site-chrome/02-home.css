@@ -1,0 +1,369 @@
+/* 02-home.css — homepage body: hero, release chip, glossary, install
+ * command and its copy control, and the reduced-motion rules for the
+ * page.
+ *
+ * Part of the ordered site-chrome layer; www/assets/site-chrome.css
+ * imports the partials in cascade order.
+ */
+
+/* ─── Homepage body ─────────────────────────────────────────────────────── */
+
+.page-home {
+  --home-rule: var(--site-hairline);
+  --home-rule-strong: var(--site-hairline-strong);
+  background: var(--site-ground);
+  color: var(--site-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+
+.page-home .home-width {
+  width: var(--site-container-wide);
+  margin-inline: auto;
+}
+
+/* The hero is the first screen, not a full-height splash (H8): a trimmed top
+   pad lets the evidence strip reach a 1440x900 first screen with the code
+   panel capped at 12 lines below. The bottom pad stays larger so the strip
+   still reads as a separate band. */
+.page-home .home-hero-grid {
+  display: grid;
+  gap: 2.5rem;
+  /* H8: `start`, not `center` — expanding the source panel grows the window
+     column, and a centered left column would slide the headline and both CTAs
+     down with it. */
+  align-items: start;
+  padding-block: clamp(1.25rem, 1.6vw, 1.75rem) clamp(1.75rem, 2.6vw, 2.25rem);
+}
+
+.page-home .home-intro,
+.page-home .home-window {
+  min-width: 0;
+}
+
+/* Release chip: a link, not a badge. The one mint element on the page is its
+   state dot; the hover/focus affordances are neutral. */
+.page-home .home-release {
+  display: inline-flex;
+  min-height: 2rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--home-rule);
+  border-radius: 8px;
+  background: var(--site-panel);
+  color: var(--site-ink);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
+}
+
+.page-home .home-release:hover,
+.page-home .home-release:focus-visible {
+  border-color: var(--home-rule-strong);
+  background: var(--site-panel-raised);
+}
+
+.page-home .home-release-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--site-accent);
+}
+
+.page-home .home-release-label {
+  color: var(--site-muted);
+}
+
+.page-home .home-release-version {
+  padding-inline-start: 0.45rem;
+  border-inline-start: 1px solid var(--home-rule);
+  color: var(--site-ink);
+}
+
+.page-home .home-release-arrow {
+  color: var(--site-muted);
+  transition: transform 150ms ease;
+}
+
+.page-home .home-release:hover .home-release-arrow,
+.page-home .home-release:focus-visible .home-release-arrow {
+  transform: translateX(1px);
+}
+
+.page-home .home-alpha {
+  max-width: 62ch;
+  margin: 0.85rem 0 0;
+  color: var(--site-muted);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.page-home .home-alpha a {
+  display: inline-block;
+  color: var(--site-ink);
+  text-decoration-line: underline;
+  text-decoration-color: var(--home-rule-strong);
+  text-underline-offset: 0.2em;
+}
+
+.page-home h1 {
+  margin: 1.4rem 0 0;
+  font-size: clamp(3.25rem, 5.5vw, 6.5rem);
+  font-weight: 560;
+  line-height: 0.98;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.page-home .home-title-accent {
+  display: block;
+  color: var(--site-muted);
+}
+
+/* CJK has no Latin sidebearings: the display tracking and 0.98 leading that
+   suit Inter's h1 make 生/能/力 nearly touch at 65px. */
+.page-home h1:lang(zh) {
+  font-size: clamp(2.75rem, 5vw, 6rem);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.page-home .home-description {
+  max-width: 46ch;
+  margin: 1.2rem 0 0;
+  color: var(--site-ink);
+  font-size: clamp(1.125rem, 1.15vw, 1.25rem);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Each glossary term aligns with the first line of its definition. */
+.page-home .home-gloss {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 1.25rem;
+  row-gap: 0.9rem;
+  margin: 0;
+  color: var(--site-muted);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.page-home .home-gloss dt {
+  grid-column: 1;
+  color: var(--site-ink);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  white-space: nowrap;
+}
+
+.page-home .home-gloss dd {
+  grid-column: 2;
+  margin: 0;
+  hyphens: auto;
+}
+
+/* The glossary terms link to the docs page that owns each one (H10); the
+   underline is the affordance, the accent is only the hover ink. */
+.page-home .home-gloss-link {
+  color: var(--site-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--home-rule-strong);
+  text-underline-offset: 0.2em;
+}
+
+.page-home .home-gloss-link:hover,
+.page-home .home-gloss-link:focus-visible {
+  text-decoration-color: var(--site-accent);
+}
+
+.page-home .home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 1.6rem;
+}
+
+.page-home .home-button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding-inline: 1.1rem;
+  border: 1px solid var(--home-rule);
+  border-radius: 8px;
+  font-size: var(--text-sm);
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+.page-home .home-button-primary {
+  border-color: var(--site-ink);
+  background: var(--site-ink);
+  color: var(--site-ground);
+}
+
+.page-home .home-button-primary:hover {
+  background: color-mix(in srgb, var(--site-ink) 88%, var(--site-ground));
+}
+
+.page-home .home-button-ghost {
+  background: transparent;
+  color: var(--site-ink);
+}
+
+.page-home .home-button-ghost:hover {
+  border-color: var(--home-rule-strong);
+  background: color-mix(in srgb, var(--site-ink) 4%, transparent);
+}
+
+/* Install command: selectable text with a real copy control. */
+.page-home .home-command {
+  display: flex;
+  min-height: 3rem;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  margin-top: 0.9rem;
+  padding: 0.3rem 0.35rem 0.3rem 0.8rem;
+  border: 1px solid var(--home-rule);
+  border-radius: 8px;
+  background: var(--site-panel);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.page-home .home-command-prompt {
+  color: var(--site-muted);
+}
+
+.page-home .home-command code {
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  color: var(--site-ink);
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 359px) {
+  .page-home .home-command code {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+open-copy-button .home-copy-wrap {
+  display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+}
+
+open-copy-button,
+open-source-toggle {
+  display: inline-flex;
+}
+
+open-copy-button:has(.home-copy-wrap[data-state='failed']) {
+  flex-basis: 100%;
+}
+
+open-copy-button .home-copy {
+  display: inline-flex;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.65rem;
+  border: 1px solid var(--site-hairline);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--site-ink);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-micro);
+  cursor: pointer;
+  visibility: hidden;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+open-copy-button:defined .home-copy {
+  visibility: visible;
+}
+
+open-copy-button .home-copy:hover {
+  border-color: var(--site-hairline-strong);
+  background: color-mix(in srgb, var(--site-ink) 6%, transparent);
+}
+
+/* A failed copy's exit control (H9): only painted while the wrap is failed,
+   so the idle chip is unchanged; the × clears the line without requiring a
+   later copy to succeed. */
+open-copy-button .home-copy-dismiss {
+  display: none;
+  height: 2rem;
+  min-width: 2rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--site-hairline);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--site-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-dismiss {
+  display: inline-flex;
+}
+
+open-copy-button .home-copy-dismiss:hover {
+  border-color: var(--site-hairline-strong);
+  background: color-mix(in srgb, var(--site-ink) 6%, transparent);
+}
+
+/* The live region is the announcement channel; it only takes visual space for
+   the failure message, which must tell the reader what to do next. */
+open-copy-button .home-copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+open-copy-button .home-copy-wrap[data-state='failed'] .home-copy-status {
+  position: static;
+  width: auto;
+  height: auto;
+  flex-basis: 100%;
+  margin-top: 0.2rem;
+  overflow: visible;
+  clip-path: none;
+  color: var(--site-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: normal;
+}

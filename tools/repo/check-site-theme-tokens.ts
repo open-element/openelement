@@ -22,17 +22,19 @@
  *
  * Scope (alpha15 A5): the scan covers every CSS-in-TS sheet under www/app
  * (all rules) AND every authored `.css` sheet — the ones under www/app (the
- * page-owned component sheets) and the linked www/assets/site-chrome.css layer, with
- * the bare-palette rule included. A plain `.css` file is not CSS-in-TS, so the
- * source filter alone left them unscanned: the #1569 migration moved the
- * shell/pseudo-element rules out of the scanned CSS-in-TS set into
- * site-chrome.css, whose own header recorded that plain `.css` files sat
- * outside this gate. That gap is closed here: a rule moved into an authored
- * sheet is checked by the same gate as the sheet it came from. The linked
- * sheet's one theme-invariant ink is a site alias in www/site-css.css
- * (--scrim-ink), which is where its palette citation lives — so the allowlist
- * stays empty. (The second alias, --grid-ink, retired with the violet grid
- * overlays when every masthead moved onto the flat canvas.)
+ * page-owned component sheets) and the linked site-chrome layer, with the
+ * bare-palette rule included. The linked entry www/assets/site-chrome.css is
+ * an `@import` manifest; its rules live in partials under
+ * www/assets/site-chrome/, and every one of those partials is scanned. A
+ * plain `.css` file is not CSS-in-TS, so the source filter alone left them
+ * unscanned: the #1569 migration moved the shell/pseudo-element rules out of
+ * the scanned CSS-in-TS set into site-chrome, whose own header recorded that
+ * plain `.css` files sat outside this gate. That gap is closed here: a rule
+ * moved into an authored sheet is checked by the same gate as the sheet it
+ * came from. The linked layer's one theme-invariant ink is a site alias in
+ * www/site-css.css (--scrim-ink), which is where its palette citation lives —
+ * so the allowlist stays empty. (The second alias, --grid-ink, retired with
+ * the violet grid overlays when every masthead moved onto the flat canvas.)
  *
  * Token definitions belong in packages/ui/src/theme.css (the single role
  * source, consumed through the preset) or www/site-css.css (site aliases, the
@@ -42,6 +44,7 @@
  */
 
 import { emitSummary } from './checker-io.ts';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readdir, readFile } from 'node:fs/promises';
@@ -51,17 +54,29 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const SCAN_ROOTS = [join(repoRoot, 'www/app')];
 // The document sheet owns the site's explicit palette and typography values.
 export const DOCUMENT_STYLE_SHEET = join(repoRoot, 'www/site-css.css');
+/** Entry manifest of the linked site-chrome layer (`@layer` + `@import`s). */
+export const LINKED_STYLE_SHEET_ENTRY = join(repoRoot, 'www/assets/site-chrome.css');
+/** Directory of the ordered partials the entry manifest imports. */
+export const LINKED_STYLE_SHEET_DIR = join(repoRoot, 'www/assets/site-chrome');
 /**
- * The site's linked authored stylesheet(s) — plain `.css` delivered through
+ * The site's linked authored stylesheets — plain `.css` delivered through
  * the `tailwind.theme` source list (www/openelement.config.ts), not
- * CSS-in-TS. They are scanned with EVERY rule below, bare palette included:
- * the sheet is a consumer with no role protection of its own, and the #1569
- * migration moved rules here from the scanned CSS-in-TS set. Every new linked
- * CSS consumer belongs here. The document's token-definition sheet only
- * consumes the shared breakpoint scale and is checked for those values.
+ * CSS-in-TS. The entry is an `@import` manifest, so the scan reads it AND
+ * every partial source sheet under www/assets/site-chrome/ (discovered from
+ * the directory, never a hand-kept list, so a new partial cannot silently
+ * escape the gate). They are scanned with EVERY rule below, bare palette
+ * included: each partial is a consumer with no role protection of its own,
+ * and the #1569 migration moved rules here from the scanned CSS-in-TS set.
+ * The document's token-definition sheet only consumes the shared breakpoint
+ * scale and is checked for those values.
  */
 export const LINKED_STYLE_SHEETS: readonly string[] = [
-  join(repoRoot, 'www/assets/site-chrome.css'),
+  LINKED_STYLE_SHEET_ENTRY,
+  ...readdirSync(LINKED_STYLE_SHEET_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.css'))
+    .map((entry) => entry.name)
+    .sort()
+    .map((name) => join(LINKED_STYLE_SHEET_DIR, name)),
 ];
 const SOURCE = /\.(ts|tsx)$/;
 const HEX_LONG = /#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
@@ -130,10 +145,11 @@ export const BARE_PALETTE_ALLOWLIST: Readonly<Record<string, string>> = {
   // Empty by design. The retired `open-search.css:--color-zinc-950` entry
   // (theme-invariant dark dialog scrim, then the retired open-search page
   // sheet) never came back: the scrim rule now lives in the linked
-  // www/assets/site-chrome.css layer, which IS scanned (LINKED_STYLE_SHEETS), and it
-  // consumes the site alias --scrim-ink (www/site-css.css) — the alias layer is
-  // where a theme-invariant palette citation lives, so the allowlist stays
-  // empty rather than carrying a permanent exception.
+  // www/assets/site-chrome/01-shell.css partial, which IS scanned
+  // (LINKED_STYLE_SHEETS), and it consumes the site alias --scrim-ink
+  // (www/site-css.css) — the alias layer is where a theme-invariant palette
+  // citation lives, so the allowlist stays empty rather than carrying a
+  // permanent exception.
 };
 
 /** Role color names from packages/ui/src/theme.css — the single role source. */
@@ -273,6 +289,33 @@ export async function collectAppScanTargets(root: string): Promise<AppScanTarget
 }
 
 /**
+ * Every failure the gate raises for the linked authored sheets — the entry
+ * manifest plus each imported partial (all rules, bare palette included).
+ * Exported so the test suite can send a scratch partial through the gate's
+ * own loop; a listed sheet that cannot be read is an error, never a skip.
+ */
+export async function findLinkedStyleSheetFailures(
+  sheets: readonly string[] = LINKED_STYLE_SHEETS,
+  roleTokens?: ReadonlySet<string>,
+): Promise<ThemeTokenFailure[]> {
+  const roles = roleTokens ?? (await loadRoleColorTokens());
+  const failures: ThemeTokenFailure[] = [];
+  for (const sheet of sheets) {
+    let text: string;
+    try {
+      text = await readFile(sheet, 'utf8');
+    } catch {
+      throw new Error(
+        `${sheet} is a linked authored sheet of this site (LINKED_STYLE_SHEETS) but could not be ` +
+          'read — a scan target must never be skipped silently.',
+      );
+    }
+    failures.push(...findAuthoredSheetFailures(sheet, text.split('\n'), roles));
+  }
+  return failures;
+}
+
+/**
  * Every failure the gate raises, over both scan surfaces: the www/app targets
  * (all rules; bare palette only where {@linkcode collectAppScanTargets} says
  * so) and LINKED_STYLE_SHEETS (all rules, bare palette included). Exported so
@@ -293,18 +336,7 @@ export async function findSiteThemeTokenFailures(): Promise<ThemeTokenFailure[]>
       }
     }
   }
-  for (const sheet of LINKED_STYLE_SHEETS) {
-    let text: string;
-    try {
-      text = await readFile(sheet, 'utf8');
-    } catch {
-      throw new Error(
-        `${sheet} is a linked authored sheet of this site (LINKED_STYLE_SHEETS) but could not be ` +
-          'read — a scan target must never be skipped silently.',
-      );
-    }
-    failures.push(...findAuthoredSheetFailures(sheet, text.split('\n'), roleTokens));
-  }
+  failures.push(...(await findLinkedStyleSheetFailures(LINKED_STYLE_SHEETS, roleTokens)));
   return failures;
 }
 

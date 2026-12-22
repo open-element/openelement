@@ -2,6 +2,11 @@
 
 Try a server-rendered order form with a private text attachment. This trial targets a Node 24 container, CloudBase [Auth v2](https://docs.cloudbase.net/authentication-v2/auth/introduce), the document database and traditional storage. Keep the Node SDK inside the app. A PostgreSQL environment needs a separate permissions design and is rejected here.
 
+This example deliberately uses the optional thin WinterCG layer: a plain
+`({ req, env }) => Response` handler composed with
+`createRouteMiddleware` from `@openelement/router/http`. Hono remains the
+default for explicit HTTP applications and is not needed here.
+
 This example is not part of the release gate.
 
 ## Offline application checks

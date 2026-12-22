@@ -401,17 +401,14 @@ test('A9 (a KNOWN difference, not a desired contract): a fetch() answer passes t
   }
 });
 
-// Contract (today's behaviour, not a Hono-equivalence claim): next() is re-callable — the
-// downstream chain re-runs and the second answer is returned.
-test("A10 (today's behaviour, not a Hono-equivalence claim): a middleware may await next() twice — no throw, the handler runs twice, the second answer is returned", async () => {
+// Contract (Hono compose): next() is single-call — a second call rejects and
+// the contained 500 answers, the handler runs once.
+test('A10 (Hono compose): a second next() call rejects into the contained 500', async () => {
   let handlerRuns = 0;
-  const answers: Response[] = [];
   const app = createWinterCgApp();
   app.use('*', async (_request, next) => {
-    const first = await next();
-    const second = await next();
-    answers.push(first, second);
-    return second;
+    await next();
+    return next();
   });
   app.route([
     {
@@ -425,17 +422,15 @@ test("A10 (today's behaviour, not a Hono-equivalence claim): a middleware may aw
       },
     },
   ]);
-  // "No throw": nothing reached the contained-500 path, which logs through console.error.
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     const response = await app.fetch(new Request('http://localhost/'));
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe('handler-body');
-    // Deterministic: nothing memoizes the downstream chain, so it re-runs.
-    expect(handlerRuns).toBe(2);
-    expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
-    expect(await answers[0]?.text()).toBe('handler-body');
-    expect(logged).not.toHaveBeenCalled();
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe('Internal Server Error');
+    expect(handlerRuns).toBe(1);
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(String(logged.mock.calls[0]?.[0])).toContain('/');
+    expect((logged.mock.calls[0]?.[1] as Error).message).toContain('next() called multiple times');
   } finally {
     logged.mockRestore();
   }

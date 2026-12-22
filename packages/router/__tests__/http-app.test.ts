@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, realpath, mkdir, writeFile, rm, readFile, symlink } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -82,6 +82,157 @@ it.each([true, false])(
     }
   },
 );
+
+it('serves a Hono app default export through dev, prerender and production with env and platform', async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oe-http-hono-'));
+  const previous = process.env.OPEN_ELEMENT_HTTP_DEPLOY;
+  process.env.OPEN_ELEMENT_HTTP_DEPLOY = 'dev-env';
+  try {
+    await mkdir(join(root, 'app'));
+    // The temp app resolves the Router's Hono dependency like an installed app.
+    await mkdir(join(root, 'node_modules'));
+    await symlink(
+      await realpath(join(import.meta.dirname, '../node_modules/hono')),
+      join(root, 'node_modules/hono'),
+      'dir',
+    );
+    await writeFile(
+      join(root, 'app/server.ts'),
+      `
+      import { Hono } from 'hono';
+      import entry from './client.ts?url';
+      const app = new Hono();
+      const cache = (control) => async (c, next) => {
+        await next();
+        c.header('Cache-Control', control);
+      };
+      app.use('/quotes/*', async (c, next) => {
+        await next();
+        c.header('x-hono-middleware', 'yes');
+      });
+      app.get('/quotes/:id', (c) => {
+        let platform: unknown = null;
+        try { platform = c.executionCtx; } catch {}
+        const headers = new Headers({ 'x-entry': entry });
+        headers.append('Set-Cookie', 'a=1; Path=/');
+        headers.append('Set-Cookie', 'b=2; Path=/');
+        return new Response(JSON.stringify({
+          id: c.req.param('id'),
+          query: new URL(c.req.url).searchParams.get('view'),
+          deploy: c.env?.OPEN_ELEMENT_HTTP_DEPLOY ?? null,
+          platform,
+        }), { status: 201, headers });
+      });
+      app.post('/quotes/:id', async (c) => c.text(await c.req.text()));
+      app.get('/new', (c) => c.redirect('/1', 303));
+      app.get('/built', cache('public'), (c) => new Response(
+        c.env?.OPEN_ELEMENT_SSG_CONTEXT ? 'prerendered' : 'live',
+        { headers: { 'content-type': 'text/html; charset=utf-8' } },
+      ));
+      app.notFound((c) => c.text('No such Hono route', 404));
+      export default app;
+    `,
+    );
+    await writeFile(join(root, 'app/client.ts'), "document.title='hono-browser'");
+    const options = () => ({
+      root,
+      configFile: false as const,
+      logLevel: 'silent' as const,
+      plugins: [
+        httpApp({ server: 'app/server.ts', client: 'app/client.ts', prerender: ['/built'] }),
+      ],
+    });
+    const payload = { id: '42', query: 'full' };
+    const dev = await createServer({ ...options(), server: { host: '127.0.0.1', port: 0 } });
+    try {
+      await dev.listen();
+      const base = dev.resolvedUrls!.local[0]!;
+      const got = await fetch(new URL('/quotes/42?view=full', base));
+      expect(got.status).toBe(201);
+      expect(got.headers.get('x-hono-middleware')).toBe('yes');
+      expect(got.headers.get('x-entry')).toBe('/client.js');
+      expect(got.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; Path=/']);
+      expect(await got.json()).toEqual({ ...payload, deploy: 'dev-env', platform: null });
+      expect(
+        await (await fetch(new URL('/quotes/42', base), { method: 'POST', body: '7' })).text(),
+      ).toBe('7');
+      const redirect = await fetch(new URL('/new', base), { redirect: 'manual' });
+      expect(redirect.status).toBe(303);
+      expect(redirect.headers.get('location')).toBe('/1');
+      const missing = await fetch(new URL('/missing', base));
+      expect(missing.status).toBe(404);
+      expect(await missing.text()).toBe('No such Hono route');
+      expect(await (await fetch(new URL('/client.js', base))).text()).toContain('hono-browser');
+    } finally {
+      await dev.close();
+    }
+    await build(options());
+    const out = join(root, 'dist');
+    const published = checkPublishOutput(out);
+    expect(await readFile(join(published.root, 'built/index.html'), 'utf8')).toBe('prerendered');
+    const serverMod = await importRequestTimeServer(join(out, 'server/index.js'));
+    const platform = { region: 'east' };
+    const send = (path: string, init?: RequestInit) =>
+      dispatchRequest(new Request('http://localhost' + path, init), {
+        distDir: out,
+        publicFiles: published.files,
+        serverMod,
+        env: { OPEN_ELEMENT_HTTP_DEPLOY: 'production-env' },
+        platform,
+      });
+    const prod = await send('/quotes/42?view=full');
+    expect(prod.status).toBe(201);
+    expect(prod.headers.get('x-hono-middleware')).toBe('yes');
+    expect(prod.headers.get('x-entry')).toBe('/client.js');
+    expect(prod.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; Path=/']);
+    expect(await prod.json()).toEqual({ ...payload, deploy: 'production-env', platform });
+    expect(await (await send('/quotes/42', { method: 'POST', body: '7' })).text()).toBe('7');
+    const redirect = await send('/new');
+    expect(redirect.status).toBe(303);
+    expect(redirect.headers.get('location')).toBe('/1');
+    expect((await send('/missing')).status).toBe(404);
+    expect(await (await send('/missing')).text()).toBe('No such Hono route');
+  } finally {
+    if (previous === undefined) delete process.env.OPEN_ELEMENT_HTTP_DEPLOY;
+    else process.env.OPEN_ELEMENT_HTTP_DEPLOY = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps a plain WinterCG handler as the optional thin layer with env and platform', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-http-thin-'));
+  try {
+    await writeFile(
+      join(root, 'server.js'),
+      `export default ({req, env, platform}) => Response.json({
+        method: req.method,
+        deploy: env?.OPEN_ELEMENT_HTTP_DEPLOY ?? null,
+        platform,
+      })`,
+    );
+    await build({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [httpApp({ server: 'server.js' })],
+    });
+    const out = join(root, 'dist');
+    const serverMod = await importRequestTimeServer(join(out, 'server/index.js'));
+    const response = await dispatchRequest(new Request('http://localhost/'), {
+      distDir: out,
+      serverMod,
+      env: { OPEN_ELEMENT_HTTP_DEPLOY: 'prod' },
+      platform: { region: 'east' },
+    });
+    expect(await response.json()).toEqual({
+      method: 'GET',
+      deploy: 'prod',
+      platform: { region: 'east' },
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it.each(['js', 'ts'])(
   'locates a broken .%s import on a fresh dev navigation without disclosing source',

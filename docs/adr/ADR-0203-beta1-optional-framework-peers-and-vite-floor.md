@@ -9,16 +9,28 @@ Packaged `@openelement/router` lists `@openelement/element` and
 `@openelement/compiler` in `peerDependencies` with
 `peerDependenciesMeta.<name>.optional = true`, and does not list them in
 `dependencies`. Generic HTTP and Lit applications use Route Mode or the explicit
-`@openelement/router/vite/http` entry with Protocol, Router and Vite only, and
-must not need to install or load the Native compiler or Element. The Native
+`@openelement/router/vite/http` entry with Protocol, Router (which brings
+Hono) and Vite only, and must not need to install or load the Native compiler
+or Element. The Native
 `/vite` plugin path still requires both peers; the Router build reports the
 existing missing-peer diagnostic when they are absent.
 
 The `@openelement/create` starter adds `@openelement/compiler` to its generated
 `devDependencies` beside the existing framework dependencies. Existing Native
 applications must add Compiler before upgrading. `@openelement/router/hono`
-remains the only module that resolves the optional `hono` peer; Hono integration
-is not a dependency of Router or of the explicit HTTP entry.
+is no longer an optional peer or a separate integration: `hono` (`5.0.0`) is a
+regular dependency of `@openelement/router` (`>=5.0.0` in the packed
+manifest, derived from the workspace resolution) and the default HTTP framework for
+explicit HTTP applications. `httpApp` accepts a Hono app default export
+(`export default app` from `new Hono()`, an object with `.fetch`) and
+`createPageHandler` returns a Hono handler; the generated Framework Mode
+runtime composes on Hono internally behind its WinterCG facade. The plain
+`({ req, env, platform }) => Response` WinterCG handler and
+`@openelement/router/http` remain as a thin optional layer that imports no
+Hono; `@openelement/router/hono` (`createHonoAdapter`) remains for wrapping a
+plain WinterCG handler in a host Hono app. The `hono` optional-peer entry and
+its `peerDependenciesMeta` are removed; applications that import `hono`
+directly declare it in their own dependencies.
 
 ## Decision — built-in development listener
 
@@ -28,8 +40,9 @@ The built-in development listener (`packages/router/src/vite/dev-server.ts`,
 using the same `fetchListener` and streaming/abort handling as Node serving)
 loads the live route entry through Vite's module graph and dispatches
 `openElementHandler` directly for Native applications; the HTTP entry passes its
-application handler directly. Vite's own asset handling and HMR remain in front
-of the listener.
+application default export directly — a Hono app through `app.fetch(request,
+env, platform)`, or the optional plain handler — with the process environment
+as `env`. Vite's own asset handling and HMR remain in front of the listener.
 
 The dev-only `GeneratedApp.devFetch` field on
 `@openelement/router/server-runtime` and the generated `openElementDevFetch`
@@ -57,8 +70,10 @@ public Vite APIs the adapters use; older 8.0.x installations are not supported.
   a mixed Router/Element/Compiler/Protocol version set is outside the minimums in
   [ADR-0199](./ADR-0199-published-minimums.md).
 - Removing the Hono dev-server package removes a dev-only bridge and its
-  pin/override maintenance. The Hono adapter and its `hono` peer remain for
-  applications that mount Router inside Hono; Nitro and Node serving are
+  pin/override maintenance. Hono is installed as a regular Router dependency
+  instead of an optional peer: the generated runtime and the explicit HTTP
+  entry use it by default, and `@openelement/router/hono` remains for mounting
+  a plain WinterCG handler inside a host Hono app. Nitro and Node serving are
   unchanged.
 - `GeneratedApp` consumers have one fewer dev-only member; `handler` and
   `openElementHandler` remain the supported interfaces.

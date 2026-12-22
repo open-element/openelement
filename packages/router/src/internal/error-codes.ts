@@ -88,15 +88,16 @@ export const ServeErrorCode = {
 } as const;
 
 /**
- * Stable codes for missing adapter dependencies. Native resolution runs in
- * the build phase. Hono uses the SSR phase. The adapter cannot run until
- * the peer is installed, and the caller classifies the missing peer by code
- * while the original resolution failure stays on `cause`.
+ * Stable codes for adapter dependency failures. Native resolution runs in
+ * the build phase; Hono uses the SSR phase. Native peers are optional and
+ * must be installed by the app; Hono is a regular Router dependency, so a
+ * missing Hono means a broken install. The caller classifies the failure by
+ * code while the original resolution failure stays on `cause`.
  */
 export const AdapterErrorCode = {
   /** The Native Vite adapter requires the Element runtime and the compiler. */
   NATIVE_PEER_MISSING: 'OE_ADAPTER_NATIVE_PEER_MISSING',
-  /** The Hono adapter was imported without the optional `hono` peer installed. */
+  /** The Hono adapter could not resolve `hono`, a regular dependency of `@openelement/router` (broken install). */
   HONO_MISSING: 'OE_ADAPTER_HONO_MISSING',
   /** `hono` resolved but its module threw while loading. */
   HONO_LOAD_FAILED: 'OE_ADAPTER_HONO_LOAD_FAILED',

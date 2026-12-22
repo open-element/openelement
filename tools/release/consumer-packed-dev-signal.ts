@@ -229,7 +229,7 @@ try {
   await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), 'dev signal', {
     requiredPackages: ['vite'],
   });
-  assertRouterPeersAbsent(root, ['@hono/vite-dev-server', 'hono']);
+  assertRouterPeersAbsent(root, ['@hono/vite-dev-server']);
 
   assert.equal(
     JSON.parse(

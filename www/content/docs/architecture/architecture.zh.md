@@ -199,7 +199,7 @@ find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $
 | `island-open-search` | 46,015 | 11,800 |
 | `island-open-site-menu` | 5,665 | 2,137 |
 | `island-open-source-toggle` | 5,498 | 2,036 |
-| `island-open-theme-toggle` | 10,383 | 3,195 |
+| `island-open-theme-toggle` | 10,515 | 3,195 |
 | `open-search-combobox` | 108,370 | 35,561 |
 | `client` | 5,060 | 2,062 |
 

@@ -70,8 +70,8 @@ test('normalizeViteAliases drops subpaths removed from the package manifest expo
     ) ?? [];
   const finds = aliases.map((alias) => String(alias.find));
 
-  // `@openelement/router/hono` is exported again (#1560 — the optional-peer
-  // adapter at src/hono-adapter.ts), so the manifest-derived table carries it.
+  // `@openelement/router/hono` (src/hono-adapter.ts) stays an exported
+  // subpath for wrapping a plain WinterCG handler, so the table carries it.
   expect(finds.includes('@openelement/router/hono')).toEqual(true);
   // open-element-render/open-element-hydration are no longer exported.
   expect(finds.includes('@openelement/element/open-element-render')).toEqual(false);

@@ -55,7 +55,7 @@ annotation.
 - [ADR-0190-generated-component-capabilities.md](./ADR-0190-generated-component-capabilities.md) — AMENDED: consolidated owner-approved package islands, experience-edition capabilities, JSON property seeds, and fallback and recovery
 - [ADR-0191-package-manifest-conditions.md](./ADR-0191-package-manifest-conditions.md)
 - [ADR-0192-design-review.md](./ADR-0192-design-review.md)
-- [ADR-0193-hono-peer.md](./ADR-0193-hono-peer.md)
+- [ADR-0193-hono-peer.md](./ADR-0193-hono-peer.md) — AMENDED: Hono becomes a regular Router dependency and the default HTTP framework (2026-12-22)
 - [ADR-0194-oros.md](./ADR-0194-oros.md)
 - [ADR-0195-ui-constructors.md](./ADR-0195-ui-constructors.md)
 - [ADR-0196-installed-manual.md](./ADR-0196-installed-manual.md)

@@ -1,8 +1,8 @@
 /**
- * The optional-peer adapters distinguish "not installed" from "installed but
- * failed to load": a resolved-but-broken peer must not report the MISSING
- * code (whose message tells the user to install what is already on disk).
- * The load-failure code stays classifiable and keeps the original cause.
+ * The Hono adapter distinguishes "cannot resolve hono" from "hono resolves but
+ * failed to load": a resolved-but-broken dependency must not report the
+ * MISSING code (whose message tells the user to install what is already on
+ * disk). The load-failure code stays classifiable and keeps the original cause.
  */
 import { expect, test, vi } from 'vitest';
 import { AdapterErrorCode } from '../src/internal/error-codes.ts';

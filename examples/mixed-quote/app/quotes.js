@@ -1,8 +1,8 @@
 import { streamQuotes } from './stream.js';
 import { unitPrice } from './price.js';
+import { Hono } from 'hono';
 import { definePage } from '@openelement/router';
 import { createPageHandler } from '@openelement/router/document';
-import { createRouteMiddleware } from '@openelement/router/http';
 import nativeUrl from './native.js?url';
 import streamUrl from './stream-client.js?url';
 import litUrl from './lit.js?url';
@@ -83,21 +83,20 @@ function missing() {
 // Only the public snapshot generator registers a callback for its own Request.
 const completions = new WeakMap();
 const compare = streamQuotes(native, lit, streamUrl, litUrl, (req) => completions.get(req)?.());
-const routes = createRouteMiddleware([
-  { path: '/', handlers: { GET: (req) => Response.redirect(new URL('/2', req.url)) } },
-  { path: '/stream/:quantity', handlers: { GET: compare } },
-  { path: '/native/:quantity', handlers: { GET: quote(nativeUrl, native) } },
-  {
-    path: '/lit/:quantity',
-    handlers: { GET: quote(litUrl, lit) },
-  },
-  {
-    path: '/new',
-    handlers: { GET: () => new Response(null, { status: 303, headers: { location: '/1' } }) },
-  },
-  { path: '/:quantity', handlers: { GET: quote(mixedUrl, mixed) } },
-]);
-export default ({ req, onComplete }) => {
-  if (onComplete) completions.set(req, onComplete);
-  return routes(req, () => Promise.resolve(missing()));
-};
+const app = new Hono();
+// The ISR experiment passes an onComplete callback through env; a deployed
+// request binding is unrelated. Nothing is registered for ordinary requests.
+app.use('*', async (c, next) => {
+  const onComplete = c.env?.onComplete;
+  if (typeof onComplete === 'function') completions.set(c.req.raw, onComplete);
+  await next();
+});
+app.get('/', (c) => c.redirect('/2'));
+app.get('/stream/:quantity', compare);
+app.get('/native/:quantity', quote(nativeUrl, native));
+app.get('/lit/:quantity', quote(litUrl, lit));
+app.get('/new', (c) => c.redirect('/1', 303));
+app.get('/:quantity', quote(mixedUrl, mixed));
+app.notFound(() => missing());
+
+export default app;

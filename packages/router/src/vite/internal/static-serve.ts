@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { basename, extname, join, normalize, relative, resolve } from 'pathe';
 import { publicFileDigest, type PublicFiles } from './publish-manifest.ts';
 import { cacheControlFor } from './static-cache.ts';
+import { dispatchHttpApp, type HttpAppExport } from '../../internal/http-app-dispatch.ts';
 
 export { cacheControlFor } from './static-cache.ts';
 
@@ -300,11 +301,13 @@ export function tryErrorDocument(
 
 /**
  * Contract of the generated dist/server/index.js entry: the default export
- * takes a Nitro v3 event ({ req, env? }) and resolves to the Response.
+ * is the application's own default export — a Hono app (object with `.fetch`,
+ * the default) or the optional plain `({ req, env?, platform? }) => Response`
+ * WinterCG handler.
  */
 export interface RequestTimeServerModule {
   openElementHttpBase?: string;
-  default?: (event: { req: Request; env?: Record<string, unknown> }) => Promise<Response>;
+  default?: HttpAppExport;
   isRequestTimePath?: (pathname: string) => boolean;
 }
 
@@ -313,6 +316,7 @@ export interface DispatchRequestOptions {
   publicFiles?: PublicFiles;
   serverMod: RequestTimeServerModule | null;
   env?: Record<string, string>;
+  platform?: unknown;
   onHandlerError?: (error: unknown) => void;
 }
 
@@ -336,7 +340,7 @@ export async function dispatchRequest(
   request: Request,
   options: DispatchRequestOptions,
 ): Promise<Response> {
-  const { distDir, publicFiles, serverMod, env, onHandlerError } = options;
+  const { distDir, publicFiles, serverMod, env, platform, onHandlerError } = options;
   const url = new URL(request.url);
 
   // Vite strips the mount before calling the development handler. Keep
@@ -364,7 +368,7 @@ export async function dispatchRequest(
 
   const invokeServer = async (): Promise<Response> => {
     try {
-      return await serverMod!.default!({ req: request, env });
+      return await dispatchHttpApp(serverMod!.default, request, { env, platform });
     } catch (error) {
       onHandlerError?.(error);
       return new Response('Internal Server Error', { status: 500 });
@@ -409,6 +413,7 @@ export interface FetchHandlerOptions {
   publicFiles?: PublicFiles;
   serverMod: RequestTimeServerModule | null;
   env: Record<string, string>;
+  platform?: unknown;
   /** Test seam; production always uses the canonical dispatchRequest. */
   dispatch?: typeof dispatchRequest;
 }
@@ -431,6 +436,7 @@ export function createFetchHandler(
         publicFiles: options.publicFiles,
         serverMod: options.serverMod,
         env: options.env,
+        platform: options.platform,
         onHandlerError: (error) =>
           console.error('[openElement start] request-time handler error:', error),
       });

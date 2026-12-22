@@ -28,20 +28,23 @@ appears in the URL, so leave out personal data. Follow **Printable quote**
 to view the total on a separate page. Stop the dev server, then run
 `npm run build` and `npm start`. The Node app needs its installed runtime
 dependencies. Serve static files from `dist-public` only. The private
-`dist/server/index.js` entry accepts a request event for the Nitro mount.
+`dist/server/index.js` entry is a Hono app; the Nitro route forwards
+`context.env` and `context.platform` to `app.fetch`.
 
 ## How the pieces fit
 
 - [vite.config.js](./vite.config.js) declares the server and browser modules
   and [stylesheet](./styles/quote.css). The document links `/style.css`
   directly, so the notebook icon and layout load with scripts disabled.
-  The project uses no OE compiler, Element runtime or Hono adapter.
+  The application routes with Hono directly. The project uses no OE
+  compiler or Element runtime.
 - The price list at `/` is public. The build writes `dist-public/index.html`
   with prices and links, without a script. The editor at `/edit` renders on
-  every request. Route middleware marks it private and prevents caching.
-  Both pages use ordinary links and full document navigation.
+  every request. Hono middleware marks it private and prevents caching.
+  Both pages use ordinary links and full document navigation. Missing
+  routes use the app's `notFound` answer.
 - [quotes.js](./quotes.js) binds each function page to GET with
-  `createPageHandler`. The loader reads the query, the page returns a Lit
+  `createPageHandler` on a `new Hono()` app. The loader reads the query, the page returns a Lit
   template, and two layouts wrap the template before serialization. The
   document uses the server-only Lit template tag for its dynamic title.
   POST validates quantity, computes the result from the server price on the
@@ -108,14 +111,23 @@ export default { plugins: [httpApp({ server: 'server.js' })] };
 
 ```js
 // server.js
+import { Hono } from 'hono';
 import { html, render } from '@lit-labs/ssr';
 import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
 
-export default async function ({ req }) {
-  const name = new URL(req.url).searchParams.get('name') || 'Notebook';
+const app = new Hono();
+app.get('/', async (c) => {
+  const name = new URL(c.req.url).searchParams.get('name') || 'Notebook';
   const page = html`<html lang="en"><title>Quote</title><main><h1>${name}</h1></main></html>`;
   return new Response('<!doctype html>' + await collectResult(render(page)), {
     headers: { 'Content-Type': 'text/html; charset=utf-8' },
   });
-}
+});
+
+export default app;
 ```
+
+## Release status
+
+This example is a manual acceptance input: it is **not part of the release gate**.
+Run the local build and browser walkthrough against the packed candidate archives.

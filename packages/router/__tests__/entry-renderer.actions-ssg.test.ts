@@ -352,7 +352,7 @@ test('renderEntry: middleware.corsOriginModule is imported and referenced, never
   const code = renderEntry(desc);
 
   expect(code).toContain('import * as __cors_origin_module from "/app/cors-origin.ts";');
-  expect(code).toContain("app.use('*', __cors({ origin: __cors_origin_module.default,");
+  expect(code).toContain("app.useHono('*', __cors({ origin: __cors_origin_module.default,");
 });
 
 test('renderEntry: no middleware.use keeps the single composed handler export', () => {

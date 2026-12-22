@@ -1,4 +1,11 @@
-/** WinterCG fetch middleware for Route Mode; the pure matching entry is ./router. */
+/**
+ * Optional thin WinterCG fetch middleware for Route Mode; the pure matching
+ * entry is ./router.
+ *
+ * Hono is the default HTTP framework for explicit HTTP applications (`httpApp`
+ * with `createPageHandler`). This subpath is for applications that skip Hono
+ * or compose on another host; it imports no framework and stays pure fetch.
+ */
 import { createHttpRouteMiddleware } from './internal/router/http-middleware.ts';
 import type { RouteOptions, RouteRecord } from './router.ts';
 
@@ -29,7 +36,10 @@ export interface HttpRouteRecord extends Omit<RouteRecord, 'methods'> {
   handlers: Readonly<Record<string, HttpHandler | readonly HttpHandler[]>>;
 }
 
-/** Mount after host middleware/routes; unmatched URLs continue to the host. */
+/**
+ * Mount after host middleware/routes; unmatched URLs continue to the host.
+ * Optional: a Hono app normally uses Hono's own routes and middleware.
+ */
 export function createRouteMiddleware(
   records: readonly HttpRouteRecord[],
   options: RouteOptions & {

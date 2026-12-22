@@ -109,15 +109,22 @@ ADR。_
 每个服务端边界都是 `fetch(Request): Promise<Response>`。服务端 API
 表面积必须落在 [WinterTC Minimum Common Web Platform API][wintertc]
 加显式声明的扩展之内。运行时不许向用户代码渗漏：无 `process.env`、
-无 Node HTTP 桥、公共契约中无 Hono/h3 上下文对象。
+无 Node HTTP 桥、公共契约中不出现仅 Node 可用的框架上下文。Hono 是
+显式 HTTP 应用的默认 HTTP 框架；Hono `Context` 只出现在该路由处理器
+边界（`createPageHandler` 返回 Hono `Handler`，loader 与 renderer 仍接收
+OpenElement 的 `{ request, params, searchParams, url }` 上下文）。Route
+Mode 匹配与 `@openelement/router/http` 保持无框架依赖；结构化的
+`.fetch` 适配边界允许在不改变入口契约的前提下替换框架。
 
 引用：[WinterTC][wintertc]（规范性引用，Ecma International）。
 
 本仓实践：权威派发是 `dispatchRequest(request) => Promise<Response>`；
 fetch middleware 是方言无关的 WinterCG 形态
 `(request, next) => Promise<Response>`，在处理器边界组合；dev server、
-`start` CLI、fixture server 与 Nitro 生产入口跑同一个 handler。Hono
-只被当作这些原语之上的薄组合层使用，且必须定期重新证明其位置。
+`start` CLI、fixture server 与 Nitro 生产入口跑同一个 handler。Hono 是
+显式 HTTP 应用与生成服务端运行时的默认组合/路由框架，作为成熟上游替代
+自建框架；它位于结构化的 `.fetch` 边界与 WinterCG 派发契约之后，必须
+继续通过该边界证明自己的位置。
 
 判别问句：_它在 Node、Workers、Nitro mount 上不改一字能跑吗？_
 

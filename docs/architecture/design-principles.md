@@ -126,8 +126,14 @@ needs an ADR._
 Every server boundary is `fetch(Request): Promise<Response>`. The server-side
 API surface must stay within the [WinterTC Minimum Common Web Platform
 API][wintertc] plus explicitly declared extensions. No runtime dialect reaches
-user code: no `process.env`, no Node HTTP bridge, no Hono/h3 context objects
-in public contracts.
+user code: no `process.env`, no Node HTTP bridge, and no Node-only framework
+context in public contracts. Hono is the default HTTP framework for explicit
+HTTP applications; a Hono `Context` appears only at that route-handler
+boundary (`createPageHandler` returns a Hono `Handler`, while loaders and
+renderers still receive OpenElement's `{ request, params, searchParams, url }`
+context). Route Mode matching and `@openelement/router/http` stay
+framework-free, and the structural `.fetch` adapter leaves the framework
+replaceable without changing the entry contract.
 
 References: [WinterTC][wintertc] (normative, Ecma International).
 
@@ -135,9 +141,11 @@ In this repository: the canonical dispatch is
 `dispatchRequest(request) => Promise<Response>`; fetch middleware is the
 dialect-free WinterCG shape `(request, next) => Promise<Response>` composed at
 the handler boundary; the dev server, the `start` CLI, the fixture server, and
-the Nitro production entry run one handler. Hono is used only as a thin
-composition layer over these primitives and must periodically re-justify its
-place.
+the Nitro production entry run one handler. Hono is the default
+composition/route framework for explicit HTTP applications and the generated
+server runtime, chosen as mature upstream over a self-built framework; it sits
+behind the structural `.fetch` boundary and the WinterCG dispatch contract,
+and continues to justify its place through that boundary.
 
 Litmus: _Does it run unchanged on Node, Workers, and the Nitro mount?_
 

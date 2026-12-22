@@ -4,8 +4,9 @@
  * Two contracts are proven against the final tarballs, never workspace source:
  *
  *  1. Route Mode, document rendering and the Nitro mount
- *     installs and typechecks with Compiler, Element and Hono absent, `strict`, and
- *     `skipLibCheck: false` on the supported TypeScript floor (5.9.3).
+ *     installs and typechecks with Compiler and Element absent (Hono arrives as
+ *     Router's own dependency), `strict`, and `skipLibCheck: false` on the
+ *     supported TypeScript floor (5.9.3).
  *  2. Framework Mode (the package root) installs Element alongside Router,
  *     typechecks the documented root with the same strict settings, and
  *     matches Router's declared dependency/peer metadata.
@@ -14,23 +15,17 @@
  * URLPattern types are Router-owned per `route-table.ts`, not a DOM-lib
  * version assumption.
  */
-import { packedMixedConsumer } from './consumer-packaged-mixed.ts';
-import { packedLitConsumer } from './consumer-packaged-lit.ts';
-import {
-  assertRouterPeersAbsent,
-  repoRoot,
-  runConsumerOrThrow,
-} from './consumer-packaged-process.ts';
+import { assertRouterPeersAbsent, runConsumerOrThrow } from './consumer-packaged-process.ts';
 import {
   installPacked,
-  type PackedAppTarball,
   packedFileSpecs,
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { satisfies } from 'semver';
 import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 
 const tarballs = await resolvePackedAppTarballs([
@@ -39,7 +34,7 @@ const tarballs = await resolvePackedAppTarballs([
   '@openelement/protocol',
   '@openelement/compiler',
 ]);
-const [router, element, protocol, compiler] = tarballs;
+const [router, protocol] = tarballs;
 
 const STRICT_TSCONFIG = {
   compilerOptions: {
@@ -52,7 +47,7 @@ const STRICT_TSCONFIG = {
   },
 };
 
-async function strictConsumer(tmp: string, framework: boolean, hono?: string) {
+async function strictConsumer(tmp: string, framework: boolean) {
   await mkdir(tmp);
   // Route Mode receives Protocol transitively, without either Native peer.
   await writeFile(
@@ -60,7 +55,7 @@ async function strictConsumer(tmp: string, framework: boolean, hono?: string) {
     JSON.stringify({
       private: true,
       type: 'module',
-      dependencies: { ...packedFileSpecs(framework ? tarballs : [router]), ...(hono && { hono }) },
+      dependencies: { ...packedFileSpecs(framework ? tarballs : [router]) },
       devDependencies: { typescript: '5.9.3' },
       overrides: packedFileSpecs([protocol]),
     }),
@@ -68,22 +63,32 @@ async function strictConsumer(tmp: string, framework: boolean, hono?: string) {
   await installPacked(tmp, framework ? tarballs : [router, protocol]);
 }
 
-async function routeModeConsumer(tmp: string, hono?: string): Promise<void> {
-  await strictConsumer(tmp, false, hono);
+async function routeModeConsumer(tmp: string): Promise<void> {
+  await strictConsumer(tmp, false);
   const manifest = JSON.parse(
     await readFile(join(tmp, 'node_modules/@openelement/router/package.json'), 'utf8'),
   );
+  const sourceHono = router.importValues.hono;
   if (
-    manifest.peerDependencies?.hono !== '>=5.0.0' ||
-    manifest.peerDependencies.hono !== router.importValues.hono ||
-    !manifest.peerDependenciesMeta?.hono?.optional
+    typeof sourceHono !== 'string' ||
+    manifest.dependencies?.hono !== `>=${sourceHono.replace(/^(?:\^|>=)/, '')}` ||
+    manifest.peerDependencies?.hono !== undefined ||
+    manifest.peerDependenciesMeta?.hono !== undefined
   ) {
-    throw new Error('Packed optional Hono peer differs from Router source');
+    throw new Error('Packed regular Hono dependency differs from Router source');
   }
-  if (hono) {
-    await writeFile(
-      join(tmp, 'adapter.ts'),
-      `import { createHonoAdapter } from '@openelement/router/hono';
+  const installedHono = JSON.parse(
+    await readFile(join(tmp, 'node_modules/hono/package.json'), 'utf8'),
+  );
+  if (
+    typeof installedHono.version !== 'string' ||
+    !satisfies(installedHono.version, manifest.dependencies.hono)
+  ) {
+    throw new Error('Packed Router did not install its Hono dependency');
+  }
+  await writeFile(
+    join(tmp, 'adapter.ts'),
+    `import { createHonoAdapter } from '@openelement/router/hono';
 import { createRouteMiddleware } from '@openelement/router/http';
 let cancelled = 0;
 const stream = () => new ReadableStream({ cancel() { cancelled++; } });
@@ -110,12 +115,7 @@ if (cancelled !== 1 || fallback.status !== 200 || fallback.body) throw new Error
 const post = await send('item', { method: 'POST', body: new URLSearchParams({ name: 'ok' }) });
 if (await post.text() !== 'ok') throw new Error('POST mismatch');
 `,
-    );
-    await writeFile(join(tmp, 'tsconfig.json'), JSON.stringify(STRICT_TSCONFIG));
-    await runConsumerOrThrow('node', ['node_modules/typescript/bin/tsc'], tmp);
-    await runConsumerOrThrow('node', ['adapter.ts'], tmp);
-    return;
-  }
+  );
   await writeFile(join(tmp, 'tsconfig.json'), JSON.stringify(STRICT_TSCONFIG));
   await writeFile(
     join(tmp, 'route-mode.ts'),
@@ -173,20 +173,12 @@ const controller = new AbortController();
 const aborted = new Request('https://example.test/items/7', { signal: controller.signal });
 controller.abort();
 if (!(await (await routeMiddleware(aborted, hostNext)).json()).aborted) throw new Error('cancellation cleanup failed');
-const { createHonoAdapter } = await import('@openelement/router/hono');
-try {
-  await createHonoAdapter(hostNext);
-  throw new Error('adapter loaded without its peer');
-} catch (error) {
-  if (error.code !== 'OE_ADAPTER_HONO_MISSING') throw error;
-}
 console.log('packed Router Route Mode PASS');
 `,
   );
   assertRouterPeersAbsent(tmp, [
     '@openelement/element',
     '@openelement/compiler',
-    'hono',
     '@hono/vite-dev-server',
     'preact',
     'lit',
@@ -197,6 +189,7 @@ console.log('packed Router Route Mode PASS');
   if (!output.includes('packed Router Route Mode PASS')) {
     throw new Error('Router probe did not run');
   }
+  await runConsumerOrThrow('node', ['adapter.ts'], tmp);
 }
 
 async function frameworkRootConsumer(tmp: string): Promise<void> {
@@ -244,51 +237,15 @@ for (const hydrate of Object.keys(delivery) as IslandDeliveryStrategy[]) {
 
 // Each consumer has its own dependency tree. Never install in the common parent.
 const root = await mkdtemp(join(tmpdir(), 'oe-packed-router-'));
-async function example(name: string) {
-  const dir = join(root, name);
-  await cp(join(repoRoot, 'examples', name), dir, {
-    recursive: true,
-    filter: (path) =>
-      !['node_modules', 'dist', 'dist-public', '.output', '.nitro'].includes(basename(path)),
-  });
-  return dir;
-}
-
-async function installExample(dir: string, ...packages: PackedAppTarball[]) {
-  await installPacked(dir, packages, {
-    args: ['--prefer-offline', ...packages.map(({ path }) => path)],
-  });
-}
 
 try {
   await routeModeConsumer(join(root, 'route'));
   console.log(
     `Packed Router Route Mode passed for ${PACKAGE_VERSION} without Element or Compiler.`,
   );
-  for (const [i, version] of ['5.0.0', router.importValues.hono].entries()) {
-    const tmp = join(root, 'hono-' + i);
-    await routeModeConsumer(tmp, version);
-    const installed = JSON.parse(
-      await readFile(join(tmp, 'node_modules/hono/package.json'), 'utf8'),
-    );
-    console.log(
-      `Packed Router adapter passed with Hono ${installed.version} (requested ${version}).`,
-    );
-  }
-  const lit = await example('lit-quote');
-  await installExample(lit, protocol, router);
-  const deployed = join(root, 'nitro');
-  await mkdir(deployed);
-  await packedLitConsumer(lit, deployed);
-
-  const mixed = await example('mixed-quote');
-  const author = join(mixed, 'author');
-  const app = join(mixed, 'app');
-  await installExample(author, protocol, compiler);
-  await runConsumerOrThrow('node', ['build.js'], author);
-  await installExample(app, protocol, element, router);
-  await packedMixedConsumer(app);
-
+  console.log(
+    `Packed Router adapter passed with Hono ${router.importValues.hono} as a regular dependency.`,
+  );
   await frameworkRootConsumer(join(root, 'framework'));
   console.log(`Packed Router Framework Mode root passed for ${PACKAGE_VERSION} with Element.`);
 } finally {

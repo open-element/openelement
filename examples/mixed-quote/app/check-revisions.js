@@ -4,6 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { publicQuote } from './quote-snapshot.js';
 import current from './dist/server/index.js';
 import candidate from './candidate/server/index.js';
+import { eventHandler } from './entry.js';
+
+const currentServe = eventHandler(current);
+const candidateServe = eventHandler(candidate);
 
 /**
  * Remove HTML comments with a linear scan that follows the HTML tokenizer's
@@ -58,19 +62,19 @@ async function check(serve, path, total) {
   return body;
 }
 
-await check(current, '/lit/2', 20);
+await check(currentServe, '/lit/2', 20);
 const tags = ['quote-lines', 'quote-total'];
 const definitions = tags.map((tag) => customElements.get(tag));
 assert(definitions.every(Boolean));
 await Promise.all([
-  check(current, '/stream/3', 30),
-  check(candidate, '/lit/2', 34),
-  check(candidate, '/stream/3', 51),
-  check(current, '/4', 40),
-  check(candidate, '/4', 68),
+  check(currentServe, '/stream/3', 30),
+  check(candidateServe, '/lit/2', 34),
+  check(candidateServe, '/stream/3', 51),
+  check(currentServe, '/4', 40),
+  check(candidateServe, '/4', 68),
 ]);
-await check(current, '/lit/2', 20);
-await check(current, '/2', 20);
+await check(currentServe, '/lit/2', 20);
+await check(currentServe, '/2', 20);
 tags.forEach((tag, index) => assert.equal(customElements.get(tag), definitions[index]));
 
 // Documents can request either build's modules throughout a rollout or rollback.
@@ -107,8 +111,8 @@ async function revision(directory, serve) {
   };
 }
 
-const original = await revision('dist', current);
-const next = await revision('candidate', candidate);
+const original = await revision('dist', currentServe);
+const next = await revision('candidate', candidateServe);
 const [first, second] = await Promise.all([original(20), next(34)]);
 assert.equal(await next(34), second);
 assert.equal(await original(20), first);

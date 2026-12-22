@@ -166,7 +166,7 @@ async function install(
   );
 
   await installPacked(tmp, tarballs);
-  assertRouterPeersAbsent(tmp, ['@hono/vite-dev-server', 'hono']);
+  assertRouterPeersAbsent(tmp, ['@hono/vite-dev-server']);
 
   // Copy only the authored application and Vite config; the scratch
   // consumer supplies its own package graph, scripts and typecheck config.

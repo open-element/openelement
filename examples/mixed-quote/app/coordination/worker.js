@@ -1,7 +1,7 @@
 import '@lit-labs/ssr/lib/install-global-dom-shim.js';
 import { streamEncoding } from '../stream-encoding.js';
 import { DurableObject } from 'cloudflare:workers';
-import serve from '../dist/server/index.js';
+import serve from '../entry.js';
 import { acceptsQuote, publicQuote } from '../quote-snapshot.js';
 
 const url = 'http://127.0.0.1:41927/stream/2';

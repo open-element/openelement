@@ -5,6 +5,7 @@ import { isReservedPublicPath } from './publish-manifest.ts';
 import { SSG_PRERENDER_ENV_KEY } from './server-runtime/response-channel.ts';
 import { classifyPageArtifact, dispatchPageRender, pageArtifactPath } from './ssg/page-artifact.ts';
 import { staticFileCandidates, importRequestTimeServer } from './static-serve.ts';
+import { dispatchHttpApp } from '../../internal/http-app-dispatch.ts';
 
 /** Only explicitly public HTML can lose its HTTP headers and become a static file. */
 export async function prerenderHttpPages(
@@ -62,7 +63,9 @@ async function render(out: string, targets: Map<string, string>) {
     const clean = new URL(req.url).pathname.replace(/\/$/, '');
     if (app.isRequestTimePath?.(clean || '/') || (clean && app.isRequestTimePath?.(clean + '/')))
       throw new Error('Cannot prerender request-time path: ' + path);
-    const response = await app.default({ req, env: { [SSG_PRERENDER_ENV_KEY]: true } });
+    const response = await dispatchHttpApp(app.default, req, {
+      env: { [SSG_PRERENDER_ENV_KEY]: true },
+    });
     const artifact = dispatchPageRender({ kind: 'runtime', response });
     if (
       classifyPageArtifact(artifact).kind !== 'page' ||

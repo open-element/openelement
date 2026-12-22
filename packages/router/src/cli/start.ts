@@ -60,6 +60,7 @@ import {
   importRequestTimeServer,
   type RequestTimeServerModule,
 } from '../vite/internal/static-serve.ts';
+import { isHttpAppExport } from '../internal/http-app-dispatch.ts';
 import {
   detectAppConfigFile,
   importAppConfigModule,
@@ -455,8 +456,10 @@ async function runStart(): Promise<void> {
   let serverMod: RequestTimeServerModule | null = null;
   if (existsSync(serverEntry)) {
     serverMod = await importRequestTimeServer(serverEntry);
-    if (typeof serverMod.default !== 'function') {
-      console.error('[openElement start] dist/server/index.js has no default export.');
+    if (!isHttpAppExport(serverMod.default)) {
+      console.error(
+        '[openElement start] dist/server/index.js has no default Hono app or HTTP handler.',
+      );
       process.exit(1);
     }
     console.log('[openElement start] request-time server entry loaded (dynamic routes enabled)');

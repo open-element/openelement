@@ -130,3 +130,42 @@ export function isSsgPrerenderDispatch(env: unknown): boolean {
     (env as Record<string, unknown>)[SSG_PRERENDER_ENV_KEY] === true
   );
 }
+
+/**
+ * Applies `mutate` to a response's header list after `next()`, without
+ * depending on the header guard the answer carries. A mutable answer is
+ * edited in place — the same `Response` object is returned. `Response.redirect()`
+ * and a proxied `fetch()` answer carry an **immutable** header list, where an
+ * in-place write throws `TypeError: immutable`; left alone the app's dispatch
+ * guard turns that throw into a 500 that replaces the real answer, so those
+ * are rebuilt as a mutable copy with the same status, status text, headers
+ * and body stream.
+ *
+ * An opaque answer (`status` 0 — `Response.error()`, an opaqueredirect) is the
+ * one answer that cannot be rebuilt: status 0 is outside the `Response`
+ * constructor's range, and its header list is not observable. It passes as
+ * the same object, so a header writer can never turn a passthrough into a
+ * contained 500.
+ *
+ * The generated entry's CSP middleware and the thin built-in middleware
+ * wrappers (cors `Vary`, the security header set) write through this helper.
+ */
+export function withMutableHeaders(
+  response: Response,
+  mutate: (headers: Headers) => void,
+): Response {
+  try {
+    mutate(response.headers);
+    return response;
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    if (response.status === 0) return response;
+    const headers = new Headers(response.headers);
+    mutate(headers);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+}

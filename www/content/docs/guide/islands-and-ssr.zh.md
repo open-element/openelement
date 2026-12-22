@@ -65,9 +65,9 @@ order: 90
 
 ## 流式 SSR、岛与公开页面再生成
 
-[混合报价示例](https://github.com/open-element/openelement/tree/main/examples/mixed-quote)使用显式 HTTP 路由。在 `/stream/2` 上，第一个报价及其操作链接先到达，第二个报价仍在生成。禁用 JavaScript 也应能读取报价、使用链接。启用脚本后，在第二段到达前操作第一个报价，确认更新没有被后续 HTML 覆盖。
+[混合报价示例](https://github.com/open-element/openelement/tree/main/examples/mixed-quote)在 Hono 应用上使用显式 HTML 路由。在 `/stream/2` 上，第一个报价及其操作链接先到达，第二个报价仍在生成。禁用 JavaScript 也应能读取报价、使用链接。启用脚本后，在第二段到达前操作第一个报价，确认更新没有被后续 HTML 覆盖。
 
-用 `@openelement/router/document` 的 `createPageHandler` 时，应用的 `render` 可以返回 `ReadableStream`。先确定状态码和响应头。输出完整宿主及声明式 Shadow DOM 后再加载对应的外部脚本。加载同名标签的定义可能同时升级多个实例。让请求取消信号传给上游，并在流取消时释放资源。
+Hono 是显式路由的默认 HTTP 框架：示例把 `createPageHandler` 的返回值注册为 Hono 处理器，路由表、`notFound`、重定向和缓存头都交给 Hono。如果应用希望不依赖框架，也可以导出普通 WinterCG fetch handler，并使用可选的 `@openelement/router/http` 中间件。用 `@openelement/router/document` 的 `createPageHandler` 时，应用的 `render` 可以返回 `ReadableStream`。先确定状态码和响应头。输出完整宿主及声明式 Shadow DOM 后再加载对应的外部脚本。加载同名标签的定义可能同时升级多个实例。让请求取消信号传给上游，并在流取消时释放资源。
 
 示例中的增量静态再生成（ISR）由应用显式启用。普通预览不会自动缓存流。示例只允许一个匿名 GET 地址生成共享快照，两个报价都成功且流结束后才写入。带 Cookie、授权头或查询参数的请求绕过此缓存。第二段失败时保留可读的首段和重试链接，不能用残缺的 HTML 覆盖旧快照。
 

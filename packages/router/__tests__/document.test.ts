@@ -12,7 +12,7 @@
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError, wrapInDocument } from '@openelement/element';
-import { createRouteMiddleware } from '../src/http.ts';
+import { Hono } from 'hono';
 import { definePage } from '../src/authoring-page.ts';
 import { createPageHandler, resolvePageDocument } from '../src/document.ts';
 import type { PageHead, PagePropsContext } from '../src/index.ts';
@@ -511,12 +511,58 @@ test('explicit HTTP pages preserve template values, data and nested layouts per 
       return JSON.stringify([view, doc.title, ctx.request?.method]);
     },
   });
-  const run = createRouteMiddleware([{ path: '/quote/:id', handlers: { GET: handler } }]);
-  const response = await run(new Request('http://example.test/quote/3'), () =>
-    Promise.resolve(new Response(null, { status: 404 })),
-  );
+  const app = new Hono();
+  app.get('/quote/:id', handler);
+  const response = await app.request('http://example.test/quote/3');
   expect(await response.json()).toEqual([{ outer: { inner: { price: 75 } } }, 'Quote 3', 'GET']);
   expect(steps).toEqual(['props', 'head']);
+});
+
+test('createPageHandler reads its route context from the Hono context and composes with Hono middleware', async () => {
+  let seen:
+    | { method: string; params: Record<string, string>; query: string | null; url: string }
+    | undefined;
+  const page = definePage((props: { id: string }) => props.id, {
+    props: ({ params }) => ({ id: params.id! }),
+    head: ({ params }) => ({ title: 'Quote ' + params.id }),
+  });
+  const handler = createPageHandler(page, {
+    load(request, route) {
+      seen = {
+        method: request.method,
+        params: route.params,
+        query: route.searchParams.get('view'),
+        url: route.url.href,
+      };
+      return { id: route.params.id! };
+    },
+    render(view, doc, ctx) {
+      return JSON.stringify([view, doc.title, ctx.params, ctx.route]);
+    },
+  });
+  const app = new Hono();
+  app.use('/quote/*', async (c, next) => {
+    await next();
+    c.header('cache-control', 'private, no-store');
+  });
+  app.get('/quote/:id', handler);
+  app.post('/quote/:id', handler);
+  app.notFound((c) => c.text('No such route', 404));
+
+  const get = await app.request('http://example.test/quote/42?view=full');
+  expect(get.status).toBe(200);
+  expect(get.headers.get('cache-control')).toBe('private, no-store');
+  expect(await get.json()).toEqual(['42', 'Quote 42', { id: '42' }, { path: '/quote/42' }]);
+  expect(seen).toEqual({
+    method: 'GET',
+    params: { id: '42' },
+    query: 'full',
+    url: 'http://example.test/quote/42?view=full',
+  });
+  const post = await app.request('http://example.test/quote/7', { method: 'POST' });
+  expect(post.status).toBe(200);
+  expect(seen?.method).toBe('POST');
+  expect((await app.request('http://example.test/missing')).status).toBe(404);
 });
 
 test('explicit HTTP pages skip projection and head for a loader response and render an error once', async () => {
@@ -538,11 +584,9 @@ test('explicit HTTP pages skip projection and head for a loader response and ren
       return String(view);
     },
   });
-  const run = createRouteMiddleware([{ path: '/quote/:id', handlers: { GET: handler } }]);
-  const get = (id: string) =>
-    run(new Request('http://example.test/quote/' + id), () =>
-      Promise.resolve(new Response(null, { status: 404 })),
-    );
+  const app = new Hono();
+  app.get('/quote/:id', handler);
+  const get = (id: string) => app.request('http://example.test/quote/' + id);
   expect(await get('private')).toBe(redirect);
   expect(redirect.bodyUsed).toBe(false);
   expect(heads).toBe(0);
@@ -568,12 +612,10 @@ test('a client belongs to its handler and never changes a loader response', asyn
       return String(view);
     },
   });
-  const run = createRouteMiddleware([
-    { path: '/form', handlers: { GET: scripted } },
-    { path: '/', handlers: { GET: plain } },
-  ]);
-  const get = (path: string) =>
-    run(new Request('http://example.test' + path), () => Promise.reject(Error('missing')));
+  const app = new Hono();
+  app.get('/form', scripted);
+  app.get('/', plain);
+  const get = (path: string) => app.request('http://example.test' + path);
   expect(await get('/form')).toBe(raw);
   expect(raw.bodyUsed).toBe(false);
   expect(await (await get('/')).text()).toBe('content');

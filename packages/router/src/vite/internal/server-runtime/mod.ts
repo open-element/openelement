@@ -5,10 +5,11 @@
  * Generated server entries are route wiring: they select routes, bind
  * renderers, and forward requests. The request-time server semantics they
  * invoke — the generated-app assembly itself (createGeneratedApp: the
- * internal WinterCG composition layer, the composed handler exports, the
+ * WinterCG facade over Hono, the composed handler exports, the
  * client-script plumbing, the SSR registry guard, the dispatch table, and
- * the page-render bindings), the WinterCG request scope and the built-in
- * middleware, the response/header channel, its commitment gate, the CSP
+ * the page-render bindings), the WinterCG request scope and the thin
+ * Hono-backed built-in middleware, the response/header channel, its
+ * commitment gate, the CSP
  * auto-nonce, the page SSR renderer seam, the page descriptor/props
  * projection, the layout composition, the status-page/locale resolution,
  * the action protocol, and the streaming pump (request scope, deferred-field
@@ -37,6 +38,7 @@ export {
   mergeChannelHeaders,
   PROTOCOL_HEADERS,
   SSG_PRERENDER_ENV_KEY,
+  withMutableHeaders,
 } from './response-channel.ts';
 export {
   ACTION_FETCH_HEADER,
@@ -46,12 +48,7 @@ export {
   runActionProtocol,
 } from './action-runtime.ts';
 export type { ActionExecution, ActionLoadContext, ActionProtocolState } from './action-runtime.ts';
-export {
-  boundRequestScope,
-  createRequestScope,
-  createWinterCgApp,
-  matchesMiddlewareScope,
-} from './wintercg.ts';
+export { boundRequestScope, createRequestScope, createWinterCgApp } from './wintercg.ts';
 export type {
   ApiRouteFunction,
   OpenElementRequestScope,
@@ -64,7 +61,6 @@ export {
   createLoggerMiddleware,
   createRequestIdMiddleware,
   createSecureHeadersMiddleware,
-  withMutableHeaders,
 } from './middleware.ts';
 export type { CorsOptions, LoggerOptions, RequestIdOptions } from './middleware.ts';
 export {

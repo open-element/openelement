@@ -20,7 +20,8 @@ import {
   readFunctionPageRender,
   routeMeta,
 } from './internal/page-render.ts';
-import type { HttpHandler, HttpRouteContext } from './http.ts';
+import type { Handler } from 'hono';
+import type { HttpRouteContext } from './http.ts';
 import type { FunctionPageComponent } from './authoring-page.ts';
 import type {
   PageHead,
@@ -304,11 +305,19 @@ export function resolvePageDocument(
   };
 }
 
-/** Request-time renderer for a function page. Layouts are listed outermost first. */
+/**
+ * Request-time renderer for a function page. Register its return value as a
+ * Hono route handler: `app.get('/', createPageHandler(list, {...}))`. Layouts
+ * are listed outermost first.
+ */
 export interface PageHandlerOptions<Data> {
   /** Same-origin module URL for this page. The renderer receives it in document.clientScripts. */
   client?: string;
-  /** Return a complete response to skip page rendering, including redirects. */
+  /**
+   * Return a complete response to skip page rendering, including redirects.
+   * The route context is derived from the Hono request (`params`, `url`,
+   * `searchParams`); the loader still receives the raw `Request` first.
+   */
   load?: (request: Request, route: HttpRouteContext) => Data | Response | Promise<Data | Response>;
   /** Each layout receives its child as a renderer-owned value, before serialization. */
   layouts?: readonly ((child: unknown, context: PagePropsContext<Data>) => unknown)[];
@@ -320,11 +329,15 @@ export interface PageHandlerOptions<Data> {
   ) => BodyInit | Promise<BodyInit>;
 }
 
-/** Bind a definePage function to a standard HTTP route without stringifying its template. */
+/**
+ * Bind a definePage function to a Hono route without stringifying its
+ * template. The returned value is an ordinary Hono handler, so middleware,
+ * method routing, cache headers and `notFound` stay Hono's own.
+ */
 export function createPageHandler<Data = unknown>(
   page: FunctionPageComponent<Data>,
   options: PageHandlerOptions<Data>,
-): HttpHandler {
+): Handler {
   const descriptor = page.openElementPage;
   const { client } = options;
   if (
@@ -336,7 +349,14 @@ export function createPageHandler<Data = unknown>(
   const module = { default: page };
   const projection = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS });
   const layouts = descriptor.route?.layout === false ? [] : [...(options.layouts ?? [])].reverse();
-  return async (request, route) => {
+  return async (c) => {
+    const request = c.req.raw;
+    const url = new URL(c.req.url);
+    const route: HttpRouteContext = {
+      params: c.req.param(),
+      searchParams: url.searchParams,
+      url,
+    };
     const context: PagePropsContext<Data> & Record<string, unknown> = {
       request,
       params: route.params,

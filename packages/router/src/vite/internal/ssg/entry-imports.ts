@@ -74,9 +74,10 @@ export function buildEntryImports(
     imports.push(...nativePageImports());
   }
 
-  // Conditional middleware imports (#1560): the built-ins are the
-  // WinterCG middleware factories from the imported server runtime —
-  // the entry imports no composition framework.
+  // Conditional middleware imports: the built-in HTTP middleware runs on the
+  // Hono app through `app.useHono`; the imported factories are thin wrappers
+  // over Hono's upstream `hono/cors`, `hono/secure-headers`,
+  // `hono/request-id` and `hono/logger` middleware.
   const mw = options.middleware;
   if (mw?.requestId !== false) {
     imports.push({

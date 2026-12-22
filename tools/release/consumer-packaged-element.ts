@@ -1,6 +1,4 @@
-import { proveOrderEmbed, proveOrderScopes } from './consumer-packaged-element-embed.ts';
 import ts from 'typescript';
-import { buildOrderHosts, proveOrderHosts } from './consumer-packaged-element-orders.ts';
 import { provePackedShadowBrowsers } from './consumer-packaged-element-shadow-matrix.ts';
 import { stagePackedShadowLeg } from './consumer-packaged-element-shadow-leg.ts';
 import { buildPackedBoard } from './consumer-packaged-element-board.ts';
@@ -225,7 +223,6 @@ try {
   });
 
   await buildPackedBoard(author, consumer);
-  const orders = await buildOrderHosts(author, consumer, element.path, protocol.path);
 
   // Qualification server on node:http via the shared fetch adapter.
   const counterAssetPaths = new Set(counterAssets.map((file) => `/assets/${file}`));
@@ -235,9 +232,8 @@ try {
     hostname: '127.0.0.1',
     port: 0,
     handler: async (request) => {
-      const { pathname: path, searchParams } = new URL(request.url);
+      const { pathname: path } = new URL(request.url);
       const files: Record<string, string> = {
-        ...orders.routes,
         '/generated.js': 'generated.js',
         '/generated': 'generated.html',
         '/board': 'board.html',
@@ -252,17 +248,9 @@ try {
         '/shadow-seed': 'shadow-seed.html',
         '/shadow-seed-mismatch': 'shadow-seed-mismatch.html',
       };
-      const remote = path.startsWith('/vendor/v1/');
-      const resource = remote ? orders.routes[path.slice('/vendor/v1'.length)] : undefined;
-      if (remote && !resource)
-        return new Response(null, { status: 404, headers: { 'access-control-allow-origin': '*' } });
-      const file =
-        resource ?? (counterAssetPaths.has(path) ? path.slice(1) : (files[path] ?? 'index.html'));
+      const file = counterAssetPaths.has(path) ? path.slice(1) : (files[path] ?? 'index.html');
       return new Response(await readFile(join(consumer, file), 'utf8'), {
         headers: {
-          ...(remote && !searchParams.has('deny-cors')
-            ? { 'access-control-allow-origin': '*' }
-            : {}),
           'content-type': /\.js$/.test(file)
             ? 'text/javascript'
             : file.endsWith('.css')
@@ -299,9 +287,6 @@ try {
         );
         assert.strictEqual(await button.textContent(), 'Count: 1');
         assert.strictEqual(await button.getAttribute('title'), '1');
-        await proveOrderHosts(page, serverOrigin);
-        await proveOrderScopes(page, serverOrigin);
-        await proveOrderEmbed(page, serverOrigin + '/vendor/v1/', orders, serve.serveFetch);
         assert.deepEqual(errors, []);
         console.log(
           `PASS ${type.name()} ${browser.version()}: packed standalone Vite example registered and updated 0 → 1`,

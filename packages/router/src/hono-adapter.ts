@@ -1,11 +1,13 @@
 /**
  * @openelement/router/hono — the single Hono adapter (#1560).
  *
- * The #152 product-router positioning, restored: Hono is an OPTIONAL HTTP
- * adapter, not the generated entry's composition engine. The generated
- * server entry exposes a composed handler with a single context object.
- * Pass it through the explicit context bridge shown below. Browser and
- * non-Hono consumers do not load the optional peer.
+ * Hono is a regular dependency of `@openelement/router` and the default HTTP
+ * framework for explicit HTTP applications: `httpApp` accepts a Hono app
+ * default export directly, and the generated Framework Mode runtime composes
+ * on Hono behind its WinterCG facade. This subpath remains for the case where
+ * a host wants to mount a plain WinterCG handler inside its own Hono app:
+ * pass the handler through the explicit context bridge shown below. Plain
+ * Route Mode matching and `@openelement/router/http` never import Hono.
  */
 
 import type { OpenElementError } from '@openelement/protocol/errors';
@@ -27,18 +29,19 @@ export type WinterCgHandler = (
 
 /**
  * Classify one failed `import('hono')`: only a resolution failure that names
- * `hono` itself means the optional peer is absent. Anything else — a broken
+ * `hono` itself means the dependency is absent. Anything else — a broken
  * install, a failing transitive import, module evaluation throwing — keeps the
  * same cause but reports the load-failure code, so the fix hint cannot send a
- * user to install a package that is already on disk.
+ * user to install a package that is already on disk. `hono` is a regular
+ * Router dependency; "absent" here only describes a broken installation.
  */
 function honoLoadError(cause: unknown): OpenElementError {
   if (isMissingPeerError(cause, 'hono')) {
     return serveError(
       AdapterErrorCode.HONO_MISSING,
-      'The @openelement/router Hono adapter requires hono (an optional peer of ' +
-        '@openelement/router). Install it into your app: add "hono": ">=5.0.0" to the ' +
-        'package.json dependencies.',
+      'The @openelement/router Hono adapter could not resolve hono, a regular dependency ' +
+        'of @openelement/router. Reinstall the package so its dependency is present, or ' +
+        'add "hono": ">=5.0.0" to the application package.json dependencies.',
       { cause: errorCause(cause) },
     );
   }
@@ -54,9 +57,10 @@ function honoLoadError(cause: unknown): OpenElementError {
 /**
  * Wraps a WinterCG handler in a Hono app: every method and path delegates
  * to the handler with the host's env binding and — when the host runtime
- * provides one — its execution context. Use the generated entry's named
- * handler to include `middleware.use`. It takes one context object as its
- * second argument. The default export is an app object.
+ * provides one — its execution context. The generated entry's named
+ * `openElementHandler` takes `(request, context?)` and includes the
+ * configured `middleware.use` chain; the generated default export is already
+ * the WinterCG facade over Hono, so a host can also mount it directly.
  *
  * ```ts
  * import { createHonoAdapter } from '@openelement/router/hono';
@@ -66,12 +70,13 @@ function honoLoadError(cause: unknown): OpenElementError {
  * );
  * ```
  *
- * @throws a classifiable `OpenElementError`. A missing optional `hono` peer
- * reports `OE_ADAPTER_HONO_MISSING` and names the package to add; a peer that
- * resolves but throws while loading reports `OE_ADAPTER_HONO_LOAD_FAILED`
- * instead (the user must not be told to install something already present).
- * Both keep the original failure — including a hostile, unprintable thrown
- * value — as `cause`; the message only ever carries the safe description.
+ * @throws a classifiable `OpenElementError`. A broken install where `hono`
+ * cannot be resolved reports `OE_ADAPTER_HONO_MISSING` with a reinstall hint;
+ * a dependency that resolves but throws while loading reports
+ * `OE_ADAPTER_HONO_LOAD_FAILED` instead (the user must not be told to install
+ * something already present). Both keep the original failure — including a
+ * hostile, unprintable thrown value — as `cause`; the message only ever
+ * carries the safe description.
  */
 export async function createHonoAdapter(handler: WinterCgHandler): Promise<import('hono').Hono> {
   let hono: typeof import('hono').Hono;

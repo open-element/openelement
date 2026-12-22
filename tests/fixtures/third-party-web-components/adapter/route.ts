@@ -109,8 +109,12 @@ export async function respond(
       );
     },
   });
-  const response = await handler(request, { url, params: {}, searchParams: url.searchParams }, () =>
-    Promise.resolve(new Response(null, { status: 404 })),
-  );
+  // createPageHandler returns a Hono handler. This probe has no router of its
+  // own and the page needs no route params, so supply the minimal context the
+  // handler reads (`c.req.raw`, `c.req.url`, `c.req.param()`).
+  const context = {
+    req: { raw: request, url: request.url, param: () => ({}) },
+  } as unknown as Parameters<typeof handler>[0];
+  const response = await handler(context, async () => {});
   return { response, reason };
 }

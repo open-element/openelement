@@ -2,6 +2,11 @@
 
 Use native forms with JavaScript disabled. Sign in, order three notebooks and check the total of 75. Attach a private note and download it. Sign out and try another account. The second account should see only its own orders.
 
+This example deliberately uses the optional thin WinterCG layer: a plain
+`({ req, env }) => Response` handler composed with
+`createRouteMiddleware` from `@openelement/router/http`. Hono remains the
+default for explicit HTTP applications and is not needed here.
+
 This example is not part of the release gate.
 
 ## Check the policies offline

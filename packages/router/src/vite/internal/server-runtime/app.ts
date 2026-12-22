@@ -4,10 +4,11 @@
  * `createGeneratedApp` is the assembly half of the generated server entry
  * (#1470 block e): the entry's final form is imports + a
  * route descriptor + one factory call, and this module owns the entry
- * assembly — the internal WinterCG composition layer (#1560: the middleware
- * chain, the fn-form API mounts, and the 404 terminal — no Hono), the
- * composed `openElementHandler` (with the middleware.use onion), the
- * runtime adapter exports, the island client-script plumbing (#951), the
+ * assembly — the thin WinterCG facade over Hono (the middleware chain, the
+ * fn-form API mounts, and the 404 terminal are composed by Hono), the
+ * `openElementHandler` (with the middleware.use modules registered outermost
+ * on the app), the runtime adapter exports, the island client-script
+ * plumbing (#951), the
  * SSR registration seam (security.ts), the page-render runtime
  * bindings (renderer/page-props/status/layout), and the action body-limit
  * middleware bound to the canonical policy constant.
@@ -22,12 +23,12 @@
  * element/build-utils, element/authoring and the zero-dependency
  * protocol/stream-frame-policy contracts — the same leaves the generated
  * entries already carried — so the LIT entry's module graph never reaches the
- * Native runtime kernel (#1339). Hono is an optional peer behind the single
- * `@openelement/router/hono` adapter and never appears in this graph.
+ * Native runtime kernel (#1339). Hono is a regular dependency and the
+ * generated runtime's composition engine (wintercg.ts).
  */
 
 import { MAX_ACTION_BODY_BYTES } from '@openelement/element/authoring';
-import { composeFetchMiddleware, createRuntimeAdapter } from '@openelement/element/build-utils';
+import { createRuntimeAdapter } from '@openelement/element/build-utils';
 import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 import type { LayoutPlan } from '@openelement/protocol/ssg';
 import type { ClientIslandAsset } from '@openelement/protocol/client-assets';
@@ -97,7 +98,7 @@ export interface GeneratedAppConfig {
 
 /** Everything the generated entry destructures and re-exports. */
 export interface GeneratedApp {
-  /** The internal WinterCG app — the entry's default export. */
+  /** The WinterCG facade over the Hono app — the entry's default export. */
   app: WinterCgApp;
   /**
    * The per-request scope accessor the generated handlers bind
@@ -105,9 +106,8 @@ export interface GeneratedApp {
    */
   requestScope: (request: Request) => OpenElementRequestScope | undefined;
   /**
-   * The WinterCG request handler: the app's composed dispatch with the
-   * fetch-middleware onion composed around it when `middleware.use` is
-   * configured (#858).
+   * The WinterCG request handler: the app's composed dispatch, with the
+   * `middleware.use` modules registered outermost on the Hono app (#858).
    */
   handler: (request: Request, context?: { env?: unknown; platform?: unknown }) => Promise<Response>;
   /** Deployment adapter record (`openElementRuntimeAdapter`). */
@@ -315,6 +315,10 @@ function isIslandTagList(value: unknown): value is readonly string[] {
  */
 export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
   const app = createWinterCgApp();
+  const fetchMiddleware = config.fetchMiddleware ?? [];
+  // middleware.use modules are WinterCG middleware registered outermost on
+  // the Hono app, before the entry's built-in middleware and routes.
+  for (const middleware of fetchMiddleware) app.use('*', middleware);
   const guard = registryGuardFor(config.pageRuntime?.customElements ?? globalThis.customElements);
 
   // #951: one render-time seam for the island client entry. The dev URL was
@@ -329,7 +333,6 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
   let requestTimeIslandTags = devIslandTags;
   let requestTimeIslands: Readonly<Record<string, ClientIslandAsset>> | undefined;
   let requestTimeEntryPreloads: readonly string[] = [];
-  const fetchMiddleware = config.fetchMiddleware ?? [];
   const clientScriptDescriptors = (html?: string, executableHead?: string): BootstrapScript[] => {
     const src = config.devClientScriptSrc || requestTimeClientScriptSrc;
     if (!src) return [];
@@ -353,18 +356,13 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
     return catalogue.length ? [{ ...module, islandTags: catalogue }] : [module];
   };
 
-  // The composed handler contract (#858): fetch middleware
-  // composes at the handler boundary in onion order (use[0] outermost),
-  // outside the app's own chain, so the dev server, the start CLI, the e2e
-  // fixture server, and the Nitro production entry share one composed
-  // handler.
+  // The composed handler contract (#858): the middleware.use onion is
+  // registered on the app in order (use[0] outermost), so the dev server,
+  // the start CLI, the e2e fixture server, and the Nitro production entry
+  // share one composed handler.
   type HandlerContext = { env?: unknown; platform?: unknown };
-  const dispatchApp = (request: Request, context: HandlerContext = {}): Promise<Response> =>
+  const handler = (request: Request, context: HandlerContext = {}): Promise<Response> =>
     app.fetch(request, (context.env || {}) as Record<string, unknown>, context.platform);
-  const handler =
-    fetchMiddleware.length > 0
-      ? composeFetchMiddleware([...fetchMiddleware], dispatchApp)
-      : dispatchApp;
 
   // Private binding for the generated entry, outside the public app contract.
   const generated: GeneratedApp & { documentResponse: typeof documentResponse } = {

@@ -1,0 +1,1011 @@
+/* 07-page-families.css — the page families on the shared system: shared
+ * prose, reading shell, section frame, docs hub, API reference, roadmap,
+ * changelog, contributing and 404, plus their responsive rules.
+ *
+ * Part of the ordered site-chrome layer; www/assets/site-chrome.css
+ * imports the partials in cascade order.
+ */
+
+/* ═══ Page families on the shared system ══════════════════════════════════
+ *
+ * Every family below reuses the home page's primitives rather than inventing
+ * a second language: a flat ground, one ink, hairlines as the only rules,
+ * mono for labels/eyebrows, 8px as the one panel radius, and mint only where
+ * a state is being reported. Read-mode pages (guide/architecture/blog)
+ * restrain the scale and keep the chrome out of the article; hub and
+ * reference pages keep their denser rhythm but the same type scale, rules and
+ * code surface.
+ */
+
+/* ── Shared prose ────────────────────────────────────────────────────────── */
+.article-content {
+  color: var(--site-ink-soft);
+}
+
+.article-content > :first-child {
+  margin-block-start: 0;
+}
+
+.article-content h1 {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  margin: 0 0 calc(var(--spacing) * 4);
+  color: var(--site-ink);
+}
+
+.article-content h2 {
+  font-size: var(--text-3xl);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  margin: calc(var(--spacing) * 10) 0 calc(var(--spacing) * 3);
+  padding-bottom: var(--spacing);
+  border-bottom: 1px solid var(--site-hairline);
+  color: var(--site-ink);
+}
+
+.article-content h3 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  margin: calc(var(--spacing) * 7) 0 calc(var(--spacing) * 2);
+  color: var(--site-ink);
+}
+
+.article-content h4 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--site-ink);
+}
+
+.article-content h5,
+.article-content h6 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--site-muted);
+}
+
+.article-content p,
+.article-content li,
+.article-content td {
+  color: var(--site-ink-soft);
+  font-size: var(--text-base);
+  line-height: 1.75;
+}
+
+.article-content p {
+  margin: calc(var(--spacing) * 4) 0;
+}
+
+.article-content strong {
+  color: var(--site-ink);
+  font-weight: 600;
+}
+
+/* One link treatment across prose: ink, underlined, hairline-strong
+ * decoration, and the underline (not a colour shift) is the affordance. */
+.article-content a {
+  color: var(--site-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--site-hairline-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  transition: text-decoration-color 150ms ease;
+}
+
+.article-content a:hover {
+  color: var(--site-ink);
+  text-decoration-color: var(--site-ink);
+  text-decoration-thickness: 1px;
+}
+
+.article-content code {
+  background: var(--site-code);
+  color: var(--site-ink);
+  border: 1px solid var(--site-hairline);
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+  font-size: var(--text-sm);
+}
+
+.article-content p code,
+.article-content li code {
+  border: 1px solid var(--site-hairline);
+}
+
+.article-content pre code {
+  background: none;
+  border: 0;
+  color: var(--site-code-foreground);
+  padding: 0;
+  line-height: 1.6;
+}
+
+.article-content blockquote {
+  margin: calc(var(--spacing) * 6) 0;
+  padding: calc(var(--spacing) * 1) calc(var(--spacing) * 4);
+  border: 0;
+  border-inline-start: 2px solid var(--site-hairline-strong);
+  background: transparent;
+  color: var(--site-ink-soft);
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-size: var(--text-base);
+  line-height: 1.7;
+  text-align: start;
+}
+
+.article-content hr {
+  border: 0;
+  border-top: 1px solid var(--site-hairline);
+}
+
+.article-content img {
+  border-radius: var(--radius-lg);
+}
+
+.article-content table {
+  border-collapse: collapse;
+  background: transparent;
+  font-size: var(--text-sm);
+}
+
+.article-content th,
+.article-content td {
+  border: 1px solid var(--site-hairline);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+}
+
+.article-content th {
+  background: var(--site-panel-raised);
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+.article-content tr:nth-child(even) td {
+  background: transparent;
+}
+
+.article-content .heading-anchor {
+  color: var(--site-muted);
+}
+
+.article-content h2:hover .heading-anchor,
+.article-content h3:hover .heading-anchor,
+.article-content .heading-anchor:focus-visible {
+  color: var(--site-ink);
+}
+
+/* ── Reading shell (article chrome, breadcrumbs, rail, pager) ───────────── */
+open-reading-shell .shell {
+  width: var(--site-container-wide);
+  margin-inline: auto;
+  padding: clamp(2rem, 4.5vh, 3.25rem) 0 clamp(3.5rem, 8vh, 6rem);
+}
+
+open-reading-shell:not([rail]) .main {
+  max-width: var(--site-container-reading);
+}
+
+open-reading-shell .meta {
+  margin-bottom: calc(var(--spacing) * 8);
+  padding-bottom: calc(var(--spacing) * 5);
+  border-bottom: 1px solid var(--site-hairline);
+}
+
+open-reading-shell:has(.reading-body > slot > .article-content) .meta {
+  margin-bottom: calc(var(--spacing) * 5);
+  padding-bottom: calc(var(--spacing) * 4);
+}
+
+open-reading-shell .meta h1 {
+  font-size: clamp(2rem, 3.6vw, 2.75rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--site-ink);
+}
+
+/* The serif accent line was the old marketing voice; the reading shell's
+ * second line is now the home page's muted second line. */
+open-reading-shell .meta h1 > span {
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--site-muted);
+}
+
+open-reading-shell .meta h1 + p {
+  max-width: 46ch;
+  margin-top: calc(var(--spacing) * 4);
+  color: var(--site-muted);
+  font-size: clamp(var(--text-base), 1.2vw, var(--text-lg));
+  line-height: 1.65;
+}
+
+open-reading-shell:has(.reading-body > slot > .article-content) .meta h1 + p {
+  max-width: none;
+  text-wrap: pretty;
+}
+
+open-reading-shell .meta nav {
+  margin-bottom: calc(var(--spacing) * 4);
+  color: var(--site-muted);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+open-reading-shell .meta nav [aria-current='page'] {
+  color: var(--site-ink);
+}
+
+open-reading-shell .meta span.rounded-md {
+  border-color: var(--site-hairline);
+  border-radius: 4px;
+  color: var(--site-muted);
+}
+
+open-reading-shell .footer {
+  border-top-color: var(--site-hairline);
+}
+
+open-reading-shell .footer nav a {
+  border-color: var(--site-hairline);
+  border-radius: var(--radius-lg);
+  background: transparent;
+}
+
+open-reading-shell .footer nav a:hover,
+open-reading-shell .footer nav a:focus-visible {
+  border-color: var(--site-hairline-strong);
+  background: color-mix(in srgb, var(--site-ink) 3%, transparent);
+}
+
+open-reading-shell .rail > p {
+  color: var(--site-muted);
+  font-weight: 500;
+}
+
+open-page-rail a {
+  border-inline-start-color: transparent;
+  color: var(--site-muted);
+  overflow-wrap: anywhere;
+  scroll-margin-block: 0.375rem;
+}
+
+open-page-rail a:hover,
+open-page-rail a:focus-visible {
+  color: var(--site-ink);
+}
+
+open-page-rail a[aria-current='location'] {
+  border-inline-start-color: var(--site-ink);
+  color: var(--site-ink);
+  font-weight: 600;
+}
+
+/* ── Section frame (reference, errors, roadmap) ─────────────────────────── */
+open-section-frame > section {
+  margin-top: clamp(2.5rem, 5vh, 4rem);
+}
+
+open-section-frame > section > header {
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+  padding-bottom: calc(var(--spacing) * 5);
+  border-bottom: 1px solid var(--site-hairline);
+}
+
+open-section-frame > section > header > div > p {
+  margin: 0 0 calc(var(--spacing) * 3);
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+open-section-frame > section > header h2 {
+  font-size: clamp(1.55rem, 2.4vw, 2.15rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: var(--site-ink);
+}
+
+open-section-frame > section > header > p {
+  align-self: end;
+  max-width: 44ch;
+  color: var(--site-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+open-section-frame > section > div {
+  padding-top: calc(var(--spacing) * 6);
+}
+
+/* ── Docs hub ───────────────────────────────────────────────────────────── */
+.page-docs {
+  --docs-gutter: clamp(1.5rem, 4vw, 3rem);
+}
+
+.page-docs > :is(.masthead, .docs-start, .docs-paths, .docs-examples) {
+  padding-inline: var(--docs-gutter);
+}
+
+.page-docs .masthead {
+  padding-block: clamp(2rem, 4.5vh, 3.25rem)
+    clamp(1.5rem, 3.5vh, 2.25rem);
+}
+
+.page-docs .masthead h1 {
+  line-height: 1.02;
+}
+
+.page-docs [data-docs-group] {
+  scroll-margin-block-start: calc(var(--nav-height) + 1rem);
+}
+
+.docs-path {
+  display: grid;
+  row-gap: 0.25rem;
+  padding-block: 1rem;
+}
+
+.docs-path + .docs-path {
+  border-block-start: 1px solid var(--site-hairline);
+}
+
+.docs-path :is(h2, p) {
+  margin: 0;
+}
+
+.docs-path h2 {
+  color: var(--site-ink);
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+
+.docs-path p {
+  color: var(--site-muted);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.docs-path a {
+  display: inline-flex;
+  min-block-size: 44px;
+  align-items: center;
+  justify-self: start;
+  gap: 0.55rem;
+  color: var(--site-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: underline var(--site-hairline-strong);
+  text-underline-offset: 0.2em;
+}
+
+.docs-path a::after {
+  width: 0.4rem;
+  height: 0.4rem;
+  flex: 0 0 auto;
+  border-block-start: 1px solid currentColor;
+  border-inline-end: 1px solid currentColor;
+  content: '';
+  transform: rotate(45deg);
+}
+
+.docs-path a:hover {
+  text-decoration-color: currentColor;
+}
+
+@media (min-width: 760px) {
+  .docs-path {
+    grid-template-columns: minmax(6.5rem, 0.34fr) minmax(0, 1fr) 10.5rem;
+    align-items: center;
+    column-gap: 1.25rem;
+    padding-block: 0.75rem;
+  }
+}
+
+@media screen and (max-width: 900px) {
+  .page-docs .masthead {
+    padding-block: 1.75rem 1rem;
+  }
+
+  .page-docs .docs-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    margin-block-start: 0.5rem;
+  }
+
+  .docs-jumps a {
+    display: inline-flex;
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    align-items: center;
+    color: var(--color-foreground);
+    font-size: var(--text-sm);
+    text-decoration: underline var(--color-muted-foreground);
+    text-underline-offset: 0.22em;
+  }
+}
+
+.page-docs > section > ol > li {
+  border: 1px solid var(--site-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--site-panel);
+}
+
+/* ── API reference ──────────────────────────────────────────────────────── */
+.page-reference .ref-groups {
+  gap: calc(var(--spacing) * 5);
+}
+
+.page-reference .ref-group {
+  border: 1px solid var(--site-hairline);
+  border-radius: var(--radius-lg);
+  background: transparent;
+}
+
+.page-reference .ref-group-head {
+  border-bottom-color: var(--site-hairline);
+  background: var(--site-panel-raised);
+}
+
+.page-reference .ref-group-title {
+  color: var(--site-ink);
+  font-weight: 600;
+}
+
+.page-reference .ref-group-count {
+  color: var(--site-muted);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+.page-reference .ref-row {
+  border-top-color: var(--site-hairline);
+}
+
+.page-reference .ref-name {
+  color: var(--site-ink);
+  font-weight: 600;
+}
+
+.page-reference .ref-tags {
+  color: var(--site-muted);
+  font-weight: 500;
+}
+
+.page-reference .ref-container,
+.page-reference .ref-summary,
+.page-reference .ref-options,
+.page-reference .ref-source {
+  color: var(--site-muted);
+}
+
+.page-reference .ref-sig {
+  border: 1px solid var(--site-hairline);
+  border-radius: 4px;
+  background: var(--site-code);
+}
+
+.page-reference .ref-sig code {
+  color: var(--site-ink);
+}
+
+.page-reference .pkg-card {
+  padding-block: calc(var(--spacing) * 5);
+  border-bottom: 1px solid var(--site-hairline);
+}
+
+.page-reference .pkg-card-name {
+  font-size: clamp(1.25rem, 1.9vw, 1.6rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--site-ink);
+}
+
+.page-reference .pkg-card-import {
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+}
+
+.page-reference .pkg-card-copy {
+  color: var(--site-ink-soft);
+  line-height: 1.65;
+}
+
+.page-reference .pkg-card-note {
+  color: var(--site-muted);
+}
+
+.page-reference .kind {
+  border-radius: 4px;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.page-reference .kind-core {
+  background: var(--site-ink);
+  color: var(--site-ground);
+}
+
+.page-reference .kind-build {
+  background: transparent;
+  color: var(--site-ink-soft);
+  box-shadow: inset 0 0 0 1px var(--site-hairline);
+}
+
+.page-reference .kind-optional {
+  border: 1px dashed var(--site-hairline-strong);
+  color: var(--site-muted);
+}
+
+.page-reference :not(pre) > code {
+  border-radius: 4px;
+  background: var(--site-code);
+  border: 1px solid var(--site-hairline);
+  color: var(--site-ink);
+  padding: 0.05rem 0.3rem;
+  font-size: var(--text-xs);
+}
+
+/* ── Roadmap ────────────────────────────────────────────────────────────── */
+.page-roadmap open-section-frame > section {
+  margin-top: clamp(2.5rem, 5vh, 4rem);
+}
+
+.page-roadmap .timeline::before {
+  width: 1px;
+  background: var(--site-hairline);
+}
+
+.page-roadmap .timeline > div {
+  padding-block: calc(var(--spacing) * 3);
+}
+
+.page-roadmap .timeline .tl-node {
+  top: calc(var(--spacing) * 7);
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 1px solid var(--site-hairline-strong);
+  border-radius: 50%;
+  background: var(--site-ground);
+}
+
+.page-roadmap .timeline [data-state='stable'] .tl-node,
+.page-roadmap .timeline [data-state='baseline'] .tl-node {
+  border-color: var(--site-accent);
+  background: var(--site-accent);
+}
+
+.page-roadmap .timeline [data-state='next'] .tl-node,
+.page-roadmap .timeline [data-state='planned'] .tl-node {
+  border-color: var(--site-hairline-strong);
+  background: var(--site-ground);
+}
+
+.page-roadmap .timeline [data-state='next'] .tl-node::after {
+  display: none;
+}
+
+/* Planned milestones are muted ink, not outlined transparent text: the
+ * outline treatment left axe a transparent foreground (1.68:1) and a reader
+ * with low vision a shape rather than a word. The state is carried by the
+ * muted colour and the hollow node instead. */
+.page-roadmap .timeline [data-state='planned'] > div > span:first-child {
+  color: var(--site-muted);
+  -webkit-text-stroke: 0;
+}
+
+.page-roadmap .timeline [data-stamp='current'] > div > span:nth-child(2),
+.page-roadmap .timeline [data-stamp='baseline'] > div > span:nth-child(2) {
+  background: var(--site-accent);
+  color: var(--site-ground);
+  border-radius: 4px;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.page-roadmap .timeline [data-stamp='next'] > div > span:nth-child(2) {
+  border: 1px solid var(--site-hairline-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--site-ink);
+}
+
+/* Forced colors can put a Canvas backplate behind text. Keep inverse labels
+   legible against that surface and use a border to retain their shape. */
+@media (forced-colors: active) {
+  .page-home .home-button-primary,
+  .page-home .home-button-primary:hover,
+  .page-reference .kind-core,
+  .page-reference .kind-build,
+  .page-roadmap .timeline :is([data-stamp='current'], [data-stamp='baseline']) > div > span:nth-child(2) {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+}
+
+.page-roadmap .timeline .font-serif {
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--site-muted);
+}
+
+.page-roadmap .timeline > div > p {
+  color: var(--site-muted);
+}
+
+.page-roadmap .timeline > div > span:last-child {
+  color: var(--site-muted);
+  font-size: var(--font-size-micro);
+  letter-spacing: 0.08em;
+}
+
+.page-roadmap aside {
+  border: 1px solid var(--site-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--site-panel);
+  box-shadow: none;
+}
+
+.page-roadmap aside p:first-child {
+  color: var(--site-muted);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+/* Subgrid aligns the scope headings and lists across the three columns.
+ * Below 1121px the article measure beside the rail is too narrow for
+ * three columns, so the groups stack. */
+.page-roadmap .boundary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.page-roadmap .boundary-col {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  min-width: 0;
+  padding-inline: clamp(0.8rem, 1.6vw, 1.5rem);
+  border-inline-start: 1px solid var(--site-hairline);
+}
+
+.page-roadmap .boundary-col:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.page-roadmap .boundary-col:last-child {
+  padding-inline-end: 0;
+}
+
+.page-roadmap .boundary-title {
+  margin: 0.6rem 0 0;
+  color: var(--site-ink);
+  font-size: var(--text-xl);
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.page-roadmap .boundary-list {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding-inline-start: 0;
+  color: var(--site-muted);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  list-style: none;
+}
+
+/* The third column states the rule in body copy, not a caption to a card. */
+.page-roadmap .boundary-body {
+  margin: 1rem 0 0;
+  color: var(--site-ink-soft);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+
+/* Hanging hairline tick, not a bullet: the row rhythm is the leading plus
+   the gap, the marker is one neutral rule. */
+.page-roadmap .boundary-list li {
+  position: relative;
+  padding-inline-start: 1rem;
+}
+
+.page-roadmap .boundary-list li::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0.72em;
+  inset-inline-start: 0;
+  width: 0.375rem;
+  height: 1px;
+  background: var(--site-hairline-strong);
+}
+
+@media (max-width: 1120px) {
+  .page-roadmap .boundary-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .page-roadmap .boundary-col {
+    display: block;
+    grid-row: auto;
+    padding-inline: 0;
+    border-inline-start: 0;
+  }
+
+  .page-roadmap .boundary-col + .boundary-col {
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--site-hairline);
+  }
+}
+
+/* The package matrix is evidence, not decoration: flat rows, one bar per
+ * package, mint only for the success state. */
+open-artifact-panel > .panel {
+  border: 1px solid var(--site-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--site-panel);
+  box-shadow: none;
+}
+
+open-standards-visual .package {
+  border-color: var(--site-hairline);
+  border-radius: 6px;
+  background: transparent;
+  animation: none;
+}
+
+open-standards-visual[emphasis='high'] .package {
+  background: transparent;
+}
+
+open-standards-visual .package--success::before {
+  background: var(--site-accent);
+}
+
+open-standards-visual .package--warning::before {
+  background: var(--color-warning);
+}
+
+open-standards-visual .package::before {
+  background: var(--site-ink);
+}
+
+/* ── Changelog ──────────────────────────────────────────────────────────── */
+.page-changelog #source {
+  border-top: 1px solid var(--site-hairline);
+}
+
+.page-changelog h2 {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--site-ink);
+}
+
+.page-changelog pre {
+  border: 1px solid var(--site-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--site-code);
+  color: var(--site-code-foreground);
+}
+
+.page-changelog pre code {
+  background: none;
+  border: 0;
+  color: var(--site-code-foreground);
+  padding: 0;
+}
+
+.page-changelog a {
+  color: var(--site-ink);
+  text-decoration-color: var(--site-hairline-strong);
+}
+
+.page-changelog a:hover {
+  text-decoration-color: var(--site-ink);
+}
+
+/* ── Contributing ───────────────────────────────────────────────────────── */
+.page-contributing section > div > p,
+.page-contributing .checklist li {
+  font-family: var(--font-sans);
+  color: var(--site-ink-soft);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+}
+
+.page-contributing open-code-block::part(copy) {
+  display: none;
+}
+
+.page-contributing .contributing-copy {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: 0.35rem;
+}
+
+.page-contributing aside {
+  border: 1px solid var(--site-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--site-panel);
+}
+
+.page-contributing aside p {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--site-muted);
+}
+
+.page-contributing aside a {
+  color: var(--site-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--site-hairline-strong);
+  text-underline-offset: 0.18em;
+}
+
+.page-contributing aside a:hover {
+  text-decoration-color: var(--site-ink);
+}
+
+/* ── 404 ────────────────────────────────────────────────────────────────── */
+.page-404 .stage {
+  background: var(--site-ground);
+}
+
+.page-404 .code {
+  -webkit-text-stroke: 1px var(--site-hairline-strong);
+}
+
+.page-404 .code .solid {
+  -webkit-text-stroke: 0;
+}
+
+.page-404 .serif-line {
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--site-muted);
+}
+
+.page-404 .lede {
+  max-width: 38rem;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.65;
+  color: var(--site-muted);
+}
+
+.page-404 .popular a {
+  color: var(--site-muted);
+  text-underline-offset: 0.18em;
+}
+
+.page-404 .popular a[hidden] {
+  display: none;
+}
+
+.page-404 .popular a:hover {
+  color: var(--site-ink);
+}
+
+/* ── Responsive: one column and a smaller display scale on phones ───────── */
+@media (max-width: 900px) {
+  open-reading-shell .shell {
+    width: min(100% - 2rem, 720px);
+  }
+
+  .article-content p,
+  .article-content li,
+  .article-content td {
+    font-size: var(--text-sm);
+  }
+
+  .article-content h2 {
+    font-size: var(--text-2xl);
+  }
+
+  open-section-frame > section > header {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  open-section-frame > section > header > p {
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Three-column prose tables: tighten the type and padding so a 390px
+   * column still reads, rather than forcing a min-width that would pan the
+   * whole document (a table cannot own a scroll wrapper without new markup,
+   * and the document-width criterion wins). */
+  .article-content table {
+    font-size: var(--text-xs);
+  }
+
+  .article-content th,
+  .article-content td {
+    padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
+  }
+
+  .page-404 .stage {
+    padding-inline: 1.25rem;
+  }
+}
+
+.page-home .home-demo-jump {
+  display: none;
+}
+
+/* Justified copy needs room for words to settle naturally. */
+@media (min-width: 901px) {
+  .article-content :is(p, li, blockquote),
+  .page-home .home-step-description {
+    text-align: justify;
+    text-justify: inter-word;
+    hyphens: auto;
+  }
+
+  app-layout:is(
+      [current-path='/guide/getting-started'],
+      [current-path='/guide/getting-started/'],
+      [current-path='/zh/guide/getting-started'],
+      [current-path='/zh/guide/getting-started/']
+    )
+    .article-content
+    :is(p, li, blockquote) {
+    text-align: start;
+  }
+}
+
+@media (max-width: 640px) {
+  html[data-js] .page-home .home-demo-jump {
+    display: inline-flex;
+    min-height: 2.25rem;
+    align-items: center;
+    color: var(--site-ink);
+    font-size: var(--text-xs);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+
+@media (max-width: 640px) and (pointer: coarse) {
+  html[data-js] .page-home .home-demo-jump {
+    min-height: 44px;
+  }
+}

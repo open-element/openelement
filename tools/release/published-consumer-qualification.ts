@@ -168,7 +168,7 @@ export async function assertPublishedStarterInstall(
   const lock = JSON.parse(await readFile(join(appDir, 'package-lock.json'), 'utf8')) as {
     packages: Record<string, unknown>;
   };
-  const forbidden = new Set(['@hono/vite-dev-server', 'hono']);
+  const forbidden = new Set(['@hono/vite-dev-server']);
   if (mode === 'runtime-only') forbidden.add('vite');
   for (const path of Object.keys(lock.packages)) {
     const name = path.split('node_modules/').at(-1);

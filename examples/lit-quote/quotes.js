@@ -1,9 +1,9 @@
 import { render, html as serverHtml } from '@lit-labs/ssr';
 import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
 import { html } from 'lit';
+import { Hono } from 'hono';
 import { definePage } from '@openelement/router';
 import { createPageHandler } from '@openelement/router/document';
-import { createRouteMiddleware } from '@openelement/router/http';
 import printUrl from './print.js?url';
 import editorUrl from './client.js?url';
 import { QuoteEditor, editorKey } from './editor.js';
@@ -121,8 +121,8 @@ const printable = createPageHandler(
   },
 );
 
-async function calculate(request) {
-  const data = await request.formData();
+async function calculate(c) {
+  const data = await c.req.formData();
   const quantity = data.get('quantity');
   const reference = referenceFrom(data);
   if (!valid(quantity)) {
@@ -133,28 +133,25 @@ async function calculate(request) {
         <quote-editor price=${price} quantity="1" reference=${reference}></quote-editor>
       </article>
     </main>`;
-    return new Response(await documentHtml(retry, { title: 'Check quantity' }), {
-      status: 422,
-      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    return c.html(await documentHtml(retry, { title: 'Check quantity' }), 422, {
+      'Cache-Control': 'no-store',
     });
   }
   const params = new URLSearchParams({ quantity });
   if (reference) params.set('reference', reference);
-  return new Response(null, { status: 303, headers: { Location: '/edit?' + params } });
+  return c.redirect('/edit?' + params, 303);
 }
 
-function cache(control) {
-  return async (_request, _route, next) => {
-    const response = await next();
-    response.headers.set('Cache-Control', control);
-    return response;
-  };
-}
+const cache = (control) => async (c, next) => {
+  await next();
+  c.header('Cache-Control', control);
+};
 
-const routes = createRouteMiddleware([
-  { path: '/', handlers: { GET: [cache('public'), list] } },
-  { path: '/print/:quantity', handlers: { GET: [cache('private, no-store'), printable] } },
-  { path: '/edit', handlers: { GET: [cache('private, no-store'), edit], POST: calculate } },
-]);
-export default ({ req }) =>
-  routes(req, () => Promise.resolve(new Response('Quote not found', { status: 404 })));
+const app = new Hono();
+app.get('/', cache('public'), list);
+app.get('/print/:quantity', cache('private, no-store'), printable);
+app.get('/edit', cache('private, no-store'), edit);
+app.post('/edit', calculate);
+app.notFound(() => new Response('Quote not found', { status: 404 }));
+
+export default app;

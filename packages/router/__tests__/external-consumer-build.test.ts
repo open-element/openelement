@@ -433,9 +433,10 @@ export default definePage(JsxPage, { renderIntent: { mode: 'static' } });
     '../../../store/@acme/conditions',
     join(appDir, 'node_modules', '@acme', 'conditions'),
   );
-  // The workspace vite is the app's vite. The generated server entry composes
-  // on the internal WinterCG layer (#1560) and imports no hono — the build
-  // must succeed with NO hono copy in the consumer's node_modules.
+  // The workspace vite is the app's vite. The browser entry graph imports no
+  // Hono; the generated server entry uses Router's regular Hono dependency.
+  // The build must succeed with no separate hono copy in the consumer's
+  // node_modules.
   await symlink(join(REPO_ROOT, 'node_modules', 'vite'), join(appDir, 'node_modules', 'vite'));
   await symlink(
     join(REPO_ROOT, 'packages', 'router', 'node_modules', 'tailwindcss'),

@@ -1,22 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import serve from './dist/server/index.js';
+import { Hono } from 'hono';
+import serve from './entry.js';
 import { publicQuote } from './quote-snapshot.js';
 import { streamQuotes } from './stream.js';
 
 const url = new URL('http://localhost/stream/2');
 const nodeQuote = (render, origin, now) => publicQuote(render, origin, { now, shareStreams: true });
-const route = { url, params: { quantity: '2' } };
+function mount(handler) {
+  const app = new Hono();
+  app.onError((error) => {
+    throw error;
+  });
+  app.get('/stream/:quantity', handler);
+  return (request) => app.fetch(request);
+}
 const fallback = (onComplete) =>
-  streamQuotes(
-    () => ({ content: '<order-editor>First</order-editor><!-- placeholder </quote-total> -->' }),
-    () => {
-      throw Error('offline');
-    },
-    '/native.js',
-    '/lit.js',
-    onComplete,
+  mount(
+    streamQuotes(
+      () => ({ content: '<order-editor>First</order-editor><!-- placeholder </quote-total> -->' }),
+      () => {
+        throw Error('offline');
+      },
+      '/native.js',
+      '/lit.js',
+      onComplete,
+    ),
   );
 
 test('a cold stream feeds a public snapshot, failed revalidation keeps both quotes', async () => {
@@ -26,7 +36,7 @@ test('a cold stream feeds a public snapshot, failed revalidation keeps both quot
   const cache = nodeQuote(
     (args) => {
       calls++;
-      return calls === 2 ? fallback(args.onComplete)(args.req, route) : serve(args);
+      return calls === 2 ? fallback(args.onComplete)(args.req) : serve(args);
     },
     url,
     () => time,

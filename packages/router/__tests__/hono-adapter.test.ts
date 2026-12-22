@@ -1,7 +1,8 @@
 /**
- * Unit tests for the single Hono adapter (#1560): the one opt-in seam that
- * resolves the optional `hono` peer. The production route fixture separately
- * covers the context bridge from these arguments to the generated handler.
+ * Unit tests for the single Hono adapter (#1560): the bridge that wraps a
+ * plain WinterCG handler in a Hono app for host mounting. Hono is a regular
+ * dependency and explicit HTTP apps export a Hono app directly; the production
+ * route fixture separately covers the context bridge to the generated handler.
  */
 import { expect, test, vi } from 'vitest';
 import { createHonoAdapter, type WinterCgHandler } from '../src/hono-adapter.ts';

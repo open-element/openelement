@@ -43,8 +43,9 @@ try the production server.
 
 The links under the quote compare the same starting quantity. With scripts
 disabled, **Add one** goes to the next quantity on the same route.
-[The route table](./app/quotes.js) declares `/new` ahead of `/:quantity`
-so it can redirect to `/1`. Each page uses the same loader and selects
+[The Hono route table](./app/quotes.js) declares `/new` ahead of `/:quantity`
+so it can redirect to `/1` with `c.redirect`; unmatched paths use the
+app's `notFound` answer. Each page uses the same loader and selects
 its own client script through a `?url` import. The server imports each
 renderer on demand. An invalid quantity returns 404. If rendering fails,
 the error page has no client module.
@@ -211,10 +212,12 @@ Normal preview and Worker routes keep their original behavior.
 
 On a miss the first reader receives the stream as generated. The example
 retains at most 16 KiB of chunks. It publishes only after the renderer
-confirms both quotes succeeded and the reader reaches EOF. Wrappers around
-the built handler must forward the full argument object, including the
-optional application callback `onComplete`. Dropping the callback leaves
-streaming intact and prevents publication. A supplier error still returns
+confirms both quotes succeeded and the reader reaches EOF. The built entry
+is a Hono app: [entry.js](./app/entry.js) adapts the event form used by the
+checks to `app.fetch` and carries the optional application callback
+`onComplete` on `c.env`. Wrappers around the built app must pass that
+callback through `env` (or use `eventHandler` from `entry.js`). Dropping the
+callback leaves streaming intact and prevents publication. A supplier error still returns
 HTTP 200 and leaves the previous quote intact. Fresh hits reuse the
 complete HTML for one minute. For the next four minutes stale readers
 share a background refresh. After five minutes requests need a new
@@ -351,7 +354,7 @@ a host-owned database and a unique, immutable release ID to the example.
 
 ```js
 import { DatabaseSync } from 'node:sqlite';
-import serve from './dist/server/index.js';
+import serve from './entry.js';
 import { publicQuote } from './quote-snapshot.js';
 import { sqliteQuote } from './sqlite-quote.js';
 
@@ -460,12 +463,14 @@ export default { plugins: [httpApp({ server: 'server.js', client: 'client.js' })
 
 ```js
 // server.js
+import { Hono } from 'hono';
 import { html, render } from '@lit-labs/ssr';
 import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
 import client from './client.js?url';
 
-export default async function ({ req }) {
-  const raw = new URL(req.url).searchParams.get('n');
+const app = new Hono();
+app.get('/', async (c) => {
+  const raw = new URL(c.req.url).searchParams.get('n');
   const n = /^[1-9]\d?$/.test(raw) ? Number(raw) : 1;
   const page = html`<html lang="en"><title>Quantity</title><main>
     <h1>Quantity: ${n}</h1>
@@ -474,7 +479,9 @@ export default async function ({ req }) {
   return new Response('<!doctype html>' + await collectResult(render(page)), {
     headers: { 'Content-Type': 'text/html; charset=utf-8' },
   });
-}
+});
+
+export default app;
 ```
 
 ```js
@@ -486,3 +493,8 @@ document.addEventListener('quantity-change', ({ detail }) => {
 });
 customElements.define('order-quantity', Quantity);
 ```
+
+## Release status
+
+This example is a manual acceptance input: it is **not part of the release gate**.
+Run the local build and browser walkthrough against the packed candidate archives.

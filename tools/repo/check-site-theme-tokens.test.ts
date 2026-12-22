@@ -1,6 +1,7 @@
 /** Bare-palette gate semantics: role table precedence, allowlist, parse, and
- * the linked authored sheet (A5: www/assets/site-chrome.css is a scan target). */
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+ * the linked authored layer (A5: the www/assets/site-chrome.css manifest and
+ * every partial under www/assets/site-chrome/ are scan targets). */
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,11 +10,14 @@ import {
   BARE_PALETTE_ALLOWLIST,
   BARE_PALETTE_SEGMENTS,
   DOCUMENT_STYLE_SHEET,
+  LINKED_STYLE_SHEET_DIR,
+  LINKED_STYLE_SHEET_ENTRY,
   LINKED_STYLE_SHEETS,
   collectAppScanTargets,
   findAuthoredSheetFailures,
   findBarePaletteFailures,
   findBreakpointFailures,
+  findLinkedStyleSheetFailures,
   findSiteThemeTokenFailures,
   findThemeTokenFailures,
   loadRoleColorTokens,
@@ -22,6 +26,7 @@ import {
 const ROLES = new Set(['muted-foreground', 'primary', 'chart-1', 'border']);
 const SHEET = '/repo/www/app/site-ui/prose-styles.ts';
 const CHROME_SHEET = fileURLToPath(new URL('../../www/assets/site-chrome.css', import.meta.url));
+const CHROME_PARTIALS_DIR = fileURLToPath(new URL('../../www/assets/site-chrome', import.meta.url));
 const APP_ROOT = fileURLToPath(new URL('../../www/app/', import.meta.url));
 
 function flagTexts(lines: string[], file: string = SHEET): string[] {
@@ -66,9 +71,9 @@ test('role tokens pass; unknown names and per-line dupes do not double-report', 
 
 test('the allowlist is empty: every scanned sheet is role-token clean', () => {
   // The retired open-search scrim entry left with its sheet: the scrim rule
-  // moved into the linked www/assets/site-chrome.css layer, which the scan does not
-  // read. An empty allowlist means every bare-palette flag the scan raises is
-  // a real regression.
+  // moved into the linked www/assets/site-chrome/01-shell.css partial, which
+  // the scan reads (LINKED_STYLE_SHEETS). An empty allowlist means every
+  // bare-palette flag the scan raises is a real regression.
   expect(Object.keys(BARE_PALETTE_ALLOWLIST)).toEqual([]);
   expect(
     flagTexts(['background: var(--color-zinc-950);'], '/x/islands/any-sheet.tsx')[0],
@@ -101,17 +106,39 @@ test('allowlist entries stay live: token still referenced by its sheet', async (
   }
 });
 
-// ─── A5: the linked authored sheet is inside the gate ─────────────────────
+// ─── A5: the linked authored layer is inside the gate ─────────────────────
 // #1569 moved the shell/pseudo-element rules out of the scanned CSS-in-TS set
 // into www/assets/site-chrome.css (a plain .css file, delivered through the
 // `tailwind.theme` source list). A plain `.css` file is not CSS-in-TS, so the
 // www/app walk never read it: the sheet carried 9 bare-palette refs while the
-// gate reported green. These tests pin the two halves of the fix: the sheet is
-// a scan target, and it is clean under every rule the gate applies to it.
+// gate reported green. The layer is now an `@import` manifest plus ordered
+// partials under www/assets/site-chrome/; these tests pin the two halves of
+// the fix: every partial is a scan target, and all of them are clean under
+// every rule the gate applies to them.
 
-test('the linked authored sheet is a scan target, not a silent gap', () => {
+test('the linked authored layer is a scan target, not a silent gap', async () => {
   expect(LINKED_STYLE_SHEETS).toContain(CHROME_SHEET);
   expect(LINKED_STYLE_SHEETS.every((sheet) => sheet.endsWith('.css'))).toEqual(true);
+  expect(LINKED_STYLE_SHEET_ENTRY).toEqual(CHROME_SHEET);
+  expect(LINKED_STYLE_SHEET_DIR).toEqual(CHROME_PARTIALS_DIR);
+  // The entry is an @import manifest: every partial source sheet under
+  // www/assets/site-chrome/ is scanned, discovered from the directory rather
+  // than a hand-kept list so a new partial cannot silently escape the gate.
+  const partials = (await readdir(CHROME_PARTIALS_DIR))
+    .filter((name) => name.endsWith('.css'))
+    .sort();
+  expect(partials.length).toBeGreaterThan(1);
+  expect(LINKED_STYLE_SHEETS).toEqual([
+    CHROME_SHEET,
+    ...partials.map((name) => join(CHROME_PARTIALS_DIR, name)),
+  ]);
+  // The manifest imports every partial, in the same order the gate scans them:
+  // an orphaned partial or a missing import is a hidden gap, not just dead CSS.
+  const manifest = await readFile(CHROME_SHEET, 'utf8');
+  const imported = [...manifest.matchAll(/@import\s+['"]\.\/site-chrome\/([^'"]+)['"]\s*;/g)].map(
+    (match) => match[1],
+  );
+  expect(imported).toEqual(partials);
 });
 
 test('authored .css sheets under www/app are scan targets with the palette rule', async () => {
@@ -144,15 +171,20 @@ test('authored .css sheets under www/app are scan targets with the palette rule'
   expect(targets.length).toBeGreaterThan(sheets.length);
 });
 
-test('the linked sheet passes every rule the gate applies to it', async () => {
-  const lines = (await readFile(CHROME_SHEET, 'utf8')).split('\n');
+test('every linked sheet (manifest + partials) passes every rule the gate applies', async () => {
   const roles = await loadRoleColorTokens();
-  expect({
-    theme: findThemeTokenFailures(CHROME_SHEET, lines),
-    breakpoint: findBreakpointFailures(CHROME_SHEET, lines),
-    palette: findBarePaletteFailures(CHROME_SHEET, lines, roles),
-  }).toEqual({ theme: [], breakpoint: [], palette: [] });
-  expect(findAuthoredSheetFailures(CHROME_SHEET, lines, roles)).toEqual([]);
+  for (const sheet of LINKED_STYLE_SHEETS) {
+    const lines = (await readFile(sheet, 'utf8')).split('\n');
+    expect(
+      {
+        theme: findThemeTokenFailures(sheet, lines),
+        breakpoint: findBreakpointFailures(sheet, lines),
+        palette: findBarePaletteFailures(sheet, lines, roles),
+      },
+      sheet,
+    ).toEqual({ theme: [], breakpoint: [], palette: [] });
+    expect(findAuthoredSheetFailures(sheet, lines, roles), sheet).toEqual([]);
+  }
 });
 
 test('the whole gate surface (sources + authored sheets) is clean', async () => {
@@ -184,15 +216,47 @@ test('a prohibited declaration in the linked sheet is rejected deterministically
   expect(Object.keys(BARE_PALETTE_ALLOWLIST)).toEqual([]);
 });
 
-test('the linked sheet’s theme-invariant ink is an alias in site-css.css', async () => {
+test('a prohibited declaration in any linked partial is rejected by the scan loop', async () => {
+  // Feed a scratch partial through the gate's own linked-sheet loop: the
+  // partial is scanned exactly like a real 0N-*.css file, so a violation in
+  // any imported partial cannot pass because only the manifest was read.
+  const scratch = await mkdtemp(join(tmpdir(), 'oe-linked-partial-scan-'));
+  try {
+    const partial = join(scratch, '06-reference.css');
+    await writeFile(
+      partial,
+      [
+        'open-search .overlay {',
+        '  background: color-mix(in srgb, var(--color-zinc-200) 44%, transparent);',
+        '  color: #7c3aed;',
+        '}',
+        '@media (max-width: 999px) {',
+        '  .partial { display: none; }',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const failures = await findLinkedStyleSheetFailures([partial]);
+    expect(failures.map(({ file, line, rule }) => ({ file, line, rule }))).toEqual([
+      { file: partial, line: 3, rule: 'hex-literal' },
+      { file: partial, line: 5, rule: 'breakpoint-tier' },
+      { file: partial, line: 2, rule: 'bare-palette-token' },
+    ]);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+});
+
+test('the linked layer’s theme-invariant ink is an alias in site-css.css', async () => {
   // www/site-css.css is the site's sanctioned token-definition layer (the
   // gate's own doctrine names it): the palette citation lives there, the
-  // consumer sheet names the alias. A rename on either side must fail here.
+  // consumer partial names the alias. A rename on either side must fail here.
   // --grid-ink was the second alias; it retired when the violet page-hook
   // grid overlays were removed for the flat site canvas (2026-11-26 unify).
   expect(await readFile(DOCUMENT_STYLE_SHEET, 'utf8')).toContain('--scrim-ink:');
-  const sheet = await readFile(CHROME_SHEET, 'utf8');
-  expect(sheet).toContain('var(--scrim-ink)');
-  // No bare palette citation may re-enter the linked sheet.
-  expect(sheet).not.toMatch(/var\(--color-(?:zinc|violet)-\d+\)/);
+  const sheets = await Promise.all(LINKED_STYLE_SHEETS.map((sheet) => readFile(sheet, 'utf8')));
+  const layer = sheets.join('\n');
+  expect(layer).toContain('var(--scrim-ink)');
+  // No bare palette citation may re-enter any linked partial.
+  expect(layer).not.toMatch(/var\(--color-(?:zinc|violet)-\d+\)/);
 });
