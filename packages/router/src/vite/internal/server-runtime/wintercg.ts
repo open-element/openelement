@@ -426,7 +426,21 @@ export function createWinterCgApp(): WinterCgApp {
       boundScopes.set(request, scope);
       let dispatchRequest = request;
       if (request.method === 'HEAD') {
-        dispatchRequest = new Request(request, { method: 'GET' });
+        // Build a fresh Request instead of `new Request(request, ...)`: a host
+        // such as Nitro's Node adapter may hand us a request wrapper/proxy whose
+        // private Request brand makes the cloning constructor throw. A HEAD
+        // request has no body, so URL + headers carry all the dispatch needs.
+        let signal: AbortSignal | undefined;
+        try {
+          signal = request.signal;
+        } catch {
+          // A host wrapper may not expose a native signal; HEAD can proceed without it.
+        }
+        dispatchRequest = new Request(request.url, {
+          method: 'GET',
+          headers: request.headers,
+          signal,
+        });
         boundScopes.set(dispatchRequest, scope);
       }
       routedOriginals.set(dispatchRequest, request);

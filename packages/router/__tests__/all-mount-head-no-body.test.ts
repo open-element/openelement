@@ -46,6 +46,29 @@ test('all() mount: GET still returns the body', async () => {
   expect(await response.text()).toBe('probe-body');
 });
 
+test('HEAD dispatch accepts a host request wrapper that cannot be cloned by new Request(request)', async () => {
+  const app = createWinterCgApp();
+  app.all('/api/thing', (request) => {
+    // Author code still sees the host's original HEAD request.
+    expect(request.method).toBe('HEAD');
+    return handler();
+  });
+  const original = new Request('http://example.test/api/thing', { method: 'HEAD' });
+  // A host adapter (Nitro's Node Request) may pass a Request-like object with
+  // readable url/method/headers but no native Request private brand. Cloning it
+  // with `new Request(request, ...)` throws; a fresh Request from its parts works.
+  const wrapped = Object.create(Request.prototype) as Request;
+  Object.defineProperties(wrapped, {
+    url: { value: original.url },
+    method: { value: original.method },
+    headers: { value: original.headers },
+  });
+  const response = await app.fetch(wrapped as Request, {});
+  expect(response.status).toBe(201);
+  expect(response.headers.get('x-probe')).toBe('kept');
+  expect(await response.text()).toBe('');
+});
+
 test('all() mount: stays every-method and never 405 (PATCH)', async () => {
   const app = createWinterCgApp();
   app.all('/api/thing', handler);
