@@ -47,7 +47,10 @@ function OpenRegistryLookup(props: {
           type='search'
           placeholder={props.example}
           autocomplete='off'
+          autocapitalize='none'
+          autocorrect='off'
           spellcheck='false'
+          enterkeyhint='search'
           required
         />
         <button

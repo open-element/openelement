@@ -158,6 +158,10 @@ function OpenSearch(props: {
               class='search-input min-w-0 flex-1 border-0 bg-transparent px-3 py-3 text-(length:--text-base) text-foreground [font-family:inherit]'
               aria-label={props.inputLabel}
               placeholder={props.placeholder}
+              autocapitalize='none'
+              autocorrect='off'
+              spellcheck='false'
+              enterkeyhint='search'
               onInput={(event: Event) => searchFromInput(hostOf(event))}
             />
             <button

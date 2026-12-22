@@ -30,7 +30,12 @@
  * succeeding, and every press starts from a cleared line.
  */
 import { defineIslandConfig } from '@openelement/router';
-import { dismissCopyFailure, returnToIdle, scheduleIdleLabel } from '../site-ui/open-copy-state.ts';
+import {
+  dismissCopyFailure,
+  returnToIdle,
+  scheduleIdleLabel,
+  setCopyStatus,
+} from '../site-ui/open-copy-state.ts';
 
 export const openElement = defineIslandConfig({
   tag: 'open-copy-button',
@@ -68,7 +73,6 @@ function OpenCopyButton(props: {
           const button = event.currentTarget as HTMLButtonElement;
           const host = button.closest('open-copy-button');
           const wrap = button.closest('.home-copy-wrap');
-          const status = wrap?.querySelector('.home-copy-status');
           const doc = host?.ownerDocument ?? globalThis.document;
           const target = props.target ? doc.getElementById(props.target) : null;
           const text = target?.textContent?.trimEnd() ?? '';
@@ -76,12 +80,12 @@ function OpenCopyButton(props: {
           // line) before the attempted write, so the visible state always
           // describes THIS attempt.
           wrap?.setAttribute('data-state', 'idle');
-          if (status) status.textContent = '';
+          setCopyStatus(wrap, '');
 
           if (!text) {
             returnToIdle(wrap, button, props.label);
             wrap?.setAttribute('data-state', 'failed');
-            if (status) status.textContent = props.failed;
+            setCopyStatus(wrap, props.failed);
             return;
           }
           try {
@@ -89,7 +93,7 @@ function OpenCopyButton(props: {
             if (!clipboard?.writeText) {
               returnToIdle(wrap, button, props.label);
               wrap?.setAttribute('data-state', 'failed');
-              if (status) status.textContent = props.failed;
+              setCopyStatus(wrap, props.failed);
               return;
             }
             clipboard.writeText(text).then(
@@ -97,18 +101,18 @@ function OpenCopyButton(props: {
                 wrap?.setAttribute('data-state', 'copied');
                 button.textContent = props.copied;
                 scheduleIdleLabel(wrap, button, props.label);
-                if (status) status.textContent = props.announce;
+                setCopyStatus(wrap, props.announce);
               },
               () => {
                 returnToIdle(wrap, button, props.label);
                 wrap?.setAttribute('data-state', 'failed');
-                if (status) status.textContent = props.failed;
+                setCopyStatus(wrap, props.failed);
               },
             );
           } catch {
             returnToIdle(wrap, button, props.label);
             wrap?.setAttribute('data-state', 'failed');
-            if (status) status.textContent = props.failed;
+            setCopyStatus(wrap, props.failed);
           }
         }}
       >

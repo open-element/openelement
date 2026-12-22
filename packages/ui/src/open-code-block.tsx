@@ -72,6 +72,12 @@ function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
             ? '复制失败'
             : props.copyLabel,
   );
+  // The live-region text mirrors the visible feedback; the resting label stays
+  // empty so the status region never announces "Copy" on connect or reset.
+  const statusMessage = computed(() => {
+    const label = translatedLabel.value;
+    return props.copyLabel === idle ? '' : label;
+  });
 
   const connection = { signal: undefined as AbortSignal | undefined, sequence: 0 };
   onConnect((env) => {
@@ -161,6 +167,12 @@ function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
       >
         {translatedLabel.value}
       </button>
+      {/* Outside the button: button children are presentational, so a live
+          region inside one is not reliably announced. The visible label
+          resets after two seconds; this is the screen-reader receipt. */}
+      <span class='copy-status' role='status' aria-live='polite' aria-atomic='true'>
+        {statusMessage.value}
+      </span>
     </div>
   );
 }
