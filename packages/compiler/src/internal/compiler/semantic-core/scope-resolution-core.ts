@@ -393,7 +393,7 @@ export class ScopeResolver {
   viewOf(binding: MutableBinding): ResolvedBinding {
     const existing = this.bindingViews.get(binding);
     if (existing !== undefined) return existing;
-    const declarations = [...binding.declarations].sort(
+    const declarations = binding.declarations.toSorted(
       (left, right) => left.span.start - right.span.start,
     );
     const view: ResolvedBinding = Object.freeze({

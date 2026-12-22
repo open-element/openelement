@@ -79,7 +79,7 @@ export class SourceMapSegmentBuilder {
   }
 
   build(file: string, source: string, provenance?: unknown): CompiledElementSourceMap {
-    const sorted = [...this.segments].sort(
+    const sorted = this.segments.toSorted(
       (left, right) =>
         left.generatedLine - right.generatedLine || left.generatedColumn - right.generatedColumn,
     );

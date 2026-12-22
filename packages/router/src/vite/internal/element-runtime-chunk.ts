@@ -254,7 +254,7 @@ export function elementRuntimeSingleCopyPlugin(): Plugin {
       // copy from a module outside it — in practice the component package's
       // compiled module importing its vendored runtime.
       let introducing: { readonly moduleId: string; readonly importer: string } | null = null;
-      for (const moduleId of [...foreign].sort()) {
+      for (const moduleId of foreign.toSorted()) {
         const packageRoot = elementPackageRootOf(moduleId, rootCache);
         const importer = this.getModuleInfo(moduleId)?.importers.find(
           (candidate) => elementPackageRootOf(candidate, rootCache) !== packageRoot,

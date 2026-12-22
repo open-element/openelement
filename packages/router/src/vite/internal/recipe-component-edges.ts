@@ -246,7 +246,7 @@ export function forwardedRecipeExports(
   const modules = new Map<string, Map<string, RecipeForwardedExport>>();
   for (const { target } of edges) {
     let sourceEntry = target.entry;
-    for (const hop of [...target.reexports].reverse()) {
+    for (const hop of target.reexports.toReversed()) {
       const { file, ...names } = hop;
       const entries = modules.get(file) ?? new Map<string, RecipeForwardedExport>();
       const exportedEntry = `__oe_forwarded_${hop.exported}`;

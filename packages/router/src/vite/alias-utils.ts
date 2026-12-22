@@ -32,7 +32,7 @@ function aliasSpecificity(find: unknown): number {
  * and the client build's serialized-alias pass (#709).
  */
 export function sortAliasEntries<T extends Alias>(aliases: T[]): T[] {
-  return [...aliases].sort((a, b) => {
+  return aliases.toSorted((a, b) => {
     return aliasSpecificity(b.find) - aliasSpecificity(a.find);
   });
 }

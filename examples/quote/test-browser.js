@@ -32,10 +32,7 @@ for (const engine of [chromium, firefox, webkit]) {
     assert.equal(invalid.status(), 200);
     assert.match(await page.locator('main').textContent(), /Invalid quote/);
     assert.equal(await page.locator('quote-editor').count(), 0);
-    let release;
-    const gate = new Promise((resolve) => {
-      release = resolve;
-    });
+    const { promise: gate, resolve: release } = Promise.withResolvers();
     // Hold all browser scripts, including content-hashed production entries.
     const script = page.waitForRequest((request) => request.resourceType() === 'script');
     await page.route('**/*', async (route) => {

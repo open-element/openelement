@@ -10,10 +10,7 @@ for (const engine of [chromium, firefox, webkit]) {
       const page = await browser.newPage();
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      let release;
-      const gate = new Promise((resolve) => {
-        release = resolve;
-      });
+      const { promise: gate, resolve: release } = Promise.withResolvers();
       // Hold all browser scripts, including content-hashed production entries.
       const script = page.waitForRequest((request) => request.resourceType() === 'script');
       await page.route('**/*', async (route) => {

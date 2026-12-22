@@ -286,7 +286,7 @@ export function abortPass(ledger: Ledger): void {
 export function abortJoinedPasses(transaction: InstanceTransaction | null): void {
   if (transaction === null) return;
   // Snapshot the members in deepest-first order before cleanup can re-enter.
-  for (const member of [...transaction.members].reverse()) {
+  for (const member of transaction.members.toReversed()) {
     const memberLedger = ledgers.get(member.owner);
     if (memberLedger === undefined || memberLedger.marks === null) continue;
     if (memberLedger.pass !== member.pass) continue;

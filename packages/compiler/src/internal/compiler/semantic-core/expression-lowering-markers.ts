@@ -125,7 +125,7 @@ export function stripMarkers(
   markedText: string,
   ranges: ReadonlyArray<{ start: number; end: number }>,
 ): StrippedMap {
-  const ordered = [...ranges].sort((left, right) => left.start - right.start);
+  const ordered = ranges.toSorted((left, right) => left.start - right.start);
   const removed: Array<{ start: number; end: number; removedBefore: number }> = [];
   let removedTotal = 0;
   for (const range of ordered) {

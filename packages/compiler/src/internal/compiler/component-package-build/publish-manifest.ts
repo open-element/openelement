@@ -204,7 +204,7 @@ export function assemblePublishedPackageJson(input: {
     types: './dist/manifest.d.ts',
     default: './dist/manifest.js',
   };
-  for (const sheet of [...input.sheets].sort((left, right) =>
+  for (const sheet of input.sheets.toSorted((left, right) =>
     left.published < right.published ? -1 : left.published > right.published ? 1 : 0,
   )) {
     // Fixture parity: the sheet's authored name is importable directly

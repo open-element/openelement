@@ -353,7 +353,7 @@ export function createPageHandler<Data = unknown>(
   const scripts = client === undefined ? undefined : [{ type: 'module', src: client }];
   const module = { default: page };
   const projection = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS });
-  const layouts = descriptor.route?.layout === false ? [] : [...(options.layouts ?? [])].reverse();
+  const layouts = descriptor.route?.layout === false ? [] : (options.layouts ?? []).toReversed();
   return async (request, route) => {
     const context: PagePropsContext<Data> & Record<string, unknown> = {
       request,
