@@ -18,7 +18,7 @@ annotation.
 - [ADR-0142-light-mode-in-place-activation.md](./ADR-0142-light-mode-in-place-activation.md)
 - [ADR-0143-0-44-compiled-element-model-reentry.md](./ADR-0143-0-44-compiled-element-model-reentry.md) — AMENDED: hostless function composition and explicit custom-element boundaries (ADR-0173 and ADR-0174, 2026-10-31)
 - [ADR-0148-compiler-semantic-core-vite-integration-boundary.md](./ADR-0148-compiler-semantic-core-vite-integration-boundary.md) — AMENDED: separate compiler IR, generated-module ABI and HTML/data contracts (ADR-0174, 2026-10-31)
-- [ADR-0152-product-router-and-alpha-convergence.md](./ADR-0152-product-router-and-alpha-convergence.md) — AMENDED: first-party Lit renderer retired in November; Beta 1 adds application-owned SSR and hydration, the explicit HTTP entry and optional Element/Compiler peers (2026-12-22)
+- [ADR-0152-product-router-and-alpha-convergence.md](./ADR-0152-product-router-and-alpha-convergence.md) — AMENDED: Current position at top — HTML-first, WinterCG public boundary, Hono internal default engine behind the thin layer; first-party Lit renderer retired in November; Beta 1 adds application-owned SSR and hydration and optional Element/Compiler peers (2026-12-22)
 - [ADR-0153-beta2-2-document-seam-and-submission-tuple.md](./ADR-0153-beta2-2-document-seam-and-submission-tuple.md)
 - [ADR-0154-alpha-baseline-removals.md](./ADR-0154-alpha-baseline-removals.md)
 - [ADR-0155-client-only-entry-subpath.md](./ADR-0155-client-only-entry-subpath.md) — AMENDED: retirement condition 2 discharged under the amendment's operative reading (owner-ratified; literal satisfaction not claimed) — `./client-only` retired with the generic claim executor in Alpha17 (ADR-0184, 2026-11-28); condition 1 remains unmet
@@ -55,7 +55,7 @@ annotation.
 - [ADR-0190-generated-component-capabilities.md](./ADR-0190-generated-component-capabilities.md) — AMENDED: consolidated owner-approved package islands, experience-edition capabilities, JSON property seeds, and fallback and recovery
 - [ADR-0191-package-manifest-conditions.md](./ADR-0191-package-manifest-conditions.md)
 - [ADR-0192-design-review.md](./ADR-0192-design-review.md)
-- [ADR-0193-hono-peer.md](./ADR-0193-hono-peer.md) — AMENDED: Hono becomes a regular Router dependency and the default HTTP framework (2026-12-22)
+- [ADR-0193-hono-peer.md](./ADR-0193-hono-peer.md) — SUPERSEDED: Hono is a regular Router dependency and the internal default HTTP engine behind the thin WinterCG boundary; the optional Hono peer is retired (ADR-0152, ADR-0202, ADR-0203, 2026-12-22)
 - [ADR-0194-oros.md](./ADR-0194-oros.md)
 - [ADR-0195-ui-constructors.md](./ADR-0195-ui-constructors.md)
 - [ADR-0196-installed-manual.md](./ADR-0196-installed-manual.md)

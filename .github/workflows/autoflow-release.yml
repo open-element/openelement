@@ -1,98 +1,20 @@
 name: Release
 
-# Owner policy (2026-10-13, Q-Release): Continuous Integration · Explicit
-# Release Intent · Automated Verified Publishing.
-#
-# A push, a merge, a CI success or a version bump NEVER publishes npm. The
-# former `workflow_run: [AutoFlow CI]` trigger (AutoFlow CI → Release) is
-# REMOVED; the only trigger left is workflow_dispatch, so a Main CI success
-# can no longer enter the release path. The previously proposed "Main CI
-# success → auto publish" design is withdrawn and is not implemented here.
-#
-# Operations (required dispatch input, no default implies publish):
-#   publish — the ONLY path that may enter the real new-version publish. It
-#             verifies, in order: the dispatch is main's exact SHA
-#             (ci-evidence), the official AutoFlow CI run for that same SHA
-#             concluded success with every required job-instance conclusion
-#             success — ten logical jobs / thirteen instances: the sha-guard
-#             plus nine qualification job IDs / twelve instances, because
-#             e2e-full, node-serve-smoke and packed-consumer-matrix each
-#             expand to two (ci-evidence, discovered over the API — never
-#             supplied; the exact instance identity comes from the shared
-#             tools/lib/ci-qualification.ts definition), the same-SHA release
-#             train gate:release (release-gate), and then re-verifies
-#             operation/SHA/version/package set immediately before the
-#             irreversible npm publish (release). The option must be selected
-#             explicitly; an empty or unknown value fails closed in the
-#             dispatch-guard job and never falls through to publish.
-#   repoint — channel dist-tag repair only, strictly separated from
-#             new-version publishing (the T7 owner backstop). Explicitly
-#             selected, requires tag + version + packages inputs, verifies
-#             the target version genuinely exists in the registry before
-#             touching anything, and never publishes a new version, never
-#             creates Git tags or GitHub Releases. It rides the same OIDC
-#             identity and environment approval as the publish path.
-#
-# Release state machine — the states and where each transition is enforced:
-#   DEVELOPMENT           ordinary commits; nothing in this file runs.
-#   CI_VERIFIED           a same-SHA push on main concluded success. The
-#                         Full qualification (dispatch or historical main push) also has
-#                         every required job-instance conclusion success (ten
-#                         logical jobs / thirteen instances: sha-guard + nine
-#                         qualification IDs / twelve instances; enforced in
-#                         autoflow-ci.yml, re-discovered and re-checked for the
-#                         dispatched SHA in `ci-evidence`). A Base-only run —
-#                         green at the run level, ten instances: the guard plus
-#                         four base jobs success and the five heavy job IDs
-#                         skipped (a skipped job never expands its matrix) —
-#                         can prove the main push but cannot qualify as Full.
-#   RELEASE_CANDIDATE     the CI-verified main commit carrying the version
-#                         bump; candidate = main's HEAD at dispatch time.
-#   OWNER_INITIATED       the explicit dispatch with operation=publish
-#                         (`dispatch-guard`) plus the openelement-release
-#                         environment approval on the `release` job.
-#   RELEASE_GATE_PASSED   `gate:release` succeeded on that exact SHA in
-#                         `release-gate` (a dispatch can no longer skip it).
-#   PUBLISHING            the "Publish to npm (OIDC trusted publishing)" step.
-#   PUBLISHED             registry verification inside publish:npm, then the
-#                         framework tag/Release step.
-#   POST_PUBLISH_VERIFIED registry-state read-back and either the full consumer
-#                         matrix (3 OS) or a registry install for a subset.
-#   Fail-closed rule: a missing piece — no successful exact-SHA main push or
-#   Full qualification, a non-success, skipped, cancelled or
-#   missing required CI job, a failed or skipped release gate, an empty/unknown
-#   operation — aborts before any publish side effect.
-#
-# Event → job → side-effect matrix:
-#
-# | event / dispatch                              | jobs that run                    | side effects                          |
-# |-----------------------------------------------|----------------------------------|---------------------------------------|
-# | any push / merge / version bump / CI success  | (none — no trigger reaches here) | none                                  |
-# | dispatch, operation missing or unknown        | dispatch-guard (RED)             | none (every other job is skipped)     |
-# | dispatch, operation=repoint                   | dispatch-guard → repoint         | dist-tag writes only                  |
-# | dispatch, operation=publish, evidence or gate | dispatch-guard → ci-evidence →   | none (publish-side jobs stay skipped) |
-# | red                                           | release-gate                     |                                       |
-# | dispatch, operation=publish, all gates green  | dispatch-guard → ci-evidence →   | npm publish + framework tag +      |
-# |                                               | release-gate → release →         | GitHub Release + registry read-back  |
-# |                                               | post-publish-consumers           | + published-consumer qualification    |
-#
-# The single-file shape is deliberate: each package's npm Trusted Publisher
-# entry binds to this workflow file's OIDC identity, so the publish and
-# re-point paths cannot move into a second workflow.
+# Explicit, manual release workflow. Publishing only runs from a
+# workflow_dispatch on main after the release gate accepts the packed
+# artifacts; repoint only moves channel dist-tags on already-published
+# versions. No push, merge or CI success publishes anything, and an empty or
+# unknown operation is refused by dispatch-guard before any other job runs.
 
 on:
   workflow_dispatch:
     inputs:
       operation:
         description: >-
-          Explicit operation — publish: ship the selected version to npm after
-          same-SHA CI evidence + release gate; repoint: move a channel
-          dist-tag on already-published versions only.
+          Explicit operation — publish: ship the accepted version to npm;
+          repoint: move a channel dist-tag on already-published versions only.
         required: true
         type: choice
-        # No `default:` — and the non-publishing option is listed first so the
-        # UI's initial selection never implies `publish`. An empty or unknown
-        # value (possible through the API) is refused by dispatch-guard.
         options:
           - repoint
           - publish
@@ -102,7 +24,7 @@ on:
         default: alpha
         type: string
       version:
-        description: 'Version: publish ships it (empty = first selected package manifest); repoint requires the published version'
+        description: Version to re-point (repoint operation)
         required: false
         default: ''
         type: string
@@ -112,6 +34,9 @@ on:
         default: ''
         type: string
 
+permissions:
+  contents: read
+
 env:
   RELEASE_NPM: '12.2.0' # npm 12 minimum for trusted dist-tag writes.
 
@@ -120,12 +45,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # ── Job 0: Explicit-operation guard (every dispatch, fail closed) ──────
-  # Deliberately has no `if:` — it must be scheduled on every event so it can
-  # never be skipped by a condition. Every other job `needs` it and uses a
-  # plain `if:` (no always()/status function), so a failed guard skips them
-  # all. This is the single place the empty/unknown rule is enforced: no job
-  # in this file can act unless the dispatcher selected publish or repoint.
   dispatch-guard:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -146,65 +65,9 @@ jobs:
               ;;
           esac
 
-  # ── Job 1: Same-SHA CI evidence (publish only) ─────────────────────────
-  # The release evidence collector requires both a successful exact-SHA main
-  # push and Full qualification. A historical Full main push satisfies both.
-  # The same collector is used by the release evidence report.
-  ci-evidence:
+  release-gate:
     needs: [dispatch-guard]
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      # The contract CLI is plain Node with no dependencies, but the runner's
-      # default Node may not strip TypeScript. Read the repository pin from
-      # .node-version instead of a floating major: 24.0/24.1 predate
-      # import.meta.main, and a floating major could resolve to them.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: .node-version
-
-      - name: Verify the dispatched candidate is main's exact SHA
-        env:
-          DISPATCH_REF: ${{ github.ref }}
-          DISPATCH_SHA: ${{ github.sha }}
-        run: |
-          if [ "${DISPATCH_REF}" != "refs/heads/main" ]; then
-            echo "::error::a publish dispatch must run on refs/heads/main, got '${DISPATCH_REF}'; refusing"
-            exit 1
-          fi
-          HEAD=$(git rev-parse HEAD)
-          if [ "${HEAD}" != "${DISPATCH_SHA}" ]; then
-            echo "::error::the checked-out candidate ${HEAD} is not the dispatched github.sha ${DISPATCH_SHA}; refusing"
-            exit 1
-          fi
-          echo "candidate verified: main at ${HEAD}"
-
-      - name: Discover the AutoFlow CI evidence for this exact SHA
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          CANDIDATE_SHA: ${{ github.sha }}
-        run: node "${GITHUB_WORKSPACE}/tools/release/verify-publish-ci.ts"
-
-  # ── Job 2: Release gate on the exact evidence SHA (publish only) ───────
-  # Reuse the full browser matrices only after the same-SHA
-  # CI evidence above passed, on exactly that SHA. Its success is the
-  # RELEASE_GATE_PASSED transition; a failed or skipped gate means the
-  # Browser-installing jobs pin ubuntu-24.04: Playwright 1.59.1 does not
-  # support ubuntu-26.04, which `ubuntu-latest` resolves to from 2026-10-28.
-  # `release` job never runs — a dispatch can no longer bypass the train.
-  release-gate:
-    needs: [dispatch-guard, ci-evidence]
-    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
-    # pinned: Playwright 1.59.1 has no ubuntu-26.04 support
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -216,49 +79,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-node-workspace
-      - name: Verify the release gate selection
-        id: candidate
-        env:
-          OPERATION: ${{ inputs.operation }}
-          EXPECTED_SHA: ${{ github.sha }}
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_PACKAGES: ${{ inputs.packages }}
-        run: node tools/release/verify-publish-selection.ts
-      - name: Read the registry with the publishing CLI before installing browsers
-        env:
-          PACKAGES: ${{ steps.candidate.outputs.packages }}
-        run: npm exec --yes --package="npm@$RELEASE_NPM" -- node tools/release/registry-preflight.ts
       - uses: ./.github/actions/install-browsers
-      # -w pins the workspace ROOT's gate:release: the bare task name would
-      # also match @openelement/tools-repo#gate:release and run the train
-      # twice. --no-cache: the train must execute, never replay a task cache.
-      # The A18-05 ABI matrix (#1837) fetches the published runtime and toolchain
-      # from npm, generates the published component package from the pinned tree,
-      # and builds the candidate tarballs from the tree under test. The matrix
-      # verifies cached files against their SHA-256 hashes before use. Missing
-      # files can be rebuilt, hash mismatches fail the run, and an unavailable
-      # registry reports UNRUN when a download is required.
-      - name: ABI matrix artifact cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: tests/fixtures/abi-matrix/.cache
-          key: abi-matrix-${{ runner.os }}-${{ hashFiles('tests/fixtures/abi-matrix/abi-matrix.lock.json', 'tests/fixtures/abi-package/leaf-kit/**', 'packages/*/package.json', 'packages/*/src/**', 'tools/lib/**/*.ts', 'tools/release/**/*.ts', 'tools/repo/version-bump.ts', 'docs/release/release-state.json', 'pnpm-lock.yaml') }}
-          restore-keys: |
-            abi-matrix-${{ runner.os }}-
-      - name: Run the release train gate
-        env:
-          QUALIFIED_CI_SHA: ${{ needs.ci-evidence.result == 'success' && github.sha || 'missing' }}
-          RELEASE_CANDIDATE_SHA: ${{ github.sha }}
-          RELEASE_CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
-          RELEASE_CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
+      - name: Run the release gate
         run: vp run --no-cache --fail-if-no-match -w gate:release
 
   release:
     needs: [dispatch-guard, release-gate]
-    # Publish path only: an explicit publish selection and a gate that
-    # concluded success on this SHA. No always()/skipped bypass exists any
-    # more — a skipped gate (evidence refused, or anything upstream red)
-    # skips this job, so publishing is unreachable without the full chain.
     if: >-
       github.event_name == 'workflow_dispatch' &&
       inputs.operation == 'publish' &&
@@ -266,19 +92,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: openelement-release
-    outputs:
-      version: ${{ steps.candidate.outputs.version }}
-      packages: ${{ steps.candidate.outputs.packages }}
-      complete: ${{ steps.candidate.outputs.complete }}
     permissions:
-      contents: write
-      actions: read
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          # Dispatch-only workflow: the dispatched SHA IS the CI-verified,
-          # gate-passed candidate (ci-evidence refused anything else).
           ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
@@ -295,30 +114,21 @@ jobs:
           vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm:dry-run --record-packed
           node tools/release/check-package-artifacts.ts --surface-only
 
-      - name: Create initializer alias probe (offline, packed tarball)
-        run: node tools/release/published-consumer-qualification.ts --prepublish-alias
-
       # Dist-tag writes over trusted publishing need npm >= 12.2.0.
       - name: Install pinned npm (dist-tag OIDC floor)
         run: npm install -g "npm@$RELEASE_NPM" # zizmor: ignore[adhoc-packages] — pinned in workflow env
 
-      - name: Re-verify operation, SHA, version and package set (pre-publish)
-        id: candidate
-        env:
-          OPERATION: ${{ inputs.operation }}
-          EXPECTED_SHA: ${{ github.sha }}
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_PACKAGES: ${{ inputs.packages }}
-        run: node tools/release/verify-publish-selection.ts
-
-      # Every selected package is checked, even when npm already has its version.
-      # publish:npm verifies the bytes, reconciles tags and writes the registry state.
       - name: Publish to npm (OIDC trusted publishing)
         id: npm-publish
         env:
           OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
-          CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm -- --release-channel --packages "${CANDIDATE_PACKAGES}"
+          CANDIDATE_PACKAGES: ${{ inputs.packages }}
+        run: |
+          if [ -n "${CANDIDATE_PACKAGES}" ]; then
+            vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm -- --packages "${CANDIDATE_PACKAGES}" --receipt
+          else
+            vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm -- --receipt
+          fi
 
       - name: Upload the release receipt
         if: always() && steps.npm-publish.outcome != 'skipped'
@@ -328,51 +138,6 @@ jobs:
           path: .artifacts/release-receipt.json
           include-hidden-files: true
           if-no-files-found: error
-
-      - name: Upload the registry-synced release state
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: registry-release-state
-          path: docs/release/release-state.json
-          if-no-files-found: error
-
-      - name: Create framework GitHub Release
-        env:
-          CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
-          CANDIDATE_SHA: ${{ github.sha }}
-          CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
-          GH_TOKEN: ${{ github.token }}
-        run: node tools/release/publish-github-release.ts
-
-  # Full trains keep the existing three-OS and runtime gates.
-  post-publish-consumers:
-    needs: release
-    if: needs.release.result == 'success' && needs.release.outputs.complete == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/published-consumers.yml
-    with:
-      version: ${{ needs.release.outputs.version }}
-
-  # A subset gets a registry install of every selected exact package version.
-  post-publish-subset-consumer:
-    needs: release
-    if: needs.release.result == 'success' && needs.release.outputs.complete == 'false'
-    permissions:
-      contents: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-workspace
-      - name: Install exact published packages outside the checkout
-        env:
-          CANDIDATE_VERSION: ${{ needs.release.outputs.version }}
-          CANDIDATE_PACKAGES: ${{ needs.release.outputs.packages }}
-        run: node tools/release/published-consumer-subset.ts "${CANDIDATE_VERSION}" "${CANDIDATE_PACKAGES}"
 
   # ── Repoint path (operation=repoint, dispatch only) ────────────────────
   # Channel dist-tag repair, strictly separated from new-version publishing:

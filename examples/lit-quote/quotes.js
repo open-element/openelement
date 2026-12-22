@@ -4,6 +4,7 @@ import { html } from 'lit';
 import { Hono } from 'hono';
 import { definePage } from '@openelement/router';
 import { createPageHandler } from '@openelement/router/document';
+import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
 import printUrl from './print.js?url';
 import editorUrl from './client.js?url';
 import { QuoteEditor, editorKey } from './editor.js';
@@ -148,10 +149,10 @@ const cache = (control) => async (c, next) => {
 };
 
 const app = new Hono();
-app.get('/', cache('public'), list);
-app.get('/print/:quantity', cache('private, no-store'), printable);
-app.get('/edit', cache('private, no-store'), edit);
+app.get('/', cache('public'), toHonoHandler(list));
+app.get('/print/:quantity', cache('private, no-store'), toHonoHandler(printable));
+app.get('/edit', cache('private, no-store'), toHonoHandler(edit));
 app.post('/edit', calculate);
 app.notFound(() => new Response('Quote not found', { status: 404 }));
 
-export default app;
+export default toFetchHandler(app);

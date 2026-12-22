@@ -1,6 +1,6 @@
 import { createOpenElementNitroHandler } from '@openelement/router/nitro-mount';
-import app from '../../dist/server/index.js';
+import serve from '../../dist/server/index.js';
 
 export default createOpenElementNitroHandler({
-  handler: (req, context) => app.fetch(req, context.env, context.platform),
+  handler: (req, context) => serve(req, context.env, context.platform),
 });

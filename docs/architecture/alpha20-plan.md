@@ -56,10 +56,10 @@ Existence of a test establishes prior coverage, never a new candidate pass.
 
 | Work | Keep as an Alpha19 control | Alpha20 delta |
 | --- | --- | --- |
-| 01 Element | [Standalone Vite](../../examples/standalone-vite/README.md) and [packed plain HTML](../../tools/release/consumer-packaged-element.ts) already exercise registration without Router. | Ship scoped custom element registries and a prebuilt library without author tooling. Prove the documented registration path in plain HTML and React and align public types and CEM. |
+| 01 Element | [Standalone Vite](../../examples/standalone-vite/README.md) and packed plain HTML already exercise registration without Router. | Ship scoped custom element registries and a prebuilt library without author tooling. Prove the documented registration path in plain HTML and React and align public types and CEM. |
 | 01 UI | [Real library admission](../../tests/fixtures/third-party-web-components/README.md) and the [interop corpus](../../tests/fixtures/web-component-interop/README.md) already exercise third-party elements with workspace OE. | Measure the remaining cost in a packed OE consumer. Keep a direct-use recipe where wrapping adds no value. |
 | 02 Delivery | [Capability tests](../../tests/fixtures/router-native-framework/e2e/client-capabilities.spec.ts) cover script-free pages and selective loading. Alpha19 shipped list, HMR and response encoding improvements. | Isolate instance count from package count. Only claim savings for measured duplicate work removed. |
-| 03 Router | [Route Mode isolation](../../tools/release/consumer-packaged-router.ts), shared matching, form parity, cancellation and focus tests already exist. | Require Hono >=5.0.0 when used, fix direct HEAD 405 disposal and verify navigation races. |
+| 03 Router | Route Mode isolation, shared matching, form parity, cancellation and focus tests already exist. | Require Hono >=5.0.0 when used, fix direct HEAD 405 disposal and verify navigation races. |
 | 03 TSX | [Author contract](./tsx-author-candidate-contract.md) and [case catalogue](./tsx-author-candidate-contract-cases.md) cover syntax and diagnostics. Nested lists and prop spreads shipped. | Admit new ordinary TSX forms with JavaScript evaluation semantics. |
 | 04 Maintenance | [Shim inventory](./shim-inventory.md), size rules and seam ownership already exist. | Reduce existing-product code and overall maintenance and complexity. Reconcile example pins with public instructions. |
 | 05 Docs | The site has bilingual navigation, API extraction, [Pagefind](../../oros/src/search.js) and [llms.txt](../../www/public/llms.txt). | Ship Oros on Doc Kit Core with an HTML target and an offline npm manual target. Prove both external entry paths and migrate the official website to the same public package. |
@@ -254,7 +254,7 @@ Prove the API in plain HTML before adding Router configuration.
 1. Trace source configuration, generated names, packing, declarations and
    CEM for all six UI entries. Inspect `tools/lib/packed-generated-elements.ts`,
    `packages/ui/tools/generate-cem.ts` and the installed tarball together.
-   Reuse `tools/release/consumer-packaged-ui.ts` for declaration coverage.
+   Reuse the packed UI checks for declaration coverage.
    Keep the existing Router application test as a distinct control.
 2. Prefer an existing supported registration path if it works. Otherwise
    document the smallest contract in an ADR before changing public exports.

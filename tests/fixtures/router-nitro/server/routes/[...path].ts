@@ -65,11 +65,11 @@ export default function openElementNitroProofRoute(event: NitroRequestEvent): Pr
   ) {
     return assets.fetch(request);
   }
-  // The proof injects a public sentinel with the Node event. Nitro supplies
+  // The proof injects a public sentinel as the Nitro env. Nitro supplies
   // Workers bindings on the request itself and the generated handler prefers them.
-  return requestTimeServer({
-    req: event.req,
-    context: event.context,
-    env: { REQUEST_TIME_PROOF_TOKEN: 'fixture-node-token' },
-  });
+  return requestTimeServer(
+    event.req,
+    { REQUEST_TIME_PROOF_TOKEN: 'fixture-node-token' },
+    event.platform,
+  );
 }

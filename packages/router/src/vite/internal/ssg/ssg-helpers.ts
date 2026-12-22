@@ -127,7 +127,12 @@ function renderRequestTimeAdmissionPatterns(
  *
  * Runtime: Web Standard URLPattern.
  *
- * Env precedence inside the emitted `nitroHandler` (`runtimeEnv ?? event.env`)
+ * The default export is the standard WinterCG fetch handler
+ * `(request, env?, platform?) => Response`, the same public boundary as an
+ * explicit HTTP entry; a Nitro route calls it with `event.req`, the host env
+ * and platform.
+ *
+ * Env precedence inside the emitted `nitroHandler` (`runtimeEnv ?? env`)
  * mirrors {@linkcode resolveRequestEnv} minus the mount-options link: the
  * generated entry has no mount options, so the 2-link chain is the complete
  * chain there — not a second spelling of it. Keep it that way; if a third
@@ -165,13 +170,11 @@ import { clientAssets } from './client-assets.js';
 // carries the composed middleware.use fetch middleware chain when configured,
 // so the start CLI, the e2e fixture server, and Nitro run the same middleware
 // semantics as the dev server.
-const nitroHandler = async (event) => {
-  const request = event.req;
+const nitroHandler = async (request, env, platform) => {
   const runtimeEnv = request.runtime?.cloudflare?.env;
   return openElementHandler(request, {
-    env: runtimeEnv ?? event.env,
-    platform: event.platform,
-    params: event.context?.params,
+    env: runtimeEnv ?? env,
+    platform,
   });
 };
 
@@ -203,8 +206,8 @@ export function isRequestTimePath(pathname) {
   return false;
 }
 
-export default async function openElementRequestTimeServer(event) {
-  return nitroHandler(event);
+export default async function openElementRequestTimeServer(request, env, platform) {
+  return nitroHandler(request, env, platform);
 }
 `;
 }

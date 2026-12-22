@@ -457,9 +457,7 @@ async function runStart(): Promise<void> {
   if (existsSync(serverEntry)) {
     serverMod = await importRequestTimeServer(serverEntry);
     if (!isHttpAppExport(serverMod.default)) {
-      console.error(
-        '[openElement start] dist/server/index.js has no default Hono app or HTTP handler.',
-      );
+      console.error('[openElement start] dist/server/index.js has no default HTTP handler.');
       process.exit(1);
     }
     console.log('[openElement start] request-time server entry loaded (dynamic routes enabled)');

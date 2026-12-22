@@ -14,7 +14,7 @@ async function request(path, fields, cookie = '', signal) {
   const body = fields && new URLSearchParams(fields);
   if (body) headers.set('content-length', String(Buffer.byteLength(body.toString())));
   const req = new Request(origin + path, { method: body ? 'POST' : 'GET', headers, body, signal });
-  const response = await orders({ req, env });
+  const response = await orders(req, env);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   return response;
 }

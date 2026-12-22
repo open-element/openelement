@@ -294,7 +294,7 @@ export async function packPackage(
     // Per-package pack summary in the evidence contract format: the
     // candidate evidence recorder parses exactly this line out of the
     // publish:npm:dry-run log and requires one per package
-    // (tools/repo/candidate-evidence-record.ts). Errors and warnings fail
+    // (candidate evidence metadata). Errors and warnings fail
     // closed above. unresolvedExternals is diagnostic only.
     console.log(
       `[npm] ${pkg.name}: pack diagnostics ` +

@@ -8,10 +8,10 @@ Start from `main`. Use the Node version in [`.node-version`](./.node-version) an
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec vp run --no-cache test:focus tools/repo/run-root-tests.test.ts
+pnpm exec vitest run "--project=!element-browser*" tools/repo/gate.test.ts
 ```
 
-Replace the example path with the exact repository-relative Node test for your change. `test:focus` skips the site build. Prepare any [generated inputs](./docs/agent-contract.md#generated-files--never-hand-edit) the test reads.
+Replace the example path with the exact repository-relative Node test for your change. `pnpm exec vitest run "--project=!element-browser*" <path>` runs selected Node tests without a site build. Prepare any [generated inputs](./docs/agent-contract.md#generated-files--never-hand-edit) the test reads.
 
 | Change | What to verify |
 | --- | --- |
@@ -87,12 +87,10 @@ To see the current source checks in order, run
 
 The [release qualification contract](./tools/lib/ci-qualification.ts)
 requires the exact-candidate Full dispatch with a successful SHA guard and
-every one of the nine qualification job IDs (twelve instances) successful.
+every one of the seven qualification job IDs (eight instances) successful.
 
 - Single runs include `lint`, `test`, `e2e`, `pack`, `bfcache` and `fresh-install`.
 - `e2e-full` runs `site-e2e` and `fixture-gates`.
-- `node-serve-smoke` runs on Node.js 24 and 26.
-- `packed-consumer-matrix` runs on `ubuntu-24.04` and `macos-latest`.
 
 ## Commits
 

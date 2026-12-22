@@ -7,8 +7,9 @@ summary: The design constitution; every change is reviewed against it and amendi
 # Design principles
 
 This document is the design constitution of OpenElement. It governs every
-change to the framework's public contracts, runtime surface, and build
-machinery. It is maintained as a living document; amending it requires an ADR.
+change to the framework's public contracts, runtime surface, build machinery and
+the repository itself. It is maintained as a living document; amending it
+requires an ADR.
 
 The key words **must**, **should**, and **may** are to be interpreted as
 normative requirements, recommendations, and permitted options.
@@ -17,6 +18,22 @@ The working rule is **comply or explain**. A change that deviates from a
 principle is not forbidden, but the deviation must be named in the commit
 message or ADR, citing the principle it trades against. An unnamed deviation
 is a defect and is reverted.
+
+## Scope: the whole repository
+
+These principles govern the whole repository — package source (`packages/`),
+tools (`tools/`), tests and fixtures, documentation (`docs/`, `www/content/`)
+and workflows (`.github/workflows/`). They are not limited to the public runtime.
+Tooling is subject to P1, P5, P6 and P8 as much as shipped code: a generic
+capability goes upstream to an established tool first; custom code is kept only
+for a project-specific gap and lands with a retirement condition. Release,
+qualification and checking machinery follow the same rule.
+
+Cross-runtime rule: runtime and shared code stays Web Standards and WinterCG
+first (`fetch(Request): Response`, Web APIs). Node is confined to host adapters,
+the CLI, build and repository tooling; a runtime feature must not be hard-wired
+to Node. A Node-only helper needs an explicit adapter boundary, and every claimed
+runtime is exercised on the public contract it shares.
 
 ## Preamble: why this framework exists
 
@@ -126,14 +143,25 @@ needs an ADR._
 Every server boundary is `fetch(Request): Promise<Response>`. The server-side
 API surface must stay within the [WinterTC Minimum Common Web Platform
 API][wintertc] plus explicitly declared extensions. No runtime dialect reaches
-user code: no `process.env`, no Node HTTP bridge, and no Node-only framework
-context in public contracts. Hono is the default HTTP framework for explicit
-HTTP applications; a Hono `Context` appears only at that route-handler
-boundary (`createPageHandler` returns a Hono `Handler`, while loaders and
-renderers still receive OpenElement's `{ request, params, searchParams, url }`
-context). Route Mode matching and `@openelement/router/http` stay
-framework-free, and the structural `.fetch` adapter leaves the framework
-replaceable without changing the entry contract.
+user code: no `process.env`, no Node HTTP bridge, no Node-only framework context
+and no framework-specific context object in the framework-neutral public
+contracts. Node is confined to host adapters, the CLI, build and repository
+tooling; shared and runtime code must not hard-wire to it.
+
+Hono is a replaceable internal default engine behind this boundary, not part of
+the OpenElement public contract. Public handlers, middleware, page loaders and
+renderers keep the WinterCG `(request, ...) => Response` shape and OpenElement's
+own `{ request, params, searchParams, url }` route context; outside the opt-in
+`@openelement/router/hono` adapter subpath, no Hono `Context` or `Handler` type
+appears in a public signature. `createPageHandler` returns a framework-neutral
+handler, `@openelement/router/http` stays pure WinterCG middleware, and
+`@openelement/router/hono` exposes the optional adapters for wrapping a Hono app
+or mounting an OpenElement handler on a Hono route (those adapters return Hono
+types by design). The generated Framework Mode runtime and the default explicit
+HTTP path compose on Hono internally behind a thin WinterCG facade or handler
+wrapper; the structural `.fetch` boundary leaves the engine replaceable without
+changing the entry contract (see
+[ADR-0152](../adr/ADR-0152-product-router-and-alpha-convergence.md)).
 
 References: [WinterTC][wintertc] (normative, Ecma International).
 
@@ -141,20 +169,28 @@ In this repository: the canonical dispatch is
 `dispatchRequest(request) => Promise<Response>`; fetch middleware is the
 dialect-free WinterCG shape `(request, next) => Promise<Response>` composed at
 the handler boundary; the dev server, the `start` CLI, the fixture server, and
-the Nitro production entry run one handler. Hono is the default
-composition/route framework for explicit HTTP applications and the generated
-server runtime, chosen as mature upstream over a self-built framework; it sits
-behind the structural `.fetch` boundary and the WinterCG dispatch contract,
-and continues to justify its place through that boundary.
+the Nitro production entry run one handler. Hono 5 is a regular dependency and
+the internal default composition/route engine for the generated server runtime
+and the default explicit HTTP path, chosen as mature upstream over a self-built
+framework. It sits behind the thin WinterCG boundary and the optional
+`@openelement/router/hono` adapters; the public contract stays framework-neutral
+so Hono can be swapped or removed.
 
 Litmus: _Does it run unchanged on Node, Workers, and the Nitro mount?_
 
-## P4 — HTTP fidelity and progressive enhancement
+## P4 — HTML-first: HTTP fidelity and progressive enhancement
 
-HTTP semantics are never silently degraded. Forms work without JavaScript;
-GET cache semantics are never weakened without an explicit decision;
-redirects, status codes, and method semantics stay faithful. Security
-boundaries fail closed.
+**HTML is the product; HTTP is its transport.** The first response is a complete
+HTML document whose content, links and controls work before any script runs.
+JavaScript enhances individual interactions in place and never becomes the
+precondition for reading, navigating or submitting a form. HTTP semantics remain
+faithful because they are the transport contract that makes the HTML journey
+reliable.
+
+HTTP semantics are never silently degraded. Forms work without JavaScript; GET
+cache semantics are never weakened without an explicit decision; redirects,
+status codes, and method semantics stay faithful. Security boundaries fail
+closed.
 
 References: [HTML Design Principles §3.2 Degrade Gracefully][html-dp];
 [Remix documentation][remix].
@@ -165,7 +201,9 @@ prerendered with static cache semantics — while its POST runs at request time
 re-renders, and RFC 9457 problem JSON for fetch callers; framework-generated
 scripts carry the per-request CSP nonce so the browser's own security boundary
 accepts them; SSG rejects nonces by design rather than emitting incorrect
-static output.
+static output. Managed pages stream or buffer complete usable HTML before
+scripts run; an island enhances its existing host in place and preserves draft,
+focus, selection and node identity.
 
 Litmus: _Disable JavaScript, enable CSP, put a cache in front — does it still
 hold?_
@@ -177,6 +215,14 @@ boundaries. Every shim lands with a written retirement condition.
 Extensibility is a property of formats, not of surface: a format ships with a
 version number and self-describing clauses so that it can grow, while an
 extension point for a feature nobody needs yet is surface with no owner.
+
+Optional thin layers and adapters are no exception. Each names the
+project-specific gap it fills, the upstream or platform capability that would
+retire it, and the condition under which it is deleted rather than extended. A
+thin WinterCG wrapper or adapter that exists only to bridge an internal default
+engine — such as Hono — is removed when that engine is replaced or when the
+platform or upstream makes the bridge unnecessary; it does not become a
+permanent public abstraction.
 
 **APPROVED TARGET (2026-11-03):** the public Class/Decorator authoring API is
 retired, and **no compatibility adapter is built** for it (ADR-0173 fourth-pass
@@ -249,10 +295,17 @@ For question four, the working prior-art register is:
 [Enhance][enhance] (HTML-first, standards-first), [Remix][remix] (HTTP
 fidelity), [Astro's islands architecture][islands] (selective hydration),
 [Svelte][svelte] (compiler-pays), [htmx essays][htmx] (locality of behavior),
+[Hono][hono] (mature upstream HTTP framework kept behind the thin WinterCG
+boundary as the replaceable internal default engine; its wrapper and adapters
+are deleted when another `.fetch` engine proves a better default or when the
+platform or upstream makes the bridge unnecessary),
 [The Art of Unix Programming][taoup] (process discipline — small parts, text
 channels, generation over hand-maintenance, fail loud), read through P5 and
 Output discipline, and [WinterTC][wintertc] (server contract). A difference
 from prior art that cannot be articulated is design drift and is sent back.
+The same prior-art test governs repository tooling: an established upstream
+tool is the default; custom code needs a project-specific gap and a retirement
+condition.
 
 ## P8 — Seam single ownership
 
@@ -321,6 +374,7 @@ same ruler at each review and must justify their surface or be retired.
 - [Svelte — Rethinking Reactivity][svelte]
 - [open-webcomponent recommendations][open-wc]
 - [Enhance documentation][enhance]
+- [Hono documentation][hono]
 - [Jason Miller — Islands Architecture][islands]
 - [htmx essays][htmx]
 - [tef — Write code that is easy to delete][tef]
@@ -337,6 +391,7 @@ same ruler at each review and must justify their surface or be retired.
 [svelte]: https://svelte.dev/blog/svelte-3-rethinking-reactivity
 [open-wc]: https://open-wc.org/
 [enhance]: https://enhance.dev/docs/
+[hono]: https://hono.dev/
 [islands]: https://jasonformat.com/islands-architecture/
 [htmx]: https://htmx.org/essays/
 [tef]: https://programmingisterrible.com/post/139222674273/write-code-that-is-easy-to-delete-not-easy-to-extend

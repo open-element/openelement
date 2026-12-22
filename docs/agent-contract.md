@@ -16,8 +16,8 @@ check validates task names against the package manifests.
 
 The tree's current release version is the one
 [`docs/release/release-state.json`](release/release-state.json) records — its
-`sourceVersion` / `activeTarget` pair is the single source of truth, written
-by the version-bump task. Read the source version from that ledger. The alpha.15 verification
+`sourceVersion` / `activeTarget` pair is the single source of truth. Read the
+source version from that ledger. The alpha.15 verification
 pass (#1613, registry read-back `verifiedAt` 2026-10-19 recorded in the release ledger at the time) stands as history. The ledger
 records the latest verified registry snapshot separately from the source
 version. The published consumer index is
@@ -71,11 +71,11 @@ coordinator accepts both forms and stops on the first failure.
 | Format (write) | `vp run fmt` |
 | The pre-push check: fmt + lint + typecheck + markdown | `vp run check` |
 | Regenerate every derived artifact | `vp run generate:all` |
-| Selected Node files for local feedback | `vp run --no-cache test:focus` followed by the paths described below |
+| Selected Node files for local feedback | `pnpm exec vitest run "--project=!element-browser*" <paths>` (see below) |
 | Build the site and run all Node projects | `vp run --no-cache test` |
 | Element browser-mode fixtures and tests | `vp run --no-cache --fail-if-no-match --filter @openelement/element browser:test` |
 | Source and packed gates | `vp run --no-cache verify:core` |
-| Build the website and verify its production browser graph | `vp run test:p1` |
+| Build the site and run the browser E2E gates | `vp run test:e2e` |
 | One package's tests (canonical form) | `vp run --no-cache --fail-if-no-match --filter @openelement/element test` |
 | Router tests | `vp run --no-cache --fail-if-no-match --filter @openelement/router test` |
 | Compiler tests | `vp run --no-cache --fail-if-no-match --filter @openelement/compiler test` |
@@ -87,24 +87,23 @@ coordinator accepts both forms and stops on the first failure.
 | Site app and Playwright typecheck (after generation) | `vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck` |
 | Content dates (read-only validation) | `node tools/repo/check-content-dates.ts` |
 | Interface snapshot (check / write) | `node tools/repo/check-public-interface-snapshot.ts` / `node tools/repo/check-public-interface-snapshot.ts --write` |
-| Packed starter JS budget (after starter setup) | `node tools/release/reference-payload.ts` |
 | Doc figures (measured-output gate) | `node tools/repo/check-doc-figures.ts` |
-| Version bump (one knob, release line and workspace stamps) | `node tools/repo/version-bump.ts <version> [--write]` |
 | Workflow lint (after any `.github` touch) | `zizmor --offline .` |
 
-For focused feedback, append one or more exact repository-relative paths such as
-`tools/repo/run-root-tests.test.ts` to `vp run --no-cache test:focus`.
-An unknown path rejects the whole selection. This skips site generation and
-builds. Run `vp run generate:all`
-first for tools tests that consume generated content. Use the site build and
-then the www test task for site tests. Node tests that launch Playwright still
-need installed browsers. Element's browser-mode project has its own task.
+For focused feedback, pass one or more exact repository-relative paths such as
+`tools/repo/gate.test.ts` to
+`pnpm exec vitest run "--project=!element-browser*" <paths>`; this is the same
+Node selection as `vp run --no-cache test:node`, limited to those files, and
+skips site generation and builds. Run `vp run generate:all` first for tests
+that consume generated content. Use the site build and then the www test task
+for site tests. Node tests that launch Playwright still need installed
+browsers. Element's browser-mode project has its own task.
 See [Development](../CONTRIBUTING.md#development) for test selection.
 
 `release:check` runs the release checks and stages the packed gate's tarballs
 once with the npm publish dry run.
 The release gate compares the tracked artifacts before general generation,
-then checks the release ledger and Site display against live npm evidence.
+then checks the release ledger and Site display.
 The command writes local artifacts and uses the network. Publication requires
 separate authorization.
 
@@ -130,9 +129,6 @@ with a byte diff (when that check runs before any regeneration) or, if no such
 check runs, leaves a reviewable repository diff. Editing a **Git-ignored**
 surface is overwritten by the next generator run and leaves no repository diff
 at all. Never hand-edit either class.
-
-The release gate also runs `tools/release/registry-drift-check.ts` to
-compare the Site's version claims with the live npm registry.
 
 List new generators in the root `generate:all` script. The UI manifest must
 precede CEM generation. The release gate compares the committed manifest,
@@ -182,16 +178,18 @@ the verified snapshot occupies `www/dist` for the existing upload setting.
   web component interop fixture. It also runs the Element Chromium gate, site
   build and e2e, the Router light-probe cases on the shared `/sub/` build and
   packed starter checks.
-- **Full qualification** adds multi-engine e2e, bfcache, Node serving, the
-  packed-consumer matrix and a fresh install. The Router static fixture runs
-  its base-path and light-probe tests in one browser matrix. Dispatch AutoFlow
-  CI with `full_qualification=true` and the candidate's `expected_sha`.
-- **Release train** (`autoflow-release.yml`) reuses the website and Element browser suites,
-  static, native and UI Router gates and Nitro typecheck, Node and Workers
-  proofs and packed consumer checks from Full qualification on the same commit.
-  Local `vp run gate:release`
-  runs them all. Publication verifies the dry-run tarballs again before upload,
-  then qualifies installed consumers against the registry.
+- **Full qualification** adds multi-engine e2e (`e2e-full`: 3-engine site E2E,
+  Element full browser matrix, fixture gates and Nitro proofs), bfcache and a
+  fresh install. The Router static fixture runs its base-path and light-probe
+  tests in one browser matrix. Dispatch AutoFlow CI with
+  `full_qualification=true` and the candidate's `expected_sha`.
+- **Release train** (`autoflow-release.yml`) is an explicit manual
+  `workflow_dispatch`: `publish` runs the release gate (`vp run gate:release`)
+  before packing and verifying with the npm publish dry run and uploading with
+  OIDC trusted publishing; `repoint` only moves channel dist-tags on
+  already-published versions. Local `vp run gate:release` runs the same release
+  checks. No push, merge or CI success publishes anything; publication requires
+  explicit authorization.
 - **Local hooks** in `.githooks/` are installed by `prepare`. Pre-commit checks
   the effective Git author and committer identities before running `fmt:check`
   and lint. Pre-push runs `fmt:check`, lint, Markdown lint, docs index, typecheck,
@@ -199,33 +197,10 @@ the verified snapshot occupies `www/dist` for the existing upload setting.
 
 ## Packed starter JavaScript budget
 
-The release train measures the production build made by the packed starter
-smoke setup (`vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke setup`).
-The checker uses the starter home document, the home island manifest, the Vite
-import graph, and the router's emitted module graph. It attributes deferred
-imports to the page that can load them and counts each JavaScript file once
-per reported closure. Cross-page prefetches, HTML and CSS are outside the
-reference JavaScript budget.
-
-- Shared runtime includes the client bootstrap and its dependencies, plus
-  common imports of multiple active islands. It has a 13,437-byte gzip limit.
-- Reference island is the starter's `my-counter` and its dependencies, after
-  removing files already charged to shared runtime. It has a 2,000-byte gzip
-  limit. The report also shows the island with its own dependency closure.
-- Reference home includes the document's scripts and module preloads, both
-  islands and their reachable dependencies. It has a 17,071-byte gzip limit.
-
-The shared and home limits use the measured packed Alpha16 baseline at
-`46ee1701804d41ca6e096416f263fb4e69475c3e`. The 13,045-byte shared runtime and
-16,573-byte home each receive a one-sided runner allowance of 3% of the
-measured bytes, rounded up and added once to set the fixed limit. The
-allowance follows the [Site gzip figures precedent](../tools/repo/check-doc-figures.ts).
-
-The checker uses Node zlib to compress each emitted response separately at
-gzip level 9 and adds the results. It also reports raw and Brotli level 11 bytes, plus
-bundler-reported module sizes for attribution. A missing input or an exceeded
-limit fails the release. The official Site figures still use their eager
-static-import closure and their existing tolerance.
+The packed starter budget checker and its one-off release measurements were
+removed in the 2026-12-22 tooling reduction. The Site's own JavaScript budgets
+remain in `www/__tests__/build-output.test.ts` and the measured-output gate
+(`node tools/repo/check-doc-figures.ts`, run by `vp run site:verify`).
 
 ## Tracing why a page ships JavaScript
 
@@ -267,13 +242,10 @@ installs consumer dependencies. Inspect `my-blog/dist` for this build
    the interaction and timing for deferred and prefetched requests. For a
    payload total, gzip each actually fetched file once at level 9 and sum the
    results. `renderedLength` attributes uncompressed module contributions.
-4. Use the existing gate,
-   `node tools/repo/check-browser-entry-graph.ts`.
-   Append the graph JSON path from step 2 relative to the checkout before
-   running it.
-   Its verdict checks the documented graph boundary. Use the browser capture
-   to investigate the route's requests. If the build fails, use the existing
-   diagnostics flags below to inspect its structured report.
+4. Use the browser capture to investigate the route's requests. The standalone
+   browser-entry-graph checker was removed in the 2026-12-22 tooling reduction;
+   the observer artifact from step 2 is report-only input. If the build fails,
+   use the existing diagnostics flags below to inspect its structured report.
 
 ## Reading build failures: the diagnostics envelope (#1612)
 
@@ -368,7 +340,6 @@ export function printDiagnostics(text: string): boolean {
 | Content dates | `node tools/repo/check-content-dates.ts` | The manifest `www/lib/content-dates.json` is hand-edited inside the content commit itself; the check is read-only validation. |
 | Doc figures | `node tools/repo/check-doc-figures.ts` | The measured-output numbers in the comparison docs must match a fresh `www/dist` measurement; re-baseline on >1% growth. |
 | e2e outline pins | (www e2e specs) | Adding H2 sections to outline-pinned docs requires updating the pins; prefer not adding H2 sections. |
-| Version bump | `node tools/repo/version-bump.ts <version> [--write]` | One knob: release-line points plus every matching workspace-member stamp (the dry run's `points:` line is authoritative); the admitted-train constant has ONE owner module (`tools/repo/check-release-state-machine.ts`) and the state-machine fixture imports it; see the internal release procedure (not published). |
 | Workflow lint | `zizmor --offline .` | Required after touching anything under `.github` — workflows AND composite actions. |
 | Cross-system seams | (register + test) | A seam change registers in `docs/architecture/seams.md` AND ships a consumer-form test (constitution P8, ADR-0163); a seam missing either does not pass the gate. |
 | Shim inventory | `node tools/repo/check-seams.ts` | `docs/architecture/shim-inventory.md` is a hand-maintained registry with a mechanical reader: every row carries an existing tracked path, an owner, a status, and a non-empty retirement condition. The reader rides `gate:source`. |

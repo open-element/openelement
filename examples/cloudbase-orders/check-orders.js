@@ -116,7 +116,7 @@ function fixture(fault) {
         headers.set('content-length', String(Buffer.byteLength(body.toString())));
       }
       const req = new Request(origin + path, { method: body ? 'POST' : 'GET', headers, body });
-      const r = await serve({ req, env: { ...env, ...override } });
+      const r = await serve(req, { ...env, ...override });
       await beforeDelivery?.(path, r);
       for (const value of r.headers.getSetCookie()) {
         assert.match(value, /Path=\/; Secure; HttpOnly; SameSite=Lax/);
@@ -377,7 +377,7 @@ test('an aborted refresh cannot start a second identity query', async () => {
       'content-length': '0',
     },
   });
-  const res = await serve({ req, env });
+  const res = await serve(req, env);
   assert.equal(lookupSignal.aborted, true);
   assert.deepEqual(calls, ['token', 'user/me']);
   assert.equal(res.status, 503);

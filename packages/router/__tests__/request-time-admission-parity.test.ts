@@ -216,7 +216,7 @@ async function loadRequestTimeEntry(routes: CorpusRoute[], root: string) {
     ),
   );
   const entry = (await import(pathToFileURL(path).href)) as {
-    default: (event: { req: Request }) => Promise<Response>;
+    default: (request: Request) => Promise<Response>;
     isRequestTimePath: (pathname: string) => boolean;
   };
   expect(typeof entry.default).toBe('function');

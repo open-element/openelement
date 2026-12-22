@@ -26,8 +26,6 @@ export const ELEMENT_ROOT = join(REPO_ROOT, 'packages', 'element');
 
 export const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
 
-export const CHECKER_CLI = join(REPO_ROOT, 'tools', 'repo', 'check-browser-entry-graph.ts');
-
 export const TMP_PREFIX = join(REPO_ROOT, '.tmp-browser-entry-graph-');
 
 export const GRAPH_ASSET = BROWSER_ENTRY_GRAPH_ARTIFACT_FILE;
@@ -299,32 +297,10 @@ export const SHELL_ENTRY = [
   '',
 ].join('\n');
 
-export interface RealEvidence {
-  t1: BrowserEntryGraphArtifact;
-  t2?: string;
-}
-
 export function readGraphArtifact(source: string, label: string): BrowserEntryGraphArtifact {
   const evaluation = evaluateBrowserEntryGraphArtifact(JSON.parse(source) as unknown);
   expect(evaluation.reason, `${label}: ${evaluation.detail ?? 'no detail'}`).toBeNull();
   return JSON.parse(source) as BrowserEntryGraphArtifact;
-}
-
-export interface SubprocessResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-export function runChecker(args: string[]): Promise<SubprocessResult> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CHECKER_CLI, ...args], { cwd: REPO_ROOT });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('exit', (code) => resolve({ code, stdout, stderr }));
-  });
 }
 
 // Read the bundler's tag-to-chunk attribution, independent of filename conventions.

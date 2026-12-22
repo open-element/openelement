@@ -401,7 +401,7 @@ also derives runtime dependencies from imports in the shipped source.
 | Oxc tooling | Root devDependencies `oxlint` and `oxfmt`. Vite also uses Oxc for transforms and client minification. | ADOPT |
 | Oxc parser | The compiler's strict `ParserPort` returns a TypeScript AST and TypeScript diagnostics. | DEFER until AST consumers, locations and diagnostics are evaluated |
 | TypeScript compiler API | Direct dependency of Compiler and Router | ADOPT |
-| `@preact/signals-core` | Element devDependency imported by `internal/signal/preact-engine.ts`. The packer materializes it as a runtime dependency in `tools/release/npm-manifest-dependencies.ts`. | ADOPT behind the adapter, enforced by `tools/repo/check-esm-boundary.ts` |
+| `@preact/signals-core` | Element devDependency imported by `internal/signal/preact-engine.ts`. The packer materializes it as a runtime dependency in `tools/release/npm-manifest-dependencies.ts`. | ADOPT behind the adapter, enforced by the ESM-only and undeclared-import artifact scan in `tools/release/check-package-artifacts.ts` |
 | PostCSS and `postcss-value-parser` | Direct Router dependencies for document and value parsing in `unocss-theme-sources.ts` | ADOPT |
 | Web Streams, Fetch/Request/Response | Platform APIs | ADOPT |
 | `@jridgewell/sourcemap-codec` | Direct Compiler dependency. `semantic-core/source-map.ts` owns source positions and segment ordering, then calls `encode` for VLQ mappings. | ADOPT for generation |

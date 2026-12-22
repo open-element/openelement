@@ -21,9 +21,11 @@ import process from 'node:process';
 /** Paths are relative to Vite's project root. A single string client is served at /client.js. */
 export interface HttpAppOptions {
   /**
-   * Module exporting the application's default HTTP entry: a Hono app
-   * (`export default new Hono()`, any object with `.fetch`), or the optional
-   * plain `({ req, env, platform }) => Response` WinterCG handler.
+   * Module exporting the application's default HTTP entry: a plain WinterCG
+   * fetch handler `(request, env?, platform?) => Response`, such as
+   * `export default toFetchHandler(app)` from `@openelement/router/hono`. A
+   * framework app object with `.fetch` (a Hono app directly, or any `.fetch`
+   * framework) is also accepted as an escape hatch.
    */
   server: string;
   /** Browser entry or a list of page modules referenced by server-side ?url imports. */
@@ -310,7 +312,7 @@ export function httpApp(options: HttpAppOptions): Plugin {
             generateBundle(_, output) {
               const entry = output['index.js'];
               if (entry?.type !== 'chunk' || !entry.exports.includes('default'))
-                this.error('Expected a default Hono app or HTTP handler in ' + server);
+                this.error('Expected a default HTTP handler or framework app in ' + server);
               // A server-only URL import has no client build to emit its public file.
               for (const [name, asset] of Object.entries(output)) {
                 if (asset.type !== 'asset') continue;

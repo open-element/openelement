@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Hono } from 'hono';
 import serve from './entry.js';
 import { streamQuotes } from './stream.js';
 
 const url = 'http://localhost/stream/2';
 
-// streamQuotes returns a Hono handler; mount it on a real app for direct checks.
-function mount(handler) {
-  const app = new Hono();
-  app.onError((error) => {
-    throw error;
-  });
-  app.get('/stream/:quantity', handler);
-  return (request) => app.fetch(request);
-}
+// streamQuotes returns a framework-neutral `(request, route) => Response`
+// handler, so the direct checks hand it the route context a host would supply.
+const routeFor = (href) => {
+  const value = new URL(href, 'http://localhost');
+  return {
+    url: value,
+    params: { quantity: value.pathname.split('/')[2] ?? '' },
+    searchParams: value.searchParams,
+  };
+};
 
 test('the built route emits complete hosts in separate chunks', async () => {
   const response = await serve({ req: new Request(url) });
@@ -59,12 +59,11 @@ test('cancellation and HEAD skip the supplier, late errors preserve the first qu
     '/native.js',
     '/lit.js',
   );
-  const send = mount(handler);
-  const head = await send(new Request(url, { method: 'HEAD' }));
+  const head = await handler(new Request(url, { method: 'HEAD' }), routeFor(url));
   assert.equal(head.body, null);
-  const cancelled = await send(new Request(url));
+  const cancelled = await handler(new Request(url), routeFor(url));
   await cancelled.body.cancel();
-  const result = await send(new Request(url));
+  const result = await handler(new Request(url), routeFor(url));
   const html = await result.text();
   assert.equal(result.status, 200);
   assert.match(html, /First quote[\s\S]*<a href="\/lit\/2">Try again<\/a>[\s\S]*<\/html>$/);
@@ -97,7 +96,7 @@ test('a paused reader does not start the second quote', async () => {
     '/native.js',
     '/lit.js',
   );
-  const response = await mount(handler)(new Request(url));
+  const response = await handler(new Request(url), routeFor(url));
   const reader = response.body.getReader();
   assert.match(new TextDecoder().decode((await reader.read()).value), /First quote/);
   await new Promise((resolve) => setTimeout(resolve, 1700));
@@ -117,7 +116,7 @@ test('disconnect during the first supplier propagates before headers', async () 
     });
   });
   const owner = new AbortController();
-  const response = mount(handler)(new Request(url, { signal: owner.signal }));
+  const response = handler(new Request(url, { signal: owner.signal }), routeFor(url));
   const signal = await started.promise;
   owner.abort();
   assert.equal(signal?.aborted, true);
@@ -145,7 +144,10 @@ test('an active second supplier stops on request abort or body cancellation', as
         () => (published = true),
       );
       const owner = new AbortController();
-      const response = await mount(handler)(new Request(url + query, { signal: owner.signal }));
+      const response = await handler(
+        new Request(url + query, { signal: owner.signal }),
+        routeFor(url + query),
+      );
       const reader = response.body.getReader();
       await reader.read();
       const tail = reader.read();

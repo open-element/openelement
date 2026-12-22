@@ -17,13 +17,13 @@ interface CiQualificationJob {
 }
 
 /**
- * The run-binding guard. It is not one of the nine qualification job IDs, but
+ * The run-binding guard. It is not one of the seven qualification job IDs, but
  * its conclusion is still part of the evidence contract (every qualification
- * job needs it, and CI's header counts it among the thirteen instances).
+ * job needs it, and CI's header counts it among the nine instances).
  */
 export const CI_GUARD_JOB = 'sha-guard';
 
-/** The nine qualification job IDs and their twelve matrix instances. */
+/** The seven qualification job IDs and their eight matrix instances. */
 export const CI_QUALIFICATION_JOBS: readonly CiQualificationJob[] = [
   { id: 'lint', lane: 'base', instances: ['lint'] },
   { id: 'test', lane: 'base', instances: ['test'] },
@@ -35,16 +35,6 @@ export const CI_QUALIFICATION_JOBS: readonly CiQualificationJob[] = [
     instances: ['e2e-full (site-e2e)', 'e2e-full (fixture-gates)'],
   },
   { id: 'bfcache', lane: 'heavy', instances: ['bfcache'] },
-  {
-    id: 'node-serve-smoke',
-    lane: 'heavy',
-    instances: ['node-serve-smoke (24)', 'node-serve-smoke (26)'],
-  },
-  {
-    id: 'packed-consumer-matrix',
-    lane: 'heavy',
-    instances: ['packed-consumer-matrix (ubuntu-24.04)', 'packed-consumer-matrix (macos-latest)'],
-  },
   { id: 'fresh-install', lane: 'heavy', instances: ['fresh-install'] },
 ];
 

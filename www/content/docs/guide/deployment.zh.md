@@ -106,6 +106,11 @@ HOST=127.0.0.1 PORT=4173 node .output/server/index.mjs
 
 ### 请求时路由：经 Nitro 上 Workers
 
+生成的请求时入口 `dist/server/index.js` 是标准 WinterCG fetch 处理器
+`(request, env?, platform?) => Response`；Nitro 路由以
+`serve(event.req, env, event.platform)` 调用它。`oe dev` 与 `oe start`
+使用同一个可调用契约。
+
 ```bash
 npx nitro@"3.0.260610-beta" build --preset=cloudflare_module
 ```

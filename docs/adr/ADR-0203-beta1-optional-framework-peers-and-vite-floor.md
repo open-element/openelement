@@ -17,20 +17,23 @@ existing missing-peer diagnostic when they are absent.
 
 The `@openelement/create` starter adds `@openelement/compiler` to its generated
 `devDependencies` beside the existing framework dependencies. Existing Native
-applications must add Compiler before upgrading. `@openelement/router/hono`
-is no longer an optional peer or a separate integration: `hono` (`5.0.0`) is a
-regular dependency of `@openelement/router` (`>=5.0.0` in the packed
-manifest, derived from the workspace resolution) and the default HTTP framework for
-explicit HTTP applications. `httpApp` accepts a Hono app default export
-(`export default app` from `new Hono()`, an object with `.fetch`) and
-`createPageHandler` returns a Hono handler; the generated Framework Mode
-runtime composes on Hono internally behind its WinterCG facade. The plain
-`({ req, env, platform }) => Response` WinterCG handler and
-`@openelement/router/http` remain as a thin optional layer that imports no
-Hono; `@openelement/router/hono` (`createHonoAdapter`) remains for wrapping a
-plain WinterCG handler in a host Hono app. The `hono` optional-peer entry and
-its `peerDependenciesMeta` are removed; applications that import `hono`
-directly declare it in their own dependencies.
+applications must add Compiler before upgrading. Hono is a regular dependency
+of `@openelement/router` (`5.0.0` in the workspace manifest, `>=5.0.0` in the
+packed manifest, derived from the workspace resolution), not an optional peer:
+the generated Framework Mode runtime composes on Hono internally behind its
+WinterCG facade, and the documented explicit HTTP examples use Hono as a
+replaceable internal engine. Hono is not part of the core public contract
+(only the opt-in `@openelement/router/hono` adapter subpath carries Hono
+types): the public boundary stays WinterCG `Request`/`Response`. The default export of
+`httpApp` is a plain `(request, env?, platform?) => Response` handler (for a
+Hono app, `toFetchHandler(app)` from `@openelement/router/hono`);
+`createPageHandler` returns the framework-neutral `HttpHandler`; a framework
+app object with `.fetch` may be exported directly as an escape hatch.
+`@openelement/router/hono` also provides `toHonoHandler(handler)` for mounting
+an OpenElement handler on a Hono route and keeps `createHonoAdapter(handler)`
+for wrapping a plain WinterCG handler in a host Hono app. The `hono`
+optional-peer entry and its `peerDependenciesMeta` are removed; applications
+that import `hono` directly declare it in their own dependencies.
 
 ## Decision — built-in development listener
 
@@ -40,9 +43,12 @@ The built-in development listener (`packages/router/src/vite/dev-server.ts`,
 using the same `fetchListener` and streaming/abort handling as Node serving)
 loads the live route entry through Vite's module graph and dispatches
 `openElementHandler` directly for Native applications; the HTTP entry passes its
-application default export directly — a Hono app through `app.fetch(request,
-env, platform)`, or the optional plain handler — with the process environment
-as `env`. Vite's own asset handling and HMR remain in front of the listener.
+application default export directly — a plain WinterCG handler or a `.fetch`
+framework app, called as `(request, env, platform)` — with the process
+environment as `env`. The generated Native request-time entry default-exports
+the same standard `(request, env?, platform?) => Response` fetch handler, so
+dev, Node/start and Nitro all use one callable contract. Vite's own asset
+handling and HMR remain in front of the listener.
 
 The dev-only `GeneratedApp.devFetch` field on
 `@openelement/router/server-runtime` and the generated `openElementDevFetch`
@@ -71,9 +77,10 @@ public Vite APIs the adapters use; older 8.0.x installations are not supported.
   [ADR-0199](./ADR-0199-published-minimums.md).
 - Removing the Hono dev-server package removes a dev-only bridge and its
   pin/override maintenance. Hono is installed as a regular Router dependency
-  instead of an optional peer: the generated runtime and the explicit HTTP
-  entry use it by default, and `@openelement/router/hono` remains for mounting
-  a plain WinterCG handler inside a host Hono app. Nitro and Node serving are
-  unchanged.
+  instead of an optional peer: the generated runtime and the documented
+  explicit HTTP examples use it internally, while the public HTTP boundary
+  stays WinterCG and `@openelement/router/http` stays framework-free.
+  `@openelement/router/hono` remains the thin adapter subpath. Nitro and Node
+  serving are unchanged.
 - `GeneratedApp` consumers have one fewer dev-only member; `handler` and
   `openElementHandler` remain the supported interfaces.

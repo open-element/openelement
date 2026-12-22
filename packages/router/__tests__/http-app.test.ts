@@ -10,8 +10,8 @@ import { importRequestTimeServer, dispatchRequest } from '../src/vite/internal/s
 
 const source = (client: boolean) => `import {quote} from './price.ts'
 ${client ? "import entry from './client.ts?url'" : "const entry = ''"}
-export default async ({req}:{req:Request})=>{
- const path=new URL(req.url).pathname
+export default async (request:Request)=>{
+ const path=new URL(request.url).pathname
  if(path==='/error')throw Object.assign(new Error('private-value'),{
    loc:{file:'private.js',line:1,column:1}
  })
@@ -19,7 +19,7 @@ export default async ({req}:{req:Request})=>{
  const headers=new Headers({'x-quote':'42','x-entry':entry})
  headers.append('Set-Cookie','a=1; Path=/')
  headers.append('Set-Cookie','b=2; Path=/')
- return new Response(req.method==='POST'?await req.text():quote,{status:201,headers})
+ return new Response(request.method==='POST'?await request.text():quote,{status:201,headers})
 }`;
 
 it.each([true, false])(
@@ -83,7 +83,7 @@ it.each([true, false])(
   },
 );
 
-it('serves a Hono app default export through dev, prerender and production with env and platform', async () => {
+it('serves a thin WinterCG wrapper around a Hono app through dev, prerender and production with env and platform', async () => {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'oe-http-hono-'));
   const previous = process.env.OPEN_ELEMENT_HTTP_DEPLOY;
   process.env.OPEN_ELEMENT_HTTP_DEPLOY = 'dev-env';
@@ -96,10 +96,17 @@ it('serves a Hono app default export through dev, prerender and production with 
       join(root, 'node_modules/hono'),
       'dir',
     );
+    await mkdir(join(root, 'node_modules/@openelement'), { recursive: true });
+    await symlink(
+      await realpath(join(import.meta.dirname, '..')),
+      join(root, 'node_modules/@openelement/router'),
+      'dir',
+    );
     await writeFile(
       join(root, 'app/server.ts'),
       `
       import { Hono } from 'hono';
+      import { toFetchHandler } from '@openelement/router/hono';
       import entry from './client.ts?url';
       const app = new Hono();
       const cache = (control) => async (c, next) => {
@@ -130,7 +137,7 @@ it('serves a Hono app default export through dev, prerender and production with 
         { headers: { 'content-type': 'text/html; charset=utf-8' } },
       ));
       app.notFound((c) => c.text('No such Hono route', 404));
-      export default app;
+      export default toFetchHandler(app);
     `,
     );
     await writeFile(join(root, 'app/client.ts'), "document.title='hono-browser'");
@@ -199,13 +206,60 @@ it('serves a Hono app default export through dev, prerender and production with 
   }
 });
 
-it('keeps a plain WinterCG handler as the optional thin layer with env and platform', async () => {
+it('accepts a framework app with .fetch directly as the escape hatch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-http-hono-direct-'));
+  try {
+    await mkdir(join(root, 'node_modules'));
+    await symlink(
+      await realpath(join(import.meta.dirname, '../node_modules/hono')),
+      join(root, 'node_modules/hono'),
+      'dir',
+    );
+    await writeFile(
+      join(root, 'server.js'),
+      `
+      import { Hono } from 'hono';
+      const app = new Hono();
+      app.get('/', (c) => c.json({ direct: true, deploy: c.env?.OPEN_ELEMENT_HTTP_DEPLOY ?? null }));
+      export default app;
+    `,
+    );
+    const options = () => ({
+      root,
+      configFile: false as const,
+      logLevel: 'silent' as const,
+      plugins: [httpApp({ server: 'server.js' })],
+    });
+    const dev = await createServer({ ...options(), server: { host: '127.0.0.1', port: 0 } });
+    try {
+      await dev.listen();
+      const base = dev.resolvedUrls!.local[0]!;
+      expect(await (await fetch(base)).json()).toEqual({ direct: true, deploy: null });
+    } finally {
+      await dev.close();
+    }
+    await build(options());
+    const out = join(root, 'dist');
+    const serverMod = await importRequestTimeServer(join(out, 'server/index.js'));
+    const response = await dispatchRequest(new Request('http://localhost/'), {
+      distDir: out,
+      serverMod,
+      env: { OPEN_ELEMENT_HTTP_DEPLOY: 'prod' },
+    });
+    expect(await response.json()).toEqual({ direct: true, deploy: 'prod' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('defaults to a plain WinterCG fetch handler and forwards env and platform', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-http-thin-'));
   try {
     await writeFile(
       join(root, 'server.js'),
-      `export default ({req, env, platform}) => Response.json({
-        method: req.method,
+      `export default (request, env, platform) => Response.json({
+        method: request.method,
+        url: request.url,
         deploy: env?.OPEN_ELEMENT_HTTP_DEPLOY ?? null,
         platform,
       })`,
@@ -226,6 +280,7 @@ it('keeps a plain WinterCG handler as the optional thin layer with env and platf
     });
     expect(await response.json()).toEqual({
       method: 'GET',
+      url: 'http://localhost/',
       deploy: 'prod',
       platform: { region: 'east' },
     });
@@ -400,7 +455,11 @@ it.each([
       const { root: published } = checkPublishOutput(join(root, 'dist'));
       const css = await readFile(join(published, 'style.css'), 'utf8');
       const mod = await importRequestTimeServer(join(root, 'dist/server/index.js'));
-      const urls = await (await mod.default!({ req: new Request('http://localhost/') })).json();
+      const urls = await (
+        await (mod.default as (request: Request) => Promise<Response>)(
+          new Request('http://localhost/'),
+        )
+      ).json();
       for (const name of ['icon', 'badge']) {
         expect(urls[name]).toMatch(
           new RegExp('^/' + (assetsDir ? assetsDir + '/' : '') + name + '-[\\w-]+\\.svg$'),
@@ -464,8 +523,8 @@ it('publishes only opted-in public HTML and keeps POST and private pages on the 
       entry,
       `
       export const isRequestTimePath = path => path === '/account';
-      export default ({req,env})=>{
-        const path=new URL(req.url).pathname;
+      export default (request,env)=>{
+        const path=new URL(request.url).pathname;
         const headers = new Headers({'content-type':'text/html; charset=utf-8','cache-control':'public'});
         if(path==='/cookie')headers.set('set-cookie','user=1');
         if(path==='/vary')headers.set('vary','Cookie');
@@ -473,7 +532,7 @@ it('publishes only opted-in public HTML and keeps POST and private pages on the 
         if(path==='/unknown')headers.delete('cache-control');
         if(path==='/api')headers.set('content-type','application/json');
         if(path==='/login')return Response.redirect('https://example.test/');
-        return new Response(env?.OPEN_ELEMENT_SSG_CONTEXT?'built '+path:req.method+' live',{headers});
+        return new Response(env?.OPEN_ELEMENT_SSG_CONTEXT?'built '+path:request.method+' live',{headers});
       }
     `,
     );
@@ -538,7 +597,7 @@ it('resolves declared client URLs per page without evaluating browser code on th
       `
       import editor from './editor.ts?url';
       import history from './history.ts?url';
-      export default ({req})=>new Response(JSON.stringify({editor,history,secret:'server-private'}));
+      export default ()=>new Response(JSON.stringify({editor,history,secret:'server-private'}));
     `,
     );
     for (const name of ['editor', 'history'])
@@ -568,7 +627,9 @@ it('resolves declared client URLs per page without evaluating browser code on th
     const published = checkPublishOutput(out);
     const serverMod = await importRequestTimeServer(join(out, 'server/index.js'));
     const page = await (
-      await serverMod.default!({ req: new Request('http://example.test/') })
+      await (serverMod.default as (request: Request) => Promise<Response>)(
+        new Request('http://example.test/'),
+      )
     ).json();
     expect(page.editor).not.toBe(page.history);
     for (const name of ['editor', 'history']) {
@@ -605,7 +666,7 @@ it('keeps Vite application transforms, config and mount paths through production
       join(root, 'server.js'),
       `import url from './entry.js?url'
  import token from 'virtual:quote'
- export default async ({req})=>req.method==='POST'?new Response(await req.text()):Response.json([new URL(req.url).pathname, url, import.meta.env.BASE_URL, __BRAND__, import.meta.env.APP_REGION, token, 'REPLACE_ME'])`,
+ export default async (request)=>request.method==='POST'?new Response(await request.text()):Response.json([new URL(request.url).pathname, url, import.meta.env.BASE_URL, __BRAND__, import.meta.env.APP_REGION, token, 'REPLACE_ME'])`,
     );
     const options = () => ({
       root,

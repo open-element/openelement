@@ -38,7 +38,7 @@ JS
 
 Have your agent read the project's `AGENTS.md` first. Select tasks by `entry`, `symbols` or `diagnostics`. Save the example as an `.mjs` file in the project and run it. Expect `405 POST null`. Resolve the index again after an upgrade or when switching projects.
 
-Hono is installed with Router as the default HTTP framework for explicit HTTP applications (`httpApp` accepts a Hono app default export). The task above uses the optional thin `@openelement/router/http` WinterCG layer, which needs no Hono app; when you write explicit routes with Hono, register them with `app.get(...)` and `app.post(...)`.
+The public HTTP boundary is WinterCG `Request`/`Response`. Hono is a regular Router dependency and a replaceable internal default engine: explicit examples build a `new Hono()` app inside and export `toFetchHandler(app)` from `@openelement/router/hono`, mounting page handlers with `toHonoHandler(...)`. The task above uses the optional pure-fetch `@openelement/router/http` layer directly and needs no Hono app.
 
 The Router and Compiler Vite plugins require Vite 8.1.7 or newer. Fetch handlers alone need no Vite installation.
 

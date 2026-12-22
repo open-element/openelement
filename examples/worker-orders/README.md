@@ -2,10 +2,10 @@
 
 Use native forms with JavaScript disabled. Sign in, order three notebooks and check the total of 75. Attach a private note and download it. Sign out and try another account. The second account should see only its own orders.
 
-This example deliberately uses the optional thin WinterCG layer: a plain
-`({ req, env }) => Response` handler composed with
-`createRouteMiddleware` from `@openelement/router/http`. Hono remains the
-default for explicit HTTP applications and is not needed here.
+This example deliberately skips Hono: a plain `(request, env) => Response`
+fetch handler composed with `createRouteMiddleware` from
+`@openelement/router/http`. The public HTTP boundary is WinterCG; Hono is a
+replaceable internal engine in the default examples and is not needed here.
 
 This example is not part of the release gate.
 

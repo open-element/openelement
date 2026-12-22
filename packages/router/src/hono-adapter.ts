@@ -1,17 +1,29 @@
 /**
- * @openelement/router/hono — the single Hono adapter (#1560).
+ * @openelement/router/hono — thin Hono adapters for the framework-neutral
+ * HTTP boundary.
  *
- * Hono is a regular dependency of `@openelement/router` and the default HTTP
- * framework for explicit HTTP applications: `httpApp` accepts a Hono app
- * default export directly, and the generated Framework Mode runtime composes
- * on Hono behind its WinterCG facade. This subpath remains for the case where
- * a host wants to mount a plain WinterCG handler inside its own Hono app:
- * pass the handler through the explicit context bridge shown below. Plain
- * Route Mode matching and `@openelement/router/http` never import Hono.
+ * Hono is a regular dependency of `@openelement/router` and a replaceable
+ * internal/optional engine, not part of OpenElement's public contract. The
+ * public boundary stays WinterCG `Request`/`Response`:
+ *
+ * - `toFetchHandler(app)` turns a Hono app into the thin
+ *   `(request, env?, platform?) => Promise<Response>` handler that an explicit
+ *   HTTP entry exports by default.
+ * - `toHonoHandler(handler)` mounts a framework-neutral OpenElement handler
+ *   (for example `createPageHandler(...)`) on a Hono route, deriving the route
+ *   context from Hono's context.
+ * - `createHonoAdapter(handler)` wraps a plain WinterCG handler in a Hono app
+ *   for a host that wants to mount it inside its own Hono application.
+ *
+ * A Hono app (or any `.fetch` framework object) may also be exported directly
+ * as the `httpApp` default export as an escape hatch. Plain Route Mode
+ * matching and `@openelement/router/http` never import Hono.
  */
 
 import type { OpenElementError } from '@openelement/protocol/errors';
+import type { Handler } from 'hono';
 import { disposeHeadResponse } from './internal/router/http-middleware.ts';
+import type { HttpHandler, HttpRouteContext } from './http.ts';
 import {
   AdapterErrorCode,
   describeError,
@@ -26,6 +38,15 @@ export type WinterCgHandler = (
   env?: Record<string, unknown>,
   platform?: unknown,
 ) => Promise<Response>;
+
+/** A framework app exposing the fetch contract (`new Hono()` has `.fetch`). */
+export interface FetchApplication {
+  fetch(
+    request: Request,
+    env?: Record<string, unknown>,
+    platform?: unknown,
+  ): Response | Promise<Response>;
+}
 
 /**
  * Classify one failed `import('hono')`: only a resolution failure that names
@@ -52,6 +73,62 @@ function honoLoadError(cause: unknown): OpenElementError {
       'broken install (or the transitive import it reports).',
     { cause: errorCause(cause) },
   );
+}
+
+/**
+ * Adapt a framework-neutral OpenElement request handler to a Hono route
+ * handler. The route context is derived from the Hono context: `c.req.raw`,
+ * `c.req.param()`, `new URL(c.req.url).searchParams` and that `url`. Hono owns
+ * route matching, middleware, `notFound` and error handling; the adapter keeps
+ * the OpenElement HEAD discipline by cancelling a HEAD response body before
+ * Hono strips it.
+ *
+ * ```ts
+ * import { Hono } from 'hono';
+ * import { toHonoHandler } from '@openelement/router/hono';
+ * import { createPageHandler } from '@openelement/router/document';
+ *
+ * const app = new Hono();
+ * app.get('/', toHonoHandler(createPageHandler(page, options)));
+ * export default toFetchHandler(app);
+ * ```
+ */
+export function toHonoHandler(handler: HttpHandler): Handler {
+  return async (c, next) => {
+    const request = c.req.raw;
+    const url = new URL(c.req.url);
+    const route: HttpRouteContext = {
+      params: c.req.param(),
+      searchParams: url.searchParams,
+      url,
+    };
+    const response = await handler(request, route, async () => {
+      await next();
+      return c.res;
+    });
+    return request.method === 'HEAD' && response.body ? disposeHeadResponse(response) : response;
+  };
+}
+
+/**
+ * Turn a framework app (a Hono app or any object with `.fetch`) into the thin
+ * WinterCG handler `(request, env?, platform?) => Promise<Response>` that the
+ * default explicit HTTP entry exports. The app handles routing, middleware,
+ * `notFound` and errors internally; the entry's public surface stays
+ * `Request`/`Response`.
+ *
+ * ```ts
+ * // server.js — the default explicit HTTP entry
+ * import { Hono } from 'hono';
+ * import { toFetchHandler } from '@openelement/router/hono';
+ *
+ * const app = new Hono();
+ * app.get('/', (c) => c.html('<!doctype html><h1>Hello</h1>'));
+ * export default toFetchHandler(app);
+ * ```
+ */
+export function toFetchHandler(app: FetchApplication): WinterCgHandler {
+  return async (request, env, platform) => await app.fetch(request, env, platform);
 }
 
 /**

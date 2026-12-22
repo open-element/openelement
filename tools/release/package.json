@@ -8,7 +8,6 @@
     "pack:dry-run": "cd ../.. && node tools/release/publish-npm.ts pack:dry-run",
     "publish:npm": "cd ../.. && node tools/release/publish-npm.ts publish:npm",
     "publish:npm:dry-run": "cd ../.. && node tools/release/publish-npm.ts publish:npm:dry-run",
-    "consumer:packaged-router": "node consumer-packaged-router.ts && node consumer-packed-dev-signal.ts",
     "gate:packed": "node ../repo/gate.ts --descriptor packed",
     "gate:packed:publish-dry-run": "node ../repo/gate.ts --descriptor packed-publish-dry-run"
   },

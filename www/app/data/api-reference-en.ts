@@ -33,6 +33,7 @@ export const englishExportOverrides: ReadonlyMap<string, string> = new Map([
   ['packages/router/src/internal/page-render.ts#createPagePropsRuntime', 'Create the default, custom, and error page props projectors with the entry’s protected-key rules.'],
   ['packages/router/src/vite/internal/server-runtime/middleware.ts#createLoggerMiddleware', 'Log the request method and path when it enters, then the HTTP status and duration after the response.'],
   ['packages/router/src/vite/internal/server-runtime/middleware.ts#createSecureHeadersMiddleware', 'Apply the built-in security response headers after the response is generated and remove X-Powered-By.'],
+  ['packages/router/src/hono-adapter.ts#toFetchHandler', 'Wrap a Hono app (or any .fetch framework) as the thin WinterCG entry handler.'],
   ["packages/protocol/src/manifest.ts#COMPONENT_MANIFEST_SCHEMA_VERSION", "Version of the component-manifest document format a package ships; a consumer refuses a different value."],
   ["packages/protocol/src/manifest.ts#COMPONENT_ABI_VERSION", "Version of the frozen component entry contract a package was compiled against; a consumer refuses a different value."],
   ["packages/protocol/src/manifest.ts#ComponentManifest", "The component-package manifest: schema and ABI versions, the runtime it expects, and one row per exported component."],

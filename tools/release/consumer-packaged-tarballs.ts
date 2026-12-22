@@ -1,7 +1,7 @@
 /**
  * consumer-packaged-tarballs.ts — the packed-tarball resolution/freshness guard
  * and the scratch-consumer project generators of the packed-artifact consumer
- * harness (tools/release/consumer-packaged-native.ts).
+ * harness.
  */
 
 import { createHash } from 'node:crypto';

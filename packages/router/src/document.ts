@@ -20,8 +20,7 @@ import {
   readFunctionPageRender,
   routeMeta,
 } from './internal/page-render.ts';
-import type { Handler } from 'hono';
-import type { HttpRouteContext } from './http.ts';
+import type { HttpHandler, HttpRouteContext } from './http.ts';
 import type { FunctionPageComponent } from './authoring-page.ts';
 import type {
   PageHead,
@@ -306,8 +305,10 @@ export function resolvePageDocument(
 }
 
 /**
- * Request-time renderer for a function page. Register its return value as a
- * Hono route handler: `app.get('/', createPageHandler(list, {...}))`. Layouts
+ * Request-time renderer for a function page. The returned handler is
+ * framework-neutral: `(request, route) => Response`. Register it directly on
+ * a plain WinterCG host (for example `createRouteMiddleware`) or wrap it with
+ * `toHonoHandler` from `@openelement/router/hono` for a Hono route. Layouts
  * are listed outermost first.
  */
 export interface PageHandlerOptions<Data> {
@@ -315,8 +316,9 @@ export interface PageHandlerOptions<Data> {
   client?: string;
   /**
    * Return a complete response to skip page rendering, including redirects.
-   * The route context is derived from the Hono request (`params`, `url`,
-   * `searchParams`); the loader still receives the raw `Request` first.
+   * The host supplies the route context (`params`, `url`, `searchParams`);
+   * `toHonoHandler` derives it from the Hono context. The loader receives the
+   * raw `Request` first.
    */
   load?: (request: Request, route: HttpRouteContext) => Data | Response | Promise<Data | Response>;
   /** Each layout receives its child as a renderer-owned value, before serialization. */
@@ -330,14 +332,17 @@ export interface PageHandlerOptions<Data> {
 }
 
 /**
- * Bind a definePage function to a Hono route without stringifying its
- * template. The returned value is an ordinary Hono handler, so middleware,
- * method routing, cache headers and `notFound` stay Hono's own.
+ * Bind a definePage function to a framework-neutral request handler without
+ * stringifying its template. The returned value is an ordinary
+ * `(request, route) => Response` function: register it on a plain WinterCG
+ * route or middleware host, or adapt it with `toHonoHandler` when the host
+ * is Hono. Routing, middleware, `notFound` and cache headers remain the
+ * host's own.
  */
 export function createPageHandler<Data = unknown>(
   page: FunctionPageComponent<Data>,
   options: PageHandlerOptions<Data>,
-): Handler {
+): HttpHandler {
   const descriptor = page.openElementPage;
   const { client } = options;
   if (
@@ -349,14 +354,7 @@ export function createPageHandler<Data = unknown>(
   const module = { default: page };
   const projection = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS });
   const layouts = descriptor.route?.layout === false ? [] : [...(options.layouts ?? [])].reverse();
-  return async (c) => {
-    const request = c.req.raw;
-    const url = new URL(c.req.url);
-    const route: HttpRouteContext = {
-      params: c.req.param(),
-      searchParams: url.searchParams,
-      url,
-    };
+  return async (request, route) => {
     const context: PagePropsContext<Data> & Record<string, unknown> = {
       request,
       params: route.params,

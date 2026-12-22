@@ -5,8 +5,8 @@ translation_of: design-principles.md
 
 # 设计原则
 
-本文档是 OpenElement 的设计宪法，约束框架公共契约、运行期表面积与构建
-机制的一切变更。它是活文档；修订本文档本身需要一条 ADR。
+本文档是 OpenElement 的设计宪法，约束框架公共契约、运行期表面积、构建
+机制与仓库本身的一切变更。它是活文档；修订本文档本身需要一条 ADR。
 
 关键词 **必须**、**应当**、**可以** 分别按规范性要求、建议与可选
 来解释。
@@ -14,6 +14,19 @@ translation_of: design-principles.md
 工作规则是 **comply or explain（遵守或说明）**。偏离某条原则的变更并非
 被禁止，但必须在提交信息或 ADR 中点名该偏离、并注明它与哪条原则做了
 交换。未点名的偏离视为缺陷，直接回退。
+
+## 适用范围：整个仓库
+
+这些原则约束整个仓库——包源码（`packages/`）、工具（`tools/`）、测试与
+fixture、文档（`docs/`、`www/content/`）与工作流（`.github/workflows/`），
+不限于公共运行时。工具与交付代码同样受 P1、P5、P6、P8 约束：通用能力优先
+交给成熟的上游工具；只有项目特有的缺口才保留自写代码，并且必须写明退役
+条件。发布、资格验证与检查机制同样适用。
+
+跨运行时规则：运行时与共享代码坚持 Web Standards / WinterCG 优先
+（`fetch(Request): Response` 与 Web API）。Node 仅限宿主适配器、CLI、构建
+与仓库工具；运行时功能不得硬绑 Node。Node 专用 helper 必须有明确的适配
+边界，且每个声称支持的运行时都要在共享的公共契约上验证。
 
 ## 序言：框架为什么存在
 
@@ -109,26 +122,43 @@ ADR。_
 每个服务端边界都是 `fetch(Request): Promise<Response>`。服务端 API
 表面积必须落在 [WinterTC Minimum Common Web Platform API][wintertc]
 加显式声明的扩展之内。运行时不许向用户代码渗漏：无 `process.env`、
-无 Node HTTP 桥、公共契约中不出现仅 Node 可用的框架上下文。Hono 是
-显式 HTTP 应用的默认 HTTP 框架；Hono `Context` 只出现在该路由处理器
-边界（`createPageHandler` 返回 Hono `Handler`，loader 与 renderer 仍接收
-OpenElement 的 `{ request, params, searchParams, url }` 上下文）。Route
-Mode 匹配与 `@openelement/router/http` 保持无框架依赖；结构化的
-`.fetch` 适配边界允许在不改变入口契约的前提下替换框架。
+无 Node HTTP 桥、框架无关的公共契约中不出现仅 Node 可用的框架上下文或
+框架特有的上下文对象。Node 仅限宿主适配器、CLI、构建与仓库工具；共享与
+运行时代码不得硬绑 Node。
+
+Hono 是位于该边界之后、可替换的内部默认引擎，不属于 OpenElement 的公共
+契约。公共 handler、middleware、页面 loader 与 renderer 保持 WinterCG
+`(request, ...) => Response` 形态与 OpenElement 自己的
+`{ request, params, searchParams, url }` 路由上下文；除可选的
+`@openelement/router/hono` 适配器子路径外，Hono `Context` 或 `Handler` 类型
+不出现在公共签名中。`createPageHandler` 返回框架无关的 handler，
+`@openelement/router/http` 保持纯 WinterCG middleware，
+`@openelement/router/hono` 提供可选适配器（这些适配器按设计返回 Hono 类型），
+用于包装 Hono app 或把 OpenElement handler 挂到 Hono 路由上。生成式
+Framework Mode 运行时与默认
+显式 HTTP 路径在内部经薄 WinterCG facade 或 handler 包装组合到 Hono；
+结构化 `.fetch` 边界允许在不改变入口契约的前提下替换引擎（见
+[ADR-0152](../adr/ADR-0152-product-router-and-alpha-convergence.md)）。
 
 引用：[WinterTC][wintertc]（规范性引用，Ecma International）。
 
 本仓实践：权威派发是 `dispatchRequest(request) => Promise<Response>`；
 fetch middleware 是方言无关的 WinterCG 形态
 `(request, next) => Promise<Response>`，在处理器边界组合；dev server、
-`start` CLI、fixture server 与 Nitro 生产入口跑同一个 handler。Hono 是
-显式 HTTP 应用与生成服务端运行时的默认组合/路由框架，作为成熟上游替代
-自建框架；它位于结构化的 `.fetch` 边界与 WinterCG 派发契约之后，必须
-继续通过该边界证明自己的位置。
+`start` CLI、fixture server 与 Nitro 生产入口跑同一个 handler。Hono 5 是
+常规依赖，也是生成服务端运行时与默认显式 HTTP 路径的内部默认组合/路由
+引擎，作为成熟上游替代自建框架；它位于薄 WinterCG 边界与可选
+`@openelement/router/hono` 适配器之后，公共契约保持框架无关，使 Hono
+可被替换或移除。
 
 判别问句：_它在 Node、Workers、Nitro mount 上不改一字能跑吗？_
 
-## P4 — HTTP 保真与渐进增强
+## P4 — HTML 优先：HTTP 保真与渐进增强
+
+**HTML 是产品，HTTP 是它的传输层。** 第一份响应是完整的 HTML 文档，
+其内容、链接与控件在脚本执行前即可工作。JavaScript 只就地增强单个交互，
+永不成为阅读、导航或提交表单的前提。HTTP 语义保持忠实，因为它是让这段
+HTML 旅程可靠的传输契约。
 
 HTTP 语义绝不静默降级。表单无 JavaScript 可用；GET 缓存语义不被
 悄悄弱化；重定向、状态码、方法语义保持忠实。安全边界 fail closed。
@@ -141,6 +171,8 @@ HTTP 语义绝不静默降级。表单无 JavaScript 可用；GET 缓存语义�
 重定向、422 校验重渲染、RFC 9457 problem JSON（fetch 调用方）应答；
 框架生成的 script 携带请求级 CSP nonce，使浏览器自身的安全边界能够
 接纳；SSG 按设计拒绝 nonce，而不是输出错误的静态产物。
+受管页面在脚本执行前即可流式或缓冲输出完整可用的 HTML；island 就地增强
+已有宿主，并保留草稿、焦点、选区与节点身份。
 
 判别问句：_关掉 JavaScript、开启 CSP、前面放一层缓存——还成立吗？_
 
@@ -149,6 +181,11 @@ HTTP 语义绝不静默降级。表单无 JavaScript 可用；GET 缓存语义�
 每一层都必须可删。兼容仅限部署边界。每个 shim 落地时必须写明退役条件。
 可扩展性是**格式**的属性，不是表面积的属性：格式带版本号与自描述条款，
 因而可以生长；而为尚无人需要的功能预留扩展点，是没有 owner 的表面积。
+
+可选薄层与适配器也不例外。每一层都要写明它填补的项目特有缺口、能够使其
+退役的上游或平台能力，以及它应在何时被删除而不是继续扩展。仅为桥接内部
+默认引擎（例如 Hono）而存在的薄 WinterCG 包装或适配器，在该引擎被替换、
+或平台/上游使这层桥接不再必要时删除；它不会变成永久的公共抽象。
 
 **APPROVED TARGET（2026-11-03）：** 公共 Class/Decorator 作者 API 退役，且
 **不为其构建兼容适配器**（ADR-0173 第四次修订）。原生 Custom Elements 仍是
@@ -209,10 +246,14 @@ report 重算，并以 SHA-256 与候选 SHA 绑定。
 （Polymer → [Lit][open-wc]）、[Enhance][enhance]（HTML-first、标准
 主义）、[Remix][remix]（HTTP 保真）、[Astro 岛屿架构][islands]
 （选择性 hydration）、[Svelte][svelte]（编译期支付）、
+[Hono][hono]（成熟上游 HTTP 框架，位于薄 WinterCG 边界之后，作为可替换的
+内部默认引擎；当另一个 `.fetch` 引擎被证明是更好的默认、或平台/上游使
+桥接不再必要时，删除其包装与适配器）、
 [htmx essays][htmx]（行为局部性）、[The Art of Unix
 Programming][taoup]（过程纪律：小部件、文本通道、以生成代替手工维护、
 失败要响），经 P5 与「输出纪律」收窄后适用、[WinterTC][wintertc]（服务端
-契约）。说不清与先例的差异 = 设计漂移，打回。
+契约）。说不清与先例的差异 = 设计漂移，打回。同一先例检验也约束仓库工具：
+成熟上游工具是默认；自写代码需要项目特有缺口与退役条件。
 
 ## P8 — 接缝单一所有权
 
@@ -272,6 +313,7 @@ Programming][taoup]（过程纪律：小部件、文本通道、以生成代替�
 - [Svelte — Rethinking Reactivity][svelte]
 - [open-webcomponent 建议][open-wc]
 - [Enhance 文档][enhance]
+- [Hono 文档][hono]
 - [Jason Miller — Islands Architecture][islands]
 - [htmx essays][htmx]
 - [tef — Write code that is easy to delete][tef]
@@ -288,6 +330,7 @@ Programming][taoup]（过程纪律：小部件、文本通道、以生成代替�
 [svelte]: https://svelte.dev/blog/svelte-3-rethinking-reactivity
 [open-wc]: https://open-wc.org/
 [enhance]: https://enhance.dev/docs/
+[hono]: https://hono.dev/
 [islands]: https://jasonformat.com/islands-architecture/
 [htmx]: https://htmx.org/essays/
 [tef]: https://programmingisterrible.com/post/139222674273/write-code-that-is-easy-to-delete-not-easy-to-extend

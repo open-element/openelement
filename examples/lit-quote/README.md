@@ -28,23 +28,28 @@ appears in the URL, so leave out personal data. Follow **Printable quote**
 to view the total on a separate page. Stop the dev server, then run
 `npm run build` and `npm start`. The Node app needs its installed runtime
 dependencies. Serve static files from `dist-public` only. The private
-`dist/server/index.js` entry is a Hono app; the Nitro route forwards
-`context.env` and `context.platform` to `app.fetch`.
+`dist/server/index.js` entry is a thin WinterCG handler exported by
+`toFetchHandler(app)`; the Nitro route forwards `context.env` and
+`context.platform` to it.
 
 ## How the pieces fit
 
 - [vite.config.js](./vite.config.js) declares the server and browser modules
   and [stylesheet](./styles/quote.css). The document links `/style.css`
   directly, so the notebook icon and layout load with scripts disabled.
-  The application routes with Hono directly. The project uses no OE
-  compiler or Element runtime.
+  The application defines its routes and middleware on a `new Hono()` app
+  inside the server module and exports the thin WinterCG handler
+  `toFetchHandler(app)`; the public entry stays `Request`/`Response`. The
+  project uses no OE compiler or Element runtime.
 - The price list at `/` is public. The build writes `dist-public/index.html`
   with prices and links, without a script. The editor at `/edit` renders on
   every request. Hono middleware marks it private and prevents caching.
   Both pages use ordinary links and full document navigation. Missing
   routes use the app's `notFound` answer.
 - [quotes.js](./quotes.js) binds each function page to GET with
-  `createPageHandler` on a `new Hono()` app. The loader reads the query, the page returns a Lit
+  `createPageHandler` and mounts it on Hono routes with `toHonoHandler`; the
+  Hono app is exported through `toFetchHandler` as the default thin WinterCG
+  handler. The loader reads the query, the page returns a Lit
   template, and two layouts wrap the template before serialization. The
   document uses the server-only Lit template tag for its dynamic title.
   POST validates quantity, computes the result from the server price on the
@@ -112,6 +117,7 @@ export default { plugins: [httpApp({ server: 'server.js' })] };
 ```js
 // server.js
 import { Hono } from 'hono';
+import { toFetchHandler } from '@openelement/router/hono';
 import { html, render } from '@lit-labs/ssr';
 import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
 
@@ -124,8 +130,11 @@ app.get('/', async (c) => {
   });
 });
 
-export default app;
+export default toFetchHandler(app);
 ```
+
+Hono is an internal engine in this example. A plain WinterCG handler or any
+other `.fetch` framework can replace it without changing the public entry.
 
 ## Release status
 

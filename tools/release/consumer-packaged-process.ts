@@ -10,7 +10,7 @@ export const CONSUMER_NPM_FLAGS = ['--ignore-scripts', '--no-audit', '--no-fund'
 
 /**
  * consumer-packaged-process.ts — the subprocess and port primitives of the
- * packed-artifact consumer harness (tools/release/consumer-packaged-native.ts).
+ * packed-artifact consumer harness shared by the starter scaffold and its checks.
  *
  * One bounded subprocess runner shared by every packaged consumer
  * leg, the consumers' convenience runners, the ephemeral-port reservation, and
@@ -38,7 +38,7 @@ export function assertRouterPeersAbsent(app: string, names: readonly string[]): 
 
 // Generous ceilings for the real SSG build and cold-cache vite/dev server
 // boots; a hung packed router must fail the harness instead of stalling CI
-// forever (same contract as consumer-packaged-starter.ts).
+// forever (same contract as the other consumer harnesses).
 // Staging, the install, server probes and teardown share one session and ordering
 // contract. The artifact checks consume only files and leave that lifecycle here.
 
@@ -110,7 +110,7 @@ export async function runConsumerOrThrow(
 }
 
 // Let the OS choose from its ephemeral range (same rationale as
-// consumer-packaged-starter.ts: fixed ranges collide with parallel CI jobs).
+// the consumer harnesses: fixed ranges collide with parallel CI jobs).
 export function reservePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer();

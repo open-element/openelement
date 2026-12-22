@@ -187,7 +187,8 @@ function connect(env) {
 
 export function createOrders(send = fetch, open = connect) {
   let app;
-  return async ({ req, env }) => {
+  return async (request, env) => {
+    const req = request;
     const url = new URL(req.url);
     if (
       env.CB_ENV !== target.environment ||

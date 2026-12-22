@@ -1,7 +1,6 @@
 /**
  * consumer-packaged-starter-setup.ts — the scratch-tree setup of the
- * packed-artifact starter consumer walkthrough
- * (tools/release/consumer-packaged-starter.ts).
+ * packed-artifact starter consumer walkthrough.
  *
  * Resolves the retained pack:dry-run tarballs, stages the hermetic npm install
  * that prevents any resolution path from escaping to the registry, and

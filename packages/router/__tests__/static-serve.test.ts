@@ -29,9 +29,9 @@ test('dispatchRequest shares mutating and styled-fallback production semantics (
     await writeFile(join(root, 'index.html'), '<h1>static home</h1>');
     const serverMod = {
       isRequestTimePath: (pathname: string) => pathname === '/live',
-      default: ({ req }: { req: Request }) => {
-        seen.push(`${req.method} ${new URL(req.url).pathname}`);
-        if (new URL(req.url).pathname === '/missing') {
+      default: (request: Request) => {
+        seen.push(`${request.method} ${new URL(request.url).pathname}`);
+        if (new URL(request.url).pathname === '/missing') {
           return Promise.resolve(
             new Response('<h1>styled not found</h1>', {
               status: 404,
@@ -41,7 +41,7 @@ test('dispatchRequest shares mutating and styled-fallback production semantics (
           );
         }
         return Promise.resolve(
-          new Response('request-time', { status: req.method === 'PUT' ? 405 : 200 }),
+          new Response('request-time', { status: request.method === 'PUT' ? 405 : 200 }),
         );
       },
     };
@@ -747,8 +747,8 @@ test('dispatchRequest: a request-time server can never resurrect the private nam
     // the decision is the shared static boundary's, not the handler's.
     const serverMod = {
       isRequestTimePath: (pathname: string) => pathname === '/panel-dynamic',
-      default: ({ req }: { req: Request }) => {
-        const { pathname } = new URL(req.url);
+      default: (request: Request) => {
+        const { pathname } = new URL(request.url);
         seen.push(pathname);
         return Promise.resolve(new Response(`request-time:${pathname}`));
       },

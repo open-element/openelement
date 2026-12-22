@@ -1,5 +1,16 @@
 # Alpha20 qualification record
 
+> **Historical archive.** This is the Alpha20 qualification record
+> (2026-12-15 – 2026-12-16), retained as release-time evidence. It is not the
+> current HTTP/Hono position: later Beta 1 work replaced the optional Hono peer
+> with a regular `@openelement/router` dependency and a thin WinterCG public
+> boundary with Hono as the internal default engine (see
+> [ADR-0152 Current position](../adr/ADR-0152-product-router-and-alpha-convergence.md),
+> [ADR-0202](../adr/ADR-0202-beta1-http-entry-and-shared-protocol.md) and
+> [ADR-0203](../adr/ADR-0203-beta1-optional-framework-peers-and-vite-floor.md)).
+> Statements below describe the state at their dated checkpoint and are not
+> updated; links and figures are kept as recorded.
+
 [Scope and checkpoints](../architecture/alpha20-plan.md).
 Alpha20 and Oros 0.1.0 shipped independently. Earlier entries describe
 the state at each checkpoint. See [publication and follow-up](#publication-and-follow-up-2026-12-16)

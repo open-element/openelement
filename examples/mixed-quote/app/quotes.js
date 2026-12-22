@@ -3,6 +3,7 @@ import { unitPrice } from './price.js';
 import { Hono } from 'hono';
 import { definePage } from '@openelement/router';
 import { createPageHandler } from '@openelement/router/document';
+import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
 import nativeUrl from './native.js?url';
 import streamUrl from './stream-client.js?url';
 import litUrl from './lit.js?url';
@@ -92,11 +93,11 @@ app.use('*', async (c, next) => {
   await next();
 });
 app.get('/', (c) => c.redirect('/2'));
-app.get('/stream/:quantity', compare);
-app.get('/native/:quantity', quote(nativeUrl, native));
-app.get('/lit/:quantity', quote(litUrl, lit));
+app.get('/stream/:quantity', toHonoHandler(compare));
+app.get('/native/:quantity', toHonoHandler(quote(nativeUrl, native)));
+app.get('/lit/:quantity', toHonoHandler(quote(litUrl, lit)));
 app.get('/new', (c) => c.redirect('/1', 303));
-app.get('/:quantity', quote(mixedUrl, mixed));
+app.get('/:quantity', toHonoHandler(quote(mixedUrl, mixed)));
 app.notFound(() => missing());
 
-export default app;
+export default toFetchHandler(app);

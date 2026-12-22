@@ -1,25 +1,23 @@
 /**
  * Dispatch for an explicit HTTP application entry.
  *
- * `httpApp` accepts a Hono app as the default export — the default and
- * documented form — and keeps the plain `({ req, env, platform }) => Response`
- * WinterCG handler as an optional thin layer. Development, production dispatch
- * and prerender all go through this one adapter so the entry contract cannot
- * drift between them.
+ * The default public boundary is a plain WinterCG fetch handler:
+ * `(request, env?, platform?) => Response | Promise<Response>`. A framework
+ * application exposing `.fetch` (a Hono app, or any `.fetch` framework) is
+ * accepted as an escape hatch and called as `app.fetch(request, env, platform)`.
+ * Development, production dispatch and prerender all go through this one
+ * adapter so the entry contract cannot drift between them.
  */
 
-/** The request event handed to the optional plain WinterCG application handler. */
-export interface HttpAppEvent {
-  req: Request;
-  env?: Record<string, unknown>;
-  platform?: unknown;
-}
-
-/** Plain WinterCG application handler: the optional thin layer. */
-export type HttpAppHandler = (event: HttpAppEvent) => Response | Promise<Response>;
+/** Plain WinterCG application handler: the default thin layer. */
+export type HttpAppHandler = (
+  request: Request,
+  env?: Record<string, unknown>,
+  platform?: unknown,
+) => Response | Promise<Response>;
 
 /**
- * A framework application exposing the Hono fetch contract (`new Hono()` has
+ * A framework application exposing the fetch contract (`new Hono()` has
  * `.fetch(request, env?, platform?)`). Keeping this structural is what lets a
  * different framework be swapped in later without changing the dispatcher.
  */
@@ -48,9 +46,9 @@ export function isHttpAppExport(value: unknown): value is HttpAppExport {
 }
 
 /**
- * Invoke an application default export for one request. A Hono app receives
- * `(request, env, platform)`; a plain handler receives the event object with
- * the same three fields. Unknown exports fail with an actionable TypeError.
+ * Invoke an application default export for one request. A plain handler and a
+ * `.fetch` framework app both receive `(request, env, platform)`. Unknown
+ * exports fail with an actionable TypeError.
  */
 export async function dispatchHttpApp(
   app: unknown,
@@ -58,14 +56,10 @@ export async function dispatchHttpApp(
   context: { env?: Record<string, unknown>; platform?: unknown } = {},
 ): Promise<Response> {
   if (typeof app === 'function') {
-    return await (app as HttpAppHandler)({
-      req: request,
-      env: context.env,
-      platform: context.platform,
-    });
+    return await (app as HttpAppHandler)(request, context.env, context.platform);
   }
   if (isHttpFetchApp(app)) return await app.fetch(request, context.env, context.platform);
   throw new TypeError(
-    'Expected a default Hono app (.fetch) or WinterCG handler in the HTTP application',
+    'Expected a default WinterCG fetch handler or a framework app with .fetch in the HTTP application',
   );
 }

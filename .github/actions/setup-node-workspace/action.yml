@@ -19,7 +19,7 @@ runs:
     # `pnpm install --frozen-lockfile` dies with
     # ERR_PNPM_PACKAGE_MANAGER_INSPECT_OPTIONAL_DEPENDENCY ...
     # "Access is denied (os error 5)" (twice-reproduced on windows-latest in
-    # published-consumers runs; mac/linux restores survived). The store is
+    # earlier cross-OS consumer runs; mac/linux restores survived). The store is
     # the cacheable artifact: install then materializes node_modules from it
     # via hardlinks/copies, so no junction forest is ever restored.
     # `pnpm store path` needs the pnpm binary from the step above, and

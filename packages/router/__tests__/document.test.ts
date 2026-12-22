@@ -15,7 +15,15 @@ import { OpenElementError, wrapInDocument } from '@openelement/element';
 import { Hono } from 'hono';
 import { definePage } from '../src/authoring-page.ts';
 import { createPageHandler, resolvePageDocument } from '../src/document.ts';
+import { toHonoHandler } from '../src/hono-adapter.ts';
+import { createRouteMiddleware } from '../src/http.ts';
 import type { PageHead, PagePropsContext } from '../src/index.ts';
+
+/** Minimal framework-neutral route context a plain host hands to a page handler. */
+function route(path: string, params: Record<string, string> = {}) {
+  const url = new URL(path, 'http://example.test');
+  return { url, params, searchParams: url.searchParams };
+}
 
 function ctx(overrides: Partial<PagePropsContext> = {}): PagePropsContext {
   return {
@@ -511,14 +519,28 @@ test('explicit HTTP pages preserve template values, data and nested layouts per 
       return JSON.stringify([view, doc.title, ctx.request?.method]);
     },
   });
-  const app = new Hono();
-  app.get('/quote/:id', handler);
-  const response = await app.request('http://example.test/quote/3');
+  const response = await handler(
+    new Request('http://example.test/quote/3'),
+    route('/quote/3', { id: '3' }),
+  );
   expect(await response.json()).toEqual([{ outer: { inner: { price: 75 } } }, 'Quote 3', 'GET']);
   expect(steps).toEqual(['props', 'head']);
 });
 
-test('createPageHandler reads its route context from the Hono context and composes with Hono middleware', async () => {
+test('a page handler plugs directly into the optional thin WinterCG route middleware', async () => {
+  const page = definePage(() => '<h1>Thin</h1>', { head: { title: 'Thin' } });
+  const handler = createPageHandler(page, {
+    render: (view) => '<!doctype html>' + String(view),
+  });
+  const middleware = createRouteMiddleware([{ path: '/thin', handlers: { GET: handler } }]);
+  const response = await middleware(new Request('http://example.test/thin'), () =>
+    Promise.resolve(new Response(null, { status: 404 })),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe('<!doctype html><h1>Thin</h1>');
+});
+
+test('toHonoHandler adapts a page handler to Hono and derives route context from the Hono context', async () => {
   let seen:
     | { method: string; params: Record<string, string>; query: string | null; url: string }
     | undefined;
@@ -545,8 +567,8 @@ test('createPageHandler reads its route context from the Hono context and compos
     await next();
     c.header('cache-control', 'private, no-store');
   });
-  app.get('/quote/:id', handler);
-  app.post('/quote/:id', handler);
+  app.get('/quote/:id', toHonoHandler(handler));
+  app.post('/quote/:id', toHonoHandler(handler));
   app.notFound((c) => c.text('No such route', 404));
 
   const get = await app.request('http://example.test/quote/42?view=full');
@@ -584,9 +606,8 @@ test('explicit HTTP pages skip projection and head for a loader response and ren
       return String(view);
     },
   });
-  const app = new Hono();
-  app.get('/quote/:id', handler);
-  const get = (id: string) => app.request('http://example.test/quote/' + id);
+  const get = (id: string) =>
+    handler(new Request('http://example.test/quote/' + id), route('/quote/' + id, { id }));
   expect(await get('private')).toBe(redirect);
   expect(redirect.bodyUsed).toBe(false);
   expect(heads).toBe(0);
@@ -612,13 +633,11 @@ test('a client belongs to its handler and never changes a loader response', asyn
       return String(view);
     },
   });
-  const app = new Hono();
-  app.get('/form', scripted);
-  app.get('/', plain);
-  const get = (path: string) => app.request('http://example.test' + path);
-  expect(await get('/form')).toBe(raw);
+  expect(await scripted(new Request('http://example.test/form'), route('/form'))).toBe(raw);
   expect(raw.bodyUsed).toBe(false);
-  expect(await (await get('/')).text()).toBe('content');
+  expect(await (await plain(new Request('http://example.test/'), route('/'))).text()).toBe(
+    'content',
+  );
   for (const client of [
     'https://example.test/app.js',
     '//other/app.js',

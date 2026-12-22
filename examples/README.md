@@ -31,7 +31,7 @@ Standalone Vite uses the published Element and Compiler versions pinned in its p
 
 | Example | Release gate | Evidence |
 | --- | --- | --- |
-| `standalone-vite` | gated | `tools/release/consumer-packaged-element.ts` builds a copy with local tarballs. `tools/release/consumer-packaged-element.ts` tests it in Chromium, Firefox and WebKit. |
+| `standalone-vite` | manual | Run the local Vite build and browser walkthrough against the packed candidate archives. |
 | `mixed-quote` | manual | Run the local build and browser walkthrough against the packed candidate archives. |
 | `lit-quote` | manual | Run the local build and browser walkthrough against the packed candidate archives. |
 | `cloudbase-orders` | manual | Test the built Node handler, container inputs and account boundaries. |

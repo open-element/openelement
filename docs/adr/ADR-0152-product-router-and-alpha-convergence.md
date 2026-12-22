@@ -6,6 +6,42 @@
 - Preserves: ADR-0148, exact-SHA release trust, protected promotion, fresh verification, and human
   release authority
 
+## Current position (2026-12-22)
+
+This record is layered; where an earlier section disagrees with this block, this
+block prevails. The sections below remain the decision history.
+
+- **HTML-first.** HTML is the product; HTTP is its transport. The first response
+  is a complete server-rendered document whose content, links and forms work
+  before any browser module loads; browser modules add progressive enhancement.
+- **Public boundary is WinterCG.** Public OpenElement contracts stay
+  `fetch(Request): Promise<Response>`: `createPageHandler` returns the
+  framework-neutral `HttpHandler`; loaders and renderers keep OpenElement's
+  `{ request, params, searchParams, url }` context; `@openelement/router/http`
+  remains pure, framework-free WinterCG middleware; Route Mode matching stays
+  independent of Hono. Outside the opt-in `@openelement/router/hono` adapter
+  subpath (whose functions return Hono types by design), no Hono `Context` or
+  `Handler` type appears in a public signature.
+- **Hono is an internal default engine, not a public contract.** Hono `5.0.0` is
+  a regular dependency of `@openelement/router` and the replaceable internal
+  default HTTP engine. The generated Framework Mode runtime composes on Hono
+  behind a thin WinterCG facade with `.fetch(request, env?, platform?)`; the
+  default explicit HTTP entry is a thin WinterCG handler wrapping Hono (see
+  `toFetchHandler` in `@openelement/router/hono`), with a direct Hono app/`.fetch`
+  default export kept as an escape hatch. `@openelement/router/hono` also keeps
+  `toHonoHandler` and `createHonoAdapter` for mounting handlers; the structural
+  `.fetch` boundary leaves Hono replaceable.
+- **Optional Element/Compiler peers** and the built-in development listener remain
+  as recorded by the 2026-12-20 Beta 1 amendment and
+  [ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).
+
+The 2026-09-16 hard-dependency statement, the 2026-10-07 framework-free
+composition statement and the first 2026-12-22 wording that made Hono a public
+default framework are superseded; they are retained below with banners for
+history. [ADR-0202](./ADR-0202-beta1-http-entry-and-shared-protocol.md) and
+[ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md) record
+the detailed entry, speculation, Protocol and dependency decisions.
+
 ## Decision
 
 ### Public boundary
@@ -88,7 +124,12 @@ Pre-1.0 GitHub Release objects and Git tags are retained until a later explicit 
 This convergence work must not delete or edit them. Publication, tag creation, Release-object
 mutation, and dist-tag changes require explicit maintainer authority; this decision grants none.
 
-## Amendment (2026-09-16): Hono's role stated precisely
+## Amendment (2026-09-16): Hono's role stated precisely — SUPERSEDED
+
+> **Superseded.** The current contract is the Current position above and the
+> 2026-12-22 amendment below: Hono is a regular dependency and the internal
+> default engine behind the WinterCG public boundary, not a public framework
+> contract. This section is retained as decision history.
 
 "Hono integration is an optional HTTP adapter" is amended to describe reality: Hono is a hard
 dependency of Framework Mode as the internal composition layer of the generated server entry
@@ -119,7 +160,12 @@ It supersedes two earlier requirements.
 - Admission item 3 originally included Bun and the former build host.
   The required scopes are Node, Nitro, Workers and the three browsers.
 
-## Amendment (2026-10-07, #1560): the original positioning restored
+## Amendment (2026-10-07, #1560): the original positioning restored — SUPERSEDED
+
+> **Superseded.** The Hono-free composition and optional-peer claim below were
+> replaced on 2026-12-22: `hono` is a regular dependency and the internal default
+> engine behind the thin WinterCG boundary. This section is retained as decision
+> history.
 
 The 2026-09-16 amendment above is superseded. "Hono integration is an optional HTTP adapter"
 is true again, by construction this time: the generated server entry composes on an internal
@@ -255,7 +301,7 @@ must keep its server and browser renderers compatible and choose its own
 recovery policy during development.
 
 See the [Router import review](../architecture/beta1-plan.md#b1-01-router-compiler-import-review)
-and [packed consumer](../../tools/release/consumer-packaged-router.ts).
+and the [packed starter smoke](../../tests/e2e/starter-smoke/README.md).
 Rollback restores the earlier app configuration, manifest, lock and built
 assets together. A Native application must retain its compatible Compiler.
 
@@ -266,43 +312,51 @@ The optional Element/Compiler peers, the removal of `@hono/vite-dev-server`, the
 built-in development listener and the Vite `>=8.1.7` floor are recorded in
 [ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).
 
-## Amendment (2026-12-22): Hono is the default HTTP framework; HTML-first, not HTTP-first
+## Amendment (2026-12-22): HTML-first, WinterCG public boundary and Hono as internal default engine
 
-The 2026-10-07 (#1560) restoration of a framework-free HTTP layer is superseded.
-Beta 1 is HTML-first: the product promise is a complete, server-rendered HTML
-document with progressive browser enhancement. HTTP is a transport and entry,
-not the product identity, and the default HTTP layer is mature upstream Hono
-rather than a self-built framework.
+This amendment replaces the earlier 2026-12-22 Hono amendment and supersedes the
+Hono statements of 2026-09-16 and 2026-10-07. Beta 1 is HTML-first: the product
+promise is a complete, server-rendered HTML document with progressive browser
+enhancement; HTTP is the transport and entry, not the product identity.
 
-- Hono is a regular dependency of `@openelement/router` and the default for
-  explicit HTTP applications: `httpApp` accepts a Hono app as the application
-  default export (`export default app` from `new Hono()`, an object with
-  `.fetch`), forwarding `env` and `platform` through `app.fetch(request, env,
-  platform)` in development, `oe start`, prerender and the Nitro mount.
-  `createPageHandler` returns a Hono handler registered as `app.get(...)` /
-  `app.post(...)`; routing, middleware, `notFound`, redirects, cache headers
-  and streaming stay Hono's own. The plain `({ req, env, platform }) =>
-  Response` WinterCG handler remains supported as the optional thin layer.
-- `@openelement/router/http` stays a minimal, optional pure-fetch WinterCG
-  middleware layer for applications that skip Hono; it imports no framework.
-  `@openelement/router/hono` (`createHonoAdapter`) remains to mount a plain
-  WinterCG handler inside a host Hono app. The optional Hono peer and its
-  peer metadata are retired together with the `@hono/vite-dev-server` removal
-  recorded in ADR-0203.
-- WinterTC stays the dispatch boundary (`fetch(Request): Promise<Response>`).
-  A Hono `Context` appears only at the Hono route-handler boundary (a
-  `createPageHandler` result is a Hono `Handler`; loaders and renderers keep
-  OpenElement's request/route context), Route Mode matching and
-  `@openelement/router/http` remain framework-free, and the structural
-  `.fetch` adapter keeps the framework replaceable.
-- The generated Framework Mode server runtime composes on Hono behind its
-  WinterCG facade: the request scope and generated `(request, next) =>
-  Response` middleware contract stay, while cross-cutting middleware is
-  supplied by upstream Hono packages (`hono/cors`, `hono/secure-headers`,
-  `hono/request-id`, `hono/logger`). The default export of the generated entry
-  remains a WinterCG facade with `.fetch(request, env?, platform?)`; it is not
-  a raw Hono instance. Authoring contracts for `_middleware.ts` and
-  `middleware.use` are unchanged.
+- **Public contracts stay WinterCG.** `fetch(Request): Promise<Response>` remains
+  the only public server boundary. `createPageHandler` returns the
+  framework-neutral `HttpHandler`; loaders and renderers receive OpenElement's
+  `{ request, params, searchParams, url }` context; `@openelement/router/http`
+  stays minimal, optional pure-fetch WinterCG middleware and imports no framework;
+  Route Mode matching stays independent of Hono. Outside the opt-in
+  `@openelement/router/hono` adapter subpath, no Hono `Context` or `Handler` type
+  appears in a public signature.
+- **Hono is the replaceable internal default engine.** Hono `5.0.0` is a regular
+  dependency of `@openelement/router`. The generated Framework Mode runtime
+  composes on Hono behind its thin WinterCG facade: the request scope and
+  generated `(request, next) => Response` middleware contract stay, while
+  cross-cutting middleware is supplied by upstream Hono packages (`hono/cors`,
+  `hono/secure-headers`, `hono/request-id`, `hono/logger`) as thin wrappers. HEAD
+  is handled at the facade boundary. The facade's default export is a WinterCG
+  handler with `.fetch(request, env?, platform?)`, not a raw Hono instance.
+  Authoring contracts for `_middleware.ts` and `middleware.use` are unchanged.
+- **Explicit HTTP applications use a thin WinterCG handler by default.** The
+  documented `httpApp` server default export is
+  `(request: Request, env?, platform?) => Response` — in the examples a thin
+  wrapper around a Hono app built inside the module (`new Hono()`) and exported
+  as `toFetchHandler(app)` from `@openelement/router/hono`, with pages
+  registered as `toHonoHandler(createPageHandler(...))`. A direct Hono app (or
+  any `.fetch` framework) is accepted as an escape hatch; `httpApp` calls both
+  plain handlers and `.fetch` apps as `(request, env, platform)` — there is no
+  event-object shape. `httpApp` forwards the host environment and platform in
+  development, `oe start`, prerender and the Nitro mount.
+- **Adapters, not public framework contracts.** `@openelement/router/hono`
+  exposes `toFetchHandler(app)` (framework app → WinterCG handler),
+  `toHonoHandler(handler)` (OpenElement handler → Hono route handler, deriving
+  the route context from the Hono request) and `createHonoAdapter(handler)` (plain
+  WinterCG handler → Hono app for a host Hono router). These adapters and the
+  thin wrapper are optional layers: P5 requires them to be removed when the
+  engine is replaced or upstream/platform makes the bridge unnecessary, and the
+  structural `.fetch` boundary keeps that swap local.
 
 The explicit HTTP entry, page handler and shared Protocol decisions are recorded
-in [ADR-0202](./ADR-0202-beta1-http-entry-and-shared-protocol.md).
+in [ADR-0202](./ADR-0202-beta1-http-entry-and-shared-protocol.md); optional
+Element/Compiler peers (the only optional peers; no Hono peer metadata remains),
+the built-in development listener and the Vite floor are recorded in
+[ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).

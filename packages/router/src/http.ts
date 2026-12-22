@@ -1,10 +1,12 @@
 /**
- * Optional thin WinterCG fetch middleware for Route Mode; the pure matching
- * entry is ./router.
+ * Thin WinterCG fetch middleware for Route Mode; the pure matching entry is
+ * ./router.
  *
- * Hono is the default HTTP framework for explicit HTTP applications (`httpApp`
- * with `createPageHandler`). This subpath is for applications that skip Hono
- * or compose on another host; it imports no framework and stays pure fetch.
+ * The public HTTP boundary is WinterCG `Request`/`Response`. Hono is a
+ * replaceable internal/optional engine wired through `@openelement/router/hono`;
+ * this subpath imports no framework and stays pure fetch. {@linkcode HttpHandler}
+ * is the framework-neutral handler shape used by explicit page handlers and
+ * route records.
  */
 import { createHttpRouteMiddleware } from './internal/router/http-middleware.ts';
 import type { RouteOptions, RouteRecord } from './router.ts';
@@ -38,7 +40,8 @@ export interface HttpRouteRecord extends Omit<RouteRecord, 'methods'> {
 
 /**
  * Mount after host middleware/routes; unmatched URLs continue to the host.
- * Optional: a Hono app normally uses Hono's own routes and middleware.
+ * A Hono host can adapt a single handler with `toHonoHandler` or keep using
+ * Hono's own routes and middleware directly.
  */
 export function createRouteMiddleware(
   records: readonly HttpRouteRecord[],

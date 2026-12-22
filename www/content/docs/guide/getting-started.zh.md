@@ -38,7 +38,7 @@ JS
 
 让 Agent 先读项目的 `AGENTS.md`，再按 `entry`、`symbols` 或 `diagnostics` 查任务。把示例保存为项目中的 `.mjs` 并运行，预期输出为 `405 POST null`。更换依赖或进入子项目后重新解析索引。
 
-Hono 随 Router 一起安装，是显式 HTTP 应用的默认 HTTP 框架（`httpApp` 接受 Hono 应用默认导出）。上面的任务使用可选的薄 `@openelement/router/http` WinterCG 层，不需要 Hono 应用；用 Hono 编写显式路由时，通过 `app.get(...)` 和 `app.post(...)` 注册即可。
+公共 HTTP 边界是 WinterCG `Request`/`Response`。Hono 是 Router 的常规依赖，也是可替换的内部默认引擎：显式示例在内部构建 `new Hono()` 应用，并导出 `@openelement/router/hono` 的 `toFetchHandler(app)`，再用 `toHonoHandler(...)` 挂载页面处理器。上面的任务直接使用可选的纯 fetch `@openelement/router/http` 层，不需要 Hono 应用。
 
 使用 Router 或 Compiler 的 Vite 插件需要 Vite 8.1.7 或更高版本。只处理 Fetch 请求时无需安装 Vite。
 

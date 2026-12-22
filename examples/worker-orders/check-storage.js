@@ -29,10 +29,10 @@ async function session(t, storage) {
     const body = fields && new URLSearchParams(fields);
     if (body) headers.set('content-length', String(Buffer.byteLength(body.toString())));
     else headers.delete('content-length');
-    return orders({
-      req: new Request(origin + path, { method: body ? 'POST' : 'GET', headers, body, signal }),
-      env: { SUPABASE_URL: backend, SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' },
-    });
+    return orders(
+      new Request(origin + path, { method: body ? 'POST' : 'GET', headers, body, signal }),
+      { SUPABASE_URL: backend, SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' },
+    );
   }
   const login = await run('/login', { email: 'alice@test.invalid', password: 'fixture' });
   assert.equal(login.status, 303);

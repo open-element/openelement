@@ -1,7 +1,7 @@
 ---
 status: active
 topic: Router and server runtime
-summary: The application layer, the Vite adapter, the Nitro output path and the server contract boundary.
+summary: HTML-first application layer, HTTP and Hono layering, the Vite adapter, the Nitro output path and the server contract boundary.
 ---
 
 # Router and server runtime
@@ -11,6 +11,59 @@ and request orchestration. The Vite adapter
 owns compilation and build integration; Nitro owns the supported Node and Workers
 server output path. Element-local rendering mechanics do not leak into the
 application layer's public contract.
+
+## HTML-first, HTTP and Hono layering
+
+HTML is the product and HTTP is its transport. A managed page's first response
+is a complete server-rendered document whose links and forms work before any
+browser module loads; browser modules add progressive enhancement (P4). HTTP
+fidelity — status codes, redirects, methods, cookies, caching, HEAD — is the
+transport contract that keeps that journey reliable, not a product identity.
+
+The public server boundary is WinterCG `fetch(Request): Promise<Response>` (P3).
+Route Mode matching is framework-free; `@openelement/router/http` is pure,
+optional WinterCG middleware that imports no framework; loaders, renderers and
+the framework-neutral `createPageHandler` handler use OpenElement's
+`{ request, params, searchParams, url }` route context. Outside the opt-in
+`@openelement/router/hono` adapter subpath, no framework-specific context object
+appears in the framework-neutral public contracts.
+
+Hono `5.0.0` is a regular dependency of `@openelement/router` and the
+replaceable internal default HTTP engine, not a public framework contract:
+
+- The generated Framework Mode server runtime composes on Hono behind a thin
+  WinterCG facade: Hono owns app composition, `notFound`, error handling and the
+  built-in HTTP middleware (upstream `hono/cors`, `hono/secure-headers`,
+  `hono/request-id`, `hono/logger`), while `_middleware.ts`, `middleware.use`,
+  API handlers and authoring contracts keep the WinterCG
+  `(request, next) => Response` / `(ctx) => Response` shapes. The entry's default
+  export is a WinterCG handler with `.fetch(request, env?, platform?)`.
+- The generated Native request-time entry (`dist/server/index.js`) default-exports
+  the standard WinterCG fetch handler `(request, env?, platform?) => Response`,
+  the same public boundary as explicit HTTP entries. Nitro routes call it as
+  `serve(event.req, env, event.platform)`; the generated handler prefers Workers
+  bindings from `request.runtime?.cloudflare?.env` over the passed `env` and
+  forwards `platform` to the shared `openElementHandler`.
+- An explicit HTTP application's documented default export is a plain WinterCG
+  handler `(request: Request, env?, platform?) => Response`; the default examples
+  export `toFetchHandler(app)` from `@openelement/router/hono` around a Hono app.
+  A direct Hono app (or any `.fetch` framework) is an accepted escape hatch.
+- `@openelement/router/hono` provides the optional adapters: `toFetchHandler(app)`
+  (framework app → WinterCG handler), `toHonoHandler(handler)` (OpenElement
+  handler → Hono route handler) and `createHonoAdapter(handler)` (plain WinterCG
+  handler → Hono app for a host Hono router). `createPageHandler` itself returns
+  the framework-neutral `HttpHandler`; a Hono host registers it with
+  `toHonoHandler`.
+
+The structural `.fetch` boundary keeps Hono replaceable: another `.fetch`
+framework can be swapped in, and the optional Hono adapters plus the thin WinterCG
+wrapper are deleted when the engine is replaced or when upstream/platform makes
+the bridge unnecessary (P5). The
+[ADR-0152 Current position](../adr/ADR-0152-product-router-and-alpha-convergence.md)
+is the decision record; the detailed entry, speculation and Protocol contract is
+in [ADR-0202](../adr/ADR-0202-beta1-http-entry-and-shared-protocol.md) and the
+dependency/Vite floor in
+[ADR-0203](../adr/ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).
 
 ## Precedents and deliberate differences
 

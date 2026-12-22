@@ -179,7 +179,7 @@ test('a styled static site publishes CSS only, then an API-only rebuild retires 
   const assets = await import(pathToFileURL(join(dist, 'server', 'client-assets.js')).href);
   expect(assets.clientAssets).toEqual({ entry: '', islands: {}, shared: [], styles: [] });
   const server = await import(pathToFileURL(join(dist, 'server', 'index.js')).href);
-  const response = await server.default({ req: new Request('http://example.test/api/probe') });
+  const response = await server.default(new Request('http://example.test/api/probe'));
   expect(response.status).toBe(200);
   expect(await response.text()).toBe('api only');
 }, 240_000);

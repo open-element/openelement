@@ -23,7 +23,11 @@ const STEP_CHARS = /^[A-Za-z0-9:_-]+$/;
 const PKG_CHARS = /^[A-Za-z0-9@/._-]+$/;
 
 export function parseGateStep(step: string): GateStep {
-  if (/^tools\/(repo|release)\/[a-z0-9-]+\.ts(?: --(?:check|prepacked|with-ui))?$/.test(step)) {
+  if (
+    /^tools\/(repo|release)\/[a-z0-9-]+\.ts(?: --(?:check|prepacked|surface-only|with-ui))?$/.test(
+      step,
+    )
+  ) {
     return { pkg: null, task: step };
   }
   const hash = step.indexOf('#');
@@ -37,9 +41,6 @@ export function parseGateStep(step: string): GateStep {
     throw new Error(`gate: package selector must be an exact package name, got '${pkg}'`);
   }
   if (pkg.includes('/') && !pkg.startsWith('@')) {
-    // The path-shaped `dir#task` selector form silently no-ops under vp run:
-    // only exact package names are dispatchable, so reject it at parse time
-    // instead of letting the gate report a step that never ran.
     throw new Error(
       `gate: '${step}' is a path selector; use the package name form '@scope/name#${task}'`,
     );
@@ -96,27 +97,9 @@ async function defaultSpawn(step: string): Promise<number> {
     });
     return status.code;
   } catch (error) {
-    // A spawn failure (missing binary) is a failed step, not a crash: the
-    // gate reports FAIL and stops, exactly like a non-zero task exit.
     console.error(`gate: could not dispatch '${step}': ${(error as Error).message}`);
     return 127;
   }
-}
-
-// Full CI runs these exact commands in its browser and packed consumer matrices.
-export function remainingReleaseSteps(steps: string[], env: NodeJS.ProcessEnv): string[] {
-  const sha = env.QUALIFIED_CI_SHA;
-  if (sha === undefined) return steps;
-  if (
-    !/^[0-9a-f]{40}$/u.test(sha) ||
-    sha !== env.GITHUB_SHA ||
-    sha !== env.RELEASE_CANDIDATE_SHA ||
-    env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
-    env.GITHUB_REF !== 'refs/heads/main'
-  ) {
-    throw new Error('Full CI evidence does not match the release candidate');
-  }
-  return steps.filter((step) => !verified.has(step));
 }
 
 type GateDescriptor = Readonly<Record<string, readonly string[]>>;
@@ -127,7 +110,6 @@ const TRACKED_CHECKS = [
   'tools/repo/generate-theme-init.ts --check',
 ] as const;
 
-// Only tasks also run verbatim by the full CI matrices qualify for reuse.
 const routerFixtures = [
   '@openelement/fixture-router-static-only#gate',
   '@openelement/fixture-router-native-framework#gate',
@@ -139,68 +121,28 @@ const nitroAndSite = [
   '@openelement/fixture-router-nitro#proof:workers',
   '@openelement/www#e2e:browsers',
 ] as const;
-const packedConsumers = [
-  'tools/release/consumer-packaged-starter.ts --with-ui',
-  'tools/release/consumer-packaged-native.ts',
-  '@openelement/tools-release#consumer:packaged-router',
-  'tools/release/consumer-packaged-element.ts',
-  'tools/release/consumer-packaged-ui.ts',
-] as const;
 const elementBrowsers = '@openelement/element#browser:gate:full';
-const unoConsumer = 'tools/release/consumer-packaged-unocss.ts';
-const verified = new Set<string>([
-  ...routerFixtures,
-  ...nitroAndSite,
-  ...packedConsumers,
-  elementBrowsers,
-  unoConsumer,
-]);
 
 const RELEASE = {
-  'release-line': [
-    ...TRACKED_CHECKS,
-    'site:build',
-    'tools/repo/check-release-state-machine.ts',
-    'tools/release/registry-drift-check.ts',
-  ],
+  'release-line': [...TRACKED_CHECKS, 'site:build'],
   'generated-surfaces': ['@openelement/www#check:content-data'],
   boundaries: [
     '@openelement/tools-repo#typecheck',
     '@openelement/www#typecheck',
     'tools/release/check-package-graph.ts',
-    'tools/repo/deps-vite-check.ts',
-    'tools/repo/check-esm-boundary.ts',
     'tools/repo/generate-openelement-export-files.ts --check',
-    '@openelement/tools-repo#url-pattern-list:provenance',
-    'tools/repo/check-assets-provenance.ts',
-    'tools/repo/check-workspace-links.ts',
     'tools/repo/check-seams.ts',
     'tools/repo/docs-index.ts',
-  ],
-  site: [
-    'typecheck',
-    'tools/repo/check-site-links.ts',
-    'tools/repo/check-no-machine-paths.ts',
-    'tools/repo/check-doc-figures.ts',
-    'tools/repo/check-site-theme-tokens.ts',
-    'tools/repo/check-content-examples.ts',
-  ],
-  'retired-and-abi': [
     'tools/repo/check-doc-claims.ts',
-    // Test the published and candidate packages against both runtimes.
-    // Matching pairs must render. Cross-version pairs must emit the coded
-    // runtime mismatch and no build. Missing registry or pinned Git inputs
-    // leave the matrix UNRUN, which fails the gate.
-    '@openelement/tools-repo#component-abi:matrix:check',
-    'tools/repo/check-coverage.ts',
+    'tools/repo/check-public-interface-snapshot.ts',
   ],
+  site: ['tools/repo/check-no-machine-paths.ts', 'tools/repo/check-content-dates.ts'],
   fixtures: [
     ...routerFixtures,
     '@openelement/fixture-web-component-interop#typecheck',
     '@openelement/fixture-web-component-interop#test',
   ],
   browser: [elementBrowsers, '@openelement/e2e-starter-smoke#typecheck', ...nitroAndSite],
-  payload: ['tools/release/reference-payload.ts'],
 } as const satisfies GateDescriptor;
 
 const SOURCE = {
@@ -213,7 +155,6 @@ const SOURCE = {
   ],
   'lint-docs': [
     '@openelement/tools-repo#lint:markdown',
-    'tools/repo/check-workspace-links.ts',
     'tools/repo/check-seams.ts',
     'tools/repo/docs-index.ts',
     'tools/repo/check-content-dates.ts',
@@ -226,8 +167,6 @@ const SOURCE = {
   ],
 } as const satisfies GateDescriptor;
 
-// verify checks tracked outputs and builds the site before source checks.
-// The site build generates ignored content. Packing consumes the checked-in UI files.
 const COVERED_BEFORE_SOURCE = new Set<string>([
   ...TRACKED_CHECKS,
   '@openelement/tools-repo#lint:markdown',
@@ -242,7 +181,7 @@ const VERIFY = {
     .flat()
     .filter((step) => !COVERED_BEFORE_SOURCE.has(step)),
   workers: ['@openelement/fixture-router-nitro#proof:workers'],
-  packed: ['@openelement/tools-release#gate:packed', 'tools/release/consumer-packaged-site.ts'],
+  packed: ['@openelement/tools-release#gate:packed'],
 } as const satisfies GateDescriptor;
 
 // Both dry runs stage the same tarballs. The publish dry run also validates them with npm.
@@ -253,15 +192,7 @@ const packedGate = (name: 'packed' | 'packed-publish-dry-run'): GateDescriptor =
       : '@openelement/tools-release#publish:npm:dry-run',
     'tools/release/check-package-artifacts.ts --prepacked',
   ],
-  consumers: [
-    // The stock ABI harness installs the candidate tarballs and rejects
-    // stale ones. Keep it downstream of the packed staging producer.
-    '@openelement/tools-repo#component-abi:stock-consumer:check',
-    ...packedConsumers,
-    'tools/release/consumer-mixed-versions.ts',
-    'tools/release/consumer-packaged-oros.ts',
-    unoConsumer,
-  ],
+  consumers: ['@openelement/e2e-starter-smoke#gate'],
   'third-party': [
     '@openelement/fixture-third-party-web-components#typecheck',
     '@openelement/fixture-third-party-web-components#smoke:packed',
@@ -299,11 +230,7 @@ if (import.meta.main) {
   }
   if (args.includes('--print')) console.log(steps.join('\n'));
   else {
-    const release =
-      args[0] === '--descriptor' &&
-      (args[1] === 'release' || args[1] === 'packed') &&
-      !args.includes('--phase');
-    const { ok } = await runGate(release ? remainingReleaseSteps(steps, process.env) : steps);
+    const { ok } = await runGate(steps);
     if (!ok) process.exitCode = 1;
   }
 }

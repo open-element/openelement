@@ -301,9 +301,9 @@ export function tryErrorDocument(
 
 /**
  * Contract of the generated dist/server/index.js entry: the default export
- * is the application's own default export — a Hono app (object with `.fetch`,
- * the default) or the optional plain `({ req, env?, platform? }) => Response`
- * WinterCG handler.
+ * is the application's own default export — a plain WinterCG fetch handler
+ * `(request, env?, platform?) => Response` (the default thin layer) or a
+ * framework app object with `.fetch` (escape hatch).
  */
 export interface RequestTimeServerModule {
   openElementHttpBase?: string;

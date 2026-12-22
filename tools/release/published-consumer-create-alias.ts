@@ -1,7 +1,6 @@
 /**
  * published-consumer-create-alias.ts — the offline `npm create @openelement`
- * initializer-alias probe (`--prepublish-alias`) of
- * tools/release/published-consumer-qualification.ts.
+ * initializer-alias probe used by the packed starter scaffold.
  *
  * It proves what CAN be proven before the version exists on the registry —
  * the packed tarball's initializer alias mapping and the exec-form handoff —

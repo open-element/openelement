@@ -106,6 +106,11 @@ Use the local origin for the smoke script below. Set `HOST` and `PORT` for your 
 
 ### Request-time routes: Workers through Nitro
 
+The generated request-time entry `dist/server/index.js` is a standard WinterCG
+fetch handler `(request, env?, platform?) => Response`; a Nitro route calls it
+as `serve(event.req, env, event.platform)`. The same callable contract is used
+by `oe dev` and `oe start`.
+
 ```bash
 npx nitro@"3.0.260610-beta" build --preset=cloudflare_module
 ```

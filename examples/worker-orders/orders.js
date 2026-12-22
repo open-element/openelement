@@ -199,7 +199,8 @@ async function handle(req, key, headers) {
   return routes(req, () => Promise.resolve(new Response('Not found', { status: 404 })));
 }
 
-export default async function orders({ req, env }) {
+export default async function orders(request, env) {
+  const req = request;
   const url = new URL(req.url);
   const key = env?.SUPABASE_PUBLISHABLE_KEY;
   const configured =

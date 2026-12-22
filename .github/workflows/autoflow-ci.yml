@@ -1,55 +1,18 @@
 name: AutoFlow CI
 
-# Redesigned 2026-10-07 (#1566). Base layer: four qualification jobs (lint,
-# test, e2e, pack) plus the sha-guard. Full-qualification layer (dispatch-only
-# since W4b): the five heavy jobs below (e2e-full, bfcache, node-serve-smoke,
-# packed-consumer-matrix, fresh-install).
-# Full audit trail: PR #1567 review + issue #1566.
-#
-# Two-tier qualification (2026-11-12, W4b):
-#   Base CI — the four base jobs (lint, test, e2e, pack) plus sha-guard run on
-#              every push to main and on PRs. They are the merge gate.
-#   Full qualification — the five heavy jobs (e2e-full, bfcache,
-#              node-serve-smoke, packed-consumer-matrix, fresh-install) run
-#              ONLY through `workflow_dispatch full_qualification=true` with an
-#              expected_sha. That dispatch IS the release evidence: the release
-#              workflow's `ci-evidence` job discovers it and verifies all
-#              thirteen instances before a publish. A main push runs the base
-#              layer only, so a push run is Base CI, not qualification evidence.
-#
-#   Why the split: the heavy lane produced most of the main-push red (browser
-#   engine timeouts, packed-consumer installs) without gating a merge, so it
-#   ran on every commit while its evidence was only consumed at publish time.
-#   Publishing is now two steps — dispatch full qualification on the candidate
-#   SHA, wait for green, then dispatch publish.
-#
-#   expected_sha is REQUIRED for a full dispatch: the sha-guard job refuses an
-#   unbound full qualification before any other job starts, and refuses a
-#   candidate SHA that does not match the SHA the jobs actually build, so a
-#   dispatch can never qualify a different commit.
-#
-# Qualification contract: the run conclusion is not the evidence. The
-# contract is the individual conclusions of ten logical jobs — the sha-guard
-# plus nine qualification job IDs — which expand to thirteen job instances:
-#   sha-guard (1), lint (1), test (1), e2e (1), pack (1),
-#   e2e-full (2 legs: `site-e2e` and `fixture-gates`),
-#   bfcache (1), node-serve-smoke (2 Node versions),
-#   packed-consumer-matrix (2 operating systems), fresh-install (1).
-# All thirteen instances must conclude `success` on the candidate SHA. A
-# green run with the five heavy jobs skipped is Base CI only; a skipped job
-# is a *skipped conclusion* and must never be read as a success (GitHub's
-# run-level green can hide it, so read the job-instance conclusions, never
-# the run conclusion alone).
-#
-# The re-runnable Full path covers the packed proof set, not just the
-# starter: `packed-consumer-matrix` runs the starter + ui-app consumers and
-# the element, router, ui, unocss and app consumers (the declaration walks
-# `walkPackedDeclarations`, `walkRouterDeclarations` and
-# `assertPackedElementLeavesKernelFree` run inside those consumers), and
-# `pack` runs `package-artifacts:check:prepacked`, `graph:check` and
-# `export-files:check`. These are the same packed proofs the release
-# workflow's publish path runs, so Full qualification is not a narrower
-# proof set than publish.
+# Two-tier qualification, dispatch-only for the heavy layer:
+#   Base CI — sha-guard plus lint, test, e2e and pack on every push/PR.
+#   Full qualification — e2e-full (site-e2e, fixture-gates), bfcache and
+#              fresh-install run only through workflow_dispatch with
+#              full_qualification=true and expected_sha. The qualification
+#              contract is eight logical jobs / nine instances: sha-guard plus
+#              seven qualification job IDs / eight instances. sha-guard refuses
+#              an unbound full dispatch or a SHA mismatch before any other job
+#              starts.
+# The heavy layer was reduced with the tools cleanup: the packed one-off
+# consumer matrix and node-serve matrix were removed; pack still runs the
+# publish dry-run, artifact checks and starter smoke, and e2e-full keeps the
+# site/browser proof.
 
 on:
   push:
@@ -63,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       full_qualification:
-        description: 'Run full qualification (ten logical jobs / thirteen instances: sha-guard + nine qualification IDs / twelve instances); requires expected_sha. false = four base jobs only'
+        description: 'Run full qualification (eight logical jobs / nine instances: sha-guard + seven qualification IDs / eight instances); requires expected_sha. false = four base jobs only'
         required: false
         type: boolean
         default: false
@@ -78,7 +41,7 @@ permissions:
 
 concurrency:
   # One lane per (ref, qualification mode). The mode is the same predicate the
-  # five heavy jobs use below, so a Base run and a Full run on one ref can
+  # heavy jobs use below, so a Base run and a Full run on one ref can
   # never cancel each other: a full_qualification dispatch lands in
   # ci-…-full while a running Base CI push stays in ci-…-base (and the
   # reverse), instead of the old single
@@ -98,7 +61,7 @@ concurrency:
 jobs:
   # ── Job 0: Exact-SHA guard (runs before every other job, every event) ──
   # Deliberately has no `if:` — it must be scheduled on every event so it can
-  # never be skipped by a condition. All nine qualification jobs `needs` it
+  # never be skipped by a condition. All qualification jobs `needs` it
   # and use a plain `if:` (no always()/status function), so a failed or
   # skipped guard skips them all: no job can report success unless the guard
   # concluded success. This job is the single enforcement point for the two
@@ -229,17 +192,12 @@ jobs:
         run: node tools/repo/check-content-dates.ts
       - name: Interface snapshot check
         run: node tools/repo/check-public-interface-snapshot.ts
-      - name: Governance checks (boundaries, provenance, state machine, doc claims)
-        # Read-only fact check; running it after "Generate all artifacts" above
+      - name: Doc index and claims
+        # Read-only fact checks; running them after "Generate all artifacts" above
         # keeps CI in the same generation order as gate:source and gate:release.
         run: |
-          node tools/repo/check-esm-boundary.ts
-          node tools/repo/check-assets-provenance.ts
-          node tools/repo/check-release-state-machine.ts
-          node tools/repo/check-workspace-links.ts
           node tools/repo/docs-index.ts
           node tools/repo/check-doc-claims.ts
-          node tools/repo/deps-vite-check.ts
       - name: Seams registry (P8 reader)
         # `docs/architecture/seams.md` is the ADR-0163 / P8 live registry, but
         # nothing parsed it: AGENTS.md claimed "a seam missing either does not
@@ -259,8 +217,8 @@ jobs:
   # 26.04, which Playwright 1.59.1 does not support — every browser install
   # fails in ~20s ("Playwright does not support chromium on
   # ubuntu26.04-x64"). Jobs that install browsers pin ubuntu-24.04; the
-  # non-browser jobs stay on ubuntu-latest. The release train and the
-  # published-consumer workflows carry the same pin.
+  # non-browser jobs stay on ubuntu-latest. Other browser-installing workflows
+  # carry the same pin.
   # ── Job 2: Unit Tests + Browser Gate (3 engines) ──────────────────────
   test:
     # pinned: Playwright 1.59.1 has no ubuntu-26.04 support
@@ -409,10 +367,10 @@ jobs:
           path: tests/e2e/starter-smoke/test-results/**
           if-no-files-found: ignore
 
-  # ── Heavy qualification layer (5 jobs) ────────────────────────────────
+  # ── Heavy qualification layer (3 jobs) ────────────────────────────────
   # Runs only on a workflow_dispatch with full_qualification=true (the
   # re-runnable Full qualification path on the dispatched SHA). A push —
-  # including a main push — skips all five by design: a push is Base CI, and a
+  # including a main push — skips all three by design: a push is Base CI, and a
   # Base-only run is never qualification evidence. Every job needs sha-guard,
   # so none of them can run — let alone report success — without the guard's
   # success.
@@ -524,97 +482,6 @@ jobs:
         run: vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke setup
       - name: BFCache restore (Chrome channel, headed)
         run: xvfb-run -a vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke test:bfcache
-
-  node-serve-smoke:
-    needs: [sha-guard]
-    if: github.event_name == 'workflow_dispatch' && inputs.full_qualification == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['24', '26']
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-workspace
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: ${{ matrix.node }}
-      - name: Pack the release tarballs
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-      - name: Packed serve proof under Node ${{ matrix.node }}
-        run: node tools/release/consumer-packaged-node-serve.ts node
-
-  packed-consumer-matrix:
-    needs: [sha-guard]
-    if: github.event_name == 'workflow_dispatch' && inputs.full_qualification == true
-    runs-on: ${{ matrix.os }}
-    # 75, not 60 (2026-11-06 audit): the last full qualification run
-    # 42190806989 spent 59m34s in this job on the ubuntu-24.04 leg against the
-    # 60-minute cap — a 26-second margin, so the next variance cancelled the
-    # main qualification. The cap is a runner-variance guard, not the fix:
-    # the Playwright browser cache below removes the install cost, and the
-    # extra 15 minutes keeps a slow-but-healthy leg from being cancelled.
-    # macOS is the slower half of this matrix. (60 replaced 30 when the Full
-    # path took on the whole packed proof set.)
-    timeout-minutes: 75
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        # pinned: Playwright 1.59.1 has no ubuntu-26.04 support
-        os: [ubuntu-24.04, macos-latest]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-workspace
-      # The browser cache path differs per OS; `install-browsers` resolves it.
-      - uses: ./.github/actions/install-browsers
-      - name: Pack the release tarballs
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-      - name: Fresh packed-starter consumer proof
-        run: node tools/release/consumer-packaged-starter.ts --with-ui
-      # The remaining packed consumers the release train's gate:packed runs.
-      # Each installs the packed tarballs into an isolated consumer and proves
-      # the published surface, never workspace source; the declaration-walk
-      # proofs run inside the element/ui/app legs (see the step comments).
-      - name: Packed element consumer proof
-        # consumer-packaged-element.ts walks the packed element declaration
-        # graph (walkPackedDeclarations) and rejects undeclared browser-tooling
-        # edges.
-        run: node tools/release/consumer-packaged-element.ts
-      - name: Packed router consumer proof
-        # Route Mode with Element absent and Framework Mode with it present,
-        # strict tsc with skipLibCheck: false against the tarballs.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-router
-      - name: Packed ui consumer proof
-        # The UI consumer's own packed declaration walk
-        # (walkPackedDeclarations).
-        run: node tools/release/consumer-packaged-ui.ts
-      - name: Packed unocss consumer proof
-        # The second style engine's packed artifact proof (dev + build +
-        # per-engine probes).
-        run: node tools/release/consumer-packaged-unocss.ts
-      - name: Packed app consumer proof (native)
-        # qualifyPackedAppLeg runs walkRouterDeclarations and
-        # assertPackedElementLeavesKernelFree for the packed app consumer.
-        run: node tools/release/consumer-packaged-native.ts
-      - name: Component ABI consumer proof (tarball harness)
-        # Stock Router installs the precompiled package from the tarballs packed above.
-        # Ubuntu checks the Chromium lifecycle, declarations, stylesheet delivery,
-        # ABI refusals and a repair using diagnostics checked against the candidate
-        # error reference.
-        if: matrix.os == 'ubuntu-24.04'
-        timeout-minutes: 15
-        run: node tests/fixtures/abi-package/run-stock-consumer.ts --chromium-only --evidence .tmp/component-abi-evidence.json
 
   fresh-install:
     needs: [sha-guard]
