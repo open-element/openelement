@@ -109,9 +109,14 @@ export async function respond(
       );
     },
   });
-  // createPageHandler returns a framework-neutral `(request, route) => Response`
-  // handler. This probe has no router of its own and the page needs no route
-  // params, so hand it the route context a host would supply.
-  const response = await handler(request, { url, params: {}, searchParams: url.searchParams });
+  // createPageHandler returns the framework-neutral HttpHandler
+  // `(request, route, next) => Response`. This probe has no router of its own
+  // and the page needs no route params, so hand it the route context a host
+  // would supply and a fallthrough next the standalone page handler never uses.
+  const response = await handler(
+    request,
+    { url, params: {}, searchParams: url.searchParams },
+    async () => new Response(null, { status: 404 }),
+  );
   return { response, reason };
 }
