@@ -135,7 +135,7 @@ test.describe('compiled activation on shipped islands', () => {
       await island.requested;
       await page.locator('open-search').evaluate((host) => {
         host.addEventListener('click', (event) => {
-          if (event.isTrusted || host.querySelector('.overlay')?.hasAttribute('hidden')) return;
+          if (event.isTrusted || !host.querySelector('.overlay')?.hasAttribute('open')) return;
           // The replay has reached the generated click handler. Dismiss the
           // open in the same task, before a queued head handoff could reopen it.
           globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));

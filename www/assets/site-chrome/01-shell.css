@@ -43,23 +43,53 @@ open-search {
   }
 }
 
+/* The native modal dialog is the overlay. showModal() puts it in the top
+ * layer (no z-index ride along), makes the page inert and contains focus; the
+ * browser owns Escape/close requests. The closed dialog keeps the UA's
+ * display:none — do not set `display` on the base rule (the [open] rule below
+ * is the only display switch). overscroll-behavior keeps wheel/touch scroll
+ * from chaining to the page behind the top-layer dialog and its backdrop. */
+open-search dialog.overlay {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 15vh 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+open-search dialog.overlay[open] {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+open-search dialog.overlay:modal {
+  overscroll-behavior: contain;
+}
+
 /* The dialog scrim's ink: --scrim-ink is the site alias (www/site-css.css) of
  * a theme-invariant dark palette value — no role token is theme-invariant
- * dark, which is why the retired open-search.css carried a
- * BARE_PALETTE_ALLOWLIST entry. The sheet is scanned by the theme-token gate
- * now, and the alias layer is where the palette citation lives, so no
- * allowlist entry is needed. Its box (position, inset, z-index, viewport
- * size, padding, backdrop filter) is a utility on the element, so this is the
- * only declaration the scrim owns. */
-open-search .overlay {
+ * dark. The top-layer ::backdrop paints the scrim; the dialog itself is a
+ * transparent full-viewport flex box around the panel. */
+open-search dialog.overlay::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: color-mix(in srgb, var(--scrim-ink) 40%, transparent);
+  backdrop-filter: blur(18px);
 }
 
 /* S1: dark mode needs more than the light scrim. The page ground and the old
  * panel were both near-black, so the 44% scrim left the page behind clearly
  * legible while the dialog itself vanished. The stronger scrim plus the raised
  * panel below put the dialog in front of the page instead of beside it. */
-html[data-theme='dark'] open-search .overlay {
+html[data-theme='dark'] open-search dialog.overlay::backdrop {
   background: color-mix(in srgb, var(--scrim-ink) 84%, transparent);
 }
 
@@ -785,4 +815,11 @@ html:not([data-js]) .home-hydrate open-counter {
 
 html:not([data-js]) .home-counter-static {
   display: inline-flex;
+}
+
+/* The registry lookup is a real GET form without JavaScript; this guidance
+ * line is only for that path, so the pre-paint script's data-js marker
+ * removes it before first paint in the enhanced page. */
+html[data-js] .registry-fallback-hint {
+  display: none;
 }

@@ -138,9 +138,4 @@ export function assertPublicReleaseVersion(version: string): void {
   parseLineVersion(version);
 }
 
-/** One release tag for both publication and starter qualification. */
-export function releaseTag(version: string): string {
-  return version.replace(/^1\.0\.0-(alpha\.\d+)$/u, '$1');
-}
-
 /** Keep a version's notes separate from all later changelog sections. */

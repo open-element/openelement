@@ -26,6 +26,8 @@ const content = {
       `Paste a code or a line from your build or runtime log. This registry documents the ${version} source.`,
     lookupLabel: 'Find an error code',
     lookupSubmit: 'Go to code',
+    lookupFallback:
+      'Filtering needs JavaScript. Every error code is listed below; use your browser’s Find to jump to a code.',
     compilerTitle: 'Compiler diagnostics',
     compilerHelp:
       'Start with the first error that names a source file. Use its file, line, column, and full message to locate the failing code. The diagnostic envelope also includes a hint when the producer provides one.',
@@ -55,6 +57,8 @@ const content = {
     lede: (version: string) => `粘贴错误码或一行构建或运行时日志。本清单对应源码版本 ${version}。`,
     lookupLabel: '查找错误码',
     lookupSubmit: '跳到错误码',
+    lookupFallback:
+      '交互式筛选需要 JavaScript。下方已列出全部错误码；可使用浏览器的页内查找定位错误码。',
     compilerTitle: '编译器诊断',
     compilerHelp:
       '先查看第一条标明源文件的错误。根据文件、行列和完整消息定位出错的代码。若诊断的生成方提供了提示，诊断信封也会包含该提示。',
@@ -164,6 +168,8 @@ export function PageErrors(props: {
   lookupLabel: string;
   lookupSubmit: string;
   lookupExample: string;
+  lookupAction: string;
+  lookupFallback: string;
   compilerHtml: TrustedHtml;
   internalTitle: string;
   internalCompiler: string;
@@ -183,6 +189,8 @@ export function PageErrors(props: {
             label={props.lookupLabel}
             example={props.lookupExample}
             submit={props.lookupSubmit}
+            action={props.lookupAction}
+            fallback={props.lookupFallback}
           ></open-registry-lookup>
           <p class='mt-0 mb-8 text-sm'>
             <a class='text-primary underline underline-offset-4' href={props.handlingHref}>
@@ -240,6 +248,7 @@ export default definePage(PageErrors, {
     return {
       ...copy,
       lookupExample: `[${errorCodes.diagnostics[0]?.code ?? ''}]`,
+      lookupAction: `${siteHref('/errors', resolved)}#error-codes`,
       metadata: {
         breadcrumb: copy.breadcrumb,
         title: copy.title,

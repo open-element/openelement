@@ -1,10 +1,12 @@
 name: Release
 
 # Explicit, manual release workflow. Publishing only runs from a
-# workflow_dispatch on main after the release gate accepts the packed
-# artifacts; repoint only moves channel dist-tags on already-published
-# versions. No push, merge or CI success publishes anything, and an empty or
-# unknown operation is refused by dispatch-guard before any other job runs.
+# workflow_dispatch on main after a successful same-SHA full qualification run
+# of the existing autoflow-ci.yml workflow and the release gate accepts the
+# packed artifacts; repoint only moves channel dist-tags on already-published
+# versions. No push, merge or standalone CI success publishes anything, and an
+# empty or unknown operation is refused by dispatch-guard before any other job
+# runs.
 #
 # Post-publish manual follow-ups: this workflow only publishes npm tarballs
 # and uploads a success receipt. Refreshing the committed registry state
@@ -93,6 +95,32 @@ jobs:
           fi
           echo "Release preflight bound to ${actual} on refs/heads/main"
 
+  # Reuse the existing autoflow-ci.yml full-qualification dispatch for this
+  # exact SHA; no new CI job is introduced. The workflow token only needs
+  # actions: read to inspect that run's job listing.
+  qualification-guard:
+    needs: [dispatch-guard]
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - name: Require successful same-SHA full qualification
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/release/qualification-evidence.ts
+
   release-gate:
     needs: [dispatch-guard]
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
@@ -112,11 +140,12 @@ jobs:
         run: vp run --no-cache --fail-if-no-match -w gate:release
 
   release:
-    needs: [dispatch-guard, release-gate]
+    needs: [dispatch-guard, qualification-guard, release-gate]
     if: >-
       github.event_name == 'workflow_dispatch' &&
       inputs.operation == 'publish' &&
-      needs.release-gate.result == 'success'
+      needs.release-gate.result == 'success' &&
+      needs.qualification-guard.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: openelement-release

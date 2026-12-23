@@ -7,7 +7,7 @@
     "node": ">=24.2"
   },
   "scripts": {
-    "check": "node tools/repo/gate.ts fmt:check lint typecheck @openelement/tools-repo#lint:markdown tools/repo/check-examples.ts",
+    "check": "node tools/repo/gate.ts fmt:check lint typecheck @openelement/tools-repo#lint:markdown tools/repo/check-examples.ts tools/repo/check-release-consistency.ts",
     "test": "vp run --no-cache site:build && vp run --no-cache test:node",
     "test:node": "vitest run \"--project=!element-browser*\"",
     "test:e2e": "node tools/repo/gate.ts site:build @openelement/www#e2e:browsers @openelement/fixture-router-native-framework#gate",

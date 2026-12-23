@@ -124,7 +124,7 @@ const nitroAndSite = [
 const elementBrowsers = '@openelement/element#browser:gate:full';
 
 const RELEASE = {
-  'release-line': [...TRACKED_CHECKS, 'site:build'],
+  'release-line': [...TRACKED_CHECKS, 'tools/repo/check-release-consistency.ts', 'site:build'],
   'generated-surfaces': ['@openelement/www#check:content-data'],
   boundaries: [
     '@openelement/tools-repo#typecheck',

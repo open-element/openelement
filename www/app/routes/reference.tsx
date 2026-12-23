@@ -417,6 +417,8 @@ const content = {
     lookupExample: 'definePage',
     lookupHint: 'Enter a name such as definePage, or choose a package to browse its exports.',
     lookupSubmit: 'Find',
+    lookupFallback:
+      'Filtering needs JavaScript. This page lists every export below; use your browser’s Find to jump to a name.',
     keyboardHint:
       'Use Page Up or Page Down to read and ↑ or ↓ to select an export. Tab reaches long signatures, notes and links. Use ← or → to read across a signature and Esc to return to the list. Turn on “Scroll this list with the page” to browse without a separate scrollbar.',
     s2Index: '02 / packages and imports',
@@ -470,6 +472,8 @@ const content = {
     lookupExample: 'definePage',
     lookupHint: '输入名称（如 definePage），或选择一个包浏览其中的导出项。',
     lookupSubmit: '查找',
+    lookupFallback:
+      '交互式筛选需要 JavaScript。下方已列出全部导出项；可使用浏览器的页内查找定位名称。',
     keyboardHint:
       '用 Page Up 或 Page Down 翻页，用 ↑ 或 ↓ 选择导出项。按 Tab 进入长签名、说明或链接，用 ← 或 → 横向阅读签名，按 Esc 返回列表。打开“随页面滚动此列表”可用页面的滚动条浏览。',
     s2Index: '02 / 包和导入路径',
@@ -519,6 +523,8 @@ export function ReferencePage(props: {
   lookupExample: string;
   lookupHint: string;
   lookupSubmit: string;
+  lookupAction: string;
+  lookupFallback: string;
   keyboardHint: string;
   jumpLinks: Array<{ label: string; href: string }>;
   s2Index: string;
@@ -559,6 +565,8 @@ export function ReferencePage(props: {
           example={props.lookupExample}
           submit={props.lookupSubmit}
           hint={props.lookupHint}
+          action={props.lookupAction}
+          fallback={props.lookupFallback}
         ></open-registry-lookup>
         <div class='flex flex-wrap gap-x-4 gap-y-2'>
           {props.jumpLinks.map((link) => (
@@ -759,6 +767,8 @@ export default definePage(ReferencePage, {
       lookupExample: t.lookupExample,
       lookupHint: t.lookupHint,
       lookupSubmit: t.lookupSubmit,
+      lookupAction: `${siteHref('/reference', resolved)}#api-reference`,
+      lookupFallback: t.lookupFallback,
       keyboardHint: t.keyboardHint,
       jumpLinks: [
         { label: t.railExports, href: '#api-reference' },

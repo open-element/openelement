@@ -182,3 +182,12 @@ test('the root verify descriptor covers tracked checks before source checks', ()
     readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8'),
   ).toContain('tools/repo/gate.ts --descriptor verify');
 });
+
+test('release gate and root check run the release consistency check', () => {
+  expect(resolveGateArgv(['--descriptor', 'release'])).toContain(
+    'tools/repo/check-release-consistency.ts',
+  );
+  expect(scriptsAt('../../package.json').check).toContain(
+    'tools/repo/check-release-consistency.ts',
+  );
+});

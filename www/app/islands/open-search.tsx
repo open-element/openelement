@@ -132,21 +132,21 @@ function OpenSearch(props: {
         </kbd>
       </button>
 
-      {/* A constant expression skips static claim validation on reconnect
-          without resetting the controller's visibility on each props change. */}
-      <div
-        class='overlay fixed inset-0 z-[99999] box-border flex h-screen w-screen max-h-none max-w-none items-start justify-center m-0 border-0 pt-[15vh] text-inherit backdrop-blur-[18px]'
-        // oxlint-disable-next-line react/jsx-boolean-value
-        hidden={true}
+      {/* The native top-layer modal owns focus containment, the inert page,
+          Escape/close requests and the backdrop. It is closed until the
+          controller calls showModal(), so no display utility may be set here:
+          `dialog:not([open])` must keep the UA's display:none. */}
+      <dialog
+        class='overlay'
+        aria-label={props.dialogLabel}
         data-pagefind-ignore
+        onCancel={(event: Event) => {
+          event.preventDefault();
+          closeSearch(hostOf(event));
+        }}
         onClick={(event: Event) => closeSearchOnBackdrop(hostOf(event), event)}
       >
-        <div
-          class='panel mx-4 w-full max-w-[560px] overflow-hidden rounded-2xl border border-border bg-background shadow-[0_1rem_4rem_color-mix(in_srgb,var(--color-primary)_18%,transparent)]'
-          role='dialog'
-          aria-modal='true'
-          aria-label={props.dialogLabel}
-        >
+        <div class='panel mx-4 w-full max-w-[560px] overflow-hidden rounded-2xl border border-border bg-background shadow-[0_1rem_4rem_color-mix(in_srgb,var(--color-primary)_18%,transparent)]'>
           {/* Zag supplies the interactive roles and relationships on open. */}
           <label id='open-search-results-label' class='sr-only' for='open-search-input'>
             {props.resultsLabel}
@@ -156,6 +156,7 @@ function OpenSearch(props: {
               type='text'
               id='open-search-input'
               class='search-input min-w-0 flex-1 border-0 bg-transparent px-3 py-3 text-(length:--text-base) text-foreground [font-family:inherit]'
+              autofocus
               aria-label={props.inputLabel}
               placeholder={props.placeholder}
               autocapitalize='none'
@@ -262,7 +263,7 @@ function OpenSearch(props: {
             aria-atomic='true'
           ></p>
         </div>
-      </div>
+      </dialog>
     </div>
   );
 }

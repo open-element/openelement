@@ -324,10 +324,13 @@ test.describe('Search', () => {
     await page.waitForFunction(() => customElements.get('open-search'));
 
     const dialog = page.getByRole('dialog', { name: 'Search' });
+    // The native dialog is the transparent full-viewport overlay; its panel
+    // child carries the theme-following surface.
+    const panel = dialog.locator('.panel');
     const readPanelBackground = async () => {
       await page.getByRole('button', { name: 'Search' }).click();
       await expect(dialog).toBeVisible();
-      return await dialog.evaluate((panel) => getComputedStyle(panel).backgroundColor);
+      return await panel.evaluate((node) => getComputedStyle(node).backgroundColor);
     };
 
     const darkBackground = await readPanelBackground();
@@ -561,7 +564,7 @@ test.describe('Search session races', () => {
     await expect(results.getByRole('option').first()).toBeVisible({ timeout: 30_000 });
   });
 
-  test('Tab reaches the open dialog while the runtime chunk is still loading (#1533)', async ({
+  test('the native dialog holds focus from the first frame while the runtime chunk is still loading (#1533)', async ({
     page,
   }) => {
     const { dialog } = locators(page);
@@ -582,29 +585,31 @@ test.describe('Search session races', () => {
     await trigger.click();
     await expect.poll(() => requested).toBe(true);
     await expect(dialog).toBeVisible();
-    // The not-ready window is about focus resting on the background trigger;
-    // pin the starting point explicitly (click focus is not portable across
-    // engines — WebKit leaves the button unfocused).
-    await trigger.focus();
-
-    // The trap must not engage before the runtime exists: nothing in the
-    // dialog owns focus yet, so Tab follows the natural order into the
-    // dialog's input instead of being swallowed on the trigger.
-    await page.keyboard.press('Tab');
+    // showModal() moves focus to the autofocus field immediately and makes the
+    // page behind the dialog inert — before the Zag runtime chunk exists.
     await expect(ssrInput).toBeFocused();
     await expect(dialog.getByRole('combobox')).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#open-search-close')).toBeFocused();
+    // The background trigger is inert; Tab/focus cannot fall out of the modal.
+    expect(
+      await page.evaluate(() => {
+        const background = document.querySelector('open-search .oe-search-trigger') as HTMLElement;
+        background.focus();
+        return document.activeElement === background;
+      }),
+    ).toBe(false);
 
-    // The runtime lands, the session completes, and the full modal trap is
-    // back: Tab can no longer fall through.
+    // The runtime lands and must not steal focus from the control the reader
+    // already reached; Tab and Shift+Tab still walk the dialog's controls.
     chunk.release();
     const readyInput = dialog.getByRole('combobox');
-    await expect(readyInput).toBeFocused({ timeout: 10_000 });
-    await page.keyboard.press('Tab');
+    await expect(readyInput).toHaveCount(1, { timeout: 10_000 });
     await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(readyInput).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await expect(dialog.getByRole('link', { name: 'Browse the docs index' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
   });
 
   test('a transient first-open chunk failure closes the session cleanly and leaks no errors', async ({

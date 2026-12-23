@@ -66,3 +66,4 @@ annotation.
 - [ADR-0201-form-state.md](./ADR-0201-form-state.md) — AMENDED: reflecting `name` on form-associated controls and stylesheet-owned `color-scheme` (2026-12-22)
 - [ADR-0202-beta1-http-entry-and-shared-protocol.md](./ADR-0202-beta1-http-entry-and-shared-protocol.md)
 - [ADR-0203-beta1-optional-framework-peers-and-vite-floor.md](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md)
+- [ADR-0204-beta1-lean-release-and-qualification-trust.md](./ADR-0204-beta1-lean-release-and-qualification-trust.md)

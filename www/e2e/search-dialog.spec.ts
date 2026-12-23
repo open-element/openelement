@@ -22,20 +22,26 @@ async function openDialog(page: Page): Promise<void> {
 }
 
 test.describe('search dialog modal contract', () => {
-  test('locks page scroll while open and restores the position on close', async ({ page }) => {
+  test('opens as a native modal: scroll is contained, the page is inert and position survives close', async ({
+    page,
+  }) => {
     await openHome(page);
     await page.evaluate(() => scrollTo(0, 500));
     await page.waitForTimeout(100);
     const before = await page.evaluate(() => scrollY);
     await openDialog(page);
 
-    expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('hidden');
-    expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+    const overlay = page.locator(OVERLAY);
+    expect(await overlay.evaluate((node) => node.matches(':modal'))).toBe(true);
+    expect(await overlay.evaluate((node) => (node as HTMLDialogElement).open)).toBe(true);
+    // Top layer makes the page behind the dialog inert: focus cannot leave.
     expect(
-      await page.evaluate(() =>
-        (document.querySelector('.oe-content-frame') as HTMLElement).hasAttribute('inert'),
-      ),
-    ).toBe(true);
+      await page.evaluate(() => {
+        const trigger = document.querySelector('open-search .oe-search-trigger') as HTMLElement;
+        trigger.focus();
+        return trigger === document.activeElement;
+      }),
+    ).toBe(false);
 
     await page.mouse.move(1200, 600);
     await page.mouse.wheel(0, 600);
@@ -47,12 +53,15 @@ test.describe('search dialog modal contract', () => {
 
     await page.keyboard.press('Escape');
     await expect(page.locator(OVERLAY)).toBeHidden();
+    expect(await overlay.evaluate((node) => (node as HTMLDialogElement).open)).toBe(false);
     expect(await page.evaluate(() => scrollY)).toBe(before);
+    // The controller no longer installs an inline overflow lock on html/body.
     expect(
-      await page.evaluate(() =>
-        (document.querySelector('.oe-content-frame') as HTMLElement).hasAttribute('inert'),
-      ),
-    ).toBe(false);
+      await page.evaluate(() => [
+        document.documentElement.style.overflow,
+        document.body.style.overflow,
+      ]),
+    ).toEqual(['', '']);
     await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeFocused();
   });
 

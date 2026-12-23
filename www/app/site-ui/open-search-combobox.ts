@@ -10,6 +10,7 @@ import {
   IDS,
   input,
   overlay,
+  overlayOpen,
   searchLocale,
   showMessage,
   type PagefindModule,
@@ -162,10 +163,9 @@ export function connectSearchRuntime(
     onOpenChange(details) {
       const target = overlay(host);
       if (details.open) {
-        if (target) target.hidden = false;
         // Keep the existing idle hint to avoid disturbing keyboard focus.
         if ((input(host)?.value.trim().length ?? 0) >= 2) runSearch();
-      } else if (target && !target.hidden) {
+      } else if (target?.open) {
         onClose(host);
       }
     },
@@ -374,12 +374,12 @@ export function connectSearchRuntime(
       await module.options?.({ ranking: { metaWeights: { title: 25 } } });
       if (disposed) return;
       pagefind = module;
-      if (overlay(host)?.hidden !== false) return;
+      if (!overlayOpen(host)) return;
       runSearch();
     } catch {
       if (disposed) return;
       loaded = false;
-      if (overlay(host)?.hidden !== false) return;
+      if (!overlayOpen(host)) return;
       console.warn('[open-search] search index missing — run pnpm --dir www run pagefind');
       showEmpty(copy().indexMissing);
     }

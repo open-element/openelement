@@ -581,3 +581,93 @@ test('error lookup finds known codes inside logs and lets readers choose among m
   await page.keyboard.press('Enter');
   await expect(diagnostic).toBeFocused();
 });
+
+test.describe('registry lookup — HTML-first GET fallback', () => {
+  for (const { path, name, query, row, fallback, hash } of [
+    {
+      path: '/reference/',
+      name: 'Find an exported symbol',
+      query: 'definePage',
+      row: '#api-router-root-definePage',
+      fallback: /Filtering needs JavaScript\. This page lists every export below/u,
+      hash: '#api-reference',
+    },
+    {
+      path: '/zh/reference/',
+      name: '查找导出的符号',
+      query: 'definePage',
+      row: '#api-router-root-definePage',
+      fallback: /交互式筛选需要 JavaScript。下方已列出全部导出项/u,
+      hash: '#api-reference',
+    },
+    {
+      path: '/errors/',
+      name: 'Find an error code',
+      query: 'OEC9000',
+      row: '#OEC9000',
+      fallback: /Filtering needs JavaScript\. Every error code is listed below/u,
+      hash: '#error-codes',
+    },
+    {
+      path: '/zh/errors/',
+      name: '查找错误码',
+      query: 'OEC9000',
+      row: '#OEC9000',
+      fallback: /交互式筛选需要 JavaScript。下方已列出全部错误码/u,
+      hash: '#error-codes',
+    },
+  ] as const) {
+    test(`the GET form is visible and lands on the server-rendered registry without JavaScript on ${path}`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({ javaScriptEnabled: false });
+      const page = await context.newPage();
+      try {
+        await page.goto(path);
+        const form = page.locator('open-registry-lookup form');
+        await expect(form).toBeVisible();
+        await expect(form).not.toHaveAttribute('hidden', '');
+        await expect(form).toHaveAttribute('method', 'get');
+        await expect(form).toHaveAttribute('action', `${path}${hash}`);
+        await expect(page.getByText(fallback)).toBeVisible();
+        const lookup = page.getByRole('searchbox', { name });
+        await expect(lookup).toBeVisible();
+        await lookup.focus();
+        await page.keyboard.type(query);
+        await lookup.press('Enter');
+        await page.waitForURL(
+          (url) => url.pathname === path && url.searchParams.get('q') === query,
+        );
+        expect(new URL(page.url()).hash).toBe(hash);
+        // The complete server-rendered registry is the no-JS fallback response.
+        await expect(page.locator(row)).toBeVisible();
+        await expect(page.locator('#registry-results li')).toHaveCount(0);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test('the enhanced lookup seeds from ?q= and hides the no-JS hint', async ({ page }) => {
+    await page.goto('/reference/?q=definePage');
+    const form = page.locator('open-registry-lookup form');
+    await expect(form).toBeVisible();
+    await expect(form).not.toHaveAttribute('hidden', '');
+    const lookup = page.getByRole('searchbox', { name: 'Find an exported symbol' });
+    await expect(lookup).toHaveValue('definePage');
+    await expect(form.getByRole('link', { name: /definePage/u }).first()).toBeVisible();
+    await expect(page.locator('.registry-fallback-hint')).toBeHidden();
+  });
+
+  test('the enhanced error lookup seeds from ?q= and keeps the native search box', async ({
+    page,
+  }) => {
+    await page.goto('/errors/?q=OEC9000');
+    const lookup = page.getByRole('searchbox', { name: 'Find an error code' });
+    await expect(lookup).toHaveValue('OEC9000');
+    await expect(
+      page.locator('#registry-results').getByRole('link', { name: 'OEC9000' }),
+    ).toBeVisible();
+    await expect(page.locator('.registry-fallback-hint')).toBeHidden();
+  });
+});
