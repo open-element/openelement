@@ -113,10 +113,8 @@ export async function respond(
   // `(request, route, next) => Response`. This probe has no router of its own
   // and the page needs no route params, so hand it the route context a host
   // would supply and a fallthrough next the standalone page handler never uses.
-  const response = await handler(
-    request,
-    { url, params: {}, searchParams: url.searchParams },
-    async () => new Response(null, { status: 404 }),
+  const response = await handler(request, { url, params: {}, searchParams: url.searchParams }, () =>
+    Promise.resolve(new Response(null, { status: 404 })),
   );
   return { response, reason };
 }
