@@ -41,8 +41,10 @@ to follow the `latest` tag. `1.0.0-beta.1` is published under `latest` and
   `createPageHandler`, no Hono import). `showcase` and `oros` are unchanged.
 - `lit-quote` and `mixed-quote` use the thin default (`toFetchHandler(app)` +
   `toHonoHandler(createPageHandler(...))`); `cloudbase-orders` and
-  `worker-orders` remain pure fetch examples. All examples remain manual
-  acceptance inputs, not part of the release gate.
+  `worker-orders` remain pure fetch examples. `standalone-vite` is covered by
+  an automated production-build gate
+  (`packages/compiler/__tests__/standalone-vite-example.test.ts`); the other
+  six examples remain manual acceptance inputs.
 
 ### HTML, UI and delivery
 
@@ -60,21 +62,37 @@ to follow the `latest` tag. `1.0.0-beta.1` is published under `latest` and
   repeat-safe for screen readers and the status returns to rest with the
   visible label. Search inputs opt out of autocorrection and use
   `enterkeyhint="search"`.
+- The search dialog is the native modal `<dialog>` itself, with native top
+  layer, inert page, Escape/cancel, focus return and `closedby="any"` light
+  dismiss (plus a pointer fallback for engines without `closedBy`); initial
+  focus uses `autofocus` with a reopen fallback, and scroll containment uses
+  `overscroll-behavior` on `:modal` and `::backdrop` instead of a root
+  overflow lock. Manual focus trapping, close-focus handoff and Escape
+  interception were removed, keeping one-shot focus protection while the
+  combobox runtime lands.
 
 ### Release and tooling
 
-- Repository tooling was cut from 47,089 to 10,178 lines while keeping the
-  release chain (pack/publish, publint + attw artifact checks, starter smoke),
-  seams, examples, public-interface snapshot and markdown lint. Generic
-  one-off validators were retired; docs links are maintained by hand with
-  markdownlint.
+- Repository tooling is 12,947 lines after the cuts (from 47,089) and the
+  final release helpers, while keeping the release chain (pack/publish,
+  publint + attw artifact checks, starter smoke), seams, examples,
+  public-interface snapshot and markdown lint. Generic one-off validators
+  were retired; docs links are maintained by hand with markdownlint.
+- Release ledger and catalog have single sources of truth:
+  `www/content/releases.json` is generated from
+  `docs/release/release-state.json`, `tools/release/sync-registry-state.ts`
+  refreshes only the registry blocks, verification date and
+  `latestPrerelease` from read-only npm dist-tag queries (`--check` reports
+  drift), and `tools/release/stamp-release-version.ts` mechanically writes
+  version stamps and README preview lines from the target version.
 - Release publishing now requires `refs/heads/main` and an exact checked-out
   SHA, uses a digest-bound surface check, restores subset dependency-closure
   checks, advances both `latest` and the channel dist-tag (alpha for
   `1.0.0-alpha.x`, beta for `1.0.0-beta.x`) with a downgrade guard, and
   uploads a receipt on success. Refreshing the release ledger from npm
-  read-back and creating the GitHub Release/tag remain manual owner
-  follow-ups; `www/content/releases.json` is generated from the ledger.
+  read-back (`sync-registry-state.ts --write`) and creating the GitHub
+  Release/tag remain manual owner follow-ups; `www/content/releases.json` is
+  generated from the ledger.
 
 ### Upgrading from Alpha20
 
@@ -86,9 +104,11 @@ to follow the `latest` tag. `1.0.0-beta.1` is published under `latest` and
   they want the thin default. Nitro route shims should call the generated
   default export with `(event.req, env, event.platform)`.
 - The alpha-era local `version-bump` and consumer-matrix scripts are retired;
-  release version prep is the explicit steps recorded for the release
-  (`docs/release/release-state.json` `sourceVersion`/`activeTarget` plus package
-  manifests and `packages/create/src/version.ts`).
+  release version prep uses
+  `tools/release/stamp-release-version.ts <version> --write` (dry-run by
+  default) to write the manifests, `packages/create/src/version.ts`,
+  `docs/release/release-state.json` `sourceVersion`/`activeTarget`/`maturity`
+  and README source-preview lines in one pass.
 
 Oros has its own version and [release notes](./oros/CHANGELOG.md).
 
