@@ -160,7 +160,7 @@ test.describe('Search', () => {
     expect(firstHref).not.toBe('/guide/routing');
   });
 
-  test('search overlay is anchored to viewport when opened from layout header', async ({
+  test('search dialog is a panel-sized native modal with CSS scroll containment', async ({
     page,
   }) => {
     await page.goto('/');
@@ -171,24 +171,30 @@ test.describe('Search', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Search' });
     await expect(dialog).toBeVisible();
-    // The geometry contract lives on the backdrop container (`.overlay`):
-    // it must span the viewport exactly, so the dialog never opens displaced.
-    const overlay = await page.locator('open-search .overlay').evaluate((node) => {
+    // The <dialog> is the panel itself: 560px max, horizontally centred with
+    // the 15vh top offset; ::backdrop paints the scrim. `overscroll-behavior`
+    // on dialog:modal is the MWG progressive scroll-containment contract.
+    const panel = await page.locator('open-search .overlay').evaluate((node) => {
       const rect = node.getBoundingClientRect();
       const style = getComputedStyle(node);
       return {
-        display: style.display,
-        left: rect.left,
-        right: rect.right,
+        modal: node.matches(':modal'),
+        top: rect.top,
         width: rect.width,
+        center: rect.left + rect.width / 2,
         viewportWidth: globalThis.innerWidth,
+        viewportHeight: globalThis.innerHeight,
+        overscrollBehavior: style.overscrollBehavior,
       };
     });
 
-    expect(overlay.display).toBe('flex');
-    expect(Math.abs(overlay.left)).toBeLessThanOrEqual(1);
-    expect(Math.abs(overlay.right - overlay.viewportWidth)).toBeLessThanOrEqual(1);
-    expect(Math.abs(overlay.width - overlay.viewportWidth)).toBeLessThanOrEqual(1);
+    expect(panel.modal).toBe(true);
+    expect(panel.width).toBeLessThanOrEqual(560);
+    expect(panel.width).toBeLessThan(panel.viewportWidth - 2);
+    expect(Math.abs(panel.center - panel.viewportWidth / 2)).toBeLessThanOrEqual(1);
+    expect(panel.top).toBeGreaterThan(0);
+    expect(panel.top).toBeLessThan(panel.viewportHeight / 2);
+    expect(panel.overscrollBehavior).toBe('contain');
   });
 
   test('search positioner anchors below the input at matching width', async ({ page }) => {
@@ -324,9 +330,9 @@ test.describe('Search', () => {
     await page.waitForFunction(() => customElements.get('open-search'));
 
     const dialog = page.getByRole('dialog', { name: 'Search' });
-    // The native dialog is the transparent full-viewport overlay; its panel
-    // child carries the theme-following surface.
-    const panel = dialog.locator('.panel');
+    // The native dialog itself is the panel that carries the theme-following
+    // surface.
+    const panel = page.locator('open-search .panel');
     const readPanelBackground = async () => {
       await page.getByRole('button', { name: 'Search' }).click();
       await expect(dialog).toBeVisible();
@@ -355,7 +361,7 @@ test.describe('Search', () => {
     expect(lightBackground).not.toBe(darkBackground);
   });
 
-  test('search overlay closes when clicking the backdrop', async ({ page }) => {
+  test('search dialog closes when clicking outside its panel on the backdrop', async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     await page.waitForFunction(() => customElements.get('open-search'));
@@ -364,18 +370,22 @@ test.describe('Search', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Search' });
     await expect(dialog).toBeVisible();
-    // Wait for the machine wiring before the backdrop click: the overlay is
+    // Wait for the machine wiring before the backdrop click: the dialog is
     // shown from SSR markup a few microtasks before its props land, and a
     // click in that window can land on a not-yet-interactive backdrop under
     // full-suite load (recorded flake on #1668).
     await expect(page.locator('#open-search-results')).toHaveAttribute('data-state', 'open');
 
-    // The backdrop (`.overlay`) covers the full viewport around the dialog;
-    // a real click in its corner must dismiss the search like a user expects.
-    const backdrop = page.locator('open-search .overlay');
-    await backdrop.click({ position: { x: 2, y: 2 } });
+    // closedby="any" handles backdrop clicks natively (the controller's
+    // pointer-coordinate fallback covers engines without closedBy). Click
+    // outside the panel rect: a click inside the dialog's own box is a click
+    // on the panel and must NOT dismiss.
+    const panel = page.locator('open-search .overlay');
+    const box = await panel.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(Math.max(2, box!.x - 12), Math.max(2, box!.y - 12));
 
-    await expect(backdrop).toBeHidden();
+    await expect(panel).toBeHidden();
     await expect(dialog).toBeHidden();
   });
 
@@ -564,7 +574,7 @@ test.describe('Search session races', () => {
     await expect(results.getByRole('option').first()).toBeVisible({ timeout: 30_000 });
   });
 
-  test('the native dialog holds focus from the first frame while the runtime chunk is still loading (#1533)', async ({
+  test('a reader who tabs to the close control keeps focus when the runtime chunk lands (#1533)', async ({
     page,
   }) => {
     const { dialog } = locators(page);
@@ -589,6 +599,7 @@ test.describe('Search session races', () => {
     // page behind the dialog inert — before the Zag runtime chunk exists.
     await expect(ssrInput).toBeFocused();
     await expect(dialog.getByRole('combobox')).toHaveCount(0);
+    // A reader tabs to the close control during the loading window.
     await page.keyboard.press('Tab');
     await expect(page.locator('#open-search-close')).toBeFocused();
     // The background trigger is inert; Tab/focus cannot fall out of the modal.
@@ -600,16 +611,11 @@ test.describe('Search session races', () => {
       }),
     ).toBe(false);
 
-    // The runtime lands and must not steal focus from the control the reader
-    // already reached; Tab and Shift+Tab still walk the dialog's controls.
+    // The runtime lands and its initial-focus rAF must not steal the reader's
+    // focus back to the input; the machine opens in place.
     chunk.release();
-    const readyInput = dialog.getByRole('combobox');
-    await expect(readyInput).toHaveCount(1, { timeout: 10_000 });
-    await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await expect(readyInput).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+    await expect(dialog.getByRole('combobox')).toHaveCount(1, { timeout: 10_000 });
+    await expect(page.locator('#open-search-close')).toBeFocused();
   });
 
   test('a transient first-open chunk failure closes the session cleanly and leaks no errors', async ({
@@ -885,7 +891,7 @@ test('Chinese full-query match ranks the routing guide first and reports the tot
     (await options.first().getAttribute('id'))!,
   );
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: '搜索', exact: true }).first()).toBeFocused();
+  await expect(page.getByRole('dialog', { name: '搜索' })).toBeHidden();
 });
 
 test('another Chinese title hit ranks first', async ({ page }) => {

@@ -99,7 +99,7 @@ test('v0.27.0 regression: the search overlay is a native closed dialog whose bac
     const html = readPage(page);
     // The search overlay is a native top-layer <dialog>; the SSR document
     // ships it closed (showModal enables it) so no page renders an open modal.
-    const dialog = /<dialog[^>]*\bclass="overlay"[^>]*>/.exec(html)?.[0];
+    const dialog = /<dialog[^>]*\bclass="overlay\b[^"]*"[^>]*>/.exec(html)?.[0];
     expect(dialog, `native search dialog missing in ${page}`).toBeTruthy();
     expect(dialog, `search dialog must be closed at SSR in ${page}`).not.toMatch(
       /\sopen(?:=|\s|>)/,

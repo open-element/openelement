@@ -27,16 +27,13 @@ needs `actions: read` in addition to `contents: read`. The guard runs
 preinstalled `gh api --paginate --slurp` CLI) and fails
 closed unless GitHub reports an `autoflow-ci.yml` `workflow_dispatch` run whose
 head is exactly that 40-character SHA, whose run conclusion is `success`, and
-whose nine full-qualification job names all concluded `success`:
-
-- `sha-guard`
-- `lint`, `test`, `e2e`, `pack`
-- `e2e-full (site-e2e)`, `e2e-full (fixture-gates)`
-- `bfcache`, `fresh-install`
-
-A failed job rerun to success in the same run is accepted because the run and
-job conclusions are then `success`; cancelled, failed, skipped or API-error
-cases are refused. The `release` job needs `qualification-guard` and requires
+whose full-qualification job instances — the canonical
+`REQUIRED_QUALIFICATION_JOBS` list in `tools/release/qualification-evidence.ts`,
+kept in contract with `autoflow-ci.yml` by the tool's static workflow test —
+all concluded `success`. A failed job rerun to success in the same run is
+accepted because the run and job conclusions are then `success`; cancelled,
+failed, skipped or API-error cases are refused. The `release` job needs
+`qualification-guard` and requires
 its result to be `success`. Evidence is keyed to the candidate SHA, not to a
 branch: a PR-head qualification does not qualify a different merge/main SHA.
 The exact-main-SHA requirement is unchanged.
@@ -89,11 +86,16 @@ instead of becoming site/test surprises.
   verification overlaps publint/attw in places. Each retained tool is kept for
   a project-specific gap; no line-count target is enforced.
 - **Post-publish bookkeeping stays manual.** The release workflow publishes npm
-  tarballs and uploads a success receipt only. Updating
-  `docs/release/release-state.json` (registry blocks + `latestPrerelease`) from
-  npm read-back, then regenerating `www/content/releases.json` + site content
-  with `pnpm run generate:all` (never hand-editing the catalog), and creating
-  the GitHub Release/tag are deliberate owner follow-ups.
+  tarballs and uploads a success receipt only; there is no CI registry sync.
+  After publish, the owner runs
+  `node tools/release/sync-registry-state.ts --write` (read-only
+  `npm view <pkg> dist-tags --json` read-back; `--check` reports per-package
+  drift without writing) to refresh only the ledger's
+  registry blocks, `registry.verifiedAt` and `latestPrerelease` (preserving
+  `sourceVersion`/`activeTarget`/`maturity`) and regenerate
+  `www/content/releases.json` via the exported catalog generator, then runs
+  `pnpm run generate:all` for the remaining site content (never hand-edit the
+  catalog). Creating the GitHub Release/tag remains a manual follow-up.
 - **Known residual limitations.** A rare Firefox `page.evaluate` stall in the
   `fixture-gates` document-scope combobox test (60s, once on 2026-12-22) was
   not reproducible in 300+ local iterations or repeated Firefox runs; the
@@ -104,6 +106,26 @@ instead of becoming site/test surprises.
   downgrade protection is npm's; the custom read-before-write guard covers only
   extra channel tags (`alpha`/`beta`/`rc`). Hosted headers/stream retention,
   cloud acceptance and hosted rollback remain unverified.
+
+## Retirement conditions for the lean helpers
+
+- `stamp-release-version.ts`, `sync-registry-state.ts` and
+  `generate-releases-catalog.ts` retire when an upstream release workflow
+  (for example Changesets/Release Please plus npm trusted publishing or a
+  registry read-back API) covers the same single-source stamping, read-back
+  and catalog projection. Keep only the OpenElement-specific policy checks.
+- `qualification-evidence.ts`/`qualification-guard` retire when the release
+  workflow can require and read a same-SHA full-qualification status directly
+  (or a co-located evidence job replaces the `gh` query). The exact-job
+  contract and fail-closed guard stay until then.
+- `check-release-consistency.ts` retires when every stamp is generated from
+  release-state instead of checked as an unavoidable copy (its header lists
+  the generated versus guarded records).
+- The search runtime's one-shot post-load focus restoration retires when the
+  combobox runtime no longer schedules initial focus on open (or exposes an
+  open entry without focus); native `<dialog>` now owns top layer, inertness,
+  Escape/cancel, focus return and light dismiss (no manual trap, root overflow
+  lock or close-focus handoff remains).
 
 ## Consequences
 

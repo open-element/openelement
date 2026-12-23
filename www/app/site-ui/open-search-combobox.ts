@@ -89,10 +89,7 @@ function toHit(hit: PagefindResultData, query: string, locale: string): SearchHi
   };
 }
 
-export function connectSearchRuntime(
-  host: SearchHost,
-  onClose: (host: SearchHost) => void,
-): SearchRuntime {
+export function connectSearchRuntime(host: SearchHost): SearchRuntime {
   // One runtime per connection. Closing keeps the index, teardown retires it.
   let pagefind: PagefindModule | undefined;
   let loaded = false;
@@ -161,12 +158,9 @@ export function connectSearchRuntime(
     onFocusOutside: keepPanelOpen,
     onInteractOutside: keepPanelOpen,
     onOpenChange(details) {
-      const target = overlay(host);
       if (details.open) {
         // Keep the existing idle hint to avoid disturbing keyboard focus.
         if ((input(host)?.value.trim().length ?? 0) >= 2) runSearch();
-      } else if (target?.open) {
-        onClose(host);
       }
     },
   }));
@@ -443,6 +437,68 @@ export function connectSearchRuntime(
 
   const runtime: SearchRuntime = {
     open() {
+      const doc = host.ownerDocument;
+      const field = input(host);
+      const dialog = overlay(host);
+      const panel = host.querySelector('.panel');
+      // Zag's OPEN schedules one rAF that focuses the input. Track the latest
+      // control the reader reaches before that frame; when the machine focus
+      // lands, restore once. A Tab key's own focus change lands synchronously
+      // before its microtask clears keyboardTab, while Zag's rAF runs later.
+      let moved: HTMLElement | null =
+        doc.activeElement instanceof HTMLElement &&
+        doc.activeElement !== field &&
+        panel?.contains(doc.activeElement)
+          ? doc.activeElement
+          : null;
+      let pointerDown = false;
+      let keyboardTab = false;
+      const cleanup = (): void => {
+        globalThis.clearTimeout(timeout);
+        dialog?.removeEventListener('focusin', onFocusIn, true);
+        dialog?.removeEventListener('pointerdown', onPointerDown, true);
+        dialog?.removeEventListener('keydown', onKeyDown, true);
+      };
+      const onPointerDown = (): void => {
+        pointerDown = true;
+        queueMicrotask(() => {
+          pointerDown = false;
+        });
+      };
+      const onKeyDown = (event: KeyboardEvent): void => {
+        if (event.key !== 'Tab') return;
+        keyboardTab = true;
+        queueMicrotask(() => {
+          keyboardTab = false;
+        });
+      };
+      const onFocusIn = (event: FocusEvent): void => {
+        if (disposed || !overlayOpen(host) || !(event.target instanceof HTMLElement)) return;
+        if (event.target !== field) {
+          moved = event.target;
+          return;
+        }
+        if (pointerDown || keyboardTab) {
+          cleanup();
+          return;
+        }
+        if (moved?.isConnected) {
+          const back = moved;
+          moved = null;
+          cleanup();
+          back.focus({ preventScroll: true });
+        }
+      };
+      dialog?.addEventListener('focusin', onFocusIn, true);
+      dialog?.addEventListener('pointerdown', onPointerDown, true);
+      dialog?.addEventListener('keydown', onKeyDown, true);
+      const timeout = globalThis.setTimeout(cleanup, 1500);
+      globalThis.requestAnimationFrame(() => {
+        if (!disposed && overlayOpen(host) && moved?.isConnected && doc.activeElement === field) {
+          cleanup();
+          moved.focus({ preventScroll: true });
+        }
+      });
       machine.send({ type: 'OPEN' });
       sync();
     },

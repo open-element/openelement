@@ -22,130 +22,52 @@ interface SearchState {
    * invalidates everything scheduled by earlier sessions.
    */
   openSequence: number;
-  /**
-   * The element that opened the dialog: focus returns here on dismissal
-   * (P2 audit D3 — Escape/backdrop/result close must not drop focus on body).
-   */
-  returnFocus: HTMLElement | null;
   removeRecoveryTrigger: (() => void) | null;
-  /**
-   * The short-lived open-focus guard (see openSearch): removed on close so a
-   * previous session's remembered control can never pull focus off the field
-   * when the dialog is reopened inside the guard window.
-   */
-  focusGuard: (() => void) | null;
-  /**
-   * Native `<dialog>` makes the page inert and owns the top layer, Escape and
-   * focus return, but engines disagree on whether Tab wraps inside it. Keep
-   * an explicit visible-control cycle so keyboard focus reaches the recovery
-   * controls consistently in Chromium, Firefox and WebKit.
-   */
-  tabWrap: ((event: KeyboardEvent) => void) | null;
-  /**
-   * Firefox and WebKit still let wheel/PageDown scroll the document behind a
-   * modal dialog despite `overscroll-behavior`. Lock document scrolling for
-   * the session and restore the exact position on dismissal.
-   */
-  scrollLock: {
-    scrollX: number;
-    scrollY: number;
-    htmlOverflow: string;
-    bodyOverflow: string;
-    bodyPaddingRight: string;
-  } | null;
+  /** Light-dismiss pointer fallback, installed only where `closedBy` is missing. */
+  removeLightDismiss: (() => void) | null;
+  /** One cleanup per opened dialog: the close event must not repeat it. */
+  closeHandled: boolean;
 }
 
 const states = new WeakMap<SearchHost, SearchState>();
 const searchOpenIntent = Symbol.for(SEARCH_OPEN_INTENT_KEY);
 type SearchBootHost = SearchHost & { [searchOpenIntent]?: true };
 
-/** True only while the Tab cycle is synchronously focusing a control. */
-let cyclingTabFocus = false;
-
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function isVisible(element: HTMLElement): boolean {
-  if (element.getClientRects().length === 0) return false;
-  return element.ownerDocument.defaultView?.getComputedStyle(element).visibility !== 'hidden';
-}
-
-function lockScroll(host: SearchHost, state: SearchState): void {
-  if (state.scrollLock) return;
-  const doc = host.ownerDocument;
-  const win = doc.defaultView;
-  const root = doc.documentElement;
-  const body = doc.body;
-  const lock = {
-    scrollX: win?.scrollX ?? 0,
-    scrollY: win?.scrollY ?? 0,
-    htmlOverflow: root.style.overflow,
-    bodyOverflow: body?.style.overflow ?? '',
-    bodyPaddingRight: body?.style.paddingRight ?? '',
-  };
-  if (body) {
-    const bar = Math.max(0, (win?.innerWidth ?? 0) - root.clientWidth);
-    if (bar > 0) {
-      const current = Number.parseFloat(win?.getComputedStyle(body).paddingRight ?? '') || 0;
-      body.style.paddingRight = `${current + bar}px`;
-    }
-    body.style.overflow = 'hidden';
-  }
-  root.style.overflow = 'hidden';
-  state.scrollLock = lock;
-}
-
-function unlockScroll(host: SearchHost, state: SearchState): void {
-  const lock = state.scrollLock;
-  if (!lock) return;
-  state.scrollLock = null;
-  const doc = host.ownerDocument;
-  const win = doc.defaultView;
-  doc.documentElement.style.overflow = lock.htmlOverflow;
-  if (doc.body) {
-    doc.body.style.overflow = lock.bodyOverflow;
-    doc.body.style.paddingRight = lock.bodyPaddingRight;
-  }
-  win?.scrollTo(lock.scrollX, lock.scrollY);
-}
-
 /**
- * Cycle Tab through the visible dialog controls in DOM order, including the
- * empty-state suggestions and docs link. Capture-phase handling keeps the
- * combobox machine's Tab handler from dismissing the dialog mid-cycle.
+ * `closedby="any"` gives native backdrop light dismiss. Browsers without
+ * `HTMLDialogElement.closedBy` (Safari/WebKit today) get the dialog guide's
+ * pointer fallback: compare coordinates against the panel rect, not the event
+ * target (the dialog is also the target for its own padding and gaps), and
+ * require press and release outside so a selection drag ending on the
+ * backdrop does not dismiss.
  */
-function wrapTabFocus(host: SearchHost, event: KeyboardEvent): void {
-  if (event.key !== 'Tab') return;
-  const panel = host.querySelector<HTMLElement>('.panel');
-  if (!panel) return;
-  const focusable = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(isVisible);
-  if (focusable.length === 0) {
-    event.preventDefault();
-    return;
-  }
-  const active = host.ownerDocument.activeElement;
-  const current = active instanceof HTMLElement ? focusable.indexOf(active) : -1;
-  const nextIndex =
-    current === -1
-      ? event.shiftKey
-        ? focusable.length - 1
-        : 0
-      : event.shiftKey
-        ? (current - 1 + focusable.length) % focusable.length
-        : (current + 1) % focusable.length;
-  event.preventDefault();
-  event.stopPropagation();
-  cyclingTabFocus = true;
-  focusable[nextIndex]!.focus();
-  cyclingTabFocus = false;
-}
-
-/** The dialog's opener: the header trigger button (the island's `part=trigger`). */
-function searchTrigger(host: SearchHost): HTMLElement | null {
-  const trigger = host.querySelector<HTMLElement>('button[part="trigger"]');
-  if (trigger) return trigger;
-  const active = host.ownerDocument.activeElement;
-  return active instanceof HTMLElement ? active : null;
+function installLightDismissFallback(host: SearchHost): (() => void) | null {
+  if ('closedBy' in HTMLDialogElement.prototype) return null;
+  const dialog = overlay(host);
+  if (!dialog) return null;
+  let pressedOutside = false;
+  const outside = (event: PointerEvent): boolean => {
+    const rect = dialog.getBoundingClientRect();
+    return (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    );
+  };
+  const onPointerDown = (event: PointerEvent): void => {
+    pressedOutside = outside(event);
+  };
+  const onPointerUp = (event: PointerEvent): void => {
+    if (pressedOutside && outside(event)) dialog.close();
+    pressedOutside = false;
+  };
+  dialog.addEventListener('pointerdown', onPointerDown);
+  dialog.addEventListener('pointerup', onPointerUp);
+  return () => {
+    dialog.removeEventListener('pointerdown', onPointerDown);
+    dialog.removeEventListener('pointerup', onPointerUp);
+  };
 }
 
 // Reconnection replaces state; reopening advances the sequence.
@@ -163,7 +85,7 @@ function ensureRuntime(host: SearchHost): Promise<SearchRuntime> {
     if (states.get(host) !== state) {
       throw new Error('open-search host was uninstalled before its import resolved');
     }
-    const runtime = connectSearchRuntime(host, closeSearch);
+    const runtime = connectSearchRuntime(host);
     if (states.get(host) !== state) {
       runtime.teardown();
       throw new Error('open-search host was uninstalled while connecting');
@@ -188,21 +110,27 @@ export function installSearch(host: SearchHost): void {
   );
   let removeSuggestion: (() => void) | undefined;
   const openFromRecovery = (): void => {
-    if (recoveryTrigger) openSearch(host, recoveryTrigger);
+    if (recoveryTrigger) openSearch(host);
   };
+  // Only the documented Ctrl/Cmd+K shortcut is ours. Escape belongs to the
+  // native dialog's close request, but Zag's combobox captures Escape first
+  // for its popup; take it at window capture so the first Escape still closes
+  // the dialog (the dialog guide's component-Esc exception). Focus return
+  // belongs to the browser.
   const keydown = (event: KeyboardEvent): void => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-      event.preventDefault();
       const el = overlay(host);
       if (!el) return;
+      event.preventDefault();
       if (el.open) closeSearch(host);
       else openSearch(host);
     } else if (event.key === 'Escape' && overlayOpen(host)) {
-      // Close the whole dialog on the first Escape (the combobox machine would
-      // otherwise only dismiss its popup); prevent the UA's own cancel request
-      // so the controller owns the single close path.
-      event.preventDefault();
-      closeSearch(host);
+      // Let the native dialog's cancel request close the dialog; only keep
+      // the combobox popup handler from swallowing the same key first. Clear
+      // the session in the same turn so no close-frame reads stale searching
+      // fields; the native close event that follows is a no-op.
+      event.stopPropagation();
+      handleDialogClosed(host, true);
     }
   };
   const state: SearchState = {
@@ -210,7 +138,6 @@ export function installSearch(host: SearchHost): void {
     runtime: null,
     connectPromise: null,
     openSequence: 0,
-    returnFocus: null,
     removeRecoveryTrigger: recoveryTrigger
       ? () => {
           recoveryTrigger.hidden = true;
@@ -218,9 +145,8 @@ export function installSearch(host: SearchHost): void {
           removeSuggestion?.();
         }
       : null,
-    focusGuard: null,
-    tabWrap: null,
-    scrollLock: null,
+    removeLightDismiss: installLightDismissFallback(host),
+    closeHandled: false,
   };
   states.set(host, state);
   if (recoveryTrigger) {
@@ -254,20 +180,12 @@ export function uninstallSearch(host: SearchHost): void {
   if (!state) return;
   globalThis.removeEventListener('keydown', state.keydown, { capture: true });
   state.removeRecoveryTrigger?.();
-  state.focusGuard?.();
-  if (state.tabWrap) {
-    overlay(host)?.removeEventListener('keydown', state.tabWrap, true);
-    state.tabWrap = null;
-  }
-  unlockScroll(host, state);
+  state.removeLightDismiss?.();
   // An open native modal must not outlive its controller: closing removes the
   // top-layer `open` attribute so a reconnect re-claims the SSR markup.
   const target = overlay(host);
   if (target?.open) target.close();
-  const field = input(host);
-  if (field) field.value = '';
-  showMessage(host);
-  announce(host, '');
+  handleDialogClosed(host);
   // Teardown strips every machine-written attribute (the runtime owns that
   // contract): the compiled element runtime re-claims this markup if the
   // host re-connects, and the claim fails closed on any attribute the SSR
@@ -276,7 +194,7 @@ export function uninstallSearch(host: SearchHost): void {
   states.delete(host);
 }
 
-export function openSearch(host: SearchHost, opener = searchTrigger(host)): void {
+export function openSearch(host: SearchHost): void {
   const target = overlay(host);
   const state = states.get(host);
   if (!target || !state) return;
@@ -284,96 +202,24 @@ export function openSearch(host: SearchHost, opener = searchTrigger(host)): void
   // dialog is dismissed again before the queued handoff runs.
   delete (host as SearchBootHost)[searchOpenIntent];
   if (target.open || !target.isConnected) return;
-  // Bind the dismissal focus target to THIS open: the reader returns to the
-  // control that opened the dialog, even if focus has drifted since.
-  state.returnFocus = opener;
   state.openSequence++;
+  state.closeHandled = false;
   const sequence = state.openSequence;
-  // Native modal dialog: top layer, inert page, Escape/cancel, backdrop and
-  // focus return come from the platform. The controller adds the cross-engine
-  // Tab cycle below and the document scroll lock (overscroll-behavior alone
-  // still lets Firefox and WebKit scroll the page behind the modal).
-  lockScroll(host, state);
+  // showModal() brings the top layer, the inert page, Escape/cancel, the
+  // backdrop and focus return; the autofocus input is the initial focus.
   target.showModal();
-  // Restore an explicit, cross-engine Tab cycle inside the dialog. Native
-  // modal focus handling alone lets Chromium/Firefox jump to browser chrome
-  // from the last control and WebKit skip the close button from the field.
-  const tabWrap = (event: KeyboardEvent): void => wrapTabFocus(host, event);
-  state.tabWrap = tabWrap;
-  target.addEventListener('keydown', tabWrap, true);
+  // Engines apply `autofocus` on the first showModal() only; a reopened
+  // dialog would otherwise focus the dialog itself. Keep the documented
+  // initial-focus control (not a focus trap or a close-return override).
+  const initialField = input(host);
+  if (initialField && host.ownerDocument.activeElement !== initialField) {
+    initialField.focus({ preventScroll: true });
+  }
   // A close or reinstall can invalidate this session while the runtime loads.
   void ensureRuntime(host)
     .then((runtime) => {
       if (!isCurrentSession(host, state, sequence)) return;
-      const field = input(host);
-      // Zag focuses the field on the next frame. Respect a reader who already
-      // tabbed to another control, including on the first frame after opening.
-      const panel = host.querySelector<HTMLElement>('.panel');
-      // A reader may already have tabbed to a dialog control before the
-      // runtime landed. Seed the guard with it so the machine's open-focus
-      // cannot pull focus away from where they are.
-      const activeBefore = host.ownerDocument.activeElement;
-      let moved: HTMLElement | null =
-        activeBefore instanceof HTMLElement &&
-        activeBefore !== field &&
-        panel?.contains(activeBefore)
-          ? activeBefore
-          : null;
-      let fromPointer = false;
-      // Only the machine's immediate post-open focus may be redirected: after
-      // that window the reader's own Tab order (including wrapping back to the
-      // field) must win.
-      const guardExpiry = globalThis.setTimeout(() => {
-        moved = null;
-      }, 250);
-      const markPointer = (): void => {
-        fromPointer = true;
-        queueMicrotask(() => {
-          fromPointer = false;
-        });
-      };
-      const onPanelFocus = (event: FocusEvent): void => {
-        const target = event.target;
-        if (!(target instanceof HTMLElement) || !panel?.contains(target)) return;
-        if (target !== field) {
-          moved = target;
-          return;
-        }
-        if (fromPointer || cyclingTabFocus) {
-          // The reader focused the field themselves (click or Tab cycle).
-          moved = null;
-          return;
-        }
-        if (moved?.isConnected) {
-          const back = moved;
-          // One restore only: the machine focuses the field once per open,
-          // and a later intentional Tab back to the field must not be undone.
-          moved = null;
-          back.focus({ preventScroll: true });
-        }
-      };
-      const removeGuard = (): void => {
-        globalThis.clearTimeout(guardExpiry);
-        panel?.removeEventListener('pointerdown', markPointer, true);
-        panel?.removeEventListener('click', markPointer, true);
-        panel?.removeEventListener('focusin', onPanelFocus, true);
-        if (state.focusGuard === removeGuard) state.focusGuard = null;
-      };
-      state.focusGuard?.();
-      state.focusGuard = removeGuard;
-      panel?.addEventListener('pointerdown', markPointer, true);
-      panel?.addEventListener('click', markPointer, true);
-      panel?.addEventListener('focusin', onPanelFocus, true);
-      // Open the machine only after the focus guard is listening, so both a
-      // synchronous and a next-frame Zag focus are restored.
       runtime.open();
-      // showModal() already focuses the autofocus field. Only fall back to it
-      // when focus is not already on a control inside the dialog: moving focus
-      // must never pull a reader back from a control they reached themselves.
-      const active = host.ownerDocument.activeElement;
-      if (!(active instanceof HTMLElement && panel?.contains(active))) {
-        field?.focus({ preventScroll: true });
-      }
     })
     .catch(() => {
       // This session's load failed: close/reset so the dialog never hangs
@@ -386,48 +232,35 @@ export function openSearch(host: SearchHost, opener = searchTrigger(host)): void
 
 export function closeSearch(host: SearchHost): void {
   const target = overlay(host);
-  const state = states.get(host);
-  // Whether this close actually dismissed an open dialog: the failure path
-  // below can call closeSearch for a dialog that never opened, and that path
-  // must not yank focus.
-  const wasOpen = target?.open === true;
-  // Close the native dialog first: the combobox's setOpen(false) continuation
-  // sees a closed dialog and does not re-enter this function.
-  if (target?.open) target.close();
-  if (state?.tabWrap) {
-    target?.removeEventListener('keydown', state.tabWrap, true);
-    state.tabWrap = null;
+  if (target?.open) {
+    // close() hides the top-layer dialog synchronously; clean the session in
+    // the same turn so a queued fragment cannot observe closed-dialog state.
+    // The later `close` event is then a no-op (handleDialogClosed is once).
+    target.close();
+    handleDialogClosed(host);
+    return;
   }
-  const field = input(host);
-  if (field) field.value = '';
-  // Invalidate every open/focus/load continuation captured before this
-  // close. The pending module import itself may finish and be reused — only
-  // the continuations are dropped.
-  if (state) state.openSequence++;
-  state?.focusGuard?.();
-  if (state) unlockScroll(host, state);
-  // The runtime may not be connected yet (Escape racing the first open); the
-  // field + message reset below is the full close for that window.
-  state?.runtime?.close();
-  showMessage(host);
-  announce(host, '');
-  state?.runtime?.syncHits([]);
-  // Modal focus restoration (P2 audit D3, APG dialog pattern): a dismissal —
-  // Escape, backdrop click, result click — returns the reader to the control
-  // that opened the dialog instead of stranding focus on <body>.
-  if (wasOpen && state?.returnFocus) {
-    const returnFocus = state.returnFocus;
-    state.returnFocus = null;
-    if (returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
-  }
+  handleDialogClosed(host);
 }
 
-/** Backdrop dismissal, bound by the compiled view on the overlay. */
-export function closeSearchOnBackdrop(host: SearchHost, event: Event): void {
-  const inPanel = event
-    .composedPath()
-    .some((node) => node instanceof Element && node.classList.contains('panel'));
-  if (!inPanel) closeSearch(host);
+/**
+ * Reset the search session after the dialog has closed (close button, result
+ * click, Escape/cancel, `closedby` light dismiss, or the runtime's own
+ * dismissal). Bound by the compiled view's `onClose`; also reachable for
+ * error paths that never opened a dialog. A stale queued `close` event from a
+ * dialog that was already reopened must not clean the newer session.
+ */
+export function handleDialogClosed(host: SearchHost, force = false): void {
+  const state = states.get(host);
+  if (!state || state.closeHandled || (!force && overlayOpen(host))) return;
+  state.closeHandled = true;
+  state.openSequence++;
+  const field = input(host);
+  if (field) field.value = '';
+  state.runtime?.close();
+  showMessage(host);
+  announce(host, '');
+  state.runtime?.syncHits([]);
 }
 
 // Zag dispatches a click on the highlighted anchor for keyboard selection.

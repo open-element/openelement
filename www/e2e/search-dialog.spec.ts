@@ -1,9 +1,10 @@
 /**
- * Covers dialog dismissal, scroll lock, background inaccessibility, live
- * results, keyboard traversal of the empty state, and touch labels.
- * Search queries and result states are covered by search.spec.ts and
- * search-a11y-states.spec.ts.
+ * Covers dialog dismissal, the native modal contract, CSS scroll containment,
+ * background inaccessibility, live results, keyboard traversal of the empty
+ * state, and touch labels. Search queries and result states are covered by
+ * search.spec.ts and search-a11y-states.spec.ts.
  */
+import process from 'node:process';
 import { expect, test, type Page } from '@playwright/test';
 
 const OVERLAY = 'open-search .overlay';
@@ -22,8 +23,9 @@ async function openDialog(page: Page): Promise<void> {
 }
 
 test.describe('search dialog modal contract', () => {
-  test('opens as a native modal with a document scroll lock, an inert page and preserved scroll position', async ({
+  test('opens as a panel-sized native modal with CSS scroll containment and no root overflow lock', async ({
     page,
+    browserName,
   }) => {
     await openHome(page);
     await page.evaluate(() => scrollTo(0, 500));
@@ -34,6 +36,22 @@ test.describe('search dialog modal contract', () => {
     const overlay = page.locator(OVERLAY);
     expect(await overlay.evaluate((node) => node.matches(':modal'))).toBe(true);
     expect(await overlay.evaluate((node) => (node as HTMLDialogElement).open)).toBe(true);
+    // The <dialog> is the panel itself: it sits inside the viewport, stays
+    // <= 560px wide and is horizontally centred (no full-viewport wrapper).
+    const panel = await overlay.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      return {
+        width: rect.width,
+        left: rect.left,
+        right: rect.right,
+        viewportWidth: globalThis.innerWidth,
+      };
+    });
+    expect(panel.width).toBeLessThanOrEqual(560);
+    expect(panel.left).toBeGreaterThan(0);
+    expect(Math.abs((panel.left + panel.right) / 2 - panel.viewportWidth / 2)).toBeLessThanOrEqual(
+      1,
+    );
     // Top layer makes the page behind the dialog inert: focus cannot leave.
     expect(
       await page.evaluate(() => {
@@ -43,20 +61,45 @@ test.describe('search dialog modal contract', () => {
       }),
     ).toBe(false);
 
-    await page.mouse.move(1200, 600);
-    await page.mouse.wheel(0, 600);
-    await page.waitForTimeout(200);
-    expect(await page.evaluate(() => scrollY)).toBe(before);
-    await page.keyboard.press('PageDown');
-    await page.waitForTimeout(100);
-    expect(await page.evaluate(() => scrollY)).toBe(before);
+    // MWG progressive scroll containment: computed CSS declares the contract
+    // on dialog:modal and ::backdrop, and the root is never overflow-locked.
+    expect(await overlay.evaluate((node) => getComputedStyle(node).overscrollBehavior)).toBe(
+      'contain',
+    );
+    const backdrop = await page.evaluate(() => {
+      const dialog = document.querySelector('open-search dialog.overlay')!;
+      const style = getComputedStyle(dialog, '::backdrop');
+      return {
+        overflow: style.overflow,
+        overscrollBehavior: style.overscrollBehavior,
+        background: style.backgroundColor,
+      };
+    });
+    expect(backdrop.overflow).toBe('hidden');
+    expect(backdrop.overscrollBehavior).toBe('contain');
+    expect(backdrop.background).not.toBe('rgba(0, 0, 0, 0)');
+    expect(
+      await page.evaluate(() => [
+        document.documentElement.style.overflow,
+        document.body.style.overflow,
+      ]),
+    ).toEqual(['', '']);
+
+    // Where the engine enforces non-scrollable overscroll containment
+    // (Chromium today), wheel over the backdrop leaves the page in place.
+    // Firefox/WebKit may still scroll here: the guide treats this as
+    // progressive enhancement, not a root-lock requirement.
+    if (browserName === 'chromium') {
+      await page.mouse.move(10, 10);
+      await page.mouse.wheel(0, 600);
+      await page.waitForTimeout(200);
+      expect(await page.evaluate(() => scrollY)).toBe(before);
+    }
 
     await page.keyboard.press('Escape');
     await expect(page.locator(OVERLAY)).toBeHidden();
     expect(await overlay.evaluate((node) => (node as HTMLDialogElement).open)).toBe(false);
-    expect(await page.evaluate(() => scrollY)).toBe(before);
-    // The controller's document scroll lock is installed while open and
-    // released on close: html/body inline overflow returns to its prior state.
+    // No root overflow lock was installed while open or released on close.
     expect(
       await page.evaluate(() => [
         document.documentElement.style.overflow,
@@ -66,12 +109,17 @@ test.describe('search dialog modal contract', () => {
     await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeFocused();
   });
 
-  test('Tab wraps through the close control and the empty-state recovery controls', async ({
+  test('native focus order reaches the close control and the empty-state recovery controls', async ({
     page,
+    browserName,
   }) => {
     await openHome(page);
     await openDialog(page);
 
+    // Native focus order: autofocus field -> close button -> empty-state
+    // suggestions -> docs link. macOS WebKit leaves links out of plain Tab
+    // traversal; the platform's Option+Tab reaches the link there.
+    const toLink = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
     await page.keyboard.press('Tab');
     await expect(page.locator('#open-search-close')).toBeFocused();
     await page.keyboard.press('Tab');
@@ -80,10 +128,8 @@ test.describe('search dialog modal contract', () => {
     await expect(page.locator('.search-suggestion').nth(1)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.locator('.search-suggestion').nth(2)).toBeFocused();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(toLink);
     await expect(page.locator('.search-empty-docs')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('combobox', { name: 'Search documentation' })).toBeFocused();
     await expect(page.locator(OVERLAY)).toBeVisible();
   });
 

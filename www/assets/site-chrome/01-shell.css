@@ -43,43 +43,34 @@ open-search {
   }
 }
 
-/* The native modal dialog is the overlay. showModal() puts it in the top
- * layer (no z-index ride along), makes the page inert, owns Escape/close
- * requests and the backdrop, and returns focus. The controller adds the
- * cross-engine Tab cycle and the document scroll lock (Firefox and WebKit
- * still scroll the page behind the modal); the overscroll-behavior rules
- * below are extra containment, not the lock. The closed dialog keeps the
- * UA's display:none — do not set `display` on the base rule (the [open] rule
- * below is the only display switch). */
+/* The native modal <dialog> is the panel itself: showModal() supplies the
+ * top layer, the inert page, Escape/close requests, focus return and the
+ * ::backdrop scrim. No `display` is set on the closed dialog, so the UA's
+ * display:none stays the closed state. The sizing/position below keeps the
+ * old 560px panel centred with its 15vh top offset; ::backdrop paints the
+ * scrim. `overscroll-behavior` is the modern-web-guidance progressive
+ * containment contract for modal dialogs: it stops scroll chaining where
+ * engines enforce it on non-scrollable scroll containers (Safari/WebKit may
+ * still scroll the page behind the modal), so it is not a root overflow lock
+ * and the controller never writes html/body overflow. */
 open-search dialog.overlay {
-  position: fixed;
-  inset: 0;
   box-sizing: border-box;
-  width: 100vw;
-  height: 100vh;
+  width: min(560px, calc(100vw - 2rem));
   max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 15vh 0 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
-
-open-search dialog.overlay[open] {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
+  max-height: calc(100vh - 15vh - 1rem);
+  margin: 15vh auto auto;
+  padding: 0;
+  color: var(--color-foreground);
 }
 
 open-search dialog.overlay:modal {
   overscroll-behavior: contain;
 }
 
-/* The dialog scrim's ink: --scrim-ink is the site alias (www/site-css.css) of
- * a theme-invariant dark palette value — no role token is theme-invariant
- * dark. The top-layer ::backdrop paints the scrim; the dialog itself is a
- * transparent full-viewport flex box around the panel. */
+/* ::backdrop is not a scroll container by default, so it needs overflow:
+ * hidden before overscroll-behavior:contain has an effect. The scrim's ink is
+ * --scrim-ink (www/site-css.css): a theme-invariant dark palette alias, since
+ * no role token is theme-invariant dark. */
 open-search dialog.overlay::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
@@ -87,7 +78,7 @@ open-search dialog.overlay::backdrop {
   backdrop-filter: blur(18px);
 }
 
-/* S1: dark mode needs more than the light scrim. The page ground and the old
+/* S1: dark mode needs more than the light scrim. The page ground and the
  * panel were both near-black, so the 44% scrim left the page behind clearly
  * legible while the dialog itself vanished. The stronger scrim plus the raised
  * panel below put the dialog in front of the page instead of beside it. */

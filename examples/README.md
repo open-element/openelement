@@ -27,11 +27,11 @@ Open the URL printed by Vite. Edit [counter.tsx](./standalone-vite/counter.tsx) 
 
 ## Package versions and checks
 
-Standalone Vite uses the published Element and Compiler versions pinned in its package.json. Order editor and Quote use the [six local candidate archives](./quote/README.md); the other walkthroughs install the subset they need from the same pack run. Install the tarballs together so the app resolves one version throughout.
+Standalone Vite pins the published Element and Compiler versions in its package.json. Its gate (`packages/compiler/__tests__/standalone-vite-example.test.ts`) copies the example into a scratch project, links the workspace Element and Compiler packages in their place, runs its real Vite production build and asserts the emitted HTML and bundle; a browser click against the packed candidate archives remains a manual acceptance step. Order editor and Quote use the [six local candidate archives](./quote/README.md); the other walkthroughs install the subset they need from the same pack run. Install the tarballs together so the app resolves one version throughout.
 
 | Example | Release gate | Evidence |
 | --- | --- | --- |
-| `standalone-vite` | manual | Run the local Vite build and browser walkthrough against the packed candidate archives. |
+| `standalone-vite` | gated | `packages/compiler/__tests__/standalone-vite-example.test.ts` copies the example to a scratch project with workspace Element and Compiler, runs its real Vite production build, and asserts the emitted HTML and bundle. |
 | `mixed-quote` | manual | Run the local build and browser walkthrough against the packed candidate archives. |
 | `lit-quote` | manual | Run the local build and browser walkthrough against the packed candidate archives. |
 | `cloudbase-orders` | manual | Test the built Node handler, container inputs and account boundaries. |
