@@ -9,7 +9,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import ts from 'typescript';
 import { readPackage } from '../../../tools/lib/package-graph.ts';
 import {
@@ -135,13 +135,6 @@ const T_MINUS_CHILDREN_PAGE = [
   '',
 ].join('\n');
 
-let scratch: string | undefined;
-
-afterEach(() => {
-  if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
-  scratch = undefined;
-});
-
 /**
  * Type-check one authored pair. The child rides an OS tmpdir (never inside the
  * repo) so the parent's idiomatic `'./child.tsx'` specifier resolves through a
@@ -149,7 +142,8 @@ afterEach(() => {
  * the one the compiler's host resolver is handed below.
  */
 async function typeCheckPair(pageSource: string): Promise<EmittedModuleDiagnostic[]> {
-  scratch = mkdtempSync(join(tmpdir(), 'oe-tsx17-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'oe-tsx17-'));
+  onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
   writeFileSync(join(scratch, 'child.tsx'), CHILD_SOURCE);
   return typeCheckEmittedModule(pageSource, join(scratch, 'page.tsx'), {
     paths: await workspacePaths(),

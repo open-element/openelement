@@ -18,7 +18,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { serializeDiagnosticReport } from '@openelement/protocol/diagnostics';
-import { buildExitReport } from '../vite/internal/build-diagnostics.ts';
+import { buildExitReport } from '../vite/internal/build-records.ts';
 
 /** The channels the diagnostics flags opened for one CLI run. */
 export interface DiagnosticsChannels {

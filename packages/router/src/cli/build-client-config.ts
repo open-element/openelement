@@ -5,14 +5,11 @@
  * the build stage is unchanged, only its module boundary moved.
  */
 import type { InlineConfig, PluginOption } from 'vite';
-import { ISLAND_ACTIVATION_PREFIX } from '../vite/internal/ssg/document-island-catalogue.ts';
 import { REGISTER_ISLAND_RUNTIME_SPECIFIER } from '../vite/internal/ssg/entry-client-codegen.ts';
 import {
-  elementRuntimeChunkName,
   elementRuntimeSingleCopyPlugin,
   isDocumentServiceModule,
 } from '../vite/internal/element-runtime-chunk.ts';
-import { VITE_HELPER_CHUNK_NAME, viteHelperChunkName } from '../vite/internal/vite-helper-chunk.ts';
 import { packageIslandChunkName } from '../vite/client-asset-manifest.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
 import { type CompilerProject, compilerProjectOf } from '../vite/internal/compiler-project.ts';
@@ -25,7 +22,7 @@ import {
 import { serverRenderedStyleEdgesPlugin } from '../vite/internal/style-assets-server-edges.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import { CHUNK_SIZE_WARNING_LIMIT_KB } from '../vite/internal/paths.ts';
-import { VIRTUAL_CLIENT_ENTRY_ID } from './build-client-plugins.ts';
+import { RESOLVED_CLIENT_ENTRY_ID, VIRTUAL_CLIENT_ENTRY_ID } from './build-client-plugins.ts';
 import type { ClientBuildState } from './build-client-setup.ts';
 export type ViteBuildOptionsWithManifest = NonNullable<InlineConfig['build']> & {
   manifest?: boolean;
@@ -160,7 +157,9 @@ export function createClientBuildConfig(
         // file fetches its own JS through the native module graph; Vite keeps
         // the stylesheet dependencies independently of this JS-only filter.
         resolveDependencies: (_file, deps, { hostId }) =>
-          hostId.startsWith('islands/activate-') ? [] : deps,
+          hostId.startsWith('islands/client-') || hostId.startsWith('islands/activate-')
+            ? []
+            : deps,
       },
       rollupOptions: {
         // Workers have separate Rolldown options and no native HTMLElement.
@@ -168,56 +167,29 @@ export function createClientBuildConfig(
         input: { client: VIRTUAL_CLIENT_ENTRY_ID },
         output: {
           format: 'esm',
-          entryFileNames: (chunk) =>
-            chunk.facadeModuleId?.startsWith('\0' + ISLAND_ACTIVATION_PREFIX)
-              ? 'islands/[name]-[hash].js'
-              : 'islands/[name].js',
+          entryFileNames: 'islands/[name]-[hash].js',
           chunkFileNames: 'islands/[name]-[hash].js',
-          // B2 gap (a) is why the output uses `codeSplitting`, not
-          // `manualChunks`.
-          //
-          // Every rule below used to be a `manualChunks` function — the
-          // Rollup-compat shim — and that worked for as long as every
-          // module it had an opinion about was an ordinary resolved
-          // module. Vite's injected preload helper is not: it is created
-          // by Vite's NATIVE import-analysis plugin
-          // (`native:import-analysis-build`), and the compat shim does
-          // not re-home it. Measured, not inferred: `manualChunks` is
-          // called with `\0vite/preload-helper.js` and returns the helper
-          // chunk name, and the helper still lands in the island chunk —
-          // reproduced on the real www build and on a minimal
-          // one-entry/two-island repro. `codeSplitting` and
-          // `manualChunks` are mutually exclusive (specifying both
-          // silently discards `manualChunks`), so this is a migration of
-          // the one decision into the surface that can express all of
-          // it, never an addition beside the old one.
-          //
-          // Keep the eager helper group above the package-wide rules. It
-          // claims the resolved document-services closure too, including
-          // the dependencies those services share with the island runtime.
+          // Keep shared direct imports of the document entry out of lazy
+          // island groups. The bundler supplies their IDs, including virtual
+          // modules injected for nested dynamic imports.
           codeSplitting: {
             groups: [
               {
-                name(id: string) {
-                  if (id === '\0' + REGISTER_ISLAND_RUNTIME_SPECIFIER)
-                    return VITE_HELPER_CHUNK_NAME;
-                  const helperChunk = viteHelperChunkName(id);
-                  if (helperChunk) return helperChunk;
+                name(id, graph) {
+                  if (id === '\0' + REGISTER_ISLAND_RUNTIME_SPECIFIER) return 'document-shared';
+                  const importers = graph.getModuleInfo(id)?.importers;
+                  if (
+                    importers &&
+                    importers.length > 1 &&
+                    importers.includes(RESOLVED_CLIENT_ENTRY_ID)
+                  )
+                    return 'document-shared';
                   if (isDocumentServiceModule(id, runtimeState.identity)) {
-                    return hasClientIslands ? VITE_HELPER_CHUNK_NAME : 'element-document-services';
+                    return hasClientIslands ? 'document-shared' : 'element-document-services';
                   }
                   return null;
                 },
                 priority: 100,
-                includeDependenciesRecursively: false,
-              },
-              {
-                // Group by static reachability from each island entry. Merging
-                // unrelated subgroups would make a small island download
-                // context and list support used only by a different island.
-                name: (id) => elementRuntimeChunkName(id, runtimeState.identity) ?? null,
-                entriesAware: true,
-                priority: 50,
               },
               {
                 name(id: string) {
@@ -228,6 +200,10 @@ export function createClientBuildConfig(
                   if (id.includes('node_modules/preact') || id.includes('/preact/')) {
                     return 'preact';
                   }
+                  // Document activations already have explicit lazy edges. A
+                  // recursive manual group can pull shared helpers into a host
+                  // chunk, forcing unrelated pages to fetch its code and CSS.
+                  if (state.catalogue === 'document') return null;
                   if (id.includes(`/${islandsDir}/`)) {
                     // Extension list contract: mirrors
                     // resolve.extensions below and scanIslands
@@ -313,9 +289,8 @@ export function createClientBuildConfig(
       // the authored `.css` edges AND the statically admitted class candidates
       // (defect B) — and registers both. It is mounted FIRST of the two
       // consumers: its `buildStart` discovery must complete before the
-      // component stylesheet below compiles from those candidates. Emission of
-      // the walked edges happens in the pass's own `load` hook, through the
-      // SAME emission plugin further down — so a server-only sheet is emitted,
+      // component stylesheet below compiles from those candidates. The walk hands
+      // its sheets to the same emission plugin further down — so a server-only sheet is emitted,
       // hashed and named exactly like an island's, and no server-only
       // JavaScript enters any client bundle.
       serverRenderedStyleEdgesPlugin(

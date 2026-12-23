@@ -350,9 +350,8 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
           '[data-open-region="' + (win.CSS && win.CSS.escape ? win.CSS.escape(name) : name) + '"]';
         const root = (form.getRootNode ? form.getRootNode() : doc) as Document | ShadowRoot;
         const oldScope = root.querySelector(selector);
-        const newScope = scoped
-          ? regionRoot(root, incoming.body)?.querySelector(selector)
-          : findDeep(incoming.body, selector);
+        // Region names are local to the submitting tree, even without a scoped registry.
+        const newScope = regionRoot(root, incoming.body)?.querySelector(selector);
         if (oldScope && newScope) return morphRegion(oldScope, newScope);
         // #589: a scoped morph that cannot find its region is a navigation,
         // and it should say so (silent navigations were the round-2 DX finding).

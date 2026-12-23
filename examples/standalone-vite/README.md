@@ -14,10 +14,14 @@ Open the URL printed by Vite and click **Count: 0**. The button should show **Co
 
 ## Release status
 
-This example **is** part of the release gate. The packed-release consumer proof
-copies this exact directory into a scratch author project and builds it from the
-candidate tarballs (`tools/release/consumer-packaged-element.ts`),
-then exercises the result in Chromium, Firefox and WebKit
-(`tools/release/consumer-packaged-element.ts`). Keep the tree copyable: no
-workspace-only imports or local absolute paths. The gate status of every example
-is listed in [`../README.md`](../README.md).
+This example is **gated** automatically. `packages/compiler/__tests__/standalone-vite-example.test.ts`
+copies this directory into a temporary project, links the workspace
+`@openelement/element` and `@openelement/compiler` packages the way an installed
+app resolves them, runs this example's real Vite production build, and asserts
+the emitted `dist/index.html` and bundle: the compiled `proof-counter`
+registration, click listener and reactive `Count:` text, with the Element shell
+runtime and Compiler output bundled rather than left as external imports. The
+click in a real browser against the packed candidate tarballs remains a manual
+acceptance check. Keep the tree copyable: no workspace-only imports or local
+absolute paths. The gate status of every example is listed in
+[`../README.md`](../README.md).

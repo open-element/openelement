@@ -8,11 +8,11 @@ section: 'Core'
 
 This guide covers modules that generate a native Custom Element. The default export defines the host component. Local and imported function components can compose inside it without registering their own tags. Unsupported constructs produce build diagnostics.
 
-This guide uses Alpha19 as its baseline. Examples marked **Alpha20 preview** require the newer compiler. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, Alpha19 also accepts a plain `openElement` object.
+Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, the compiler also accepts a plain `openElement` object.
 
-## Moving TSX from Alpha19 to Alpha20
+## What the compiler can track
 
-TypeScript checks the types. The component compiler also needs to determine which DOM updates to emit. These four cases failed to compile in Alpha19 and work in the Alpha20 preview.
+TypeScript checks the types. The component compiler also needs to determine which DOM updates to emit.
 
 | What you can write | What to expect |
 | --- | --- |
@@ -113,7 +113,7 @@ A component's inputs cross the typed `props` channel: every typed member must ha
 
 A pattern with rest, such as `{ label, ...rest }: { label: string; count: number }`, instead runs native destructuring once during setup. Both the named binding and `rest` are snapshots, and `rest` excludes `label`; subsequent property updates do not refresh either binding.
 
-**Alpha20 preview · Nested patterns.** For an object property `data` declared with `attribute: false`, you can write `{ data: { name: alias, title = alias.toUpperCase(), ...rest } }`. These bindings capture a snapshot during setup. The default runs only when `title` is `undefined`. Both `null` and the empty string keep their original values.
+**Nested patterns.** For an object property `data` declared with `attribute: false`, you can write `{ data: { name: alias, title = alias.toUpperCase(), ...rest } }`. These bindings capture a snapshot during setup. The default runs only when `title` is `undefined`. Both `null` and the empty string keep their original values.
 
 Without rest, a matching string, number or boolean literal default keeps direct JSX reads live. For example, `{ count = 0 }: { count?: number }` starts at zero and `<span>{count}</span>` updates after a property write. A sidecar default takes precedence. With neither default, a required primitive starts at its type’s zero value, an optional string stays `undefined` until supplied, and an optional number or boolean fails the build.
 
@@ -310,7 +310,7 @@ export default function MyProfile() { return 'hello'; }
 
 Note what is *not* restricted here: a `const` computed from props before the guards is admitted (`const text = props.label + '!'`), and an arrow helper is admitted where a `function` declaration is not. The two lanes differ on purpose — the function frontend admits expression-shaped setup, not statement-shaped setup.
 
-**Alpha20 preview · Local helpers.** A returning branch or a list's `map` callback can declare a function with an early return. For example, declare `function display(value: string) { if (value) return value; return 'empty'; }` inside the branch and render `{display(props.label)}`. Pass reactive values explicitly. A list helper can also read the current callback's index.
+**Local helpers.** A returning branch or a list's `map` callback can declare a function with an early return. For example, declare `function display(value: string) { if (value) return value; return 'empty'; }` inside the branch and render `{display(props.label)}`. Pass reactive values explicitly. A list helper can also read the current callback's index.
 
 ## JSX composes by tag
 
@@ -529,8 +529,7 @@ In a keyed list, use `onClick={row.handler}` or an inline callback on a native e
 
 Intrinsic elements accept literals and six dynamic channels, `attribute`, `boolean`, `property`, `class`, `event` and `ref`. Use `class` for CSS classes. Strings and numbers become text, arrays flatten in order, and records contribute their truthy keys in sorted order. Values of `null`, `undefined` and `false` contribute no tokens. An empty result removes the attribute. Combining a literal `class` with a dynamic or spread-supplied `class` on the same element fails with `OEC9042`. Use a literal for `style`.
 
-In Alpha19 a JSX spread is admitted only when its KEY SET is statically determinable at the
-JSX site: the component's typed props record (`<input {...props} />`) or a
+For JSX spreads, the compiler needs to know the keys at build time. It accepts the component's typed props record (`<input {...props} />`) or a
 component-local `const attrs = { … }` object literal (`<input {...attrs} />`).
 The spread lowers to explicit per-channel writes in source order, so SSR, claim
 and update run the same per-attribute rules the explicit spelling does, and a
@@ -546,7 +545,7 @@ does not rewrite that attribute (use the typed `props` record for live values). 
 object, a destructured props member, a rest/namespace member), a computed,
 method or nested-spread object member, and the reserved `key`/`ref` channels.
 
-**Alpha20 preview · Conditional spreads.** The compiler can follow local aliases when both alternatives have the same keys. Here `attrs` captures the setup value and the later `title` always wins. Mutating the object through an alias triggers `OEC9042`.
+**Conditional spreads.** The compiler can follow local aliases when both alternatives have the same keys. Here `attrs` captures the setup value and the later `title` always wins. Mutating the object through an alias triggers `OEC9042`.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';

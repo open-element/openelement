@@ -11,7 +11,7 @@ import type { ViteDevServer } from 'vite';
 export type ServerHandle = { base: string; close: () => Promise<void> };
 
 export async function bootNitroServer(
-  handle: (event: { req: Request }) => Promise<Response>,
+  handle: (request: Request) => Promise<Response>,
 ): Promise<ServerHandle> {
   // Exercise the same Node HTTP adapter as oe start, including the streaming
   // request body path that a direct Request invocation would bypass.
@@ -20,7 +20,7 @@ export async function bootNitroServer(
     serveFetch({
       hostname: '127.0.0.1',
       port: 0,
-      handler: (request) => handle({ req: request }),
+      handler: (request) => handle(request),
     }),
   );
 }

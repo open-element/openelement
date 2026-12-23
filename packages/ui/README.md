@@ -1,7 +1,7 @@
 # @openelement/ui
 
 > Experimental product: maintained in the OpenElement repository, outside the
-> 1.0 stable API promise. APIs may change during Alpha.
+> 1.0 stable API promise. APIs may change before stabilization.
 
 Docs and guides: <https://openelement.org>.
 
@@ -34,11 +34,46 @@ menu behavior in the host application.
 | `OpenDialog`      | `open-dialog`       | Modal/non-modal dialog.                                          |
 | `OpenDropdown`    | `open-dropdown`     | Popover-first dropdown.                                          |
 
-## Native registration in the Alpha20 candidate
+## Observing theme changes
+
+The theme toggle sets `data-theme` on the document root. Use
+`@openelement/ui/theme.css` or map the light and dark values to
+`color-scheme` in your stylesheet to match native controls.
+
+Listen for `open:theme-change` on an `open-theme-toggle` to observe its
+initial theme and later changes. Read `event.detail.theme` for `light`
+or `dark`. The event bubbles across shadow boundaries, so a window listener
+also receives it unless propagation is stopped.
+
+## Form names and disabled controls
+
+Setting `input.name` on an `open-input` updates the host attribute and
+the key used by `FormData`. An empty name omits the field. For repeated
+names, use `formData.getAll(name)` to read the values in document order.
+
+Setting `input.disabled = true` on an upgraded `open-input` reflects the
+native `disabled` attribute. The field leaves FormData and stops blocking
+validation. Set it to false to rejoin the form. A disabled ancestor
+fieldset takes precedence and preserves the field's own preference.
+The first legend keeps the platform exception.
+
+The same fieldset prevents focus on the inner button or link of an
+`open-button`. Switching between button and link while disabled keeps
+the control inactive. To cancel submission or reset, prevent the native
+click during capture. The composed `open-click` event reports activation.
+If a listener synchronously disables the button or its fieldset during
+`open-click`, the button skips the form action.
+
+Use the matching Element runtime for this UI build.
+
+## Register a packed component without Router
 
 Each packed component subpath offers the named constructor listed in
 `custom-elements.json`. Importing it leaves registration to the application.
-The default export remains the authored component.
+The default export remains the authored component. The manifest paths
+resolve to the installed JavaScript modules. For example, `open-dialog`
+maps the HTML attribute `close-label` to the DOM property `closeLabel`.
+Only `open` reflects property changes back to the dialog's attributes.
 
 ```ts
 import { OpenCodeBlockElement } from '@openelement/ui/open-code-block';
@@ -166,3 +201,18 @@ Check the copy button and verify the code remains selectable. Setting a
 `copyLabel` attribute has no effect. See the property in `custom-elements.json`.
 
 The installed `./agent-docs.json` index links to this task for the exact package version.
+
+## Offline task — Diagnose a missing form value
+
+- Environment: `Browser`
+- Entry: `@openelement/ui/open-input`
+- Symbols: `OpenInputElement`, `FormData`, `disabled`
+
+Use matching UI, Element and Protocol versions. In an existing form, give
+`<open-input name="quantity" value="2"></open-input>` a registered
+constructor. Check the visible value and `new FormData(form).get('quantity')`.
+Both should read `2`. After an edit they should agree on the new value.
+
+Disable an enclosing fieldset outside its first legend. The field should
+leave the submitted data and skip keyboard focus. Enable the fieldset again
+and check the original value. A missing name also excludes the value.

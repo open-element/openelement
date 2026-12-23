@@ -4,10 +4,11 @@
  * Extracted from `cli/build-client.ts` (1698 lines) by the Alpha18 size pass:
  * the build stage is unchanged, only its module boundary moved.
  */
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { join, resolve } from 'pathe';
 import { build as viteBuild } from 'vite';
 import { createLogger } from '@openelement/element';
+import { readScannedSource } from '../vite/internal/scan-pass.ts';
 import { closedIslandSource } from '../vite/internal/ssg/document-island-source.ts';
 import { resolveIslandDeliveryTags } from '../vite/internal/ssg/delivery.ts';
 import { admittedTailwindDeclarations } from '../vite/internal/ssg/island-scanner.ts';
@@ -26,7 +27,6 @@ import {
   elementRuntimePreloads,
   requireEntryStaticGraphFreeOfRuntime,
 } from '../vite/internal/element-runtime-chunk.ts';
-import { requireViteHelperChunk } from '../vite/internal/vite-helper-chunk.ts';
 import {
   islandStyleDeclarations,
   islandStyleScopeTag,
@@ -62,7 +62,6 @@ export async function finalizeClientBuild(
     shadowCandidateRegistry,
     componentSheetCandidates,
     activationModules,
-    activationFiles,
     clientAssetIslands,
     serializedAlias,
     runtimeState,
@@ -84,7 +83,6 @@ export async function finalizeClientBuild(
     shipsGeneratedIsland,
   );
   const runtimePreloads = elementRuntimePreloads(emittedChunks, runtimeFiles, clientBase);
-  requireViteHelperChunk(emittedChunks);
   if (entryHasClientJs) {
     requireEntryStaticGraphFreeOfRuntime(
       emittedChunks,
@@ -136,12 +134,13 @@ export async function finalizeClientBuild(
           : new RegExp(find).test(source),
       ),
     );
-    const potentialHosts = (specifier: string): readonly string[] | undefined => {
+    const potentialHosts = async (specifier: string) => {
       if (hasSourceAlias || !generatedSpecifiers.has(specifier)) return undefined;
       const moduleId = islandModuleIds.get(specifier);
-      if (!moduleId || !existsSync(moduleId)) return undefined;
-      const source = readFileSync(moduleId, 'utf8');
-      const tags = closedIslandSource(source, moduleId);
+      if (!moduleId) return undefined;
+      const source = await readScannedSource(state.scanSources, moduleId);
+      if (source === undefined) return undefined;
+      const tags = closedIslandSource(source, moduleId, state.scanSources);
       if (!tags || tags.some((tag) => !Object.hasOwn(assets.islands, tag))) {
         return undefined;
       }
@@ -150,26 +149,21 @@ export async function finalizeClientBuild(
 
     const activationUrls = new Set<string>();
     for (const [id, activation] of activationModules) {
-      const emitted = activationFiles.get(id);
-      if (
-        emitted === undefined ||
-        !emittedChunks.some(
-          (chunk) => chunk.fileName === emitted.file && chunk.facadeModuleId === '\0' + id,
-        )
-      ) {
+      const emitted = emittedChunks.find((chunk) => chunk.facadeModuleId === '\0' + id);
+      if (!emitted) {
         throw buildError(
           ClientAssetErrorCode.ISLAND_UNMAPPED,
           `No emitted activation module for ${activation.tags.join(', ')}`,
         );
       }
-      const children = potentialHosts(activation.modulePath);
-      const file = `${clientBase}client/${emitted.file}`;
+
+      const file = `${clientBase}client/${emitted.fileName}`;
       activationUrls.add(file);
+      if (state.catalogue === 'site') continue;
+      const children = await potentialHosts(activation.modulePath);
       for (const tag of activation.tags) {
         assets.islands[tag]!.activation = {
           file,
-          ...(emitted.css.length === 0 ? {} : { css: emitted.css }),
-          ...(activation.media === undefined ? {} : { media: activation.media }),
           ...(children === undefined ? {} : { children }),
         };
       }

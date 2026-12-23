@@ -23,7 +23,7 @@
  * (`browser-entry-graph-artifact-identity.ts`) because it must also place
  * `node_modules` and virtual ids.
  */
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/protocol/app-model';
 
 /** The comparison spelling of one bundler module id. */
 export function normalizeModuleId(id: string): string {

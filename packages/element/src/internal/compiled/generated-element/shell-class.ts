@@ -20,6 +20,7 @@ import { ssrPropertyOnlyNames } from '../server/host-attributes.ts';
 import { removeNodes } from '../runtime/values.ts';
 import {
   adoptGeneratedClientStyles,
+  deferGeneratedDisconnect,
   finishGeneratedConnection,
   forgetMountOnlyRegion,
   observeGeneratedRegion,
@@ -245,7 +246,7 @@ function buildGeneratedElementClass<P extends object>(
         state.ownedNodes = projected.nodes;
         // On a fresh mount the native email opt-in cannot exist before the
         // projection. Revalidate now, before replay can submit the form.
-        state.form?.revalidateAfterProjection();
+        state.form?.revalidateAfterProjection(!hadInstance && !state.rootCreatedByShell);
         // Pre-hydration replay at the SAME point the class facade does it: after
         // the region exists and its handlers are installed. A click that landed
         // before an idle generated island hydrated was captured by the
@@ -343,7 +344,7 @@ function buildGeneratedElementClass<P extends object>(
         // Activation decision — success OR failure, the class facade's rule: this
         // element's captured records never outlive its decision. Records owned by
         // still-pending islands stay in the shared pool for their own upgrade.
-        finishGeneratedConnection(this, state);
+        finishGeneratedConnection(this, state, hadInstance, GeneratedElementShell.prototype);
       }
       if (previousRenderedProps !== null && state.connection === connection) {
         const changedProps = normalized.properties
@@ -356,6 +357,7 @@ function buildGeneratedElementClass<P extends object>(
     disconnectedCallback(): void {
       const state = stateOf(this);
       themeHosts.disconnect(this);
+      if (deferGeneratedDisconnect(state)) return;
       const projection = state.projection;
       const connection = state.connection;
       const detach = forgetMountOnlyRegion(state, projection);

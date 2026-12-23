@@ -106,6 +106,53 @@ export function isIntrinsicElementTag(value: string): boolean {
   return /^[a-z][a-z0-9]*$/.test(value);
 }
 
+// In HTML's "in body" insertion mode these start tags implicitly end a
+// paragraph. Limit diagnostics to known JSX ancestry, stopping at scope
+// boundaries and component calls whose rendered structure is unknown.
+const closesParagraph = new Set(
+  `address article aside blockquote center dd details dialog dir div dl dt fieldset figcaption figure footer form
+   h1 h2 h3 h4 h5 h6 header hgroup hr li listing main menu nav ol p plaintext pre search section summary table ul xmp`.split(
+    /\s+/,
+  ),
+);
+
+export function paragraphNestingError(name: ts.JsxTagNameExpression): string | undefined {
+  if (!ts.isIdentifier(name) || !closesParagraph.has(name.text)) return;
+  const opening = name.parent;
+  const element = ts.isJsxOpeningElement(opening) ? opening.parent : opening;
+  for (let node: ts.Node | undefined = element.parent; node; node = node.parent) {
+    if (
+      ts.isJsxFragment(node) ||
+      ts.isJsxExpression(node) ||
+      ts.isConditionalExpression(node) ||
+      ts.isParenthesizedExpression(node)
+    )
+      continue;
+    if (!ts.isJsxElement(node)) break;
+    const parent = node.openingElement.tagName;
+    if (!ts.isIdentifier(parent) || !isIntrinsicElementTag(parent.text)) break;
+    if (parent.text === 'p')
+      return `<${name.text}> implicitly closes <p> during HTML parsing. Move it outside the paragraph.`;
+    if (
+      [
+        'button',
+        'template',
+        'svg',
+        'math',
+        'object',
+        'applet',
+        'marquee',
+        'td',
+        'th',
+        'caption',
+        'table',
+        'select',
+      ].includes(parent.text)
+    )
+      break;
+  }
+}
+
 /**
  * The local name of a function declaration / single-declarator variable
  * statement that {@link isExportedServerComponentDeclaration} admitted.

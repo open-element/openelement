@@ -50,7 +50,7 @@ import process from 'node:process';
 import { join } from 'pathe';
 import type { Server } from 'node:http';
 import { serveFetch, type FetchHandler, type RequestOriginPolicy } from '../internal/node-http.ts';
-import { formatError } from '@openelement/element';
+import { formatError } from '@openelement/protocol/errors';
 import { DEFAULT_OUT_DIR } from '../vite/internal/paths.ts';
 import { checkPublishOutput } from '../vite/internal/publish-manifest.ts';
 import { extractServeMode, type ServeMode } from '../internal/serve-mode.ts';
@@ -60,6 +60,7 @@ import {
   importRequestTimeServer,
   type RequestTimeServerModule,
 } from '../vite/internal/static-serve.ts';
+import { isHttpAppExport } from '../internal/http-app-dispatch.ts';
 import {
   detectAppConfigFile,
   importAppConfigModule,
@@ -455,8 +456,8 @@ async function runStart(): Promise<void> {
   let serverMod: RequestTimeServerModule | null = null;
   if (existsSync(serverEntry)) {
     serverMod = await importRequestTimeServer(serverEntry);
-    if (typeof serverMod.default !== 'function') {
-      console.error('[openElement start] dist/server/index.js has no default export.');
+    if (!isHttpAppExport(serverMod.default)) {
+      console.error('[openElement start] dist/server/index.js has no default HTTP handler.');
       process.exit(1);
     }
     console.log('[openElement start] request-time server entry loaded (dynamic routes enabled)');

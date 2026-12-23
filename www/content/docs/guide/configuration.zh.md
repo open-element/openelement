@@ -94,8 +94,9 @@ export default defineConfig({
 - `tailwind` 可设为布尔值或 `{ theme: ['app/styles/theme.css'] }`。设为 `true` 时使用默认主题和组件包声明的样式源。
 - `unocss` 可设为布尔值或 `{ config: 'uno.config.ts', theme: ['app/styles/tokens.css'] }`。两个字段均可省略。建议为 `theme` 提供普通 CSS 文件。
 - `i18n`——`{ locales, defaultLocale }`；构建会在每个额外 locale 前缀下展开所有路由。
-- `viewTransition` / `speculation`——布尔值。对象形式是这两个键将来可能的扩展方向。
+- `viewTransition`——布尔值（默认 `true`）。
   这里的 `viewTransition` 是构建侧开关（客户端导航是否携带 View Transition 元信息）。它与客户端路由的 `viewTransitions` 选项（`createRouter`，默认关）是两个不同的旋钮——后者把每次导航的渲染包进 `document.startViewTransition`，因输入抑制问题保持 opt-in（其 JSDoc 记录了原因）。
+- `speculation`——`false`、`true` 或 `'headers'`（省略即关闭）。`true` 把推测规则内联进每个 HTML 页面；`'headers'` 为根路径部署的静态构建生成共享的 `/speculation-rules.json` 和 Pages `_headers` 规则：保留这两个文件名、在开启响应头处理的已验证公开产物上部署，其他宿主需在 HTML 响应中发送 `Speculation-Rules: "/speculation-rules.json"`，并以 `application/speculationrules+json` 提供规则文件。该模式要求根路径 `base` 且至少有一个静态页面。
 
 - `build`——`{ manifestBudget }`，以 KB 为单位的建议性 manifest 预算。
 - `middleware`——`{ corsOrigin }` 静态白名单数据；来源**回调**放在模块里（`middleware.use` / `middleware.corsOriginModule`），永远不进配置文件。
@@ -125,7 +126,7 @@ export default [
 
 ## middleware.use
 
-`middleware.use` 注册 WinterCG 形态的 fetch 中间件：`(request, next) => Promise<Response>`——不含任何 HTTP 框架方言。中间件链在生成的 handler 边界按洋葱序组合（`use[0]` 最外层：最先看到请求，最后看到响应），位于内置 `requestId`/`logger`/`cors`/`securityHeaders`/`csp` 中间件之外。中间件语义仅作用于请求时路径：静态 GET/HEAD 由构建产物直接给出（`tryStatic`），不经过 `middleware.use` 链与内置中间件，因此不要用中间件守卫预渲染页面。在请求时派发路径（dynamic 路由、POST 与非静态回退）上，dev server、`start` CLI、e2e fixture server 与 Nitro 生产入口运行同一条中间件链（由 request-time parity 契约测试锁定）。中间件可以不调用 `next()` 直接返回 `Response` 来短路。每一项是一个**模块路径**（解析方式与 `layout.import` 相同）：模块默认导出中间件，生成的 server entry 直接 import 该模块——因此中间件可以闭包引用模块作用域，也可以 import 本地 helper 和第三方包。路由级 `_middleware.ts` 文件使用同一 WinterCG 形态：根级或嵌套的 `_middleware.ts` 默认导出 `(request, next) => Promise<Response>`，作用于其路由子树。
+`middleware.use` 注册 WinterCG 形态的 fetch 中间件：`(request, next) => Promise<Response>`——作者契约不含任何 HTTP 框架方言。公共 HTTP 边界保持 WinterCG `Request`/`Response`；Hono 是生成运行时与文档中显式 HTTP 示例可替换的内部默认引擎，内置 `requestId`/`logger`/`cors`/`securityHeaders`/`csp` 中间件使用 Hono 上游实现，同时保留原有名称与请求时语义。`middleware.use` 链在生成的 handler 边界按洋葱序组合（`use[0]` 最外层：最先看到请求，最后看到响应），位于内置中间件之外。中间件语义仅作用于请求时路径：静态 GET/HEAD 由构建产物直接给出（`tryStatic`），不经过 `middleware.use` 链与内置中间件，因此不要用中间件守卫预渲染页面。在请求时派发路径（dynamic 路由、POST 与非静态回退）上，dev server、`start` CLI、e2e fixture server 与 Nitro 生产入口运行同一条中间件链（由 request-time parity 契约测试锁定）。中间件可以不调用 `next()` 直接返回 `Response` 来短路。每一项是一个**模块路径**（解析方式与 `layout.import` 相同）：模块默认导出中间件，生成的 server entry 直接 import 该模块——因此中间件可以闭包引用模块作用域，也可以 import 本地 helper 和第三方包。路由级 `_middleware.ts` 文件使用同一 WinterCG 形态：根级或嵌套的 `_middleware.ts` 默认导出 `(request, next) => Promise<Response>`，作用于其路由子树。
 
 ### vite.config.ts —— middleware.use
 

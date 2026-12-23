@@ -64,6 +64,14 @@ Page-scope components — compiled modules that live outside the islands directo
 
 A page that genuinely cannot be prerendered declares `renderIntent: { mode: 'dynamic' }` and renders per request through the generated `dist/server` entry. It is still the same compiled program — a loader supplies the data instead of the build — so moving a page between static and dynamic changes where it renders, not how the markup is produced. A page that keeps a static GET but exports an action stays prerendered and dispatches only its POSTs to the server.
 
+## Streaming SSR, islands and public page regeneration
+
+The [mixed quote example](https://github.com/open-element/openelement/tree/main/examples/mixed-quote) serves explicit HTML routes through a thin WinterCG handler wrapped around a Hono app. On `/stream/2`, the first quote arrives while the second is still rendering. Disable JavaScript to check the HTML and links. With scripts enabled, change the first quote before the second arrives. The later HTML must preserve the edit.
+
+The public HTTP boundary is plain WinterCG `Request`/`Response`. The example keeps a `new Hono()` app inside and exports `toFetchHandler(app)`; page handlers come from `createPageHandler` and are mounted on Hono routes with `toHonoHandler(...)`, so the route table, `notFound`, redirects and cache headers stay Hono's own while the entry and page handlers remain framework-neutral. An application that prefers no framework can export a plain fetch handler and use the optional `@openelement/router/http` middleware; exporting a Hono app (or any `.fetch` framework) directly is an escape hatch. With `createPageHandler` from `@openelement/router/document`, the application's `render` can return a `ReadableStream`. Decide status and headers first. Finish the host and its declarative shadow tree before loading its external script. Registering one tag may upgrade several instances. Pass the request signal to upstream work and release resources on stream cancellation.
+
+The example opts into incremental static regeneration (ISR) in application code. Ordinary preview does not cache the stream automatically. Only one anonymous GET URL can populate the shared snapshot. Both quotes must succeed and the stream must finish. Cookies, authorization headers and query strings bypass this cache. If the second quote fails, keep the first quote and a retry link. Never replace a complete snapshot with partial HTML.
+
 ## Declared islands
 
 An island declares its loading strategy alongside the component it exports. This counter reads its label from the host and keeps a separate count for each instance.
@@ -94,7 +102,7 @@ The default export is a function component. The `defineIslandConfig` sidecar dec
 
 The upgrade itself is the browser's Custom Element mechanism. The compiled server renderer produces Declarative Shadow DOM. Once the browser defines the generated element, the claim function binds the template's handlers to the existing DOM. Attribute-backed values come from the sidecar's `properties` declarations. No tree is rebuilt, no binding is discovered by string lookup, and no event is synthesized from an attribute.
 
-**Alpha20 preview · Scoped custom element registries.** Two islands can use different constructors for the same `<x-card>` tag. Suppose `app/card.ts` exports a `Card` class and neither the module nor its dependencies register elements globally. In `app/islands/account-panel.tsx`, write the following.
+**Experimental · Scoped custom element registries.** Two islands can use different constructors for the same `<x-card>` tag. Suppose `app/card.ts` exports a `Card` class and neither the module nor its dependencies register elements globally. In `app/islands/account-panel.tsx`, write the following.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -116,7 +124,7 @@ export default function Panel() {
 
 To use a second card implementation, import its constructor in a different shadow island and map the same local tag there. Give the two outer islands distinct tags. Only the child name is local. The server preserves the child's HTML attributes and content. Router loads its constructor when the owning island activates.
 
-Check the actual shadow root in each target browser. In the Alpha20 tests, Chromium 147 and macOS WebKit 26.4 upgraded the local children in place. Firefox 148 and the tested Linux WebKit build showed the readable fallback. Editing a constructor in development reloads the page because a native definition cannot be replaced.
+Check the actual shadow root in each target browser. Editing a constructor in development reloads the page because a native definition cannot be replaced.
 
 If isolation is unavailable, Router preserves the content and reports the activation failure. A third-party script that registers the same tag globally can still cause the browser to upgrade those elements. Use ordinary HTML or a separate document if you cannot exclude such scripts.
 
@@ -209,7 +217,7 @@ A component that declares a light root renders its content into light DOM with n
 
 - `load` — Import immediately for first-paint controls such as navigation and theme.
 - `idle` — Import during idle time for non-critical interactive components.
-- `visible` — Import when the island approaches the viewport.
+- `visible` — Import once when any instance of the tag approaches the viewport. Registration upgrades all connected instances in that registry, including those still off screen.
 - `media` — Import while the declared media query matches.
 - `only` — Skip SSR for browser-only components that cannot produce reliable DSD.
 - `none` — Omit the client chunk. Use with `ssr: true` to deliver server HTML alone.

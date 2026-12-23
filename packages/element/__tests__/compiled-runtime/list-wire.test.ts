@@ -3,7 +3,7 @@
  * marker, and the pure server/client seed predicate.
  *
  * The spelling is owned by `markers.ts`; the one-position claim checks and the
- * seed rule are owned by `claim-invariants.ts`. These tests pin the shared
+ * seed rule are owned by `claim-markers.ts`. These tests pin the shared
  * alphabet, family exclusion, the mount-only `u` payload, duplicate-token
  * multiplicity, and the S1–S3 order. The checks operate on parsed DOM only: an
  * EOF truncation the parser repairs into the same comment is not
@@ -26,9 +26,9 @@ import {
   assertEachEndMarker,
   entrySeedMismatch,
   isEachEndMarker,
-  LEAF_CLAIM_MISMATCH,
   readEntryKeyMarker,
-} from '../../src/internal/compiled/runtime/claim-invariants.ts';
+} from '../../src/internal/compiled/runtime/claim-markers.ts';
+import { LEAF_CLAIM_MISMATCH } from '../../src/internal/compiled/runtime/claim-invariants.ts';
 import {
   encodeListKey,
   LEAF_UNSUPPORTED_KEY,

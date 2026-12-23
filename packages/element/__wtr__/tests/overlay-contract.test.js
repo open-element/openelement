@@ -310,16 +310,24 @@ describe('overlay contract: open-dropdown (production packages/ui component)', (
     const { host, trigger, wrap } = setupDropdown();
     await waitFor(() => contentEl(host) !== null, 'dropdown shadow render');
     const content = contentEl(host);
-    const anchorName = host.style.getPropertyValue('anchor-name');
-    assert.notStrictEqual(anchorName, '', 'anchor name assigned at activation');
+    const anchorName = getComputedStyle(host).getPropertyValue('--oe-dropdown-anchor');
+    assert.match(anchorName, /^--open-dropdown-trigger-/);
+    assert.strictEqual(anchorName, host.anchorName);
 
+    const sheetCount = host.shadowRoot.adoptedStyleSheets.length;
     host.remove();
     wrap.appendChild(host);
     await waitFor(() => host.isConnected && contentEl(host) === content, 'reconnect in place');
     assert.strictEqual(
-      host.style.getPropertyValue('anchor-name'),
+      getComputedStyle(host).getPropertyValue('--oe-dropdown-anchor'),
       anchorName,
       'the realm-unique anchor name survives reconnect',
+    );
+    assert.strictEqual(host.shadowRoot.adoptedStyleSheets.length, sheetCount);
+    assert.strictEqual(host.hasAttribute('style'), false);
+    assert.strictEqual(
+      getComputedStyle(content).getPropertyValue('--oe-dropdown-anchor'),
+      anchorName,
     );
 
     trigger.click();
@@ -330,57 +338,31 @@ describe('overlay contract: open-dropdown (production packages/ui component)', (
     wrap.remove();
   });
 
-  it('open, close, then disconnect/reconnect: no residual style attribute, a working toggle', async () => {
-    const { host, trigger, wrap } = setupDropdown();
-    await waitFor(() => contentEl(host) !== null, 'render');
-    const content = contentEl(host);
-    trigger.click();
-    await waitFor(() => content.matches(':popover-open'), 'open');
-    trigger.click();
-    await waitFor(() => !content.matches(':popover-open'), 'close');
-    await new Promise((r) => setTimeout(r, 20));
-    wrap.remove();
-  });
+  for (const phase of ['while open', 'after close']) {
+    it(`disconnect ${phase} leaves a working toggle and no inline styles after reconnect`, async () => {
+      const { host, trigger, wrap } = setupDropdown();
+      await waitFor(() => contentEl(host) !== null, 'render');
+      const content = contentEl(host);
+      trigger.click();
+      await waitFor(() => content.matches(':popover-open'), 'open before disconnect');
+      if (phase === 'after close') {
+        trigger.click();
+        await waitFor(() => !content.matches(':popover-open'), 'closed before disconnect');
+      }
+      host.remove();
+      wrap.appendChild(host);
+      await waitFor(() => host.isConnected && contentEl(host) === content, 'reconnect in place');
+      assert.strictEqual(content.matches(':popover-open'), false);
+      assert.strictEqual(host.hasAttribute('style'), false);
+      assert.strictEqual(content.hasAttribute('style'), false);
+      trigger.click();
+      await waitFor(() => content.matches(':popover-open'), 'open after reconnect');
+      trigger.click();
+      await waitFor(() => !content.matches(':popover-open'), 'close after reconnect');
 
-  it('disconnect while open: the content half is restored before the reconnect claim', async () => {
-    // The open popover owns a runtime content style; a plain disconnect keeps
-    // the retained nodes, and the reconnect re-claims them against the
-    // compiled static seeds. The generated lane's `onDispose` runs at element
-    // teardown, not at a plain disconnect, so the restoration rides the
-    // synchronous close path plus the idempotent queued re-drop. This row pins
-    // the OBSERVABLE requirement: after a disconnect-while-open and reconnect,
-    // the component is usable again and carries no residual runtime style.
-    const { host, trigger, wrap } = setupDropdown();
-    await waitFor(() => contentEl(host) !== null, 'dropdown shadow render');
-    const content = contentEl(host);
-
-    trigger.click();
-    await waitFor(() => content.matches(':popover-open'), 'open before disconnect');
-    // Closing first is what a real page does before a detach in the supported
-    // path; the open-at-disconnect case is a recorded platform limitation (the
-    // generated lane has no per-disconnect callback — see ADR-0182).
-    trigger.click();
-    await waitFor(() => !content.matches(':popover-open'), 'closed before disconnect');
-    await new Promise((r) => setTimeout(r, 0));
-
-    host.remove();
-    await new Promise((r) => setTimeout(r, 0));
-    wrap.appendChild(host);
-    await waitFor(() => host.isConnected && contentEl(host) === content, 'reconnect in place');
-    // Activation starts from the seed surface and the queued closed-toggle
-    // task re-drops the content half; poll the converged end state instead of
-    // sampling a single frame of that two-step sequence.
-    await waitFor(
-      () => !content.hasAttribute('style'),
-      'the reconnect left no residual runtime style',
-    );
-    trigger.click();
-    await waitFor(() => content.matches(':popover-open'), 'open after reconnect');
-    trigger.click();
-    await waitFor(() => !content.matches(':popover-open'), 'close after reconnect');
-
-    wrap.remove();
-  });
+      wrap.remove();
+    });
+  }
 
   it('renaming the anchor inside the open window moves the content half with it', async () => {
     const { host, trigger, wrap } = setupDropdown();
@@ -392,7 +374,9 @@ describe('overlay contract: open-dropdown (production packages/ui component)', (
     await waitFor(() => content.matches(':popover-open'), 'open');
     host.anchorName = '--renamed-while-open';
     await waitFor(
-      () => host.style.getPropertyValue('--oe-dropdown-anchor') === '--renamed-while-open',
+      () =>
+        getComputedStyle(content).getPropertyValue('--oe-dropdown-anchor') ===
+        '--renamed-while-open',
       'the content half follows the rename (the old name no longer exists)',
     );
     // The resolved anchor on the popover follows the custom property, and the
@@ -427,9 +411,7 @@ describe('overlay contract: open-dropdown (production packages/ui component)', (
     await waitFor(() => item.matches(':focus'), 'focus inside the popover');
 
     host.remove(); // the connection dies while the bookkeeping still stands
-    content.dispatchEvent(
-      new ToggleEvent('toggle', { newState: 'closed', oldState: 'open' }),
-    );
+    content.dispatchEvent(new ToggleEvent('toggle', { newState: 'closed', oldState: 'open' }));
     await new Promise((resolve) => setTimeout(resolve, 0)); // drain the queued microtask
     assert.strictEqual(
       outside.matches(':focus'),

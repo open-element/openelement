@@ -11,12 +11,13 @@
  * mount.
  */
 
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import mime from 'mime';
 import { pathToFileURL } from 'node:url';
 import { basename, extname, join, normalize, relative, resolve } from 'pathe';
 import { publicFileDigest, type PublicFiles } from './publish-manifest.ts';
 import { cacheControlFor } from './static-cache.ts';
+import { dispatchHttpApp, type HttpAppExport } from '../../internal/http-app-dispatch.ts';
 
 export { cacheControlFor } from './static-cache.ts';
 
@@ -59,7 +60,12 @@ function decodeRequestPath(pathname: string): string {
 /** Candidate file paths (relative to the static root) for a DECODED path. */
 function staticFileCandidatesFrom(decoded: string): string[] {
   const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
-  const trimmed = rel.replace(/\/+$/, '');
+  // Strip trailing slashes with a linear scan: `/\/+$/` retries at every slash
+  // position when the run is followed by a non-slash, making a long request
+  // path quadratic (CodeQL js/polynomial-redos).
+  let end = rel.length;
+  while (end > 0 && rel.charCodeAt(end - 1) === 47) end -= 1;
+  const trimmed = rel.slice(0, end);
   const candidates = [rel, `${trimmed}/index.html`];
   if (!rel.endsWith('/') && !rel.endsWith('.html')) candidates.push(`${rel}.html`);
   return [...new Set(candidates)];
@@ -98,30 +104,45 @@ export function isPrivateArtifactRequest(distDir: string, pathname: string): boo
     if (isMalformedUrlError(err)) return false;
     throw err;
   }
+  return inspectStatic(distDir, decoded).kind === 'private';
+}
+
+// A dynamic URL usually has no static spelling. Probe for presence before
+// canonicalizing the tree. Never cache a miss or authorize a read from it.
+function inspectStatic(distDir: string, decoded: string) {
   const normalized = normalize(`/${decoded.replace(/^\/+/, '')}`);
   const firstSegment = normalized.replace(/^\/+/, '').split(SEP)[0] ?? '';
-  if (firstSegment.toLowerCase() === PRIVATE_ARTIFACT_DIR) return true;
+  if (firstSegment.toLowerCase() === PRIVATE_ARTIFACT_DIR) return { kind: 'private' } as const;
+
+  const base = resolve(distDir);
+  const candidates = staticFileCandidatesFrom(decoded).filter((candidate) => {
+    const path = resolve(join(base, candidate));
+    return isWithin(base, path) && existsSync(path);
+  });
+  if (!candidates.length) return { kind: 'miss' } as const;
 
   let root: string;
   try {
-    root = normalize(realpathSync(resolve(distDir)));
+    root = normalize(realpathSync(base));
   } catch {
-    return false;
+    return { kind: 'miss' } as const;
   }
   const privateRoot = privateArtifactRoot(root);
-  if (privateRoot === null) return false;
-  for (const candidate of staticFileCandidatesFrom(decoded)) {
-    const filePath = resolve(join(root, candidate));
-    if (!isWithin(root, filePath)) continue;
-    let realPath: string;
-    try {
-      realPath = normalize(realpathSync(filePath));
-    } catch {
-      continue;
+  if (privateRoot !== null) {
+    // A private alias rejects the entire request, even if an earlier
+    // spelling would otherwise serve a public file.
+    for (const candidate of candidates) {
+      const filePath = resolve(join(root, candidate));
+      if (!isWithin(root, filePath)) continue;
+      try {
+        if (isWithin(privateRoot, normalize(realpathSync(filePath))))
+          return { kind: 'private' } as const;
+      } catch {
+        continue;
+      }
     }
-    if (isWithin(privateRoot, realPath)) return true;
   }
-  return false;
+  return { kind: 'candidates', root, candidates } as const;
 }
 
 /**
@@ -180,26 +201,18 @@ function tryStaticOutcome(
   pathname: string,
   publicFiles?: PublicFiles,
 ): StaticOutcome {
-  let candidates: string[];
+  let decoded: string;
   try {
-    candidates = staticFileCandidates(pathname);
+    decoded = decodeRequestPath(pathname);
   } catch (err) {
     if (isMalformedUrlError(err)) {
       return { kind: 'response', response: new Response('Bad Request', { status: 400 }) };
     }
     throw err;
   }
-  // The private namespace is decided before any candidate is read. The same
-  // predicate is applied again to each candidate's realpath below: the first
-  // call is the boundary's own answer, the second is the point-of-read check
-  // that a symlink swapped between the two cannot bypass.
-  if (isPrivateArtifactRequest(distDir, pathname)) return { kind: 'private' };
-  let root: string;
-  try {
-    root = normalize(realpathSync(resolve(distDir)));
-  } catch {
-    return { kind: 'miss' };
-  }
+  const inspected = inspectStatic(distDir, decoded);
+  if (inspected.kind !== 'candidates') return inspected;
+  const { root, candidates } = inspected;
   const privateRoot = privateArtifactRoot(root);
   for (const candidate of candidates) {
     const filePath = resolve(join(root, candidate));
@@ -288,10 +301,13 @@ export function tryErrorDocument(
 
 /**
  * Contract of the generated dist/server/index.js entry: the default export
- * takes a Nitro v3 event ({ req, env? }) and resolves to the Response.
+ * is the application's own default export — a plain WinterCG fetch handler
+ * `(request, env?, platform?) => Response` (the default thin layer) or a
+ * framework app object with `.fetch` (escape hatch).
  */
 export interface RequestTimeServerModule {
-  default?: (event: { req: Request; env?: Record<string, string> }) => Promise<Response>;
+  openElementHttpBase?: string;
+  default?: HttpAppExport;
   isRequestTimePath?: (pathname: string) => boolean;
 }
 
@@ -300,6 +316,7 @@ export interface DispatchRequestOptions {
   publicFiles?: PublicFiles;
   serverMod: RequestTimeServerModule | null;
   env?: Record<string, string>;
+  platform?: unknown;
   onHandlerError?: (error: unknown) => void;
 }
 
@@ -323,8 +340,17 @@ export async function dispatchRequest(
   request: Request,
   options: DispatchRequestOptions,
 ): Promise<Response> {
-  const { distDir, publicFiles, serverMod, env, onHandlerError } = options;
+  const { distDir, publicFiles, serverMod, env, platform, onHandlerError } = options;
   const url = new URL(request.url);
+
+  // Vite strips the mount before calling the development handler. Keep
+  // production admission, static lookup and the Request on that same path.
+  const base = serverMod?.openElementHttpBase;
+  if (base) {
+    if (!url.pathname.startsWith(base)) return new Response('Not Found', { status: 404 });
+    url.pathname = url.pathname.slice(base.length - 1);
+    request = new Request(url, request);
+  }
 
   // Malformed-% parity (M-R7): the static layer answers a malformed
   // percent-encoding with 400 (tryStatic below), while route params
@@ -342,7 +368,7 @@ export async function dispatchRequest(
 
   const invokeServer = async (): Promise<Response> => {
     try {
-      return await serverMod!.default!({ req: request, env });
+      return await dispatchHttpApp(serverMod!.default, request, { env, platform });
     } catch (error) {
       onHandlerError?.(error);
       return new Response('Internal Server Error', { status: 500 });
@@ -387,6 +413,7 @@ export interface FetchHandlerOptions {
   publicFiles?: PublicFiles;
   serverMod: RequestTimeServerModule | null;
   env: Record<string, string>;
+  platform?: unknown;
   /** Test seam; production always uses the canonical dispatchRequest. */
   dispatch?: typeof dispatchRequest;
 }
@@ -409,6 +436,7 @@ export function createFetchHandler(
         publicFiles: options.publicFiles,
         serverMod: options.serverMod,
         env: options.env,
+        platform: options.platform,
         onHandlerError: (error) =>
           console.error('[openElement start] request-time handler error:', error),
       });

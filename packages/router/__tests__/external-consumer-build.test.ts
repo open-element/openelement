@@ -23,6 +23,7 @@
  *     joined chunk URLs.
  */
 
+import { islandChunks } from './browser-entry-graph-testlib.ts';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
@@ -432,9 +433,10 @@ export default definePage(JsxPage, { renderIntent: { mode: 'static' } });
     '../../../store/@acme/conditions',
     join(appDir, 'node_modules', '@acme', 'conditions'),
   );
-  // The workspace vite is the app's vite. The generated server entry composes
-  // on the internal WinterCG layer (#1560) and imports no hono — the build
-  // must succeed with NO hono copy in the consumer's node_modules.
+  // The workspace vite is the app's vite. The browser entry graph imports no
+  // Hono; the generated server entry uses Router's regular Hono dependency.
+  // The build must succeed with no separate hono copy in the consumer's
+  // node_modules.
   await symlink(join(REPO_ROOT, 'node_modules', 'vite'), join(appDir, 'node_modules', 'vite'));
   await symlink(
     join(REPO_ROOT, 'packages', 'router', 'node_modules', 'tailwindcss'),
@@ -465,14 +467,12 @@ afterAll(async () => {
 
 test('external consumer in a path with spaces: local and package islands each emit one chunk', async () => {
   const distDir = join(fixture.appDir, 'dist');
-  const clientIslands = await readdir(join(distDir, 'client', 'islands'));
-  // The local island chunk (named by the islandsDir rule) and the package
-  // island chunk (named by the resolved module identity through the build's
-  // own resolver) both exist.
-  const counterChunk = clientIslands.find((file) => file.startsWith('island-oe-proof-counter'));
-  const calloutChunk = clientIslands.find((file) => file.startsWith('island-open-button'));
-  expect(counterChunk, `client islands: ${clientIslands.join(', ')}`).toBeTruthy();
-  expect(calloutChunk, `client islands: ${clientIslands.join(', ')}`).toBeTruthy();
+  const chunks = await islandChunks(fixture.appDir);
+  const counterChunk = chunks.get('oe-proof-counter');
+  const calloutChunk = chunks.get('open-button');
+  expect(counterChunk).toBeDefined();
+  expect(calloutChunk).toBeDefined();
+  expect(calloutChunk).not.toBe(counterChunk);
 
   // The per-page island manifest carries the joined chunk URLs — the client
   // asset manifest's identity join, made visible in the deployable tree.
@@ -489,13 +489,12 @@ test('external consumer in a path with spaces: local and package islands each em
   });
   const counterEntry = entries.find((entry) => entry.tagName === 'oe-proof-counter');
   const calloutEntry = entries.find((entry) => entry.tagName === 'open-button');
-  expect(counterEntry?.chunkUrl).toEqual(`/client/islands/${counterChunk}`);
-  expect(calloutEntry?.chunkUrl).toEqual(`/client/islands/${calloutChunk}`);
+  expect(counterEntry?.chunkUrl).toEqual(`/client/${counterChunk}`);
+  expect(calloutEntry?.chunkUrl).toEqual(`/client/${calloutChunk}`);
 });
 
 test('external consumer: the client chunk bundles the browser condition and the alias target', async () => {
   const distDir = join(fixture.appDir, 'dist');
-  const clientIslands = await readdir(join(distDir, 'client', 'islands'));
   // Single-chunk read, as before the executor-split experiment (withdrawn in
   // 07963b738 — this assertion was not rolled back with it). The pre-split
   // layout is back: the counter island's own chunk IS the whole static closure of
@@ -503,8 +502,8 @@ test('external consumer: the client chunk bundles the browser condition and the 
   // chunk — the assertions judge the client graph's CONTENT, and reading one
   // chunk is the honest unit for a one-importer static edge. Only the counter
   // imports these marker modules, so the test reads its complete static closure.
-  const counterChunk = clientIslands.find((file) => file.startsWith('island-oe-proof-counter'))!;
-  const code = await readFile(join(distDir, 'client', 'islands', counterChunk), 'utf8');
+  const counterChunk = (await islandChunks(fixture.appDir)).get('oe-proof-counter')!;
+  const code = await readFile(join(distDir, 'client', counterChunk), 'utf8');
   // The browser-condition target of @acme/conditions was bundled (not the
   // import or require target), and the user alias resolved into the chunk.
   expect(code).toContain('condition-browser-target');
@@ -701,7 +700,6 @@ test('external consumer: the SSR bundle and prerendered HTML carry the import co
 
 test('external consumer (#1544/B2): the runtime preload is a per-page projection and the runtime leaves the entry static graph', async () => {
   const distDir = join(fixture.appDir, 'dist');
-  const islandsDir = join(distDir, 'client', 'islands');
   const homeHtml = await readFile(join(distDir, 'index.html'), 'utf8');
   const preloads = [
     ...homeHtml.matchAll(
@@ -711,7 +709,7 @@ test('external consumer (#1544/B2): the runtime preload is a per-page projection
   expect(preloads.length).toBeGreaterThan(0);
 
   const staticHtml = await readFile(join(distDir, 'proof-static', 'index.html'), 'utf8');
-  expect(staticHtml).not.toMatch(/modulepreload|client\.js|data-open-island-prefetch/);
+  expect(staticHtml).not.toMatch(/modulepreload|client(?:-[\w-]+)?\.js|data-open-island-prefetch/);
 
   const graph = JSON.parse(
     await readFile(join(distDir, 'client', '.vite', 'oe-browser-entry-graph.json'), 'utf8'),
@@ -740,18 +738,20 @@ test('external consumer (#1544/B2): the runtime preload is a per-page projection
     expect(home).toContain(preload);
     expect(eager).not.toContain(preload);
   }
-  // The HTML names the activation façade the graph attributes to the host.
-  // The bootstrap is shared with other pages and names no individual island.
+  // The document selects only host names. The external entry owns the lazy imports.
   const counter = graph.islands.find(({ tag }) => tag === 'oe-proof-counter')!;
   expect(counter.activationChunkFile).toBeDefined();
-  expect(homeHtml).toContain(`/client/${counter.activationChunkFile}`);
+  expect(homeHtml).toContain('data-oe-islands="*"');
+  expect(homeHtml).not.toContain('application/open-islands+json');
   const activation = await readFile(join(distDir, 'client', counter.activationChunkFile!), 'utf8');
   if (counter.activationChunkFile !== counter.chunkFile) {
     expect(activation).toContain(counter.chunkFile.split('/').at(-1)!);
     expect(activation).toMatch(/import\(`?["']?\.\//);
   }
-  const entryCode = await readFile(join(islandsDir, 'client.js'), 'utf8');
-  expect(entryCode).not.toContain('oe-proof-counter');
+  const entryCode = await readFile(join(distDir, 'client', graph.entry.chunkFile), 'utf8');
+  expect(entryCode).toContain('oe-proof-counter');
+  expect(entryCode).toContain(counter.activationChunkFile!.split('/').at(-1)!);
+  expect(eager.has(counter.activationChunkFile!)).toBe(false);
 });
 
 test('a native-only package registers both delivery tags without requesting the Element runtime', async () => {
@@ -832,11 +832,23 @@ customElements.define('foreign-badge', class extends HTMLElement {
   expect(code, logs).toBe(0);
   const distDir = join(appDir, 'dist');
   const html = await readFile(join(distDir, 'index.html'), 'utf8');
-  expect(html).toContain('/client/islands/client.js');
   expect(html).not.toContain('data-open-element-runtime-preload');
-  expect(await readdir(join(distDir, 'client', 'islands'))).not.toEqual(
-    expect.arrayContaining([expect.stringMatching(/^element-runtime-/)]),
+  const graph: BrowserEntryGraphArtifact = JSON.parse(
+    await readFile(join(distDir, 'client', '.vite', 'oe-browser-entry-graph.json'), 'utf8'),
   );
+  expect(graph.status).toBe('complete');
+  expect(html).toContain(`src="/client/${graph.entry.chunkFile}"`);
+  const foreignFiles = new Set(graph.islands.map((island) => '/client/' + island.chunkFile));
+  expect(foreignFiles.size).toBe(1);
+  const runtime = graph.chunks
+    .flatMap((c) => c.modules)
+    .filter(
+      (m) =>
+        m.renderedLength > 0 &&
+        m.id.startsWith(graph.element.packageRoot + '/') &&
+        !/\/(?:document-services|pre-upgrade-[^/]+|deep-fragment)\.[jt]s$/.test(m.id),
+    );
+  expect(runtime).toEqual([]);
 
   const { chromium } = await import('@playwright/test');
   const browser = await chromium.launch();
@@ -858,8 +870,7 @@ customElements.define('foreign-badge', class extends HTMLElement {
     await page.getByRole('button', { name: 'Activate native control' }).click();
     expect(await page.locator('foreign-button').getAttribute('data-active')).toBe('true');
     expect(await page.locator('foreign-badge').textContent()).toBe('Registered by its own module');
-    expect([...scripts].filter((url) => /\/island-/.test(url))).toHaveLength(1);
-    expect([...scripts].some((url) => /\/element-runtime-/.test(url))).toBe(false);
+    expect([...scripts].filter((url) => foreignFiles.has(url))).toHaveLength(1);
   } finally {
     await browser.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));

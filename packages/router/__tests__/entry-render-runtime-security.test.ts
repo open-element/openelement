@@ -15,7 +15,7 @@ import { expect, test } from 'vitest';
 import { DANGEROUS_KEYS as CANONICAL_DANGEROUS_KEYS } from '../../element/src/internal/core/security.ts';
 import { DANGEROUS_KEYS } from '../src/vite/internal/server-runtime/security.ts';
 import { buildEntryDescriptor, renderEntry } from '../src/vite/internal/ssg/index.ts';
-import { createPagePropsRuntime } from '../src/vite/internal/server-runtime/page-render.ts';
+import { createPagePropsRuntime } from '../src/internal/page-render.ts';
 
 const HOSTILE_JSON =
   '{"__proto__": {"polluted": true}, "constructor": {"evil": true}, "prototype": {"evil": true}, "title": "legit"}';

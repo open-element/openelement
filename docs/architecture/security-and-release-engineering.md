@@ -10,7 +10,7 @@ Generic checks are delegated directly to mature tools: gitleaks, CodeQL, depende
 
 Executable specifications live in explicit fixtures, not in `tools/`. Source fixtures diagnose development regressions; release admission accepts only packed or published consumers installed outside the workspace. Test layers stay separate: vitest owns pure semantics and the Router’s Node HTTP contracts, vitest browser mode with the Playwright provider owns compiled Custom Element browser conformance — Chromium-only on the PR layer, the full Chromium/Firefox/WebKit matrix on the release train — and Playwright owns document/application E2E.
 
-A release is bound to one exact candidate SHA. Before browser installation, a read-only job uses the pinned publishing CLI to check registry metadata and integrity for each selected package. After upload, fresh tarballs get up to 410 seconds of retry delays within the shared 15-minute verification budget. A retry checks the exact tarball integrity before skipping an existing version. Required CI, human review, a fresh independent verifier, Trusted Publishing/OIDC, package provenance, and explicit maintainer approval establish release trust. Git tags preserve pre-1.0 source history; GitHub Releases begin with `1.0.0-alpha.1` and release tooling must work with no older Release objects.
+A release is bound to one exact candidate SHA on `main`: `dispatch-guard` requires `refs/heads/main` and checked-out `HEAD == github.sha`, `qualification-guard` requires a successful full qualification for that same SHA (an `autoflow-ci.yml` `workflow_dispatch` run whose nine full-qualification jobs all succeeded), `release-gate` runs the root `gate:release` on that checkout, and the `release` job packs and verifies the artifacts (digest-bound surface, publint/attw checks), publishes with npm Trusted Publishing/OIDC and provenance, and uploads a success receipt. Only a manual `workflow_dispatch` with an explicit `operation` and maintainer environment approval publishes; no push, merge or required-CI success does. `repoint` is environment-approved tag-only repair and does not require full-qualification evidence. The Beta1 tools reduction retired the same-SHA `ci-evidence` job, registry preflight/sync, `version-bump`, and automatic GitHub Release creation; [ADR-0204](../adr/ADR-0204-beta1-lean-release-and-qualification-trust.md) records the reduced trust model: the `qualification-guard`, the `check-release-consistency` guard in `pnpm check`/the release gate, the committed release ledger (`docs/release/release-state.json`) refreshed by the owner-run read-back (`tools/release/sync-registry-state.ts`, read-only npm dist-tag queries) with `www/content/releases.json` generated from it, and GitHub tag/Release as manual owner follow-ups, and partial failed publishes diagnosed from job logs rather than an artifact. Required CI, human review, the same-SHA full qualification, the release gate, Trusted Publishing/OIDC, package provenance and explicit maintainer approval establish release trust. Git tags preserve pre-1.0 source history; GitHub Releases begin with `1.0.0-alpha.1` and release tooling must work with no older Release objects.
 
 ## Evidence provenance
 
@@ -47,12 +47,10 @@ gh api --paginate --slurp "repos/${run_repo}/actions/runs/${run_id}/artifacts?pe
 ```
 
 Keep failed API requests visible when recording diagnostics. With current
-Site content generated, run the registry drift check to compare the release
-ledger and Site version claims with live npm.
-
-```sh
-node tools/release/registry-drift-check.ts
-```
+Site content generated, compare the release ledger and Site version claims with
+live npm using read-only `npm view` queries; the former
+`tools/release/registry-drift-check.ts` script was retired in the Beta1 tools
+reduction.
 
 ## CSRF same-origin floor and its residual window
 

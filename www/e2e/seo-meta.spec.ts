@@ -11,6 +11,52 @@
 
 import { expect, test } from '@playwright/test';
 
+test.describe('Homepage structured data', () => {
+  test.use({ javaScriptEnabled: false });
+  for (const [path, locale] of [
+    ['/', 'en'],
+    ['/zh/', 'zh'],
+  ] as const) {
+    test(`one WebSite and its publisher are readable without scripts on ${path}`, async ({
+      page,
+    }) => {
+      await page.goto(path);
+      await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
+      const site = page.locator('[itemscope][itemtype="https://schema.org/WebSite"]');
+      await expect(site).toHaveCount(1);
+      const url = 'https://openelement.org' + path;
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', url);
+      await expect(site.locator(':scope > link[itemprop="url"]')).toHaveAttribute('href', url);
+      await expect(site.locator(':scope > meta[itemprop="name"]')).toHaveAttribute(
+        'content',
+        'openElement',
+      );
+      await expect(site.locator(':scope > meta[itemprop="inLanguage"]')).toHaveAttribute(
+        'content',
+        locale,
+      );
+      const description = await page.locator('meta[name="description"]').getAttribute('content');
+      expect(description).toBeTruthy();
+      await expect(site.locator(':scope > meta[itemprop="description"]')).toHaveAttribute(
+        'content',
+        description!,
+      );
+      const publisher = site.locator(
+        '[itemprop="publisher"][itemscope][itemtype="https://schema.org/Organization"]',
+      );
+      await expect(publisher).toHaveCount(1);
+      await expect(publisher.locator('meta[itemprop="name"]')).toHaveAttribute(
+        'content',
+        'openElement',
+      );
+      await expect(publisher.locator('link[itemprop="url"]')).toHaveAttribute(
+        'href',
+        'https://openelement.org',
+      );
+    });
+  }
+});
+
 test.describe('SEO Meta Tags', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
@@ -81,26 +127,6 @@ test.describe('SEO Meta Tags', () => {
     expect(content).toBeTruthy();
     expect(content).toContain('openElement');
     expect(content).toContain('Web Components-native');
-  });
-
-  // The structured-data channel had no end-to-end coverage: unit assertions
-  // only pinned the renderer's string include, while five emission points
-  // (SSG/request-time) and the JSON escaping were untested. The homepage
-  // declares WebSite + Organization by design (www/app/site-ui/head.ts).
-  test('homepage ships parseable schema.org JSON-LD with escaped markup', async ({ page }) => {
-    const scripts = page.locator('script[type="application/ld+json"]');
-    const count = await scripts.count();
-    expect(count).toBeGreaterThan(0);
-    const types: unknown[] = [];
-    for (let index = 0; index < count; index += 1) {
-      const raw = (await scripts.nth(index).textContent()) ?? '';
-      // A bare "<" would let authored data close the script element early.
-      expect(raw).not.toContain('<');
-      const parsed = JSON.parse(raw) as { '@context'?: unknown; '@type'?: unknown };
-      expect(parsed['@context']).toBe('https://schema.org');
-      types.push(parsed['@type']);
-    }
-    expect(new Set(types).size).toBe(types.length);
   });
 
   // #1307: per-route metadata replaces the boilerplate era (identical title,

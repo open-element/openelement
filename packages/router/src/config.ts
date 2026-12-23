@@ -231,12 +231,11 @@ export interface OpenElementUserConfig {
    */
   unocss?: boolean | UnocssOptions;
   /**
-   * Speculation Rules emission. Boolean for now: `true` uses the framework
-   * route-derived defaults, `false` emits none. An object form (explicit
-   * prerender/prefetch lists, exclusions, eagerness) is a possible future
-   * widening of this key.
+   * With `true` embed route-derived rules in HTML. Use `'headers'` for
+   * a root-hosted site that serves _headers and speculation-rules.json.
+   * Omit or set to false to disable speculative loading.
    */
-  speculation?: boolean;
+  speculation?: boolean | 'headers';
   /** Build-output switches. */
   build?: OpenElementBuildConfig;
   /** Built-in middleware channel. */

@@ -1,10 +1,21 @@
 # openElement
 
-> openElement is an open-source compiled-element web framework: author
-> components with JSX-like element syntax, compile them into custom elements
-> with server-side rendering and islands hydration, and ship them through the
-> framework's own router and docs site engine. The workspace ships the
-> `@openelement/*` packages, the `oe` / `openelement` CLI, and this site.
+> Start with working HTML. Add behavior at Custom Element boundaries.
+> Use Router with an existing renderer such as Lit, compile Native elements,
+> or consume a prebuilt element independently.
+
+## Check the installed version first
+
+- Read the application's AGENTS.md. From its directory, run
+  `node -p "require('@openelement/router/agent-docs.json').version"` for a Router app.
+  Substitute the package you actually import. Do not install Router to read Element docs.
+- Resolve the index from the caller. Select a task by entry, environment,
+  symbols or diagnostics. Read its file relative to the index and match the
+  record by anchor. Use the installed declarations and README if a task is absent.
+- [Read a local task](https://openelement.org/guide/getting-started/) before using examples from another release.
+- [Streaming SSR and islands](https://openelement.org/guide/islands-and-ssr/) covers complete host boundaries and public snapshots.
+- [Mixed quote](https://github.com/open-element/openelement/tree/main/examples/mixed-quote) demonstrates application-owned streaming and ISR.
+- [Standalone Vite](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) builds a Custom Element without Router.
 
 ## Start here
 

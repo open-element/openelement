@@ -17,10 +17,19 @@ import {
 } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'pathe';
 import { hasControlCharacter } from '../../internal/control-characters.ts';
-import { DEFAULT_OUT_DIR, publicOutputDir } from './paths.ts';
+import {
+  DEFAULT_OUT_DIR,
+  publicOutputDir,
+  SPECULATION_FILES,
+  SPECULATION_HEADERS,
+} from './paths.ts';
 import { previousOutputFile, rememberPublishOutput } from './publish-invocation.ts';
-import { cacheControlFor } from './static-cache.ts';
-import { openCanonicalRegularFile, readCanonicalRegularFile } from './build-output-path.ts';
+import { cacheControlFor, REVALIDATE_CACHE_CONTROL } from './static-cache.ts';
+import {
+  openCanonicalRegularFile,
+  readCanonicalRegularFile,
+  writeBuildOutputFile,
+} from './build-output-path.ts';
 
 const MANIFEST_FILE = 'publish-manifest.json';
 
@@ -107,6 +116,7 @@ export function publicTreePaths(root: string): string[] {
 function readPublishFile(
   root: string,
   path: string,
+  stable?: ReadonlySet<string>,
 ): { entry: PublishFile; bytes: Buffer; mode: number } {
   const file = resolve(root, path);
   if (
@@ -129,17 +139,26 @@ function readPublishFile(
       path,
       size: bytes.length,
       sha256: publicFileDigest(bytes),
-      cacheControl: cacheControlFor(path),
+      cacheControl: stable?.has(path) ? REVALIDATE_CACHE_CONTROL : cacheControlFor(path),
     },
     bytes,
     mode,
   };
 }
 
-function inventory(root: string): PublishFile[] {
+// A recorded policy may only narrow caching. Never promote a stable path
+// to immutable based on the manifest or a producer's assertion.
+function revalidated(files: Iterable<PublishFile>): Set<string> {
+  const paths = new Set<string>();
+  for (const file of files)
+    if (file.cacheControl === REVALIDATE_CACHE_CONTROL) paths.add(file.path);
+  return paths;
+}
+
+function inventory(root: string, stable: ReadonlySet<string>): PublishFile[] {
   const paths = publicTreePaths(root);
   const canonicalRoot = normalize(realpathSync(root));
-  return paths.map((path) => readPublishFile(canonicalRoot, path).entry);
+  return paths.map((path) => readPublishFile(canonicalRoot, path, stable).entry);
 }
 
 function serialize(complete: boolean, files: readonly PublishFile[], owner: string): string {
@@ -235,7 +254,12 @@ function stagedPublishOwner(manifest: string): string | undefined {
 export function writePublishOutput(
   outDir: string,
   publicPaths: Iterable<string>,
-  options: { complete?: boolean; invokingProject?: string; rememberOutput?: boolean } = {},
+  options: {
+    stable?: ReadonlySet<string>;
+    complete?: boolean;
+    invokingProject?: string;
+    rememberOutput?: boolean;
+  } = {},
 ): void {
   const complete = options.complete ?? true;
   const sourcePath = resolve(outDir);
@@ -258,14 +282,14 @@ export function writePublishOutput(
   const stage = mkdtempSync(`${publicDir}-stage-`);
   try {
     const files = [...new Set(publicPaths)].sort().map((path) => {
-      const { entry, bytes, mode } = readPublishFile(source, path);
+      const { entry, bytes, mode } = readPublishFile(source, path, options.stable);
       const target = join(stage, entry.path);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, bytes, { flag: 'wx', mode });
       return entry;
     });
     const expected = serialize(complete, files, owner);
-    if (serialize(complete, inventory(stage), owner) !== expected) {
+    if (serialize(complete, inventory(stage, revalidated(files)), owner) !== expected) {
       throw new Error('The public files changed while staging the build output');
     }
     rmSync(publicDir, { recursive: true, force: true });
@@ -401,7 +425,7 @@ export function checkPublishOutput(
           'sitemap/robots producer re-seals the record) and verify again.',
       );
     }
-    const files = inventory(root);
+    const files = inventory(root, revalidated(record.files));
     if (serialize(record.complete, files, record.owner) !== text) {
       throw new Error('Manifest differs from public output');
     }
@@ -419,7 +443,7 @@ export function checkPackagedPublicFiles(
   publicFiles: PublicFiles,
   emptyHostControlFile?: string,
 ): void {
-  const actual = inventory(root).filter(
+  const actual = inventory(root, revalidated(publicFiles.values())).filter(
     (file) => file.path !== emptyHostControlFile || file.size !== 0 || publicFiles.has(file.path),
   );
   if (serializeFiles(actual) !== serializeFiles([...publicFiles.values()])) {
@@ -437,7 +461,36 @@ export function finalizeStaticOutput(
 ): string {
   const { files } = checkPublishOutput(outDir, { allowIncomplete: 'only' });
   const paths = [...files.keys()];
+  // A second producer can replace the host file with its cache policy.
+  // Compose only the exact Router fragment verified in the partial snapshot.
+  const [rules, headers] = SPECULATION_FILES;
+  const stagedRules =
+    files.get(headers)?.sha256 === publicFileDigest(Buffer.from(SPECULATION_HEADERS))
+      ? files.get(rules)?.sha256
+      : undefined;
   const additions = produce(files);
-  writePublishOutput(outDir, [...paths, ...additions]);
+  if (stagedRules) {
+    const source = normalize(realpathSync(outDir));
+    if (readPublishFile(source, rules).entry.sha256 !== stagedRules)
+      throw Error('Generated speculation rules changed');
+    const text = readPublishFile(source, headers).bytes.toString('utf8');
+    if (text !== SPECULATION_HEADERS) {
+      if (
+        !additions.includes(headers) ||
+        /^\s*Speculation-Rules\s*:|^\/speculation-rules\.json\s*$/im.test(text)
+      )
+        throw Error('Conflicting speculation headers');
+      if (
+        text.split('\n').filter((line) => /^(?:https?:\/\/|\/)/i.test(line.trimStart())).length +
+          2 >
+        100
+      )
+        throw Error('Speculation rules exceed Pages header limit');
+      writeBuildOutputFile(source, headers, text.trimEnd() + '\n' + SPECULATION_HEADERS);
+    }
+  }
+  writePublishOutput(outDir, [...paths, ...additions], {
+    stable: new Set([...revalidated(files.values()), ...additions]),
+  });
   return checkPublishOutput(outDir).root;
 }

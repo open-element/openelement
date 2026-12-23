@@ -10,27 +10,18 @@
  *     the same localizePath math the in-content links use (#1031);
  *   - every non-error page lists both site locales plus an x-default;
  *   - error documents (404) keep og fields but omit canonical/hreflang —
- *     they are not indexable and stay out of the sitemap;
- *   - structured data (JSON-LD) is declared as page truth below and reaches
- *     <head> through the router's structured-data channel: the framework
- *     serializes each document with JSON.stringify into its own
- *     `<script type="application/ld+json">`, so no raw markup is written here.
+ *     they are not indexable and stay out of the sitemap.
  *
  * Resolved once per render by resolvePageDocument (@openelement/router/document)
  * before either serializer runs; there is no post-build head rewrite anymore.
  */
-import type { PageHead, StructuredDataEntry } from '@openelement/router';
+import type { PageHead } from '@openelement/router';
 import { contentLocale, SITE_DEFAULT_LOCALE, SITE_LOCALES } from './i18n.ts';
 import { SITE_ORIGIN, siteHref } from './site-url.ts';
 
 export { SITE_ORIGIN } from './site-url.ts';
 
-const BRAND = 'openElement';
-
-/** The one organization node the site's structured data points at. */
-function organizationNode(): StructuredDataEntry {
-  return { '@type': 'Organization', name: BRAND, url: SITE_ORIGIN };
-}
+export const BRAND = 'openElement';
 
 /** Branded document title; the brand suffix keeps the site name in every title. */
 export function brandedTitle(title: string): string {
@@ -68,25 +59,6 @@ export function siteHead(input: SiteHeadInput): PageHead {
       { name: 'twitter:image:alt', content: socialImageAlt },
     ],
   };
-  // The front page declares the site itself: WebSite (name/url/description/
-  // language, published by the organization) plus the Organization node.
-  if (!input.error && input.route === '/') {
-    head.structuredData = [
-      {
-        '@context': 'https://schema.org',
-        '@type': 'WebSite',
-        name: BRAND,
-        url: canonical,
-        description: input.description,
-        inLanguage: locale,
-        publisher: organizationNode(),
-      },
-      {
-        '@context': 'https://schema.org',
-        ...organizationNode(),
-      },
-    ];
-  }
   if (!input.error) {
     head.canonical = canonical;
     head.alternates = [

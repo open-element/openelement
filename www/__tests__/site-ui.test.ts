@@ -192,13 +192,15 @@ test('open-search keeps its view compiler-owned and its browser state external',
     expect(row.attribute).toBeNull();
     expect(row.type).toBe('array');
   }
-  // Five authored click bindings — trigger open, backdrop dismiss, the close
-  // button, the search empty-state suggestion chip (which re-runs the search
-  // with the suggested term), and results-click dismiss — emitted once per
-  // path (mount + claim). The count moved 6 -> 8 when the suggestion chip
-  // joined the empty state, and 8 -> 10 with the S2 close control.
-  expect(result!.code.match(/addEventListener\("click"/g)?.length).toBe(10);
+  // Four authored click bindings — trigger open, the close button, the search
+  // empty-state suggestion chip (which re-runs the search with the suggested
+  // term), and results-click dismiss — emitted once per path (mount + claim).
+  // The backdrop dismiss is native `closedby="any"` (with a pointer fallback
+  // in the controller), so it no longer authors a click binding; the native
+  // dialog's `close` event owns session cleanup.
+  expect(result!.code.match(/addEventListener\("click"/g)?.length).toBe(8);
   expect(result!.code.match(/addEventListener\("input"/g)?.length).toBe(2);
+  expect(result!.code.match(/addEventListener\("close"/g)?.length).toBe(2);
 });
 
 test('open-page-rail keeps its view compiler-owned and its browser state external', async () => {

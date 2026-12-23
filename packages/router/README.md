@@ -8,19 +8,25 @@ pipeline (dev/build/start/preview) that ships Framework Mode applications.
 
 The Route Mode subpaths (`@openelement/router/router`,
 `@openelement/router/router/client`, `@openelement/router/http`) are host-free
-at runtime. Route Mode pulls no
-Vite, Nitro, Element, or Node host dependencies into its module graph.
+at runtime: their module graph imports no Hono, Vite, Nitro, Element or Node
+host module. Hono is a regular dependency of Router and a replaceable
+internal/optional engine, not part of the public contract: the public HTTP
+boundary stays WinterCG `Request`/`Response`.
 
-Framework Mode authoring — the package root (`definePage`,
-`defineIslandConfig`, the action protocol) and the Element route-data types it
-re-exports — depends on the `@openelement/element` runtime. The `./document`
-subpath (the resolved-page seam used by the native serializer) is
-Framework Mode surface too: it depends on Element's trusted-HTML contract
-through the shared head-safety predicates, so it is not part of the
-Element-free Route Mode closure. Element is declared as an
-optional peer so a Route Mode install stays lean; install it explicitly when
-you import from the package root or use Framework Mode. The declarations are
-checked against that contract by a strict, isolated npm consumer.
+The root authoring API, including `definePage`, `defineIslandConfig` and
+route data types, works without Element or the openElement compiler.
+Both packages are optional peers of the published Router.
+Use `resolvePageDocument` from `@openelement/router/document` to resolve
+the title, metadata, canonical links and locale before serialization.
+
+See [Install](#install) for Native dependencies and upgrade instructions.
+
+OpenElement is HTML-first: render complete documents on the server, then add
+browser modules as progressive enhancement. Use `@openelement/router/vite/http`
+to serve explicit HTML routes through a thin WinterCG handler (`(request, env?,
+platform?) => Response`) with an optional browser entry. Hono is the default
+engine inside the documented examples and can be replaced by another `.fetch`
+framework; a plain handler can skip Hono entirely.
 
 Host tooling lives behind explicit subpath exports (`./vite`, `./cli/build`,
 `./cli/start`); Vite is an optional peer, so a Route Mode install does not pull
@@ -33,7 +39,7 @@ subpath. The `./nitro-mount`
 deployment subpath instead expects the deploying application to install
 `nitro` itself: declaring it as a peer would make npm auto-place
 `nitro@3.0.0`, whose own `vite@^7` peer conflicts with the tooling's
-`vite@^8` requirement and breaks a bare `npm install`.
+`vite@>=8.1.7` requirement and breaks a bare `npm install`.
 
 The `./vite` and `./cli/*` tooling subpaths run under Node at **build
 time** — `openElement()` is invoked from the project's `vite.config.ts` and
@@ -44,7 +50,9 @@ Workers fixtures), not every runtime that can load ESM.
 
 Author pages and islands as JSX or TSX function components. A server function
 page exports its component and passes it to `definePage()` in the route
-module. Router prerenders this page by default.
+module. Use the exported name as the first argument. An inline function
+inside `definePage(...)` has no generated server renderer. Router prerenders
+this page by default.
 
 ```tsx
 // app/routes/index.tsx
@@ -84,29 +92,35 @@ client island chunks, runs SSG, and writes post-processed HTML. Use
 packages explicitly. For a leaner setup, use `openPipeline()` from the same
 Vite subpath.
 
-A Vite-mode consumer installs the host packages the tooling peers on:
+When a site configures a script for every document through `head.scripts`,
+that script can add islands after the initial render. The production client
+entry includes the lazy imports for all admitted islands once. Each island
+keeps its activation strategy. With no global script, the Router selects
+the catalogue for each response so unrelated islands can stay out of it.
 
-- `vite` (required by the facade and both CLI subpaths), and
-- `@hono/vite-dev-server` (optional peer; required only by the dev server —
-  it is loaded lazily, so `build`/`start` never resolve it, and dev mode
-  fails closed with an install hint when it is missing).
+Install `vite@>=8.1.7` as a dev dependency for the facade, dev and build.
+Vite serves the application assets. Remaining requests run through the
+generated fetch handler, including any configured middleware.
 
-Consumers install them as dev dependencies (the generated starter does this).
-
-The generated server entry itself has no HTTP-framework dependency: it
-composes on the internal WinterCG layer (#1560 — the request scope, the
-`(request, next) => Response` middleware chain, and the 404/405 method
-policy). `hono` is an optional peer: the one adapter,
-`@openelement/router/hono` (`createHonoAdapter`), mounts the entry's
-WinterCG handler inside a consumer's own Hono app and is the only module
-that resolves it. With Hono 5 or later installed, the returned app exposes the peer’s typed `fetch` method.
+The generated server entry composes on Hono, a regular dependency of Router,
+behind a thin WinterCG facade. Generated code keeps the dialect-free author
+contract (`_middleware.ts` and `middleware.use` use `(request, next) =>
+Promise<Response>`) and the request scope, 404/405 method policy and route
+records; the built-in HTTP middleware (`cors`, `secureHeaders`, `requestId`,
+`logger`, CSP) use upstream Hono implementations while keeping their names and
+request-time semantics. Hono is an internal engine here, not part of the
+public boundary; see [Explicit HTML routes](#explicit-html-routes) for the
+thin WinterCG entry and the Hono adapter.
 
 ## Mount a generated server in Hono
 
-After `oe build`, import the named handler from the request-time bundle.
-It runs the configured `middleware.use` chain and accepts a single context
-object. Forward both Hono arguments into that object to preserve environment
-bindings and the host execution context.
+After `oe build`, the default export of `dist/server/entry.js` is the generated
+app facade: `app.fetch(request, env?, platform?)` runs the configured
+`middleware.use` chain and the built-in middleware. A host that prefers to
+mount a plain WinterCG handler inside its own Hono app can wrap the named
+`openElementHandler` export; it accepts a single context object, so forward
+both Hono arguments into that object to preserve environment bindings and the
+host execution context.
 
 ```js
 import { createHonoAdapter } from '@openelement/router/hono';
@@ -117,8 +131,9 @@ export default await createHonoAdapter((request, env, platform) =>
 );
 ```
 
-The default export of `entry.js` is an app object. Calling its `.fetch`
-directly bypasses the outer fetch middleware. Existing three-argument Fetch
+The default export is the generated `WinterCgApp` facade (with `.fetch`,
+`.request`, `.routes`, `.use`, `.route`, `.notFound` and `.useHono`), not a raw
+Hono instance; its `.fetch` runs the same chain. Existing three-argument Fetch
 handlers can be passed directly to `createHonoAdapter`.
 
 ## Lifecycle CLI
@@ -169,12 +184,18 @@ import { createOpenElementNitroHandler } from '@openelement/router/nitro-mount';
 
 The generated server entries import their request-time runtime from
 `@openelement/router/server-runtime`: the generated-app factory
-(`createGeneratedApp` — the WinterCG app, the request-scope accessor, the
-composed handler exports, and the page-render bindings), the built-in
-middleware (request-id, logger, CORS, secure headers), the response-header
+(`createGeneratedApp` — the WinterCG facade over Hono, the request-scope
+accessor, the composed handler exports, and the page-render bindings), the
+Hono-backed built-in middleware (request-id, logger, CORS, secure headers),
+the response-header
 channel with its commitment gate, the CSP auto-nonce, the page SSR renderer
 seam, the action POST protocol, and the streaming pump. The logic lives in typecheckable
 modules instead of codegen template strings, so it is directly unit-testable.
+
+The generated Native request-time entry (`dist/server/index.js`) default-exports
+the standard WinterCG fetch handler `(request, env?, platform?) => Response`,
+the same public boundary as an explicit HTTP entry. Its Nitro route forwards
+the request, host env and platform: `serve(event.req, env, event.platform)`.
 
 Applications never import this subpath directly — the entries the Vite
 pipeline generates do. It is exported for type-aware tooling and for hosts
@@ -189,12 +210,12 @@ subpaths.
 import { URLPatternRouter } from '@openelement/router/router'; // route records + matching
 // Browser navigation entry (compiled matcher + router instance):
 import { createRouter } from '@openelement/router/router/client';
-// WinterCG fetch middleware for Route Mode, and its method policy:
+// Optional thin WinterCG fetch middleware for Route Mode, and its method policy:
 import { createRouteMiddleware } from '@openelement/router/http';
 ```
 
-`createRequestContext()` is available from the package root. Install Element
-when importing from that entry.
+Import `createRequestContext()` from the package root. It works with Router
+alone. Native component applications also install Element and Compiler.
 
 ## Authoring API
 
@@ -244,17 +265,317 @@ surface stays free of host dependencies.
 npm install @openelement/router
 ```
 
-Route Mode only uses these subpaths and needs nothing else. Framework Mode
-(the package root) also needs Element:
+The package root and Route Mode work with this installation. Native
+applications using `@openelement/router/vite` also need Element and the
+compiler. The Starter supplies both. When upgrading an existing Native
+application, add the compiler to your development dependencies before
+running dev or build.
 
 ```bash
-npm install @openelement/router @openelement/element
+npm install @openelement/element
+npm install --save-dev @openelement/compiler "vite@>=8.1.7 <9"
 ```
+
+### Upgrading from Alpha 20
+
+Update the Native compiler, Element, Router and any precompiled UI packages
+together. Keep the lockfile and deployable output of the last working build.
+Check `npm ls @openelement/compiler @openelement/element vite` in the build
+environment, then rebuild the application. An HTTP-only Lit app can omit
+Compiler and Element when it imports neither package.
+
+Upload new immutable assets before switching the HTML and server together.
+Keep the previous assets available to open tabs through the rollback window.
+Alpha 20 HTML references a stable client entry and an inline catalogue.
+The new HTML selects islands on a hashed module. Serving one generation's
+HTML with a different generation's entry can leave controls inactive.
+To roll back, restore the old HTML, server and matching stable files together.
+Test a cold visit, a cached revisit and an interaction in a tab opened
+before the switch. Verify the form still submits with scripts disabled.
 
 Note that the `./vite` and `./cli/*` tooling subpaths are **build-time**
 modules — run builds through the Node-hosted `openelement` bin
 (`openelement build`) or the Vite CLI.
 For qualified request-time deployment targets, see [Nitro deploy mount](#nitro-deploy-mount).
+
+## Explicit HTML routes
+
+Use explicit routes for server-rendered HTML pages and forms that do not need
+the Native compiler, Element or file-based route scanning. OpenElement is
+HTML-first: the server returns complete documents and ordinary links and forms
+work without JavaScript; browser modules add progressive enhancement. HTTP is
+the transport for that entry, not the product identity.
+
+The public boundary is pure WinterCG: an explicit application exports a thin
+`(request, env?, platform?) => Response` handler. Hono is a replaceable
+internal default engine for the documented examples; `@openelement/router/hono`
+provides the two thin adapters that keep it out of the public contract:
+`toFetchHandler(app)` wraps a Hono app as the default WinterCG handler and
+`toHonoHandler(handler)` mounts a framework-neutral OpenElement handler on a
+Hono route (only this opt-in `./hono` subpath exposes Hono's `Handler` type).
+Exporting a Hono app (or any object with `.fetch`) directly as the
+default is still supported as an escape hatch. Install Router and Vite, and
+declare Hono in the application's dependencies when it imports `hono` directly
+(Hono is also a Router dependency; the direct declaration keeps pnpm's strict
+`node_modules` resolution happy). Plain WinterCG handlers need no Hono.
+
+```bash
+npm install @openelement/router hono
+npm install --save-dev vite
+```
+
+In `vite.config.ts`, declare the application module and an optional browser
+module.
+
+```ts
+import { httpApp } from '@openelement/router/vite/http';
+
+export default {
+  plugins: [
+    httpApp({
+      server: 'app/server.ts',
+      client: 'app/client.ts',
+      stylesheet: 'app/quote.css',
+      prerender: ['/quotes'],
+    }),
+  ],
+};
+```
+
+In `app/server.ts`, build a Hono app internally and export
+`toFetchHandler(app)`: the public default stays a plain WinterCG handler.
+Routing, middleware, `notFound`, cache headers, redirects and streaming stay
+Hono's own.
+
+```ts
+import { Hono } from 'hono';
+import { toFetchHandler } from '@openelement/router/hono';
+
+const app = new Hono();
+
+app.use('*', async (c, next) => {
+  await next();
+  c.header('cache-control', 'no-store');
+});
+
+app.get('/quotes', (c) =>
+  c.html('<a href="/quotes/42">Quote 42</a>', 200, { 'cache-control': 'public' }),
+);
+app.get('/quotes/:id', (c) => c.json({ id: c.req.param('id') }));
+app.notFound((c) => c.text('Quote not found', 404));
+
+export default toFetchHandler(app);
+```
+
+`httpApp` treats every function default export as that standard WinterCG
+handler and calls it as `handler(request, env, platform)`. A framework app
+object with `.fetch` (a Hono app exported directly, or any `.fetch` framework)
+is accepted as an escape hatch and called as `app.fetch(request, env, platform)`.
+`toFetchHandler(app)` forwards the same three arguments to the Hono app.
+Environment and platform follow the host: development forwards `process.env`;
+`oe start` forwards the process environment; prerender forwards the
+`OPEN_ELEMENT_SSG_CONTEXT` marker; a Nitro route forwards `context.env` and
+`context.platform`:
+
+```ts
+import { createOpenElementNitroHandler } from '@openelement/router/nitro-mount';
+import serve from '../../dist/server/index.js';
+
+export default createOpenElementNitroHandler({
+  handler: (req, context) => serve(req, context.env, context.platform),
+});
+```
+
+The default export of the built `dist/server/index.js` is the application's
+own default export — normally the thin WinterCG handler. Nitro and Node
+serving call it as `serve(request, env, platform)`.
+
+### HTML pages and forms
+
+For managed page rendering, pass a `definePage` function to
+`createPageHandler` from `@openelement/router/document`. It returns the
+framework-neutral `HttpHandler` `(request, route) => Response`: register it on
+a plain WinterCG host (for example with `createRouteMiddleware`), or wrap it
+with `toHonoHandler` for a Hono route. The loader can return data or a complete
+`Response`. Templates travel through layouts as values; your renderer receives
+the final view, resolved document and request context and returns the HTML
+body.
+
+```ts
+import { Hono } from 'hono';
+import { definePage } from '@openelement/router';
+import { createPageHandler } from '@openelement/router/document';
+import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
+import editUrl from './edit.ts?url';
+import { renderDocument } from './document.ts';
+
+const editPage = definePage((props: { quantity: number }) => String(props.quantity), {
+  head: { title: 'Edit quote' },
+});
+
+const edit = createPageHandler(editPage, {
+  client: editUrl,
+  load: (request, route) => ({ quantity: Number(route.searchParams.get('quantity') ?? 1) }),
+  render: renderDocument,
+});
+
+const app = new Hono();
+app.get('/edit', toHonoHandler(edit));
+app.post('/edit', async (c) => {
+  // Validate the form; return a 422 page or redirect with c.redirect().
+});
+
+export default toFetchHandler(app);
+```
+
+The loader keeps its `(request, route)` signature. A plain host supplies
+`route` as `{ params, searchParams, url }`; `toHonoHandler` derives the same
+context from Hono: `route.params` is `c.req.param()`, `route.searchParams` is
+`new URL(c.req.url).searchParams`, and `route.url` is that URL. No Hono
+context reaches the page handler or loader. Cache headers, auth checks and
+other cross-cutting behavior belong in Hono middleware or `c.header`;
+unmatched routes belong in `app.notFound`. Include a module script for
+`/client.js` on pages that need it, and omit the `client` option for
+server-only applications. Complete Responses returned by a loader bypass
+rendering and serialization.
+
+Link the optional stylesheet with `<link rel="stylesheet" href="/style.css">`.
+Vite resolves relative images from the CSS file. HTTP builds default to
+`assetsInlineLimit: 0` so even small images get separate URLs. CSS and server
+`?url` imports share Vite's `build.assetsDir`, including an empty string for
+the output root. The link works without a browser entry. Keep generated
+entry and asset names out of the public directory.
+In development the browser entry connects to Vite. CSS edits can update
+in place. A module edit can reload the page and reset unsaved form data.
+When a module fails to load or a plain handler throws during an HTML GET,
+a development error document keeps that connection available for the next
+edit. Hono apps choose their failure response through `app.onError`; Hono's
+default error handler answers 500. Returned Responses pass through.
+
+Run `oe dev` for development, then `oe build` and `oe start` for production.
+This entry uses explicit routes and ordinary document navigation. It does not
+scan Native route files. Keep server source out of the Vite public
+directory. Publish only `dist-public` as static assets.
+
+### The thin WinterCG layer and route middleware
+
+The default public contract is a plain WinterCG handler, so an application can
+skip Hono and any framework entirely: export `(request, env?, platform?) =>
+Response` (or `(request) => Response` when it needs no bindings). For explicit
+route records, `createRouteMiddleware` from `@openelement/router/http` is a
+small pure-fetch middleware: it returns a `Response`, supports `next()`
+chaining, answers 405 with `Allow`, and composes with any host. It is
+independent from Hono, Vite, Node and Element, and an application may also
+export any `.fetch` framework directly as the escape hatch.
+
+```ts
+import { createRouteMiddleware } from '@openelement/router/http';
+
+const routes = createRouteMiddleware([
+  { path: '/quotes', handlers: {
+    GET: () => new Response('<a href="/quotes/42">Quote 42</a>', {
+      headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public' },
+    }),
+  } },
+  { path: '/quotes/:id', handlers: {
+    GET: (_, { params }) => Response.json({ id: params.id }),
+  } },
+]);
+
+export default (request: Request) =>
+  routes(request, () => Promise.resolve(new Response(null, { status: 404 })));
+```
+
+See `examples/cloudbase-orders` and `examples/worker-orders` for this form.
+For the thin-WinterCG-over-Hono default see `examples/lit-quote` and
+`examples/mixed-quote` (they use `toHonoHandler`/`toFetchHandler` while the
+entry stays WinterCG).
+
+### Mounting below the origin root
+
+Set Vite `base: '/shop/'` to serve the application at `/shop/`. With
+`oe dev` and `oe start`, a request to `/shop/quotes?item=1` reaches the
+handler as `/quotes?item=1`. Keep prerender paths application-relative.
+Use `import.meta.env.BASE_URL + 'style.css'` for links and prefix your own
+form actions and redirects the same way. Client `?url` imports already include
+the base. When mounting the generated handler yourself, strip the prefix
+once and serve the public directory at that prefix.
+
+The HTTP build runs application Vite plugins for the SSR build as well.
+Scope browser-only plugins with Vite's `apply` hook. The adapter owns the
+server input and output. Both environments use the application's `define`,
+aliases, mode, environment directory and environment prefix.
+
+### Browser modules per page
+
+With `client: 'app/edit.ts'`, importing `./edit.ts?url` from a sibling
+server module gives you `/client.js` in development and production.
+To add a second entry, change the option to
+`client: ['app/edit.ts', 'app/print.ts']`. Keep the same server import.
+Vite provides TypeScript declarations for `?url` in `vite/client`.
+
+```ts
+import { Hono } from 'hono';
+import { createPageHandler } from '@openelement/router/document';
+import { toHonoHandler } from '@openelement/router/hono';
+import editUrl from './edit.ts?url';
+
+const edit = createPageHandler(editPage, {
+  client: editUrl,
+  render: renderDocument,
+});
+const app = new Hono();
+app.get('/edit', toHonoHandler(edit));
+```
+
+In array mode server imports of JS or TS modules with `?url` must name a
+declared client entry. Use relative imports to reference the same files
+declared relative to the project root. The URL points to a source module
+in dev and a hashed file in production. Router supplies the module URL in
+`document.clientScripts` to the page serializer. Render each descriptor
+once with the template library's attribute escaping. Omit the page client
+for pages with no script. Complete Responses bypass the serializer.
+
+### Public HTTP pages
+
+By default every HTTP page renders on request. List concrete public paths in
+`prerender` to run anonymous GETs against the built handler in one fresh Node
+worker per build. Use `/` or clean paths such as `/quotes` and `/quotes/books`.
+Segments accept letters, numbers, hyphens, underscores and tildes. The build
+writes `index.html` under each path. GET and HEAD can use these files. On
+`oe start`, POST still reaches the application.
+
+Only list content that is identical for everyone. The handler must return
+200 with `Content-Type: text/html` (optionally `charset=utf-8`) and exactly
+`Cache-Control: public`. Other headers, including Set-Cookie and Vary, fail
+the build because a static file cannot preserve them. Static hosts set
+their own cache policy. Keep personalized pages and query-dependent output
+out of this list. A public header is the application's assertion about its
+data. Router cannot detect personal information in HTML.
+
+### Upgrading a site with islands
+
+Production HTML references a hashed client entry. Use the URL in the
+document or the emitted asset manifest. The fixed `/client/islands/client.js`
+URL serves the development build.
+
+Publish the new entry and its dependencies before switching HTML. Keep
+the previous entry and its entire import graph available while readers
+can still load that version, including during rollback. Configure retention at the
+host and revalidate HTML on each visit.
+
+### Static speculation rules
+
+For a site served at the domain root on Cloudflare Pages, set
+`speculation: 'headers'` in `openelement.config.ts`. SSG writes a shared
+`/speculation-rules.json` and a Pages `_headers` file. Reserve both names
+for the build. Deploy the verified public output with header processing
+enabled. Other hosts need equivalent response headers for HTML
+(`Speculation-Rules: "/speculation-rules.json"`) and the rules file
+(`Content-Type: application/speculationrules+json`).
+
+Ordinary links work without speculative loading. Omit the setting or use
+`false` to turn it off. The existing `true` setting embeds rules in HTML.
 
 ## License
 
@@ -266,7 +587,7 @@ MIT
 - Entry: `@openelement/router/http`
 - Symbols: `createRouteMiddleware`
 
-Use a host with Request and Response. No Hono installation is needed.
+Use a host with Request and Response. This optional layer imports no Hono.
 
 ```js
 import { createRouteMiddleware } from '@openelement/router/http';
@@ -282,3 +603,72 @@ Expect 405, POST and null. A 404 indicates an unmatched path. Submit a POST
 to the same URL and check for status 200 and the text `saved`.
 
 The installed `./agent-docs.json` index links to this task for the exact package version.
+
+## Offline task — Stream HTML from an HTTP page
+
+- Environment: `Fetch`
+- Entry: `@openelement/router/document`
+- Symbols: `createPageHandler`, `ReadableStream`
+
+Run this module with Node.js 24.2+ and Router installed. It needs no Vite
+plugin, Hono app or Native renderer: the page handler is framework-neutral and
+the optional thin WinterCG route middleware hosts it.
+
+```js
+import { definePage } from '@openelement/router';
+import { createPageHandler } from '@openelement/router/document';
+import { createRouteMiddleware } from '@openelement/router/http';
+const page = definePage(() => '<main><h1>Quotes</h1>', {});
+const get = createPageHandler(page, {
+  render(first) {
+    const bytes = new TextEncoder();
+    return new ReadableStream({
+      start(controller) { controller.enqueue(bytes.encode(first)); },
+      pull(controller) {
+        controller.enqueue(bytes.encode('<p>Ready</p></main>'));
+        controller.close();
+      },
+    });
+  },
+});
+const routes = createRouteMiddleware([{ path: '/quotes', handlers: { GET: get } }]);
+const response = await routes(new Request('https://example.org/quotes'), () =>
+  Promise.resolve(new Response(null, { status: 404 })));
+const reader = response.body.getReader();
+const text = new TextDecoder();
+console.log(text.decode((await reader.read()).value));
+console.log(text.decode((await reader.read()).value));
+```
+
+Expect the heading first and the paragraph second at this reader. A proxy
+can buffer the response. Decide redirects and status before streaming.
+Use trusted HTML or escape data in your renderer. Forward request cancellation
+to suppliers and release them in the stream's cancel callback.
+
+For streaming islands, finish the host and its shadow template before loading
+its external module. A registered tag can upgrade later hosts while parsing.
+Keep a useful HTML link or form while the module loads. Test with scripts
+disabled and with an edit before the second section arrives.
+
+Incremental static regeneration (ISR) belongs to the application. Cache
+only complete, successful, anonymous public representations. Bypass
+personalized requests. Keep the last good snapshot if a later section fails.
+The build's `prerender` list alone does not schedule regeneration.
+
+## Offline task — Keep a form error in its own island
+
+- Environment: `Browser`
+- Entry: `@openelement/router`
+- Symbols: `fail`, `definePage`, `data-open-region`
+
+Give each repeated shadow host a unique, stable id. Put the form and its
+error message inside the same named region in that shadow tree. Use
+`method="post"` and `data-open-enhance` on the form. Return
+`fail(422, { message: 'Check quantity' })` from the action and display
+the message from `context.actionData` in the page props.
+
+Submit the second of two forms. Expect one POST and an error only in the
+second region. Check that the edited input still has its original value
+and node identity. With JavaScript off, check the full HTML response.
+If the browser navigates, verify that the response preserves the host
+ancestry and region name. Duplicate host ids make the target ambiguous.

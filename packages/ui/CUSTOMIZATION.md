@@ -2,8 +2,9 @@
 
 The supported CSS customization surface is the per-component list of shadow
 parts and consumed custom properties below. Select a published part with
-`::part()` to style one component. Set semantic color roles at the document or
-theme scope to change related components together.
+`::part()` to style one component. Set semantic color roles on the document
+root to change related components together. To override one instance, set
+the same role on that component's host.
 
 ```css
 open-button::part(control) {
@@ -32,6 +33,24 @@ on the Tailwind v4 default scale.
   therefore resolves fully under forced colors; hue carries no meaning there,
   so status is also encoded by border and label, never by color alone.
 - **Delivery**: see the [Value delivery](#value-delivery) section below.
+
+With the compiled document stylesheet, a nested control follows the
+document palette even before upgrade and with scripts disabled. The body
+passes the current root colors across shadow boundaries. A host explicitly
+set to the opposite theme uses that theme’s defaults. A standalone shadow
+sheet without a document palette retains its own scale values.
+
+```css
+:root,
+:root[data-theme='dark'] {
+  --color-primary: #185c91;
+  --color-primary-foreground: white;
+}
+```
+
+Load these overrides after the theme. A direct host declaration wins over
+the shadow defaults. The internal light and dark variables on the body are
+implementation details. Use the public color roles for overrides.
 
 ## Value delivery
 
@@ -117,6 +136,14 @@ router refuses a `@theme` source under UnoCSS
 the roles it declares — which is why the combination above is refused instead
 of half-styled.
 
+## Shadow sizes
+
+The pressed accent button uses `--shadow-pressed` and overlays use
+`--shadow-overlay`. Their defaults come from the installed Tailwind
+`--shadow-sm` and `--shadow-2xl` values. A manual stylesheet can keep
+supplying just the two scale values. Set a role directly on the component
+host to customize an individual control.
+
 ## Per-component surface
 
 Variables listed are the ones each component's recipe **consumes**; all of
@@ -129,7 +156,7 @@ custom properties.
 - Variables: `--color-border`, `--color-foreground`, `--color-popover`,
   `--color-primary`, `--color-primary-foreground`, `--color-violet-400`,
   `--color-white`, `--default-transition-duration`, `--ease-out`,
-  `--shadow-sm`, `--spacing`, `--text-base`, `--text-sm`, `--text-xl`
+  `--shadow-pressed`, `--shadow-sm`, `--spacing`, `--text-base`, `--text-sm`, `--text-xl`
 - The base treatment (inline flex box, gap, typography, radius, cursor,
   white-space), the focus ring and the disabled / aria-disabled states are
   authored as Tailwind utilities. The sheet keeps the host
@@ -156,7 +183,7 @@ custom properties.
 
 - Parts: `overlay`, `header`, `close`, `body`, `footer`
 - Variables: `--color-border`, `--color-foreground`, `--color-popover`,
-  `--color-primary`, `--color-white`, `--color-zinc-950`, `--shadow-2xl`,
+  `--color-primary`, `--color-white`, `--color-zinc-950`, `--shadow-overlay`, `--shadow-2xl`,
   `--spacing`
 - The dialog box and the header / title / close / body / footer presentation
   are authored as Tailwind utilities. The sheet keeps the
@@ -207,7 +234,7 @@ custom properties.
 
 - `surface-recipe.css` (`.surface`): `--color-border`, `--color-card`,
   `--color-foreground`, `--color-popover`, `--color-primary`, `--color-white`,
-  `--radius-lg`, `--shadow-2xl`, `--spacing`
+  `--radius-lg`, `--shadow-overlay`, `--shadow-2xl`, `--spacing`
 - The button and input control surfaces combine utilities with each component's
   own stylesheet. The shared surface and overlay recipes own their respective
   shared treatments.

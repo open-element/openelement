@@ -94,6 +94,29 @@ export async function alreadyPublished(
   return true;
 }
 
+/** Parse npm's `versions` field: a JSON list, or the single-version scalar npm returns. */
+export function parsePublishedVersions(raw: string, name: string): string[] {
+  if (!raw.startsWith('[')) return [raw];
+  const versions = JSON.parse(raw) as unknown;
+  if (!Array.isArray(versions) || versions.some((version) => typeof version !== 'string')) {
+    throw new Error(`registry did not return a list of versions for ${name}`);
+  }
+  return versions as string[];
+}
+
+/** Only npm's explicit E404 is an empty version list; other registry failures stop the publish. */
+export async function publishedVersions(
+  name: string,
+  query: (specifier: string, field: string) => Promise<string> = npmView,
+): Promise<readonly string[]> {
+  try {
+    return parsePublishedVersions(await query(name, 'versions'), name);
+  } catch (error) {
+    if (error instanceof NpmViewError && /\bE404\b/u.test(error.message)) return [];
+    throw error;
+  }
+}
+
 function hardDependencies(manifest: PackedManifest): [string, string][] {
   const direct = Object.entries(manifest.dependencies ?? {}).filter(
     ([name]) => !Object.hasOwn(manifest.optionalDependencies ?? {}, name),

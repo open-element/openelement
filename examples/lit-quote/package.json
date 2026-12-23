@@ -1,0 +1,13 @@
+{
+  "name": "openelement-lit-quote",
+  "private": true,
+  "type": "module",
+  "scripts": {"dev":"oe dev","build":"oe build","start":"oe start"},
+  "dependencies": {
+    "@lit-labs/ssr": "3.3.1",
+    "@lit-labs/ssr-client": "1.1.8",
+    "hono": "5.0.0",
+    "lit": "3.3.3"
+  },
+  "devDependencies": {"vite":"8.1.7"}
+}

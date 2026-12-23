@@ -42,8 +42,7 @@ test.describe('open-input / open-button form participation', () => {
   test('FormData carries open-input values, including the activation-time initial value', async ({
     page,
   }) => {
-    // syncFormValue ran at activation: the SSR'd initial value participates
-    // without any typing.
+    await expect(page.locator('#email input')).toHaveValue('ada@example.com');
     expect(await page.evaluate(formDataJsonExpr)).toEqual({
       username: '',
       email: 'ada@example.com',
@@ -171,17 +170,25 @@ test.describe('open-input / open-button form participation', () => {
   test('open-button enhancement intercepts one valid submit inside page shadow DOM', async ({
     page,
   }) => {
-    let posts = 0;
+    // outerHTML omits the page's shadow tree. Replay the SSR response
+    // and wait for the returned content before checking the POST count.
+    const response = await page.request.get('/form');
+    expect(response.ok()).toBe(true);
+    const html = (await response.text()).replace(
+      '<h1>ui dogfood — form</h1>',
+      '<h1>Submitted</h1>',
+    );
+    const posts: string[] = [];
     await page.route('**/form', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
-      posts++;
-      const html = await page.locator('html').evaluate((element) => element.outerHTML);
+      posts.push(route.request().resourceType());
       await route.fulfill({ status: 200, contentType: 'text/html', body: html });
     });
 
     await page.locator('#enhanced-required').fill('ready');
     await page.locator('#enhanced-submit button').click();
-    await expect.poll(() => posts).toBe(1);
+    await expect(page.locator('form-page h1')).toHaveText('Submitted');
+    expect(posts).toEqual(['fetch']);
     await expect(page).toHaveURL(/\/form$/);
   });
 
@@ -218,24 +225,14 @@ test.describe('open-input / open-button form participation', () => {
       return {
         stateDisabled: host?.matches(':state(disabled)') ?? false,
         authorDisabled: host?.disabled ?? null,
-        // The class lane mirrored the lock onto the inner control; the
-        // generated lane's shell owns the internals record and never touches
-        // the component's DOM, so the inner control stays as authored and the
-        // the lock reaches COMPONENT CODE through the custom state only
-        // (m09-2d-forms.md "the consumable effective-disabled channel").
         innerDisabled: inner?.disabled ?? null,
       };
     })()`);
-    expect(locked).toEqual({ stateDisabled: true, authorDisabled: false, innerDisabled: false });
+    expect(locked).toEqual({ stateDisabled: true, authorDisabled: false, innerDisabled: true });
 
-    // The two things a consumer can actually observe:
-    // 1. the entry never appears in FormData;
     expect(await page.evaluate(formDataJsonExpr)).not.toHaveProperty('locked');
-    // 2. typing is REFUSED — the guard reads the same custom state at the
-    //    interaction, and the value row is not written. Without it a locked
-    //    field accepts keystrokes and publishes them (measured before the
-    //    guard existed), which is a behaviour regression from the class lane.
     await page.locator('#locked input').focus();
+    await expect(page.locator('#locked input')).not.toBeFocused();
     await page.keyboard.type('hacked');
     const afterTyping = await page.evaluate(`(() => {
       const host = ${deepFirstExpr('#locked')};

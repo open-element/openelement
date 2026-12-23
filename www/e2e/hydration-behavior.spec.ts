@@ -57,6 +57,9 @@ test.describe('compiled activation on shipped islands', () => {
   test('theme binding patches the existing DSD node in place', async ({ page }) => {
     await waitForHydratedSearch(page);
 
+    // The global theme script already admits every activation. Keep that
+    // inventory in the shared client module across document navigations.
+    await expect(page.locator('script[type="application/open-islands+json"]')).toHaveCount(0);
     const button = page.getByRole('button', { name: 'Toggle theme' });
     const ssrButton = await button.elementHandle();
     expect(ssrButton).not.toBeNull();
@@ -98,7 +101,7 @@ test.describe('compiled activation on shipped islands', () => {
     test(`search remembers a trusted activation before the client entry on ${route}`, async ({
       page,
     }) => {
-      const entry = await holdScript(page, '**/client/islands/client.js');
+      const entry = await holdScript(page, '**/client/islands/client-*.js');
       const trigger = page.getByRole('button', { name, exact: true });
       const dialog = page.getByRole('dialog', { name, exact: true });
       try {
@@ -132,10 +135,11 @@ test.describe('compiled activation on shipped islands', () => {
       await island.requested;
       await page.locator('open-search').evaluate((host) => {
         host.addEventListener('click', (event) => {
-          if (event.isTrusted || host.querySelector('.overlay')?.hasAttribute('hidden')) return;
-          // The replay has reached the generated click handler. Dismiss the
-          // open in the same task, before a queued head handoff could reopen it.
-          globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          if (event.isTrusted || !host.querySelector('.overlay')?.hasAttribute('open')) return;
+          // The replay has reached the generated click handler. Close the
+          // native dialog in the same task, before a queued head handoff could
+          // reopen it.
+          host.querySelector<HTMLDialogElement>('dialog.overlay')?.close();
           document.documentElement.dataset.searchReplayDismissed = '1';
         });
       });

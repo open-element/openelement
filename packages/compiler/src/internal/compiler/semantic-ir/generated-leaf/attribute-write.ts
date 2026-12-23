@@ -46,11 +46,15 @@ export function emitAttributeWrite(
   record: LoweredExpressionRecord,
   mode: 'mount' | 'compare' | 'claim',
   value?: string,
-  inputValueClaim?: InputValueClaim,
+  control?: InputValueClaim | string,
 ): void {
   const { name, channel, span: anchor } = attribute;
   const read = value ?? { record };
   const accessor = value === undefined ? (attribute.accessor ?? '') : '';
+  if (typeof control === 'string') {
+    pushParts(state, [`${control}((`, read, `)${accessor});`], anchor);
+    return;
+  }
   const literal = JSON.stringify(name);
   if (channel === 'boolean') {
     const boolean = state.helpers.global('Boolean');
@@ -87,8 +91,8 @@ export function emitAttributeWrite(
     }
     const valueVar = nextName(state, 'value');
     pushParts(state, [`const ${valueVar} = (`, read, `${accessor});`], anchor);
-    if (inputValueClaim !== undefined) {
-      const { first, previous } = inputValueClaim;
+    if (control !== undefined) {
+      const { first, previous } = control;
       // A shared prop version or keyed entry update may refresh this slot
       // without changing its model value. Keep the draft until it does change.
       push(

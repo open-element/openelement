@@ -36,9 +36,15 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import {
   buildTemplates,
+  DEFAULT_HTTP_MODE,
+  DEFAULT_TEMPLATE,
+  HTTP_MODES,
   inPlaceProjectName,
+  isHttpMode,
   resolveVersions,
   validateProjectName,
+  type HttpMode,
+  type TemplateName,
 } from './template-builder.ts';
 import { createInstallCommand } from './install-command.ts';
 import { nodeFloorProblem } from './node-version.ts';
@@ -50,8 +56,6 @@ import {
   type PackageManager,
 } from './pm.ts';
 import { CREATE_VERSION } from './version.ts';
-
-const DEFAULT_TEMPLATE = 'showcase';
 
 /** The positional that means "scaffold into the current directory". */
 const IN_PLACE_TARGET = '.';
@@ -116,6 +120,8 @@ function describeEntries(entries: readonly string[]): string {
 interface CliFlags {
   name?: string;
   template?: string;
+  /** --http=<mode>, or a bare --http (the default WinterCG entry). */
+  http?: HttpMode;
   /** --install/--no-install; undefined = the default (install). */
   install?: boolean;
   start: boolean;
@@ -134,6 +140,11 @@ function setExclusiveFlag(current: boolean | undefined, incoming: boolean, pair:
   return incoming;
 }
 
+function parseHttpMode(value: string): HttpMode {
+  if (isHttpMode(value)) return value;
+  fail(`Unknown HTTP mode "${value}". Choose ${HTTP_MODES.join(', ')}.`);
+}
+
 /**
  * The CLI flags and the project-name positional, parsed without a library.
  * Unknown dash-args are rejected (L9) instead of silently ignored; only
@@ -145,6 +156,10 @@ function parseArgs(argv: readonly string[]): CliFlags {
     const arg = argv[i]!;
     if (arg.startsWith('--template=')) {
       flags.template = arg.slice('--template='.length);
+      continue;
+    }
+    if (arg.startsWith('--http=')) {
+      flags.http = parseHttpMode(arg.slice('--http='.length));
       continue;
     }
     switch (arg) {
@@ -168,6 +183,24 @@ function parseArgs(argv: readonly string[]): CliFlags {
       case '--start':
         flags.start = true;
         break;
+      case '--http': {
+        // `--http <mode>` / `--http=<mode>` picks the server entry; a bare
+        // `--http` selects the HTTP starter's default WinterCG entry. Only a
+        // known mode, or a token after the project name, is consumed as the
+        // mode, so `--http my-app` stays "HTTP starter, project my-app".
+        const next = argv[i + 1];
+        if (
+          next !== undefined &&
+          !next.startsWith('-') &&
+          (isHttpMode(next) || flags.name !== undefined)
+        ) {
+          i++;
+          flags.http = parseHttpMode(next);
+        } else {
+          flags.http = DEFAULT_HTTP_MODE;
+        }
+        break;
+      }
       case '--git':
         flags.git = setExclusiveFlag(flags.git, true, 'git');
         break;
@@ -194,14 +227,18 @@ function parseArgs(argv: readonly string[]): CliFlags {
 function printUsage(): void {
   // The FIRST line is load-bearing: the starter-smoke gate compares exactly
   // this line against createInstallCommand() (the one documented spelling).
-  console.log(`Usage (Alpha): ${createInstallCommand()}`);
-  console.log('(a versionless install resolves latest — the current 1.0 line)');
+  console.log(`Usage: ${createInstallCommand()}`);
+  console.log('(without a version, npm uses the latest tag)');
   console.log(
     `  <project-name>          target directory: new or empty (default template: ${DEFAULT_TEMPLATE})`,
   );
   console.log('                          "." scaffolds into the current directory');
-  console.log(`  -t, --template <name>   showcase or oros (default: ${DEFAULT_TEMPLATE})`);
+  console.log(`  -t, --template <name>   showcase, oros, or http (default: ${DEFAULT_TEMPLATE})`);
   console.log('                          oros defaults to my-docs when the name is omitted');
+  console.log('  --http <mode>           HTTP starter server entry: wintercg, hono, or fetch');
+  console.log(`                          (default: ${DEFAULT_HTTP_MODE}); implies --template http`);
+  console.log('                          a bare --http selects the default wintercg entry');
+  console.log('                          cannot be combined with another --template');
   console.log('  --install / --no-install');
   console.log(
     '                          install dependencies after scaffolding (default: install)',
@@ -211,9 +248,34 @@ function printUsage(): void {
   console.log('  -h, --help              show this help');
 }
 
-function resolveTemplate(flag = DEFAULT_TEMPLATE): 'showcase' | 'oros' {
-  if (flag === DEFAULT_TEMPLATE || flag === 'oros') return flag;
-  fail(`Unknown template "${flag}". Choose showcase or oros.`);
+function resolveTemplate(flag: string = DEFAULT_TEMPLATE): TemplateName {
+  if (flag === DEFAULT_TEMPLATE || flag === 'oros' || flag === 'http') return flag;
+  fail(`Unknown template "${flag}". Choose showcase, oros, or http.`);
+}
+
+type ResolvedTemplate =
+  | { template: 'showcase' | 'oros'; http?: undefined }
+  | { template: 'http'; http: HttpMode };
+
+/**
+ * Reconcile `--template` and `--http`: `--http=<mode>` implies the HTTP
+ * template, a bare `--template http` takes the default WinterCG entry, and
+ * `--http` combined with another template is a contradiction that fails
+ * closed before any filesystem work.
+ */
+function resolveSelection(flags: CliFlags): ResolvedTemplate {
+  const explicit = flags.template === undefined ? undefined : resolveTemplate(flags.template);
+  if (flags.http !== undefined) {
+    if (explicit !== undefined && explicit !== 'http') {
+      fail(
+        `--http selects a server entry for the HTTP template and cannot be combined with ` +
+          `--template ${explicit}. Use --template http or drop --template.`,
+      );
+    }
+    return { template: 'http', http: flags.http };
+  }
+  const template = explicit ?? DEFAULT_TEMPLATE;
+  return template === 'http' ? { template: 'http', http: DEFAULT_HTTP_MODE } : { template };
 }
 
 interface TargetPlan {
@@ -338,13 +400,18 @@ function findEnclosingRepository(startDir: string): string | null {
 function printHandoff(
   plan: TargetPlan,
   pm: PackageManager | null,
-  { template, install, start }: CliFlags,
+  flags: CliFlags,
+  selection: ResolvedTemplate,
 ): void {
-  const lines = [
-    template === 'oros' ? 'Oros site ready' : 'openElement project ready',
-    `(@openelement/create ${CREATE_VERSION})`,
-    '',
-  ];
+  const { install, start } = flags;
+  const { template } = selection;
+  const title =
+    template === 'oros'
+      ? 'Oros site ready'
+      : template === 'http'
+        ? 'openElement HTTP starter ready'
+        : 'openElement project ready';
+  const lines = [title, `(@openelement/create ${CREATE_VERSION})`, ''];
   // `.` is already the working directory: a `cd .` line is noise, so the box
   // only names the destination when it is a subdirectory.
   if (!plan.inPlace) lines.push(`cd ${plan.label}`);
@@ -354,11 +421,15 @@ function printHandoff(
   if (install === false) {
     lines.push(`${installDependenciesCommand(pm)}      # install dependencies`);
   }
-  lines.push(
-    `${devCommand(pm)}      # start the dev server`,
-    '',
-    template === 'oros' ? 'Edit docs/index.md to get started.' : `Docs: ${DOCS_URL}`,
-  );
+  lines.push(`${devCommand(pm)}      # start the dev server`, '');
+  if (template === 'oros') {
+    lines.push('Edit docs/index.md to get started.');
+  } else {
+    if (template === 'http') {
+      lines.push(`HTTP entry: ${selection.http} (edit server.ts to change it).`);
+    }
+    lines.push(`Docs: ${DOCS_URL}`);
+  }
   if (start) {
     lines.push('', 'The dev server is starting — press Ctrl-C to stop it.');
   }
@@ -395,7 +466,8 @@ async function main(): Promise<void> {
     );
   }
 
-  const name = flags.name ?? (flags.template === 'oros' ? 'my-docs' : undefined);
+  const selection = resolveSelection(flags);
+  const name = flags.name ?? (selection.template === 'oros' ? 'my-docs' : undefined);
   if (!name) {
     console.error('error: a project name is required.');
     console.error('');
@@ -406,12 +478,11 @@ async function main(): Promise<void> {
   const plan = planTarget(name);
   await assertScaffoldableTarget(plan);
 
-  const template = resolveTemplate(flags.template);
   const v = resolveVersions();
 
   try {
     await mkdir(plan.directory, { recursive: true });
-    const TPL = await buildTemplates(v, plan.projectName, template);
+    const TPL = await buildTemplates(v, plan.projectName, selection.template, selection.http);
     for (const [path, content] of Object.entries(TPL)) {
       const fullPath = joinPosix(plan.directory, path);
       await mkdir(dirnameOf(fullPath), { recursive: true });
@@ -434,10 +505,14 @@ async function main(): Promise<void> {
   const cdPrefix = plan.inPlace ? '' : `cd ${plan.label} && `;
   // The named form stays `created at ./<name>/` (the documented transcript);
   // an in-place scaffold has no subdirectory to name.
+  const templateDetail =
+    selection.template === 'http'
+      ? `template: http, http: ${selection.http}`
+      : `template: ${selection.template}`;
   console.info(
     plan.inPlace
-      ? `\nopenElement project created in the current directory (template: ${template})`
-      : `\nopenElement project created at ./${plan.label}/ (template: ${template})`,
+      ? `\nopenElement project created in the current directory (${templateDetail})`
+      : `\nopenElement project created at ./${plan.label}/ (${templateDetail})`,
   );
 
   // Repository + install only when asked for; both degrade without failing
@@ -495,7 +570,7 @@ async function main(): Promise<void> {
     }
   }
 
-  printHandoff(plan, pm ?? resolvePackageManager(), flags);
+  printHandoff(plan, pm ?? resolvePackageManager(), flags, selection);
 
   if (flags.start) {
     // --start + --no-install already failed at parse time, so this guard only

@@ -241,9 +241,10 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
     );
   }
   // middleware.use entries are MODULE PATHS — the entry imports each module
-  // and hands its default export to the factory, which composes them at the
-  // handler boundary, so user middleware keeps its module graph (closures,
-  // helpers, third-party deps) instead of being serialized into the entry.
+  // and hands its default export to the factory, which registers them
+  // outermost on the Hono app, so user middleware keeps its module graph
+  // (closures, helpers, third-party deps) instead of being serialized into
+  // the entry.
   const fetchMiddlewareVars = (desc.fetchMiddleware ?? []).map((importPath, index) => {
     const varName = `__mw_${index}`;
     lines.push(`import * as ${varName} from ${quoteGeneratedJavaScriptValue(importPath)}`);
@@ -368,6 +369,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   if (hasPages && pageClient) {
     lines.push(`const __clientDocumentResources = (...args) => {
       const resources = __resources(...args);
+      resources.scripts.push({ type: 'module', src: import.meta.env.BASE_URL + '@vite/client' });
       resources.scripts.push({ type: 'module', src: import.meta.env.BASE_URL + ${quoteGeneratedJavaScriptValue(pageClient)} });
       return resources;
     };`);
@@ -397,8 +399,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
 
   // --- Middleware scopes: _middleware.ts files ---
   // Authors export the dialect-free WinterCG shape (request, next) =>
-  // Promise<Response>; the app speaks the same shape, so the default
-  // registers directly (#1560).
+  // Promise<Response>; the facade adapts it into Hono middleware.
   for (const mwScope of desc.middlewareScopes) {
     lines.push(`// Middleware scope: ${mwScope.scope} (${mwScope.importPath})`);
     lines.push(
@@ -496,12 +497,6 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   lines.push('// start CLI, e2e fixture server, Nitro production entry) shares one');
   lines.push('// composed handler.');
   lines.push('export const openElementHandler = __app.handler;');
-  if (desc.fetchMiddleware?.length) {
-    lines.push('');
-    // The dev server (@hono/vite-dev-server) reads this named export instead of
-    // the default app when middleware.use is configured (see plugin.ts).
-    lines.push('export const openElementDevFetch = __app.devFetch;');
-  }
   lines.push('');
   lines.push('export const openElementRuntimeAdapter = __app.runtimeAdapter;');
   lines.push('');

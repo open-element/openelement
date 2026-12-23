@@ -13,6 +13,11 @@ existing entry points. Third-party dev servers that install live styles for
 hot updates must omit `clientBundle` so components keep their stylesheet
 adoption path, even when they initially have no client styles.
 
+A native JSX event listener can call `fetch` and dispatch a `new CustomEvent(...)`
+directly. This applies to the listener body, including a local function used
+only as a listener. Setup expressions, server rendering, refs and nested
+callbacks do not inherit these globals. Local bindings still take precedence.
+
 ## Subpaths
 
 | Subpath | Import it for |
@@ -49,8 +54,11 @@ for package-relative and filesystem resource references, including `@import`.
 Compiler and Router build tooling share the Node-only package identity resolver
 through the internal `@openelement/compiler/internal/package-identity` export.
 
-Applications that use Router get the compiler through
-`openElement()` from `@openelement/router/vite`. Router reads the sidecar
+The standalone Vite plugin requires `vite@>=8.1.7`. The compiler API works without Vite.
+
+Native Router applications install `@openelement/compiler` as a development
+dependency. The `openElement()` plugin from `@openelement/router/vite`
+uses that installation. Router reads the sidecar
 declared with `defineIslandConfig` and supplies the tag plus an optional root
 hint for style scoping. The sidecar determines the emitted element's root.
 Unsupported syntax in an admitted component produces a source-located
@@ -86,3 +94,24 @@ console.log(Boolean(result?.code));
 Expect true. A missing result means the module was not admitted.
 
 The installed `./agent-docs.json` index links to this task for the exact package version.
+
+## Offline task — Build a reusable component without Router
+
+- Environment: `Node`
+- Entry: `@openelement/compiler/package`
+- Symbols: `buildComponentPackage`, `componentManifest`
+
+From a component library with a package manifest and authored TSX under
+`src/`, run this ESM build script.
+
+```js
+import { buildComponentPackage } from '@openelement/compiler/package';
+import { resolve } from 'node:path';
+await buildComponentPackage({ root: process.cwd(), outDir: resolve('dist') });
+```
+
+Inspect the staged package's exports, declarations and CSS. Pack the staged
+directory with `npm pack ./dist` and install the tarball into a clean host.
+Import the library's documented component and `./manifest` entry. Verify
+the tag and a property update in a browser. If the host tries to compile
+TSX, check that the installed exports reference emitted JavaScript.

@@ -167,7 +167,7 @@ test('applyDocumentTheme is the one writer and is idempotent', () => {
 
   expect(applyDocumentTheme(root, 'dark')).toBe(true);
   expect(attributes.get('data-theme')).toBe('dark');
-  expect(style.colorScheme).toBe('dark');
+  expect(style.colorScheme).toBeUndefined();
   expect(writes).toBe(1);
 
   // Hydration after pre-paint: the value is already in place, so this is a
@@ -177,7 +177,7 @@ test('applyDocumentTheme is the one writer and is idempotent', () => {
 
   expect(applyDocumentTheme(root, 'light')).toBe(true);
   expect(attributes.get('data-theme')).toBe('light');
-  expect(style.colorScheme).toBe('light');
+  expect(style.colorScheme).toBeUndefined();
   expect(writes).toBe(2);
 });
 

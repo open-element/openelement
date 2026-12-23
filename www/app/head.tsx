@@ -12,9 +12,7 @@
  * Critical-path hardening (#1088 site-level findings):
  * - theme-init.js stays an external sync script: raw head fragments reject
  *   <script> outright (H-04) and the framework ships no raw inline-script
- *   channel. Structured data does not need one: it goes through the page
- *   descriptor's `structuredData`, which the framework serializes (with `<`
- *   escaped) into its own application/ld+json element.
+ *   channel. The home route declares its publisher with HTML microdata.
  *
  * Font delivery (H lane, superseding #1554): the faces are self-hosted. The
  * fontsource packages are www dependencies (www/openelement.config.ts pins the
@@ -45,13 +43,13 @@
  * page-level boilerplate may live here: a boilerplate og:title/description
  * would duplicate the page's own.
  */
-import { SITE_ORIGIN } from './site-ui/site-url.ts';
+import { BRAND, SITE_ORIGIN } from './site-ui/head.ts';
 
 const socialImage = `${SITE_ORIGIN}/brand/og-default.png`;
 
 export default [
   { link: { rel: 'stylesheet', href: '/assets/site-chrome.css' } },
-  { meta: { property: 'og:site_name', content: 'openElement' } },
+  { meta: { property: 'og:site_name', content: BRAND } },
   { meta: { property: 'og:type', content: 'website' } },
   { meta: { property: 'og:image', content: socialImage } },
   { meta: { property: 'og:image:type', content: 'image/png' } },

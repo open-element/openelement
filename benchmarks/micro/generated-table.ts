@@ -21,7 +21,7 @@
 import { compileGeneratedElementIfAdmitted } from '../../packages/compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import type { GeneratedElementSite } from '../../packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { LifetimeScope } from '../../packages/element/src/internal/compiled/lifetime-scope.ts';
-import { FDocument, FElement, FText, type FNode } from './counting-dom.ts';
+import { FComment, FDocument, FElement, FText, type FNode } from './counting-dom.ts';
 import { loadGeneratedBenchmarkModule } from './load-generated-module.ts';
 
 /** The generated-lane keyed table: the same rows/ops the retired input drove. */
@@ -122,6 +122,13 @@ export interface GeneratedTableFacts {
     readonly coercions: number;
   };
   readonly updateInsertions: number;
+  readonly swapInsertions: number;
+  readonly movedKeys: readonly string[];
+  readonly movedRows: readonly string[];
+  readonly removedKeys: readonly string[];
+  readonly removedRows: readonly string[];
+  readonly swappedOrderIds: readonly string[];
+  readonly expectedSwappedOrderIds: readonly string[];
   readonly swappedIds: readonly [string, string];
   readonly removeRemovals: number;
   readonly removeLeftRowCount: number;
@@ -228,12 +235,37 @@ export function runGeneratedTableBenchmark(): GeneratedTableFacts {
     // marker and row nodes — and never re-inserts the 997 stationary entries
     // in between.
     doc.resetCounts();
+    const body = elementsByTag(root, 'TBODY')[0]!;
+    const moved: FNode[] = [];
+    const deleted: FNode[] = [];
+    const insert = body.insertBefore.bind(body);
+    const remove = body.removeChild.bind(body);
+    body.insertBefore = (node, reference) => {
+      if (node !== reference) moved.push(node);
+      return insert(node, reference);
+    };
+    body.removeChild = (node) => {
+      deleted.push(node);
+      return remove(node);
+    };
+    const keys = (nodes: FNode[]) =>
+      nodes.flatMap((node) => (node instanceof FComment ? [node.data] : [])).sort();
+    const ids = (nodes: FNode[]) =>
+      nodes
+        .flatMap((node) =>
+          node instanceof FElement && node.tagName === 'TR'
+            ? [textContent(node.childNodes[0]!)]
+            : [],
+        )
+        .sort();
     const swapped = rows.value.slice();
     const first = swapped[1]!;
     swapped[1] = swapped[998]!;
     swapped[998] = first;
     rows.value = swapped;
     const swapInsertions = doc.counts.insertions;
+    const movedRows = ids(moved);
+    const movedKeys = keys(moved);
     // The FULL order follows the keys — the identity contract #1455 pins on
     // the retained runtime, asserted row by row, not just at the two named
     // positions.
@@ -261,6 +293,10 @@ export function runGeneratedTableBenchmark(): GeneratedTableFacts {
       attributeUpdates,
       updateInsertions,
       swapInsertions,
+      movedRows,
+      movedKeys,
+      removedRows: ids(deleted),
+      removedKeys: keys(deleted),
       swappedIds,
       swappedOrderIds,
       expectedSwappedOrderIds,

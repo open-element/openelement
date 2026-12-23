@@ -12,8 +12,18 @@
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError, wrapInDocument } from '@openelement/element';
-import { resolvePageDocument } from '../src/document.ts';
+import { Hono } from 'hono';
+import { definePage } from '../src/authoring-page.ts';
+import { createPageHandler, resolvePageDocument } from '../src/document.ts';
+import { toHonoHandler } from '../src/hono-adapter.ts';
+import { createRouteMiddleware } from '../src/http.ts';
 import type { PageHead, PagePropsContext } from '../src/index.ts';
+
+/** Minimal framework-neutral route context a plain host hands to a page handler. */
+function route(path: string, params: Record<string, string> = {}) {
+  const url = new URL(path, 'http://example.test');
+  return { url, params, searchParams: url.searchParams };
+}
 
 function ctx(overrides: Partial<PagePropsContext> = {}): PagePropsContext {
   return {
@@ -481,4 +491,160 @@ test('the framework client script list fails resolution when a descriptor is mal
     );
   }
   expect(resolvePageDocument(undefined, ctx(), [])).toEqual({ links: [] });
+});
+
+test('explicit HTTP pages preserve template values, data and nested layouts per request', async () => {
+  const steps: string[] = [];
+  const page = definePage<{ amount: number }>(
+    (props: { amount: number }) => ({ price: props.amount }),
+    {
+      head(ctx) {
+        steps.push('head');
+        return { title: 'Quote ' + ctx.params.id };
+      },
+      props(ctx) {
+        steps.push('props');
+        return { amount: ctx.data!.amount };
+      },
+    },
+  );
+  const handler = createPageHandler(page, {
+    client: '/client/assets/edit-12345678.js',
+    load: (_, route) => Promise.resolve({ amount: Number(route.params.id) * 25 }),
+    layouts: [(child) => ({ outer: child }), (child) => Promise.resolve({ inner: child })],
+    render(view, doc, ctx) {
+      expect(doc.clientScripts).toEqual([
+        { type: 'module', src: '/client/assets/edit-12345678.js' },
+      ]);
+      return JSON.stringify([view, doc.title, ctx.request?.method]);
+    },
+  });
+  const response = await handler(
+    new Request('http://example.test/quote/3'),
+    route('/quote/3', { id: '3' }),
+  );
+  expect(await response.json()).toEqual([{ outer: { inner: { price: 75 } } }, 'Quote 3', 'GET']);
+  expect(steps).toEqual(['props', 'head']);
+});
+
+test('a page handler plugs directly into the optional thin WinterCG route middleware', async () => {
+  const page = definePage(() => '<h1>Thin</h1>', { head: { title: 'Thin' } });
+  const handler = createPageHandler(page, {
+    render: (view) => '<!doctype html>' + String(view),
+  });
+  const middleware = createRouteMiddleware([{ path: '/thin', handlers: { GET: handler } }]);
+  const response = await middleware(new Request('http://example.test/thin'), () =>
+    Promise.resolve(new Response(null, { status: 404 })),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe('<!doctype html><h1>Thin</h1>');
+});
+
+test('toHonoHandler adapts a page handler to Hono and derives route context from the Hono context', async () => {
+  let seen:
+    | { method: string; params: Record<string, string>; query: string | null; url: string }
+    | undefined;
+  const page = definePage((props: { id: string }) => props.id, {
+    props: ({ params }) => ({ id: params.id! }),
+    head: ({ params }) => ({ title: 'Quote ' + params.id }),
+  });
+  const handler = createPageHandler(page, {
+    load(request, route) {
+      seen = {
+        method: request.method,
+        params: route.params,
+        query: route.searchParams.get('view'),
+        url: route.url.href,
+      };
+      return { id: route.params.id! };
+    },
+    render(view, doc, ctx) {
+      return JSON.stringify([view, doc.title, ctx.params, ctx.route]);
+    },
+  });
+  const app = new Hono();
+  app.use('/quote/*', async (c, next) => {
+    await next();
+    c.header('cache-control', 'private, no-store');
+  });
+  app.get('/quote/:id', toHonoHandler(handler));
+  app.post('/quote/:id', toHonoHandler(handler));
+  app.notFound((c) => c.text('No such route', 404));
+
+  const get = await app.request('http://example.test/quote/42?view=full');
+  expect(get.status).toBe(200);
+  expect(get.headers.get('cache-control')).toBe('private, no-store');
+  expect(await get.json()).toEqual(['42', 'Quote 42', { id: '42' }, { path: '/quote/42' }]);
+  expect(seen).toEqual({
+    method: 'GET',
+    params: { id: '42' },
+    query: 'full',
+    url: 'http://example.test/quote/42?view=full',
+  });
+  const post = await app.request('http://example.test/quote/7', { method: 'POST' });
+  expect(post.status).toBe(200);
+  expect(seen?.method).toBe('POST');
+  expect((await app.request('http://example.test/missing')).status).toBe(404);
+});
+
+test('explicit HTTP pages skip projection and head for a loader response and render an error once', async () => {
+  let heads = 0;
+  const page = definePage((props: { message: string }) => props.message, {
+    head: () => {
+      heads++;
+      return { title: 'Quote' };
+    },
+    error: () => ({ message: 'retry' }),
+  });
+  const redirect = new Response('body', { status: 307, headers: { location: '/login' } });
+  const handler = createPageHandler(page, {
+    load(_, ctx) {
+      if (ctx.params.id === 'private') return redirect;
+      throw Error('no quote');
+    },
+    render(view) {
+      return String(view);
+    },
+  });
+  const get = (id: string) =>
+    handler(new Request('http://example.test/quote/' + id), route('/quote/' + id, { id }));
+  expect(await get('private')).toBe(redirect);
+  expect(redirect.bodyUsed).toBe(false);
+  expect(heads).toBe(0);
+  const failure = await get('failed');
+  expect(failure.status).toBe(500);
+  expect(await failure.text()).toBe('retry');
+  expect(heads).toBe(1);
+});
+
+test('a client belongs to its handler and never changes a loader response', async () => {
+  const page = definePage(() => 'content');
+  const raw = new Response('untouched', { headers: { 'x-custom': '1' } });
+  const scripted = createPageHandler(page, {
+    client: '/client/form.js',
+    load: () => raw,
+    render() {
+      throw Error('Unexpected serialization');
+    },
+  });
+  const plain = createPageHandler(page, {
+    render(view, doc) {
+      expect(doc.clientScripts).toBeUndefined();
+      return String(view);
+    },
+  });
+  expect(await scripted(new Request('http://example.test/form'), route('/form'))).toBe(raw);
+  expect(raw.bodyUsed).toBe(false);
+  expect(await (await plain(new Request('http://example.test/'), route('/'))).text()).toBe(
+    'content',
+  );
+  for (const client of [
+    'https://example.test/app.js',
+    '//other/app.js',
+    '/\\other/app.js',
+    'javascript:alert(1)',
+    '',
+  ]) {
+    expect(() => createPageHandler(page, { client, render: () => '' })).toThrow(/root-relative/);
+  }
 });

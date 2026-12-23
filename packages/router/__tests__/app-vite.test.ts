@@ -24,7 +24,6 @@ test('openElement() returns an array of plugins', () => {
 test('openElement() plugins have names starting with open:', () => {
   const plugins = openElement();
   for (const p of plugins) {
-    if (p.name === '@hono/vite-dev-server') continue;
     expect(p.name.startsWith('open:'), `Plugin "${p.name}" should start with "open:"`).toEqual(
       true,
     );
@@ -40,7 +39,7 @@ test('openElement() minimal includes open:core, open:build, open:virtual-entry',
 
 test('openElement() minimal includes dev server', () => {
   const names = openElement().map((p) => p.name);
-  expect(names).toEqual(expect.arrayContaining(['@hono/vite-dev-server']));
+  expect(names).toEqual(expect.arrayContaining(['open:dev-server']));
 });
 
 test('openElement() returns at least 7 plugins', () => {

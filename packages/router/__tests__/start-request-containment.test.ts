@@ -55,8 +55,8 @@ test('start handler: private dist/server is denied before the request-time entry
       join(distDir, 'server', 'index.js'),
       [
         'export function isRequestTimePath(pathname) { return pathname === "/live"; }',
-        'export default async function (event) {',
-        '  return new Response(`request-time:${new URL(event.req.url).pathname}`);',
+        'export default async function (request) {',
+        '  return new Response(`request-time:${new URL(request.url).pathname}`);',
         '}',
         '',
       ].join('\n'),

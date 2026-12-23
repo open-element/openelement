@@ -1,5 +1,117 @@
 # Changelog
 
+## 1.0.0-beta.1
+
+Beta1 is HTML-first progressive enhancement: server-rendered pages, links and
+forms work before scripts run, and islands enhance individual interactions in
+place without losing the draft, focus, selection or node identity. HTTP is the
+transport underneath the HTML product, not the framework's identity.
+
+Use Node.js 24.2 or newer. Start a project with
+`npm create @openelement@1.0.0-beta.1 my-app`, or run `npm create @openelement my-app`
+to follow the `latest` tag. `1.0.0-beta.1` is published under `latest` and
+`beta`; the `alpha` tag remains on `1.0.0-alpha.20`.
+
+### HTTP and server entries
+
+- The default explicit-HTTP entry is a plain WinterCG
+  `(request, env?, platform?) => Response` handler. Hono remains the internal
+  default composition engine behind that boundary; export a Hono app directly
+  as an escape hatch, or bring any framework app exposing `.fetch`.
+- `createPageHandler` again returns the framework-neutral `HttpHandler`.
+  Mount it on a Hono route with the new `toHonoHandler(handler)`, or wrap a
+  Hono app for the default entry with `toFetchHandler(app)`; both are exported
+  from `@openelement/router/hono`. `createHonoAdapter` remains available.
+- Generated Framework Mode entries and the emitted Nitro handler now use the
+  same standard fetch contract. Plain handlers are called positionally, not
+  with an event object. HEAD dispatch from wrapped host requests (for example
+  Nitro's Node request) now builds a fresh dispatch Request instead of
+  cloning the host wrapper.
+- Hono `5.0.0` is a regular Router dependency and the replaceable internal
+  default engine, not an optional peer. Element and Compiler remain optional
+  peers for Router consumers. Vite must be `8.1.7` or newer, and
+  `@hono/vite-dev-server` is no longer used.
+
+### Starter and examples
+
+- `@openelement/create` adds an explicit-HTTP starter. One shared template
+  (`--template http`, or `--http=<mode>` which implies it) selects only the
+  server entry: `wintercg` (default; thin handler over Hono),
+  `hono` (Hono exported directly) or `fetch` (plain `createRouteMiddleware` +
+  `createPageHandler`, no Hono import). `showcase` and `oros` are unchanged.
+- `lit-quote` and `mixed-quote` use the thin default (`toFetchHandler(app)` +
+  `toHonoHandler(createPageHandler(...))`); `cloudbase-orders` and
+  `worker-orders` remain pure fetch examples. `standalone-vite` is covered by
+  an automated production-build gate
+  (`packages/compiler/__tests__/standalone-vite-example.test.ts`); the other
+  six examples remain manual acceptance inputs.
+
+### HTML, UI and delivery
+
+- Streaming SSR and streaming islands deliver complete usable HTML before
+  scripts run; islands enhance in place and retain drafts, focus and node
+  identity across updates. Forms submit natively without JavaScript; form
+  actions answer 303 PRG redirects, 422 validation re-renders and RFC 9457
+  problem JSON for fetch callers.
+- Generated controls keep their form state through claim and projection
+  (checkbox/radio/select/textarea, disabled/readonly and option dependencies),
+  and scoped elements let the same child tag have different implementations
+  in different roots.
+- The site copy buttons now announce copy success/failure through a hidden
+  `role="status"` live region outside the button; repeated messages are
+  repeat-safe for screen readers and the status returns to rest with the
+  visible label. Search inputs opt out of autocorrection and use
+  `enterkeyhint="search"`.
+- The search dialog is the native modal `<dialog>` itself, with native top
+  layer, inert page, Escape/cancel, focus return and `closedby="any"` light
+  dismiss (plus a pointer fallback for engines without `closedBy`); initial
+  focus uses `autofocus` with a reopen fallback, and scroll containment uses
+  `overscroll-behavior` on `:modal` and `::backdrop` instead of a root
+  overflow lock. Manual focus trapping, close-focus handoff and Escape
+  interception were removed, keeping one-shot focus protection while the
+  combobox runtime lands.
+
+### Release and tooling
+
+- Repository tooling is 12,947 lines after the cuts (from 47,089) and the
+  final release helpers, while keeping the release chain (pack/publish,
+  publint + attw artifact checks, starter smoke), seams, examples,
+  public-interface snapshot and markdown lint. Generic one-off validators
+  were retired; docs links are maintained by hand with markdownlint.
+- Release ledger and catalog have single sources of truth:
+  `www/content/releases.json` is generated from
+  `docs/release/release-state.json`, `tools/release/sync-registry-state.ts`
+  refreshes only the registry blocks, verification date and
+  `latestPrerelease` from read-only npm dist-tag queries (`--check` reports
+  drift), and `tools/release/stamp-release-version.ts` mechanically writes
+  version stamps and README preview lines from the target version.
+- Release publishing now requires `refs/heads/main` and an exact checked-out
+  SHA, uses a digest-bound surface check, restores subset dependency-closure
+  checks, advances both `latest` and the channel dist-tag (alpha for
+  `1.0.0-alpha.x`, beta for `1.0.0-beta.x`) with a downgrade guard, and
+  uploads a receipt on success. Refreshing the release ledger from npm
+  read-back (`sync-registry-state.ts --write`) and creating the GitHub
+  Release/tag remain manual owner follow-ups; `www/content/releases.json` is
+  generated from the ledger.
+
+### Upgrading from Alpha20
+
+- Explicit HTTP server modules should export a standard WinterCG fetch
+  handler or a `.fetch` app. Handlers written as `({ req, env }) => Response`
+  must switch to `(request, env?, platform?) => Response`.
+- Update Hono to `5.0.0` when using the Hono adapters. Route-only consumers
+  should export a `.fetch` app or wrap their app with `toFetchHandler(app)` if
+  they want the thin default. Nitro route shims should call the generated
+  default export with `(event.req, env, event.platform)`.
+- The alpha-era local `version-bump` and consumer-matrix scripts are retired;
+  release version prep uses
+  `tools/release/stamp-release-version.ts <version> --write` (dry-run by
+  default) to write the manifests, `packages/create/src/version.ts`,
+  `docs/release/release-state.json` `sourceVersion`/`activeTarget`/`maturity`
+  and README source-preview lines in one pass.
+
+Oros has its own version and [release notes](./oros/CHANGELOG.md).
+
 ## 1.0.0-alpha.20
 
 Alpha20 is the final planned alpha. Start a project with Node.js 24.2 or

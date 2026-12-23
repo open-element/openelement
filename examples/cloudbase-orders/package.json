@@ -1,0 +1,16 @@
+{
+  "name": "cloudbase-orders-local",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "oe build",
+    "start": "sh start.sh",
+    "test": "node --test check-orders.js"
+  },
+  "dependencies": {
+    "@cloudbase/node-sdk": "4.2.3"
+  },
+  "devDependencies": {
+    "vite": "8.1.7"
+  }
+}

@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import ts from 'typescript';
-import { build } from 'vite';
+
+import { build, parseSync } from 'vite';
 import {
   compileFunctionModule,
   type FunctionModelModule,
@@ -69,17 +69,6 @@ function laneError(source: string, site: GeneratedElementSite | null = SITE): Co
 
 function codes(error: CompiledElementError): string[] {
   return error.diagnostics.map((diagnostic) => diagnostic.code);
-}
-
-function parseDiagnostics(text: string): readonly unknown[] {
-  const source = ts.createSourceFile(
-    'generated-element.js',
-    text,
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.ScriptKind.JS,
-  );
-  return (source as unknown as { parseDiagnostics?: readonly unknown[] }).parseDiagnostics ?? [];
 }
 
 describe('M09-1a generated element emitter', () => {
@@ -149,7 +138,7 @@ describe('M09-1a generated element emitter', () => {
     const emitted = generateElementModule(frontModule(PROFILE), SITE, {
       rootComponent: 'Profile',
     });
-    expect(parseDiagnostics(emitted.module!)).toEqual([]);
+    expect(parseSync('output.js', emitted.module!).errors).toEqual([]);
   });
 
   test('the lane compiles the admitted site module to a constructor default export', () => {

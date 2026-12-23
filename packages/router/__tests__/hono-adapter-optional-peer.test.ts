@@ -1,24 +1,26 @@
 /**
- * Item 18: the Hono adapter's missing optional peer is classifiable by code
- * and keeps the original resolution failure as `cause`.
+ * The Hono adapter dependency-failure path. Hono is a regular Router
+ * dependency since Beta 1; a broken install where it cannot be resolved is
+ * still classifiable by code and keeps the original resolution failure as
+ * `cause`.
  */
 import { expect, test, vi } from 'vitest';
 import { AdapterErrorCode } from '../src/internal/error-codes.ts';
 import { OpenElementError } from '@openelement/protocol/errors';
 
-const missingPeer = vi.hoisted(() =>
+const missingDependency = vi.hoisted(() =>
   Object.assign(new Error("Cannot find package 'hono' imported from /app/src/server.ts"), {
     code: 'ERR_MODULE_NOT_FOUND',
   }),
 );
 
 vi.mock('hono', () => {
-  throw missingPeer;
+  throw missingDependency;
 });
 
 const { createHonoAdapter } = await import('../src/hono-adapter.ts');
 
-test('a missing hono peer fails closed with its code, install hint and cause', async () => {
+test('an unresolved hono dependency fails closed with its code, reinstall hint and cause', async () => {
   let thrown: unknown;
   try {
     await createHonoAdapter(() => Promise.resolve(new Response('unused')));
@@ -30,6 +32,7 @@ test('a missing hono peer fails closed with its code, install hint and cause', a
   expect(error.code).toEqual(AdapterErrorCode.HONO_MISSING);
   expect(error.phase).toEqual('ssr');
   expect(error.message).toContain('hono');
+  expect(error.message).toContain('regular dependency');
   expect(error.message).toContain('"hono": ">=5.0.0"');
   expect(error.cause, 'the resolution failure is preserved').toBeInstanceOf(Error);
   // Vitest wraps a throwing mock factory once; the original failure remains

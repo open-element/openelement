@@ -1,7 +1,7 @@
 {
   "lockFormat": 1,
-  "task": "A18-05 ABI compatibility matrix (#1837) — exact-version matrix inputs (Alpha18 × Alpha20)",
-  "policy": "No tarball or binary is committed. The published Alpha18 element runtime comes from the npm registry at the exact published version with its dist.integrity pinned here; the published Alpha18 compiled component package is generated in CI from the pinned Alpha18 published tree (@openelement/compiler/package producer entry) and verified against the sha256 below; the candidate Alpha20 inputs are built from the candidate tree under test. Everything lands in a git-ignored .cache/ and every file is hash-verified fail-closed before a cell runs (owner artifact policy, reports/r20-a18-05-artifact-policy.md).",
+  "task": "A18-05 ABI compatibility matrix (#1837) — exact-version matrix inputs (Alpha18 × candidate)",
+  "policy": "No tarball or binary is committed. The published Alpha18 element runtime comes from the npm registry at the exact published version with its dist.integrity pinned here; the published Alpha18 compiled component package is generated in CI from the pinned Alpha18 published tree (@openelement/compiler/package producer entry) and verified against the sha256 below; the candidate inputs are built from the candidate tree under test. Everything lands in a git-ignored .cache/ and every file is hash-verified fail-closed before a cell runs (owner artifact policy, reports/r20-a18-05-artifact-policy.md).",
   "versions": {
     "schema": {
       "constant": "COMPONENT_MANIFEST_SCHEMA_VERSION",
@@ -173,7 +173,7 @@
         }
       ],
       "sha256Policy": "recorded per run — same content-key determinism rule as element-a20",
-      "generator": "node tests/fixtures/abi-package/build-fixture.ts <out> in the same candidate tree as the A20 runtime (@openelement/compiler/package producer entry)",
+      "generator": "node tests/fixtures/abi-package/build-fixture.ts <out> in the same candidate tree as the candidate runtime (@openelement/compiler/package producer entry)",
       "generation": "candidate"
     }
   },
@@ -189,7 +189,7 @@
     },
     {
       "id": "a18-package__a20-element",
-      "label": "A18 package × A20 element",
+      "label": "A18 package × candidate element",
       "package": "component-package-a18",
       "runtime": "element-a20",
       "expect": {
@@ -202,7 +202,7 @@
     },
     {
       "id": "a20-package__a18-element",
-      "label": "A20 package × A18 element",
+      "label": "candidate package × A18 element",
       "package": "component-package-a20",
       "runtime": "element-a18",
       "expect": {
@@ -215,7 +215,7 @@
     },
     {
       "id": "a20-package__a20-element",
-      "label": "A20 package × A20 element",
+      "label": "candidate package × candidate element",
       "package": "component-package-a20",
       "runtime": "element-a20",
       "expect": {

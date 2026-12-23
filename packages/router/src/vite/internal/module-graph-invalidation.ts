@@ -6,7 +6,7 @@
  * that learns a fact changed must drop the affected nodes: the watcher's route /
  * island / recipe rescans, the recipe consumer invalidation, the virtual entry
  * ids, the `.mdx` virtual ids, the dev component-sheet adapter, the dev style
- * edge adapters, the HMR shape check and the request-start SSR error recovery.
+ * edge adapters, the HMR shape check and the SSR error recovery.
  *
  * Each environment owns its own transform cache. The watcher batches authored files
  * and virtual ids in one pass through every environment. Only invalidateModuleNode

@@ -59,6 +59,7 @@ export interface EmitState {
   projectionOwnState?: boolean;
   readonly helpers: EmissionHelpers;
   /** This mount or claim body uses the field-specific host props channel. */
+  usesRetainedNodes?: boolean;
   usesPropSelector: boolean;
   readonly lines: string[];
   /**

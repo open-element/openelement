@@ -230,6 +230,7 @@ export function emitClaimList(
   phase2: Array<() => void>,
   adopt: (name: string) => void,
   context: ElementContext,
+  controlledSelect: boolean,
   walk: ClaimNodeWalk,
 ): void {
   const slot = prepareClaimSlot(state, node.items, records);
@@ -266,6 +267,7 @@ export function emitClaimList(
       walk,
       entryFacts,
       prebound,
+      controlledSelect,
     );
   } finally {
     state.listDepth -= 1;
@@ -285,6 +287,7 @@ export function emitClaimList(
       node.span,
       context,
       entryFacts,
+      controlledSelect,
     );
   } finally {
     state.listDepth -= 1;
@@ -475,6 +478,7 @@ function emitClaimEntryBuilder(
   walk: ClaimNodeWalk,
   entry: ListEntryFacts = {},
   prebound = false,
+  controlledSelect = false,
 ): void {
   const { indexName, indexParam, locals } = entry;
   const hasIndex = indexName !== undefined && indexParam !== undefined;
@@ -503,7 +507,7 @@ function emitClaimEntryBuilder(
   push(state, `let ${itemName} = ${itemParam};`);
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
   const rebindLocals = emitEntryLocalBindings(state, locals ?? [], prebound);
-  adopt(walk, cursorParam, path, records, context);
+  adopt(walk, cursorParam, path, records, context, controlledSelect);
   // The slot refreshes are emitted at the builder scope, not inside `activate`;
   // `update(next)` must be able to call the same closures after rebinding item.
   emitPhase2Steps(state, phase2);

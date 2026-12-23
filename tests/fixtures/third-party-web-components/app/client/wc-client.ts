@@ -109,6 +109,11 @@ WcFastCounter.define({
 
 customElements.define('wc-lit-counter', WcLitCounter);
 customElements.define('wc-lit-host', WcLitHost);
+customElements.define('wc-lit-projection', class extends WcLitHost {
+  override render() {
+    return html`<slot name="label"></slot>${super.render()}`;
+  }
+});
 customElements.define('wc-native-badge', WcNativeBadge);
 
 // The FAST define above is a static call too, but under the Vite+ chunk

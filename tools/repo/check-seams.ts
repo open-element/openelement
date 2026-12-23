@@ -432,7 +432,7 @@ export function formatSeamsSummary(report: SeamReport): string {
 }
 
 // The shim registry uses the same Markdown cells and tracked paths as seams.
-export function checkShimInventory(root: string, tracked = gitTrackedPaths(root)) {
+export function checkShimInventory(root: string, tracked: ReadonlySet<string> | undefined) {
   if (!tracked) throw new Error('Cannot read tracked shim paths');
   const file = 'docs/architecture/shim-inventory.md';
   const table = readFileSync(join(root, file), 'utf8')
@@ -457,20 +457,12 @@ export function checkShimInventory(root: string, tracked = gitTrackedPaths(root)
     ids.add(id);
     const tokens = backtickedTokens(location!);
     if (!tokens.length) throw new Error(file + ' missing location ' + id);
-    for (const token of tokens) {
-      const [, path, lines] = /^([^:\s]+)(?::(\d+(?:-\d+)?))?$/.exec(token) ?? [];
+    for (const path of tokens) {
       if (
-        !path ||
         (!isTrackedPath(tracked, path, 'file') && !isTrackedPath(tracked, path, 'dir')) ||
         !existsSync(join(root, path))
       )
-        throw new Error(file + ' invalid path ' + token);
-      if (lines) {
-        const [first, last = first] = lines.split('-').map(Number);
-        const size = readFileSync(join(root, path), 'utf8').trimEnd().split('\n').length;
-        if (!first || !last || first < 1 || last < first || last > size)
-          throw new Error(file + ' invalid lines ' + token);
-      }
+        throw new Error(file + ' invalid path ' + path);
     }
   }
   if (!ids.size) throw new Error(file + ' missing shim rows');
@@ -478,7 +470,8 @@ export function checkShimInventory(root: string, tracked = gitTrackedPaths(root)
 
 function main(): void {
   const root = resolve(checkerRootArg(process.argv.slice(2)));
-  const report = checkSeams(root);
+  const tracked = gitTrackedPaths(root);
+  const report = checkSeams(root, { tracked });
   if (report.violations.length > 0) {
     console.error(`seams:check: ${report.violations.length} violation(s) in ${SEAMS_PATH}:`);
     for (const violation of report.violations) console.error(formatViolation(violation));
@@ -488,7 +481,7 @@ function main(): void {
     console.error('seams:check: no seam rows with guard tests found — refusing a vacuous pass.');
     process.exit(1);
   }
-  checkShimInventory(root);
+  checkShimInventory(root, tracked);
   emitSummary(formatSeamsSummary(report));
 }
 

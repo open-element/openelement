@@ -21,7 +21,9 @@ const themeCode = stripComments(themeCss);
 const scaleCode = stripComments(tailwindScaleCss);
 
 const DARK_SELECTOR = ":root[data-theme='dark']";
-const themeDark = themeCode.indexOf(DARK_SELECTOR);
+const themeDark = themeCode.search(
+  /:root\[data-theme='dark'\],\s*:host\(\[data-theme='dark'\]\)\s*\{/,
+);
 
 /** Collect every `--name: value` declaration in a comment-stripped span. */
 const declarationsOf = (css: string, from = 0, to = css.length): Map<string, string> => {
@@ -31,6 +33,8 @@ const declarationsOf = (css: string, from = 0, to = css.length): Map<string, str
   }
   return found;
 };
+
+const darkRoles = declarationsOf(themeCode, themeDark, themeCode.indexOf('}', themeDark));
 
 /** The @theme block's role declarations (the migration contract's source). */
 const themeRoleSpan = (): [number, number] => {
@@ -46,7 +50,10 @@ test('the @theme source declares the role contract (names + dark pairs)', () => 
   // of them (values may differ light/dark; the pair itself is the contract).
   const sourceRoles = declarationsOf(themeCode, ...themeRoleSpan());
   expect(sourceRoles.size).toBeGreaterThan(0);
-  const darkRoles = declarationsOf(themeCode, themeDark);
+  expect(
+    themeDark,
+    'one dark role table serves document and shadow adoption',
+  ).toBeGreaterThanOrEqual(0);
   expect(darkRoles.size).toBeGreaterThan(0);
   for (const name of sourceRoles.keys()) {
     expect(darkRoles.has(name), `dark pair must re-declare the @theme role ${name}`).toEqual(true);
@@ -129,19 +136,6 @@ test('the C1 alias layer stays deleted — no retired name anywhere in the packa
       expect(source.includes(`var(${name}`), `${file} must not reference ${name}`).toEqual(false);
     }
   }
-});
-
-test('one role table serves document and shadow adoption', () => {
-  // The dark pairs are dual: :root[data-theme='dark'] for document
-  // adoption, :host([data-theme='dark']) for shadow adoption — the same
-  // selectors the preset's compiled theme layer carries.
-  expect(themeCode.includes(':root[data-theme='), 'dark block must select :root').toEqual(true);
-  expect(themeCode.includes(":host([data-theme='dark'])"), 'dark block must select :host').toEqual(
-    true,
-  );
-  const darkDecls = (themeCode.split(':root[data-theme=')[1]?.match(/--[a-z0-9-]+\s*:/g) ?? [])
-    .length;
-  expect(darkDecls > 0, 'the dark block must carry declarations').toEqual(true);
 });
 
 test('retired token exports stay gone', async () => {
@@ -234,7 +228,6 @@ const forcedHalves = (css: string): { light: Map<string, string>; dark: Map<stri
 test('every role has a light, dark and forced-colors seat (forced tier is total)', () => {
   const roles = [...declarationsOf(themeCode, ...themeRoleSpan()).keys()];
   expect(roles.length).toBeGreaterThan(20);
-  const darkRoles = declarationsOf(themeCode, themeDark);
   const themeForced = forcedHalves(themeCode);
   for (const role of roles) {
     expect(darkRoles.has(role), `dark block must re-declare ${role}`).toEqual(true);
@@ -349,6 +342,14 @@ const lookupToken = (name: string, dark: boolean): string | undefined =>
 
 const resolveToken = (name: string, dark: boolean): string => {
   let value = lookupToken(name, dark) ?? '';
+  // The document root has no inherited body palette. Resolve the scale
+  // fallback there, checking the host reference matches this role and mode.
+  if (value.startsWith('var(--oe-')) {
+    const role = name.slice('--color-'.length);
+    const prefix = `var(--oe-${dark ? 'dark' : 'light'}-${role}, `;
+    expect(value.startsWith(prefix), name + ' palette reference').toBe(true);
+    value = value.slice(prefix.length, -1);
+  }
   for (let hop = 0; hop < 8; hop += 1) {
     const alias = /^var\((--[a-z0-9-]+)\)$/.exec(value);
     if (!alias) break;

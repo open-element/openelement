@@ -51,6 +51,7 @@ export default function PageProbe() {
         onClick={async () => {
           await Promise.resolve();
           count.value += 1;
+          globalThis.dispatchEvent(new CustomEvent('probe-change', {detail: count.value}));
         }}
       >
         increment
@@ -261,11 +262,19 @@ export function registerGeneratedPageRootCases(
 
       // Update: the page root's own signal write refreshes the composed child's
       // dynamic prop slot through the shipped propDeps channel.
+      await page.evaluate(() => {
+        window.addEventListener('probe-change', (event) => {
+          const data = document.body.dataset;
+          data.changes = (data.changes ?? '') + String((event as CustomEvent).detail);
+        });
+      });
       await page.locator(`#probe-increment`).click();
       await page.waitForFunction(() => {
         const host = document.querySelector('page-probe');
         return host?.shadowRoot?.textContent?.includes('badge-1') ?? false;
       });
+
+      expect(await page.locator('body').getAttribute('data-changes')).toBe('1');
 
       // Dispose: the generated element's teardown runs the authored onDispose,
       // which observes its own host through the compiler-passed env.

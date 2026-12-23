@@ -421,11 +421,11 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(ledgerText(module)).toEqual([]);
     expect(module).not.toContain('__oe_host.instance');
     expect(module).not.toContain('__oe_setup = __oe_host.setup');
-    // Both byte pins keep the ADR-0183 host literals. The only change since
-    // 56d540170 is dropping an unused URL guard import for static classes.
+    // Both pins retain the ADR-0183 host literals. Beta1 checks text-slot
+    // boundaries before advancing the cursor and drops one temporary.
     expect(module).not.toContain('assertSafeUrlAttribute');
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '0a52732d20878b1e3e4fef5ecca84f3b535c40f42094f44b9a995dd24ce6c7c8',
+      '1cd505e25a6514ee14a230a78526b38711df8872f9c72c07c75ee9e3468a07e4',
     );
     // A reachable root reference keeps the existing mount-cycle refusal, and the
     // marker adds no diagnostic: with and without the root marker the refusal is
@@ -450,7 +450,7 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(module).not.toContain('generatedElementLedger');
     expect(module).not.toContain('assertSafeUrlAttribute');
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '18106c4404873017248d04c264eba6b7af0c491a8119c3526e0169267c26e754',
+      '868d6f4118bb8c274b598c379628c249f120993f4df783a52e9044e653bc79d6',
     );
     // Hostless leaf (direct leaf tests) stays byte-identical to the pre-change
     // hostless emission too: no marker, no factory, no alias.

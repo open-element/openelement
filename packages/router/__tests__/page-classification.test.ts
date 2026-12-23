@@ -11,11 +11,8 @@
  *    even when it carries a program-shaped property (the retired C07 form);
  * 2. the scan-side facts and the two reachable kinds (class page, function
  *    page) plus the class-only byte identity of the generated entries;
- * 3. the additive-fact rows: an undecidable fact (inline `definePage`
- *    argument, a name the scan cannot resolve, a local function the server
- *    lane declined) falls back to the legacy class-page answer instead of
- *    narrowing a known-legal authoring spelling; the genuinely ambiguous row
- *    (two owning lanes) still fails closed;
+ * 3. a known function without a generated renderer receives a diagnostic.
+ *    Unresolved expressions retain the class-page fallback.
  * 4. the third kind: a page component owned by the generated-element lane is
  *    CLASSIFIED and refused with a coded build error — it is never silently
  *    treated as a class page, and this slice does not claim render support.
@@ -25,10 +22,10 @@
  * which is where route/page generation consumes the fact.
  */
 
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { RouteEntry } from '@openelement/protocol/framework';
 import { definePage } from '../src/index.ts';
@@ -134,6 +131,7 @@ test('NEGATIVE: an arrow function with no program stays a function page', () => 
 
 async function scanOneRoute(fileName: string, source: string) {
   const dir = await mkdtemp(join(tmpdir(), 'oe-page-classification-'));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, fileName), source, 'utf8');
   const routes = await scanRoutes(dir);
   expect(routes).toHaveLength(1);
@@ -153,6 +151,18 @@ const FUNCTION_PAGE_ROUTE = [
   '}',
   'export default definePage(AboutPage, { head: { title: "About" } });',
 ].join('\n');
+
+test('a .ts page stays a page alongside a .ts API endpoint', async () => {
+  const { dir, route } = await scanOneRoute('about.ts', CLASS_PAGE_ROUTE);
+  expect(route.type).toBe('page');
+  await mkdir(join(dir, 'api'));
+  await writeFile(join(dir, 'api', 'about.ts'), "export default {GET:()=>new Response('api')};");
+  const routes = await scanRoutes(dir);
+  expect(routes.map(({ path, type }) => [path, type]).sort()).toEqual([
+    ['/about', 'page'],
+    ['/api/about', 'api'],
+  ]);
+});
 
 test('the scan records the class-page facts: imported page component, no function-page fact', async () => {
   const { route } = await scanOneRoute('about.tsx', CLASS_PAGE_ROUTE);
@@ -264,33 +274,57 @@ test('the mixed entry forks on the build-time routeInfo fact, not the descriptor
 
 // ─── 4. Fail-closed ambiguity rows ──────────────────────────────────────────
 
-test('an inline-arrow definePage argument keeps the legacy class-page answer (no narrowing)', async () => {
-  const { route } = await scanOneRoute(
-    'about.tsx',
-    [
-      "import { definePage } from '@openelement/router';",
-      'export default definePage((props) => <main>{props.title}</main>);',
-    ].join('\n'),
-  );
-  // The scan records the shape; the classifier does not invent a refusal for
-  // a spelling the pre-M11 build accepted.
-  expect(readPageModuleFacts(route)?.pageArgument).toMatchObject({ kind: 'inline' });
-  const desc = buildEntryDescriptor([route], { routesDir: 'app/routes' });
-  expect(readPageKind(desc.pageRoutes[0])).toEqual('class-page');
-});
+test.each([
+  ['function Home() { return <main/>; }', ''],
+  ['(props) => <main>{props.title}</main>', ''],
+  ['(() => <main/>) as () => unknown', ''],
+  ['Local', 'function Local() { return <main/>; }'],
+  ['Local', 'const Local = () => <main/>;'],
+  ['Local', 'export const Local = function() { return <main/>; };'],
+])(
+  'diagnoses a page function without a generated renderer: %s %s',
+  async (component, declaration) => {
+    const { route } = await scanOneRoute(
+      'about.tsx',
+      [
+        "import { definePage as page } from '@openelement/router';",
+        declaration,
+        `export default page(${component});`,
+      ].join('\n'),
+    );
+    expect(codedBuildFailure([route])).toBe('OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION');
+    const message = codedBuildFailureMessage([route]);
+    expect(message).toContain('/about');
+    expect(message).toContain('about.tsx');
+    expect(message).toContain('export function');
+    expect(message).toContain('definePage(');
+    expect(message).toContain(declaration ? 'Local' : 'inline');
+  },
+);
 
-test('a module-local function the server lane did not admit keeps the legacy class-page answer', async () => {
+test.each(['makePage()', 'pages.Home', 'class Home {}'])(
+  'opaque or class page value %s keeps the class-page fallback',
+  async (expression) => {
+    const { route } = await scanOneRoute(
+      'about.tsx',
+      `import {definePage} from '@openelement/router';
+ export default definePage(${expression});`,
+    );
+    const desc = buildEntryDescriptor([route], { routesDir: 'app/routes' });
+    expect(readPageKind(desc.pageRoutes[0])).toEqual('class-page');
+  },
+);
+
+test('a mutable binding may point to a class by the time definePage runs', async () => {
   const { route } = await scanOneRoute(
     'about.tsx',
-    [
-      "import { definePage } from '@openelement/router';",
-      'function Local(props: { title: string }) { return <main>{props.title}</main>; }',
-      'export default definePage(Local);',
-    ].join('\n'),
+    `import {definePage} from '@openelement/router';
+ let Page = () => <main/>;
+ Page = class Home {};
+ export default definePage(Page);`,
   );
-  expect(readPageModuleFacts(route)?.pageArgument).toMatchObject({ kind: 'local' });
   const desc = buildEntryDescriptor([route], { routesDir: 'app/routes' });
-  expect(readPageKind(desc.pageRoutes[0])).toEqual('class-page');
+  expect(readPageKind(desc.pageRoutes[0])).toBe('class-page');
 });
 
 test('a definePage argument name the module cannot resolve keeps the legacy class-page answer', async () => {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import ts from 'typescript';
 
 export type FetchLike = (request: Request) => Promise<Response>;
 export const NODE_TOKEN = 'fixture-node-token';
@@ -68,12 +69,31 @@ export async function assertRuntime(
   assert.match(firstHtml, /x=nitro-first/);
   assert.match(secondHtml, /x=nitro-second/);
   assert.doesNotMatch(secondHtml, /x=nitro-first/);
-  assert.match(firstHtml, /src="\/client\/islands\/client\.js"/);
+  const entry = /src="(\/client\/islands\/client-[\w-]{8}\.js)"/.exec(firstHtml)?.[1];
+  assert.ok(entry);
+  assert.ok(secondHtml.includes(`src="${entry}"`));
   assert.match(firstHtml, /<live-counter>/);
 
-  const client = await get('/client/islands/client.js');
-  assert.equal(client.status, 200);
-  assert.match(await client.text(), /open:ready/);
+  // A deployed origin need not expose its build manifest. Follow static ESM
+  // edges from the served entry, leaving lazy islands unloaded.
+  const chunks = new Set([entry]);
+  const sources: string[] = [];
+  for (const path of chunks) {
+    const client = await get(path);
+    assert.equal(client.status, 200, path);
+    const source = await client.text();
+    sources.push(source);
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest);
+    for (const statement of file.statements) {
+      if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+      const specifier = statement.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) continue;
+      const target = new URL(specifier.text, new URL(path, origin));
+      assert.equal(target.origin, new URL(origin).origin);
+      chunks.add(target.pathname + target.search);
+    }
+  }
+  assert.match(sources.join('\n'), /open:ready/);
   const marker = await get('/publish-proof.txt');
   assert.equal(marker.status, 200);
   assert.match(await marker.text(), /request-time fixture public marker/);

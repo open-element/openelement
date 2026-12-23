@@ -135,17 +135,15 @@ const MAX_ORDINAL_DIGITS = 16;
 function canonicalOrdinalRange(value: string, start: number, end: number): number | null {
   const length = end - start;
   if (length <= 0 || length > MAX_ORDINAL_DIGITS) return null;
-  const first = value.charCodeAt(start);
-  if (length === 1) return first >= 48 && first <= 57 ? first - 48 : null;
-  if (first < 49 || first > 57) return null;
-  let parsed = first - 48;
-  for (let index = start + 1; index < end; index += 1) {
+  if (length > 1 && value.charCodeAt(start) === 48) return null;
+  let parsed = 0;
+  for (let index = start; index < end; index += 1) {
     const digit = value.charCodeAt(index) - 48;
     if (digit < 0 || digit > 9) return null;
-    if (parsed > (Number.MAX_SAFE_INTEGER - digit) / 10) return null;
     parsed = parsed * 10 + digit;
   }
-  return parsed;
+  // With at most 16 digits only the final digit can exceed the safe range.
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 /** One static sibling range marker. `end` selects the closing marker. */

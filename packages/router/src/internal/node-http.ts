@@ -17,8 +17,8 @@
  * Disconnect propagation (flow control and cancellation): `Request.signal`
  * and stream `cancel()` converge on one idempotent cleanup.
  * This adapter owns the host side of that convergence — the client socket's
- * disconnect aborts `Request.signal` BEFORE the handler is dispatched, so
- * render and loader work can observe cancellation before response conversion.
+ * disconnect aborts `Request.signal` even while a handler awaits its first
+ * result. Only rejection with that exact reason counts as cancellation.
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -185,14 +185,28 @@ export function serveFetch(
     ...(options.publicOrigin === undefined ? {} : { publicOrigin: options.publicOrigin }),
     ...(options.trustProxy === undefined ? {} : { trustProxy: options.trustProxy }),
   };
-  const server = createServer((req, res) => {
+  const server = createServer(fetchListener(options.handler, fallbackHost, policy));
+  server.on('clientError', (error, socket) => {
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+  });
+  server.listen(options.port, options.hostname);
+  return server;
+}
+
+/** Use the same streaming and abort handling on existing Node servers, including Vite. */
+export function fetchListener(
+  handler: FetchHandler,
+  fallbackHost: string,
+  policy: RequestOriginPolicy = {},
+): (req: IncomingMessage, res: ServerResponse) => void {
+  return (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       // Disconnect detection is wired BEFORE the handler runs. The Request
       // below carries this controller's signal, so a hanging
       // handler (or one awaiting loader/stream work) observes the client
       // going away through `request.signal` instead of never.
       const abort = new AbortController();
-      let request: Request;
+      let request: Request | undefined;
       try {
         request = requestFromIncoming(req, fallbackHost, abort.signal, policy);
       } catch {
@@ -200,16 +214,22 @@ export function serveFetch(
         res.end('Bad Request');
         return;
       }
-      const onAborted = () => abort.abort();
+      // Node 24 weakly links the supplied signal to the Request's controller.
+      // Keep the Request alive through close even if the handler kept only signal.
+      const onAborted = () => {
+        if (request && !request.signal.aborted) abort.abort();
+      };
       const onReqClose = () => {
         // Request-side 'close' is not a disconnect by itself: it also fires
         // when the message completes (body fully received, before the
         // handler consumes it). Only an incomplete request — a torn upload
         // — aborts here; any disconnect after completion is caught by the
         // res 'close' listener below.
-        if (!req.complete && !res.writableFinished) abort.abort();
+        if (!req.complete && !res.writableFinished) onAborted();
       };
       const detach = () => {
+        // A retained abort reason can keep this listener's closure reachable.
+        request = undefined;
         req.off('aborted', onAborted);
         req.off('close', onReqClose);
         res.off('close', onResClose);
@@ -218,7 +238,7 @@ export function serveFetch(
         // 'close' is the final event of the exchange on both the answered
         // and the disconnected path; an unflushed response here means the
         // disconnect slipped past the request-side listeners above.
-        if (!res.writableFinished) abort.abort();
+        if (!res.writableFinished) onAborted();
         // The exchange is over either way — drop the listeners so a reused
         // keep-alive socket cannot fire stale handlers on the next request.
         detach();
@@ -230,23 +250,24 @@ export function serveFetch(
       // an incomplete request counts: `complete`, not `destroyed`, separates
       // a torn upload from a request whose body arrived whole (a consumed
       // stream can report destroyed too).
-      if (req.destroyed && !req.complete) abort.abort();
+      if (req.destroyed && !req.complete) onAborted();
       let response: Response;
       try {
-        response = await options.handler(request);
+        response = await handler(request);
       } catch (error) {
-        console.error('[openElement start] request dispatch failure:', error);
+        if (abort.signal.aborted && error === abort.signal.reason) return;
+        console.error('[openElement HTTP] request dispatch failure:', error);
         response = new Response('Internal Server Error', { status: 500 });
+      }
+      // The response close event may have fired while the handler was pending.
+      if (abort.signal.aborted) {
+        void response.body?.cancel().catch(() => {});
+        return;
       }
       sendResponse(res, response, req.method ?? 'GET');
     })().catch((error) => {
-      console.error('[openElement start] response write failure:', error);
+      console.error('[openElement HTTP] response write failure:', error);
       res.destroy();
     });
-  });
-  server.on('clientError', (error, socket) => {
-    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
-  });
-  server.listen(options.port, options.hostname);
-  return server;
+  };
 }

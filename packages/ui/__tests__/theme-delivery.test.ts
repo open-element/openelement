@@ -111,3 +111,32 @@ test('the document entry shape delivers every declared role', async () => {
   const missing = declaredRoles(themeSource).filter((role) => !emitted.has(role));
   expect(missing, 'the document entry must not drop a declared role').toEqual([]);
 });
+
+test('the component entry retains both authored shadow sizes without page utilities', async () => {
+  const css = await compileEntry(
+    `@import 'tailwindcss/theme.css';\n@import '${themeSourcePath}';\n` +
+      "@import 'tailwindcss/utilities.css';\n",
+    ['flex'],
+  );
+  expect(css).toContain('--shadow-2xl:');
+  expect(css).toContain('--shadow-sm:');
+});
+
+test('every document color crosses both palette scopes before host upgrade', async () => {
+  const css = await compileEntry(
+    `@import 'tailwindcss/theme.css';\n@import '${themeSourcePath}';\n` +
+      "@import 'tailwindcss/utilities.css';\n",
+    ['flex'],
+  );
+  const roles = declaredRoles(themeSource);
+  expect(roles.length).toBeGreaterThan(20);
+  for (const role of roles) {
+    const name = role.slice('--color-'.length);
+    for (const mode of ['light', 'dark']) {
+      const carrier = `--oe-${mode}-${name}`;
+      expect(css).toContain(`${carrier}: var(${role});`);
+      expect(css).toContain(`${role}: var(${carrier}, var(--color-`);
+    }
+    expect(css).toContain(`${role}: var(--oe-dark-${name}, var(--oe-light-${name}, var(--color-`);
+  }
+});

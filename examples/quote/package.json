@@ -9,14 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test:browser": "node test-browser.js"
   },
-  "overrides": {
-    "@hono/node-server": "2.1.6",
-    "minimatch": "11.0.10"
-  },
   "devDependencies": {
     "@types/node": "26.5.0",
-    "@hono/vite-dev-server": ">=0.25.3",
-    "hono": ">=5.0.0",
     "playwright": "1.59.1",
     "typescript": "6.0.3",
     "vite": "8.1.7"

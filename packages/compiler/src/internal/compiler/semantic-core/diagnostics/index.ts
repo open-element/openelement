@@ -13,7 +13,11 @@ import ts from 'typescript';
 import { CompilerErrorCode, OpenElementError } from '@openelement/protocol/errors';
 // The unified machine-readable consumption surface (#1612): the compiler keeps
 // its own OEC registry; the envelope is the one shape every consumer reads.
-import type { DiagnosticEnvelope } from '@openelement/protocol/diagnostics';
+import {
+  compilerDiagnosticsToEnvelopes,
+  type DiagnosticEnvelope,
+  type ProjectableCompilerDiagnostic,
+} from '@openelement/protocol/diagnostics';
 
 export interface CompilerDiagnostic {
   code: string;
@@ -98,35 +102,7 @@ export const UNKNOWN_COMPONENT_DIAGNOSTIC_CODE = 'OEIR_LEAF_UNKNOWN_COMPONENT';
 // failure, and the OEC code rides through untouched (the compiler owns its
 // registry — the envelope never re-codes it).
 
-/**
- * The record fields the envelope projection reads — the structural subset
- * both a full {@linkcode CompilerDiagnostic} and the build-carried record
- * (the `this.error()` projection, which drops the compiler-internal range)
- * satisfy.
- */
-export type ProjectableCompilerDiagnostic = Pick<
-  CompilerDiagnostic,
-  'code' | 'message' | 'file' | 'line' | 'character'
->;
-
-/**
- * Project the compiler's already-structured diagnostics onto the protocol's
- * {@linkcode DiagnosticEnvelope} shape. An empty list projects to an empty
- * list — the caller keeps its own fallback rather than inventing a record.
- */
-export function compilerDiagnosticsToEnvelopes(
-  diagnostics: ReadonlyArray<ProjectableCompilerDiagnostic>,
-): DiagnosticEnvelope[] {
-  return diagnostics.map((diagnostic) => ({
-    code: diagnostic.code,
-    severity: 'error',
-    phase: 'build',
-    message: diagnostic.message,
-    file: diagnostic.file,
-    line: diagnostic.line,
-    column: diagnostic.character,
-  }));
-}
+export { compilerDiagnosticsToEnvelopes, type ProjectableCompilerDiagnostic };
 
 // ─── Exit-side record (#1612) ────────────────────────────────────────
 //

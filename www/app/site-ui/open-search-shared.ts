@@ -63,8 +63,13 @@ export const IDS = {
   status: 'open-search-status',
 } as const;
 
-export function overlay(host: SearchHost): HTMLElement | null {
-  return host.querySelector<HTMLElement>('.overlay');
+export function overlay(host: SearchHost): HTMLDialogElement | null {
+  return host.querySelector<HTMLDialogElement>('dialog.overlay');
+}
+
+/** True while the native modal dialog is open (the browser owns the state). */
+export function overlayOpen(host: SearchHost): boolean {
+  return overlay(host)?.open === true;
 }
 
 export function input(host: SearchHost): HTMLInputElement | null {

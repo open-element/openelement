@@ -82,13 +82,10 @@ test.describe('Accessibility gate (axe)', () => {
       await page.goto('/');
       await page.waitForLoadState('networkidle');
       await page.waitForFunction(() => !!customElements.get('open-search'));
-      // The same channel the theme toggle writes (html[data-theme] plus
-      // colorScheme, packages/ui/src/open-theme-toggle.tsx applyTheme):
-      // theme.css's token tables key off the attribute alone.
-      await page.evaluate((value) => {
-        document.documentElement.setAttribute('data-theme', value);
-        document.documentElement.style.colorScheme = value;
-      }, theme);
+      await page
+        .locator('html')
+        .evaluate((root, value) => root.setAttribute('data-theme', value), theme);
+      await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
 
       await page.getByRole('button', { name: 'Search' }).click();
       const input = page.getByRole('combobox', { name: 'Search documentation' });

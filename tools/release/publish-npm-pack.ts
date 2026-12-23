@@ -19,6 +19,7 @@ import {
 // The npm-tarball family has ONE reader (audit S4-09); the shipped-archive
 // proof reads the final bytes through it instead of re-extracting with tar.
 import { tarGzFileManifest } from '../lib/tarball-inspect.ts';
+import { PACKAGED_MANUAL_EXPORT } from '../lib/release-roster.ts';
 import { synthesizedPackedManifest } from '../lib/vp-pack-entries.ts';
 import { assembleVpPackageTree, notIgnoredFiles, buildVpPackageDist } from '../lib/vp-pack.ts';
 import {
@@ -141,7 +142,7 @@ export async function packPackage(
     const pkgRoot = `${archiveRoot}/package`;
     mkdirSync(pkgRoot, { recursive: true });
     const manifest = synthesizedPackedManifest(pkg);
-    Object.assign(manifest.exports as object, { './agent-docs.json': './agent-docs.json' });
+    Object.assign(manifest.exports as object, { [PACKAGED_MANUAL_EXPORT]: PACKAGED_MANUAL_EXPORT });
     assembleVpPackageTree({
       pkg,
       sourceDir: pkg.dir,
@@ -207,11 +208,10 @@ export async function packPackage(
       ...dependencies,
       ...(pkgJson.dependencies ?? {}),
     };
-    // Keep the two products independently installable. Route Mode does not
-    // install Element; framework consumers opt into Element explicitly.
-    // Standalone Element authors likewise install Vite tooling without Router.
+    // Only the Native adapter requires Element and the compiler. Workspace
+    // sources still need both to build that adapter and its declarations.
     const optionalWorkspacePeers =
-      pkg.name === '@openelement/router' ? ['@openelement/element'] : [];
+      pkg.name === '@openelement/router' ? ['@openelement/element', '@openelement/compiler'] : [];
     for (const name of optionalWorkspacePeers) {
       const version = pkgJson.dependencies[name];
       if (version) {
@@ -240,7 +240,7 @@ export async function packPackage(
     const typeRoots: string[] = [];
     let publicDeclarations = 0;
     for (const [subpath, conditions] of Object.entries(packedExports)) {
-      if (subpath === './agent-docs.json' && conditions === subpath) {
+      if (subpath === PACKAGED_MANUAL_EXPORT && conditions === subpath) {
         await stat(join(pkgRoot, subpath));
         continue;
       }
@@ -294,7 +294,7 @@ export async function packPackage(
     // Per-package pack summary in the evidence contract format: the
     // candidate evidence recorder parses exactly this line out of the
     // publish:npm:dry-run log and requires one per package
-    // (tools/repo/candidate-evidence-record.ts). Errors and warnings fail
+    // (candidate evidence metadata). Errors and warnings fail
     // closed above. unresolvedExternals is diagnostic only.
     console.log(
       `[npm] ${pkg.name}: pack diagnostics ` +

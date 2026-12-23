@@ -11,6 +11,7 @@
  * @module ./tag-utils.ts
  */
 
+import { isValidTagName } from '@openelement/protocol/island';
 import { AuthoringErrorCode, ERROR_PREFIX, OpenElementError } from './errors.ts';
 
 // The single casing rule for custom-element attribute names is owned by the
@@ -19,28 +20,7 @@ import { AuthoringErrorCode, ERROR_PREFIX, OpenElementError } from './errors.ts'
 // boundary; re-exported here for the core/authoring consumers.
 export { camelToKebab } from '@openelement/protocol/forbidden-sinks';
 
-/** Reserved custom element names per the HTML specification. */
-const RESERVED_CUSTOM_ELEMENT_NAMES = new Set([
-  'annotation-xml',
-  'color-profile',
-  'font-face',
-  'font-face-src',
-  'font-face-uri',
-  'font-face-format',
-  'font-face-name',
-  'missing-glyph',
-]);
-
-/** Potential Custom Element Name regular expression (simplified ASCII subset). */
-const CUSTOM_ELEMENT_NAME_RE = /^[a-z][a-z0-9._]*(-[a-z0-9._]+)+$/;
-
-/** Check if a tag name is a valid custom element name per HTML spec. */
-export function isValidTagName(tagName: string): boolean {
-  if (!tagName || typeof tagName !== 'string') return false;
-  if (tagName.startsWith('xml')) return false;
-  if (RESERVED_CUSTOM_ELEMENT_NAMES.has(tagName)) return false;
-  return CUSTOM_ELEMENT_NAME_RE.test(tagName);
-}
+export { isValidTagName };
 
 /**
  * Assert that a tag name is a valid custom element name.

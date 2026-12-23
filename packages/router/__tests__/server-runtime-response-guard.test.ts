@@ -78,7 +78,7 @@ describe('built-in middleware meets a header-guard-immutable response', () => {
 
   test('R1: cors with a fixed origin lets Response.redirect() answer 302', async () => {
     const app = createWinterCgApp();
-    app.use('*', createCorsMiddleware({ origin: ORIGIN }));
+    app.useHono('*', createCorsMiddleware({ origin: ORIGIN }));
     app.use('*', () => Response.redirect(TARGET));
     const response = await app.fetch(withOrigin());
     expect(response.status).toBe(302);
@@ -91,7 +91,7 @@ describe('built-in middleware meets a header-guard-immutable response', () => {
 
   test('R2: cors with a fixed origin lets a proxied fetch() response pass through', async () => {
     const app = createWinterCgApp();
-    app.use('*', createCorsMiddleware({ origin: ORIGIN }));
+    app.useHono('*', createCorsMiddleware({ origin: ORIGIN }));
     app.use('*', () => fetch(upstream!.url));
     const response = await app.fetch(withOrigin());
     expect(response.status).toBe(200);
@@ -103,7 +103,7 @@ describe('built-in middleware meets a header-guard-immutable response', () => {
 
   test('P1: cors wildcard origin passes the proxied response without appending Vary', async () => {
     const app = createWinterCgApp();
-    app.use('*', createCorsMiddleware({ origin: '*' }));
+    app.useHono('*', createCorsMiddleware({ origin: '*' }));
     app.use('*', () => fetch(upstream!.url));
     const response = await app.fetch(withOrigin());
     expect(response.status).toBe(200);
@@ -114,7 +114,7 @@ describe('built-in middleware meets a header-guard-immutable response', () => {
 
   test('P2: cors appends Vary in place on a mutable response', async () => {
     const app = createWinterCgApp();
-    app.use('*', createCorsMiddleware({ origin: ORIGIN }));
+    app.useHono('*', createCorsMiddleware({ origin: ORIGIN }));
     app.use('*', () => new Response('ok', { headers: { vary: 'Accept-Encoding' } }));
     const response = await app.fetch(withOrigin());
     expect(response.status).toBe(200);
@@ -124,7 +124,7 @@ describe('built-in middleware meets a header-guard-immutable response', () => {
 
   test('P3: cors denies an unlisted origin yet still appends Vary', async () => {
     const app = createWinterCgApp();
-    app.use('*', createCorsMiddleware({ origin: ['https://allowed.test'] }));
+    app.useHono('*', createCorsMiddleware({ origin: ['https://allowed.test'] }));
     app.use('*', () => new Response('ok'));
     const response = await app.fetch(withOrigin('https://other.test'));
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
@@ -136,7 +136,7 @@ describe('built-in middleware meets a header-guard-immutable response', () => {
     // observable: the built-in header write must pass it as is instead of
     // containing a 500 that replaces the answer.
     const app = createWinterCgApp();
-    app.use('*', createCorsMiddleware({ origin: ORIGIN }));
+    app.useHono('*', createCorsMiddleware({ origin: ORIGIN }));
     const opaque = Response.error();
     app.use('*', () => opaque);
     const response = await app.fetch(withOrigin());

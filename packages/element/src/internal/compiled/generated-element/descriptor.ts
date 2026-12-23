@@ -236,11 +236,10 @@ function normalizeDeclaredProperties(
           verbose && `the form value property "value" must be a string, got ${value.type}`,
         );
       }
-      if (disabled?.reflect === true) {
+      if (disabled?.reflect && disabled.attribute !== 'disabled') {
         descriptorError(
           verbose &&
-            'the form property "disabled" must not reflect: the fieldset/authored disabled state ' +
-              'must stay reversible',
+            'the form property "disabled" can only reflect to the native disabled attribute',
         );
       }
     }

@@ -8,14 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 /**
- * The install-command SHAPE predicate, shared by the projection gate
- * (install-command.ts, which owns the display-file list) and the
- * doc-claims gate (check-doc-claims.ts, which owns the wider prose corpus).
- *
- * The package is the CLI's; the runner, flags, project name and an intentional
- * tag are the docs' choice among the verified spellings. Extracting the
- * predicate keeps ONE definition of "documents the create CLI's command" —
- * two copies would drift exactly the way the commands themselves used to.
+ * The install-command SHAPE predicate that owns the displayed command
+ * spellings. The package is the CLI's; the runner, flags, project name and an
+ * intentional tag are the docs' choice among the verified spellings.
  */
 
 /**
@@ -89,9 +84,6 @@ const DISPLAY_FILES: readonly string[] = [
   'www/app/routes/index/index.tsx',
   'www/e2e/home.spec.ts',
 ];
-
-// The install-command shape predicate lives in one place, shared with the
-// doc-claims gate (which covers the wider prose corpus).
 
 /**
  * Files whose copies must carry the canonical spelling verbatim — only the

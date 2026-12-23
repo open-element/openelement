@@ -111,8 +111,10 @@ test('UnoCSS delivers the document and shadow sheets as external resources', asy
   expect(sheet, 'the shadow utilities compiled').toMatch(/\.gap-2\s*\{/);
   expect(sheet, 'the shadow sheet has no document reset').not.toContain('box-sizing: border-box');
 
-  const adapter = await fetchText(`${handle.base}/@id/__x00__oe-style-components-dev.js`);
-  expect(adapter).toContain('__openElementComponentSheet');
+  const adapter = (
+    await handle.server.environments.client.transformRequest('\0oe-style-components-dev.js')
+  )?.code;
+  expect(adapter).toContain('__openElementDevStyleSheets');
   expect(adapter).toContain('sheet.replace(');
   expect(adapter).not.toContain('createElement');
 });

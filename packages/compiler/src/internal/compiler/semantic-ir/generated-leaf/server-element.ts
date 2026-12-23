@@ -22,7 +22,7 @@ import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-p
 import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type SlotAnchors, slotNameOf } from './structure-emission-view.ts';
-import { staticElementDirectory, directoryParentAllowed } from './structure-directory.ts';
+import { staticChildDirectory, directoryParentAllowed } from './structure-directory.ts';
 import { TAG_PATTERN, ATTRIBUTE_PATTERN } from './emission-names.ts';
 import {
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
@@ -339,9 +339,7 @@ export function emitDynamicSsrElement(
   // into both channels.
   const childMarkers = markers && directoryParentAllowed(node.tag);
   const directory =
-    !isNestedHost && textareaValueVar === undefined && childMarkers
-      ? staticElementDirectory(node.children)
-      : null;
+    textareaValueVar === undefined && childMarkers ? staticChildDirectory(node) : null;
   if (isNestedHost) {
     if (
       !walk(state, node.children, kidsVar!, childMarkers, records, slots, undefined, undefined, {

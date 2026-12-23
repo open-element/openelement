@@ -1,11 +1,8 @@
 import { startConsumerProcess, waitForProcessClose } from './consumer-process-tree.ts';
 import { relativePathWithin } from '../lib/relative-path-within.ts';
-import { pathToFileURL } from 'node:url';
-import { join, resolve } from 'node:path';
-import { readFile, realpath } from 'node:fs/promises';
-import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
-import { findPackageJSON } from 'node:module';
-import { readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 
 /** Fixture installs must not execute dependency scripts or request npm audit data. */
@@ -13,7 +10,7 @@ export const CONSUMER_NPM_FLAGS = ['--ignore-scripts', '--no-audit', '--no-fund'
 
 /**
  * consumer-packaged-process.ts — the subprocess and port primitives of the
- * packed-artifact consumer harness (tools/release/consumer-packaged-native.ts).
+ * packed-artifact consumer harness shared by the starter scaffold and its checks.
  *
  * One bounded subprocess runner shared by every packaged consumer
  * leg, the consumers' convenience runners, the ephemeral-port reservation, and
@@ -23,33 +20,30 @@ export const CONSUMER_NPM_FLAGS = ['--ignore-scripts', '--no-audit', '--no-fund'
 
 export const repoRoot = resolve(import.meta.dirname!, '../..');
 
-/** Verify the dependencies reached from the consumer's real dev-server install. */
-export async function assertInstalledDevServerOverrides(consumer: string): Promise<void> {
-  const appManifest = pathToFileURL(join(consumer, 'package.json'));
-  const devServer = findPackageJSON('@hono/vite-dev-server', appManifest);
-  if (devServer === undefined)
-    throw new Error(`Packed consumer dev server is missing: ${consumer}`);
-  const devServerUrl = pathToFileURL(await realpath(devServer));
-  for (const [name, pinned] of Object.entries(DEV_SERVER_DEPENDENCY_OVERRIDES)) {
-    const manifest = findPackageJSON(name, devServerUrl);
-    const version =
-      manifest === undefined ? undefined : JSON.parse(await readFile(manifest, 'utf8')).version;
-    if (version !== pinned) {
-      throw new Error(`Packed consumer dev server resolves ${name}@${version}; expected ${pinned}`);
+// Start where Router imports its peers. Node also searches the app and its
+// ancestors. Check package directories even when only subpaths are exported.
+export function assertRouterPeersAbsent(app: string, names: readonly string[]): void {
+  let dir = realpathSync(join(app, 'node_modules/@openelement/router'));
+  for (;;) {
+    for (const name of names) {
+      const path = join(dir, 'node_modules', name);
+      if (existsSync(path))
+        throw new Error(`Packed Router can reach unexpected peer ${name} at ${path}`);
     }
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    dir = parent;
   }
 }
+
 // Generous ceilings for the real SSG build and cold-cache vite/dev server
 // boots; a hung packed router must fail the harness instead of stalling CI
-// forever (same contract as consumer-packaged-starter.ts).
+// forever (same contract as the other consumer harnesses).
 // Staging, the install, server probes and teardown share one session and ordering
 // contract. The artifact checks consume only files and leave that lifecycle here.
 
 export const NPM_INSTALL_TIMEOUT_MS = 20 * 60_000;
-export const BUILD_TIMEOUT_MS = 10 * 60_000;
-export const TYPES_TIMEOUT_MS = 5 * 60_000;
-export const SERVER_READY_TIMEOUT_MS = 3 * 60_000;
-const BROWSER_TIMEOUT_MS = 5 * 60_000;
+const BUILD_TIMEOUT_MS = 10 * 60_000;
 
 interface ProcessRunResult {
   success: boolean;
@@ -97,23 +91,8 @@ export async function runProcess(
   return { success: status.code === 0, output: child.output(), timedOut: false };
 }
 
-/**
- * Run a consumer command and fail on a non-zero exit, carrying the child's
- * combined output as the error message (the element authoring proof's
- * contract).
- */
-export async function runConsumerOrThrow(
-  command: string,
-  args: string[],
-  cwd: string,
-): Promise<string> {
-  const result = await runProcess(command, args, cwd);
-  if (!result.success) throw new Error(`${command} ${args.join(' ')} failed:\n${result.output}`);
-  return result.output;
-}
-
 // Let the OS choose from its ephemeral range (same rationale as
-// consumer-packaged-starter.ts: fixed ranges collide with parallel CI jobs).
+// the consumer harnesses: fixed ranges collide with parallel CI jobs).
 export function reservePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer();
@@ -169,35 +148,4 @@ function dependencyPaths(nodeModules: string): string[] {
     }
   }
   return candidates;
-}
-
-/** Drive an existing product suite against an isolated installed app. */
-export async function runPackedBrowsers(
-  cwd: string,
-  script: string,
-  url: string,
-  outputDir: string,
-  {
-    args = [],
-    variant = 'production',
-  }: { args?: string[]; variant?: 'dev' | 'ui' | 'production' | 'unocss' | 'unocss-dev' } = {},
-) {
-  const result = await runProcess(
-    'pnpm',
-    ['run', script, '--output', outputDir, ...args],
-    join(repoRoot, cwd),
-    {
-      timeoutMs: BROWSER_TIMEOUT_MS,
-      env: { OE_PACKED_SERVER_PORT: new URL(url).port, OE_PACKED_VARIANT: variant },
-    },
-  );
-  if (!result.success) {
-    const kind = result.timedOut
-      ? 'PROBE-TIMEOUT'
-      : /Timeout \d+ms exceeded|Test timeout|Timed out/i.test(result.output)
-        ? 'PROBE-WAIT-TIMEOUT'
-        : 'ASSERTION-FAILURE';
-    throw new Error(`[${kind}] ${cwd} ${variant} ${url}\n${result.output}`);
-  }
-  console.log(result.output);
 }

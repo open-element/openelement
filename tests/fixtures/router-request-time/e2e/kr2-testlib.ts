@@ -9,6 +9,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
+import type { BrowserEntryGraphArtifact } from '../../../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import type { Page } from '@playwright/test';
 
 /**
@@ -21,6 +22,18 @@ import type { Page } from '@playwright/test';
  * the pages that own those hosts — `decoupled-view` in this file's
  * /decoupled case, `live-counter` in live.spec.ts (/form, /live, ...).
  */
+export function islandFile(tag: string) {
+  const graph: BrowserEntryGraphArtifact = JSON.parse(
+    readFileSync(
+      new URL('../dist/client/.vite/oe-browser-entry-graph.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  const island = graph.islands.find((row) => row.tag === tag);
+  if (!island) throw new Error('Missing client island ' + tag);
+  return island.chunkFile;
+}
+
 export const ISLAND_TAGS = ['zag-combobox-light', 'zag-combobox'];
 
 /**
@@ -299,45 +312,46 @@ export async function installRecorder(page: Page): Promise<void> {
 
 /** Stage evidence for one failed attempt; observation only, after the loss. */
 export async function gatherFailureEvidence(page: Page): Promise<string> {
-  const evidence = await page.evaluate(async (tags: string[]) => {
-    const record = (globalThis as unknown as { __kr2: Kr2Record }).__kr2;
-    const resources = performance
-      .getEntriesByType('resource')
-      .filter((entry) => entry.name.includes('/client/'))
-      .map((raw) => {
-        const entry = raw as PerformanceResourceTiming;
-        return {
-          url: entry.name,
-          file: entry.name.split('/').pop() as string,
-          start: Math.round(entry.startTime),
-          end: Math.round(entry.responseEnd),
-        };
-      });
-    // Post-mortem only: the race is already lost, so re-reading the same module
-    // cannot mask anything. It separates "never evaluates" from "read too early".
-    const readNamespace = async (url: string | undefined) => {
-      if (url === undefined) return 'resource never requested';
-      try {
-        const namespace = (await import(/* @vite-ignore */ url)) as Record<string, unknown>;
-        return `resolved, default=${typeof namespace.default}`;
-      } catch (error) {
-        return `rejected: ${String((error as Error)?.message ?? error)}`;
-      }
-    };
-    const wrapper = resources.find(
-      (entry) => entry.file.startsWith('zag-combobox-') && entry.file.endsWith('.js'),
-    );
-    const islandChunk = resources.find(
-      (entry) => entry.file.startsWith('island-zag-combobox-') && entry.file.endsWith('.js'),
-    );
-    return {
-      record,
-      resources,
-      stillMissing: tags.filter((tag) => customElements.get(tag) === undefined),
-      wrapperRead: await readNamespace(wrapper?.url),
-      islandChunkRead: await readNamespace(islandChunk?.url),
-    };
-  }, ISLAND_TAGS);
+  const evidence = await page.evaluate(
+    async ({ tags, file }) => {
+      const record = (globalThis as unknown as { __kr2: Kr2Record }).__kr2;
+      const resources = performance
+        .getEntriesByType('resource')
+        .filter((entry) => entry.name.includes('/client/'))
+        .map((raw) => {
+          const entry = raw as PerformanceResourceTiming;
+          return {
+            url: entry.name,
+            file: entry.name.split('/').pop() as string,
+            start: Math.round(entry.startTime),
+            end: Math.round(entry.responseEnd),
+          };
+        });
+      // Post-mortem only: the race is already lost, so re-reading the same module
+      // cannot mask anything. It separates "never evaluates" from "read too early".
+      const readNamespace = async (url: string | undefined) => {
+        if (url === undefined) return 'resource never requested';
+        try {
+          const namespace = (await import(/* @vite-ignore */ url)) as Record<string, unknown>;
+          return `resolved, default=${typeof namespace.default}`;
+        } catch (error) {
+          return `rejected: ${String((error as Error)?.message ?? error)}`;
+        }
+      };
+      const wrapper = resources.find(
+        (entry) => entry.file.startsWith('zag-combobox-') && entry.file.endsWith('.js'),
+      );
+      const islandChunk = resources.find((entry) => entry.url.endsWith('/client/' + file));
+      return {
+        record,
+        resources,
+        stillMissing: tags.filter((tag) => customElements.get(tag) === undefined),
+        wrapperRead: await readNamespace(wrapper?.url),
+        islandChunkRead: await readNamespace(islandChunk?.url),
+      };
+    },
+    { tags: ISLAND_TAGS, file: islandFile('zag-combobox') },
+  );
 
   const styleAsset = evidence.resources.find((entry) => entry.file.endsWith('.css'));
   const firstReject = evidence.record.rejects[0];

@@ -1,0 +1,400 @@
+/* 04-evidence-steps.css — homepage evidence strip, steps and closing
+ * band, with their responsive and reduced-motion rules.
+ *
+ * Part of the ordered site-chrome layer; www/assets/site-chrome.css
+ * imports the partials in cascade order.
+ */
+
+/* ─── Evidence strip ───────────────────────────────────────────────────── */
+
+.page-home .home-evidence {
+  border-block: 1px solid var(--home-rule);
+}
+
+.page-home .home-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.page-home .home-evidence-cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: clamp(1.35rem, 2.6vw, 2.1rem);
+  border-inline-start: 1px solid var(--home-rule);
+  color: inherit;
+  text-decoration: none;
+}
+
+.page-home .home-evidence-cell:first-child {
+  border-inline-start: 0;
+  padding-inline-start: 0;
+}
+
+.page-home .home-evidence-value {
+  color: var(--site-ink);
+  font-family: var(--font-mono);
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.page-home .home-evidence-label {
+  margin-top: 0.45rem;
+  color: var(--site-ink);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.page-home .home-evidence-note {
+  margin-top: 0.3rem;
+  color: var(--site-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.page-home .home-evidence-link {
+  justify-content: flex-start;
+  transition: background 150ms ease;
+}
+
+.page-home .home-evidence-link:hover {
+  background: color-mix(in srgb, var(--site-ink) 3%, transparent);
+}
+
+/* The third cell is a link row, not a statistic. It rides the same value line
+   box as the two stats above (`.home-evidence-value`), so the label's baseline
+   is the stats' baseline; the label itself keeps body type and the sans face
+   inside that box. */
+.page-home .home-evidence-link .home-evidence-value {
+  display: block;
+  width: 100%;
+}
+
+.page-home .home-evidence-link-label {
+  display: inline-flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--site-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 560;
+  letter-spacing: normal;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* One empty row that matches the label row of the two stat cells, so the third
+   note sits on the same baseline as the first two. */
+.page-home .home-evidence-link-spacer {
+  display: block;
+  height: calc(var(--text-sm) * 1.45);
+  margin-top: 0.45rem;
+}
+
+.page-home .home-evidence-arrow {
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  transition: transform 150ms ease;
+}
+
+.page-home .home-evidence-link:hover .home-evidence-arrow {
+  transform: translateX(2px);
+}
+
+/* ─── Steps + closing band ─────────────────────────────────────────────── */
+
+.page-home .home-features {
+  padding-block: clamp(3rem, 6vw, 5.5rem);
+}
+
+.page-home :is(.home-features, .home-next) {
+  scroll-margin-top: var(--nav-height);
+}
+
+.page-home .home-features h2,
+.page-home .home-next h2 {
+  font-size: clamp(2rem, 3.4vw, 3.25rem);
+  font-weight: 560;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+/* X6: one supporting sentence, set as the section's own deck rather than a
+   second heading. */
+.page-home .home-next-lede {
+  max-width: 32rem;
+  margin: 0.9rem 0 0;
+  color: var(--site-muted);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.page-home .home-section-description {
+  margin-top: 0.6rem;
+  color: var(--site-muted);
+  font-size: var(--text-sm);
+}
+
+.page-home .home-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 1.8rem;
+  padding-inline-start: 0;
+  border-block: 1px solid var(--home-rule);
+  list-style: none;
+}
+
+.page-home .home-steps li {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  padding: clamp(1.25rem, 2.6vw, 2rem);
+  border-inline-start: 1px solid var(--home-rule);
+}
+
+.page-home .home-steps li:first-child {
+  border-inline-start: 0;
+  padding-inline-start: 0;
+}
+
+.page-home .home-step-label {
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.page-home .home-steps h3 {
+  margin: 0.75rem 0 0.45rem;
+  color: var(--site-ink);
+  font-size: var(--text-xl);
+  font-weight: 560;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.page-home .home-step-description {
+  margin-bottom: 1rem;
+  color: var(--site-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  /* Keep a technical term ("DOM.", "view.") off a line of its own. */
+  text-wrap: pretty;
+}
+
+.page-home .home-text-link {
+  margin-top: auto;
+  color: var(--site-ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--home-rule-strong);
+  text-underline-offset: 0.24em;
+}
+
+.page-home .home-text-link span {
+  margin-inline-start: 0.5rem;
+}
+
+.page-home .home-next {
+  border-block: 1px solid var(--home-rule);
+}
+
+.page-home .home-next-grid {
+  display: grid;
+  align-items: center;
+  gap: 2rem;
+  padding-block: clamp(2.75rem, 5vw, 4.5rem);
+}
+
+.page-home .home-next-links {
+  padding-inline-start: 0;
+  border-top: 1px solid var(--home-rule);
+  list-style: none;
+}
+
+.page-home .home-next-links a {
+  display: flex;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0.25rem;
+  border-bottom: 1px solid var(--home-rule);
+  color: var(--site-ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.page-home .home-next-links a:hover {
+  background: color-mix(in srgb, var(--site-ink) 3%, transparent);
+}
+
+/* Responsive: the 12-line code cap is the same at every width and the
+   "View source" disclosure is available at every width (H8); only the phone
+   tier shortens the visible window to eight lines. Tablet and mobile keep
+   a stacked hero. */
+@media (max-width: 900px) {
+  .page-home .home-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .page-home .home-steps li {
+    padding-inline: 0;
+    border-inline-start: 0;
+  }
+
+  .page-home .home-steps li + li {
+    border-top: 1px solid var(--home-rule);
+  }
+
+}
+
+@media (max-width: 700px) {
+  .page-home .home-evidence-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* H8: the link cell's empty baseline row only exists to hold the desktop
+     three-column baseline; on one column it is a hole below the label. */
+  .page-home .home-evidence-link-spacer {
+    display: none;
+  }
+
+  .page-home .home-evidence-cell {
+    border-inline-start: 0;
+    border-top: 1px solid var(--home-rule);
+    padding-inline: clamp(1.35rem, 2.6vw, 2.1rem);
+  }
+
+  .page-home .home-evidence-cell:first-child {
+    border-top: 0;
+    padding-inline-start: clamp(1.35rem, 2.6vw, 2.1rem);
+  }
+}
+
+@media (max-width: 480px) {
+  /* The glossary's two columns become a stack: the term above its definition
+     at the 320px floor, where a 1fr definition column would be about 20
+     characters wide. Entries keep the row rhythm via the definition's own
+     bottom margin. */
+  .page-home .home-gloss {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+    row-gap: 0.2rem;
+  }
+
+  .page-home .home-gloss dt,
+  .page-home .home-gloss dd {
+    grid-column: 1;
+  }
+
+  .page-home .home-gloss dd {
+    margin-block-end: 0.9rem;
+    hyphens: none;
+  }
+
+  .page-home .home-gloss dd:last-child {
+    margin-block-end: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .page-home {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The hero sections flow into the page stack in reading order. */
+  .page-home .home-hero,
+  .page-home .home-hero-grid {
+    display: contents;
+  }
+
+  .page-home .home-intro {
+    width: var(--site-container-wide);
+    margin-inline: auto;
+    padding-block: 2.75rem 0;
+  }
+
+  .page-home .home-window {
+    width: var(--site-container-wide);
+    margin: 2.5rem auto 0;
+  }
+
+  .page-home .home-gloss {
+    width: var(--site-container-wide);
+    margin: 2.5rem auto 0;
+  }
+
+  .page-home .home-evidence {
+    margin-top: 2.5rem;
+  }
+
+  .page-home .home-source pre {
+    max-height: calc(8 * 1.5em + 0.9rem);
+  }
+
+  .page-home h1 {
+    font-size: clamp(2.8rem, 11vw, 3.5rem);
+  }
+
+  .page-home h1:lang(zh) {
+    font-size: clamp(2.5rem, 9.5vw, 3.25rem);
+  }
+}
+
+@media (min-width: 901px) {
+  .page-home .home-hero-grid {
+    grid-template-areas:
+      'intro window'
+      'gloss window';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-rows: auto 1fr;
+    gap: 1.15rem clamp(2.5rem, 4.5vw, 4rem);
+  }
+
+  .page-home .home-intro {
+    grid-area: intro;
+  }
+
+  .page-home .home-gloss {
+    grid-area: gloss;
+  }
+
+  .page-home .home-window {
+    grid-area: window;
+  }
+
+  .page-home .home-next-grid {
+    grid-template-columns: 1fr minmax(18rem, 0.67fr);
+  }
+}
+
+/* 901-1200: the 1.1fr window column is ~10px narrower than the sample at the
+   bottom of the range, so the last column clipped with no overflow cue. Give
+   the window a little more of the row here only; at 1201+ the default split
+   already fits, and at ≤900 the hero is single-column. */
+@media (min-width: 901px) and (max-width: 1200px) {
+  .page-home .home-hero-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-home *,
+  .page-home *::before,
+  .page-home *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

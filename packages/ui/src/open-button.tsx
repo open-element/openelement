@@ -128,6 +128,7 @@ function OpenButton(props: {
       {props.href === '' ? (
         <button
           type='button'
+          data-form-disabled=''
           class='btn inline-flex items-center justify-center gap-2 font-sans font-extrabold no-underline cursor-pointer rounded-md whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ring disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:pointer-events-none'
           part='control'
           disabled={props.disabled}
@@ -136,6 +137,8 @@ function OpenButton(props: {
         </button>
       ) : (
         <a
+          data-form-disabled=''
+          role='link'
           class='btn inline-flex items-center justify-center gap-2 font-sans font-extrabold no-underline cursor-pointer rounded-md whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ring aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:pointer-events-none'
           part='control'
           // #757/#1061: a disabled anchor loses its navigation target entirely.

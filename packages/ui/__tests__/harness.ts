@@ -4,8 +4,6 @@
  */
 class TestHTMLElement extends EventTarget {
   shadowRoot: unknown = null;
-  // A real read-back so assertion rows can observe the properties the
-  // activation applies (anchor-name and the --oe-dropdown-anchor channel).
   readonly #styleProps = new Map<string, string>();
   style = {
     setProperty: (name: string, value: string) => {
@@ -136,18 +134,21 @@ export function dialogHostWith(fake: FakeDialog, mode?: string) {
  */
 export function dropdownHostWith(content: Record<string, unknown>) {
   installDomHarness();
-  // The compiled content leaf's inline-style guard reads the attribute API.
-  if (typeof (content as { hasAttribute?: unknown }).hasAttribute !== 'function') {
-    const attributes = new Set<string>();
-    Object.assign(content, {
-      hasAttribute: (name: string) => attributes.has(name),
-      removeAttribute: (name: string) => attributes.delete(name),
-      setAttribute: (name: string) => attributes.add(name),
-    });
-  }
   // oxlint-disable-next-line no-explicit-any
   const el = new (globalThis.HTMLElement as unknown as new () => any)();
+  el.isConnected = true;
+  el.ownerDocument = {
+    defaultView: {
+      CSSStyleSheet: class {
+        cssRules: { style: TestHTMLElement['style'] }[] = [];
+        insertRule() {
+          this.cssRules.push({ style: new TestHTMLElement().style });
+        }
+      },
+    },
+  };
   el.shadowRoot = {
+    adoptedStyleSheets: [],
     querySelector: (sel: string) => (sel === '.content' ? content : null),
     // The focus-return listeners wire on the retained shadow root (the
     // popover's beforetoggle/toggle events neither bubble nor compose, so the

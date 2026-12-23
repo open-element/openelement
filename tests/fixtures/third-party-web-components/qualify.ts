@@ -1,16 +1,10 @@
 #!/usr/bin/env node
-// Module split (ADR-0189): the per-component-kind qualification pins (tag presence, DSD, event binding, admission decision, browser capability evidence) are collected across one build-and-probe pipeline that shares the fixture app, so the pipeline stays one entry — with its corpus, browser probes and scaffold/SSR stage in sibling modules; the boundary is unchanged: workspace SOURCE for the framework, pinned npm packages (Shoelace, Material Web, FAST, Ionic/Stencil, Lit) for the third-party components, exactly as a real application consumes them.
 /**
  * Third-party Web Components qualification fixture.
  *
- * Artifact consumption: this fixture consumes workspace SOURCE artifacts. The
- * runner generates a fresh app with packages/create into a temp directory,
- * aliases every workspace package to its in-repo source (`link:` entries in
- * the app package.json plus a `resolve.alias` block in the Vite config),
- * copies the fixture sources from ./app in,
- * and builds with the in-repo Router build CLI. The third-party libraries
- * (Shoelace, Material Web, FAST, Ionic/Stencil, Lit) are consumed as pinned
- * npm packages, exactly as a real application would consume them.
+ * The packed Create CLI generates the app. The app installs candidate
+ * framework archives and pinned libraries, then runs its own Router CLI.
+ * Repository helpers inspect the resulting build outside the consumer.
  *
  * The qualification pins, per consumed third-party Web Component kind:
  * - tag presence and authored literal attributes in the SSG HTML,
@@ -52,6 +46,8 @@ import {
   pathExists,
   resolveEngines,
 } from './qualify-corpus.ts';
+import { verifyAdapter } from './qualify-adapter.ts';
+import { measureDelivery } from './qualify-delivery.ts';
 import { verifyBrowser } from './qualify-browser.ts';
 import { prepareFixtureApp, verifySsrHtml } from './qualify-ssr.ts';
 
@@ -62,7 +58,7 @@ async function main(): Promise<void> {
     const appDir = await prepareFixtureApp(tmpRoot);
     await verifySsrHtml(appDir);
     const distDir = join(appDir, 'dist');
-    const { root: publicDir } = checkPublishOutput(distDir);
+    const { root: publicDir, files } = checkPublishOutput(distDir);
     const html = await readFile(join(publicDir, 'third-party-wc', 'index.html'), 'utf8');
     const entryJs = await readFile(join(distDir, 'server', 'entry.js'), 'utf8');
     const plan = extractSsrAdmissionPlan(entryJs);
@@ -78,11 +74,11 @@ async function main(): Promise<void> {
     for (const engine of engines) {
       perEngine[engine] = await verifyBrowser(publicDir, engine);
     }
-    // The advisory tier report keeps its historical basis — SSR HTML observed
-    // once, plus the reference engine's upgrade probes — so its numbers stay
-    // comparable with earlier runs. Per-engine evidence lives beside it.
-    const reference = perEngine.chromium ?? perEngine[engines[0]!]!;
-    const { capabilities: browser, slotFirst, browserVersion, lateHosts } = reference;
+    // Preserve the historical single-engine fields for report readers.
+    // Contract checks and tier decisions below use every selected engine.
+    const referenceName = perEngine.chromium ? 'chromium' : engines[0]!;
+    const reference = perEngine[referenceName]!;
+    const { capabilities: browser, slotFirst, lateHosts } = reference;
     const metadataProbes = await Promise.all(
       METADATA_PROBES.map(async (probe) => ({
         library: probe.library,
@@ -129,18 +125,24 @@ async function main(): Promise<void> {
         );
       }
 
-      const browserCapabilities = browser[entry.tag];
-      if (
-        !browserCapabilities ||
-        !browserCapabilities.registered ||
-        !browserCapabilities.upgraded ||
-        !browserCapabilities.shadowRoot ||
-        browserCapabilities.slotContent === false ||
-        browserCapabilities.attributeProperty === false ||
-        browserCapabilities.eventObserved === false
-      ) {
-        failures.push(`${entry.tag}: one or more browser capability probes failed`);
+      for (const engine of engines) {
+        const capabilities = perEngine[engine]!.capabilities[entry.tag];
+        if (!capabilities) {
+          failures.push(`${engine} ${entry.tag}: missing browser probes`);
+          continue;
+        }
+        for (const key of [
+          'registered',
+          'upgraded',
+          'shadowRoot',
+          'slotContent',
+          'attributeProperty',
+          'eventObserved',
+        ] as const) {
+          if (capabilities[key] === false) failures.push(`${engine} ${entry.tag}: ${key} failed`);
+        }
       }
+      const browserCapabilities = browser[entry.tag];
       return {
         tag: entry.tag,
         library: entry.library,
@@ -152,22 +154,32 @@ async function main(): Promise<void> {
     });
 
     if (failures.length > 0) {
-      throw new Error(`SSR corpus mismatches:\n- ${failures.join('\n- ')}`);
+      throw new Error(`Component corpus mismatches:\n- ${failures.join('\n- ')}`);
     }
 
     const hash = async (text: string): Promise<string> =>
       [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
         .map((byte) => byte.toString(16).padStart(2, '0'))
         .join('');
+    const delivery = await measureDelivery(
+      appDir,
+      publicDir,
+      files,
+      Object.fromEntries(engines.map((engine) => [engine, perEngine[engine]!.scripts])),
+    );
+    // Per-placement evidence. The ordinary static route still emits opaque hosts.
+    const adapter = await verifyAdapter(appDir, engines);
     const tierReport = {
+      adapter,
+      delivery,
       schemaVersion: 1,
-      basis: 'observed SSR HTML and Chromium upgrade; not an adapter declaration',
+      basis: `Observed SSR HTML and upgrade probes in ${engines.join(', ')}`,
       evidenceIdentity: {
         candidateSha: process.env.CANDIDATE_SHA ?? null,
         htmlSha256: await hash(html),
         entrySha256: await hash(entryJs),
         node: process.version,
-        chromium: browserVersion,
+        chromium: perEngine.chromium?.browserVersion ?? null,
         engines: Object.fromEntries(
           engines.map((engine) => [engine, perEngine[engine]!.browserVersion]),
         ),
@@ -175,27 +187,24 @@ async function main(): Promise<void> {
       entries: entries
         .filter((entry) => entry.tag !== 'wc-fixture')
         .map((entry) => {
-          const slot = slotFirst[entry.tag];
-          const t0Failures = [
-            ...(!entry.ssrForm.tagPresent ? ['host missing from SSR'] : []),
-            ...(entry.ssrForm.dsdTemplate ? ['unexpected foreign DSD'] : []),
-            ...(!slot?.contentWithoutJs ? ['slot-first no-JS content not proved'] : []),
-            ...(!slot?.undefinedStyle || !slot?.definedStyle
-              ? [':defined styling transition not proved']
-              : []),
-            ...(!slot?.capturedBeforeUpgrade
-              ? ['pre-upgrade identity not captured']
-              : !slot.identityPreserved
-                ? ['host or child identity lost on upgrade']
-                : []),
-            // 'browser upgrade not proved' covers the upgrade probes only.
-            // Hydration-safety nullness (a capture gap) and a real identity
-            // loss are both already reported above — counting them here again
-            // would double-charge a single missing probe as a failed upgrade.
-            ...(!entry.browserCapabilities.registered || !entry.browserCapabilities.upgraded
-              ? ['browser upgrade not proved']
-              : []),
-          ];
+          const t0Failures: string[] = [];
+          if (!entry.ssrForm.tagPresent) t0Failures.push('host missing from SSR');
+          if (entry.ssrForm.dsdTemplate) t0Failures.push('unexpected foreign DSD');
+          const hasChild = entry.ssrForm.lightDomChildren.length > 0;
+          if (!hasChild) t0Failures.push('no authored child to demonstrate slot-first content');
+          for (const engine of engines) {
+            const { slotFirst, capabilities } = perEngine[engine]!;
+            const slot = slotFirst[entry.tag];
+            const fail = (reason: string) => t0Failures.push(`${engine}: ${reason}`);
+            if (!slot?.undefinedStyle || !slot.definedStyle)
+              fail(':defined styling transition not proved');
+            if (!slot?.capturedBeforeUpgrade) fail('pre-upgrade identity not captured');
+            else if (!slot.hostPreserved) fail('host identity lost on upgrade');
+            else if (hasChild && !slot.identityPreserved) fail('child identity lost on upgrade');
+            if (hasChild && !slot?.contentWithoutJs) fail('slot-first no-JS content not proved');
+            if (hasChild && !capabilities[entry.tag].slotContent)
+              fail('slot projection not proved');
+          }
           return {
             tag: entry.tag,
             resolvedLibrary:
@@ -212,18 +221,37 @@ async function main(): Promise<void> {
             observations: {
               ssrForm: entry.ssrForm,
               browser: entry.browserCapabilities,
-              slotFirst: slot ?? null,
+              slotFirst: slotFirst[entry.tag] ?? null,
               perEngine: Object.fromEntries(
                 engines.map((engine) => [
                   engine,
                   {
+                    ...(entry.tag === 'sl-switch'
+                      ? { switchSnapshot: perEngine[engine]!.switchSnapshot }
+                      : {}),
                     browser: perEngine[engine]!.capabilities[entry.tag],
                     slotFirst: perEngine[engine]!.slotFirst[entry.tag] ?? null,
                   },
                 ]),
               ),
             },
-            higherTiers: { T1: 'not run', T2: 'not run', T3: 'not applicable to foreign tag' },
+            higherTiers: {
+              T1:
+                entry.tag !== 'sl-switch'
+                  ? 'not run'
+                  : engines.every((engine) => perEngine[engine]!.switchSnapshot.preserved)
+                    ? 'upgrade probe only; qualification incomplete'
+                    : 'denied: DSD upgrade failed single-control identity or live state',
+              T2:
+                entry.tag === adapter.tag
+                  ? adapter.highestPassedTier
+                    ? 'T2 on /buy only'
+                    : 'partial engine coverage on /buy'
+                  : entry.tag === 'sl-button'
+                    ? 'T0 fallback on /buy: ' + adapter.downgrades.shoelace
+                    : 'not run',
+              T3: 'not applicable to foreign tag',
+            },
           };
         }),
     };
@@ -268,7 +296,7 @@ async function main(): Promise<void> {
     console.log(JSON.stringify(record, null, 2));
     const t0Proved = tierReport.entries.filter((entry) => entry.highestPassedTier === 'T0').length;
     console.log(
-      `third-party Web Components diagnostic completed: ${t0Proved}/${tierReport.entries.length} T0 proved; T1/T2 not run`,
+      `third-party Web Components diagnostic completed: ${t0Proved}/${tierReport.entries.length} T0 proved; T1 switch upgrade probe only; Material button on /buy: ${adapter.highestPassedTier ?? 'partial'}`,
     );
   } finally {
     if (keep) {

@@ -4,18 +4,16 @@ import {
 } from './element-document-services.ts';
 import { createIslandSchedulerWithStrategies } from './island-scheduler.ts';
 import type { IslandSchedulerDeps } from './island-scheduler.ts';
-import {
-  ISLAND_CATALOGUE_SCRIPT_TYPE,
-  type IslandCatalogueEntry,
-} from './document-island-catalogue.ts';
+
+type IslandEntry = readonly [
+  strategy: keyof IslandSchedulerDeps['strategies'],
+  activate: (tag: string) => Promise<unknown>,
+  matchMedia?: () => MediaQueryList | null,
+];
 
 interface DocumentIslandOptions {
   bootstrapUrl: string;
-  preload: <T>(
-    load: () => Promise<T>,
-    css: readonly string[] | undefined,
-    importerUrl: string,
-  ) => Promise<T>;
+  entries: Record<string, IslandEntry>;
   idleFallbackTimeoutMs: number;
   strategies: Parameters<typeof createIslandSchedulerWithStrategies>[1];
   enhance?: (
@@ -30,35 +28,22 @@ export function startDocumentIslands(options: DocumentIslandOptions): void {
     ...document.querySelectorAll<HTMLScriptElement>('body > script[type="module"][src]'),
   ];
   const bootstrap = scripts.findLast((script) => script.src === options.bootstrapUrl);
-  const script = bootstrap?.previousElementSibling;
-  const catalogue = script?.matches(`script[type="${ISLAND_CATALOGUE_SCRIPT_TYPE}"]`)
-    ? (JSON.parse(script.textContent || '[]') as IslandCatalogueEntry[])
-    : [];
+  const selection = bootstrap?.getAttribute('data-oe-islands');
+  const selected = selection === '*' ? Object.keys(options.entries) : (selection?.split(' ') ?? []);
   const map: IslandSchedulerDeps['map'] = Object.create(null);
   const strategies = { load: [], idle: [], visible: [], media: [], only: [] } as Record<
-    IslandCatalogueEntry[1],
+    IslandEntry[0],
     string[]
   >;
   const mediaQueries: NonNullable<IslandSchedulerDeps['mediaQueries']> = Object.create(null);
-  const shared: IslandSchedulerDeps['map'] = Object.create(null);
 
   ensureDeepFragmentNavigation();
-  for (const [tag, strategy, activationUrl, query, css] of catalogue) {
+  for (const tag of selected) {
+    if (!Object.hasOwn(options.entries, tag) || map[tag]) continue;
+    const [strategy, activate, matchMedia] = options.entries[tag]!;
     strategies[strategy].push(tag);
-    if (strategy === 'media' && query != null && typeof window.matchMedia === 'function') {
-      mediaQueries[tag] = window.matchMedia(query);
-    }
-
-    // Keep the first tag and CSS for all hosts sharing an activation.
-    let pending: Promise<unknown> | undefined;
-    // Vite already wraps dynamic imports. Nesting that wrapper in preload
-    // would dispatch vite:preloadError twice for one failed activation.
-    const activate = async () => {
-      if (css) await options.preload(() => Promise.resolve(), css, options.bootstrapUrl);
-      const module = await import(/* @vite-ignore */ activationUrl);
-      return module?.default(tag);
-    };
-    map[tag] = shared[activationUrl] ??= () => (pending ??= activate());
+    if (matchMedia) mediaQueries[tag] = matchMedia();
+    map[tag] = () => activate(tag);
   }
 
   // Install before the scheduler can start imports or upgrade existing hosts.

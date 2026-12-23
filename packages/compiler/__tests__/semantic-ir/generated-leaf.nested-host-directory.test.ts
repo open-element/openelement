@@ -147,6 +147,23 @@ describe('B: a nested custom-element host is never a static-sibling directory me
     expect(page).toContain('nestedHost(__oe_host, {');
   });
 
+  test('direct slot siblings stay unbracketed in SSR, mount and claim', () => {
+    const page = generate(`function Page() {
+      return <x-panel><button slot="trigger">Open</button><p>Body</p><button slot="footer">Close</button></x-panel>;
+    }`);
+    expect(page).toContain('nestedHost(__oe_host, {');
+    expect(page).not.toContain('openStaticSiblingDirectory(');
+    expect(page).not.toContain('rangeMarker(');
+  });
+
+  test('an intrinsic wrapper inside a slot still owns its static children', () => {
+    const page = generate(`function Page() {
+      return <x-panel><section><i>A</i><b>B</b></section><p>End</p></x-panel>;
+    }`);
+    expect([...page.matchAll(/openStaticSiblingDirectory\(/g)]).toHaveLength(1);
+    expect(page).toContain('emitComment(rangeMarker(0))');
+  });
+
   test('a host at ANY depth refuses the directory for its enclosing static parent', () => {
     const deep = generate(`function Page() {
   return (

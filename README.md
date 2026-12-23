@@ -11,13 +11,13 @@
 
 English · [简体中文](./README.zh.md) · [Documentation](https://openelement.org/guide/getting-started/) · [Live demo](https://openelement.org/#home-live-demo)
 
-**openElement is a TSX framework for building HTML pages with interactive components.** Write a page once, then choose whether to render it at build time or on each request. The compiler turns interactive parts into custom elements called islands. Each island can start up on its own schedule.
+**openElement serves HTML pages and forms and adds interaction with Web Components.** Use Router with Fetch handlers or an existing renderer such as Lit. With Native, the compiler turns TSX components into Custom Elements.
 
-A documentation site can serve an article as static HTML and load JavaScript for search. A team workspace can render private notes on the server and connect just the notes list to live updates.
+A quote form works without JavaScript. With scripts enabled, a quantity editor can update the total immediately. An existing app can also use Element without Router.
 
 ## Try it with Node.js 24.2+
 
-openElement is in alpha. APIs may change between releases. The starter installs dependencies for you.
+Prerelease APIs may change. These commands use the published starter and install dependencies.
 
 ```sh
 npm create @openelement my-app
@@ -56,7 +56,7 @@ Stop the dev server, then run `npm run build` and `npm start`. For static hostin
 ## Explore the code
 
 - [Build a form](https://openelement.org/guide/tutorial/) or [browse small examples](./examples/README.md).
-- [openElement Workspace](https://github.com/open-element/openelement-saas) shows how server-rendered pages, live notes and team permissions fit together. Its [browser demo](https://saas.openelement.org/demo/) keeps data on your device.
+- [Read the installed manual](./www/content/docs/guide/getting-started.md) for version-specific tasks. The [mixed quote example](./examples/mixed-quote/README.md) combines Lit, Native, streaming SSR and public page regeneration.
 - [URLPatternList](https://github.com/open-element/url-pattern-list) indexes URL patterns for the [router](./packages/router/src/internal/router/url-pattern-router.ts) shared by the browser and server.
 
 [Compiler](./packages/compiler) · [Element runtime](./packages/element) · [Router](./packages/router) · [Documentation site](./www)
@@ -65,13 +65,13 @@ Stop the dev server, then run `npm run build` and `npm start`. For static hostin
 
 [Run the Chromium benchmark](./benchmarks/keyed/README.md) to compare two revisions on the same machine. It updates every tenth row in a 1,000-row table and measures synchronous event handling and DOM updates, excluding paint.
 
-The [Alpha19 release notes](https://github.com/open-element/openelement/releases/tag/alpha.19) compare local JFB and e18e results for that release. These historical measurements carry no official ranking.
-
 ## Contribute
 
 Before changing OpenElement, read the [developer guide](./DEVELOPER.md).
 
-This checkout previews `1.0.0-alpha.20` from source. To try a local framework change, run these commands from the repository root. They install the locally built packages into a temporary starter.
+## Preview the source checkout
+
+This checkout previews `1.0.0-beta.1` from source. To try a local framework change, run these commands from the repository root. They install the locally built packages into a temporary starter.
 
 ```sh
 pnpm install --frozen-lockfile

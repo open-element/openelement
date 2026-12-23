@@ -185,7 +185,7 @@ export function backtickedTokens(cell: string): string[] {
 
 /**
  * Whether a backticked token is a repository path worth resolving. Package
- * task specifiers (`tools/repo/check-site-theme-tokens.ts`), URLs and prose
+ * task specifiers, URLs and prose
  * fragments are not paths.
  */
 export function looksLikeRepoPath(token: string): boolean {

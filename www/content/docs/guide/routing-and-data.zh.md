@@ -37,7 +37,7 @@ order: 40
 
 默认的 `renderIntent.mode` 是 `'static'`。构建时会预渲染页面，GET 请求直接读取静态文件。即使页面导出了 action，也只有提交表单的 POST 请求需要交给 `dist/server` 处理。若每次 GET 都要运行 loader、读取最新数据或设置响应头，请选择 `'dynamic'`。
 
-页面会等 loader 和渲染都完成后才开始响应。Alpha19 候选版可按需分段编码较大的 HTML，首段仍要等页面渲染完成。通过 loader 的 `responseHeaders` 设置响应头或 Cookie。用户禁用 JavaScript 时也需要看到的内容，应在服务端渲染。
+Native 文件路由会等 loader 和页面渲染都完成后才发送 HTML。对大页面分段编码不会提前发送首段。若需分段独立渲染，请使用 [HTTP 处理函数的流式 SSR](/zh/guide/islands-and-ssr)。通过 loader 的 `responseHeaders` 设置响应头或 Cookie。用户禁用 JavaScript 时也需要看到的内容，应在服务端渲染。
 
 ## 服务端函数页
 

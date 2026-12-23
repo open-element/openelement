@@ -14,10 +14,12 @@ import {
 } from './descriptor.ts';
 import {
   generatedClientStyles,
+  deferGeneratedDisconnect,
   finishGeneratedConnection,
   forgetMountOnlyRegion,
   observeGeneratedRegion,
   projectGeneratedRegion,
+  type Connecting,
   type RegionState,
   releaseIgnoringErrors,
   replayFirstGeneratedConnection,
@@ -71,7 +73,11 @@ type DirectRoot<R> = {
 };
 type ResolveRoot<R> = (host: HTMLElement, state: { root: DirectRoot<R> | null }) => DirectRoot<R>;
 type Project<R> = (
-  state: { readonly bindings: Bindings | null; regionState: RegionState },
+  state: {
+    readonly bindings: Bindings | null;
+    readonly ownedNodes: readonly Node[] | null;
+    regionState: RegionState;
+  },
   owner: LifetimeScope,
   root: R,
 ) => Projection<Record<string, unknown>>;
@@ -99,7 +105,12 @@ export function createDirectShadowElementClass(
 
 function recipeProjection(options: DirectRecipeOptions): Project<HTMLElement | ShadowRoot> {
   return (state, owner, root) => {
-    const recipe = options.createRecipe(owner, { bindings: state.bindings!, props: emptyProps });
+    const host = {
+      retained: state.ownedNodes,
+      bindings: state.bindings!,
+      props: emptyProps,
+    };
+    const recipe = options.createRecipe(owner, host);
     return projectGeneratedRegion(state, owner, recipe, root);
   };
 }
@@ -146,7 +157,11 @@ function buildProjectionClass(
   return buildOpenClass(
     options,
     (state, owner, root) => {
-      const host: DirectLeafHost = { bindings: state.bindings!, propDeps: [] };
+      const host = {
+        retained: state.ownedNodes,
+        bindings: state.bindings!,
+        propDeps: [] as const,
+      };
       const insert = state.regionState !== 'present';
       const projection = projectOwnGeneratedLeaf(
         owner,
@@ -189,7 +204,7 @@ function buildDirectClass<R extends HTMLElement | ShadowRoot>(
       root: null as DirectRoot<R> | null,
       styleScope: null as CompiledStyleScope | null,
       regionState: 'unobserved' as RegionState,
-      connecting: false,
+      connecting: false as Connecting,
       instance: null as LifetimeScope | null,
       bindings: null as Bindings | null,
       connection: null as LifetimeScope | null,
@@ -239,13 +254,14 @@ function buildDirectClass<R extends HTMLElement | ShadowRoot>(
         ]);
         throw error;
       } finally {
-        finishGeneratedConnection(this, state);
+        finishGeneratedConnection(this, state, hadInstance, DirectElement.prototype);
       }
     }
 
     disconnectedCallback(): void {
       themeHosts.disconnect(this);
       const state = this.#state;
+      if (deferGeneratedDisconnect(state)) return;
       const { projection, connection } = state;
       const detach = forgetMountOnlyRegion(state, projection);
       state.projection = null;

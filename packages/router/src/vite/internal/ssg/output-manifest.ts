@@ -25,7 +25,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'pathe';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
-import { ssgViewTransitionStyleHash } from '../paths.ts';
+import { SPECULATION_FILES, ssgViewTransitionStyleHash } from '../paths.ts';
 import { resolveBuildOutputPath, writeBuildOutputFile } from '../build-output-path.ts';
 
 /** Framework-owned, inside the output directory it describes. */
@@ -43,6 +43,7 @@ export const SSG_OUTPUT_MANIFEST_VERSION = 1;
 interface SsgOutputManifest {
   pages: string[];
   viewTransitionStyle?: string;
+  speculationHeaders?: true;
 }
 
 /**
@@ -101,21 +102,30 @@ export function readSsgOutputManifest(outDir: string): SsgOutputManifest {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw invalidOutputManifest(manifestPath, 'it does not carry a record object');
   }
-  const record = parsed as { version?: unknown; pages?: unknown; viewTransitionStyle?: unknown };
+  const record = parsed as {
+    version?: unknown;
+    pages?: unknown;
+    viewTransitionStyle?: unknown;
+    speculationHeaders?: unknown;
+  };
   if (record.version !== SSG_OUTPUT_MANIFEST_VERSION) {
     throw invalidOutputManifest(
       manifestPath,
       `its version is ${JSON.stringify(record.version)}, not the ${SSG_OUTPUT_MANIFEST_VERSION} this build writes`,
     );
   }
+  if (record.speculationHeaders !== undefined && record.speculationHeaders !== true)
+    throw invalidOutputManifest(manifestPath, 'invalid speculationHeaders flag');
   if (!Array.isArray(record.pages)) {
     throw invalidOutputManifest(manifestPath, 'its `pages` field is not an array');
   }
   const pages = record.pages.filter((page): page is string => typeof page === 'string');
   const style = record.viewTransitionStyle;
-  return typeof style === 'string' && ssgViewTransitionStyleHash(style) !== undefined
-    ? { pages, viewTransitionStyle: style }
-    : { pages };
+  const result: SsgOutputManifest = { pages };
+  if (typeof style === 'string' && ssgViewTransitionStyleHash(style) !== undefined)
+    result.viewTransitionStyle = style;
+  if (record.speculationHeaders === true) result.speculationHeaders = true;
+  return result;
 }
 
 /**
@@ -138,7 +148,11 @@ function insideOutDir(root: string, page: string): string | null {
 export function pruneSsgOutput(outDir: string, publicFiles: readonly string[] = []): string[] {
   const root = resolve(outDir);
   const removed: string[] = [];
-  const { pages } = readSsgOutputManifest(outDir);
+  const { pages, speculationHeaders } = readSsgOutputManifest(outDir);
+  if (speculationHeaders) {
+    for (const file of SPECULATION_FILES)
+      if (!publicFiles.some((path) => path.toLowerCase() === file)) pages.push(file);
+  }
   const retained = new Set(publicFiles);
   for (const page of pages) {
     const target = insideOutDir(root, page);
@@ -162,6 +176,7 @@ export function writeSsgOutputManifest(
   outDir: string,
   pages: readonly string[],
   viewTransitionStyle: string | undefined,
+  speculationHeaders = false,
 ): void {
   const root = resolve(outDir);
   const recorded = new Set<string>();
@@ -175,6 +190,7 @@ export function writeSsgOutputManifest(
     version: SSG_OUTPUT_MANIFEST_VERSION,
     pages: [...recorded].sort(),
     viewTransitionStyle,
+    speculationHeaders: speculationHeaders || undefined,
   };
   writeBuildOutputFile(root, SSG_PAGE_MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
 }

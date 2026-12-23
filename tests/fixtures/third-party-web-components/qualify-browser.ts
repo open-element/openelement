@@ -5,6 +5,7 @@
  * per-engine capability probe (`verifyBrowser`) and the interaction event
  * counters it drives. The probe contract is unchanged.
  */
+import { probeSwitchSnapshot } from './qualify-snapshot.ts';
 import { expect, type Page } from '@playwright/test';
 import {
   launchQualifyBrowser,
@@ -25,7 +26,7 @@ async function interactAndVerifyEventCount(page: Page, startCount: number): Prom
         message: label,
         timeout: 30_000,
       })
-      .toBeGreaterThanOrEqual(expected);
+      .toBe(expected);
   };
 
   // Lit counter click dispatches a composed CustomEvent('lit-count').
@@ -66,24 +67,32 @@ export async function verifyBrowser(
   capabilities: Record<string, BrowserCapabilityEvidence>;
   slotFirst: Record<string, SlotFirstEvidence>;
   browserVersion: string;
+  scripts: string[];
+  switchSnapshot: Awaited<ReturnType<typeof probeSwitchSnapshot>>;
   lateHosts: LateHostEvidence;
 }> {
   const session = await launchQualifyBrowser({ distDir, browserName });
   try {
     const slotFirst: Record<string, SlotFirstEvidence> = {};
     const slotText = new Map(
-      CORPUS.filter((entry) => entry.expect.lightDomChildren.length > 0).map(
-        (entry) => [entry.tag, entry.expect.lightDomChildren[0]] as const,
+      CORPUS.filter((entry) => entry.tag !== 'wc-fixture').map(
+        (entry) => [entry.tag, entry.expect.lightDomChildren.at(0) ?? null] as const,
       ),
     );
+    let switchHtml: string;
     const noJs = await session.browser.newContext({ javaScriptEnabled: false });
     try {
       const rawPage = await noJs.newPage();
       await rawPage.goto(`${session.origin}/third-party-wc/`);
+      switchHtml = await rawPage
+        .locator('sl-switch')
+        .first()
+        .evaluate((host) => host.outerHTML);
       for (const [tag, expected] of slotText) {
         const host = rawPage.locator(tag).first();
         slotFirst[tag] = {
-          contentWithoutJs: (await host.textContent())?.includes(expected) === true,
+          contentWithoutJs:
+            !!expected && (await host.isVisible()) && (await host.innerText()).includes(expected),
           undefinedStyle:
             (await rawPage.locator(`${tag}:not(:defined)`).count()) > 0 &&
             (await host.evaluate(
@@ -120,8 +129,8 @@ export async function verifyBrowser(
     const requestedUrls: string[] = [];
     page.on('request', (request) => requestedUrls.push(request.url()));
     await page.addInitScript(
-      (tags: string[]) => {
-        const captured = new Map<string, { host: Element; child: Node }>();
+      (entries: [string, string | null][]) => {
+        const captured = new Map<string, { host: Element; child: Node | null }>();
         const observed = new Set<Node>();
         const watch = new MutationObserver(() => {
           // The route element is body-level (no layout island, #1530): body is
@@ -145,31 +154,34 @@ export async function verifyBrowser(
             }
           }
           if (!root) return;
-          for (const tag of tags) {
+          for (const [tag, expected] of entries) {
             if (captured.has(tag) || customElements.get(tag)) continue;
             const host = root.querySelector(tag);
             // Pure-text light children (sl-button, md-filled-button) have no
             // firstElementChild, so the identity snapshot pins the first child
             // NODE — a text node carries the same host/child identity evidence
             // an element child does.
-            if (host && host.firstChild) captured.set(tag, { host, child: host.firstChild });
+            if (host && (!expected || host.firstChild?.textContent?.includes(expected))) {
+              captured.set(tag, { host, child: host.firstChild });
+            }
           }
-          if (captured.size === tags.length) watch.disconnect();
+          if (captured.size === entries.length) watch.disconnect();
         });
         watch.observe(document, { childList: true, subtree: true });
         (
           globalThis as typeof globalThis & {
-            __wcBeforeUpgrade?: Map<string, { host: Element; child: Node }>;
+            __wcBeforeUpgrade?: Map<string, { host: Element; child: Node | null }>;
           }
         ).__wcBeforeUpgrade = captured;
       },
-      [...slotText.keys()],
+      [...slotText],
     );
     await page.goto(`${session.origin}/third-party-wc/`);
 
     const expectedTags = [
       'wc-lit-counter',
       'wc-lit-host',
+      'wc-lit-projection',
       'wc-fixture',
       'wc-open-child',
       'wc-native-badge',
@@ -477,7 +489,11 @@ export async function verifyBrowser(
             ? [...(element?.shadowRoot?.querySelectorAll('slot') ?? [])].some((slot) =>
                 slot
                   .assignedNodes({ flatten: true })
-                  .some((node) => node.textContent?.includes(options.slot!) === true),
+                  .some(
+                    (node) =>
+                      node.parentNode === element &&
+                      node.textContent?.includes(options.slot!) === true,
+                  ),
               )
             : null,
           attributeProperty: options.attributeProperty ?? null,
@@ -517,6 +533,7 @@ export async function verifyBrowser(
           event: 'lit-count',
         }),
         'wc-lit-host': probe('wc-lit-host'),
+        'wc-lit-projection': probe('wc-lit-projection', { slot: 'Lit nested label' }),
         'sl-button': probe('sl-button', {
           slot: 'Shoelace Button',
           attributeProperty: slButton.variant === 'primary',
@@ -564,6 +581,37 @@ export async function verifyBrowser(
       mdButton.disabled = false;
       return evidence;
     });
+    // Detached foreign controls must stop notifying the application. Reuse
+    // all three late children and re-arm each listener once on reconnect.
+    for (let cycle = 0; cycle < 2; cycle++) {
+      const children = await fixtureHost.evaluateHandle((host) => {
+        const root = host.shadowRoot!;
+        const badge = root.querySelector<HTMLElement>('wc-native-badge')!;
+        const late = [...root.querySelectorAll('wc-open-light')];
+        const log = (window as Window & { __thirdPartyWcEventLog?: string[] })
+          .__thirdPartyWcEventLog!;
+        const before = log.length;
+        const parent = host.parentNode!;
+        const next = host.nextSibling;
+        host.remove();
+        badge.click();
+        parent.insertBefore(host, next);
+        if (log.length !== before) throw Error('Detached badge still has a listener');
+        return late;
+      });
+      try {
+        await expect(fixtureHost.locator('wc-open-light')).toHaveCount(3);
+        expect(
+          await fixtureHost.evaluate((host, previous) => {
+            const restored = host.shadowRoot!.querySelectorAll('wc-open-light');
+            return previous.length === 3 && previous.every((node, i) => node === restored[i]);
+          }, children),
+        ).toBe(true);
+      } finally {
+        await children.dispose();
+      }
+      await interactAndVerifyEventCount(page, summary.eventCount + 8 * (cycle + 1));
+    }
     if (browserErrors.length > 0) {
       throw new Error(`browser/hydration errors: ${browserErrors.join(' | ')}`);
     }
@@ -575,7 +623,7 @@ export async function verifyBrowser(
       const identity = await fixtureHost.evaluate((fixture, name) => {
         const before = (
           globalThis as typeof globalThis & {
-            __wcBeforeUpgrade?: Map<string, { host: Element; child: Node }>;
+            __wcBeforeUpgrade?: Map<string, { host: Element; child: Node | null }>;
           }
         ).__wcBeforeUpgrade?.get(name);
         const current = fixture.shadowRoot?.querySelector(name);
@@ -583,18 +631,26 @@ export async function verifyBrowser(
           capturedBeforeUpgrade: !!before,
           hostPreserved: !!before && current === before.host,
           identityPreserved:
-            !!before && current === before.host && current.firstChild === before.child,
+            !!before?.child && current === before.host && current.firstChild === before.child,
         };
       }, tag);
       Object.assign(slotFirst[tag], identity);
       // README contract: hydration safety is null unless pre-upgrade identity
       // was actually captured — a missing capture is a probe gap, never
       // evidence of unsafety.
-      evidence[tag].hydrationSafe = identity.capturedBeforeUpgrade
-        ? identity.identityPreserved
-        : null;
+      evidence[tag].hydrationSafe =
+        identity.capturedBeforeUpgrade && slotText.get(tag) ? identity.identityPreserved : null;
     }
     return {
+      scripts: [
+        ...new Set(
+          requestedUrls
+            .map((url) => new URL(url))
+            .filter((url) => url.origin === session.origin && url.pathname.endsWith('.js'))
+            .map((url) => url.pathname.slice(1)),
+        ),
+      ].sort(),
+      switchSnapshot: await probeSwitchSnapshot(session, switchHtml, requestedUrls),
       capabilities: evidence,
       slotFirst,
       browserVersion: session.browser.version(),

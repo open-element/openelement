@@ -89,6 +89,8 @@ export async function startConsumerProcess(
   const child = spawnCommandChild(command, {
     stdin: 'null',
     ...launch,
+    // Package runners can expose repository dependencies to isolated consumers.
+    env: { ...launch.env, NODE_PATH: '' },
     args,
     // On POSIX the detached child leads a process group. Windows uses its
     // process tree as identified by the root PID, without a separate console.

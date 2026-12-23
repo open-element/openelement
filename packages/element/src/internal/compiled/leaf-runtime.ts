@@ -17,12 +17,12 @@
  * need the primitives re-exported below.
  *
  * SO THIS FILE IS A CLOSED SET, NOT A CONVENIENCE INDEX. Every symbol here must
- * resolve to a leaf-safe module (`values`, `markers`, `claim-invariants`,
+ * resolve to a leaf-safe module (`values`, `markers`, `claim-invariants`, `claim-markers`,
  * `recipe`, `instance-ledger`, `static-sibling-ranges`, `list-key`,
  * `bindings`, `observability`, `style-link-tags`, `signal/*`). Importing from `program-kernel.ts`
  * — even just to re-export `removeNodes` — would put the executor back in the
  * graph, which is exactly the defect this entry removes. `values.ts`,
- * `markers.ts` and `claim-invariants.ts` are the ORIGIN modules for the
+ * `markers.ts`, `claim-markers.ts` and `claim-invariants.ts` are the ORIGIN modules for the
  * symbols the facade re-exports through `program-kernel.ts`; import from the
  * origin, never from the re-export.
  */
@@ -64,21 +64,23 @@ export {
 
 // Claim invariants: the static-seed and structural assertions.
 export {
-  assertEachAnchor,
-  assertEachEndMarker,
   assertElementInHtmlNamespace,
   assertElementInNamespace,
   assertStaticAttributeSeed,
+  isExpandedLightRootHost,
+  leafClaimMismatch,
+  leafRuntimeError,
+} from './runtime/claim-invariants.ts';
+export {
+  assertEachAnchor,
+  assertEachEndMarker,
   assertTextSlotMarker,
   assertWhenAnchor,
   assertWhenEndMarker,
   entrySeedMismatch,
-  isExpandedLightRootHost,
   isWhenEndMarker,
-  leafClaimMismatch,
-  leafRuntimeError,
   readEntryKeyMarker,
-} from './runtime/claim-invariants.ts';
+} from './runtime/claim-markers.ts';
 export { assertNestedHostStaticAttributeSeed } from './runtime/nested-host-claims.ts';
 
 // Recipes and their projection ownership.

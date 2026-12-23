@@ -11,6 +11,48 @@ export type SafeHtml = string & { readonly __safeHtml: unique symbol };
 /** Branded type: a string that is intentionally raw/untrusted HTML */
 export type UnsafeHtml = string & { readonly __unsafeHtml: unique symbol };
 
+/**
+ * Escape a string for safe HTML text content or double/single-quoted attribute
+ * insertion. Returns `str` unchanged with zero allocation when none of the five
+ * HTML-significant characters (`&`, `<`, `>`, `"`, `'`) is present.
+ */
+export function escapeHtml(str: string): string {
+  if (typeof str !== 'string') return '';
+  const length = str.length;
+  let last = 0;
+  let out = '';
+  for (let index = 0; index < length; index += 1) {
+    const code = str.charCodeAt(index);
+    let replacement: string;
+    if (code === 38) replacement = '&amp;';
+    else if (code === 60) replacement = '&lt;';
+    else if (code === 62) replacement = '&gt;';
+    else if (code === 34) replacement = '&quot;';
+    else if (code === 39) replacement = '&#39;';
+    else continue;
+    if (last < index) out += str.slice(last, index);
+    out += replacement;
+    last = index + 1;
+  }
+  if (last === 0) return str;
+  return last < length ? out + str.slice(last) : out;
+}
+
+/**
+ * Escape an HTML attribute value.
+ *
+ * Delegates to `escapeHtml` so both share the exact five-character replacement
+ * contract (consolidated in #633).
+ *
+ * Empty-value conventions remain intentionally distinct by design:
+ * - `escapeHtml` returns '' for non-string input.
+ * - `escapeAttrValue` (below) coerces via `String()` and is the boundary
+ *   meant for unknown/variable attribute values.
+ */
+export function escapeAttr(value: string): string {
+  return escapeHtml(value);
+}
+
 // --- Component layer & hydration ----------------------------------
 
 /**
@@ -238,8 +280,9 @@ export interface FrameworkOptions {
   };
   /** Enable the View Transitions API for client navigations. Defaults to true. */
   viewTransition?: boolean;
-  /** Speculation Rules emission: `true` uses framework defaults, or pass prerender/prefetch URL lists, exclusions and an eagerness. */
+  /** Speculation Rules emission: `true` uses inline defaults, `"headers"` emits shared rules for root-hosted Pages builds, or pass prerender/prefetch URL lists, exclusions and an eagerness. */
   speculation?:
+    | 'headers'
     | boolean
     | {
         prerender?: string[];

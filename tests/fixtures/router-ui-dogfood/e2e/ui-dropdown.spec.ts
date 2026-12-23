@@ -6,9 +6,7 @@
  *   a second click closes instead of re-opening);
  * - Escape and outside-click light dismiss close it;
  * - focus returns to the trigger after Escape;
- * - the per-instance CSS anchor pair: the host half at activation, the
- *   content half inside the open window (dropped on close so a reconnect's
- *   re-claim sees the compiled static seeds).
+ * - the stylesheet pairs the host and popover through one anchor name.
  *
  * The page shell is a shadow-open DSD element, so document-level queries go
  * through the shadow-walker helpers (helpers.ts).
@@ -20,7 +18,7 @@ import { deepFirstExpr } from './helpers.ts';
 async function waitForDropdown(page: Page): Promise<void> {
   await page.waitForFunction(
     `customElements.get('open-dropdown') !== undefined && ` +
-      `${deepFirstExpr('#main-dropdown')}?.style.getPropertyValue('anchor-name') !== ''`,
+      `${deepFirstExpr('#main-dropdown')}?.anchorName?.startsWith('--')`,
   );
 }
 
@@ -47,24 +45,15 @@ test.describe('open-dropdown', () => {
   test('assigns the anchor identity on the host and keeps the compiled content style-free', async ({
     page,
   }) => {
-    // The anchor identity rides the host: `anchor-name` (the definition) plus
-    // `--oe-dropdown-anchor` (the custom property the authored sheet reads as
-    // `position-anchor`). The compiled content leaf never receives a runtime
-    // inline style — that would count as an extra static attribute at the
-    // reconnect claim.
-    const anchorName = await page.evaluate(
-      `${deepFirstExpr('#main-dropdown')}?.style.getPropertyValue('anchor-name') ?? ''`,
+    const host = page.locator('#main-dropdown');
+    const anchorName = await host.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue('anchor-name'),
     );
     expect(anchorName).toMatch(/^--open-dropdown-trigger-/);
-    const customProperty = await page.evaluate(
-      `${deepFirstExpr('#main-dropdown')}?.style.getPropertyValue('--oe-dropdown-anchor') ?? ''`,
-    );
-    expect(customProperty).toBe(anchorName);
+    expect(await host.evaluate((el) => el.hasAttribute('style'))).toBe(false);
+    await expect(host.locator('.content')).toHaveCSS('position-anchor', anchorName);
     const contentHasStyle = () =>
-      page.evaluate(
-        `${deepFirstExpr('#main-dropdown')}?.shadowRoot?.querySelector('.content')` +
-          `?.hasAttribute('style') ?? true`,
-      );
+      host.locator('.content').evaluate((el) => el.hasAttribute('style'));
     expect(await contentHasStyle(), 'no inline style while closed').toBe(false);
 
     await page.locator('#dropdown-trigger').click();
@@ -74,6 +63,17 @@ test.describe('open-dropdown', () => {
     await page.locator('#dropdown-trigger').click();
     await expect.poll(() => page.evaluate(popoverOpenExpr)).toBe(false);
     expect(await contentHasStyle(), 'still none after the close').toBe(false);
+  });
+
+  test('closing the popover preserves styles set by the application', async ({ page }) => {
+    const content = page.locator('#main-dropdown').locator('.content');
+    await page.locator('#dropdown-trigger').click();
+    await expect(content).toBeVisible();
+    await content.evaluate((el) => el.style.setProperty('--app-marker', 'kept'));
+    await page.keyboard.press('Escape');
+    await expect(content).toBeHidden();
+    await expect(page.locator('#dropdown-trigger')).toHaveAttribute('aria-expanded', 'false');
+    expect(await content.evaluate((el) => el.style.getPropertyValue('--app-marker'))).toBe('kept');
   });
 
   test('open, close, then disconnect/reconnect: the toggle still works (seed surface clean)', async ({
@@ -106,23 +106,27 @@ test.describe('open-dropdown', () => {
   test('renaming the anchor inside the open window moves the host custom property', async ({
     page,
   }) => {
-    const before = await page.evaluate(
-      `${deepFirstExpr('#main-dropdown')}?.style.getPropertyValue('--oe-dropdown-anchor') ?? ''`,
-    );
-    expect(before).toMatch(/^--open-dropdown-trigger-/);
-
-    await page.evaluate(`(() => {
-      const host = ${deepFirstExpr('#main-dropdown')};
-      if (host) host.anchorName = '--renamed-while-open';
-    })()`);
-
-    await expect
-      .poll(() =>
-        page.evaluate(
-          `${deepFirstExpr('#main-dropdown')}?.style.getPropertyValue('--oe-dropdown-anchor') ?? ''`,
-        ),
-      )
-      .toBe('--renamed-while-open');
+    const host = page.locator('#main-dropdown');
+    await page.locator('#dropdown-trigger').click();
+    await expect(host.locator('.content')).toBeVisible();
+    const placement = () =>
+      host.evaluate((el) => {
+        const panel = el.shadowRoot!.querySelector('.content')!;
+        const anchor = el.getBoundingClientRect();
+        const box = panel.getBoundingClientRect();
+        return [
+          box.left - anchor.left,
+          box.top - anchor.bottom - parseFloat(getComputedStyle(panel).marginTop),
+        ];
+      });
+    expect(await placement()).toEqual([0, 0]);
+    await host.evaluate((el) => {
+      (el as HTMLElement & { anchorName: string }).anchorName = '--renamed-while-open';
+    });
+    expect(await host.evaluate((el) => el.hasAttribute('style'))).toBe(false);
+    await expect(host).toHaveCSS('anchor-name', '--renamed-while-open');
+    await expect(host.locator('.content')).toHaveCSS('position-anchor', '--renamed-while-open');
+    expect(await placement()).toEqual([0, 0]);
   });
 
   test('trigger click toggles the popover open and closed', async ({ page }) => {

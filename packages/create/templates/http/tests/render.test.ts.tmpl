@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { escapeHtml, renderDocument } from "../render.ts";
+
+test("renderDocument serializes the page head and body", () => {
+  const html = renderDocument(
+    { title: "Starter", description: "A server-rendered page." },
+    "<main><h1>Hello</h1></main>",
+  );
+
+  assert.match(html, /^<!doctype html>/);
+  assert.match(html, /<title>Starter<\/title>/);
+  assert.match(html, /<meta name="description" content="A server-rendered page\." \/>/);
+  assert.match(html, /<link rel="stylesheet" href="\/app\.css" \/>/);
+  assert.match(html, /<body><main><h1>Hello<\/h1><\/main><\/body>/);
+});
+
+test("escapeHtml escapes text and attribute values", () => {
+  assert.equal(
+    escapeHtml('A <script> & "quoted" title'),
+    "A &lt;script&gt; &amp; &quot;quoted&quot; title",
+  );
+  assert.equal(
+    renderDocument({ title: "<title>" }, "").includes("<title>&lt;title&gt;</title>"),
+    true,
+  );
+});

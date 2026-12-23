@@ -592,11 +592,14 @@ test.each(['native', 'fallback'] as const)(
         input.setSelectionRange(1, 3);
         const startedFocused = document.activeElement === input;
 
-        // The stable chain keeps the second row. The focused first row moves.
+        let blurs = 0;
+        input.addEventListener('blur', () => blurs++);
+        // Fallback placement must leave the active row attached throughout.
         items.value = [second, first];
         const result = {
           supportsMove,
           startedFocused,
+          blurs,
           orderAndIdentity:
             list.firstElementChild === secondRow && list.lastElementChild === firstRow,
           sameInput: firstRow!.querySelector('input') === input,
@@ -616,13 +619,14 @@ test.each(['native', 'fallback'] as const)(
         startedFocused: true,
         orderAndIdentity: true,
         sameInput: true,
-        focused: native,
+        focused: true,
+        blurs: 0,
         value: 'draft',
         lifecycle: native
           ? { connected: 2, moved: 1, disconnected: 0 }
           : { connected: 3, moved: 0, disconnected: 1 },
       });
-      if (native) expect(result.selection).toEqual([1, 3]);
+      expect(result.selection).toEqual([1, 3]);
     } finally {
       await page.close();
     }

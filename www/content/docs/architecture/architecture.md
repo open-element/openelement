@@ -161,48 +161,50 @@ What we measure, and the commands that reproduce each row.
 
 ### Output size
 
-Measured on 2026-12-17 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
+Measured on 2026-12-21 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
 
 | Metric                 | Value                                               |
 | ---------------------- | --------------------------------------------------- |
 | Pre-rendered documents | 66 HTML files                                       |
 | URLs in `sitemap.xml`  | 64                                                  |
-| Total static output    | 8.8 MiB (9,224,723 B)                              |
+| Total static output    | 8.5 MiB (8,950,016 B)                              |
 | Island manifests       | 66 — one per page                                   |
-| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.4 MiB |
+| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.5 MiB |
 
 ```bash
 # Regenerate everything below first.
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 9,224,723 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 8,950,016 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # page_count 32 per locale
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,359,101 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,525,302 B
 ```
 
 ### Island bundles
 
-Measured on 2026-12-14 from the earlier site build. The table shows the raw and gzip sizes of its island chunks, search combobox runtime, and shared entry. The Element-bearing row sums the complete bytes of each emitted file containing a rendered module from `@openelement/element`, including files that also carry document services and other code. `check:doc-figures` selects these files by module identity in the emitted browser graph.
+Measured on 2026-12-21 from the same site build. The table shows the raw and gzip sizes of its island chunks, search combobox runtime, and shared entry. The Element-bearing row sums the complete bytes of each emitted file containing a rendered module from `@openelement/element`, including files that also carry document services and other code. `check:doc-figures` selects these files by module identity in the emitted browser graph.
 
 | Chunk                         | Raw bytes | gzip -9 |
 | ----------------------------- | --------- | ------- |
-| Element-bearing JavaScript (5 files) | 60,292 | 21,652 |
-| `island-open-button` | 11,179 | 3,221 |
-| `island-open-code-block` | 6,256 | 2,481 |
-| `island-open-copy-button` | 7,841 | 2,447 |
+| Element-bearing JavaScript (6 files) | 74,799 | 26,335 |
+| `island-open-button` | 14,199 | 4,093 |
+| `island-open-code-block` | 6,123 | 2,500 |
+| `island-open-copy-button` | 7,690 | 2,455 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
-| `island-open-layer-strip` | 3,654 | 1,576 |
-| `island-open-page-rail` | 26,658 | 6,716 |
-| `island-open-registry-lookup` | 19,824 | 6,656 |
-| `island-open-search` | 48,802 | 12,175 |
-| `island-open-site-menu` | 5,750 | 2,173 |
-| `island-open-source-toggle` | 5,768 | 2,036 |
-| `island-open-theme-toggle` | 10,416 | 3,188 |
-| `open-search-combobox` | 108,628 | 35,662 |
-| `client.js` | 4,132 | 1,999 |
+| `island-open-layer-strip` | 3,569 | 1,540 |
+| `island-open-page-rail` | 25,627 | 6,553 |
+| `island-open-registry-lookup` | 19,210 | 6,565 |
+| `island-open-search` | 46,015 | 11,800 |
+| `island-open-site-menu` | 5,665 | 2,137 |
+| `island-open-source-toggle` | 5,498 | 2,036 |
+| `island-open-theme-toggle` | 10,515 | 3,195 |
+| `open-search-combobox` | 108,370 | 35,561 |
+| `client` | 5,060 | 2,062 |
+
+Production builds hash the entry and its dynamic imports. During an upgrade or rollback, retain all assets referenced by pages that readers may still have open.
 
 The counter row and both homepages use the same measurement, taken on {{HOME_COUNTER_DATE}} with `gzip -9 -c "$file"`. Passing the filename includes it in the gzip header. Home displays the same byte counts rounded to one decimal kB.
 
@@ -218,9 +220,9 @@ Each route's payload includes all chunks named in its island manifest, the share
 
 | Route                    | Client payload (raw) | Distinct chunks |
 | ------------------------ | -------------------- | --------------- |
-| `/guide/mdx` | 163,934 B | 15 |
-| `/guide/getting-started` | 163,934 B | 15 |
-| `/` | 154,112 B | 17 |
+| `/guide/mdx` | 161,297 B | 14 |
+| `/guide/getting-started` | 161,297 B | 14 |
+| `/` | 151,813 B | 16 |
 
 Across 66 page manifests the site declares 11 island tags in 318 entries. Every page declares `open-search`, `open-site-menu` and `open-theme-toggle`. The site declares `open-page-rail` on 52 pages, `open-code-block` on 46 pages and `open-button` on 8 pages. In both languages, the homepage and contributing guide declare `open-copy-button`, and the error and API references declare `open-registry-lookup`. Both versions of the homepage declare `open-counter`, `open-layer-strip` and `open-source-toggle`.
 
@@ -233,11 +235,12 @@ const dist = 'www/dist';
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const manifestDir = `${dist}/island-manifests`;
 const manifests = readdirSync(manifestDir).map((file) => readJson(`${manifestDir}/${file}`));
+const { entry } = readJson(`${dist}/client/.vite/oe-browser-entry-graph.json`);
 const graph = clientImportGraph(readJson(`${dist}/client/.vite/manifest.json`));
 
 for (const route of ['/guide/mdx', '/guide/getting-started', '/']) {
   const { islands } = manifests.find((manifest) => manifest.route === route);
-  const chunks = payloadClosure(graph, ['/client/islands/client.js', ...islands.map((island) => island.chunkUrl)]);
+  const chunks = payloadClosure(graph, [`/client/${entry.chunkFile}`, ...islands.map((island) => island.chunkUrl)]);
   const bytes = [...chunks].reduce((sum, url) => sum + statSync(dist + url).size, 0);
   console.log(route, bytes, chunks.size);
 }

@@ -25,7 +25,7 @@ export interface SsgRenderOptions {
   };
   upgradeStrategy?: HydrationStrategy;
   viewTransition?: boolean;
-  speculation?: boolean | Record<string, unknown>;
+  speculation?: boolean | 'headers' | Record<string, unknown>;
   islandTagNames?: string[];
   routesDir?: string;
   /**

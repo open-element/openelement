@@ -2,8 +2,8 @@
   "generatedFrom": "hand-maintained: last meaningful update per article and locale, validated against www/content/docs by check:content-dates",
   "articles": {
     "architecture/architecture": {
-      "en": "2026-12-17",
-      "zh": "2026-12-17"
+      "en": "2026-12-21",
+      "zh": "2026-12-21"
     },
     "architecture/design-system": {
       "en": "2026-11-25",
@@ -22,16 +22,16 @@
       "zh": "2026-12-13"
     },
     "guide/configuration": {
-      "en": "2026-12-14",
-      "zh": "2026-12-14"
+      "en": "2026-12-22",
+      "zh": "2026-12-22"
     },
     "guide/core-concepts": {
       "en": "2026-12-13",
       "zh": "2026-12-13"
     },
     "guide/deployment": {
-      "en": "2026-12-18",
-      "zh": "2026-12-18"
+      "en": "2026-12-21",
+      "zh": "2026-12-21"
     },
     "guide/error-handling": {
       "en": "2026-12-06",
@@ -50,8 +50,8 @@
       "zh": "2026-11-24"
     },
     "guide/islands-and-ssr": {
-      "en": "2026-12-16",
-      "zh": "2026-12-16"
+      "en": "2026-12-20",
+      "zh": "2026-12-20"
     },
     "guide/mdx": {
       "en": "2026-11-25",
@@ -62,8 +62,8 @@
       "zh": "2026-12-06"
     },
     "guide/recipe-island-strategies": {
-      "en": "2026-11-25",
-      "zh": "2026-11-25"
+      "en": "2026-12-20",
+      "zh": "2026-12-20"
     },
     "guide/recipe-theming": {
       "en": "2026-12-12",

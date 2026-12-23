@@ -16,7 +16,7 @@
  * - stripCssComments()/assertSafeStyleCss() — shared CSS folding helpers
  */
 
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 
 /** Keep quoted comment delimiters as data during the CSS policy fold. */

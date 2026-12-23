@@ -56,6 +56,7 @@ export type ClaimNodeWalk = (
   parentExpr: string,
   collect: boolean,
   context?: ElementContext,
+  controlledSelect?: boolean,
 ) => void;
 
 /**
@@ -83,6 +84,7 @@ export interface ClaimNodeHandlers {
     phase2: Array<() => void>,
     adopt: (name: string) => void,
     context: ElementContext,
+    controlledSelect: boolean,
   ) => void;
   readonly insertion: (
     state: EmitState,

@@ -37,6 +37,7 @@ export const PageClassificationCode = {
    * `definePage` argument shape contradicts the recorded page fact.
    */
   AMBIGUOUS_PAGE_MODULE: 'OE_ROUTE_SCAN_AMBIGUOUS_PAGE_MODULE',
+  UNCOMPILED_PAGE_FUNCTION: 'OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION',
   /** The page needs a compiler-owned host producer but none was resolved. */
   GENERATED_ELEMENT_PAGE_UNSUPPORTED: 'OE_ROUTE_SCAN_GENERATED_ELEMENT_PAGE_UNSUPPORTED',
 } as const;
@@ -53,7 +54,7 @@ export type PageArgument =
   /** An import: the specifier is needed to resolve a generated-element island. */
   | { readonly kind: 'import'; readonly name: string; readonly specifier: string }
   /** An inline expression (arrow/function/call/…) — never admitted by the server lane. */
-  | { readonly kind: 'inline'; readonly expression: string }
+  | { readonly kind: 'inline'; readonly functionValue: boolean }
   /** A name that resolves to no declaration or import in this module. */
   | { readonly kind: 'unresolved'; readonly name: string };
 
@@ -215,6 +216,7 @@ export type PageClassification =
       /** Present exactly for `generated-element-page` (producer identity). */
       readonly generatedElementPage?: GeneratedElementPageFact;
     }
+  | { readonly kind: 'uncompiled-function'; readonly name?: string }
   /** The generated-element lane owns the page component but cannot render it. */
   | {
       readonly kind: 'unsupported-generated-page';
@@ -287,7 +289,11 @@ export function classifyPageModule(
     return { kind: 'classified', pageKind };
   }
 
-  // Preserve the existing fallback for unresolved, inline and unclassified page values.
+  // Only diagnose a known function. A call or member access may return a class.
+  const argument = facts.pageArgument;
+  if (argument?.kind === 'inline' && argument.functionValue) return { kind: 'uncompiled-function' };
+  if (argument?.kind === 'local' && argument.binding === 'function')
+    return { kind: 'uncompiled-function', name: argument.name };
   return { kind: 'classified', pageKind: 'class-page' };
 }
 
@@ -423,6 +429,18 @@ export function classifyPageRoute(
       );
     }
     return { pageKind: classification.pageKind, generatedElementPage };
+  }
+  if (classification.kind === 'uncompiled-function') {
+    const component = classification.name ? `function "${classification.name}"` : 'inline function';
+    throw Object.assign(
+      buildError(
+        PageClassificationCode.UNCOMPILED_PAGE_FUNCTION,
+        `[openElement] page route ${route.path} (${route.filePath}): the ${component} passed to definePage has no generated server renderer. ` +
+          'Export a named function returning JSX in the route module and pass its name, for example ' +
+          'export function Page() { return <main />; } export default definePage(Page);',
+      ),
+      { pagePath: route.path },
+    );
   }
   if (classification.kind === 'unsupported-generated-page') {
     throw buildError(

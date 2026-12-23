@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
+import { publicFileDigest } from '../src/vite/internal/publish-manifest.ts';
 import {
   contentTypeFor,
   dispatchRequest,
@@ -28,9 +29,9 @@ test('dispatchRequest shares mutating and styled-fallback production semantics (
     await writeFile(join(root, 'index.html'), '<h1>static home</h1>');
     const serverMod = {
       isRequestTimePath: (pathname: string) => pathname === '/live',
-      default: ({ req }: { req: Request }) => {
-        seen.push(`${req.method} ${new URL(req.url).pathname}`);
-        if (new URL(req.url).pathname === '/missing') {
+      default: (request: Request) => {
+        seen.push(`${request.method} ${new URL(request.url).pathname}`);
+        if (new URL(request.url).pathname === '/missing') {
           return Promise.resolve(
             new Response('<h1>styled not found</h1>', {
               status: 404,
@@ -40,7 +41,7 @@ test('dispatchRequest shares mutating and styled-fallback production semantics (
           );
         }
         return Promise.resolve(
-          new Response('request-time', { status: req.method === 'PUT' ? 405 : 200 }),
+          new Response('request-time', { status: request.method === 'PUT' ? 405 : 200 }),
         );
       },
     };
@@ -118,6 +119,17 @@ test('staticFileCandidates: exact, /index.html, then .html', () => {
   expect(staticFileCandidates('/about/')).toEqual(['about/', 'about/index.html']);
   expect(staticFileCandidates('/a.html')).toEqual(['a.html', 'a.html/index.html']);
   expect(staticFileCandidates('/x y')).toEqual(['x y', 'x y/index.html', 'x y.html']);
+});
+
+test('staticFileCandidates: a long slash run stays linear (CodeQL js/polynomial-redos)', () => {
+  // `/\/+$/` retried at every slash in this run and took seconds; the linear
+  // trailing-slash scan keeps the same candidates without quadratic work.
+  const run = '/'.repeat(80_000);
+  const rel = `a${run}/leaf`;
+  const started = performance.now();
+  expect(staticFileCandidates(`/${rel}`)).toEqual([rel, `${rel}/index.html`, `${rel}.html`]);
+  expect(performance.now() - started).toBeLessThan(1_500);
+  expect(staticFileCandidates(`/a${run}`)).toEqual([`a${run}`, 'a/index.html']);
 });
 
 test('tryStatic serves files and refuses path escape', async () => {
@@ -735,8 +747,8 @@ test('dispatchRequest: a request-time server can never resurrect the private nam
     // the decision is the shared static boundary's, not the handler's.
     const serverMod = {
       isRequestTimePath: (pathname: string) => pathname === '/panel-dynamic',
-      default: ({ req }: { req: Request }) => {
-        const { pathname } = new URL(req.url);
+      default: (request: Request) => {
+        const { pathname } = new URL(request.url);
         seen.push(pathname);
         return Promise.resolve(new Response(`request-time:${pathname}`));
       },
@@ -771,3 +783,50 @@ test('dispatchRequest: a request-time server can never resurrect the private nam
     await rm(root, { recursive: true });
   }
 });
+
+test.each([false, true])(
+  'dynamic misses see file changes and private aliases immediately (manifest %s)',
+  async (sealed) => {
+    const root = await makePrivateArtifactDist();
+    try {
+      const publicFiles = new Map(
+        Object.entries({ edit: 'exact', 'edit.html': 'static' }).map(([path, text]) => {
+          const sha256 = publicFileDigest(Buffer.from(text));
+          return [path, { path, size: text.length, sha256, cacheControl: 'no-cache' }] as const;
+        }),
+      );
+      let calls = 0;
+      const get = (path: string, method = 'GET') =>
+        dispatchRequest(new Request('http://example.test' + path, { method }), {
+          distDir: root,
+          ...(sealed ? { publicFiles } : {}),
+          serverMod: {
+            default: () => {
+              calls++;
+              return Promise.resolve(new Response('dynamic'));
+            },
+          },
+        });
+      expect(await (await get('/edit')).text()).toBe('dynamic');
+      await writeFile(join(root, 'edit.html'), 'static');
+      expect(await (await get('/edit')).text()).toBe('static');
+      await writeFile(join(root, 'edit'), 'exact');
+      expect(await (await get('/edit')).text()).toBe('exact');
+      await rm(join(root, 'edit.html'));
+      await symlink(join(root, 'server', 'index.js'), join(root, 'edit.html'));
+      expect((await get('/edit')).status).toBe(404);
+      expect((await get('/%65dit', 'HEAD')).status).toBe(404);
+      expect((await get('/%73erver/missing')).status).toBe(404);
+      expect((await get('/%zz')).status).toBe(400);
+      expect(calls).toBe(1);
+      await rm(join(root, 'edit.html'));
+      await rm(join(root, 'edit'));
+      expect(await (await get('/edit')).text()).toBe('dynamic');
+      expect(calls).toBe(2);
+      await writeFile(join(root, 'edit.html'), 'mutate');
+      expect(await (await get('/edit')).text()).toBe(sealed ? 'dynamic' : 'mutate');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

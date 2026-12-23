@@ -11,15 +11,12 @@ import type { ClientBuildChunk } from '../client-asset-manifest.ts';
 import { owningPackageRoot } from '@openelement/compiler/internal/package-identity';
 import { normalizeModuleId } from './module-id.ts';
 
-/** The emitted shared chunk's name (chunkFileNames appends the hash). */
-export const ELEMENT_RUNTIME_CHUNK_NAME = 'element-runtime';
-
 /**
  * The package's public entry the identity pass resolves to anchor its root.
  */
 export const ELEMENT_RUNTIME_ENTRY_SPECIFIER = '@openelement/element';
 
-/** The resolved grouping identity for the element runtime. */
+/** The resolved package and eager document services. */
 export interface ElementRuntimeIdentity {
   /** Absolute, separator-normalized @openelement/element package root. */
   packageRoot: string;
@@ -81,7 +78,7 @@ export function graphNativeModuleId(
   return undefined;
 }
 
-/** Claim shared dependencies before the broader island-runtime group captures them. */
+/** Identify document dependencies that can load before an island activates. */
 export function isDocumentServiceModule(
   id: string,
   identity: ElementRuntimeIdentity | null,
@@ -107,7 +104,7 @@ export function resolveElementRuntimeIdentity(resolvedEntryId: string): ElementR
     `The client build resolved ${ELEMENT_RUNTIME_ENTRY_SPECIFIER} to ${resolvedEntryId}, ` +
       `but no ancestor directory carries a package.json naming ` +
       `"${ELEMENT_RUNTIME_ENTRY_SPECIFIER}" — the element package root cannot be anchored, ` +
-      `so the shared runtime chunk would group by guessing`,
+      `so runtime ownership cannot be verified`,
   );
 }
 
@@ -115,7 +112,7 @@ export function resolveElementRuntimeIdentity(resolvedEntryId: string): ElementR
  * The {@linkcode ELEMENT_RUNTIME_ENTRY_SPECIFIER} package root an absolute
  * module id belongs to, or null when the id is not under a copy of the
  * package. This is the same package.json-name walk
- * {@linkcode resolveElementRuntimeIdentity} anchors the shared chunk on,
+ * {@linkcode resolveElementRuntimeIdentity} uses to identify runtime modules,
  * reused per graph module by {@linkcode elementRuntimeSingleCopyPlugin} —
  * workspace layouts and installed ones anchor identically because the walk
  * reads the manifest, never a path shape.
@@ -140,23 +137,14 @@ export function elementPackageRootOf(
   );
 }
 
-/**
- * The group name when the module sits under the resolved package root
- * (query suffixes
- * stripped, separators normalized, prefix boundary exact so a sibling like
- * `element-next/` never matches), undefined otherwise. A null identity —
- * the specifier the identity pass never resolved — matches nothing by
- * construction.
- */
-export function elementRuntimeChunkName(
+/** Attribute emitted code by resolved package membership, independent of its output file. */
+export function isElementRuntimeModule(
   moduleId: string,
   identity: ElementRuntimeIdentity | null,
-): string | undefined {
-  if (!identity) return undefined;
+): boolean {
+  if (!identity) return false;
   const id = normalizeModuleId(moduleId);
-  if (!id.startsWith(`${identity.packageRoot}/`)) return undefined;
-  if (identity.documentServices?.has(id)) return undefined;
-  return ELEMENT_RUNTIME_CHUNK_NAME;
+  return id.startsWith(`${identity.packageRoot}/`) && !identity.documentServices?.has(id);
 }
 
 /** Identify runtime chunks without assuming chunk names or a fixed count. */
@@ -174,7 +162,7 @@ export function collectElementRuntimeChunks(
   const owners = new Map<string, string>();
   for (const chunk of chunks) {
     for (const id of Object.keys(chunk.modules ?? {})) {
-      if (elementRuntimeChunkName(id, identity) === undefined) continue;
+      if (!isElementRuntimeModule(id, identity)) continue;
       const moduleId = normalizeSeparators(id);
       const owner = owners.get(moduleId);
       if (owner !== undefined && owner !== chunk.fileName) {
@@ -266,7 +254,7 @@ export function elementRuntimeSingleCopyPlugin(): Plugin {
       // copy from a module outside it — in practice the component package's
       // compiled module importing its vendored runtime.
       let introducing: { readonly moduleId: string; readonly importer: string } | null = null;
-      for (const moduleId of [...foreign].sort()) {
+      for (const moduleId of foreign.toSorted()) {
         const packageRoot = elementPackageRootOf(moduleId, rootCache);
         const importer = this.getModuleInfo(moduleId)?.importers.find(
           (candidate) => elementPackageRootOf(candidate, rootCache) !== packageRoot,
@@ -301,29 +289,9 @@ export function elementRuntimeSingleCopyPlugin(): Plugin {
 }
 
 /**
- * B2's own property, asserted on the emitted graph: the client entry must not
- * STATICALLY reach the shared element-runtime chunk.
- *
- * The entry is the one client chunk every page loads, island manifest empty or
- * not, so a static edge from it to the runtime makes the runtime an
- * unconditional download for pages that declared no island — the exact bytes
- * B2 removes. `requireElementRuntimeChunk` above proves the runtime is homed
- * correctly; it says nothing about who can reach it, and a correctly homed
- * runtime is still dragged in when the entry acquires a static edge to any
- * chunk that imports it.
- *
- * Static only, by construction: the walk follows `OutputChunk.imports` and
- * never `dynamicImports`, so the entry's own lazy `import()` of each island
- * activation chunk — and the runtime behind it — is invisible here, which is
- * the point. The eagerly installed document-services surface cannot add a
- * static hop either: its closure is excluded from the runtime identity.
- * A closure that reaches the runtime statically is a page floor, and fails.
- *
- * Fail-closed on the guard's own inputs: a build whose entry chunk cannot be
- * identified fails rather than passing vacuously, because "no entry found" and
- * "entry proven clean" are not the same fact. Zero-island apps legitimately
- * carry no runtime at all; the walk then finds no runtime file to compare
- * against and passes, which is the honest answer — there is nothing to reach.
+ * Follow static imports only. A document without islands must not download the
+ * island runtime. Eager document services are excluded by package identity.
+ * An identifiable entry is required even when the build contains no islands.
  */
 export function requireEntryStaticGraphFreeOfRuntime(
   chunks: readonly ClientBuildChunk[],
@@ -345,7 +313,7 @@ export function requireEntryStaticGraphFreeOfRuntime(
     chunks
       .filter((chunk) =>
         [chunk.facadeModuleId ?? '', ...Object.keys(chunk.modules ?? {})].some(
-          (rawId) => rawId !== '' && elementRuntimeChunkName(rawId, identity) !== undefined,
+          (rawId) => rawId !== '' && isElementRuntimeModule(rawId, identity),
         ),
       )
       .map((chunk) => chunk.fileName),

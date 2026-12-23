@@ -12,7 +12,7 @@
  * and calls into this channel.
  */
 
-import { escapeAttr } from '@openelement/element/html';
+import { escapeAttr } from '@openelement/protocol/framework';
 import { buildError } from '../internal/error-codes.ts';
 import { OPEN_ELEMENT_HEAD_KEYS, type OpenElementUserConfig } from '../config.ts';
 import { headScriptsToInject } from './head-channel.ts';

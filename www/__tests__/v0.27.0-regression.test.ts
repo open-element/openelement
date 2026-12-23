@@ -92,13 +92,27 @@ test('v0.27.0 regression: no [object Promise] in rendered HTML', () => {
   }
 });
 
-// ─── Bug 3: No <dialog> in output ────────────────────────────────────
+// ─── Bug 3: the search dialog backdrop follows the theme ────────────
 
-test('v0.27.0 regression: no <dialog> in rendered HTML', () => {
+test('v0.27.0 regression: the search overlay is a native closed dialog whose backdrop is themed', () => {
   for (const page of [DOCS_PAGE, HOME_PAGE, ARCHITECTURE_PAGE]) {
     const html = readPage(page);
-    expect(html.includes('<dialog'), `<dialog> found in ${page}`).toBeFalsy();
+    // The search overlay is a native top-layer <dialog>; the SSR document
+    // ships it closed (showModal enables it) so no page renders an open modal.
+    const dialog = /<dialog[^>]*\bclass="overlay\b[^"]*"[^>]*>/.exec(html)?.[0];
+    expect(dialog, `native search dialog missing in ${page}`).toBeTruthy();
+    expect(dialog, `search dialog must be closed at SSR in ${page}`).not.toMatch(
+      /\sopen(?:=|\s|>)/,
+    );
   }
+  // v0.27.0's Bug 3 was the panel theme not following the page; the backdrop
+  // is now the native ::backdrop, themed by the site chrome sheet for both
+  // light and dark rather than by an isolated inline dialog style.
+  const css = readFileSync(join(DIST, 'assets', 'site-chrome.css'), 'utf8');
+  expect(css).toMatch(/open-search dialog\.overlay::backdrop\{[^}]*--scrim-ink/);
+  expect(css).toMatch(
+    /html\[data-theme=["']?dark["']?\] open-search dialog\.overlay::backdrop\{[^}]*--scrim-ink/,
+  );
 });
 
 // ─── API Surface: jsx NOT in root export ────────────────────────────

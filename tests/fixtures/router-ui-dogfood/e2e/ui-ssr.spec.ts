@@ -14,6 +14,7 @@ test.describe('ui dogfood SSR/DSD output', () => {
     const response = await request.get('/dialog');
     expect(response.ok()).toBe(true);
     const html = await response.text();
+    expect(html).not.toMatch(/<style\b|\sstyle\s*=/i);
     // delegatesFocus surfaces as the DSD marker (SSR/CSR parity fix, #1226).
     expect(html).toContain(
       '<open-dialog label="Dogfood dialog"><template shadowrootmode="open" shadowrootdelegatesfocus>',
@@ -53,6 +54,7 @@ test.describe('ui dogfood SSR/DSD output', () => {
 
   test('/form emits open-input DSD with the form contract markup and the island entry', async ({
     request,
+    page,
   }) => {
     const response = await request.get('/form');
     expect(response.ok()).toBe(true);
@@ -66,11 +68,28 @@ test.describe('ui dogfood SSR/DSD output', () => {
       expect(usernameTag, `the open-input host carries ${attribute}`).toContain(attribute);
     }
     // The initial value round-trips through the compiled value sink.
-    expect(html).toContain('value="ada@example.com"');
+    expect(html).toMatch(/<input\b[^>]*\bvalue="ada@example\.com"/);
     // The label + required marker are SSR'd inside the shadow template.
     expect(html).toContain('Username');
-    // Hydration delivery: the island client entry is injected.
-    expect(html).toContain('<script type="module" src="/client/islands/client.js">');
+    // Hydration delivery: the island client entry is injected. Parse the
+    // serialized HTML in the browser instead of matching markup with a regex.
+    const scripts = await page.evaluate((markup: string) => {
+      const doc = new DOMParser().parseFromString(markup, 'text/html');
+      return [...doc.querySelectorAll('script')].map((script) => ({
+        type: script.getAttribute('type'),
+        src: script.getAttribute('src'),
+        islands: script.getAttribute('data-oe-islands'),
+        body: script.textContent,
+      }));
+    }, html);
+    expect(scripts).toEqual([
+      {
+        type: 'module',
+        src: expect.stringMatching(/^\/client\/islands\/client-[\w-]{8}\.js$/),
+        islands: '*',
+        body: '',
+      },
+    ]);
   });
 
   test('/boundaries emits the three root contracts side by side', async ({ request }) => {
@@ -154,17 +173,23 @@ test.describe('tailwind entry delivery (entry-on + compiled DSD)', () => {
 
     // The theme layer is custom properties delivered by the head link: a
     // shadow-tree element resolves a bundle token through inheritance.
-    const inherited = await page.evaluate<{ card: string; border: string } | null>(`(() => {
+    const inherited = await page.evaluate<{
+      card: string;
+      border: string;
+      wrapper: string;
+    } | null>(`(() => {
       const host = ${deepFirstExpr('open-dialog')};
       const inner = host?.shadowRoot?.querySelector('dialog');
       if (!inner) return null;
       const style = getComputedStyle(inner);
       return {
+        wrapper: getComputedStyle(inner.parentElement).display,
         card: style.getPropertyValue('--color-card').trim(),
         border: style.getPropertyValue('--color-border').trim(),
       };
     })()`);
     expect(inherited, 'the dialog shadow tree resolved').not.toBeNull();
+    expect(inherited!.wrapper).toBe('contents');
     expect(inherited!.card).not.toBe('');
     expect(inherited!.border).not.toBe('');
   });
@@ -181,4 +206,66 @@ async function gotoDialog(page: Page): Promise<void> {
       `host.shadowRoot?.querySelector('dialog') !== null && ` +
       `(host.matches(':state(open)') || host.matches(':state(closed)')))`,
   );
+}
+
+for (const javaScriptEnabled of [false, true]) {
+  test.describe('document palette with scripts ' + (javaScriptEnabled ? 'on' : 'off'), () => {
+    test.use({ javaScriptEnabled });
+
+    test('nested controls follow the document and retain independent defaults', async ({
+      page,
+    }) => {
+      await page.route('**/boundaries', async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace('<html ', '<html data-theme="dark" ');
+        await route.fulfill({ response, body });
+      });
+      await page.goto('/boundaries');
+      const host = page.locator('#open-boundary');
+      const control = host.locator('[part=control]');
+      if (javaScriptEnabled) await page.locator('#open-boundary:defined').waitFor();
+      const primary = () =>
+        page.evaluate(() => {
+          const sample = document.createElement('span');
+          sample.style.backgroundColor = 'var(--color-primary)';
+          document.body.append(sample);
+          const value = getComputedStyle(sample).backgroundColor;
+          sample.remove();
+          return value;
+        });
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+      const dark = await primary();
+      await expect(control).toHaveCSS('background-color', dark);
+      await page.locator('html').evaluate((el) => el.setAttribute('data-theme', 'light'));
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+      const light = await primary();
+      expect(light).not.toBe(dark);
+      await expect(control).toHaveCSS('background-color', light);
+      const custom = 'rgb(18, 99, 139)';
+      await page.evaluate(
+        (color) => document.documentElement.style.setProperty('--color-primary', color),
+        custom,
+      );
+      await expect(control).toHaveCSS('background-color', custom);
+      await page.locator('html').evaluate((el) => el.setAttribute('data-theme', 'dark'));
+      await expect(control).toHaveCSS('background-color', custom);
+      await host.evaluate((el) => el.setAttribute('data-theme', 'light'));
+      await expect(control).toHaveCSS('background-color', light);
+      await host.evaluate((el) => el.style.setProperty('--color-primary', 'rgb(32, 81, 155)'));
+      await expect(control).toHaveCSS('background-color', 'rgb(32, 81, 155)');
+      await page.evaluate(() => {
+        document.head.querySelectorAll('link[rel=stylesheet]').forEach((link) => link.remove());
+        document.documentElement.removeAttribute('data-theme');
+        document.documentElement.style.removeProperty('--color-primary');
+      });
+      await host.evaluate((el) => {
+        el.style.removeProperty('--color-primary');
+        el.removeAttribute('data-theme');
+      });
+      await expect(control).toHaveCSS('background-color', light);
+      await host.evaluate((el) => el.setAttribute('data-theme', 'dark'));
+      await expect(control).toHaveCSS('background-color', dark);
+      expect((await page.pageErrors()).map((error) => error.message)).toEqual([]);
+    });
+  });
 }

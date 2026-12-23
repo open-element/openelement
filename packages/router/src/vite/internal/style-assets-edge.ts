@@ -7,14 +7,12 @@ import {
   styleRequestModuleId,
   type RegisteredStyleRequest,
 } from './style-requests.ts';
-import { readFile } from 'node:fs/promises';
-import type { Plugin } from 'vite';
-import { dirname as posixDirname, relative as posixRelative } from 'pathe';
+import type { Plugin, ResolvedConfig } from 'vite';
+import { dirname as posixDirname, relative as posixRelative, resolve } from 'pathe';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import { scopeLightRootCss } from './light-css-scope.ts';
 import {
   fetchSheetAdapterModule,
-  inlineCssModuleText,
   styleAssetFileName,
   styleAssetGraphId,
   styleAssetHash,
@@ -67,213 +65,124 @@ export function loadStyleRequest(
   return request;
 }
 
-/**
- * The authored sheet's text as VITE's CSS pipeline produces it for this build
- * (S-C1.3 follow-up).
- *
- * A component sheet is not a document stylesheet: its bytes are consumed as an
- * emitted asset AND as the text a constructed `CSSStyleSheet` parses, so a
- * relative `url()` or an `@import` left in them resolves against the asset's
- * own location instead of the authoring file's. Vite's `?inline` CSS module is
- * the toolchain's documented form of "this file's CSS as a string" — the
- * project's PostCSS chain, `@import` dependencies expanded, relative `url()`
- * references emitted as content-addressed assets (or inlined under the
- * configured `assetsInlineLimit`) and rewritten — and it is the SAME seam the
- * dev resource endpoint reads, so dev and production serve one CSS semantics
- * from one processing path rather than two.
- *
- * The build reaches it through the plugin context (`load` +
- * `getModuleInfo`): Vite's dev server exposes the same module through
- * `environment.transformRequest`, which a build has no equivalent of. The
- * module is loaded, never imported — nothing in the bundle carries CSS text.
- */
-interface SheetProcessingContext {
-  load(options: { id: string }): Promise<unknown>;
-  getModuleInfo(id: string): { code?: string | null } | null;
-}
-
-async function readEdgeCss(
-  context: SheetProcessingContext,
-  request: RegisteredStyleRequest,
-): Promise<string> {
-  const moduleId = `${request.file}?inline`;
-  await context.load({ id: moduleId });
-  const code = context.getModuleInfo(moduleId)?.code;
-  if (typeof code !== 'string') {
-    throw buildError(
-      ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
-      `Vite produced no ?inline CSS module for the style edge's sheet ${request.file}`,
-    );
-  }
-  return processedEdgeCss(request, code);
-}
-
-/**
- * The authored sheet's own bytes with the scope decision applied — the SSR
- * build's text shim (no client asset exists, so there is no URL to declare).
- * It deliberately keeps Vite out of the SSR build: a server build's `url()`
- * rewriting describes the SERVER output, and this text is parsed by the
- * document/constructed-sheet consumers, so the authored spelling is the only
- * correct one. External resource coverage for URL-less sheets is #1609's
- * scope, not this seam's.
- */
-export async function readAuthoredEdgeCss(request: RegisteredStyleRequest): Promise<string> {
-  try {
-    return scopeEdgeCss(request, await readFile(request.file, 'utf8'));
-  } catch (cause) {
-    throw buildError(
-      ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
-      `The style edge's sheet file ${request.file} cannot be read — authored .css files are ` +
-        `the protocol's only byte source (reason: ${(cause as Error).message})`,
-      { cause: cause as Error },
-    );
-  }
-}
-
-/**
- * One edge's serving bytes from Vite's `?inline` CSS module code — the same
- * extraction for both access paths (a build's plugin context, the dev
- * server's `transformRequest`), so the scope decision and the CSS processing
- * have exactly one spelling per half.
- */
-export function processedEdgeCss(request: RegisteredStyleRequest, inlineCode: string): string {
-  return scopeEdgeCss(request, inlineCssModuleText(inlineCode, request.file));
-}
-
-/**
- * One edge's serving bytes from an already-obtained authored text. The scope
- * decision lives here alone, so every half of the protocol — the emitted
- * asset, the SSR text shim, the dev resource endpoint — applies the same
- * boundary to whatever bytes it serves (S-C1.2, S-C1.3).
- */
-function scopeEdgeCss(request: RegisteredStyleRequest, authored: string): string {
+export function scopeEdgeCss(request: RegisteredStyleRequest, authored: string): string {
   return request.scopeTag === undefined ? authored : scopeLightRootCss(request.scopeTag, authored);
 }
 
-/**
- * The client-build plugin: intercepts style edges, emits the real `.css`
- * asset (content-addressed from the edge's serving bytes — Vite's own
- * processing of the authored file, see {@linkcode readEdgeCss}), records each
- * emission into `records` for the client asset manifest's `styles` field, and
- * hands the sheet adapter back to the module graph.
- */
+interface SheetContext {
+  emitFile(file: { type: 'asset'; fileName: string; source: string | Uint8Array }): string;
+}
+
 export interface StyleAssetEmission {
-  /** The Vite plugin (the graph's normal path). */
-  readonly plugin: Plugin;
-  /**
-   * Emit one registered edge's asset through this build's ONE emission state
-   * (S-C1.4). The server-rendered discovery pass calls this directly instead of
-   * awaiting the virtual style module's own `load` hook: that nesting is the
-   * reentrant load Rolldown documents as a deadlock hazard, and for a packed
-   * sheet it never settled — leaving records and assets absent while the build
-   * advanced and the SSR phase failed closed.
-   *
-   * `context` must be a plugin context, not the plugin object: the `?inline`
-   * read and `emitFile` both belong to the calling hook's context.
-   */
-  emit(
-    context: StyleAssetEmitContext,
-    request: RegisteredStyleRequest,
-  ): Promise<{ css: string; fileName: string; referenceId: string }>;
+  emit(context: SheetContext, requests: Iterable<RegisteredStyleRequest>): Promise<void>;
 }
 
-/** The plugin-context surface the shared emission needs. */
-export interface StyleAssetEmitContext {
-  load(options: { id: string }): Promise<unknown>;
-  getModuleInfo(id: string): { code?: string | null } | null;
-  emitFile(file: { type: 'asset'; fileName: string; source: string }): string;
-}
-
-export const clientStyleAssetPlugin: (
+/**
+ * Compile the discovered sheets together, outside the document CSS graph.
+ * Only finished Vite assets cross this boundary. Hash after URL rewriting and
+ * scoping so the stylesheet name describes exactly the bytes the browser gets.
+ *
+ * `createCompilePlugins` supplies fresh instances of the selected style
+ * engine's CSS transform plugins for each nested build (Tailwind's official
+ * peer today). The authored sheet is an independent entry, not part of the
+ * document CSS graph, so it needs the engine's transforms mounted here as
+ * well as in the outer build; sharing the outer instances would mix the two
+ * builds' resolved config and per-environment state.
+ */
+export function clientStyleAssetPlugin(
   styleContext: object,
   records: Map<string, StyleAssetRecord>,
-) => Plugin & Pick<StyleAssetEmission, 'emit'> = (styleContext, records) => {
-  // Emission dedup keyed by the content-addressed file name: identical sheet
-  // bytes from several islands emit ONE asset; every adapter rewrites the
-  // same file-URL reference to the same hashed URL (reproduced on
-  // rolldown 1.0.3: one referenceId interpolates correctly in each module).
+  createCompilePlugins?: () => readonly Plugin[] | Promise<readonly Plugin[]>,
+): Plugin & StyleAssetEmission {
   const emitted = new Map<string, string>();
+  const compiled = new Map<string, Promise<Map<string, string>>>();
+  let config: ResolvedConfig;
+
+  async function compile(context: SheetContext, input: string[]) {
+    const { build } = await import('vite');
+    const compilePlugins = createCompilePlugins ? await createCompilePlugins() : [];
+    const result = await build({
+      configFile: false,
+      root: config.root,
+      base: config.base,
+      publicDir: false,
+      logLevel: 'warn',
+      css: config.css,
+      plugins: [...compilePlugins],
+      resolve: {
+        alias: config.resolve.alias,
+        conditions: config.resolve.conditions,
+        // Match each source path to its registered edge, including linked packages.
+        preserveSymlinks: true,
+      },
+      build: { write: false, assetsInlineLimit: 0, rolldownOptions: { input } },
+    });
+    if (!('output' in result)) throw new Error('Expected one CSS build output');
+    const sheets = new Map<string, string>();
+    for (const asset of result.output) {
+      if (asset.type !== 'asset') continue;
+      if (asset.fileName.endsWith('.css')) {
+        const text =
+          typeof asset.source === 'string'
+            ? asset.source
+            : Buffer.from(asset.source).toString('utf8');
+        for (const name of asset.originalFileNames) sheets.set(resolve(config.root, name), text);
+      } else if (!emitted.has(asset.fileName)) {
+        emitted.set(
+          asset.fileName,
+          context.emitFile({ type: 'asset', fileName: asset.fileName, source: asset.source }),
+        );
+      }
+    }
+    return sheets;
+  }
+
+  async function emit(context: SheetContext, requests: Iterable<RegisteredStyleRequest>) {
+    const edges = [...requests].filter((request) => !records.has(request.moduleId));
+    const files = [...new Set(edges.map((edge) => edge.file))].filter(
+      (file) => !compiled.has(file),
+    );
+    if (files.length) {
+      const batch = compile(context, files);
+      for (const file of files) compiled.set(file, batch);
+    }
+    await Promise.all(
+      edges.map(async (request) => {
+        const text = (await compiled.get(request.file))?.get(request.file);
+        if (text === undefined) {
+          throw buildError(
+            ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
+            `Missing compiled stylesheet: ${request.file}`,
+          );
+        }
+        const css = scopeEdgeCss(request, text);
+        const fileName = styleAssetFileName(css);
+        records.set(request.moduleId, { fileName, hash: styleAssetHash(css) });
+        if (!emitted.has(fileName))
+          emitted.set(fileName, context.emitFile({ type: 'asset', fileName, source: css }));
+      }),
+    );
+  }
+
   return {
     name: 'open:style-assets',
     enforce: 'pre',
-    // A style-asset GRAPH id (`\0oe-style-asset:<b64>.js`) is resolved to itself so
-    // its `load` below can answer it. Without this arm the id is an unresolvable
-    // import — measured as a 404 on the dev document as soon as a generated module
-    // imported one directly (the dev live-sheet channel does exactly that).
-    resolveId(source: string, importer?: string) {
+    configResolved(resolved) {
+      config = resolved;
+    },
+    resolveId(source, importer) {
       if (styleAssetRegistryKey(source) !== undefined) return source;
       return styleEdgeResolveId(buildStyles(styleContext), source, importer);
     },
     async load(id) {
       const request = loadStyleRequest(buildStyles(styleContext), id);
       if (!request) return null;
-      // One emission operation, shared with the discovery pass (below).
-      const { referenceId } = await emitStyleAsset(this, request, records, emitted);
-      return fetchSheetAdapterModule(referenceId);
+      await emit(this, [request]);
+      return fetchSheetAdapterModule(emitted.get(records.get(request.moduleId)!.fileName)!);
     },
-    emit: (context: StyleAssetEmitContext, request: RegisteredStyleRequest) =>
-      emitStyleAsset(context, request, records, emitted),
-
-    /**
-     * Vite's CSS processing emits the files a sheet references (an image, a
-     * font) and leaves its own `__VITE_ASSET__<referenceId>__` placeholder in
-     * the text. Vite resolves those placeholders for the CSS it generates per
-     * chunk; an asset this protocol emits is outside that pass, so the same
-     * resolution runs here — with the same public API Vite uses
-     * (`getFileName`: the bundler's own file-name mapping, never a second
-     * hashing algorithm) and the same base rule Vite applies to CSS assets.
-     *
-     * The placeholder embeds the referenced file's own content hash, so the
-     * sheet's file name (computed from the pre-resolution text) stays a
-     * faithful content address: two different referenced assets can never
-     * produce one sheet name.
-     */
-    generateBundle(_options, bundle) {
-      const base = this.environment.config.base;
-      for (const [fileName, output] of Object.entries(bundle)) {
-        if (output.type !== 'asset' || !fileName.endsWith('.css')) continue;
-        const css =
-          typeof output.source === 'string'
-            ? output.source
-            : Buffer.from(output.source).toString('utf8');
-        if (!css.includes(ASSET_PLACEHOLDER_PREFIX)) continue;
-        output.source = css.replace(
-          assetPlaceholderRE,
-          (_match, referenceId: string, postfix = '') =>
-            encodeURI(cssAssetUrl(base, fileName, this.getFileName(referenceId) + postfix)),
-        );
-      }
-    },
+    emit,
   };
-};
-
-async function emitStyleAsset(
-  context: StyleAssetEmitContext,
-  request: RegisteredStyleRequest,
-  records: Map<string, StyleAssetRecord>,
-  emitted: Map<string, string>,
-): Promise<{ css: string; fileName: string; referenceId: string }> {
-  const css = await readEdgeCss(context, request);
-  const hash = styleAssetHash(css);
-  const fileName = styleAssetFileName(css);
-  records.set(request.moduleId, { fileName, hash });
-  let referenceId = emitted.get(fileName);
-  if (referenceId === undefined) {
-    referenceId = context.emitFile({ type: 'asset', fileName, source: css });
-    emitted.set(fileName, referenceId);
-  }
-  return { css, fileName, referenceId };
 }
-
-/** Whether `candidate` lives inside `root` (the project whose sheets this build owns). */
-export function withinRoot(candidate: string, root: string): boolean {
-  const base = root.endsWith('/') ? root : `${root}/`;
-  return candidate === root || candidate.startsWith(base);
-}
-
-/** Vite's asset reference placeholder, as its CSS text carries it. */
-const ASSET_PLACEHOLDER_PREFIX = '__VITE_ASSET__';
-const assetPlaceholderRE = /__VITE_ASSET__([\w$]+)__(?:\$_(.*?)__)?/g;
 
 /**
  * The URL a CSS asset gives a file the build emitted, following Vite's own CSS

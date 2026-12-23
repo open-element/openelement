@@ -245,7 +245,7 @@ export function deriveDependencies(
   // materialized as a dependency in the packed artifact. This includes
   // `@preact/signals-core`: it is the current sole signal implementation and
   // stays in `dependencies` (replaceable in the future — product source never
-  // imports it directly, see tools/repo/check-esm-boundary.ts).
+  // imports it directly).
   for (const specifier of sourceSpecifiers) {
     const value = rootImports[specifier];
     if (typeof value !== 'string') continue;

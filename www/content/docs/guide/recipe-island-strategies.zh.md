@@ -20,7 +20,7 @@ export const openElement = defineIslandConfig({ hydrate: 'visible', ssr: true, d
 
 - `load`——首屏关键控件：导航、搜索、主题。尽早导入并升级。
 - `idle`——交互但非关键：计数器、表单、选项卡。调度到空闲时机执行；实际时机受调度器的 fallback 影响（idle 回调、动画帧或固定超时）。
-- `visible`——首屏之下的分量：评论、图表、嵌入。IntersectionObserver 到视口附近才放行拉取。
+- `visible`——首屏之下的分量：评论、图表、嵌入。任一实例接近视口就会触发该标签的模块导入。如果每个实例都要等到可见时才执行高成本操作，例如启动图表动画，请在组件内单独观察可见性。
 - `media`——按能力开关的分量：在 island 的 `media` 字段声明媒体查询，查询命中时才拉取。
 - `only`——无法产出可靠 DSD 的纯浏览器组件（canvas、媒体、WebGL）。服务端只输出宿主标签与序列化 props；跳过 SSR。
 - `none`——纯 SSR：服务端照常序列化该组件，但构建永不发射它的 chunk。适用于只交付服务端 HTML 的组件。

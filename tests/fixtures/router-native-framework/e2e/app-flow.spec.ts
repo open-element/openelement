@@ -192,7 +192,9 @@ test.describe('create flow (JS on)', () => {
   }) => {
     let releaseClient!: () => void;
     const clientHeld = new Promise<void>((resolve) => (releaseClient = resolve));
-    await page.route('**/client/islands/client.js', async (route) => {
+    const entry = '**/client/islands/client-*.js';
+    const requested = page.waitForRequest(entry);
+    await page.route(entry, async (route) => {
       await clientHeld;
       await route.continue();
     });
@@ -202,6 +204,7 @@ test.describe('create flow (JS on)', () => {
     const title = page.locator('notes-new #title');
     const ssrTitle = await title.evaluateHandle((field) => field);
     try {
+      await requested;
       expect(await page.evaluate(() => customElements.get('notes-new') === undefined)).toBe(true);
       await expect(host).toHaveAttribute('data-oe-prop-seed');
       await expect(title).toHaveJSProperty('defaultValue', '');

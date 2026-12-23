@@ -29,11 +29,11 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
 
   switch (mw.kind) {
     case 'requestId':
-      lines.push("app.use('*', __requestId())");
+      lines.push("app.useHono('*', __requestId())");
       break;
 
     case 'logger':
-      lines.push("app.use('*', __logger())");
+      lines.push("app.useHono('*', __logger())");
       break;
 
     case 'cors': {
@@ -53,10 +53,12 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
             corsOriginModule,
           )};`,
         );
-        lines.push(`app.use('*', __cors({ origin: __cors_origin_module.default, ${CORS_ALLOW} }))`);
+        lines.push(
+          `app.useHono('*', __cors({ origin: __cors_origin_module.default, ${CORS_ALLOW} }))`,
+        );
       } else if (corsOrigin !== undefined) {
         const originStr = renderCorsOrigin(corsOrigin);
-        lines.push(`app.use('*', __cors({ origin: ${originStr}, ${CORS_ALLOW} }))`);
+        lines.push(`app.useHono('*', __cors({ origin: ${originStr}, ${CORS_ALLOW} }))`);
       } else {
         // #1411: the advisory is a production concern, so the dev server
         // (warnOnDefaultCors: false) generates the same handler silently.
@@ -70,7 +72,7 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
               'cross-origin access.',
           );
         }
-        lines.push("app.use('*', __cors({ origin: (origin) => {");
+        lines.push("app.useHono('*', __cors({ origin: (origin) => {");
         lines.push(
           '  if (origin && /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(origin)) return origin',
         );
@@ -82,7 +84,7 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
     }
 
     case 'securityHeaders':
-      lines.push("app.use('*', __secureHeaders())");
+      lines.push("app.useHono('*', __secureHeaders())");
       break;
 
     case 'csp': {

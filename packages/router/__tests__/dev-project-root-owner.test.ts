@@ -197,3 +197,22 @@ test('rapid edits refresh each nested MDX route outside cwd', async () => {
     expect(edited.body).toContain('Edited ' + slug + ' page.');
   }
 });
+
+test('a broken definePage edit reports the build diagnostic and recovers without restarting', async () => {
+  const file = join(FIXTURE_DIR, 'app/routes/index.tsx');
+  writeFileSync(
+    file,
+    `import {definePage} from '@openelement/router';
+ export default definePage(() => <main>broken</main>);`,
+  );
+  try {
+    await expect
+      .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
+      .toContain('OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION');
+  } finally {
+    writeFileSync(file, INDEX_PAGE);
+  }
+  await expect
+    .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
+    .toContain('the project-root page rendered');
+});

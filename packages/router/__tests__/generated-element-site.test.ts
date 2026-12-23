@@ -25,7 +25,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { transformIslandSource } from '@openelement/element/build-utils';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
 import { fileToTagName } from '../src/vite/internal/ssg/index.ts';
@@ -99,12 +99,6 @@ async function transformCapturing(
   }
   return { result, diagnostics };
 }
-
-const roots: string[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
 
 function devHost(options: { islandsDir?: string; viteRoot?: string } = {}) {
   const state = createOpenPluginState({
@@ -280,17 +274,18 @@ describe('RK-02-MDX .mdx route tag: resolved root, never process.cwd()', () => {
 });
 
 describe('M09-1b router dev host', () => {
-  const root = mkdtempSync(join(tmpdir(), 'oe-m09-1b-dev-'));
-  roots.push(root);
-  const islandFile = join(root, 'app/islands/dev-card.tsx');
-  const islandId = '/proj/app/islands/dev-card.tsx';
+  function createIsland() {
+    const root = mkdtempSync(join(tmpdir(), 'oe-m09-1b-dev-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const islandFile = join(root, 'app/islands/dev-card.tsx');
+    mkdirSync(join(root, 'app/islands'), { recursive: true });
+    writeFileSync(islandFile, PROFILE);
+    return { root, islandFile };
+  }
 
   test('emits the generated class for an admitted island', async () => {
     const { hooks } = devHost({ viteRoot: '/proj' });
-    mkdirSync(join(root, 'app/islands'), { recursive: true });
-    writeFileSync(islandFile, PROFILE);
-
-    const id = join(root, 'app/islands/dev-card.tsx');
+    const { islandFile: id } = createIsland();
     const { result } = await transformCapturing(hooks, PROFILE, id);
     expect(result).not.toBeNull();
     expect(result!.code).toContain('createGeneratedElementClass');
@@ -380,10 +375,9 @@ export default DevCard;
   });
 
   test('HMR treats a changed generated module as a full reload, not a class edit', async () => {
+    const { root, islandFile } = createIsland();
     const { hooks } = devHost({ viteRoot: root });
-    mkdirSync(join(root, 'app/islands'), { recursive: true });
-    writeFileSync(islandFile, PROFILE);
-    const id = islandId.replace('/proj', root);
+    const id = islandFile;
     expect(await transform(hooks, PROFILE, id)).not.toBeNull();
 
     const reloads: string[] = [];

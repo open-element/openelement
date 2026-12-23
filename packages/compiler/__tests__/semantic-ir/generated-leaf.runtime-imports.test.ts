@@ -38,7 +38,9 @@ test.each([
   expect(result.diagnostics).toEqual([]);
   expect(runtimeImport(result.module!)).toBe(runtimeImport(baseline.module!));
   expect(result.hostFeatures?.ledger).toBe(false);
-  expect(result.module).toContain('bindings: __oe_host.bindings, propDeps: [] };');
+  expect(result.module).toContain(
+    'bindings: __oe_host.bindings, propDeps: [], retained: __oe_host.retained };',
+  );
   expect(result.module).not.toMatch(
     /^function __oe_(?:bindPropWrites|matchListEntries|indexListEntries)\(/m,
   );
@@ -51,7 +53,9 @@ test('authored property and method names cannot request generated capabilities',
   }`);
   expect(result.diagnostics).toEqual([]);
   expect(runtimeImport(result.module!)).not.toContain('reconcileEachEntries');
-  expect(result.module).toContain('bindings: __oe_host.bindings, propDeps: [] };');
+  expect(result.module).toContain(
+    'bindings: __oe_host.bindings, propDeps: [], retained: __oe_host.retained };',
+  );
 });
 
 test('compiler-generated keyed placement and component refs request their capabilities', () => {
@@ -67,7 +71,9 @@ test('compiler-generated keyed placement and component refs request their capabi
   expect(result.diagnostics).toEqual([]);
   expect(runtimeImport(result.module!)).toContain('reconcileEachEntries');
   expect(result.module).toContain('function __oe_matchListEntries(');
-  expect(result.module).toContain('propDeps: [], propDepsFor: __oe_host.propDepsFor };');
+  expect(result.module).toContain(
+    'propDeps: [], propDepsFor: __oe_host.propDepsFor, retained: __oe_host.retained };',
+  );
   expect(result.module).toContain('.propDepsFor?.child([["text", [label], []]])');
 });
 

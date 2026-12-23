@@ -206,11 +206,9 @@ export function assertValidUserConfig(value: unknown): asserts value is OpenElem
     assertStringKey('i18n.defaultLocale', i18n.defaultLocale);
   }
 
-  // `viewTransition` and `speculation` widen from boolean to object with the
-  // feature that needs it; accepting an object today would let a config that
-  // no build reads pass validation.
   if (viewTransition !== undefined) assertBooleanKey('viewTransition', viewTransition);
-  if (speculation !== undefined) assertBooleanKey('speculation', speculation);
+  if (speculation !== undefined && typeof speculation !== 'boolean' && speculation !== 'headers')
+    throw typeError('speculation', 'a boolean or "headers"', speculation);
   for (const [name, options, keys] of [
     ['tailwind', tailwind, OPEN_ELEMENT_TAILWIND_KEYS],
     ['unocss', unocss, OPEN_ELEMENT_UNOCSS_KEYS],

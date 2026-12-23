@@ -8,20 +8,20 @@
  * link collection, and the structured-data (JSON-LD) documents the native
  * serializer emits into <head>.
  *
- * Boundaries of this seam:
- * - Pure resolution only. It never fetches, caches, reads a global request,
- *   or schedules loaders, so the same inputs always produce the same document
- *   and no cross-request data can flow through it.
- * - Response plumbing (status, headers, redirects) stays in the loader/action
- *   outcome channel; this module resolves document *meaning* only.
- * - No Vite or build-tool imports. Framework Mode surface: the module's only
- *   dependencies are the router authoring types, the neutral head-safety
- *   predicates, and the neutral client-script loading descriptors
- *   (loading/module/nonce.ts), and those use @openelement/element's
- *   trusted-HTML contract (escape/attribute rules) rather than a second copy
- *   of it. The resolved Document is the contract the serializer consumes.
+ * resolvePageDocument is pure. The explicit HTTP handler composes the shared
+ * page projection and document resolver per request. The application owns
+ * serialization of its template and any response returned by its loader.
+ * Neither path starts a build or loads a Native renderer.
  */
 
+import { DANGEROUS_KEYS } from '@openelement/protocol/forbidden-sinks';
+import {
+  createPagePropsRuntime,
+  readFunctionPageRender,
+  routeMeta,
+} from './internal/page-render.ts';
+import type { HttpHandler, HttpRouteContext } from './http.ts';
+import type { FunctionPageComponent } from './authoring-page.ts';
 import type {
   PageHead,
   PageHeadResolver,
@@ -301,5 +301,93 @@ export function resolvePageDocument(
     ...(canonical !== undefined ? { canonical } : {}),
     ...(normalizedAlternates !== undefined ? { alternates: normalizedAlternates } : {}),
     links,
+  };
+}
+
+/**
+ * Request-time renderer for a function page. The returned handler is
+ * framework-neutral: `(request, route) => Response`. Register it directly on
+ * a plain WinterCG host (for example `createRouteMiddleware`) or wrap it with
+ * `toHonoHandler` from `@openelement/router/hono` for a Hono route. Layouts
+ * are listed outermost first.
+ */
+export interface PageHandlerOptions<Data> {
+  /** Same-origin module URL for this page. The renderer receives it in document.clientScripts. */
+  client?: string;
+  /**
+   * Return a complete response to skip page rendering, including redirects.
+   * The host supplies the route context (`params`, `url`, `searchParams`);
+   * `toHonoHandler` derives it from the Hono context. The loader receives the
+   * raw `Request` first.
+   */
+  load?: (request: Request, route: HttpRouteContext) => Data | Response | Promise<Data | Response>;
+  /** Each layout receives its child as a renderer-owned value, before serialization. */
+  layouts?: readonly ((child: unknown, context: PagePropsContext<Data>) => unknown)[];
+  /** Serialize the final view and resolved head as an HTML document. */
+  render: (
+    view: unknown,
+    document: ResolvedDocument,
+    context: PagePropsContext<Data>,
+  ) => BodyInit | Promise<BodyInit>;
+}
+
+/**
+ * Bind a definePage function to a framework-neutral request handler without
+ * stringifying its template. The returned value is an ordinary
+ * `(request, route) => Response` function: register it on a plain WinterCG
+ * route or middleware host, or adapt it with `toHonoHandler` when the host
+ * is Hono. Routing, middleware, `notFound` and cache headers remain the
+ * host's own.
+ */
+export function createPageHandler<Data = unknown>(
+  page: FunctionPageComponent<Data>,
+  options: PageHandlerOptions<Data>,
+): HttpHandler {
+  const descriptor = page.openElementPage;
+  const { client } = options;
+  if (
+    client !== undefined &&
+    (typeof client !== 'string' || !/^\/[^/]/.test(client) || /[\\\s]/.test(client))
+  )
+    fail('Expected a root-relative page client module URL.');
+  const scripts = client === undefined ? undefined : [{ type: 'module', src: client }];
+  const module = { default: page };
+  const projection = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS });
+  const layouts = descriptor.route?.layout === false ? [] : (options.layouts ?? []).toReversed();
+  return async (request, route) => {
+    const context: PagePropsContext<Data> & Record<string, unknown> = {
+      request,
+      params: route.params,
+      data: undefined,
+      actionData: undefined,
+      route: { path: route.url.pathname },
+      meta: routeMeta(module),
+    };
+    let view: unknown;
+    let status = 200;
+    try {
+      const data = await options.load?.(request, route);
+      if (data instanceof Response) return data;
+      context.data = data;
+      view = await readFunctionPageRender(descriptor, projection.pageProps(module, context));
+    } catch (error) {
+      if (!descriptor.error || request.signal.aborted) throw error;
+      status = 500;
+      view = await readFunctionPageRender(
+        descriptor,
+        projection.pageErrorProps(module, error, context),
+      );
+    }
+    if (view instanceof Response) return view;
+    for (const layout of layouts) {
+      view = await layout(view, context);
+      if (view instanceof Response) return view;
+    }
+    const head = typeof descriptor.head === 'function' ? descriptor.head(context) : descriptor.head;
+    const document = resolvePageDocument(head, context, scripts);
+    return new Response(await options.render(view, document, context), {
+      status,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
   };
 }

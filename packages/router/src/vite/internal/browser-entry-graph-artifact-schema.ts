@@ -92,6 +92,7 @@ export const LEAF_SURFACE_RELATIVE_MODULES = [
   'src/internal/compiled/runtime/bindings.ts',
   'src/internal/compiled/runtime/markers.ts',
   'src/internal/compiled/runtime/claim-invariants.ts',
+  'src/internal/compiled/runtime/claim-markers.ts',
   'src/internal/compiled/runtime/lineage.ts',
   'src/internal/compiled/runtime/observability.ts',
   'src/internal/compiled/runtime/static-sibling-ranges.ts',

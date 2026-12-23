@@ -26,6 +26,7 @@ export type MountNodeDispatcher = (
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   context?: ElementContext,
+  controlledSelect?: boolean,
 ) => void;
 
 let dispatcher: MountNodeDispatcher | undefined;

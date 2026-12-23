@@ -108,6 +108,7 @@ interface ClaimEmission {
   readonly diagnostics: readonly IrDiagnostic[];
   readonly segments: readonly EmissionSegment[];
   readonly placements: readonly ExpressionPlacement[];
+  readonly usesRetainedNodes?: boolean;
   readonly usesPropSelector?: boolean;
 }
 
@@ -375,6 +376,7 @@ export function emitClaimFunction(
   const shift = fragmentLineCount(prologue);
   return {
     lines: [...prologue, ...state.lines, '}', ''],
+    usesRetainedNodes: !!state.usesRetainedNodes,
     usesPropSelector: state.usesPropSelector,
     diagnostics: [],
     segments: shiftGeneratedLines(state.segments, shift),

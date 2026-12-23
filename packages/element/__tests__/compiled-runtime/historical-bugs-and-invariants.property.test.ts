@@ -38,11 +38,11 @@ import {
   beginClaimNamespacePass,
   type DeclaredStaticAttribute,
   endClaimNamespacePass,
-  entrySeedMismatch,
   HTML_NAMESPACE,
   liveStaticAttributeSeed,
   staticAttributeSeedMismatch,
 } from '../../src/internal/compiled/runtime/claim-invariants.ts';
+import { entrySeedMismatch } from '../../src/internal/compiled/runtime/claim-markers.ts';
 import {
   type EachReconcileEntryView,
   longestIncreasingStablePositions,
@@ -589,6 +589,25 @@ describe('4. staticAttributeSeedMismatch & assertElementInHtmlNamespace Equivale
       },
     } as unknown as Element;
   }
+
+  test('dynamic names fold only ASCII letters on both sides of the comparison', () => {
+    const el = makeAttrElement([
+      { name: 'DATA-Row', value: '1' },
+      { name: 'data-Ä', value: 'keep' },
+      { name: 'data-id', value: '2' },
+      { name: 'data-ids', value: '3' },
+    ]);
+    const dynamic = ['data-rOW', 'data-ä', 'DATA-ID'];
+    const expected = [
+      { name: 'data-Ä', value: 'keep' },
+      { name: 'data-ids', value: '3' },
+    ];
+    expect(liveStaticAttributeSeed(el, dynamic)).toEqual(expected);
+    expect(staticAttributeSeedMismatch(el, expected, dynamic)).toBeNull();
+    expect(staticAttributeSeedMismatch(el, expected.slice(1), dynamic)).toBe(
+      'static attribute seed count is 2, declared 1',
+    );
+  });
 
   test('Property (seed=0x735749b1, 220 runs): zero-alloc staticAttributeSeedMismatch agrees 100% with liveStaticAttributeSeed reference', () => {
     const staticPool = 'id|class|data-Mixed|aria-Label|role|tabIndex|hidden'.split('|');

@@ -172,8 +172,9 @@ export function createClaimSuite(label: string) {
     async teardownSuite(): Promise<void> {
       await browser?.close();
     },
-    async newPage(fixture: CompiledFixture): Promise<Page> {
+    async newPage(fixture?: CompiledFixture): Promise<Page> {
       const page = await browser.newPage();
+      if (!fixture) return page;
       try {
         await page.addScriptTag({ content: runtime });
         await page.addScriptTag({ content: browserHarnessModule(fixture.module) });

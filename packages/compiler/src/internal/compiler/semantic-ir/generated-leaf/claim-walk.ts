@@ -16,6 +16,9 @@
  * `claim-walk-contract.ts` for the seam.
  */
 
+import { emitFormSetter, formValue, optionDependencies } from './form-value.ts';
+import { svgLocalName } from '../../semantic-core/svg-names.ts';
+import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
 import { runtimeSignalTracking } from './runtime-signal-slot.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
@@ -32,9 +35,8 @@ import {
   type ElementContext,
   elementContext,
   namespaceCode,
-  svgLocalName,
   childContext,
-  staticElementDirectory,
+  staticChildDirectory,
 } from './structure-directory.ts';
 import { clientOnlyAttributeAdmitted, emitClientOnlyInstall } from './mount-emission.ts';
 import {
@@ -70,6 +72,7 @@ export function emitClaimInto(
   parentExpr: string,
   collect: boolean,
   context: ElementContext = 'html',
+  controlledSelect = false,
 ): void {
   const list = state.emitTextBoundaries ? normalizeTextRuns(nodes) : nodes;
   list.forEach((node, index) => {
@@ -80,7 +83,7 @@ export function emitClaimInto(
       return;
     }
     if (node.kind === 'list') {
-      handlers.list(state, node, cursor, here, records, phase2, adopt, context);
+      handlers.list(state, node, cursor, here, records, phase2, adopt, context, controlledSelect);
       return;
     }
     if (node.kind === 'fragment') {
@@ -97,6 +100,7 @@ export function emitClaimInto(
         parentExpr,
         collect,
         context,
+        controlledSelect,
       );
       return;
     }
@@ -130,27 +134,25 @@ export function emitClaimInto(
       const ordinal = textOrdinal(state, node);
       if (ordinal === null) return;
       const start = nextName(state, 'textStart');
-      emitClaimTake(state, cursor, start, `${here}/text-start`, node.span);
+      // The marker assertion also rejects missing nodes. Advance the cursor
+      // once, after validating the complete optional-text span.
+      push(state, `const ${start} = ${cursor}.node;`);
       push(
         state,
         `${state.helpers.use('assertTextSlotMarker')}(${start}, ${ordinal}, false, ${JSON.stringify(`${here}/text-start`)}${originArgs(node.span, state)});`,
         node.span,
       );
       const slotText = nextName(state, 'slotText');
-      push(state, `let ${slotText} = null;`);
-      const maybeText = nextName(state, 'maybeText');
-      push(state, `const ${maybeText} = ${cursor}.node;`);
-      push(state, `if (${maybeText} !== null && ${maybeText}.nodeType === 3) {`);
-      push(state, `  ${slotText} = ${maybeText};`);
-      push(state, `  ${cursor}.node = ${maybeText}.nextSibling;`);
-      push(state, `}`);
       const end = nextName(state, 'textEnd');
-      emitClaimTake(state, cursor, end, `${here}/text-end`, node.span);
+      push(state, `let ${end} = ${start}.nextSibling;`);
+      push(state, `let ${slotText} = ${end}?.nodeType === 3 ? ${end} : null;`);
+      push(state, `if (${slotText} !== null) ${end} = ${slotText}.nextSibling;`);
       push(
         state,
         `${state.helpers.use('assertTextSlotMarker')}(${end}, ${ordinal}, true, ${JSON.stringify(`${here}/text-end`)}${originArgs(node.span, state)});`,
         node.span,
       );
+      push(state, `${cursor}.node = ${end}.nextSibling;`);
       adopt(start);
       adoptIf(slotText, `${slotText} !== null`);
       adopt(end);
@@ -190,6 +192,16 @@ export function emitClaimInto(
           : (current === 'inherited' || current === 'recipe') && adjusted !== tag
             ? `(${ns} === 1 ? ${adjusted} : ${tag})`
             : tag;
+      const valueAttr = formValue(node);
+      const textarea = node.tag === 'textarea' && !!valueAttr;
+      const controlledOption = controlledSelect && node.tag === 'option';
+      const seed =
+        valueAttr || controlledOption
+          ? node.attributes.filter(
+              (attr) =>
+                attr !== valueAttr && !(controlledOption && attr.name.toLowerCase() === 'selected'),
+            )
+          : node.attributes;
       const usedCompactEl =
         !isNestedHost &&
         tryEmitCompactElementClaim(
@@ -197,11 +209,12 @@ export function emitClaimInto(
           cursor,
           name,
           tagExpr,
-          node.attributes,
+          seed,
           ownNamespace,
-          node.children.length === 0,
+          !textarea && node.children.length === 0,
           here,
           node.span,
+          controlledOption,
         );
       if (!usedCompactEl) {
         emitClaimTake(state, cursor, name, here, node.span);
@@ -216,10 +229,39 @@ export function emitClaimInto(
         } else {
           emitClaimHtmlNamespace(state, name, here, node.span);
         }
-        emitClaimStaticAttributeSeed(state, name, node.attributes, here, node.span, isNestedHost);
+        emitClaimStaticAttributeSeed(
+          state,
+          name,
+          seed,
+          here,
+          node.span,
+          isNestedHost,
+          controlledOption,
+        );
       }
-      for (const attribute of node.attributes) {
-        if (attribute.kind === 'static') continue;
+      // Subscribe after the options so a refresh resolves against the updated list.
+      const afterOptions: Array<() => void> = [];
+      const options =
+        valueAttr && node.tag === 'select' ? optionDependencies(state, node, records) : [];
+      const setter =
+        valueAttr?.kind === 'dynamic' || options.length
+          ? emitFormSetter(state, node, name, true)
+          : undefined;
+      for (const attribute of valueAttr ? [...seed, valueAttr] : seed) {
+        const formSetter = attribute === valueAttr ? setter : undefined;
+        if (attribute.kind === 'static') {
+          if (formSetter)
+            afterOptions.push(() =>
+              emitClaimSlot(state, options, attribute.span, () =>
+                push(
+                  state,
+                  `${formSetter}(${quoteGeneratedJavaScriptValue(attribute.value)});`,
+                  attribute.span,
+                ),
+              ),
+            );
+          continue;
+        }
         if (attribute.kind === 'dynamic' && CONSUMED_ATTRIBUTE_CHANNELS.has(attribute.channel)) {
           continue;
         }
@@ -244,9 +286,12 @@ export function emitClaimInto(
           node.tag === 'input' &&
           attribute.channel === 'property' &&
           attribute.name === 'value';
-        const tracking = runtimeSignalTracking(state, slot.record, records, slot.dependencies);
+        const steps = formSetter && node.tag === 'select' ? afterOptions : phase2;
+        const dependencies =
+          formSetter && options.length ? [...slot.dependencies, ...options] : slot.dependencies;
+        const tracking = runtimeSignalTracking(state, slot.record, records, dependencies);
         if (tracking !== null) {
-          phase2.push(() =>
+          steps.push(() =>
             emitClaimRuntimeSignalSlot(
               state,
               slot,
@@ -260,7 +305,7 @@ export function emitClaimInto(
                   slot.record,
                   'claim',
                   value,
-                  inputValueClaim,
+                  formSetter ?? inputValueClaim,
                 ),
               adoptsInputValue,
               accessor,
@@ -268,10 +313,10 @@ export function emitClaimInto(
           );
           continue;
         }
-        phase2.push(() =>
+        steps.push(() =>
           emitClaimSlot(
             state,
-            slot.dependencies,
+            dependencies,
             span,
             (inputValueClaim) =>
               emitAttributeWrite(
@@ -281,13 +326,13 @@ export function emitClaimInto(
                 slot.record,
                 'claim',
                 undefined,
-                inputValueClaim,
+                formSetter ?? inputValueClaim,
               ),
             adoptsInputValue,
           ),
         );
       }
-      const ranges = current === 'html' ? staticElementDirectory(node.children) : null;
+      const ranges = current === 'html' ? staticChildDirectory(node) : null;
       const emitClaimChildren = (): void => {
         if (ranges !== null) {
           emitClaimedDirectory(state, name, ranges);
@@ -320,6 +365,7 @@ export function emitClaimInto(
           name,
           false,
           childContext(current, node.tag),
+          node.tag === 'select' ? !!valueAttr : controlledSelect,
         );
         emitClaimCursorEnd(state, childCursor, here, node.span);
         if (saved !== null) {
@@ -328,7 +374,14 @@ export function emitClaimInto(
           push(state, `} finally { __oe_claimCursor = ${saved}; }`);
         }
       };
-      if (isNestedHost && node.children.length === 0) {
+      if (textarea) {
+        emitClaimMismatch(
+          state,
+          `${name}.firstChild && (${name}.firstChild.nodeType !== 3 || ${name}.firstChild.nextSibling)`,
+          `unexpected textarea content at ${here}`,
+          node.span,
+        );
+      } else if (isNestedHost && node.children.length === 0) {
         // A childless nested host's interior is NOT the parent's to claim:
         //   - an expanded LIGHT-root child wrote its content as this element's
         //     children (`data-oe-light` is the ownership marker), so the child's
@@ -360,6 +413,7 @@ export function emitClaimInto(
       } else if (!usedCompactEl || node.children.length > 0) {
         emitClaimChildren();
       }
+      phase2.push(...afterOptions);
       adopt(name);
     }
   });

@@ -170,7 +170,7 @@ export default definePage(News);`,
 
   const serverUrl = pathToFileURL(join(root, 'dist/server/index.js')).href;
   const entry = (await import(serverUrl)) as {
-    default: (event: { req: Request }) => Promise<Response>;
+    default: (request: Request) => Promise<Response>;
     isRequestTimePath: (pathname: string) => boolean;
   };
   isRequestTimePath = entry.isRequestTimePath;

@@ -5,7 +5,8 @@
   "type": "module",
   "//": "The qualify harness runs on the node host (owner ruling 2026-10-03): scripts enter through node with type stripping.",
   "scripts": {
-    "smoke": "node qualify.ts",
+    "smoke": "pnpm --dir ../../../tools/release run pack:dry-run && node qualify.ts",
+    "smoke:packed": "node qualify.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

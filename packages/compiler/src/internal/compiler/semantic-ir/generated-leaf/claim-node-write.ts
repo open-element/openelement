@@ -17,7 +17,7 @@ import {
 import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification.ts';
 import { type EmitState } from './emission-state.ts';
 import { nextName, pushParts, push, type SpanLike, originArgs } from './emission-text.ts';
-import { SVG_NAMESPACE } from './emission-names.ts';
+import { MOUNT_HOST, SVG_NAMESPACE } from './emission-names.ts';
 import {
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
@@ -28,7 +28,7 @@ import {
   elementContext,
   namespaceCode,
   childContext,
-  staticElementDirectory,
+  staticChildDirectory,
 } from './structure-directory.ts';
 import { referencedRecipeIds } from './structure-emission-view.ts';
 
@@ -145,6 +145,7 @@ export function emitClaimHtmlNamespace(
 function formatStaticAttributeSeedArgs(
   state: EmitState,
   attributes: readonly FunctionModelAttribute[],
+  controlledOption: boolean,
 ): { readonly attrsExpr: string; readonly skipExpr: string } {
   const staticAttrs = attributes.filter((attribute) => attribute.kind === 'static');
   const dynamicNames = attributes
@@ -155,6 +156,7 @@ function formatStaticAttributeSeedArgs(
         !CLIENT_ONLY_ATTRIBUTE_CHANNELS.has(attribute.channel),
     )
     .map((attribute) => attribute.name);
+  if (controlledOption) dynamicNames.push('selected');
   const compact = state.claimCompact;
   let attrsExpr: string;
   if (staticAttrs.length === 0 && compact !== undefined) {
@@ -182,15 +184,6 @@ function formatStaticAttributeSeedArgs(
 }
 
 /**
- * Static attribute seed: the live attributes, with dynamic slot names removed,
- * must equal the declared static attributes in value and order. Names are
- * compared after HTML ASCII case folding: the claim path requires the HTML
- * namespace and the DOM exposes HTML attribute names lowercased, so both the
- * live and the declared names are folded before the name comparison. On a
- * fully static element the skip set is empty, which is the directory rule.
- * Dynamic slot values are claim writes after this check, not part of the seed.
- */
-/**
  * Static attribute seed: emit one call into the runtime predicate. The rule
  * itself (ordered exact set, HTML case-folded names, exact values) lives in
  * `claim-invariants.ts` and is shared with the directory consumer; the
@@ -211,14 +204,26 @@ export function emitClaimStaticAttributeSeed(
    * fact decides the exemption; an intrinsic element keeps the strict rule.
    */
   nestedHost = false,
+  controlledOption = false,
 ): void {
-  const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
+  const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(
+    state,
+    attributes,
+    controlledOption,
+  );
+  // Listener-appended attributes are not detectable for imperative listeners,
+  // so every claimed element passes the retained roots and lets the runtime's
+  // containment predicate decide. Nested custom-element hosts keep their own
+  // host-aware assertion and do not take this argument.
+  const retained = !nestedHost;
+  if (retained) state.usesRetainedNodes = true;
+  const origin = originArgs(anchor, state) || (retained ? ', void 0' : '');
   const assertion = nestedHost
     ? 'assertNestedHostStaticAttributeSeed'
     : 'assertStaticAttributeSeed';
   push(
     state,
-    `${state.helpers.use(assertion)}(${elementVar}, ${attrsExpr}, ${JSON.stringify(where)}, ${skipExpr}${originArgs(anchor, state)});`,
+    `${state.helpers.use(assertion)}(${elementVar}, ${attrsExpr}, ${JSON.stringify(where)}, ${skipExpr}${origin}${retained ? `, ${MOUNT_HOST}.retained` : ''});`,
   );
 }
 
@@ -241,6 +246,7 @@ export function tryEmitCompactElementClaim(
   emptyChildren: boolean,
   where: string,
   anchor?: SpanLike,
+  controlledOption = false,
 ): boolean {
   const compact = state.claimCompact;
   if (compact === undefined || (anchor !== undefined && anchor.file !== compact.file)) {
@@ -251,14 +257,19 @@ export function tryEmitCompactElementClaim(
   if (namespace === 'svg') compact.usedSvg = true;
   if (namespace === 'html-in-svg' || namespace === 'inherited' || namespace === 'recipe')
     compact.usedHtmlInSvg = true;
+  state.usesRetainedNodes = true;
   const namespaceArg =
-    namespace === undefined ? '' : `, ${namespaceCode(namespace, state.hostVar)}`;
-  const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
+    namespace === undefined ? ', 0' : `, ${namespaceCode(namespace, state.hostVar)}`;
+  const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(
+    state,
+    attributes,
+    controlledOption,
+  );
   const line = anchor?.line ?? 0;
   const column = anchor?.column ?? 0;
   push(
     state,
-    `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg});`,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg}, ${MOUNT_HOST}.retained);`,
     anchor,
   );
   return true;
@@ -276,7 +287,7 @@ export function hasMultipleClaimElements(
       if (node.kind === 'element') {
         if (!node.tag.includes('-')) count++;
         const current = elementContext(context, node.tag);
-        if (current !== 'html' || staticElementDirectory(node.children) === null) {
+        if (current !== 'html' || staticChildDirectory(node) === null) {
           visit(node.children, childContext(current, node.tag));
         }
       } else if (node.kind === 'fragment') {
@@ -324,14 +335,14 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
       : htmlCheck;
     const assertSeed = state.helpers.use('assertStaticAttributeSeed');
     lines.push(
-      `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${own ? ', ns' : ''}) {`,
+      `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${state.usesRetainedNodes ? ', ns, retained' : own ? ', ns' : ''}) {`,
       '    const el = cursor.node;',
       `    const origin = line === 0 ? ${state.helpers.global('undefined')} : { file: __oe_file, line, column };`,
       `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,
       '    cursor.node = el.nextSibling;',
       `    if (el.nodeType !== 1 || ${claimedLocalName(state, 'el', own ? 'ns' : '')} !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
       `    ${namespaceCheck}`,
-      `    ${assertSeed}(el, attrs, where, skip, origin);`,
+      `    ${assertSeed}(el, attrs, where, skip, origin${state.usesRetainedNodes ? ', retained' : ''});`,
       `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where, origin);`,
       '    return el;',
       '  }',

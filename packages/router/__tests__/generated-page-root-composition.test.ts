@@ -3,8 +3,9 @@
  * The successful forms share the recipe build, preview and Chromium through
  * generated-page-root-cases.ts. Every negative builds in its own app root.
  */
+import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { createBuildFixture, runBuild } from './composition-build-testlib.ts';
+import { createBuildFixture, runBuild, write } from './composition-build-testlib.ts';
 import {
   IMPORTED_PAGE_PROPS,
   writeComposingPage,
@@ -43,10 +44,10 @@ test('a conditional page-root composition fails closed with the coded no-produce
 
 test.each([
   {
-    label: 'bare CustomEvent',
+    label: 'an unknown event constructor in a native listener',
     firstLine: '',
     component:
-      'export default function Page() { return <button onClick={() => { globalThis.dispatchEvent(new CustomEvent("ready")); }}>ready</button>; }',
+      'export default function Page() { return <button onClick={() => { globalThis.dispatchEvent(new MissingEvent("ready")); }}>ready</button>; }',
     diagnostics: [{ code: 'OEC9043', line: 3, column: 95, message: 'unresolved identifier' }],
   },
   {
@@ -106,4 +107,24 @@ test.each([
   expect(result.output).not.toMatch(
     /light-no-producer|OE_ROUTE_SCAN_GENERATED_ELEMENT_PAGE_UNSUPPORTED/,
   );
+});
+
+test('an inline function page fails during route classification before SSR', async () => {
+  const app = await createApp('oe-page-function-');
+  await write(
+    join(app, 'app/routes/index.tsx'),
+    `import { definePage } from '@openelement/router';
+ export default definePage(function Home() { return <main>Hello</main>; });`,
+  );
+  const result = await runBuild(app, '--diagnostics=json');
+  const report = result.output.split('\n').find((line) => line.startsWith('{"format":'));
+  expect(result.code, result.output).toBe(1);
+  expect(report, result.output).toBeDefined();
+  expect(JSON.parse(report!).diagnostics).toContainEqual(
+    expect.objectContaining({
+      code: 'OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION',
+      message: expect.stringContaining('definePage(Page)'),
+    }),
+  );
+  expect(result.output).not.toMatch(/OE_SSG_STATIC_NON_200|Route render failed/);
 });

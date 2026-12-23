@@ -1,5 +1,6 @@
 /** Router CLI budget for adding a declared stylesheet to one island. */
 
+import { islandChunks } from './browser-entry-graph-testlib.ts';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -193,11 +194,8 @@ async function readClientAssetManifest(
   };
 }
 
-/** The chunk file name that carries one island tag, or undefined. */
-function islandChunkName(artifacts: ReadonlyMap<string, Buffer>, tag: string): string | undefined {
-  return [...artifacts.keys()].find((name) => name.startsWith(`island-${tag}-`));
-}
-
+let styledChunks: Map<string, string>;
+let plainChunks: Map<string, string>;
 let appDir: string;
 let styledBuild: { code: number; output: string };
 let plainBuild: { code: number; output: string };
@@ -220,6 +218,7 @@ beforeAll(async () => {
   styledBuild = await runBuild(appDir);
   expect(styledBuild.code, `styled fixture build failed:\n${styledBuild.output}`).toBe(0);
   styledArtifacts = await clientIslandArtifacts(appDir);
+  styledChunks = await islandChunks(appDir);
   styledCssAssets = await emittedCssAssets(appDir);
   styledCssBytes = new Map();
   for (const file of styledCssAssets) {
@@ -243,6 +242,7 @@ beforeAll(async () => {
   plainBuild = await runBuild(appDir);
   expect(plainBuild.code, `unstyled fixture build failed:\n${plainBuild.output}`).toBe(0);
   plainArtifacts = await clientIslandArtifacts(appDir);
+  plainChunks = await islandChunks(appDir);
   plainCssAssets = await emittedCssAssets(appDir);
   plainManifest = await readClientAssetManifest(appDir);
   plainHtml = await readFile(join(appDir, 'dist', 'index.html'), 'utf8');
@@ -292,7 +292,7 @@ test('without any styles declaration the document declares no marked link', () =
   expect(plainHtml.includes('data-oe-static-styles')).toBe(false);
 });
 
-test("a client-only island's styles declaration adds its sheet import — and nothing to the shared chunks", () => {
+test("a client-only island's stylesheet changes its module and the entry's import path only", () => {
   expect(plainBuild.code).toBe(0);
   expect(styledBuild.code).toBe(0);
   // 2026-11-20 (the `ssr: false` client style-adoption slice): the fixture's
@@ -304,8 +304,8 @@ test("a client-only island's styles declaration adds its sheet import — and no
   // pure build metadata: the same island rendered completely unstyled in the
   // browser. The declaration is still ONE fact — the emitted asset, the client
   // asset manifest entry and the server-side document link are untouched.
-  const styledIslandName = islandChunkName(styledArtifacts, STYLED_TAG);
-  const plainIslandName = islandChunkName(plainArtifacts, STYLED_TAG);
+  const styledIslandName = styledChunks.get(STYLED_TAG)?.split('/').at(-1);
+  const plainIslandName = plainChunks.get(STYLED_TAG)?.split('/').at(-1);
   expect(styledIslandName).toBeDefined();
   expect(plainIslandName).toBeDefined();
   expect(plainIslandName).not.toEqual(styledIslandName);
@@ -316,18 +316,29 @@ test("a client-only island's styles declaration adds its sheet import — and no
   const cssFile = styledCssAssets[0]!;
   expect(styledChunk).toContain(cssFile);
   expect(styledChunk).not.toContain('color:#010203');
-  // Every OTHER island and shared chunk stays byte-identical: the declaration
-  // adds work to the island that declares it, never to a sibling or the
-  // runtime.
+  // The external bootstrap imports this chunk by its content-addressed name.
+  // Only that path may change. Siblings and runtime chunks still match byte for byte.
+  expect(styledArtifacts.size).toBe(plainArtifacts.size);
+  const plainEntry = plainManifest.entry.split('/').at(-1)!;
+  const styledEntry = styledManifest.entry.split('/').at(-1)!;
+  expect(plainArtifacts.has(plainEntry)).toBe(true);
+  expect(styledEntry).not.toBe(plainEntry);
   for (const [name, bytes] of plainArtifacts) {
-    // Its activation façade carries Vite's hashed island import and preload edges.
-    if (name === plainIslandName || name.startsWith(`activate-${STYLED_TAG}-`)) continue;
+    if (name === plainIslandName) continue;
+    if (name === plainEntry) {
+      const entry = bytes.toString('utf8');
+      expect(entry).toContain(plainIslandName!);
+      expect(styledArtifacts.get(styledEntry)?.toString('utf8')).toBe(
+        entry.replaceAll(plainIslandName!, styledIslandName!),
+      );
+      continue;
+    }
     expect(styledArtifacts.has(name), `${name} must exist in the styled build`).toBe(true);
     expect(styledArtifacts.get(name)!.equals(bytes), `${name} must be byte-identical`).toBe(true);
   }
   // The unstyled sibling is the consumer-form instance of the same fact.
-  const styledPlainName = islandChunkName(styledArtifacts, PLAIN_TAG);
-  const plainPlainName = islandChunkName(plainArtifacts, PLAIN_TAG);
+  const styledPlainName = styledChunks.get(PLAIN_TAG)?.split('/').at(-1);
+  const plainPlainName = plainChunks.get(PLAIN_TAG)?.split('/').at(-1);
   expect(styledPlainName).toBeDefined();
   expect(plainPlainName).toEqual(styledPlainName);
   expect(plainArtifacts.get(plainPlainName!)!.equals(styledArtifacts.get(styledPlainName!)!)).toBe(

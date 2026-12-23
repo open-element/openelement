@@ -25,7 +25,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { gzipSync } from 'node:zlib';
-import type { BrowserEntryGraphArtifact } from '../../../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import { browserGraph, islandPattern } from './browser-graph.ts';
 
 const DIST = new URL('../dist/', import.meta.url);
 const CLIENT_ASSETS_DIR = new URL('client/assets/', DIST);
@@ -127,9 +127,7 @@ test.describe('with JavaScript disabled', () => {
   });
 });
 
-/** Read chunks until the accumulated text contains `needle`; return it. */
-
-const catalogueType = 'application/open-islands+json';
+const bootstrap = 'body > script[type="module"][src][data-oe-islands]';
 const lightProbeIslandTags = [
   'gen-light-probe',
   'light-probe-card',
@@ -139,10 +137,11 @@ const lightProbeIslandTags = [
   'semantics-probe',
 ] as const;
 
-test('one bootstrap consumes a route-local catalogue and replays a click before upgrade', async ({
+test('one external bootstrap selects route-local tags and replays a click before upgrade', async ({
   page,
   request,
 }, testInfo) => {
+  const graph = browserGraph();
   const requestedScripts = new Set<string>();
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
@@ -167,7 +166,7 @@ test('one bootstrap consumes a route-local catalogue and replays a click before 
   const requested = new Promise<void>((resolve) => {
     reached = resolve;
   });
-  await page.route('**/island-subpage-card-*.js', async (route) => {
+  await page.route(islandPattern('subpage-card'), async (route) => {
     reached();
     await blocked;
     await route.continue();
@@ -175,15 +174,14 @@ test('one bootstrap consumes a route-local catalogue and replays a click before 
 
   await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
   try {
-    const home = JSON.parse((await page.locator(`script[type="${catalogueType}"]`).textContent())!);
-    expect(home.map(([tag]: [string]) => tag)).toEqual([
-      'subpage-card',
-      'subpage-late',
-      'subpage-note',
-    ]);
+    await expect(page.locator('script:not([src])')).toHaveCount(0);
+    await expect(page.locator(bootstrap)).toHaveAttribute(
+      'data-oe-islands',
+      'subpage-card subpage-late subpage-note',
+    );
     const other = await request.get(`${BASE}/other`);
-    expect(await other.text()).toContain(`<script type="${catalogueType}">[["subpage-other"`);
-    expect(await other.text()).toContain(`src="${BASE}/client/islands/client.js"`);
+    expect(await other.text()).toContain('data-oe-islands="subpage-other"');
+    expect(await other.text()).toContain(`src="${BASE}/client/${graph.entry.chunkFile}"`);
     await requested;
     expect(await page.evaluate(() => customElements.get('subpage-card'))).toBeUndefined();
     await page.getByRole('button', { name: 'Show generated child' }).click();
@@ -196,9 +194,6 @@ test('one bootstrap consumes a route-local catalogue and replays a click before 
   await nested.click();
   await expect(page.getByRole('button', { name: 'Nested 1' })).toBeVisible();
   await Promise.all(pending);
-  const graph = JSON.parse(
-    readFileSync(new URL('client/.vite/oe-browser-entry-graph.json', DIST), 'utf8'),
-  ) as BrowserEntryGraphArtifact;
   const requestedChunks = graph.chunks.filter((chunk) =>
     requestedScripts.has(`${BASE}/client/${chunk.file}`),
   );
@@ -227,10 +222,14 @@ test('an opaque native module can append an island in its open root and receives
   page,
 }) => {
   await page.goto(`${BASE}/native`);
-  const catalogue = JSON.parse(
-    (await page.locator(`script[type="${catalogueType}"]`).textContent())!,
-  );
-  expect(catalogue.map(([tag]: [string]) => tag)).toEqual([
+  await expect(page.locator(bootstrap)).toHaveAttribute('data-oe-islands', '*');
+  const graph = browserGraph();
+  expect(
+    graph.islands
+      .filter((row) => row.activationChunkFile)
+      .map((row) => row.tag)
+      .sort(),
+  ).toEqual([
     ...lightProbeIslandTags,
     'subpage-card',
     'subpage-late',
@@ -251,7 +250,7 @@ test('a failed activation remains inert and a fresh navigation can load it', asy
     window.addEventListener('vite:preloadError', () => performance.mark('activation-error'));
   });
   let failures = 0;
-  await page.route('**/island-subpage-card-*.js', async (route) => {
+  await page.route(islandPattern('subpage-card'), async (route) => {
     failures++;
     await route.abort();
   });
@@ -267,7 +266,7 @@ test('a failed activation remains inert and a fresh navigation can load it', asy
   expect(await page.evaluate(() => customElements.get('subpage-card'))).toBeUndefined();
   expect(await page.getByText('carded').isVisible()).toBe(true);
   expect(failures).toEqual(1);
-  await page.unroute('**/island-subpage-card-*.js');
+  await page.unroute(islandPattern('subpage-card'));
   await page.reload();
   await page.waitForFunction(() => !!customElements.get('subpage-card'));
   await page.getByRole('button', { name: 'Show generated child' }).click();
@@ -275,9 +274,7 @@ test('a failed activation remains inert and a fresh navigation can load it', asy
 });
 
 test('a generated activation uses its original chunk and applies Vite CSS', async ({ page }) => {
-  const graph = JSON.parse(
-    readFileSync(new URL('client/.vite/oe-browser-entry-graph.json', DIST), 'utf8'),
-  ) as BrowserEntryGraphArtifact;
+  const graph = browserGraph();
   const island = graph.islands.find(({ tag }) => tag === 'subpage-styled')!;
   expect(island.activationChunkFile).toEqual(island.chunkFile);
   await page.goto(`${BASE}/styled-activation`);
@@ -290,7 +287,7 @@ test('trusted author markup can add the first island through a navigation URL', 
 }) => {
   await page.goto(`${BASE}/trusted-link`);
   await expect(page.locator('subpage-other')).toHaveCount(0);
-  await expect(page.locator(`script[type="${catalogueType}"]`)).toHaveCount(1);
+  await expect(page.locator(bootstrap)).toHaveCount(1);
   await page.getByRole('link', { name: 'Show the first island' }).click();
   const button = page.getByRole('button', { name: 'Other 0' });
   await expect(button).toBeVisible();

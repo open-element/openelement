@@ -19,6 +19,7 @@ test('/errors discovers every exported runtime error-code family', async () => {
     'OE_INVALID_TAG_NAME',
     'ROUTE_SCAN_ERROR',
     'OE_ROUTE_SCAN_AMBIGUOUS_PAGE_MODULE',
+    'OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION',
     'OE_ROUTE_STYLE_UNRESOLVED_IMPORT',
     'OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID',
     'SSR_RENDER_ERROR',

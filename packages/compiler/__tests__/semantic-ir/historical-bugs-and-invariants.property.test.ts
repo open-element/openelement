@@ -75,16 +75,11 @@ describe('expression lowering against the TypeScript transform and printer', () 
         })),
       check: ({ exprCode, rewritePropA }) => {
         const source = `function Probe(props) { return <div>{${exprCode}}</div>; }\n`;
-        const sf = ts.createSourceFile(
-          '/probe.tsx',
+        const { sourceFile: sf, syntaxDiagnostics } = typescriptParser.parseModule(
           source,
-          ts.ScriptTarget.ES2022,
-          true,
-          ts.ScriptKind.TSX,
+          '/probe.tsx',
         );
-        const parseDiags = (sf as unknown as { parseDiagnostics?: readonly unknown[] })
-          .parseDiagnostics;
-        if ((parseDiags ?? []).length > 0) return;
+        if (syntaxDiagnostics.length) return;
 
         let jsxExpr: ts.Expression | undefined;
         const findJsx = (n: ts.Node): void => {

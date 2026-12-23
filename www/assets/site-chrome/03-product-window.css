@@ -1,0 +1,678 @@
+/* 03-product-window.css — homepage product window: layer strip, live
+ * demo, source editor and controls, and its print rules.
+ *
+ * Part of the ordered site-chrome layer; www/assets/site-chrome.css
+ * imports the partials in cascade order.
+ */
+
+/* ─── Product window ───────────────────────────────────────────────────── */
+
+.page-home .home-window {
+  --home-syntax-keyword: var(--shiki-token-keyword);
+  --home-syntax-function: var(--shiki-token-function);
+  --home-syntax-constant: var(--shiki-token-constant);
+  --home-syntax-string: var(--shiki-token-string);
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--home-rule);
+  border-radius: 8px;
+  background: var(--site-panel);
+}
+
+.page-home .home-window-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.8rem clamp(0.8rem, 1.6vw, 1.25rem) 0;
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  line-height: 1.5;
+}
+
+.page-home .home-window-file {
+  color: var(--site-ink);
+  font-weight: 600;
+}
+
+.page-home .home-window-stamp {
+  color: var(--site-muted);
+}
+
+.page-home .home-window-body {
+  display: grid;
+  min-width: 0;
+  gap: 0.85rem;
+  padding: clamp(0.8rem, 1.6vw, 1.25rem);
+}
+
+.page-home .home-window-body > * {
+  min-width: 0;
+}
+
+/* Selection follows the strip's pressed state in the same frame. */
+.page-home .home-region {
+  transition: none;
+}
+
+.page-home .home-demo {
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  outline: 1px solid transparent;
+  outline-offset: 2px;
+}
+
+.page-home .home-demo-head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.page-home .home-demo-head-id {
+  display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+}
+
+.page-home .home-demo-label {
+  color: var(--site-ink);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  letter-spacing: 0.04em;
+}
+
+/* Both labels size the same cell so the button stays under the pointer
+   when the deferred counter upgrades, even in a wrapped phone header. */
+.page-home .home-demo-state {
+  display: inline-grid;
+  color: var(--site-ink);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  letter-spacing: 0.02em;
+}
+
+.page-home .home-demo-state > span,
+.page-home .home-demo-note > span {
+  grid-area: 1 / 1;
+}
+
+.page-home .home-demo-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+html[data-js] .home-demo:has(open-counter:not(:defined)) :is(.home-demo-live, .home-demo-server),
+.page-home .home-demo:has(open-counter:defined) .home-demo-loading {
+  visibility: hidden;
+}
+
+.page-home .home-demo-state-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--site-accent);
+}
+
+.page-home .home-demo-note {
+  display: inline-grid;
+  min-width: 0;
+  color: var(--site-muted);
+  font-size: var(--font-size-micro);
+  overflow-wrap: anywhere;
+}
+
+.page-home .home-dsd {
+  margin-top: 0.55rem;
+  padding-inline-start: 0.8rem;
+  border-inline-start: 1px solid var(--home-rule);
+}
+
+.page-home .home-dsd-tag {
+  display: block;
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+}
+
+.page-home .home-hydrate {
+  border-radius: 8px;
+  outline: 1px solid transparent;
+  outline-offset: 3px;
+}
+
+.page-home open-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+/* Without scripting the static readout replaces the interactive island. */
+.page-home .home-counter-static {
+  display: none;
+  min-height: 2.375rem;
+  align-items: center;
+  color: var(--site-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.page-home open-counter::part(button) {
+  display: inline-flex;
+  min-height: 2.375rem;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.55rem 0.35rem 0.75rem;
+  border: 1px solid var(--home-rule-strong);
+  border-radius: 8px;
+  background: var(--site-panel);
+  color: var(--site-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+/* The chip is a button, not a readout: the increment mark is the visible
+   affordance the count alone lacks. It is drawn by the site's presentation
+   layer (not the component body), so the sample below stays the real source
+   file's logic. `::part()` followed by a pseudo-element is supported by the
+   three test engines and survives forced-colors, unlike a background image. */
+.page-home open-counter::part(button)::after {
+  content: '+';
+  display: inline-flex;
+  width: 1.15rem;
+  height: 1.15rem;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: 0.1rem;
+  color: var(--site-ink-soft);
+  font-size: var(--text-sm);
+  line-height: 1;
+}
+
+.page-home open-counter:defined::part(button):hover {
+  border-color: var(--site-ink);
+  background-color: var(--site-panel-selected);
+}
+
+.page-home open-counter::part(button):focus-visible,
+.page-home open-counter::part(reset):focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+.page-home open-counter::part(reset) {
+  min-height: 2.375rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  cursor: pointer;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease;
+}
+
+.page-home open-counter::part(reset):hover {
+  border-color: var(--home-rule);
+  color: var(--site-ink);
+}
+
+/* H5: at 0 the native disabled attribute must be visible, not just announced.
+   Muted ink, no border, default cursor — and the hover rule above must not
+   repaint it as enabled. */
+.page-home open-counter::part(reset):disabled,
+.page-home open-counter::part(reset):disabled:hover {
+  border-color: transparent;
+  color: color-mix(in srgb, var(--site-muted) 58%, transparent);
+  cursor: default;
+}
+
+/* The row numbers match the live regions. A solid marker and stronger name
+   identify the current row while leaving the surface continuous. */
+.page-home .home-layers {
+  display: grid;
+  border-top: 1px solid var(--home-rule);
+}
+
+/* The behaviour-only island sits in the strip without creating a grid box. */
+.page-home open-layer-strip {
+  display: contents;
+}
+
+.page-home .home-layer-hint {
+  margin: 0;
+  padding: 0.45rem 0.4rem 0.3rem;
+  color: var(--site-muted);
+  font-size: var(--font-size-micro);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Device-neutral wording: a coarse pointer gets "tap", a fine one "select". */
+.page-home .home-layer-hint-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .page-home .home-layer-hint-fine {
+    display: none;
+  }
+
+  .page-home .home-layer-hint-touch {
+    display: inline;
+  }
+}
+
+.page-home .home-layer {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto 0.5rem;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.45rem 0.4rem;
+  border: 0;
+  background: transparent;
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  text-align: start;
+  cursor: pointer;
+  transition: none;
+}
+
+.page-home .home-layer:focus-visible {
+  outline-offset: -2px;
+}
+
+/* H6: the row's 01/02/03 marker is repeated on its region edge, so the
+   mapping reads as a whole while All layers is selected. */
+.page-home .home-layer-index {
+  grid-area: 1 / 1;
+  color: var(--site-muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  transition: color 150ms ease;
+}
+
+.page-home .home-layer[aria-pressed='true'] .home-layer-index {
+  color: var(--site-accent);
+}
+
+.page-home .home-layer-name {
+  grid-area: 1 / 2;
+  color: var(--site-ink);
+  letter-spacing: 0.04em;
+}
+
+.page-home .home-layer:hover .home-layer-name,
+.page-home .home-layer:focus-visible .home-layer-name {
+  text-decoration: underline;
+  text-decoration-color: var(--home-rule-strong);
+  text-underline-offset: 0.22em;
+}
+
+.page-home .home-layer[aria-pressed='true'] .home-layer-name {
+  font-weight: 700;
+}
+
+.page-home .home-layer-chevron,
+.page-home .home-layer-rule {
+  display: none;
+}
+
+.page-home .home-layer[aria-pressed='true']::after {
+  content: '';
+  grid-area: 1 / 4;
+  border-block-start: 2px solid var(--site-ink);
+}
+
+.page-home .home-layer-reading {
+  grid-area: 1 / 3;
+  color: var(--site-muted);
+  text-align: end;
+  transition: color 160ms ease;
+}
+
+.page-home .home-layer:is(:hover, :focus, [aria-pressed='true']) .home-layer-reading {
+  color: var(--site-ink);
+}
+
+/* "All layers" is the no-selection row: it stays legible as a control but
+   keeps the group's quietest ink so the three probes read as the objects. */
+.page-home .home-layer-all .home-layer-name,
+.page-home .home-layer-all .home-layer-reading {
+  color: var(--site-muted);
+}
+
+.page-home .home-layer-all[aria-pressed='true'] .home-layer-name {
+  color: var(--site-ink);
+}
+
+/* An expanded marker names the selected region beside its index. */
+.page-home .home-demo,
+.page-home .home-dsd,
+.page-home .home-hydrate {
+  position: relative;
+}
+
+/* B2: the markers are IN FLOW at the start of the row they label. The three
+   rows (demo head, #shadow-root, counter) are stacked in that order at every
+   width, theme and locale, so the visual order is the strip's 01 -> 02 -> 03
+   and a marker can neither overlap the demo head nor cover the counter. */
+.page-home .home-region-label {
+  position: static;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: none;
+}
+
+.page-home .home-region-name {
+  display: none;
+}
+
+/* 02 shares its line with the #shadow-root tag it describes. */
+.page-home .home-dsd-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  margin-bottom: 0.35rem;
+}
+
+.page-home .home-dsd-tag {
+  margin-bottom: 0;
+}
+
+/* 03 is the first item of the counter row, not an overlay beside it. */
+.page-home .home-hydrate {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+/* The pressed layer gets an ink edge and a named marker. Hover and focus
+   preview its region with a dashed edge. */
+.page-home .home-window:has(.home-layer[data-layer='html'][aria-pressed='true']) .home-region-html {
+  outline-color: var(--site-accent);
+}
+
+.page-home
+  .home-window:has(.home-layer[data-layer='html'][aria-pressed='true'])
+  .home-region-label-html {
+  color: var(--site-accent);
+  font-weight: 700;
+}
+
+.page-home
+  .home-window:has(.home-layer[data-layer='html'][aria-pressed='true'])
+  .home-region-label-html
+  .home-region-name {
+  display: inline;
+}
+
+.page-home .home-window:has(.home-layer[data-layer='dsd'][aria-pressed='true']) .home-region-dsd {
+  border-inline-start-color: var(--site-accent);
+}
+
+.page-home
+  .home-window:has(.home-layer[data-layer='dsd'][aria-pressed='true'])
+  .home-region-label-dsd {
+  color: var(--site-accent);
+  font-weight: 700;
+}
+
+.page-home
+  .home-window:has(.home-layer[data-layer='dsd'][aria-pressed='true'])
+  .home-region-label-dsd
+  .home-region-name {
+  display: inline;
+}
+
+.page-home
+  .home-window:has(.home-layer[data-layer='hydrate'][aria-pressed='true'])
+  .home-region-hydrate {
+  outline-color: var(--site-accent);
+}
+
+.page-home
+  .home-window:has(.home-layer[data-layer='hydrate'][aria-pressed='true'])
+  .home-region-label-hydrate {
+  color: var(--site-accent);
+  font-weight: 700;
+}
+
+.page-home
+  .home-window:has(.home-layer[data-layer='hydrate'][aria-pressed='true'])
+  .home-region-label-hydrate
+  .home-region-name {
+  display: inline;
+}
+
+/* Hairline previews. `:not([aria-pressed='true'])` keeps a hovered selected
+   row from competing with its own selection paint. */
+.page-home
+  .home-window:has(
+    .home-layer[data-layer='html']:is(:hover, :focus-visible):not([aria-pressed='true'])
+  )
+  .home-region-html {
+  outline-style: dashed;
+  outline-color: var(--home-rule-strong);
+}
+
+.page-home
+  .home-window:has(
+    .home-layer[data-layer='dsd']:is(:hover, :focus-visible):not([aria-pressed='true'])
+  )
+  .home-region-dsd {
+  border-inline-start-style: dashed;
+  border-inline-start-color: var(--home-rule-strong);
+}
+
+.page-home
+  .home-window:has(
+    .home-layer[data-layer='hydrate']:is(:hover, :focus-visible):not([aria-pressed='true'])
+  )
+  .home-region-hydrate {
+  outline-style: dashed;
+  outline-color: var(--home-rule-strong);
+}
+
+.page-home .home-editor {
+  min-width: 0;
+  padding-top: 0.15rem;
+  border-top: 1px solid var(--home-rule);
+}
+
+.page-home .home-editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  padding-block: 0.55rem;
+}
+
+.page-home .home-editor-label {
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.page-home .home-editor-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.page-home .home-source {
+  /* Mix the existing syntax colors toward code ink for this small sample. */
+  --shiki-token-keyword: color-mix(in srgb, var(--home-syntax-keyword) 42%, var(--site-code-foreground));
+  --shiki-token-function: color-mix(in srgb, var(--home-syntax-function) 42%, var(--site-code-foreground));
+  --shiki-token-constant: color-mix(in srgb, var(--home-syntax-constant) 42%, var(--site-code-foreground));
+  --shiki-token-string: color-mix(in srgb, var(--home-syntax-string) 42%, var(--site-code-foreground));
+  --shiki-token-string-expression: var(--shiki-token-string);
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--site-code);
+}
+
+.page-home .home-source-view {
+  position: relative;
+  min-width: 0;
+}
+
+.page-home .home-source pre:focus-visible {
+  /* Keep the scroll region's focus ring inside the clipped editor surface. */
+  outline-offset: -2px;
+}
+
+.page-home .home-source pre {
+  max-width: 100%;
+  margin: 0;
+  /* H8: the collapsed window is an exact line count. The top padding is part
+     of the scrollport, the bottom padding is zero — so line 13 begins exactly
+     at the clip edge instead of bleeding its glyphs into the padding. */
+  padding: 0.9rem 1rem 0;
+  overflow: auto;
+  max-height: calc(12 * 1.5em + 0.9rem);
+  background: transparent;
+  color: var(--site-ink-soft);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+  scrollbar-width: thin;
+}
+
+/* Keep both axes scrollable until the disclosure can reveal the full sample. */
+.page-home .home-source:not([data-source-expanded]):has(open-source-toggle:defined) pre {
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.page-home .home-source:not([data-source-expanded]):has(open-source-toggle:defined) pre::-webkit-scrollbar {
+  display: none;
+}
+
+/* Keep the overflow cue and line count in flow after the exact last line. */
+.page-home .home-source-foot {
+  display: flex;
+  min-height: 2.45rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.4rem 0.65rem 0.45rem;
+}
+
+.page-home .home-source-toggle {
+  display: inline-flex;
+  min-height: 2rem;
+  visibility: hidden;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.6rem;
+  border: 1px solid var(--home-rule);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--site-ink);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-micro);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+open-source-toggle {
+  display: inline-flex;
+}
+
+/* The expanded sample is the whole file: no cap, no inner scrollbar. */
+.page-home .home-source[data-source-expanded] pre {
+  max-height: none;
+  padding-block-end: 0.9rem;
+}
+
+/* Horizontal overflow is invisible on a dark pre; the fade and the cue say
+   "there is more to the right" and the island drops them at the end. */
+.page-home .home-source-fade {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: 2.75rem;
+  background: linear-gradient(to right, transparent, var(--site-code));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    visibility 120ms ease;
+}
+
+.page-home .home-source-cue {
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  line-height: 1.5;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 120ms ease,
+    visibility 120ms ease;
+}
+
+.page-home .home-source[data-source-overflow]:not([data-source-end]) .home-source-fade,
+.page-home .home-source[data-source-overflow]:not([data-source-end]) .home-source-cue {
+  opacity: 1;
+  visibility: visible;
+}
+
+open-source-toggle:defined .home-source-toggle {
+  visibility: visible;
+}
+
+.page-home .home-source-toggle:hover {
+  border-color: var(--home-rule-strong);
+  background: color-mix(in srgb, var(--site-ink) 6%, transparent);
+}
+
+@media print {
+  .page-home #home-source-code pre {
+    max-height: none;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .page-home .home-source :is(.home-source-fade, .home-source-foot) {
+    display: none;
+  }
+}

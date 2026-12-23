@@ -356,7 +356,7 @@ test('the client asset module records the emitted styles, including the unrefere
   expect(Object.keys(data)).toEqual(['clientAssets']);
   expect(await readFile(assetsModule, 'utf8')).not.toContain('clientScriptSrc');
   const manifest = data.clientAssets;
-  expect(manifest.entry).toBe('/sub/client/islands/client.js');
+  expect(manifest.entry).toMatch(/^\/sub\/client\/islands\/client-[\w-]{8}\.js$/);
   expect(manifest.styles).toEqual(cssFiles.sort().map((name) => `/sub/client/assets/${name}`));
   expect(manifest.styles).toHaveLength(3);
   expect(manifest.islands).not.toHaveProperty('oe-style-d');

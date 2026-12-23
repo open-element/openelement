@@ -11,10 +11,6 @@
  * native popover content; the realm-unique anchor-name assignment and the
  * cross-shadow focus-return restoration stay imperative in the
  * dropdown-machine module helper, run from the lifecycle intrinsics.
- * The class lane's `anchorStyle` readonly signal — a derived
- * `position-anchor: ${anchorName}` — is retired with the class export: the
- * activation helper applies both anchor halves imperatively, and a consumer
- * who needs the value derives it from the declared `anchorName` property.
  *
  * @slot trigger - Control used to toggle the dropdown
  * @slot - Dropdown content
@@ -29,8 +25,7 @@ import { defineComponentConfig } from './component-config.ts';
 import { resetHostState } from './host-state.ts';
 import {
   activateDropdown,
-  clearDropdownPositionAnchor,
-  clearDropdownTriggerAria,
+  disconnectDropdown,
   disposeDropdownFocusWiring,
   recordDropdownPointerDown,
   syncDropdownAnchor,
@@ -65,27 +60,13 @@ function OpenDropdown(props: { anchorName: string }): JSX.Element {
     ((event.currentTarget as HTMLElement).getRootNode() as ShadowRoot).host as DropdownHost;
 
   onConnect((env) => {
-    // The hooks run before the template's nodes exist, so activation wires
-    // everything on the HOST synchronously (see dropdown-machine): the anchor
-    // name and its host half apply here, the focus-return listeners delegate
-    // to the content's bubbled events, and the content's `position-anchor`
-    // half applies at `beforetoggle` — before any open can be observed. A
-    // frame of deferral would lose the first-open capture (#1226) to an
-    // interaction in the mount frame.
+    // Capture the first opening even when it occurs in the mount frame.
     const host = env.host as DropdownHost;
     activateDropdown(host);
-    return () => clearDropdownTriggerAria(host);
+    return () => disconnectDropdown(host);
   });
   onDispose((env) => {
-    // Element-lifetime teardown: drop the runtime content anchor (a reconnect
-    // re-claim sees exactly the compiled static seeds) and remove every
-    // focus-return listener this module wired on the retained root. Both
-    // helpers are idempotent. A disconnect that keeps the element alive is
-    // covered by the connect path: the retained root and nodes survive, so the
-    // next open's beforetoggle re-applies the content half and the next
-    // closed flip clears it.
     const host = env.host as DropdownHost;
-    clearDropdownPositionAnchor(host);
     disposeDropdownFocusWiring(host);
     // Element-lifetime teardown releases the whole per-host record (S2-09):
     // no anchor, focus or generation slot survives the instance.
@@ -100,11 +81,6 @@ function OpenDropdown(props: { anchorName: string }): JSX.Element {
 
   return (
     <div>
-      {/* Presentation is Tailwind utilities (alpha15 S lane); the sheet keeps
-          only the coupled anchor-positioning block for the content. The
-          content's `position-anchor` style is applied imperatively at
-          activation (the SSR markup stays unpositioned, exactly like the
-          class lane's empty signal sink). */}
       <span
         class='trigger contents'
         part='trigger'

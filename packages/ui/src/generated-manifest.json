@@ -2,7 +2,7 @@
   "$comment": "GENERATED FILE - do not edit. Regenerate with: pnpm --filter @openelement/ui run generate:ui-manifest (drift gate: ui-manifest:check).",
   "schemaVersion": "1.0.0",
   "packageName": "@openelement/ui",
-  "version": "1.0.0-alpha.20",
+  "version": "1.0.0-beta.1",
   "description": "Semantic Web Component library for openElement",
   "author": "openElement",
   "license": "MIT",
@@ -112,7 +112,8 @@
         {
           "name": "name",
           "type": "string",
-          "default": ""
+          "default": "",
+          "reflects": true
         },
         {
           "name": "value",
@@ -122,7 +123,8 @@
         {
           "name": "disabled",
           "type": "boolean",
-          "default": "false"
+          "default": "false",
+          "reflects": true
         },
         {
           "name": "required",

@@ -4,7 +4,7 @@ import '../../islands/open-counter.tsx';
 import '../../islands/open-copy-button.tsx';
 import '../../islands/open-source-toggle.tsx';
 import '../../islands/open-layer-strip.tsx';
-import { siteHead } from '#site-ui/head.ts';
+import { BRAND, SITE_ORIGIN, siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
 import { REPOSITORY_URL } from '#site-ui/open-layout-navigation.ts';
 import { siteHref } from '#site-ui/site-url.ts';
@@ -32,7 +32,7 @@ const content = {
     registryNote: 'npm create uses the ',
     registryLink: 'live npm tag',
     registryEnd: '. The source version may differ.',
-    alphaNote: 'Alpha APIs can still change. See the ',
+    alphaNote: 'Prerelease APIs can change. See the ',
     alphaEnd: '.',
     releaseNotes: 'release notes',
     start: 'Start building',
@@ -143,7 +143,7 @@ const content = {
     registryNote: '创建时按 ',
     registryLink: 'npm 当前标签',
     registryEnd: ' 安装，版本可能与源码不同。',
-    alphaNote: 'Alpha 阶段的 API 仍可能变化，详见',
+    alphaNote: '预发布版本的 API 可能调整，详见',
     alphaEnd: '。',
     releaseNotes: '发布说明',
     start: '开始构建',
@@ -238,6 +238,11 @@ const content = {
 } as const;
 
 export function PageHome(props: {
+  brand: string;
+  origin: string;
+  homeUrl: string;
+  locale: string;
+  headDescription: string;
   title: string;
   titleAccent: string;
   description: string;
@@ -340,8 +345,19 @@ export function PageHome(props: {
   changelogHref: string;
 }) {
   return (
-    <div class='page-home' data-pagefind-body>
-      <section class='home-hero'>
+    <div class='page-home' data-pagefind-body itemscope itemtype='https://schema.org/WebSite'>
+      <meta itemprop='name' content={props.brand} />
+      <link itemprop='url' href={props.homeUrl} />
+      <meta itemprop='description' content={props.headDescription} />
+      <meta itemprop='inLanguage' content={props.locale} />
+      <section
+        class='home-hero'
+        itemprop='publisher'
+        itemscope
+        itemtype='https://schema.org/Organization'
+      >
+        <meta itemprop='name' content={props.brand} />
+        <link itemprop='url' href={props.origin} />
         <div class='home-width home-hero-grid'>
           <div class='home-intro max-sm:pt-6!'>
             <a class='home-release' href={props.changelogHref}>
@@ -728,18 +744,16 @@ export default definePage(PageHome, {
   },
   props({ locale }) {
     const resolved = contentLocale(locale ?? 'en');
-    const {
-      headTitle: _headTitle,
-      headDescription: _headDescription,
-      tagsUnavailable,
-      steps,
-      ...copy
-    } = content[resolved];
+    const { headTitle: _headTitle, tagsUnavailable, steps, ...copy } = content[resolved];
     const hydrationValue = homeKilobytes(HOME_COUNTER_FIGURE.rawBytes);
     const { observedLabel, observedSummary, historyDate } = releaseStatus(resolved);
     const sourceLineCount = (homeHeroCodeHtml.match(/class="line"/g) ?? []).length;
     return {
       ...copy,
+      brand: BRAND,
+      origin: SITE_ORIGIN,
+      homeUrl: SITE_ORIGIN + siteHref('/', resolved),
+      locale: resolved,
       steps: steps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
       version: OPENELEMENT_VERSION,
       observedTags: observedSummary ? `${observedLabel} · ${observedSummary}` : tagsUnavailable,

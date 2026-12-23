@@ -1,7 +1,6 @@
 /**
  * consumer-packaged-starter-setup.ts — the scratch-tree setup of the
- * packed-artifact starter consumer walkthrough
- * (tools/release/consumer-packaged-starter.ts).
+ * packed-artifact starter consumer walkthrough.
  *
  * Resolves the retained pack:dry-run tarballs, stages the hermetic npm install
  * that prevents any resolution path from escaping to the registry, and
@@ -15,7 +14,6 @@ import { existsSync } from 'node:fs';
 
 import { PACKAGE_VERSION } from '../lib/release-roster.ts';
 import {
-  consumerDevPeers,
   consumerPnpmOverridesYaml,
   packedFileSpecs,
   resolvePackedAppTarballs,
@@ -23,19 +21,15 @@ import {
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { TAILWIND_STARTER_PIN, CREATE_VERSION } from '../../packages/create/src/version.ts';
 import { tmpdir } from 'node:os';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CREATE_BIN } from './npm-manifest.ts';
 import {
-  readStarterPnpmOverrides,
-  STARTER_DEV_SERVER_PNPM_OVERRIDES,
-} from './starter-pnpm-config.ts';
-import {
   CONSUMER_NPM_FLAGS,
   repoRoot,
   assertConsumerDoesNotResolveIntoRepository,
-  assertInstalledDevServerOverrides,
+  assertRouterPeersAbsent,
   runProcess,
   NPM_INSTALL_TIMEOUT_MS,
 } from './consumer-packaged-process.ts';
@@ -112,32 +106,63 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
   );
   if (!install.success) throw new Error(`Packed package installation failed:\n${install.output}`);
 
-  // The packed Create CLI runs through its real npm bin: the manifest declares
-  // the bins (npm-manifest.ts CREATE_BIN), npm materializes them as
-  // node_modules/.bin shims at install time, and `npm exec <bin> -- <args>`
-  // resolves the local shim without touching the registry. The packed CLI is
-  // node-hosted (its source is node:*-ported, shebang `#!/usr/bin/env node`)
-  // and only scaffolds files: no prompts, no native bindings.
+  // Exercise both templates through the installed bin before rewiring dependencies.
   const createBinName = Object.keys(CREATE_BIN).sort()[0];
-  // --no-install: this consumer rewires the framework dependencies to this
-  // checkout's tarballs before installing; the CLI's default registry install
-  // would fetch published copies the rewire immediately discards.
-  const create = await runProcess(
-    'npm',
-    ['exec', createBinName, '--', 'starter', '--no-install'],
-    scaffoldHost,
-    { timeoutMs: NPM_INSTALL_TIMEOUT_MS, env: npmEnv },
-  );
-  if (!create.success) throw new Error(`Packed starter generation failed:\n${create.output}`);
+  async function scaffold(...args: string[]) {
+    const result = await runProcess(
+      'npm',
+      ['exec', '--offline', '--', createBinName, ...args, '--no-install'],
+      scaffoldHost,
+      { timeoutMs: NPM_INSTALL_TIMEOUT_MS, env: npmEnv },
+    );
+    assert.ok(result.success, result.output);
+    return result.output;
+  }
+
+  const router = join(scaffoldHost, 'node_modules/@openelement/router');
+  const { bin } = JSON.parse(await readFile(join(router, 'package.json'), 'utf8'));
+  assert.equal(bin.oe, bin.openelement);
+  assert.match(await readFile(join(router, bin.oe), 'utf8'), /^#!\/usr\/bin\/env node/);
+
+  assert.match(await scaffold('--template', 'oros'), /Edit docs\/index\.md/);
+  const docs = join(scaffoldHost, 'my-docs');
+  assert.deepEqual(JSON.parse(await readFile(join(docs, 'package.json'), 'utf8')), {
+    name: 'my-docs',
+    version: '0.0.0',
+    private: true,
+    type: 'module',
+    scripts: {
+      dev: 'oros dev',
+      build: 'oros build',
+      preview: 'oros preview',
+      manual: 'oros manual',
+    },
+    devDependencies: { '@openelement/oros': '>=0.1.0' },
+  });
+  for (const file of [
+    '.gitignore',
+    'oros.config.mjs',
+    'docs/index.md',
+    'docs/guide.md',
+    'docs/api.md',
+    'docs/zh/index.md',
+    'docs/zh/guide.md',
+    'docs/zh/api.md',
+  ])
+    assert.ok(existsSync(join(docs, file)), 'Missing Oros file ' + file);
+  assert.match(await readFile(join(docs, 'docs/index.md'), 'utf8'), /Welcome to my-docs/);
+  assert.ok(!existsSync(join(docs, 'app')));
+
+  const output = await scaffold('starter');
   // The handoff box carries the generator version that actually produced the
   // scaffold: a cached `npx`/`npm exec` run resolves whatever copy it first
   // downloaded, so this line is the only signal a stale generator leaves.
   // Compared against the packed CLI's own CREATE_VERSION on the packed
   // surface, not against a hand-written literal.
-  if (!create.output.includes(`@openelement/create ${CREATE_VERSION}`)) {
+  if (!output.includes(`@openelement/create ${CREATE_VERSION}`)) {
     throw new Error(
       `Packed create CLI handoff box does not name its version ` +
-        `(@openelement/create ${CREATE_VERSION}):\n${create.output}`,
+        `(@openelement/create ${CREATE_VERSION}):\n${output}`,
     );
   }
   const starter = join(tmp, 'starter');
@@ -173,11 +198,8 @@ export async function stagePackedStarterDependencies(
   // binaries installed for the workspace root's version.
   await writeFile(join(starter, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
-  const shippedOverrides = await readStarterPnpmOverrides(
-    starter,
-    'Packed starter',
-    STARTER_DEV_SERVER_PNPM_OVERRIDES,
-  );
+  if (existsSync(join(starter, 'pnpm-workspace.yaml')))
+    throw new Error('The starter must leave workspace configuration to the consumer');
   const frameworkPackages = [
     '@openelement/protocol',
     '@openelement/element',
@@ -187,28 +209,21 @@ export async function stagePackedStarterDependencies(
   ];
   await writeFile(
     join(starter, 'pnpm-workspace.yaml'),
-    consumerPnpmOverridesYaml(
-      frameworkPackages.map((name) => ({ name, path: tarballFor(name) })),
-      shippedOverrides,
-    ),
+    consumerPnpmOverridesYaml(frameworkPackages.map((name) => ({ name, path: tarballFor(name) }))),
   );
 }
 
 /** Check both installs so neither the scaffold host nor its app can borrow workspace modules. */
 export async function installPackedStarterDependencies(
   { scaffoldHost, starter }: PackedStarterSetup,
-  {
-    installLabel,
-    consumerLabel,
-    checkDevServerOverrides = false,
-  }: { installLabel: string; consumerLabel: string; checkDevServerOverrides?: boolean },
+  { installLabel, consumerLabel }: { installLabel: string; consumerLabel: string },
 ): Promise<void> {
   const install = await runProcess('pnpm', ['install', '--no-frozen-lockfile'], starter, {
     timeoutMs: NPM_INSTALL_TIMEOUT_MS,
   });
   if (!install.success)
     throw new Error(`${installLabel} dependency install failed:\n${install.output}`);
-  if (checkDevServerOverrides) await assertInstalledDevServerOverrides(starter);
+  assertRouterPeersAbsent(starter, ['@hono/vite-dev-server']);
   for (const root of [scaffoldHost, starter]) {
     await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), consumerLabel);
   }
@@ -232,12 +247,12 @@ export async function stageShowcaseStarter(
   assert.equal(manifest.packageManager, undefined);
   assert.doesNotMatch(JSON.stringify(manifest), /catalog:/);
   assert.equal(devDependencies['vite-plus'], undefined);
+  assert.equal(devDependencies['@openelement/compiler'], '>=' + PACKAGE_VERSION);
   const router = JSON.parse(
     await readFile(new URL('../../packages/router/package.json', import.meta.url), 'utf8'),
   );
   assert.equal(router.dependencies.vite, ROOT_DEV_PINS.vite);
   for (const [name, pin] of Object.entries({
-    ...consumerDevPeers,
     vite: ROOT_DEV_PINS.vite,
     tailwindcss: TAILWIND_STARTER_PIN,
     '@tailwindcss/vite': TAILWIND_STARTER_PIN,
@@ -248,6 +263,12 @@ export async function stageShowcaseStarter(
     assert.equal(typeof scripts[script], 'string', 'Missing starter script ' + script);
   assert.equal(scripts.preview, undefined);
   for (const path of [
+    '.gitignore',
+    'README.md',
+    'app/routes/index.tsx',
+    'app/routes/about.tsx',
+    'app/routes/api/ping.ts',
+    'app/routes/404.tsx',
     'app/layout.tsx',
     'app/styles/theme.css',
     'app/islands/my-counter.tsx',
@@ -257,6 +278,13 @@ export async function stageShowcaseStarter(
     'tests/ping.test.ts',
   ])
     assert.ok(existsSync(join(starter, path)), 'Missing starter file ' + path);
+  assert.match((await readFile(join(starter, '.node-version'), 'utf8')).trim(), /^\d+\.\d+\.\d+$/);
+  assert.deepEqual((await readdir(starter)).filter((file) => /\.jsonc?$/i.test(file)).sort(), [
+    'package.json',
+    'tsconfig.json',
+  ]);
+  for (const file of ['.npmrc', 'app/components/page-home.tsx'])
+    assert.ok(!existsSync(join(starter, file)), 'Unexpected starter file ' + file);
   const generatedDependencies = { ...dependencies, ...devDependencies };
   await stagePackedStarterDependencies({ starter, tarballFor }, manifest);
   return generatedDependencies;

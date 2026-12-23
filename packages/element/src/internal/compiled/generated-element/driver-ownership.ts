@@ -85,6 +85,10 @@ export function generatedClientStyles(
   return canAdoptDeclared && styles.length > 0 ? styles : undefined;
 }
 
+// A synchronous initial subscription may detach the host before its projection
+// and unsubscribe callback exist. Keep the re-entry guard until both are ready.
+export type Connecting = boolean | 'removed';
+
 export type RegionState = 'unobserved' | 'present' | 'absent' | 'mounted-only';
 
 export function observeGeneratedRegion(
@@ -123,13 +127,41 @@ export function forgetMountOnlyRegion(
 }
 
 export function replayFirstGeneratedConnection(element: HTMLElement, hadInstance: boolean): void {
+  // The capture registry discards detached targets. A host removed and
+  // reinserted during setup can still own its original live controls.
   if (!hadInstance) replayPreUpgradeCaptures(element);
+}
+
+interface ConnectionState {
+  connecting: Connecting;
+  connection: LifetimeScope | null;
+}
+
+/** During setup wait for the cleanup. During replay the live connection can
+ * be released immediately, so a synchronous move must be able to reconnect. */
+export function deferGeneratedDisconnect(state: ConnectionState): boolean {
+  if (state.connecting && !state.connection) {
+    state.connecting = 'removed';
+    return true;
+  }
+  state.connecting = false;
+  return false;
 }
 
 export function finishGeneratedConnection(
   element: HTMLElement,
-  state: { connecting: boolean },
+  state: ConnectionState,
+  hadInstance: boolean,
+  driver: { connectedCallback(): void; disconnectedCallback(): void },
 ): void {
+  const removed = state.connecting === 'removed';
   state.connecting = false;
-  releasePreUpgradeCapturesFor(element);
+  // A reconnect nested in the first replay must not empty its remaining events.
+  if (!hadInstance) releasePreUpgradeCapturesFor(element);
+  // Failed connects have already rolled back. Finish a successful projection
+  // through the driver itself, without replaying subclass lifecycle callbacks.
+  if (removed && state.connection) {
+    driver.disconnectedCallback.call(element);
+    if (element.isConnected) driver.connectedCallback.call(element);
+  }
 }

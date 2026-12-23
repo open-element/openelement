@@ -4,8 +4,8 @@
  * An `<svg>` subtree lives in the SVG namespace. The mount must create it with
  * `createElementNS` (an HTML-namespaced lookalike renders nothing), and the
  * claim must assert the element's OWN namespace instead of the HTML ancestor
- * walk (the ancestors are legitimately SVG). Camel-case tags such as
- * `foreignObject` remain outside the admitted grammar.
+ * walk (the ancestors are legitimately SVG). Canonical mixed-case SVG names share the
+ * same parser tokens as their lowercase equivalents.
  *
  * Artifact-level rows only (no browser).
  */
@@ -51,13 +51,15 @@ describe('generated-element SVG subtrees', () => {
     // Both calls select the own-namespace assertion in the shared helper.
     expect(claim.split('assertElementInNamespace(').length - 1).toBe(1);
     expect(claim.split(`"${SVG_NS}"`).length - 1).toBe(1);
-    expect(claim.match(/= __oe_claimEl\(.*?, 1\);/g)).toHaveLength(2);
+    expect(claim.match(/= __oe_claimEl\(.*?, 1, __oe_host\.retained\);/g)).toHaveLength(2);
   });
 
-  test('camelCase SVG tags stay outside the admitted tag grammar', () => {
-    // The parser adjusts lowercase tags in SVG. The source grammar stays lowercase.
-    expect(() =>
-      compile('  return <svg viewBox="0 0 16 16"><foreignObject></foreignObject></svg>;\n'),
-    ).toThrow(/OEIR_LEAF_UNSUPPORTED_TAG/);
+  test('only parser-adjusted SVG names accept canonical mixed case', () => {
+    const mixed = compile('  return <svg><foreignObject/><linearGradient/></svg>;\n');
+    expect(mixed).toContain(`document.createElementNS("${SVG_NS}", "foreignObject")`);
+    expect(mixed).toContain(`document.createElementNS("${SVG_NS}", "linearGradient")`);
+    expect(() => compile('  return <svg><linearGRADIENT/></svg>;\n')).toThrow(
+      /OEIR_LEAF_UNSUPPORTED_TAG/,
+    );
   });
 });

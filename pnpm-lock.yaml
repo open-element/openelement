@@ -163,8 +163,6 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@hono/vite-dev-server>@hono/node-server': 2.1.6
-  '@hono/vite-dev-server>minimatch': 11.0.10
   micromark-extension-math>katex: 0.18.2
   source-map-js@<1.2.2: 1.2.2
   '@vitest/browser>ws': 8.23.0
@@ -363,7 +361,7 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
       vite:
-        specifier: '>=8.0.0'
+        specifier: '>=8.1.7'
         version: 8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
     devDependencies:
       '@jridgewell/trace-mapping':
@@ -405,9 +403,6 @@ importers:
 
   packages/router:
     dependencies:
-      '@hono/vite-dev-server':
-        specifier: ^0.25.3
-        version: 0.25.3(hono@5.0.0)
       '@openelement/compiler':
         specifier: workspace:*
         version: link:../compiler
@@ -423,6 +418,9 @@ importers:
       exsolve:
         specifier: 1.1.3
         version: 1.1.3
+      hono:
+        specifier: 5.0.0
+        version: 5.0.0
       marked:
         specifier: ^15.0.0
         version: 15.0.12
@@ -454,9 +452,6 @@ importers:
       '@types/node':
         specifier: 26.5.0
         version: 26.5.0
-      hono:
-        specifier: '>=5.0.0'
-        version: 5.0.0
       open-props:
         specifier: 1.7.23
         version: 1.7.23
@@ -711,9 +706,9 @@ importers:
       '@axe-core/playwright':
         specifier: 4.13.0
         version: 4.13.0(playwright-core@1.59.1)
-      '@hono/vite-dev-server':
-        specifier: '>=0.25.3'
-        version: 0.25.3(hono@5.0.0)
+      '@openelement/compiler':
+        specifier: workspace:*
+        version: link:../packages/compiler
       '@openelement/oros':
         specifier: 0.1.3
         version: 0.1.3(@doc-kit/core@1.4.1)(@types/node@26.5.0)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)
@@ -735,9 +730,6 @@ importers:
       '@zag-js/vanilla':
         specifier: 1.43.3
         version: 1.43.3
-      hono:
-        specifier: '>=5.0.0'
-        version: 5.0.0
       semver:
         specifier: 7.8.6
         version: 7.8.6
@@ -888,27 +880,11 @@ packages:
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@hono/vite-dev-server@0.25.3':
-    resolution: {integrity: sha512-w3uQ0KQF0i/SDcJ6+d5njEFTr6pbolajrt/GxV0pliYL+4ywiBqiOFRWSpwW3mTuZ80boww7+ZxJTGTBIzyBQg==}
-    engines: {node: '>=18.14.1'}
-    peerDependencies:
-      hono: '*'
-      miniflare: '*'
-      wrangler: '*'
-    peerDependenciesMeta:
-      miniflare:
-        optional: true
-      wrangler:
-        optional: true
-
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
 
   '@iconify/utils@3.1.7':
     resolution: {integrity: sha512-JZHlwdID+dy+lTgbYC8NEC4zeugqeYsc6jewvzb4c58kHauJn+X7rNwQjxz5p2qSjqaEeQoLkCIQ9v/H4PK0/w==}
-
-  '@isaacs/nonrecursive-glob-match@1.1.0':
-    resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2510,19 +2486,11 @@ packages:
   bail@2.0.2:
     resolution: {integrity: sha512-0xO6mYd7JB2YesxDKplafRpsiOzPt9V02ddPCLbY1xYGPOX24NTyN50qnUxgCPcSoYMhKpAuBTjQoRZCAkUDRw==}
 
-  balanced-match@4.0.4:
-    resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
-    engines: {node: 18 || 20 || >=22}
-
   birpc@4.2.0:
     resolution: {integrity: sha512-KxgKcZPfrtzJDDALHPguGpGJUrzdgpymyiQQgzFjWreHMOpWrnFNVREr5J48x2DBh8ZVioscrV1SBkDipGiX+Q==}
 
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
-
-  brace-expansion@5.1.2:
-    resolution: {integrity: sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==}
-    engines: {node: 20 || >=22}
 
   braces@3.0.3:
     resolution: {integrity: sha512-yQbXgO/OSZVD2IsiLlro+7Hf6Q18EJrKSEsdoMzKePKXct3gvD8oLcOQdIzGupr5Fj+EDe8gO/lxc1BzfMpxvA==}
@@ -3348,10 +3316,6 @@ packages:
     engines: {node: '>=16'}
     hasBin: true
 
-  minimatch@11.0.10:
-    resolution: {integrity: sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==}
-    engines: {node: 20 || >=22}
-
   mlly@1.8.2:
     resolution: {integrity: sha512-d+ObxMQFmbt10sretNDytwt85VrbkhhUA/JBGm1MPaWJ65Cl4wOgLaB1NYvJSZ0Ef03MMEU/0xpPMXUIQ29UfA==}
 
@@ -4150,12 +4114,6 @@ snapshots:
     dependencies:
       hono: 5.0.0
 
-  '@hono/vite-dev-server@0.25.3(hono@5.0.0)':
-    dependencies:
-      '@hono/node-server': 2.1.6(hono@5.0.0)
-      hono: 5.0.0
-      minimatch: 11.0.10
-
   '@iconify/types@2.0.0': {}
 
   '@iconify/utils@3.1.7':
@@ -4163,8 +4121,6 @@ snapshots:
       '@antfu/install-pkg': 2.1.0
       '@iconify/types': 2.0.0
       import-meta-resolve: 4.2.0
-
-  '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -5574,15 +5530,9 @@ snapshots:
 
   bail@2.0.2: {}
 
-  balanced-match@4.0.4: {}
-
   birpc@4.2.0: {}
 
   boolbase@1.0.0: {}
-
-  brace-expansion@5.1.2:
-    dependencies:
-      balanced-match: 4.0.4
 
   braces@3.0.3:
     dependencies:
@@ -6732,11 +6682,6 @@ snapshots:
       picomatch: 2.3.2
 
   mime@4.1.0: {}
-
-  minimatch@11.0.10:
-    dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
-      brace-expansion: 5.1.2
 
   mlly@1.8.2:
     dependencies:

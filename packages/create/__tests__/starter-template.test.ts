@@ -20,12 +20,7 @@ import {
   resolveVersions,
   TEMPLATE_FILES,
 } from '../src/template-builder.ts';
-import {
-  CREATE_VERSION,
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-  TAILWIND_STARTER_PIN,
-} from '../src/version.ts';
+import { CREATE_VERSION, TAILWIND_STARTER_PIN } from '../src/version.ts';
 import { assertNodeManifests, packageDir } from './cli-fixture.ts';
 
 function readTemplate(path: string): string {
@@ -51,15 +46,14 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   // scripts name, and no `catalog:` / `vite-plus` / `vp` specifier is left for
   // a non-pnpm manager to reject. Dev-side packages: the Vite pin, the
   // Tailwind-ON single default pins (#1524 form restored as the ONE scaffold),
-  // the lazy dev-server pair, the two toolchain tools, the type-check pin, and
+  // the two toolchain tools, the type-check pin, and
   // the Node type surface the generated tsconfig's `types` list names.
   // No browser-automation dependency ships: the starter has no Playwright
   // surface (owner ruling 2026-10-09).
   expect(Object.keys(manifest.devDependencies).sort()).toEqual([
-    '@hono/vite-dev-server',
+    '@openelement/compiler',
     '@tailwindcss/vite',
     '@types/node',
-    'hono',
     'oxfmt',
     'oxlint',
     'tailwindcss',
@@ -298,7 +292,6 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
     'app/styles/theme.css',
     'openelement.config.ts',
     'package.json',
-    'pnpm-workspace.yaml',
     'public/openelement-mark.svg',
     'tests/ping.test.ts',
     'tsconfig.json',
@@ -316,18 +309,9 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
   expect(templates['app/styles/theme.css']).toContain('@theme');
   expect(templates['vite.config.ts']).toContain('plugins: [...openElement()]');
   expect(templates['openelement.config.ts']).toContain('tailwind: { theme: [');
-  expect(templates['pnpm-workspace.yaml']).toEqual(
-    'overrides:\n  "@hono/vite-dev-server>@hono/node-server": 2.1.6\n' +
-      '  "@hono/vite-dev-server>minimatch": 11.0.10\n',
-  );
-  const generatedManifest = JSON.parse(templates['package.json']!);
-  expect(generatedManifest.overrides).toEqual({
-    '@hono/vite-dev-server': { '@hono/node-server': '2.1.6', minimatch: '11.0.10' },
-  });
-  expect(generatedManifest.resolutions).toEqual({
-    '@hono/vite-dev-server/@hono/node-server': '2.1.6',
-    '@hono/vite-dev-server/minimatch': '11.0.10',
-  });
+  expect(templates).not.toHaveProperty('pnpm-workspace.yaml');
+  expect(manifest).not.toHaveProperty('overrides');
+  expect(manifest).not.toHaveProperty('resolutions');
   const home = templates['app/routes/index.tsx'];
   expect(home).toContain('Edit <code class="font-mono text-brand">app/routes/index.tsx</code>');
   expect(home).toContain('<my-counter></my-counter>');
@@ -346,17 +330,13 @@ test('the starter manifest consumes the version-pin constants (S2-12)', async ()
   };
   // The generated manifest carries the constants' values, so a bump to
   // version.ts reaches the scaffold without a second edit here.
-  expect(manifest.devDependencies['@hono/vite-dev-server']).toEqual(DEV_SERVER_STARTER_PIN);
   expect(manifest.devDependencies['@tailwindcss/vite']).toEqual(TAILWIND_STARTER_PIN);
   expect(manifest.devDependencies.tailwindcss).toEqual(TAILWIND_STARTER_PIN);
-  expect(manifest.devDependencies.hono).toEqual(HONO_STARTER_PIN);
   // Consumption form, not just value equality: the RAW payload must still
   // spell the token. A literal pin would satisfy the assertions above while
   // silently drifting from the constant on the next bump.
   const rawTemplate = readTemplate('package.json.tmpl');
-  for (const token of ['${v.devServer}', '${v.tailwind}', '${v.hono}']) {
-    expect(rawTemplate, `package.json.tmpl must consume ${token}`).toContain(token);
-  }
+  expect(rawTemplate).toContain('${v.tailwind}');
 });
 
 const starterPages = {
@@ -693,7 +673,7 @@ test('create README documents the versionless canonical install and registry-tru
 });
 
 test('Create and all support-distribution packages share one release version', () => {
-  const versions = ['router', 'create', 'element'].map(
+  const versions = ['router', 'create', 'element', 'compiler'].map(
     (name) =>
       JSON.parse(readFileSync(join(packageDir, '..', name, 'package.json'), 'utf8'))
         .version as string,
@@ -707,6 +687,7 @@ test('Create rejects mixed product versions instead of silently generating', () 
       assertUnifiedProductVersions({
         router: '0.41.0-alpha.12',
         element: '0.41.0-alpha.13',
+        compiler: '0.41.0-alpha.12',
       }),
     Error,
     'same-version release invariant',
@@ -767,6 +748,7 @@ test('generated starter floats the OpenElement dependencies from the current min
   const versions = resolveVersions();
   const pkg = JSON.parse((await buildTemplates(versions, 'sample-app'))['package.json']);
   // The release that produced the scaffold is its minimum.
+  expect(pkg.devDependencies['@openelement/compiler']).toEqual(`>=${versions.compiler}`);
   expect(pkg.dependencies['@openelement/router']).toEqual(`>=${versions.router}`);
   expect(pkg.dependencies['@openelement/element']).toEqual(`>=${versions.element}`);
 });
@@ -788,16 +770,8 @@ test('starter pins the Vite tree directly, aligned with the router', async () =>
   expect(generated.devDependencies['vite-plus']).toEqual(undefined);
   // The build-time TypeScript pin stays aligned with the router's own.
   expect(raw.devDependencies.typescript).toEqual(routerManifest.dependencies.typescript);
-  // The dev-server pair stays a devDependency pair whose ranges match the
-  // router's own optional peers (one contract, two surfaces): the starter the
-  // consumer installs and the peer the router's dev server resolves. The raw
-  // payload spells both through version.ts tokens (S2-12), so the alignment is
-  // asserted on the GENERATED manifest — the token is consumed at build time
-  // and the raw token spelling is pinned by the consumption test below.
-  expect(generated.devDependencies['@hono/vite-dev-server']).toEqual(
-    routerManifest.peerDependencies['@hono/vite-dev-server'],
-  );
-  expect(generated.devDependencies.hono).toEqual(routerManifest.peerDependencies.hono);
+  expect(generated.devDependencies).not.toHaveProperty('hono');
+  expect(generated.devDependencies).not.toHaveProperty('@hono/vite-dev-server');
   // The two formatter/linter tools are the repo's own pins, so the scaffold
   // formats and lints exactly like the repository it was generated from.
   const repoManifest = JSON.parse(

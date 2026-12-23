@@ -21,9 +21,9 @@
  */
 
 import process from 'node:process';
-import { formatError } from '@openelement/element';
-import { buildApp } from '../vite/index.ts';
-import { formatNativeRouteScanFailure } from '../vite/internal/build-diagnostics.ts';
+import { formatError } from '@openelement/protocol/errors';
+import { buildApp } from '../vite/build-app.ts';
+import { formatNativeBuildFailure } from '../vite/internal/failure-diagnostics.ts';
 import {
   PUBLISH_PARTIAL_ENV_KEY,
   revokePreviousPublishOutput,
@@ -63,9 +63,9 @@ export async function runBuildCli(argv: string[] = []): Promise<void> {
     process.exit(0);
   } catch (error) {
     restorePartial();
-    const routeScanFailure = formatNativeRouteScanFailure(error);
-    if (routeScanFailure) {
-      console.error(`Build failed: ${routeScanFailure}`);
+    const nativeFailure = formatNativeBuildFailure(error);
+    if (nativeFailure) {
+      console.error(`Build failed: ${nativeFailure}`);
     } else {
       console.error(
         `Build failed: ${

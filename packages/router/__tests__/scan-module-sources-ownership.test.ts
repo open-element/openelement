@@ -87,3 +87,14 @@ test('two direct-scan sources own two explicit projects (no module-level global)
   expect(first.analyzeRouterModule(SOURCE, FILE)).toBe(firstFacts);
   expect(second.analyzeRouterModule(SOURCE, FILE)).toBe(secondFacts);
 });
+
+test('a populated emission project cannot replace its cache with another owner', () => {
+  const emission = compiledElementPlugin({ clientBundle: true }) as PluginWithApi;
+  const discovery = compiledElementPlugin() as PluginWithApi;
+  const before = analyzeThroughPluginApi(emission);
+  const separate = analyzeThroughPluginApi(discovery);
+  expect(before).not.toBe(separate);
+  expect(compilerProjectOf(emission).adoptProjectFrom(compilerProjectOf(discovery))).toBe(false);
+  expect(analyzeThroughPluginApi(emission)).toBe(before);
+  expect(analyzeThroughPluginApi(discovery)).toBe(separate);
+});

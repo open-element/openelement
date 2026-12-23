@@ -374,6 +374,9 @@ export function emitDynamicSsrFunction(
     if (!IDENTIFIER_PATTERN.test(resource.name) || resource.name.startsWith(INTERNAL_PREFIX)) {
       continue;
     }
+    // A client listener can capture useHost() without rendering it. Only
+    // declareReads can tell whether a server expression needs the element.
+    if (resource.kind === 'host') continue;
     if (resource.kind === 'ref') {
       // `16b-REF`: the handle exists on the CLIENT only. The `ref` channel
       // renders no SSR bytes and its notification never runs on the server, so

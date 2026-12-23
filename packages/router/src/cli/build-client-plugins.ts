@@ -29,8 +29,6 @@ export function createClientBuildPlugins(input: ClientBuildState): PluginOption[
     clientOutDir,
     clientBase,
     activationModules,
-    activationReferences,
-    activationFiles,
     directActivationSources,
     islandModuleIds,
     parsedModuleIds,
@@ -75,32 +73,15 @@ export function createClientBuildPlugins(input: ClientBuildState): PluginOption[
       name: 'open:island-activation-emission',
       buildStart() {
         for (const [id, activation] of activationModules) {
-          activationReferences.set(
+          const kind = activation.direct ? 'island' : 'activate';
+          this.emitFile({
+            type: 'chunk',
             id,
-            this.emitFile({
-              type: 'chunk',
-              id,
-              name: `${activation.direct ? 'island' : 'activate'}-${activation.tags[0]}`,
-              preserveSignature: 'strict',
-            }),
-          );
-        }
-      },
-      generateBundle(_options, bundle) {
-        for (const [id, reference] of activationReferences) {
-          const file = this.getFileName(reference);
-          const css = new Set<string>();
-          const seen = new Set<string>();
-          const collectStyles = (name: string): void => {
-            if (seen.has(name)) return;
-            seen.add(name);
-            const item = bundle[name];
-            if (item?.type !== 'chunk') return;
-            for (const dependency of item.imports) collectStyles(dependency);
-            for (const sheet of item.viteMetadata?.importedCss ?? []) css.add(sheet);
-          };
-          collectStyles(file);
-          activationFiles.set(id, { file, css: [...css] });
+            // Document selections already identify their tags. Keep site-wide
+            // names for existing host scripts and per-component asset rules.
+            name: input.catalogue === 'document' ? kind : kind + '-' + activation.tags[0],
+            preserveSignature: 'strict',
+          });
         }
       },
     },
@@ -131,7 +112,7 @@ export function createClientBuildPlugins(input: ClientBuildState): PluginOption[
             if (activation.direct)
               directActivationSources.add(islandModuleIds.get(activation.modulePath)!);
           }
-          // #1544: resolve the Element package identity before chunk grouping.
+          // #1544: resolve the Element package identity before checking emitted modules.
           // Resolving the entry locates the package without adding a bundle
           // dependency. Emitted module IDs determine whether a chunk ships.
           const runtimeResolved = await this.resolve(
@@ -144,7 +125,7 @@ export function createClientBuildPlugins(input: ClientBuildState): PluginOption[
             this.error(
               `The element runtime "${ELEMENT_RUNTIME_ENTRY_SPECIFIER}" does not resolve in the ` +
                 `client build (importer: ${VIRTUAL_CLIENT_ENTRY_ID}) — the shared ` +
-                `element-runtime chunk cannot be grouped`,
+                `runtime modules cannot be identified`,
             );
           }
           if (entryHasClientJs) {
@@ -200,7 +181,8 @@ export function createClientBuildPlugins(input: ClientBuildState): PluginOption[
     // it reads the emitted bundle and writes
     // dist/client/.vite/oe-browser-entry-graph.json. It has no hook that can
     // change the graph and no failure path that fails the build; the
-    // `tools/repo/check-browser-entry-graph.ts` checker judges the artifact.
+    // The Beta1 tools reduction retired the standalone checker; artifact
+    // fixtures still read this report-only graph.
     browserEntryGraphPlugin({
       root,
       outDir: clientOutDir,

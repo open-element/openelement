@@ -106,6 +106,11 @@ HOST=127.0.0.1 PORT=4173 node .output/server/index.mjs
 
 ### 请求时路由：经 Nitro 上 Workers
 
+生成的请求时入口 `dist/server/index.js` 是标准 WinterCG fetch 处理器
+`(request, env?, platform?) => Response`；Nitro 路由以
+`serve(event.req, env, event.platform)` 调用它。`oe dev` 与 `oe start`
+使用同一个可调用契约。
+
 ```bash
 npx nitro@"3.0.260610-beta" build --preset=cloudflare_module
 ```
@@ -118,52 +123,7 @@ Nitro 将 Worker 模块写入 `.output/server/index.mjs`，将校验过的静态
 
 ## Dev 服务器
 
-`npm run dev` 启动 Vite dev server；router 的 dev 管线通过 `@hono/vite-dev-server` 伺服生成的 Hono 入口，因此 routes、loader 与 action 在 dev 下运行在与构建相同的生成入口上。
-
-### 开发服务器依赖
-
-可选的 Router 开发服务器使用开发依赖 `@hono/vite-dev-server@>=0.25.3` 和 `hono@>=5.0.0`。脚手架包含以下配置。
-
-npm 与 Bun 1.4+ 读取根目录 `package.json` 中的嵌套 `overrides`。合并以下配置，再运行 `npm install` 或 `bun install`。
-
-```json
-{
-  "overrides": {
-    "@hono/vite-dev-server": {
-      "@hono/node-server": "2.1.6",
-      "minimatch": "11.0.10"
-    }
-  }
-}
-```
-
-pnpm 12 读取根目录 `pnpm-workspace.yaml` 中的 `overrides`。合并以下配置，再运行 `pnpm install`。若应用已属于一个 pnpm 工作区，请在工作区根目录修改配置。
-
-```text
-overrides:
-  '@hono/vite-dev-server>@hono/node-server': 2.1.6
-  '@hono/vite-dev-server>minimatch': 11.0.10
-```
-
-Yarn 4 读取根目录 `package.json` 中的 `resolutions`。合并以下配置，再运行 `yarn install`。
-
-```json
-{
-  "resolutions": {
-    "@hono/vite-dev-server/@hono/node-server": "2.1.6",
-    "@hono/vite-dev-server/minimatch": "11.0.10"
-  }
-}
-```
-
-安装后，按照所用的包管理器核对开发服务器实际解析到的依赖版本。
-
-- npm · `npm ls @hono/node-server minimatch`
-- Bun · `bun why @hono/node-server`, `bun why minimatch`
-- pnpm · `pnpm list @hono/node-server minimatch --depth 3`
-- Yarn · `yarn why @hono/node-server`, `yarn why minimatch`
-
-再运行项目的 `dev` 脚本。如果软件包因项目的最短发布时长策略暂不可安装，请在隔离期结束后重试。[Yarn 的发布时长设置](https://yarnpkg.com/configuration/yarnrc/#npmMinimalAgeGate)
+`npm run dev` 启动 Vite。Vite 先处理模块与静态资源，Router 再把其余请求交给生产服务器使用的同一个 Fetch 处理函数。路由、加载器、表单操作和中间件都经过这条路径。脚手架已包含 Vite 开发依赖。使用 Hono 适配器时才需要额外安装 Hono。
 
 ## 验证
 
@@ -202,7 +162,7 @@ echo 'artifact answers: static 200, private 404, action 422'
 
 ## 产物兼容性
 
-部署时，HTML、浏览器资源和服务端入口应来自同一次 `npm run build`。Alpha19 的 Router 只读取版本为 3 的 `dist/publish-manifest.json`。部署前在项目根目录运行 `npx oe publish --check`。静态托管平台只上传 `dist-public/`，服务端模块和清单留在应用部署环境。
+部署时，HTML、浏览器资源和服务端入口应来自同一次 `npm run build`。Router 读取版本为 3 的 `dist/publish-manifest.json`。部署前在项目根目录运行 `npx oe publish --check`。静态托管平台只上传 `dist-public/`，服务端模块和清单留在应用部署环境。
 
 ## 另见
 

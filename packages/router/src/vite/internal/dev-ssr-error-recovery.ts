@@ -1,4 +1,5 @@
 import type { EnvironmentModuleNode, ViteDevServer } from 'vite';
+import { RESOLVED_ENTRY_ID } from '../plugin-virtual-modules.ts';
 import { environmentModuleGraphs, invalidateModuleNode } from './module-graph-invalidation.ts';
 
 /**
@@ -25,8 +26,15 @@ export function recoverDevSsrErrors(server: ViteDevServer): boolean {
 }
 
 export function installDevSsrErrorRecovery(server: ViteDevServer): void {
-  server.middlewares?.use((_request, _response, next) => {
-    recoverDevSsrErrors(server);
+  server.middlewares?.use((_request, response, next) => {
+    // A separate SSR load can fail outside the HTTP lifecycle. One lookup
+    // covers that entry without enumerating healthy graphs on every request.
+    const entry = server.environments?.ssr?.moduleGraph.getModuleById(RESOLVED_ENTRY_ID);
+    if (entry?.ssrError) recoverDevSsrErrors(server);
+    // Lazy dependencies can fail after a successful entry load.
+    response.once('close', () => {
+      if (!response.writableFinished || response.statusCode >= 500) recoverDevSsrErrors(server);
+    });
     next();
   });
 }

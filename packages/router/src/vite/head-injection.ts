@@ -1,10 +1,7 @@
 import type { FrameworkScriptEntry } from './head-channel.ts';
-import { OpenElementError } from '@openelement/element/authoring';
-import { escapeAttr as escapeHtmlAttr } from '@openelement/element/html';
+import { OpenElementError } from '@openelement/protocol/errors';
+import { escapeAttr as escapeHtmlAttr } from '@openelement/protocol/framework';
 import { assertNoScriptTags, assertTrustedHeadHtml } from '../internal/head-safety.ts';
-import { createLogger } from '@openelement/element/logger';
-
-const log = createLogger('router-vite:head-injection');
 
 export function stylesheetLinkTag(href: string): string {
   return `<link rel="stylesheet" href="${escapeHtmlAttr(
@@ -60,8 +57,8 @@ export function validateSafeUrl(url: string, context: string): string {
       // — refusing the URL — never changes, and the note keeps the code token
       // contract (a host matches by code, never by prose) for the reason the
       // decode failed, instead of an uncoded debug line.
-      log.debug(
-        `[UNSAFE_URL] decodeURIComponent failed for URL in ${context}: "${url}" - ` +
+      console.debug(
+        `[router-vite:head-injection] [UNSAFE_URL] decodeURIComponent failed for URL in ${context}: "${url}" - ` +
           `${e.message}. This may be a legitimate encoding issue or a malicious URL; ` +
           'the URL is refused either way.',
       );

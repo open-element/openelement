@@ -66,6 +66,9 @@ const OROS_COMMAND = `${createInstallCommand('my-docs', { tag: 'latest' })} -- -
 const CANONICAL_ALIAS_LINE = /^\s*npm create @openelement(?:@[^\s`]+)?\s+\S+\s*(?:#.*)?$/;
 const CANONICAL_RUNNER_LINE =
   /^\s*(?:npm exec|npx|pnpm dlx)\b[^\n]*@openelement\/create(?:@[^\s`]+)?/;
+/** The documented HTTP-starter spellings: `--template http` and `--http=<mode>`. */
+const HTTP_COMMAND_LINE =
+  /^\s*npm create @openelement(?:@[^\s`]+)?\s+\S+\s+--\s+(?:--template http(?:\s+--http=(?:wintercg|hono|fetch))?|--http=(?:wintercg|hono|fetch))\s*$/;
 
 /**
  * Audit one documented copy. Violations are returned, never thrown, so the
@@ -81,7 +84,8 @@ function auditQuickstart(text: string): string[] {
       if (
         line !== OROS_COMMAND &&
         !CANONICAL_ALIAS_LINE.test(line) &&
-        !CANONICAL_RUNNER_LINE.test(line)
+        !CANONICAL_RUNNER_LINE.test(line) &&
+        !HTTP_COMMAND_LINE.test(line)
       ) {
         violations.push(`install command is not a documented spelling: ${line.trim()}`);
       }
@@ -179,6 +183,11 @@ test('the audit fires on the shapes it forbids (negative half)', () => {
     '```',
     '',
     '```bash',
+    'npm create @openelement@latest my-http-app -- --template http --http=hono',
+    'npm create @openelement my-http-app -- --http=fetch',
+    '```',
+    '',
+    '```bash',
     'npx @openelement/create my-app --no-install',
     '```',
     '',
@@ -188,6 +197,11 @@ test('the audit fires on the shapes it forbids (negative half)', () => {
     '```',
   ].join('\n');
   expect(auditQuickstart(clean)).toEqual([]);
+  expect(
+    auditQuickstart(
+      '```bash\nnpm create @openelement my-http-app -- --template http --http=deno\n```',
+    ).some((v) => v.includes('not a documented spelling')),
+  ).toBe(true);
 
   const sourcePreview = ['```sh', PACKED_STARTER_SETUP, 'pnpm run dev', '```'].join('\n');
   expect(auditQuickstart(sourcePreview)).toEqual([]);

@@ -42,14 +42,9 @@ export interface HtmlTag {
   readonly start: number;
   /** Offset just past the closing `>`. */
   readonly end: number;
+  /** Present on a script with non-whitespace text, even when it has a src. */
+  readonly hasScriptBody?: true;
 }
-
-/** One paired element: its start tag plus the raw text before its end tag. */
-interface HtmlElement extends HtmlTag {
-  readonly content: string;
-}
-
-type HtmlScriptElement = HtmlElement;
 
 /** Read one attribute name/value pair starting at `index`; null when the tag ends. */
 function readAttribute(
@@ -141,31 +136,17 @@ function scan(
         end = rawEnd.exec(html);
         if (end === null) return;
       } while (end[1]!.toLowerCase() !== tag.name);
-      open(tag);
+      if (tag.name === 'script' && end.index > tag.end && html.slice(tag.end, end.index).trim()) {
+        open({ ...tag, hasScriptBody: true });
+      } else {
+        open(tag);
+      }
       close?.(tag.name, end.index);
       markup.lastIndex = rawEnd.lastIndex;
     } else {
       open(tag);
     }
   }
-}
-
-/** Read serialized command text from generated code blocks, never as HTML. */
-export function highlightedCodeText(content: string): string {
-  let cursor = 0;
-  let text = '';
-  function token(name: string, start: number, end: number) {
-    if ((name !== 'code' && name !== 'span') || end <= start)
-      throw Error('Unexpected markup in highlighted code');
-    text += content.slice(cursor, start);
-    cursor = end;
-  }
-  scan(
-    content,
-    (tag) => token(tag.name, tag.start, tag.end),
-    (name, start) => token(name, start, content.indexOf('>', start) + 1),
-  );
-  return text + content.slice(cursor);
 }
 
 /** Every start tag in the document, in source order. */
@@ -175,54 +156,20 @@ export function findTags(html: string): HtmlTag[] {
   return tags;
 }
 
-/** Every start tag with the given name, in source order. */
-export function findTagsNamed(html: string, name: string): HtmlTag[] {
-  const wanted = name.toLowerCase();
-  const tags: HtmlTag[] = [];
-  scan(html, (tag) => {
-    if (tag.name === wanted) tags.push(tag);
-  });
-  return tags;
-}
-
-/** Complete script elements with their unparsed body text. */
-export function findScriptElements(html: string): HtmlScriptElement[] {
-  return findElements(html, 'script');
-}
-
-/** The tag's attribute value, or undefined when the attribute is absent. */
-export function attributeValue(tag: HtmlTag, name: string): string | undefined {
-  return tag.attributes.get(name.toLowerCase());
-}
-
-/** True when the tag carries the attribute (bare attributes included). */
-export function hasAttribute(tag: HtmlTag, name: string): boolean {
-  return tag.attributes.has(name.toLowerCase());
-}
-
-/**
- * Paired elements with the given (lowercase) name, in source order.
- *
- * An element whose end tag is absent is skipped: a truncated document must
- * not read as a shorter element. Nested same-name elements are not tracked —
- * built documents do not nest anchors and the readers that need script bodies
- * use {@linkcode findScriptElements}; this is the flat pairing the dist gates
- * assert over, not an HTML tree.
- */
-export function findElements(html: string, name: string): HtmlElement[] {
-  const wanted = name.toLowerCase();
-  const elements: HtmlElement[] = [];
-  let start: HtmlTag | undefined;
-  scan(
-    html,
-    (tag) => {
-      if (tag.name === wanted && !start) start = tag;
-    },
-    (closing, offset) => {
-      if (closing !== wanted || !start) return;
-      elements.push({ ...start, content: html.slice(start.end, offset) });
-      start = undefined;
-    },
-  );
-  return elements;
+/** Report the first inline resource in a generated page, including inert script blocks. */
+export function inlineResource(tags: readonly HtmlTag[]): string | undefined {
+  for (const { name, attributes, hasScriptBody } of tags) {
+    if (
+      name === 'style' ||
+      (name === 'script' && (hasScriptBody || !attributes.get('src')?.trim()))
+    )
+      return name;
+    for (const [key, value] of attributes) {
+      if (key === 'style' || /^on[a-z]+$/u.test(key)) return `${name}[${key}]`;
+      if (key === 'srcset' && /(?:^|,)\s*(?:data|javascript):/iu.test(value))
+        return `${name}[${key}]`;
+      if (/^(?:src|href|xlink:href|poster)$/u.test(key) && /^\s*(?:data|javascript):/iu.test(value))
+        return `${name}[${key}]`;
+    }
+  }
 }

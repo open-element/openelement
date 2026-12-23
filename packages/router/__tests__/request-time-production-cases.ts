@@ -12,7 +12,17 @@ import type { ServerHandle } from './request-time-parity-testlib.ts';
 
 export const PROOF_TOKEN = 'fixture-node-token';
 const CSP_HEADER = 'content-security-policy';
-const ISLAND_ENTRY = '<script type="module" src="/client/islands/client.js"';
+
+function expectIslandEntry(html: string, nonce?: string) {
+  const scripts = html.match(/<script\b[^>]*>/gi) ?? [];
+  expect(scripts).toHaveLength(1);
+  const [entry] = scripts;
+  expect(entry).toContain(' type="module"');
+  expect(entry).toMatch(/ src="\/client\/islands\/client-[\w-]{8}\.js"/);
+  expect(entry).toContain(' data-oe-islands="*"');
+  if (nonce) expect(entry).toContain(` nonce="${nonce}"`);
+  expect(html).toContain(`${entry}</script>`);
+}
 
 async function readNonce(response: Response) {
   expect(response.status).toBe(200);
@@ -21,12 +31,8 @@ async function readNonce(response: Response) {
   expect(nonce, csp).toBeTruthy();
 
   const html = await response.text();
-  const scripts = html.match(/<script\b[^>]*>/gi) ?? [];
-  expect(scripts.length).toBeGreaterThan(0);
-  for (const script of scripts) {
-    expect(script).toContain(`nonce="${nonce}"`);
-  }
-  return { nonce, html };
+  expectIslandEntry(html, nonce);
+  return nonce;
 }
 
 function submitForm(base: string, message: string, headers?: Record<string, string>) {
@@ -222,8 +228,7 @@ export function registerProductionRequestTimeCases(
   });
 
   test('every framework-generated script carries the request nonce from the CSP header', async () => {
-    const { nonce, html } = await readNonce(await get('/live?x=csp'));
-    expect(html).toContain(`${ISLAND_ENTRY} nonce="${nonce}"></script>`);
+    await readNonce(await get('/live?x=csp'));
   });
 
   test('sequential and concurrent requests get distinct, self-consistent nonces', async () => {
@@ -231,7 +236,7 @@ export function registerProductionRequestTimeCases(
     const first = await read('seq-a');
     const second = await read('seq-b');
     const batch = await Promise.all(['c1', 'c2', 'c3', 'c4'].map(read));
-    const nonces = new Set([first, second, ...batch].map(({ nonce }) => nonce));
+    const nonces = new Set([first, second, ...batch]);
     expect(nonces.size).toBe(2 + batch.length);
   });
 
@@ -242,7 +247,7 @@ export function registerProductionRequestTimeCases(
     const html = await response.text();
     expect(html).toBe(await readFile(join(root(), 'dist-public/index.html'), 'utf8'));
     expect(html).toContain('id="home-marker"');
-    expect(html).toContain(`${ISLAND_ENTRY}></script>`);
+    expectIslandEntry(html);
     expect(html).not.toContain('nonce=');
     expect(html).toContain('http-equiv="Content-Security-Policy"');
     expect(html).toContain('script-src');

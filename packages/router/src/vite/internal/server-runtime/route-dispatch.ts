@@ -29,9 +29,9 @@ export function createPageHandlerTable(
  * The 405 responder handed to `createRouteMiddleware` as `methodNotAllowed`:
  * no-store (request-time responses are never cacheable), the action
  * negotiation `Vary`, and the `Allow` header listing the route's methods
- * (#572). Reads the per-request scope bound by the WinterCG composition
- * layer so the WinterCG-side middleware can answer through the scope's text
- * channel with the channel headers merged in.
+ * (#572). Reads the per-request scope bound by the Hono-backed WinterCG
+ * facade so the route layer can answer through the scope's text channel with
+ * the channel headers merged in.
  */
 export function createMethodNotAllowedResponder(): (request: Request, allow: string[]) => Response {
   return (request, allow) => {

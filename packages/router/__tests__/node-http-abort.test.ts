@@ -13,9 +13,11 @@
  *     pending handler — is still caught on the response side.
  */
 
+import { execFileSync } from 'node:child_process';
 import type { Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
-import { expect, test } from 'vitest';
+import { join } from 'node:path';
+import { expect, test, vi } from 'vitest';
 import { serveFetch, type FetchHandler } from '../src/internal/node-http.ts';
 
 async function boot(handler: FetchHandler): Promise<{ server: Server; port: number }> {
@@ -85,6 +87,11 @@ test('node-http: a client socket destroyed mid-handler aborts request.signal', a
   } finally {
     await close(server);
   }
+});
+
+test('node-http: disconnect survives GC when only the signal escapes the handler', () => {
+  const probe = join(import.meta.dirname, 'node-http-abort-gc.ts');
+  execFileSync(process.execPath, ['--expose-gc', probe], { timeout: 4000 });
 });
 
 test('node-http: a client destroyed mid-POST-upload aborts request.signal', async () => {
@@ -170,9 +177,10 @@ test('node-http: a fully received POST body with a slow handler never aborts req
   }
 });
 
-test('node-http: a client destroyed after the POST body completed aborts request.signal', async () => {
+test('node-http: disconnect after POST upload aborts request.signal and cancels a late response', async () => {
   const entered = Promise.withResolvers<void>();
   const aborted = Promise.withResolvers<void>();
+  const cancelled = Promise.withResolvers<void>();
   let observed: AbortSignal | undefined;
   const { server, port } = await boot(async (request) => {
     observed = request.signal;
@@ -181,8 +189,8 @@ test('node-http: a client destroyed after the POST body completed aborts request
     // request completed, past the request-side 'close' guard.
     await request.text();
     entered.resolve();
-    // Hang: the handler never answers, so only the disconnect can end it.
-    return new Promise<Response>(() => {});
+    await aborted.promise;
+    return new Response(new ReadableStream({ cancel: () => cancelled.resolve() }));
   });
   try {
     // A complete POST (Content-Length matches the body): with the request
@@ -197,7 +205,35 @@ test('node-http: a client destroyed after the POST body completed aborts request
       'request.signal did not abort within 2s of the post-upload destroy',
     );
     expect(observed?.aborted, 'signal observed aborted mid-handler').toEqual(true);
+    await withTimeout(cancelled.promise, 'late response stream was not cancelled');
   } finally {
     await close(server);
   }
 });
+
+test.each([true, false])(
+  'node-http: only the disconnect reason is quiet (same reason %s)',
+  async (same) => {
+    const entered = Promise.withResolvers<void>();
+    const aborted = Promise.withResolvers<void>();
+    const failure = new DOMException('supplier failed', 'AbortError');
+    const { server, port } = await boot(async (request) => {
+      request.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+      entered.resolve();
+      await aborted.promise;
+      throw same ? request.signal.reason : failure;
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      destroyAfterEntered(port, 'GET /quote HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n', entered.promise);
+      await withTimeout(aborted.promise, 'expected a client disconnect');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (same) expect(log).not.toHaveBeenCalled();
+      else
+        expect(log).toHaveBeenCalledWith('[openElement HTTP] request dispatch failure:', failure);
+    } finally {
+      log.mockRestore();
+      await close(server);
+    }
+  },
+);

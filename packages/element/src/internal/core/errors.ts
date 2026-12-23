@@ -48,19 +48,7 @@ export type {
 
 // ─── Error formatting helper ────────────────────────────────────────
 
-/** Format an unknown thrown value as a human-readable string. */
-export function formatError(e: unknown): string {
-  if (!(e instanceof Error)) return String(e);
-  const parts = [e.message];
-  let cause: unknown = e.cause;
-  const seen = new Set<unknown>([e]);
-  while (cause instanceof Error && !seen.has(cause)) {
-    seen.add(cause);
-    parts.push(cause.message);
-    cause = cause.cause;
-  }
-  return parts.join(': ');
-}
+export { formatError } from '@openelement/protocol/errors';
 
 // ─── SsrRenderError ──────────────────────────────────────────────────
 // Thrown by the SSG build pipeline (Router cli/build-ssg.ts) when the

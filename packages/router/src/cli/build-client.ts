@@ -14,7 +14,7 @@
 
 import { build as viteBuild, type Plugin } from 'vite';
 import { resolve as resolvePath } from 'pathe';
-import { formatError } from '@openelement/element';
+import { formatError } from '@openelement/protocol/errors';
 import { createLogger } from '@openelement/element';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import type { CompilerProject } from '../vite/internal/compiler-project.ts';

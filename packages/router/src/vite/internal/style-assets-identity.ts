@@ -3,7 +3,6 @@
  */
 import { createHash } from 'node:crypto';
 import { STYLE_SHEET_READY, STYLE_SHEET_URL } from '@openelement/protocol/style-sheet';
-import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 
 /**
  * The `\0`-virtual graph id prefix. The registry key rides base64url-encoded
@@ -127,34 +126,4 @@ export function urlOnlySheetAdapterModule(href: string, comments: readonly strin
     'export default sheet;',
     '',
   ].join('\n');
-}
-
-/**
- * The CSS text of Vite's `?inline` CSS module — the documented "import a CSS
- * file as a string" form, whose default export is the sheet text AFTER the
- * project's CSS pipeline ran it (the project's PostCSS chain, `@import`
- * dependencies resolved, `url()` references rewritten to dev URLs).
- *
- * Reusing that pipeline is what keeps a relative asset reference working from
- * a virtual resource URL, and keeps it working IDENTICALLY in both deliveries:
- * a rewritten `url('/app/x.png')` resolves the same from a `<link>` (relative
- * to the stylesheet) and from a constructed sheet (relative to the document).
- * The module shape is asserted, never guessed — anything else fails the
- * request closed instead of serving unrelated text as a stylesheet.
- */
-export function inlineCssModuleText(code: string, file: string): string {
-  // The default export is the module's FIRST statement; anything a later
-  // transform appends after it is not the sheet. The literal is matched as a
-  // JSON string (escapes included), so the closing quote is the first
-  // unescaped one — never "the last quote in the module".
-  const match = /^export default ("(?:[^"\\]|\\.)*")/m.exec(code);
-  if (match === null) {
-    throw buildError(
-      ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
-      `Vite's ?inline CSS module for ${file} did not have the expected ` +
-        `"export default <css text>" shape (got ${JSON.stringify(code.slice(0, 160))}), ` +
-        'so the dev resource cannot serve it as a stylesheet',
-    );
-  }
-  return JSON.parse(match[1]!) as string;
 }

@@ -2,17 +2,15 @@
  * wc-fixture — third-party Web Components interop island (v0.44
  * compiled, ADR-0143).
  *
- * Foreign widgets stay opaque to the Part Program. Three Lit-based probes
- * carry static, server-born light children; other labels and composed-event
- * listeners are attached at activation. The browser qualifier checks the
- * emitted children, upgrade behavior, and event contract separately.
+ * The template owns the light labels and slots. Each connection adds
+ * listeners and three temporary child islands after the claim completes.
  *
  * GENERATED lane (F16: class → function). `root: 'shadow'` reproduces the class
  * lane's `shadow-open`, and here it is the single most load-bearing fact in the
  * fixture: the qualifier only recognises the SSR form through
  * `<wc-fixture><template shadowrootmode` (a DSD template directly after the
  * host tag) and then reads every probe out of `wc-fixture.shadowRoot`. A light
- * root would fail the form check and move all eleven foreign hosts into the
+ * root would fail the form check and move all foreign hosts into the
  * page tree at once.
  *
  * `eventCount` keeps the class lane's `reflect: false, attribute: false` exactly:
@@ -53,7 +51,7 @@ export const openElement = defineIslandConfig({
 export default function ThirdPartyWcFixture(props: { eventCount: number }) {
   const eventCount = signal(props.eventCount ?? 0);
   /**
-   * Register third-party definitions, fill the remaining client-only labels,
+   * Register third-party definitions
    * and attach host listeners for their composed events.
    *
    * Runs on EVERY connection, which is what the class lane's two hooks
@@ -61,7 +59,7 @@ export default function ThirdPartyWcFixture(props: { eventCount: number }) {
    * path) collapse into: the generated lane replays this callback after either
    * activation.
    */
-  const activateForeignWidgets = (host: HTMLElement): void => {
+  const activateForeignWidgets = (host: HTMLElement, connection: AbortSignal): void => {
     // Host globals are spelled `globalThis.` throughout: the compiled setup
     // resolves a bare identifier against an ECMAScript-only allowlist, so
     // `window` / `document` / `setTimeout` fail closed with OEIR_UNRESOLVED_BINDING
@@ -73,7 +71,7 @@ export default function ThirdPartyWcFixture(props: { eventCount: number }) {
       // host it creates must land after the scheduler's ready-time read, which
       // is the whole shape under qualification.
       void import('../client/wc-late-hosts.ts').then((module) =>
-        module.installLateLightHosts(host.shadowRoot),
+        module.installLateLightHosts(host.shadowRoot, connection),
       );
     }
     const root = host.shadowRoot;
@@ -92,31 +90,10 @@ export default function ThirdPartyWcFixture(props: { eventCount: number }) {
       (log.__thirdPartyWcEventLog ??= []).push(source);
     };
 
-    const text = (selector: string, value: string): void => {
-      const target = root.querySelector(selector);
-      if (target && target.textContent !== value) target.textContent = value;
-    };
-    const slotLabel = (selector: string, value: string): void => {
-      const target = root.querySelector(selector);
-      if (!target || target.querySelector("span[slot='label']")) return;
-      const label = globalThis.document.createElement('span');
-      label.setAttribute('slot', 'label');
-      label.textContent = value;
-      target.appendChild(label);
-    };
     const on = (selector: string, event: string, source: string): void => {
       const target = root.querySelector(selector);
-      target?.addEventListener(event, () => bump(source));
+      target?.addEventListener(event, () => bump(source), { signal: connection });
     };
-
-    slotLabel('wc-lit-counter', 'Lit slot label');
-    slotLabel('wc-fast-counter', 'FAST slot label');
-    text('sl-button', 'Shoelace Button');
-    text('sl-switch', 'Shoelace Switch');
-    text('sl-dialog', 'Dialog content');
-    text('md-filled-button', 'Material Button');
-    text('ion-button', 'Ionic Stencil Button');
-    text('wc-native-badge', 'Native badge light child');
 
     on('wc-lit-counter', 'lit-count', 'lit-count');
     on('sl-button', 'click', 'sl-button');
@@ -136,7 +113,7 @@ export default function ThirdPartyWcFixture(props: { eventCount: number }) {
   // per-connection abort keeps a disconnect from firing a stale scan into the
   // next connection.
   onConnect((env) => {
-    const timer = globalThis.setTimeout(() => activateForeignWidgets(env.host), 0);
+    const timer = globalThis.setTimeout(() => activateForeignWidgets(env.host, env.signal), 0);
     env.signal.addEventListener('abort', () => globalThis.clearTimeout(timer));
   });
   return (
@@ -167,6 +144,7 @@ export default function ThirdPartyWcFixture(props: { eventCount: number }) {
       <section id='interop-section'>
         <h2>Bidirectional</h2>
         <wc-lit-host></wc-lit-host>
+        <wc-lit-projection><span slot='label'>Lit nested label</span></wc-lit-projection>
       </section>
       <section id='fast-section'>
         <h2>FAST</h2>

@@ -23,8 +23,8 @@
  */
 
 import { configError, isPlainObject } from '../internal/config-validation.ts';
-import { isSafeAttributeName } from '@openelement/element/authoring';
-import { escapeAttr } from '@openelement/element/html';
+import { isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
+import { escapeAttr } from '@openelement/protocol/framework';
 import { assertNoScriptTags, assertTrustedHeadHtml } from '../internal/head-safety.ts';
 import { validateSafeUrl } from './head-injection.ts';
 import { OPEN_ELEMENT_HEAD_SCRIPT_KEYS, type OpenElementHeadScript } from '../config.ts';

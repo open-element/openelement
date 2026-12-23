@@ -211,7 +211,7 @@ function spliceRanges(
   text: string,
   ranges: readonly { readonly start: number; readonly end: number; readonly text: string }[],
 ): string {
-  const sorted = [...ranges].sort((left, right) => left.start - right.start);
+  const sorted = ranges.toSorted((left, right) => left.start - right.start);
   let out = '';
   let cursor = 0;
   for (const range of sorted) {

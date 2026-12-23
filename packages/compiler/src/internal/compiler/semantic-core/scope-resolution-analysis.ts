@@ -296,7 +296,8 @@ export const analysisMethods = {
           this.lookupAuthored(current, readScope) ??
           this.builtinBinding(
             current.text,
-            current.text === 'fetch' && inEventBody(current, eventRoot),
+            (current.text === 'fetch' || current.text === 'CustomEvent') &&
+              inEventBody(current, eventRoot),
           );
         if (binding === undefined) {
           const span = this.spanOfNode(current);

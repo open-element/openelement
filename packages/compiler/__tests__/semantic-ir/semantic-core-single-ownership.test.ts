@@ -606,3 +606,21 @@ describe('AUDIT-03: the §6 context refusal vocabulary has ONE owner', () => {
     }
   });
 });
+
+test('server and component compilation diagnose a paragraph closed by its descendant', () => {
+  for (const child of ['<div>B</div>', '<span><section/></span>', '<p/>']) {
+    const source = `export function Card() { return <p>A${child}</p>; }`;
+    expect(() => compileServerComponentModule(source, 'card.tsx')).toThrow(/implicitly closes <p>/);
+    const result = compileFunctionModule(source, 'card.tsx');
+    expect(result.module).toBeNull();
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'OEC9013',
+        message: expect.stringContaining('implicitly closes <p>'),
+      }),
+    );
+  }
+  const valid = 'export function Card() { return <div><p>A<span>B</span></p><div>C</div></div>; }';
+  expect(compileFunctionModule(valid, 'card.tsx').diagnostics).toEqual([]);
+  expect(compileServerComponentModule(valid, 'card.tsx')).not.toBeNull();
+});

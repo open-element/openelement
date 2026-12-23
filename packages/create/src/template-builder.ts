@@ -1,18 +1,29 @@
 import { posix } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import {
-  CREATE_VERSION,
-  DEV_SERVER_DEPENDENCY_OVERRIDES,
-  DEV_SERVER_STARTER_PIN,
-  HONO_STARTER_PIN,
-  TAILWIND_STARTER_PIN,
-} from './version.ts';
+import { CREATE_VERSION, TAILWIND_STARTER_PIN } from './version.ts';
 
 // npm package-name ceiling (validate-npm-package-name); a generated project
 // directory must stay a legal package name so `npm init`-style flows and
 // registry publication are never blocked by the scaffold itself (L11).
 const MAX_PROJECT_NAME_LENGTH = 214;
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** The scaffold families the CLI can generate. */
+export type TemplateName = 'showcase' | 'oros' | 'http';
+
+/**
+ * The explicit-HTTP starter's server entry variants. All three share one
+ * template; only `server.ts` differs (see {@link HTTP_SERVER_FILES}).
+ */
+export type HttpMode = 'wintercg' | 'hono' | 'fetch';
+
+export const DEFAULT_TEMPLATE: TemplateName = 'showcase';
+export const HTTP_MODES: readonly HttpMode[] = ['wintercg', 'hono', 'fetch'];
+export const DEFAULT_HTTP_MODE: HttpMode = 'wintercg';
+
+export function isHttpMode(value: string): value is HttpMode {
+  return HTTP_MODES.includes(value as HttpMode);
+}
 
 /**
  * L11: validate the scaffold target name before any filesystem work. Returns
@@ -64,6 +75,7 @@ export function inPlaceProjectName(directory: string): string {
 interface ProductVersions {
   router: string;
   element: string;
+  compiler: string;
 }
 
 /**
@@ -76,6 +88,7 @@ export function resolveVersions(): ProductVersions {
   return {
     router: CREATE_VERSION,
     element: CREATE_VERSION,
+    compiler: CREATE_VERSION,
   };
 }
 
@@ -106,7 +119,6 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['AGENTS.md.tmpl', 'AGENTS.md'],
   ['public/openelement-mark.svg', 'public/openelement-mark.svg'],
   ['package.json.tmpl', 'package.json'],
-  ['pnpm-workspace.yaml.tmpl', 'pnpm-workspace.yaml'],
   ['tsconfig.json.tmpl', 'tsconfig.json'],
   ['vite.config.ts.tmpl', 'vite.config.ts'],
   // #1411: framework options live in openelement.config.ts; the starter ships
@@ -138,6 +150,32 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
 ];
 
 /**
+ * The explicit-HTTP starter's shared files. Every HTTP mode gets exactly this
+ * set plus the one `server.ts` entry selected from {@link HTTP_SERVER_FILES},
+ * so the page, manifest, README and stylesheet cannot drift between variants.
+ */
+export const HTTP_TEMPLATE_FILES: readonly (readonly [string, string])[] = [
+  ['gitignore.tmpl', '.gitignore'],
+  ['.node-version', '.node-version'],
+  ['http/README.tmpl', 'README.md'],
+  ['http/AGENTS.md.tmpl', 'AGENTS.md'],
+  ['http/public/app.css', 'public/app.css'],
+  ['http/package.json.tmpl', 'package.json'],
+  ['http/tsconfig.json.tmpl', 'tsconfig.json'],
+  ['http/vite.config.ts.tmpl', 'vite.config.ts'],
+  ['http/render.ts.tmpl', 'render.ts'],
+  ['http/page.ts.tmpl', 'page.ts'],
+  ['http/tests/render.test.ts.tmpl', 'tests/render.test.ts'],
+];
+
+/** The one template payload that changes between HTTP modes. */
+export const HTTP_SERVER_FILES: Readonly<Record<HttpMode, readonly [string, string]>> = {
+  wintercg: ['http/server.wintercg.ts.tmpl', 'server.ts'],
+  hono: ['http/server.hono.ts.tmpl', 'server.ts'],
+  fetch: ['http/server.fetch.ts.tmpl', 'server.ts'],
+};
+
+/**
  * The scaffold's version tokens: the product release line from `versions` and
  * the dev-side pins from `version.ts`. The pins are consumed HERE and written
  * into `package.json.tmpl` as tokens, so the template cannot restate a version
@@ -147,29 +185,39 @@ function versionTokens(v: ProductVersions): Record<string, string> {
   return {
     ['$' + '{v.router}']: v.router,
     ['$' + '{v.element}']: v.element,
+    ['$' + '{v.compiler}']: v.compiler,
     ['$' + '{v.tailwind}']: TAILWIND_STARTER_PIN,
-    ['$' + '{v.devServer}']: DEV_SERVER_STARTER_PIN,
-    ['$' + '{v.hono}']: HONO_STARTER_PIN,
-    ['$' + '{v.honoNodeServer}']: DEV_SERVER_DEPENDENCY_OVERRIDES['@hono/node-server'],
-    ['$' + '{v.minimatch}']: DEV_SERVER_DEPENDENCY_OVERRIDES.minimatch,
   };
 }
 
 export async function buildTemplates(
   v: ProductVersions,
   projectName: string,
-  template: 'showcase' | 'oros' = 'showcase',
+  template: TemplateName = DEFAULT_TEMPLATE,
+  http: HttpMode = DEFAULT_HTTP_MODE,
 ): Promise<Record<string, string>> {
   assertUnifiedProductVersions(v);
   const invalid = validateProjectName(projectName);
   if (invalid) throw new Error(`Invalid project name "${projectName}". ${invalid}`);
+  if (!isHttpMode(http)) {
+    throw new Error(`Unknown HTTP mode "${String(http)}". Choose ${HTTP_MODES.join(', ')}.`);
+  }
+  if (template !== 'http' && http !== DEFAULT_HTTP_MODE) {
+    throw new Error(`HTTP mode "${http}" is only available with the "http" template.`);
+  }
   const templatesBase = new URL('../templates/', import.meta.url);
   const tokens = {
     ...versionTokens(v),
     ['$' + '{name}']: projectName,
   };
+  const files =
+    template === 'oros'
+      ? OROS_FILES
+      : template === 'http'
+        ? [...HTTP_TEMPLATE_FILES, HTTP_SERVER_FILES[http]]
+        : TEMPLATE_FILES;
   const entries = await Promise.all(
-    (template === 'oros' ? OROS_FILES : TEMPLATE_FILES).map(async ([source, target]) => {
+    files.map(async ([source, target]) => {
       let content = await readFile(new URL(source, templatesBase), 'utf8');
       for (const [token, value] of Object.entries(tokens)) {
         if (content.includes(token)) content = content.replaceAll(token, () => value);

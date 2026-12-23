@@ -182,11 +182,6 @@ export function readTreeEntries(root: string): TarFileEntry[] {
   return entries;
 }
 
-/** Lowercase hex encoding of a byte array (no prefix). */
-export function toHex(bytes: Uint8Array): string {
-  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('hex');
-}
-
 /** Synchronous hex SHA-256 of a byte array. */
 export function sha256HexSync(data: Uint8Array): string {
   return createHash('sha256').update(data).digest('hex');

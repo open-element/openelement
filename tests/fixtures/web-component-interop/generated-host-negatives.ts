@@ -6,9 +6,10 @@
  * restored after each mode; nothing outside the temp app changes.
  */
 import { writeFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { escapeRegExp } from '../../../tools/lib/text.ts';
+import { readJson } from '../../lib/qualify-harness/json-file.ts';
 import { verifyBrowser } from './browser-verify.ts';
 import type {
   BrowserName,
@@ -26,15 +27,8 @@ import type {
  *   (the probe's client-props parity is the second line of the same drift), so
  *   the mutation must surface as a claim failure on every engine.
  * - `no-client-registration`: neutralize the generated island's ACTIVATION
- *   chunk (read from the page's island manifest), so the generated class is
- *   never defined. The generated lane registers through the activation wrapper
- *   and derives the tag from the class, so a literal `customElements.define()`
- *   regex in `client.js` no longer names the one registration path (the
- *   class-lane bundle spelled it literally). The mutation is structural: the
- *   server-rendered island manifest is the build's own record of the chunk that
- *   owns the tag's activation. With no definition the probe fails closed at the
- *   missing upgrade (and no pre-definition snapshot) instead of silently
- *   accepting a never-upgraded host.
+ *   chunk identified by the home route's external island manifest.
+ *   The host must remain unregistered and fail the in-place upgrade probe.
  *
  * The files are restored after each mode; nothing outside the temp app changes.
  */
@@ -75,23 +69,30 @@ export async function verifyGeneratedSsrHostNegatives(
         writeFileSync(pagePath, original);
       };
     } else {
-      // The generated lane registers inside the island's activation chunk and
-      // derives the tag from the class, so the mutation targets the chunk the
-      // built page's own island manifest names for this tag. The class-lane
-      // bundle spelled a literal `customElements.define("…")` in client.js;
-      // that literal is no longer the registration shape.
-      const pageHtml = await readFile(pagePath, 'utf8');
-      const manifestEntry = new RegExp(
-        `\\["${escapeRegExp(corpus.generatedSsrHost.tag)}","[a-z]+","([^"]+)"\\]`,
-      ).exec(pageHtml);
-      const activationPath = manifestEntry?.[1];
-      if (activationPath === undefined) {
-        throw new Error(
-          'no-client-registration: negative setup failed (the island manifest names no ' +
-            'activation chunk for the generated SSR host tag)',
-        );
+      // The HTML selects a catalogue. The route manifest owns the actual chunk URLs.
+      const dir = join(distDir, 'island-manifests');
+      const matches: string[] = [];
+      for (const file of await readdir(dir)) {
+        if (!file.endsWith('.json')) continue;
+        const manifest = await readJson<{
+          route: string;
+          islands: { tagName: string; chunkUrl: string }[];
+        }>(join(dir, file));
+        if (manifest.route !== '/') continue;
+        for (const island of manifest.islands) {
+          if (island.tagName === corpus.generatedSsrHost.tag) matches.push(island.chunkUrl);
+        }
       }
-      const chunkPath = join(distDir, activationPath.replace(/^\/+/, ''));
+      const [activationPath] = matches;
+      if (
+        matches.length !== 1 ||
+        !activationPath ||
+        !/^\/client\/(?:[\w-]+\/)*[\w.-]+\.js$/.test(activationPath)
+      )
+        throw new Error(
+          'Expected one local home activation chunk for ' + corpus.generatedSsrHost.tag,
+        );
+      const chunkPath = join(distDir, activationPath);
       const original = await readFile(chunkPath, 'utf8');
       await writeFile(chunkPath, 'export default () => {};\n');
       restore = () => {

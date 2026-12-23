@@ -106,6 +106,11 @@ Use the local origin for the smoke script below. Set `HOST` and `PORT` for your 
 
 ### Request-time routes: Workers through Nitro
 
+The generated request-time entry `dist/server/index.js` is a standard WinterCG
+fetch handler `(request, env?, platform?) => Response`; a Nitro route calls it
+as `serve(event.req, env, event.platform)`. The same callable contract is used
+by `oe dev` and `oe start`.
+
 ```bash
 npx nitro@"3.0.260610-beta" build --preset=cloudflare_module
 ```
@@ -118,52 +123,7 @@ The repository fixture verifies the generated Worker over HTTP with Wrangler's l
 
 ## Dev server
 
-`npm run dev` runs the Vite dev server; the router dev pipeline serves the generated Hono entry through `@hono/vite-dev-server`, so routes, loaders and actions execute in dev against the same generated entry the build prerenders and serves.
-
-### Dev server dependencies
-
-The optional Router dev server uses `@hono/vite-dev-server@>=0.25.3` and `hono@>=5.0.0` as dev dependencies. The starter includes the following settings.
-
-npm and Bun 1.4+ read nested `overrides` in the root `package.json`. Merge the following configuration, then run `npm install` or `bun install`.
-
-```json
-{
-  "overrides": {
-    "@hono/vite-dev-server": {
-      "@hono/node-server": "2.1.6",
-      "minimatch": "11.0.10"
-    }
-  }
-}
-```
-
-pnpm 12 reads `overrides` from the root `pnpm-workspace.yaml`. Merge the following configuration, then run `pnpm install`. If your app already belongs to a pnpm workspace, make the change at its root.
-
-```text
-overrides:
-  '@hono/vite-dev-server>@hono/node-server': 2.1.6
-  '@hono/vite-dev-server>minimatch': 11.0.10
-```
-
-Yarn 4 reads `resolutions` in the root `package.json`. Merge the following configuration, then run `yarn install`.
-
-```json
-{
-  "resolutions": {
-    "@hono/vite-dev-server/@hono/node-server": "2.1.6",
-    "@hono/vite-dev-server/minimatch": "11.0.10"
-  }
-}
-```
-
-After installing, use your package manager to verify the versions resolved under the dev server.
-
-- npm · `npm ls @hono/node-server minimatch`
-- Bun · `bun why @hono/node-server`, `bun why minimatch`
-- pnpm · `pnpm list @hono/node-server minimatch --depth 3`
-- Yarn · `yarn why @hono/node-server`, `yarn why minimatch`
-
-Then run the project’s `dev` script. If your package manager blocks a new release under the project’s minimum-age policy, retry after that waiting period. [Yarn’s minimum-age setting](https://yarnpkg.com/configuration/yarnrc/#npmMinimalAgeGate)
+`npm run dev` starts Vite. Vite serves modules and assets first. Router passes the remaining requests to the generated fetch handler used by the production server. Routes, loaders, actions and middleware run through that handler. The starter includes Vite as a development dependency. Install Hono only if your application uses its adapter.
 
 ## Verification
 
@@ -202,7 +162,7 @@ echo 'artifact answers: static 200, private 404, action 422'
 
 ## Artifact compatibility
 
-Deploy HTML, browser assets and the server entry from the same `npm run build`. The Alpha19 Router reads only version 3 of `dist/publish-manifest.json`. Run `npx oe publish --check` from the project root before deployment. Upload only `dist-public/` to a static host. Keep server modules and the manifest in the application environment.
+Deploy HTML, browser assets and the server entry from the same `npm run build`. Router reads version 3 of `dist/publish-manifest.json`. Run `npx oe publish --check` from the project root before deployment. Upload only `dist-public/` to a static host. Keep server modules and the manifest in the application environment.
 
 ## See also
 

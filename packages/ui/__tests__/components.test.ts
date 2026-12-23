@@ -59,6 +59,15 @@ test('open-button: click dispatches open-click and submits an associated form', 
   expect(events).toEqual(['requestSubmit']);
 });
 
+test.each(['submit', 'reset'])('open-click can disable a pending %s action', (type) => {
+  const events: string[] = [];
+  const host = buttonHost({ type, closest: () => fakeForm(events) });
+  activateButton(host, new Event('click'), () => {
+    host.disabled = true;
+  });
+  expect(events).toEqual([]);
+});
+
 test('open-button: enhanced forms use the same native requestSubmit path', () => {
   const events: string[] = [];
   const host = buttonHost({
@@ -296,10 +305,7 @@ test('open-dropdown: activation assigns realm-unique anchor names (host half)', 
   activateDropdown(second);
   expect(first.anchorName).not.toEqual(second.anchorName);
   expect(first.anchorName).toContain('--open-dropdown-trigger-');
-  // The host half applies at activation; the content half (`position-anchor`)
-  // rides the open window (beforetoggle) so a reconnect's re-claim of the
-  // retained nodes sees exactly the compiled static seeds.
-  expect(hostStyles).toContain(`anchor-name=${first.anchorName}`);
+  expect(hostStyles).toEqual([]);
 });
 
 // ─── open-code-block is a generated (function-component) element ─────────────

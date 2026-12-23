@@ -70,6 +70,10 @@ test.describe('open-dialog', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/dialog');
     await waitForDialogs(page);
+    // The nested dialogs can activate even when their page fails to claim
+    // the trigger, body and footer. Check the page upgrade independently.
+    await page.waitForFunction(() => document.querySelector('dialog-page:defined') !== null);
+    expect((await page.pageErrors()).map((error) => error.message)).toEqual([]);
   });
 
   test('the close button supports a localized name and live updates', async ({ page }) => {

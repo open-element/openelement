@@ -128,6 +128,8 @@ export function hostFor(
 ): GeneratedElementHost<Record<string, unknown>> {
   return attachHostChannels(
     {
+      // Private claim channel like propDepsFor. Initial SSR adoption has no retained roots.
+      retained: state.ownedNodes,
       bindings: state.bindings ?? {},
       instance: state.instance ?? undefined,
       props,

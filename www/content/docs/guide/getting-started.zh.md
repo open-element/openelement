@@ -19,6 +19,49 @@ npm run dev
 
 上面的命令使用已发布的起步项目。如果生成的文件与示例不同，请先[预览当前源码](https://github.com/open-element/openelement/blob/main/README.zh.md#预览当前源码)，再用 pnpm 运行后续命令。[发布状态](/zh/changelog)
 
+## 从已安装的包读取离线手册
+
+在使用 Router 的项目目录里运行下面的命令。它读取这个项目实际解析到的版本，并打印一个可以离线运行的请求方法示例。需要 Node.js 和已安装的包。这里使用兼容 POSIX 的 shell。
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+const url = import.meta.resolve('@openelement/router/agent-docs.json');
+const read = file => JSON.parse(readFileSync(new URL(file, url), 'utf8'));
+const { name, version, tasks } = read(url);
+console.log(name, version);
+const task = tasks.find(t => t.symbols?.includes('createRouteMiddleware'));
+if (!task) throw Error('No matching task in this version');
+console.log(read(task.file).find(section => section.anchor === task.anchor).markdown);
+JS
+```
+
+让 Agent 先读项目的 `AGENTS.md`，再按 `entry`、`symbols` 或 `diagnostics` 查任务。把示例保存为项目中的 `.mjs` 并运行，预期输出为 `405 POST null`。更换依赖或进入子项目后重新解析索引。
+
+公共 HTTP 边界是 WinterCG `Request`/`Response`。Hono 是 Router 的常规依赖，也是可替换的内部默认引擎：显式示例在内部构建 `new Hono()` 应用，并导出 `@openelement/router/hono` 的 `toFetchHandler(app)`，再用 `toHonoHandler(...)` 挂载页面处理器。上面的任务直接使用可选的纯 fetch `@openelement/router/http` 层，不需要 Hono 应用。
+
+使用 Router 或 Compiler 的 Vite 插件需要 Vite 8.1.7 或更高版本。只处理 Fetch 请求时无需安装 Vite。
+
+## 选择显式 HTTP 起步项目
+
+默认的 showcase 使用 Native 文件路由。如果需要显式 HTTP 入口，可以生成 `http` 模板。它只有一个共享项目：页面、样式、清单和 README 完全相同，只有 `server.ts` 随 `--http=<mode>` 变化。
+
+| 模式 | `server.ts` 的默认导出 | 内部运行方式 |
+| --- | --- | --- |
+| `wintercg`（默认） | `toFetchHandler(app)` | 内部是 Hono 应用，页面通过 `toHonoHandler(createPageHandler(...))` 挂载 |
+| `hono` | 直接导出 `app` | 同一个 Hono 应用，作为 escape hatch 直接导出 |
+| `fetch` | 普通的 `(request, env?, platform?) => Response` 处理器 | 使用 `createRouteMiddleware` 与 `createPageHandler`，不依赖 Hono |
+
+```bash
+npm create @openelement@latest my-http-app -- --template http
+npm create @openelement@latest my-http-app -- --template http --http=hono
+npm create @openelement@latest my-http-app -- --http=fetch
+cd my-http-app
+npm run dev
+```
+
+`--http=<mode>` 会自动选择 `--template http`，只写 `--http` 时使用默认的 `wintercg`。`--http` 不能与 `--template showcase` 或 `--template oros` 同时使用。项目生成后，编辑 `page.ts` 修改页面与文档，编辑 `server.ts` 修改路由或导出的处理器。`oe build` 会把 `/` 预渲染为 `dist-public/index.html`，并把服务端入口写到 `dist/server/index.js`；按[部署指南](/zh/guide/deployment)把该入口部署到支持 WinterCG 的运行时。
+
 ## 验证
 
 - **文件已生成。** 在新项目中打开 `app/routes/index.tsx`。

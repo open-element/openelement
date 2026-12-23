@@ -23,7 +23,6 @@ import {
   requireEntryStaticGraphFreeOfRuntime,
   resolveElementRuntimeIdentity,
 } from '../src/vite/internal/element-runtime-chunk.ts';
-import { requireViteHelperChunk } from '../src/vite/internal/vite-helper-chunk.ts';
 import {
   AdapterErrorCode,
   authoringError,
@@ -139,15 +138,12 @@ test('error codes: the factories carry the phase their surface implies', () => {
 
 test('error codes: peer classification and diagnostics degrade without throwing', () => {
   const missingPeer = Object.assign(
-    new Error("Cannot find package '@hono/vite-dev-server' imported from /app/vite.config.ts"),
+    new Error("Cannot find package '@example/peer' imported from /app/vite.config.ts"),
     { code: 'ERR_MODULE_NOT_FOUND' },
   );
-  expect(isMissingPeerError(missingPeer, '@hono/vite-dev-server')).toEqual(true);
+  expect(isMissingPeerError(missingPeer, '@example/peer')).toEqual(true);
   expect(
-    isMissingPeerError(
-      new Error('wrapped by a loader', { cause: missingPeer }),
-      '@hono/vite-dev-server',
-    ),
+    isMissingPeerError(new Error('wrapped by a loader', { cause: missingPeer }), '@example/peer'),
   ).toEqual(true);
   // A different missing specifier is not this peer's MISSING condition.
   expect(isMissingPeerError(missingPeer, 'hono')).toEqual(false);
@@ -155,14 +151,12 @@ test('error codes: peer classification and diagnostics degrade without throwing'
   // ERR_MODULE_NOT_FOUND, but the quoted specifier is not the peer itself.
   const transitive = Object.assign(
     new Error(
-      "Cannot find package 'minimatch' imported from /node_modules/@hono/vite-dev-server/dist/index.mjs",
+      "Cannot find package 'minimatch' imported from /node_modules/@example/peer/dist/index.mjs",
     ),
     { code: 'ERR_MODULE_NOT_FOUND' },
   );
-  expect(isMissingPeerError(transitive, '@hono/vite-dev-server')).toEqual(false);
-  expect(
-    isMissingPeerError(new Error('module evaluation failed'), '@hono/vite-dev-server'),
-  ).toEqual(false);
+  expect(isMissingPeerError(transitive, '@example/peer')).toEqual(false);
+  expect(isMissingPeerError(new Error('module evaluation failed'), '@example/peer')).toEqual(false);
 
   expect(describeError(new Error('readable failure'))).toEqual('readable failure');
   // A null-prototype throwable has no primitive conversion at all.
@@ -335,24 +329,6 @@ test('error codes: the client island build reports build-phase codes', async () 
   expect(chunkError.code).toEqual(ClientBuildErrorCode.ELEMENT_RUNTIME_CHUNK_MISSING);
   expect(chunkError.phase).toEqual('build');
 
-  // B2 gap (a): the two guards that keep the emitted entry out of the runtime's
-  // static closure report their own codes — the helper-grouping guard (Vite's
-  // injected preload helper homed anywhere but its dedicated chunk), and the
-  // property guard (the entry statically reaching the runtime at all).
-  const helperError = assertThrowsIncludes(
-    () =>
-      requireViteHelperChunk([
-        {
-          fileName: 'islands/island-open-search-BRyKVKhp.js',
-          facadeModuleId: null,
-          modules: { '/site/app/islands/open-search.tsx': {}, '\0vite/preload-helper.js': {} },
-        },
-      ]),
-    OpenElementError,
-    'instead of the shared vite-helper chunk',
-  );
-  expect(helperError.code).toEqual(ClientBuildErrorCode.VITE_HELPER_CHUNK_MISSING);
-  expect(helperError.phase).toEqual('build');
   const entryGraphError = assertThrowsIncludes(
     () =>
       requireEntryStaticGraphFreeOfRuntime(

@@ -7,7 +7,7 @@ section: 'Core'
 
 ## Request boundary
 
-Files under `api/` in the routes directory handle Web `Request` and `Response` objects. They run on the server and are never prerendered. In the local Alpha19 candidate, an API-only app needs no placeholder page. Its static page list is empty, so deploy the server entry to serve the endpoints.
+Files under `api/` in the routes directory handle Web `Request` and `Response` objects. They run on the server and are never prerendered. An API-only app needs no placeholder page. Its static page list is empty, so deploy the server entry to serve the endpoints.
 
 ## Handler shape
 

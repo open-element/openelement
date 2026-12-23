@@ -280,6 +280,7 @@ export function beginClaimChunk(
     path: string,
     records: ReadonlyMap<string, LoweredExpressionRecord>,
     context: ElementContext,
+    controlledSelect?: boolean,
   ): void;
   restore(): void;
 } {
@@ -305,7 +306,7 @@ export function beginClaimChunk(
   return {
     nodesVar,
     phase2,
-    adopt(walk, cursor, path, records, context) {
+    adopt(walk, cursor, path, records, context, controlledSelect) {
       walk(
         state,
         prepared,
@@ -318,6 +319,7 @@ export function beginClaimChunk(
         direct ? `(${cursor}.node?.parentNode ?? null)` : 'null',
         direct,
         context,
+        controlledSelect,
       );
     },
     restore() {

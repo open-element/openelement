@@ -1,50 +1,34 @@
 import type { PackageInfo } from '../lib/package-graph.ts';
-import { readTreeEntries } from '../lib/deterministic-tar.ts';
-import { assertOnlyApprovedManifestChanges } from './npm-manifest.ts';
 import {
-  NpmSlowPropagationError,
-  NpmVerifyTimeoutError,
-  NpmViewError,
-  prereleaseTag,
-  previousPrerelease,
-  VERIFY_TOTAL_BUDGET_MS,
-  verifyNpmRelease,
-} from './npm-release-verifier.ts';
-import {
-  publishRelease,
-  type PublishReleaseIo,
-  type ReleaseReceipt,
-} from './publish-npm-coordinator.ts';
-import {
-  findAbsoluteFileUrlPayload,
-  findRawTypeScriptPayload,
-  readPackageSourceManifest,
-} from './publish-npm-pack.ts';
-import {
-  deriveAllDependencies,
-  deriveDependencies,
-  importsShapeFromPackageJson,
-  type DeriveDepsIo,
-} from './npm-manifest-dependencies.ts';
-import { npmPublishTag } from '../lib/version.ts';
-import {
+  assertVersionConsistency,
+  currentDistTag,
+  distTagAddArgs,
+  ensureAdditionalDistTags,
+  extraPublishTags,
+  npmPublishArgs,
+  parsePublishArgs,
+  planTagAdvance,
+  publishDistTags,
   selectPackages,
-  publishPackage,
-  type PublishPackageIo,
-  filterNonEvidenceDirty,
-  parsePorcelainPath,
+  validatePublishArgs,
 } from './publish-npm.ts';
-import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
+import {
+  alreadyPublished,
+  assertPackedDryRun,
+  parsePublishedVersions,
+  planPackedPublish,
+  publishedVersions,
+  registryIntegrity,
+  type PackedCandidate,
+} from './publish-npm-candidate.ts';
+import { NpmViewError } from './npm-release-verifier.ts';
 import { expect, test } from 'vitest';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 
-function pkg(name: string, version: string): PackageInfo {
+function pkg(short: string, version = '1.0.0-alpha.20'): PackageInfo {
   return {
-    name,
+    name: `@openelement/${short}`,
     version,
-    dir: `packages/${name.replace('@openelement/', '')}`,
+    dir: `packages/${short}`,
     deps: [],
     exports: {},
     importKeys: new Set(),
@@ -52,861 +36,484 @@ function pkg(name: string, version: string): PackageInfo {
   };
 }
 
-const io: DeriveDepsIo = {
-  readPkgJson: () => ({ imports: {} }),
-  readRootJson: () => ({ imports: {} }),
-  readSrcFiles: () => [],
+const INTEGRITY = `sha512-${'A'.repeat(86)}==`;
+const candidate: PackedCandidate = {
+  manifest: { name: '@openelement/router', version: '1.0.0-alpha.20' },
+  integrity: INTEGRITY,
 };
 
-test('publish-npm: selectPackages keeps dependency order and rejects unknowns (T7)', () => {
-  const all = [
-    pkg('@openelement/protocol', '1.0.0-alpha.15'),
-    pkg('@openelement/element', '1.0.0-alpha.15'),
-    pkg('@openelement/router', '1.0.0-alpha.15'),
-  ];
-  // Listed order need not match publish order; the result keeps it.
-  expect(selectPackages(all, ['router', 'protocol']).map((p) => p.name)).toEqual([
+test('selectPackages keeps dependency order and supports scoped names and duplicates', () => {
+  const all = [pkg('protocol'), pkg('element'), pkg('router')];
+  expect(selectPackages(all, ['router', 'protocol']).map((item) => item.name)).toEqual([
     '@openelement/protocol',
     '@openelement/router',
   ]);
-  // Scoped names and duplicates are accepted.
-  expect(selectPackages(all, ['@openelement/element', 'element']).map((p) => p.name)).toEqual([
-    '@openelement/element',
-  ]);
+  expect(selectPackages(all, ['@openelement/element', 'element']).map((item) => item.name)).toEqual(
+    ['@openelement/element'],
+  );
   expect(() => selectPackages(all, ['nope'])).toThrow('unknown package "nope"');
   expect(() => selectPackages(all, [])).toThrow('at least one package name');
 });
 
-test('npm publish tag: the 1.0 prerelease line rides latest; earlier lines keep the channel tag', () => {
-  // Owner ruling 2026-10-07: from the 1.0 line onward the prerelease IS the
-  // shipping line, so `latest` points at it (the alpha alias is re-pointed
-  // post-publish by the release workflow).
-  expect(npmPublishTag('1.0.0-alpha.11')).toEqual('latest');
-  expect(npmPublishTag('1.0.0-beta.1')).toEqual('latest');
-  expect(npmPublishTag('1.0.0-rc.1')).toEqual('latest');
-  expect(npmPublishTag('0.41.0-alpha.1')).toEqual('alpha');
-  expect(npmPublishTag('0.41.0-rc.1')).toEqual('rc');
-});
-
-test('deriveDependencies includes an external npm dependency with a version', () => {
-  // The derivation is source-driven against the workspace resolution set:
-  // the declared dependency exists to resolve it.
-  const localIo: DeriveDepsIo = {
-    ...io,
-    readRootJson: () => ({ imports: { react: 'npm:react@^18.2.0', hono: 'npm:hono@>=5.0.0' } }),
-    readSrcFiles: () => [`import { x } from 'react'; import { Hono } from 'hono';`],
-  };
-  const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ react: '>=18.2.0', hono: '>=5.0.0' });
-});
-
-test('deriveDependencies derives the matching fork minimum', () => {
-  const localIo: DeriveDepsIo = {
-    ...io,
-    readRootJson: () => ({
-      imports: {
-        '@openelement/url-pattern-list': 'npm:@openelement/url-pattern-list@0.6.0',
-      },
-    }),
-    readSrcFiles: () => [`import { match } from '@openelement/url-pattern-list';`],
-  };
-  const deps = deriveDependencies(pkg('@openelement/router', '0.44.0'), [], localIo);
-  expect(deps).toEqual({ '@openelement/url-pattern-list': '>=0.6.0' });
-});
-
-test('already open minima are not prefixed twice', () => {
-  for (const name of ['@openelement/url-pattern-list', 'hono']) {
-    expect(
-      deriveDependencies(pkg('@openelement/router', '1.0.0'), [], {
-        ...io,
-        readRootJson: () => ({ imports: { [name]: `npm:${name}@>=1.0.0` } }),
-        readSrcFiles: () => [`import '${name}';`],
-      }),
-    ).toEqual({ [name]: '>=1.0.0' });
-  }
-});
-
-test('deriveDependencies skips declared-but-unused externals', () => {
-  // A dependency the source never imports does not ship: only imported
-  // specifiers are derived.
-  const localIo: DeriveDepsIo = {
-    ...io,
-    readRootJson: () => ({ imports: { react: 'npm:react@^18.2.0' } }),
-    readSrcFiles: () => [`import { x } from '@openelement/router';`],
-  };
-  const all = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.2.3')];
-  const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), all, localIo);
-  expect(deps).toEqual({ '@openelement/router': '>=1.2.3' });
-});
-
-/** The message a throwing call produces; the test asserts on its precise form. */
-function thrownMessage(fn: () => unknown): string {
-  try {
-    fn();
-  } catch (error) {
-    return (error as Error).message;
-  }
-  throw new Error('expected the call to throw');
-}
-
-test('importsShapeFromPackageJson filters workspace/catalog and rejects non-npm inputs', () => {
-  // Ordinary npm dependencies are unaffected, and workspace:/catalog: values
-  // stay filtered exactly as before: the former resolves internally, the
-  // latter is a workspace-private pnpm reference, not a published npm range.
-  // Peer and optional sections are projected nowhere, but they are still
-  // publication inputs and are validated.
-  expect(
-    importsShapeFromPackageJson({
-      dependencies: {
-        '@openelement/element': 'workspace:*',
-        '@hono/vite-dev-server': '^0.25.3',
-        react: '^18.2.0',
-        vite: 'catalog:',
-      },
-      peerDependencies: { lit: '^3.3.3' },
-      optionalDependencies: { fsevents: '^2.3.3' },
-    }),
-  ).toEqual({
-    '@hono/vite-dev-server': 'npm:@hono/vite-dev-server@^0.25.3',
-    react: 'npm:react@^18.2.0',
-  });
-
-  // The NAME half and the VALUE half are both rejected, in every dependency
-  // section, including the npm-alias value form (`npm:@std/...`).
-  const rejected: Array<[string, Record<string, string>]> = [
-    ['dependencies', { '@std/fs': '1.0.0' }],
-    ['dependencies', { '@jsr/std__path': '1.0.0' }],
-    ['dependencies', { 'std-value': '@std/path@1.0.0' }],
-    ['dependencies', { 'jsr-alias': 'jsr:@std/assert@^1.0.0' }],
-    ['dependencies', { 'legacy-jsr-alias': 'npm:@jsr/std__path@1.0.0' }],
-    ['dependencies', { 'legacy-std-alias': 'npm:@std/path@1.0.0' }],
-    ['peerDependencies', { '@std/fs': '1.0.0' }],
-    ['peerDependencies', { 'jsr-peer': 'jsr:^1.0.0' }],
-    ['peerDependencies', { 'std-peer': 'npm:@std/path@1.0.0' }],
-    ['optionalDependencies', { '@jsr/std__path': '1.0.0' }],
-    ['optionalDependencies', { 'jsr-optional': 'npm:@jsr/std__path@1.0.0' }],
-    ['devDependencies', { '@std/fs': '1.0.0' }],
-  ];
-  for (const [section, record] of rejected) {
-    assertThrowsIncludes(
-      () => importsShapeFromPackageJson({ [section]: record }),
-      Error,
-      'npm is the only public registry',
-    );
-  }
-
-  // The message names the half that is actually illegal and the exact form:
-  // a JSR-scoped NAME must not be reported as if its ordinary version range
-  // were the problem.
-  const nameMessage = thrownMessage(() =>
-    importsShapeFromPackageJson({ dependencies: { '@std/fs': '1.0.0' } }),
-  );
-  expect(nameMessage).toContain("name form '@std/'");
-  expect(nameMessage).toContain("'@std/fs'");
-  expect(nameMessage).not.toContain('value form');
-  expect(nameMessage).not.toContain('1.0.0');
-
-  const valueMessage = thrownMessage(() =>
-    importsShapeFromPackageJson({ peerDependencies: { lit: 'npm:@std/path@1.0.0' } }),
-  );
-  expect(valueMessage).toContain("value form 'npm:@std/'");
-  expect(valueMessage).toContain('peerDependencies');
-  expect(valueMessage).not.toContain('name form');
-});
-
-test('deriveDependencies resolves an internal workspace dependency from source', () => {
-  const localIo: DeriveDepsIo = {
-    ...io,
-    readSrcFiles: () => [
-      `import { x } from '@openelement/router'; import '@openelement/element/self'; import '@openelement/ui/styles';`,
-    ],
-  };
-  const all = [
-    pkg('@openelement/element', '1.0.0'),
-    pkg('@openelement/router', '1.2.3'),
-    pkg('@openelement/ui', '2.0.0'),
-  ];
-  const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), all, localIo);
-  expect(deps).toEqual({ '@openelement/router': '>=1.2.3', '@openelement/ui': '>=2.0.0' });
-});
-
-test('deriveDependencies materializes a root-mapped npm dependency used by source', () => {
-  const localIo: DeriveDepsIo = {
-    ...io,
-    readRootJson: () => ({ imports: { react: 'npm:react@^18.2.0' } }),
-    readSrcFiles: () => [`import { y } from 'react';`],
-  };
-  const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ react: '>=18.2.0' });
-});
-
-test('deriveDependencies uses the JavaScript compiler API alongside native tsc', () => {
-  const localIo: DeriveDepsIo = {
-    ...io,
-    readRootJson: () => ({ imports: { typescript: 'npm:typescript@6.0.3' } }),
-    readSrcFiles: () => [`import ts from 'typescript';`],
-  };
-  const deps = deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo);
-  expect(deps).toEqual({ typescript: 'npm:@typescript/typescript6@>=6.0.2' });
-});
-
-test('deriveDependencies throws when a root-mapped npm dependency has no version', () => {
-  const localIo: DeriveDepsIo = {
-    ...io,
-    readRootJson: () => ({ imports: { react: 'npm:react' } }),
-    readSrcFiles: () => [`import { y } from 'react';`],
-  };
-  assertThrowsIncludes(
-    () => deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo),
-    Error,
-    'no version',
-  );
-});
-
-test('deriveDependencies rejects a non-npm root mapping instead of silently skipping it', () => {
-  // The root resolution map is another input path for the same policy: a
-  // non-npm alias must fail loudly here even if a caller bypasses the
-  // package.json projection. `npm:@std/...` is checked alongside the
-  // `jsr:`/`npm:@jsr/` spellings.
-  for (const mapping of [
-    'npm:@jsr/std__path@^1.0.0',
-    'npm:@std/path@^1.0.0',
-    'jsr:@std/path@^1.0.0',
-  ]) {
-    const localIo: DeriveDepsIo = {
-      ...io,
-      readRootJson: () => ({ imports: { '@std/path': mapping } }),
-      readSrcFiles: () => [`import { join } from '@std/path';`],
-    };
-    assertThrowsIncludes(
-      () => deriveDependencies(pkg('@openelement/element', '1.0.0'), [], localIo),
-      Error,
-      'npm is the only public registry',
-    );
-  }
-});
-
-test('deriveAllDependencies reads root imports once for the full package graph', () => {
-  let rootReads = 0;
-  const localIo: DeriveDepsIo = {
-    ...io,
-    readRootJson: () => {
-      rootReads++;
-      return { imports: { react: 'npm:react@^18.2.0' } };
-    },
-    readSrcFiles: () => ["import 'react';"],
-  };
-  const packages = [pkg('@openelement/element', '1.0.0'), pkg('@openelement/router', '1.0.0')];
-  const dependencies = deriveAllDependencies(packages, localIo);
-  expect(rootReads).toEqual(1);
-  expect(dependencies.get('@openelement/element')).toEqual({ react: '>=18.2.0' });
-  expect(dependencies.get('@openelement/router')).toEqual({ react: '>=18.2.0' });
-});
-test('findRawTypeScriptPayload flags sources but keeps declarations and templates', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pack-raw-typescript-'));
-  try {
-    await mkdir(`${root}/nested`);
-    await writeFile(`${root}/entry.js`, 'export {};');
-    await writeFile(`${root}/entry.d.ts`, 'export declare const entry: true;');
-    await writeFile(`${root}/nested/source.ts`, 'export const source = true;');
-    await writeFile(`${root}/nested/view.tsx`, 'export const view = <div />;');
-    await writeFile(`${root}/nested/template.tsx.tmpl`, '<div />');
-
-    expect(findRawTypeScriptPayload(readTreeEntries(root).map((entry) => entry.path))).toEqual([
-      'nested/source.ts',
-      'nested/view.tsx',
-    ]);
-    for (const retained of ['entry.js', 'entry.d.ts', 'nested/template.tsx.tmpl']) {
-      await stat(`${root}/${retained}`);
-    }
-  } finally {
-    await rm(root, { recursive: true });
-  }
-});
-
-test('readPackageSourceManifest derives the pack include/exclude pair from files (M4-02)', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pack-source-manifest-'));
-  try {
-    await writeFile(
-      `${root}/package.json`,
-      JSON.stringify({
-        peerDependencies: { '@openelement/element': 'workspace:*' },
-        peerDependenciesMeta: { '@openelement/element': { optional: true } },
-        files: ['src/**', '!src/**/*.test.ts', 'README.md', 'LICENSE'],
-        // `publish` is not a consumer: the pair comes from `files` only, so a
-        // stale block must not leak into the derivation (M4-02).
-        publish: { include: ['stale/**'], exclude: ['stale/**/*.test.ts'] },
-      }),
-    );
-    expect(readPackageSourceManifest(root)).toEqual({
-      peerDependencies: { '@openelement/element': 'workspace:*' },
-      peerDependenciesMeta: { '@openelement/element': { optional: true } },
-      publish: {
-        include: ['src/**', 'README.md', 'LICENSE'],
-        exclude: ['src/**/*.test.ts'],
-      },
-    });
-  } finally {
-    await rm(root, { recursive: true });
-  }
-});
-
-test('readPackageSourceManifest derives an empty pair when files is missing (M4-02)', async () => {
-  // check-package-graph rejects a missing/non-array `files`; the reader itself
-  // stays total and derives nothing instead of inventing an allowlist.
-  const root = await mkdtemp(join(tmpdir(), 'pack-source-manifest-empty-'));
-  try {
-    await writeFile(`${root}/package.json`, JSON.stringify({ name: '@openelement/x' }));
-    expect(readPackageSourceManifest(root)).toEqual({
-      publish: { include: [], exclude: [] },
-    });
-  } finally {
-    await rm(root, { recursive: true });
-  }
-});
-
-test('findAbsoluteFileUrlPayload fails closed on machine paths in inline maps', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pack-absolute-urls-'));
-  try {
-    const leaks = () =>
-      findAbsoluteFileUrlPayload(
-        root,
-        readTreeEntries(root).map((entry) => entry.path),
-      );
-    // A generic file:// URL in a comment is authored content, not a leak.
-    await writeFile(
-      `${root}/clean.js`,
-      "export const x = 1; // see 'file:///client/islands/client.js'\n",
-    );
-    await writeFile(`${root}/plain.txt`, 'file:///Users/somebody/project\n');
-    expect(leaks()).toEqual([]);
-
-    await writeFile(
-      `${root}/mapped.js`,
-      'export {};\n//# sourceMappingURL=data:application/json;base64,' +
-        btoa(JSON.stringify({ sources: ['file:///Users/somebody/project/src/a.ts'] })),
-    );
-    expect(leaks()).toEqual(['mapped.js']);
-
-    await writeFile(
-      `${root}/portable.js`,
-      'export {};\n//# sourceMappingURL=data:application/json;base64,' +
-        btoa(JSON.stringify({ sources: ['../src/a.ts'] })),
-    );
-    expect(leaks()).toEqual(['mapped.js']);
-    await writeFile(`${root}/bad.mjs`, '//# sourceMappingURL=data:application/json;base64,eA==');
-    expect(leaks()).toEqual(['bad.mjs', 'mapped.js']);
-  } finally {
-    await rm(root, { recursive: true });
-  }
-});
-
-test('publishPackage skips an immutable version that already exists', async () => {
-  const published: string[][] = [];
-  const logs: string[] = [];
-  const publishIo: PublishPackageIo = {
-    versionExists: () => Promise.resolve(true),
-    publish: (args) => {
-      published.push(args);
-      return Promise.resolve();
-    },
-    log: (message) => logs.push(message),
-  };
-
-  await publishPackage(pkg('@openelement/element', '0.41.0-alpha.13'), false, publishIo);
-
-  expect(published).toEqual([]);
-  expect(logs).toEqual(['[npm] @openelement/element@0.41.0-alpha.13 already published; skipping.']);
-});
-
-test.each([
-  ['0.41.0-alpha.13', false, 'alpha'],
-  ['0.41.0', false, undefined],
-  ['0.41.0-alpha.13', true, undefined],
-] as const)(
-  'publishPackage %s dryRun=%s uses the expected npm flags',
-  async (version, dryRun, tag) => {
-    const published: string[][] = [];
-    await publishPackage(pkg('@openelement/element', version), dryRun, {
-      versionExists: () => Promise.resolve(false),
-      publish: (args) => {
-        published.push(args);
-        return Promise.resolve();
-      },
-      log: () => {},
-    });
-    expect(published).toHaveLength(1);
-    const args = published[0]!;
-    expect(args.slice(0, 2)).toEqual([
-      'publish',
-      `packages/element/openelement-element-${version}.tgz`,
-    ]);
-    expect(args.includes('--dry-run')).toBe(dryRun);
-    expect(args).not.toContain('latest');
-    if (tag) expect(args.slice(-2)).toEqual(['--tag', tag]);
-    else if (!dryRun) expect(args).not.toContain('--tag');
-  },
-);
-
-test.each([true, false])(
-  'E403 is ignored only when the registry confirms publication (%s)',
-  async (visible) => {
-    let queries = 0;
-    const logs: string[] = [];
-    const attempt = publishPackage(pkg('@openelement/element', '0.41.0'), false, {
-      versionExists: () => Promise.resolve(++queries > 1 && visible),
-      publish: () => Promise.reject(new Error('npm error code E403\nnpm error 403 Forbidden')),
-      log: (message) => logs.push(message),
-    });
-    if (visible) await attempt;
-    else await expect(attempt).rejects.toThrow('E403');
-    expect(queries).toBe(2);
-    expect(logs).toEqual(
-      visible ? ['[npm] @openelement/element@0.41.0 already published; skipping.'] : [],
-    );
-  },
-);
-
-// npm release verification tests.
-
-const VERSIONS_FIELD = (versions: string[]) => JSON.stringify(versions);
-
-test('verifyNpmRelease retries transient registry misses and verifies the matching tag', async () => {
-  const calls: string[] = [];
-  const sleeps: number[] = [];
-  let misses = 2;
-
-  await verifyNpmRelease({
-    version: '0.41.0-alpha.13',
-    packages: ['element'],
-    delaysMs: [0, 1, 2, 4, 8, 15],
-    sleep: (ms) => {
-      sleeps.push(ms);
-      return Promise.resolve();
-    },
-    query: (specifier, field) => {
-      calls.push(`${specifier}:${field}`);
-      if (field === 'versions') return Promise.resolve(VERSIONS_FIELD(['0.41.0-alpha.12']));
-      if (misses-- > 0) {
-        throw new NpmViewError('registry returned 404', true);
-      }
-      return Promise.resolve('0.41.0-alpha.13');
-    },
-  });
-
-  expect(calls).toEqual([
-    '@openelement/element:versions',
-    '@openelement/element@0.41.0-alpha.13:version',
-    '@openelement/element@0.41.0-alpha.13:version',
-    '@openelement/element@0.41.0-alpha.13:version',
-    '@openelement/element:dist-tags.alpha',
-  ]);
-  expect(sleeps).toEqual([1, 2]);
-});
-
-test('verifyNpmRelease default field budget bounds npm propagation waits (M-T6)', async () => {
-  const sleeps: number[] = [];
-  let misses = 4;
-  await verifyNpmRelease({
-    version: '1.0.0',
-    packages: ['element'],
-    sleep: (ms) => {
-      sleeps.push(ms);
-      return Promise.resolve();
-    },
-    query: () => {
-      if (misses-- > 0) throw new NpmViewError('registry has not propagated yet', true);
-      return Promise.resolve('1.0.0');
-    },
-  });
-  expect(sleeps).toEqual([5_000, 15_000, 30_000, 60_000]);
-  expect(sleeps.reduce((total, delay) => total + delay, 0)).toEqual(110_000);
-});
-
-test('verifyNpmRelease does not require latest === prerelease (#607)', async () => {
-  // Prerelease only checks the alpha/beta/rc tag; latest may stay on stable.
-  await verifyNpmRelease({
-    version: '0.41.0-alpha.13',
-    packages: ['element'],
-    delaysMs: [0],
-    sleep: () => Promise.resolve(),
-    query: (_specifier, field) => {
-      if (field === 'versions') return Promise.resolve(VERSIONS_FIELD(['0.41.0-alpha.12']));
-      return Promise.resolve(field === 'dist-tags.latest' ? '0.41.2' : '0.41.0-alpha.13');
-    },
-  });
-});
-
-test('verifyNpmRelease: the line-first exemption covers a name with pre-1.0 history (protocol) and a just-published name (compiler)', async () => {
-  // The registry reality this pins: @openelement/protocol exists with 0.41-era
-  // versions under the same name, and verifyNpmRelease runs AFTER the publish
-  // loop — so a registry-zero predicate never fires for either shape and the
-  // old predecessor check threw post-publish. The line-first predicate must
-  // pass both without touching the version/dist-tag verification.
-  const scenarios: Array<{ name: string; versions: string[] }> = [
-    {
-      name: 'protocol',
-      versions: ['0.41.0-alpha.1', '0.41.0-alpha.8', '1.0.0-alpha.11'],
-    },
-    { name: 'compiler', versions: ['1.0.0-alpha.11'] },
-  ];
-  for (const { name, versions } of scenarios) {
-    const logs: string[] = [];
-    await verifyNpmRelease({
-      version: '1.0.0-alpha.11',
-      packages: [name],
-      delaysMs: [0],
-      sleep: () => Promise.resolve(),
-      log: (line) => logs.push(line),
-      query: (specifier, field) => {
-        if (field === 'versions') return Promise.resolve(VERSIONS_FIELD(versions));
-        // 1.0-line publishes verify `latest` (the ruling) — the value itself
-        // is checked elsewhere; here only the continuity path matters.
-        return Promise.resolve('1.0.0-alpha.11');
-      },
-    });
-    expect(
-      logs.some((line) => line.includes('Line-first publish')),
-      `${name}: continuity skipped`,
-    ).toBe(true);
-  }
-});
-
-test('verifyNpmRelease rejects a release whose predecessor is unpublished (#869-2.5)', async () => {
-  await assertRejectsIncludes(
-    () =>
-      verifyNpmRelease({
-        version: '0.41.0-alpha.13',
-        packages: ['router'],
-        delaysMs: [0, 1, 2],
-        sleep: () => Promise.resolve(),
-        query: (_specifier, field) =>
-          field === 'versions'
-            ? Promise.resolve(VERSIONS_FIELD(['0.41.0-alpha.10', '0.41.0-alpha.11']))
-            : Promise.resolve('0.41.0-alpha.13'),
-      }),
-    Error,
-    'Continuity check failed for 0.41.0-alpha.13: predecessor 0.41.0-alpha.12 is not among published versions',
-  );
-});
-
-test('verifyNpmRelease reports slow propagation distinctly from a transport outage (M-T6)', async () => {
-  // Stale answers through the whole ladder: the registry works, the data is
-  // stale — NpmSlowPropagationError carries both sides for the retry-or-ship
-  // decision.
-  await assertRejectsIncludes(
-    () =>
-      verifyNpmRelease({
-        version: '0.41.0-alpha.13',
-        packages: ['router'],
-        delaysMs: [0, 1, 2],
-        sleep: () => Promise.resolve(),
-        query: (specifier, field) =>
-          field === 'versions'
-            ? Promise.resolve(VERSIONS_FIELD(['0.41.0-alpha.12']))
-            : Promise.resolve('0.41.0-alpha.12'),
-      }),
-    NpmSlowPropagationError,
-    'expected=0.41.0-alpha.13, observed=0.41.0-alpha.12',
-  );
-});
-
-test('verifyNpmRelease fails closed when the registry never answers (M-T6)', async () => {
-  // Every query throws retryable — including the predecessor read, which no
-  // longer silently takes the line-first exemption on a transport outage.
-  await assertRejectsIncludes(
-    () =>
-      verifyNpmRelease({
-        version: '0.41.0-alpha.13',
-        packages: ['router'],
-        delaysMs: [0, 1, 2],
-        sleep: () => Promise.resolve(),
-        query: () => {
-          throw new NpmViewError('npm error E404', true);
-        },
-      }),
-    NpmVerifyTimeoutError,
-    'registry never answered within 3 attempts',
-  );
-});
-
-test('verifyNpmRelease enforces the total budget across packages and fields (M-T6)', async () => {
-  // A clock already past the deadline fails before any query: the whole
-  // phase — six packages times two fields — shares one budget, so stacked
-  // ladders cannot outrun the release job's ceiling.
-  let queries = 0;
-  await assertRejectsIncludes(
-    () =>
-      verifyNpmRelease({
-        version: '1.0.0-alpha.15',
-        packages: ['element', 'router'],
-        delaysMs: [0, 1, 2],
-        sleep: () => Promise.resolve(),
-        clock: () => 1_000_000,
-        totalBudgetMs: 0,
-        query: () => {
-          queries++;
-          return Promise.resolve('1.0.0-alpha.15');
-        },
-      }),
-    NpmVerifyTimeoutError,
-    'total verification budget exceeded',
-  );
-  expect(queries).toEqual(0);
-});
-
-test.each([300_000, 410_000])(
-  'verify integrity before tag writes when the tarball appears at %i ms',
-  async (availableAt) => {
-    let elapsed = 0;
-    const attempts: number[] = [];
-    let tagged = false;
-    await verifyNpmRelease({
-      version: '1.0.0',
-      packages: ['element'],
-      integrity: new Map([['@openelement/element', 'sha512-example']]),
-      clock: () => elapsed,
-      sleep: (ms) => {
-        elapsed += ms;
-        return Promise.resolve();
-      },
-      query: (_, field) => {
-        if (field !== 'dist.integrity') return Promise.resolve('1.0.0');
-        attempts.push(elapsed);
-        if (elapsed < availableAt) throw new NpmViewError('pending upload', true);
-        return Promise.resolve('sha512-example');
-      },
-      reconcileTags: () => {
-        expect(elapsed).toBeGreaterThanOrEqual(availableAt);
-        tagged = true;
-        return Promise.resolve();
-      },
-    });
-    expect(attempts).toEqual([
-      0,
-      5_000,
-      20_000,
-      50_000,
-      110_000,
-      170_000,
-      230_000,
-      290_000,
-      350_000,
-      ...(availableAt > 350_000 ? [410_000] : []),
-    ]);
-    expect(tagged).toBe(true);
-    expect(elapsed).toBeLessThan(VERIFY_TOTAL_BUDGET_MS);
-  },
-);
-
-test('verifyNpmRelease does not retry malformed registry responses', async () => {
-  let attempts = 0;
-  await assertRejectsIncludes(
-    () =>
-      verifyNpmRelease({
-        version: '0.41.0-rc.1',
-        packages: ['element'],
-        delaysMs: [0, 1, 2],
-        sleep: () => Promise.resolve(),
-        query: () => {
-          attempts++;
-          throw new NpmViewError('unexpected npm JSON value', false);
-        },
-      }),
-    NpmViewError,
-    'unexpected npm JSON value',
-  );
-  expect(attempts).toEqual(1);
-});
-
-test('prereleaseTag accepts alpha beta and rc lines', () => {
-  expect(prereleaseTag('1.2.3-alpha.4')).toEqual('alpha');
-  expect(prereleaseTag('1.2.3-beta.4')).toEqual('beta');
-  expect(prereleaseTag('1.2.3-rc.4')).toEqual('rc');
-});
-
-test('prereleaseTag returns null for stable versions and rejects malformed ones', () => {
-  expect(prereleaseTag('0.41.0')).toEqual(null);
-  expect(prereleaseTag('0.41.0-alpha.19')).toEqual('alpha');
-});
-
-test('verifyNpmRelease verifies stable releases against latest only', async () => {
-  const calls: string[] = [];
-  await verifyNpmRelease({
-    version: '0.41.0',
-    packages: ['element'],
-    delaysMs: [0],
-    sleep: () => Promise.resolve(),
-    query: (specifier, field) => {
-      calls.push(`${specifier}:${field}`);
-      return Promise.resolve('0.41.0');
-    },
-  });
-  expect(calls).toEqual([
-    '@openelement/element@0.41.0:version',
-    '@openelement/element:dist-tags.latest',
-  ]);
-});
-
-test('previousPrerelease returns the predecessor on the same line', () => {
-  expect(previousPrerelease('0.41.0-alpha.15')).toEqual('0.41.0-alpha.14');
-  expect(previousPrerelease('0.41.0-rc.2')).toEqual('0.41.0-rc.1');
-  expect(previousPrerelease('0.41.0-alpha.1')).toEqual(null);
-  expect(previousPrerelease('0.41.0')).toEqual(null);
-});
-
-// ─── Post-publish release flow (receipt + partial publish) ───────────
-
-function releasePackages(): PackageInfo[] {
-  return [
-    pkg('@openelement/element', '1.0.0-alpha.1'),
-    pkg('@openelement/router', '1.0.0-alpha.1'),
-    pkg('@openelement/create', '1.0.0-alpha.1'),
-    pkg('@openelement/ui', '1.0.0-alpha.1'),
-  ];
-}
-
-function releaseIo(overrides: Partial<PublishReleaseIo> = {}): {
-  io: PublishReleaseIo;
-  receipt: () => ReleaseReceipt | undefined;
-  verified: () => boolean;
-} {
-  let written: ReleaseReceipt | undefined;
-  let verifyCalled = false;
-  const io: PublishReleaseIo = {
-    publish: () => Promise.resolve(),
-    verify: () => {
-      verifyCalled = true;
-      return Promise.resolve();
-    },
-    sha: () => Promise.resolve('a'.repeat(40)),
-    tree: () => Promise.resolve('b'.repeat(40)),
-    tarballHash: (entry) => Promise.resolve(`sha256:${entry.name}`),
-    writeReceipt: (value) => {
-      written = value;
-      return Promise.resolve();
-    },
-    log: () => {},
-    ...overrides,
-  };
-  return { io, receipt: () => written, verified: () => verifyCalled };
-}
-
-test('publishRelease verifies every package and writes a bound receipt', async () => {
-  const { io, receipt, verified } = releaseIo();
-  const result = await publishRelease(releasePackages(), io);
-  expect(result.result).toEqual('published');
-  expect(result.packages.every((entry) => entry.published && entry.verified)).toEqual(true);
-  expect(result.sha).toEqual('a'.repeat(40));
-  expect(result.tree).toEqual('b'.repeat(40));
-  expect(Object.keys(result.tarballs).length).toEqual(4);
-  expect(verified()).toEqual(true);
-  expect(receipt()?.result).toEqual('published');
-});
-
-test('publishRelease records a partial publish and does not claim success', async () => {
-  const { io, receipt, verified } = releaseIo({
-    publish: (entry) =>
-      entry.name === '@openelement/router'
-        ? Promise.reject(new Error('E403 forbidden'))
-        : Promise.resolve(),
-  });
-  const result = await publishRelease(releasePackages(), io);
-  expect(result.result).toEqual('partial');
-  expect(verified(), 'verification must not run for a partial publish').toEqual(false);
-  const router = result.packages.find((entry) => entry.name === '@openelement/router');
-  expect(router?.published).toEqual(false);
-  expect(router?.error?.includes('E403')).toEqual(true);
-  expect(result.packages.filter((entry) => entry.published).length).toEqual(3);
-  expect(receipt()?.result).toEqual('partial');
-});
-
-test('publishRelease fails closed when registry verification fails', async () => {
-  const { io, receipt } = releaseIo({
-    verify: () => Promise.reject(new Error('dist-tag beta moved')),
-  });
-  const result = await publishRelease(releasePackages(), io);
-  expect(result.result).toEqual('failed');
-  expect(result.packages.every((entry) => entry.published)).toEqual(true);
-  expect(result.packages.every((entry) => !entry.verified)).toEqual(true);
-  expect(result.packages[0].error?.includes('dist-tag beta moved')).toEqual(true);
-  expect(receipt()?.result).toEqual('failed');
-});
-
-test('publishRelease writes the registry read-back after a complete publish', async () => {
-  let synced = false;
-  const { io, receipt } = releaseIo({
-    syncRegistry: () => {
-      synced = true;
-      return Promise.resolve({
-        verifiedAt: '2026-10-09',
-        latestPrerelease: '1.0.0-alpha.13',
-        latest: { '@openelement/element': '1.0.0-alpha.13' },
-      });
-    },
-  });
-  const result = await publishRelease(releasePackages(), io);
-  expect(synced).toEqual(true);
-  expect(result.result).toEqual('published');
-  expect(result.registrySync?.latestPrerelease).toEqual('1.0.0-alpha.13');
-  expect(receipt()?.registrySync?.verifiedAt).toEqual('2026-10-09');
-});
-
-test('publishRelease fails closed when the registry read-back fails', async () => {
-  const { io, receipt } = releaseIo({
-    syncRegistry: () => Promise.reject(new Error('npm view @openelement/element dist-tags failed')),
-  });
-  const result = await publishRelease(releasePackages(), io);
-  // The packages are on the registry, but the tracked truth could not be
-  // updated — the train must not report success (that is the alpha.12 lag).
-  expect(result.result).toEqual('failed');
-  expect(result.packages.every((entry) => !entry.verified)).toEqual(true);
-  expect(result.packages[0].error?.includes('npm view')).toEqual(true);
-  expect(result.registrySync).toBeUndefined();
-  expect(receipt()?.result).toEqual('failed');
-});
-
-test('a partial publish never touches the registry read-back', async () => {
-  let synced = false;
-  const { io } = releaseIo({
-    publish: (entry) =>
-      entry.name === '@openelement/router'
-        ? Promise.reject(new Error('E403 forbidden'))
-        : Promise.resolve(),
-    syncRegistry: () => {
-      synced = true;
-      return Promise.resolve({
-        verifiedAt: '2026-10-09',
-        latestPrerelease: '1.0.0-alpha.13',
-        latest: {},
-      });
-    },
-  });
-  const result = await publishRelease(releasePackages(), io);
-  expect(result.result).toEqual('partial');
-  expect(synced).toEqual(false);
-});
-
-test('git cleanliness parses renamed and ordinary porcelain paths', () => {
-  expect(parsePorcelainPath(' M tools/a.ts')).toEqual('tools/a.ts');
-  expect(parsePorcelainPath('R  old.ts -> docs/release/new.ts')).toEqual('docs/release/new.ts');
-});
-
-test('git cleanliness uses one normalized evidence allowlist', () => {
-  expect(
-    filterNonEvidenceDirty(
-      [
-        ' M docs/release/evidence.md',
-        ' M www/app/data/_generated-release.ts',
-        ' M pnpm-lock.yaml',
-        ' M tools/real-change.ts',
-      ].join('\n'),
-    ),
-  ).toEqual([' M tools/real-change.ts']);
-});
-
-test('pack rejects changing exports alongside approved metadata', () => {
+test('assertVersionConsistency accepts one shared release version and enumerates mixed versions', () => {
   expect(() =>
-    assertOnlyApprovedManifestChanges({ exports: '.' }, { exports: './other', description: 'ok' }),
-  ).toThrow('unapproved manifest fields (failing closed): exports');
+    assertVersionConsistency([pkg('protocol'), pkg('router'), pkg('element')]),
+  ).not.toThrow();
+  expect(() =>
+    assertVersionConsistency([pkg('protocol'), pkg('router', '1.0.0-alpha.21')]),
+  ).toThrow(/Package versions are not consistent:[\s\S]*@openelement\/router/);
+});
+
+test('parsePublishArgs derives dry-run and publish decisions from the command', () => {
+  expect(parsePublishArgs(['pack'])).toEqual({
+    command: 'pack',
+    dryRun: false,
+    publish: false,
+    packages: undefined,
+    recordPacked: false,
+    receipt: false,
+  });
+  expect(parsePublishArgs(['pack:dry-run'])).toMatchObject({
+    command: 'pack:dry-run',
+    dryRun: true,
+    publish: false,
+  });
+  expect(parsePublishArgs(['publish:npm'])).toMatchObject({
+    command: 'publish:npm',
+    dryRun: false,
+    publish: true,
+  });
+  expect(parsePublishArgs(['publish:npm:dry-run'])).toMatchObject({
+    command: 'publish:npm:dry-run',
+    dryRun: true,
+    publish: true,
+  });
+});
+
+test('parsePublishArgs accepts package subsets, vp separators and guarded flags in any order', () => {
+  expect(
+    parsePublishArgs([
+      'publish:npm:dry-run',
+      '--',
+      '--packages',
+      'router,ui',
+      '--record-packed',
+      '--receipt',
+    ]),
+  ).toMatchObject({
+    command: 'publish:npm:dry-run',
+    dryRun: true,
+    publish: true,
+    packages: ['router', 'ui'],
+    recordPacked: true,
+    receipt: true,
+  });
+  expect(parsePublishArgs(['publish:npm', '--packages=router,ui']).packages).toEqual([
+    'router',
+    'ui',
+  ]);
+});
+
+test('parsePublishArgs rejects missing values, duplicate subsets and mistyped options', () => {
+  for (const argv of [
+    ['publish'],
+    ['pack', '--packages'],
+    ['pack', '--packages='],
+    ['pack', '--packages', '--record-packed'],
+    ['publish:npm', '--packages', 'router', '--packages', 'ui'],
+  ]) {
+    expect(() => parsePublishArgs(argv)).toThrow();
+  }
+  expect(() => parsePublishArgs(['publish:npm', '--dry-run'])).toThrow(
+    "unknown argument '--dry-run'",
+  );
+  expect(() => parsePublishArgs(['publish:npm:dry-run', '--recrod-packed'])).toThrow(
+    "unknown argument '--recrod-packed'",
+  );
+});
+
+test('validatePublishArgs allows --record-packed only for a full dry-run with GITHUB_OUTPUT', () => {
+  const fullDryRun = parsePublishArgs(['publish:npm:dry-run', '--record-packed', '--receipt']);
+  expect(() => validatePublishArgs(fullDryRun, '/tmp/github-output')).not.toThrow();
+
+  for (const argv of [
+    ['pack', '--record-packed'],
+    ['pack:dry-run', '--record-packed'],
+    ['publish:npm', '--record-packed'],
+    ['publish:npm:dry-run', '--packages', 'router', '--record-packed'],
+  ]) {
+    expect(() => validatePublishArgs(parsePublishArgs(argv), '/tmp/github-output')).toThrow(
+      '--record-packed needs a full publish:npm:dry-run and GITHUB_OUTPUT',
+    );
+  }
+  expect(() => validatePublishArgs(fullDryRun, undefined)).toThrow(
+    '--record-packed needs a full publish:npm:dry-run and GITHUB_OUTPUT',
+  );
+});
+
+test('validatePublishArgs allows --receipt only on a publish command', () => {
+  for (const argv of [
+    ['publish:npm', '--receipt'],
+    ['publish:npm:dry-run', '--receipt'],
+  ]) {
+    expect(() => validatePublishArgs(parsePublishArgs(argv), undefined)).not.toThrow();
+  }
+  for (const argv of [
+    ['pack', '--receipt'],
+    ['pack:dry-run', '--receipt'],
+  ]) {
+    expect(() => validatePublishArgs(parsePublishArgs(argv), undefined)).toThrow(
+      '--receipt is only valid with publish:npm or publish:npm:dry-run',
+    );
+  }
+});
+
+test('npmPublishArgs separates dry-run, trusted-provenance and local publish invocations', () => {
+  const tarball = 'packages/router/openelement-router-1.0.0-alpha.20.tgz';
+  expect(npmPublishArgs(tarball, '1.0.0-alpha.20', { dryRun: true, githubActions: true })).toEqual([
+    'publish',
+    tarball,
+    '--access',
+    'public',
+    '--dry-run',
+    '--tag',
+    'latest',
+  ]);
+  expect(npmPublishArgs(tarball, '1.0.0-alpha.20', { dryRun: false, githubActions: true })).toEqual(
+    ['publish', tarball, '--access', 'public', '--provenance', '--tag', 'latest'],
+  );
+  expect(
+    npmPublishArgs(tarball, '1.0.0-alpha.20', { dryRun: false, githubActions: false }),
+  ).toEqual(['publish', tarball, '--access', 'public', '--tag', 'latest']);
+  expect(npmPublishArgs(tarball, '0.41.0-alpha.1', { dryRun: false })).toEqual([
+    'publish',
+    tarball,
+    '--access',
+    'public',
+    '--tag',
+    'alpha',
+  ]);
+  expect(npmPublishArgs(tarball, '1.0.0', { dryRun: false })).toEqual([
+    'publish',
+    tarball,
+    '--access',
+    'public',
+  ]);
+  expect(npmPublishArgs(tarball, '1.0.0-beta.1', { dryRun: false, githubActions: true })).toEqual([
+    'publish',
+    tarball,
+    '--access',
+    'public',
+    '--provenance',
+    '--tag',
+    'latest',
+  ]);
+});
+
+test('alreadyPublished skips only an exact integrity match and errors on a mismatch', async () => {
+  expect(await alreadyPublished(candidate, () => Promise.resolve(null))).toBe(false);
+  expect(await alreadyPublished(candidate, () => Promise.resolve(INTEGRITY))).toBe(true);
+  await expect(
+    alreadyPublished(candidate, (): Promise<string> =>
+      Promise.resolve(`sha512-${'B'.repeat(86)}==`),
+    ),
+  ).rejects.toThrow('registry integrity differs from candidate tarball for @openelement/router');
+});
+
+test('registryIntegrity treats only an explicit E404 as absence', async () => {
+  expect(
+    await registryIntegrity('@openelement/router', '1.0.0-alpha.20', () =>
+      Promise.resolve(INTEGRITY),
+    ),
+  ).toBe(INTEGRITY);
+  expect(
+    await registryIntegrity('@openelement/router', '1.0.0-alpha.20', () =>
+      Promise.reject(new NpmViewError('npm view failed: E404 Not Found', false)),
+    ),
+  ).toBeNull();
+  await expect(
+    registryIntegrity('@openelement/router', '1.0.0-alpha.20', () =>
+      Promise.reject(new NpmViewError('npm view failed: E401 Unauthorized', false)),
+    ),
+  ).rejects.toThrow('E401');
+  await expect(
+    registryIntegrity('@openelement/router', '1.0.0-alpha.20', () =>
+      Promise.resolve('sha1-not-sha512'),
+    ),
+  ).rejects.toThrow('registry did not return SHA-512 integrity');
+});
+
+test('assertPackedDryRun rejects a missing or malformed digest before touching the checkout', async () => {
+  await expect(assertPackedDryRun('/nonexistent-rehearsal-checkout', 'missing')).rejects.toThrow(
+    'Missing or invalid same-job publish dry-run digest',
+  );
+});
+
+test('publishDistTags advances latest plus the 1.0 prerelease channel and keeps other lines single', () => {
+  expect(publishDistTags('1.0.0-alpha.20')).toEqual(['latest', 'alpha']);
+  expect(publishDistTags('1.0.0-beta.1')).toEqual(['latest', 'beta']);
+  expect(publishDistTags('1.0.0-rc.1')).toEqual(['latest', 'rc']);
+  expect(publishDistTags('0.41.0-alpha.1')).toEqual(['alpha']);
+  expect(publishDistTags('0.41.0-beta.1')).toEqual(['beta']);
+  expect(publishDistTags('0.41.0-rc.1')).toEqual(['rc']);
+  expect(publishDistTags('1.0.0')).toEqual(['latest']);
+  expect(extraPublishTags('1.0.0-alpha.20')).toEqual(['alpha']);
+  expect(extraPublishTags('1.0.0-beta.1')).toEqual(['beta']);
+  expect(extraPublishTags('1.0.0-rc.1')).toEqual(['rc']);
+  expect(extraPublishTags('0.41.0-beta.1')).toEqual([]);
+  expect(extraPublishTags('1.0.0')).toEqual([]);
+});
+
+test('distTagAddArgs builds the npm dist-tag add invocation for an additional tag', () => {
+  expect(distTagAddArgs('@openelement/router', '1.0.0-alpha.20', 'alpha')).toEqual([
+    'dist-tag',
+    'add',
+    '@openelement/router@1.0.0-alpha.20',
+    'alpha',
+  ]);
+});
+
+test('ensureAdditionalDistTags never reads or writes in dry-run and advances alpha when absent', async () => {
+  const calls: string[] = [];
+  const reads: string[] = [];
+  const move = (name: string, version: string, tag: string): Promise<void> => {
+    calls.push(`${name}@${version} ${tag}`);
+    return Promise.resolve();
+  };
+  const read = (name: string, tag: string): Promise<string | undefined> => {
+    reads.push(`${name} ${tag}`);
+    return Promise.resolve(undefined);
+  };
+  expect(
+    await ensureAdditionalDistTags(
+      { name: '@openelement/router', version: '1.0.0-alpha.20' },
+      { dryRun: true, read, move },
+    ),
+  ).toEqual([]);
+  expect(calls).toEqual([]);
+  expect(reads).toEqual([]);
+  expect(
+    await ensureAdditionalDistTags(
+      { name: '@openelement/router', version: '1.0.0-alpha.20' },
+      { dryRun: false, read, move },
+    ),
+  ).toEqual(['alpha']);
+  expect(reads).toEqual(['@openelement/router alpha']);
+  expect(calls).toEqual(['@openelement/router@1.0.0-alpha.20 alpha']);
+  calls.length = 0;
+  reads.length = 0;
+  expect(
+    await ensureAdditionalDistTags(
+      { name: '@openelement/ui', version: '0.41.0-beta.1' },
+      { dryRun: false, read, move },
+    ),
+  ).toEqual([]);
+  expect(reads).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
+test('ensureAdditionalDistTags advances 1.0 beta and guards against a newer beta tag', async () => {
+  const calls: string[] = [];
+  const move = (name: string, version: string, tag: string): Promise<void> => {
+    calls.push(`${name}@${version} ${tag}`);
+    return Promise.resolve();
+  };
+  const pkg = { name: '@openelement/router', version: '1.0.0-beta.1' };
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: true,
+      read: () => Promise.reject(new Error('dry-run must not read dist-tags')),
+      move,
+    }),
+  ).toEqual([]);
+  expect(calls).toEqual([]);
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve(undefined),
+      move,
+    }),
+  ).toEqual(['beta']);
+  expect(calls).toEqual(['@openelement/router@1.0.0-beta.1 beta']);
+  calls.length = 0;
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-beta.1'),
+      move,
+    }),
+  ).toEqual([]);
+  expect(calls).toEqual([]);
+  await expect(
+    ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-beta.2'),
+      move,
+    }),
+  ).rejects.toThrow(
+    '@openelement/router dist-tag beta points to newer 1.0.0-beta.2; refusing to move it back to 1.0.0-beta.1',
+  );
+  expect(calls).toEqual([]);
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-beta.0'),
+      move,
+    }),
+  ).toEqual(['beta']);
+  expect(calls).toEqual(['@openelement/router@1.0.0-beta.1 beta']);
+});
+
+test('planTagAdvance skips an equal tag and refuses to move a newer tag back', async () => {
+  expect(planTagAdvance('@openelement/router', 'alpha', undefined, '1.0.0-alpha.20')).toBe('add');
+  expect(planTagAdvance('@openelement/router', 'alpha', '1.0.0-alpha.19', '1.0.0-alpha.20')).toBe(
+    'add',
+  );
+  expect(planTagAdvance('@openelement/router', 'alpha', '1.0.0-alpha.20', '1.0.0-alpha.20')).toBe(
+    'skip',
+  );
+  expect(() =>
+    planTagAdvance('@openelement/router', 'alpha', '1.0.0-alpha.21', '1.0.0-alpha.20'),
+  ).toThrow(
+    '@openelement/router dist-tag alpha points to newer 1.0.0-alpha.21; refusing to move it back to 1.0.0-alpha.20',
+  );
+
+  const calls: string[] = [];
+  const move = (name: string, version: string, tag: string): Promise<void> => {
+    calls.push(`${name}@${version} ${tag}`);
+    return Promise.resolve();
+  };
+  const pkg = { name: '@openelement/router', version: '1.0.0-alpha.20' };
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-alpha.20'),
+      move,
+    }),
+  ).toEqual([]);
+  expect(calls).toEqual([]);
+  await expect(
+    ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-alpha.21'),
+      move,
+    }),
+  ).rejects.toThrow('points to newer 1.0.0-alpha.21; refusing to move it back');
+  expect(calls).toEqual([]);
+  expect(
+    await ensureAdditionalDistTags(pkg, {
+      dryRun: false,
+      read: () => Promise.resolve('1.0.0-alpha.19'),
+      move,
+    }),
+  ).toEqual(['alpha']);
+  expect(calls).toEqual(['@openelement/router@1.0.0-alpha.20 alpha']);
+});
+
+test('currentDistTag reads npm view name@tag and treats only E404 as absent', async () => {
+  const seen: string[] = [];
+  expect(
+    await currentDistTag('@openelement/router', 'alpha', (specifier, field) => {
+      seen.push(`${specifier} ${field}`);
+      return Promise.resolve('1.0.0-alpha.19');
+    }),
+  ).toBe('1.0.0-alpha.19');
+  expect(seen).toEqual(['@openelement/router@alpha version']);
+  expect(
+    await currentDistTag('@openelement/router', 'beta', (specifier, field) => {
+      seen.push(`${specifier} ${field}`);
+      return Promise.resolve('1.0.0-beta.1');
+    }),
+  ).toBe('1.0.0-beta.1');
+  expect(seen).toEqual(['@openelement/router@alpha version', '@openelement/router@beta version']);
+  expect(
+    await currentDistTag('@openelement/router', 'alpha', () =>
+      Promise.reject(new NpmViewError('npm view failed: E404 Not Found', false)),
+    ),
+  ).toBeUndefined();
+  await expect(
+    currentDistTag('@openelement/router', 'alpha', () =>
+      Promise.reject(new NpmViewError('npm view failed: E403 Forbidden', false)),
+    ),
+  ).rejects.toThrow('E403');
+});
+
+test('planPackedPublish requires a subset dependency to be selected or already published', async () => {
+  const protocol = '@openelement/protocol';
+  const version = '1.0.0-alpha.20';
+  const protocolCandidate: PackedCandidate = {
+    manifest: { name: protocol, version },
+    integrity: INTEGRITY,
+  };
+  const routerCandidate: PackedCandidate = {
+    manifest: { name: '@openelement/router', version, dependencies: { [protocol]: version } },
+    integrity: INTEGRITY,
+  };
+  await expect(
+    planPackedPublish([routerCandidate], () => Promise.resolve(['1.0.0-alpha.19'])),
+  ).rejects.toThrow('must already be published or included in the publish selection');
+  await expect(
+    planPackedPublish([routerCandidate], () => Promise.resolve([version])),
+  ).resolves.toEqual(new Map([['@openelement/router', []]]));
+  await expect(
+    planPackedPublish([routerCandidate, protocolCandidate], () => Promise.resolve([])),
+  ).resolves.toEqual(
+    new Map([
+      [protocol, []],
+      ['@openelement/router', [protocol]],
+    ]),
+  );
+});
+
+test('planPackedPublish ignores optional peers and rejects an invalid hard dependency range', async () => {
+  const routerCandidate: PackedCandidate = {
+    manifest: {
+      name: '@openelement/router',
+      version: '1.0.0-alpha.20',
+      peerDependencies: { '@openelement/compiler': '1.0.0-alpha.20' },
+      peerDependenciesMeta: { '@openelement/compiler': { optional: true } },
+    },
+    integrity: INTEGRITY,
+  };
+  await expect(
+    planPackedPublish([routerCandidate], () =>
+      Promise.reject(new Error('unexpected registry query')),
+    ),
+  ).resolves.toEqual(new Map([['@openelement/router', []]]));
+  const invalid: PackedCandidate = {
+    manifest: {
+      name: '@openelement/router',
+      version: '1.0.0-alpha.20',
+      dependencies: { '@openelement/protocol': 'not a range' },
+    },
+    integrity: INTEGRITY,
+  };
+  await expect(planPackedPublish([invalid], () => Promise.resolve([]))).rejects.toThrow(
+    'invalid packed dependency @openelement/protocol@not a range',
+  );
+});
+
+test('publishedVersions parses npm version lists and treats only E404 as absence', async () => {
+  expect(
+    parsePublishedVersions('["1.0.0-alpha.19","1.0.0-alpha.20"]', '@openelement/router'),
+  ).toEqual(['1.0.0-alpha.19', '1.0.0-alpha.20']);
+  expect(parsePublishedVersions('1.0.0-alpha.20', '@openelement/router')).toEqual([
+    '1.0.0-alpha.20',
+  ]);
+  expect(() => parsePublishedVersions('["1.0.0-alpha.20", 2]', '@openelement/router')).toThrow(
+    'registry did not return a list of versions for @openelement/router',
+  );
+  expect(
+    await publishedVersions('@openelement/router', () => Promise.resolve('["1.0.0-alpha.20"]')),
+  ).toEqual(['1.0.0-alpha.20']);
+  expect(
+    await publishedVersions('@openelement/router', () =>
+      Promise.reject(new NpmViewError('npm view failed: E404 Not Found', false)),
+    ),
+  ).toEqual([]);
+  await expect(
+    publishedVersions('@openelement/router', () =>
+      Promise.reject(new NpmViewError('npm view failed: E403 Forbidden', false)),
+    ),
+  ).rejects.toThrow('E403');
 });

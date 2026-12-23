@@ -27,10 +27,9 @@ async function openDialog(page: Page): Promise<Locator> {
   const trigger = page.getByRole('button', { name: 'Search', exact: true });
   await trigger.click();
   await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
-  // The overlay is shown from SSR markup synchronously; the machine wiring
-  // (which also owns the backdrop click handler's prop application) lands a
-  // few microtasks later. Waiting for the machine's open state keeps the
-  // dismissal assertions deterministic under parallel workers.
+  // The native dialog is shown synchronously by showModal(); the machine
+  // wiring lands a few microtasks later. Waiting for the machine's open state
+  // keeps the dismissal assertions deterministic under parallel workers.
   await expect(page.locator(RESULTS)).toHaveAttribute('data-state', 'open');
   return trigger;
 }
@@ -81,15 +80,14 @@ test.describe('open-search dialog — a11y for every content state', () => {
 
   test('backdrop dismissal returns focus to the Search trigger', async ({ page }) => {
     const trigger = await openDialog(page);
-    // The overlay covers the viewport; the panel is centered below 15vh, so a
-    // corner click lands on the backdrop, not the panel. Click the backdrop
-    // element itself (with an explicit visible wait) instead of raw viewport
-    // coordinates: the raw-coordinate form occasionally raced the overlay's
-    // state under the full 3-engine lane and left the dialog open (flake
-    // recorded on #1668). The assertions below are unchanged.
-    const backdrop = page.locator('open-search .overlay');
-    await expect(backdrop).toBeVisible();
-    await backdrop.click({ position: { x: 8, y: 8 } });
+    // The <dialog> is the panel; closedby="any" (plus the controller's pointer
+    // fallback where closedBy is unsupported) dismisses on a press and release
+    // outside its rect. Click just outside the panel's top-left corner.
+    const panel = page.locator('open-search .overlay');
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(Math.max(2, box!.x - 8), Math.max(2, box!.y - 8));
     await expect(page.getByRole('dialog', { name: 'Search' })).toBeHidden();
     await expect(trigger).toBeFocused();
   });

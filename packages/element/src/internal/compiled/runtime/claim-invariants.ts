@@ -2,8 +2,7 @@
  * Generated-leaf claim invariants:
  *   1. claim parent, element ancestors and claimed elements are in the HTML namespace;
  *   2. claimed element static attribute seeds match declared order/values after ASCII folding;
- *   3. dynamic-text slots consume matching `oe:t:` / `oe:/t:` comment boundaries;
- *   4. structural mismatches throw `OEIR_LEAF_CLAIM_MISMATCH` (internal wire identity).
+ *   3. structural mismatches throw `OEIR_LEAF_CLAIM_MISMATCH` (internal wire identity).
  *
  * @module ./claim-invariants.ts
  */
@@ -21,17 +20,9 @@ import {
   isClaimNamespacePassActive,
   isVerifiedHtmlElement,
   markVerifiedHtmlElement,
-  markVerifiedHtmlElementChain,
 } from './claim-pass.ts';
 
 export { beginClaimNamespacePass, endClaimNamespacePass };
-import { LIST_KEY_UNSUPPORTED } from './list-key.ts';
-import {
-  matchesTextSlotMarker,
-  parseEachMarker,
-  parseWhenMarker,
-  readEntryKeyToken,
-} from './markers.ts';
 
 /** The HTML namespace. Every claimed element must be in it. */
 export const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
@@ -113,29 +104,24 @@ export function leafClaimMismatch(detail: string, origin?: ClaimOrigin): OpenEle
   });
 }
 
-/**
- * HTML ASCII case folding (`A-Z` -> `a-z`) with a zero-allocation fast path
- * when `value` contains no uppercase ASCII letters (true for 99.99% of live DOM
- * HTML attribute and element local names).
- */
+/** Fold ASCII runs only. Keep ordinary lowercase DOM names on the fast path. */
 export function asciiLower(value: string): string {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code >= 65 && code <= 90) {
-      let folded = value.slice(0, index) + String.fromCharCode(code + 32);
-      for (let rest = index + 1; rest < value.length; rest += 1) {
-        const next = value.charCodeAt(rest);
-        folded += next >= 65 && next <= 90 ? String.fromCharCode(next + 32) : value[rest]!;
-      }
-      return folded;
-    }
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 65 && code <= 90) return value.replace(/[A-Z]+/g, (part) => part.toLowerCase());
   }
   return value;
 }
 
-function matchesDynamicName(lowerName: string, dynamicNames: readonly string[]): boolean {
+function matchesDynamicName(actual: string, dynamicNames: readonly string[]): boolean {
   for (let index = 0; index < dynamicNames.length; index += 1) {
-    if (asciiLower(dynamicNames[index]!) === lowerName) return true;
+    const name = dynamicNames[index]!;
+    // ASCII case folding preserves length. Most names need no folding on either side.
+    if (
+      name === actual ||
+      (name.length === actual.length && asciiLower(name) === asciiLower(actual))
+    )
+      return true;
   }
   return false;
 }
@@ -171,11 +157,12 @@ export function staticAttributeSeedMismatch(
   element: Element,
   declared: readonly DeclaredStaticAttribute[],
   dynamicNames: readonly string[] = [],
+  retained?: readonly Node[] | null,
 ): string | null {
   const { attributes } = element;
   const count = attributes.length;
   const fixed = dynamicNames.length === 0;
-  if (fixed && count !== declared.length) {
+  if (fixed && count !== declared.length && !retained) {
     return `static attribute seed count is ${count}, declared ${declared.length}`;
   }
   let liveCount = 0;
@@ -183,13 +170,14 @@ export function staticAttributeSeedMismatch(
   for (let index = 0; index < count; index += 1) {
     const attribute = attributes.item(index);
     if (attribute === null) continue;
-    const actualName = asciiLower(attribute.name);
-    if (!fixed && matchesDynamicName(actualName, dynamicNames)) continue;
+    const name = attribute.name;
+    if (!fixed && matchesDynamicName(name, dynamicNames)) continue;
     if (firstMismatch === null && liveCount < declared.length) {
       const expected = declared[liveCount];
       if (expected === undefined) {
         firstMismatch = 'static attribute seed is shorter than declared';
-      } else {
+      } else if (name !== expected.name || attribute.value !== expected.value) {
+        const actualName = asciiLower(name);
         const expectedName = asciiLower(expected.name);
         if (actualName !== expectedName) {
           firstMismatch = `static attribute ${expectedName} is out of order (found ${actualName})`;
@@ -201,6 +189,14 @@ export function staticAttributeSeedMismatch(
     if (fixed && firstMismatch !== null) return firstMismatch;
     liveCount += 1;
   }
+  // A listener can append attributes after activation. Only accept a suffix
+  // under retained roots, after checking the full authored seed in order.
+  if (
+    liveCount > declared.length &&
+    firstMismatch === null &&
+    retained?.some((root) => root.contains(element))
+  )
+    return null;
   if (liveCount !== declared.length) {
     return `static attribute seed count is ${liveCount}, declared ${declared.length}`;
   }
@@ -218,8 +214,9 @@ export function assertStaticAttributeSeed(
   where: string,
   dynamicNames: readonly string[] = [],
   origin?: ClaimOrigin,
+  retained?: readonly Node[] | null,
 ): void {
-  const reason = staticAttributeSeedMismatch(element, declared, dynamicNames);
+  const reason = staticAttributeSeedMismatch(element, declared, dynamicNames, retained);
   if (reason !== null) throw leafClaimMismatch(`${reason} at ${where}`, origin);
 }
 
@@ -280,210 +277,6 @@ export function elementHtmlNamespaceViolation(node: Node | null): string | null 
   return null;
 }
 
-/**
- * The generated dynamic-text claim consumes one expected boundary marker at the
- * current position. It is a one-position check, not a protocol interpreter:
- * there is no scan, no descriptor table and no recovery path.
- *
- * A missing/mistyped/foreign marker fails closed with the same internal
- * `OEIR_LEAF_CLAIM_MISMATCH` identity the rest of the leaf claim uses. The
- * comment's text is never echoed into the error: it may be arbitrary page
- * content and is not useful to the caller.
- */
-export function assertTextSlotMarker(
-  node: Node | null | undefined,
-  ordinal: number,
-  end: boolean,
-  where: string,
-  origin?: ClaimOrigin,
-): void {
-  if (
-    node != null &&
-    node.nodeType === 8 &&
-    matchesTextSlotMarker((node as Comment).nodeValue, ordinal, end)
-  ) {
-    return;
-  }
-  const position = end ? 'end' : 'start';
-  if (node == null) {
-    throw leafClaimMismatch(`text boundary ${position} is missing at ${where}`, origin);
-  }
-  if (node.nodeType !== 8) {
-    throw leafClaimMismatch(`text boundary ${position} at ${where} is not a comment`, origin);
-  }
-  throw leafClaimMismatch(
-    `text boundary ${position} at ${where} does not match ordinal ${ordinal}`,
-    origin,
-  );
-}
-
-/**
- * The condition anchor/end are fixed markers, not a scan. A missing, foreign or
- * swapped comment fails closed with the same internal leaf-claim identity. The
- * condition has no branch id: the branch identity is the client branch
- * template's structure, static attribute seed, values and slot ordinals, all
- * checked by the ordinary claim walk.
- */
-export function isWhenEndMarker(node: Node | null | undefined): boolean {
-  return (
-    node != null && node.nodeType === 8 && parseWhenMarker((node as Comment).nodeValue) === 'end'
-  );
-}
-
-export function assertWhenAnchor(
-  node: Node | null | undefined,
-  where: string,
-  origin?: ClaimOrigin,
-): void {
-  if (node == null) {
-    throw leafClaimMismatch(`condition anchor is missing at ${where}`, origin);
-  }
-  if (node.nodeType !== 8) {
-    throw leafClaimMismatch(`condition anchor at ${where} is not a comment`, origin);
-  }
-  if (parseWhenMarker((node as Comment).nodeValue) !== 'start') {
-    throw leafClaimMismatch(`condition anchor at ${where} does not match`, origin);
-  }
-}
-
-export function assertWhenEndMarker(
-  node: Node | null | undefined,
-  where: string,
-  origin?: ClaimOrigin,
-): void {
-  if (node == null) {
-    throw leafClaimMismatch(`condition end is missing at ${where}`, origin);
-  }
-  if (node.nodeType !== 8) {
-    throw leafClaimMismatch(`condition end at ${where} is not a comment`, origin);
-  }
-  if (parseWhenMarker((node as Comment).nodeValue) !== 'end') {
-    throw leafClaimMismatch(`condition end at ${where} does not match`, origin);
-  }
-}
-
-/**
- * The list anchor/end are fixed markers checked at one position. No scan, no
- * ordinal, no per-entry end marker. A missing, foreign or swapped comment fails
- * closed with the internal leaf mismatch identity.
- *
- * This is a check of the parsed DOM only. A raw-byte truncation that the HTML
- * parser repairs into the same legal comment node (for example `<!--oe:/each`
- * at EOF) is structurally indistinguishable from the producer's document here;
- * original-byte/transport completeness belongs to the HTTP/build boundary and
- * is not claimed by this check. No document/root sentinel is added.
- */
-export function assertEachAnchor(
-  node: Node | null | undefined,
-  where: string,
-  origin?: ClaimOrigin,
-): void {
-  if (node == null) {
-    throw leafClaimMismatch(`list anchor is missing at ${where}`, origin);
-  }
-  if (node.nodeType !== 8) {
-    throw leafClaimMismatch(`list anchor at ${where} is not a comment`, origin);
-  }
-  if (parseEachMarker((node as Comment).nodeValue) !== 'start') {
-    throw leafClaimMismatch(`list anchor at ${where} does not match`, origin);
-  }
-}
-
-export function assertEachEndMarker(
-  node: Node | null | undefined,
-  where: string,
-  origin?: ClaimOrigin,
-): void {
-  if (node == null) {
-    throw leafClaimMismatch(`list end is missing at ${where}`, origin);
-  }
-  if (node.nodeType !== 8) {
-    throw leafClaimMismatch(`list end at ${where} is not a comment`, origin);
-  }
-  if (parseEachMarker((node as Comment).nodeValue) !== 'end') {
-    throw leafClaimMismatch(`list end at ${where} does not match`, origin);
-  }
-}
-
-/** `true` exactly when the node is the list-level closing marker. */
-export function isEachEndMarker(node: Node | null | undefined): boolean {
-  return (
-    node != null && node.nodeType === 8 && parseEachMarker((node as Comment).nodeValue) === 'end'
-  );
-}
-
-/**
- * Read one entry-key marker at the current position. The comment must parse as
- * `oe:k:<canonical token>`; the mount-only `u` payload is an explicit mismatch
- * (`unsupported entry key kind`), never silently adopted. The token is returned
- * as a string and never decoded.
- */
-export function readEntryKeyMarker(
-  node: Node | null | undefined,
-  where: string,
-  origin?: ClaimOrigin,
-): string {
-  if (node == null) {
-    throw leafClaimMismatch(`entry key marker is missing at ${where}`, origin);
-  }
-  if (node.nodeType !== 8) {
-    throw leafClaimMismatch(`entry key marker at ${where} is not a comment`, origin);
-  }
-  const token = readEntryKeyToken((node as Comment).nodeValue);
-  if (token === null) {
-    throw leafClaimMismatch(`entry key marker at ${where} does not match`, origin);
-  }
-  if (token === LIST_KEY_UNSUPPORTED) {
-    throw leafClaimMismatch(`unsupported entry key kind at ${where}`, origin);
-  }
-  return token;
-}
-
-/**
- * Server/client entry-seed comparison: S1 unsupported client primitive, S2 wire
- * occurrence excess, S3 wire key absent on client. Reorders are matched by token.
- */
-export function entrySeedMismatch(
-  wireTokens: readonly string[],
-  clientTokens: readonly (string | null)[],
-): string | null {
-  if (wireTokens.length <= clientTokens.length) {
-    let prefixMatches = true;
-    for (let index = 0; index < wireTokens.length; index += 1) {
-      const wireToken = wireTokens[index];
-      if (wireToken === null || wireToken !== clientTokens[index]) {
-        prefixMatches = false;
-        break;
-      }
-    }
-    if (prefixMatches) {
-      for (let index = wireTokens.length; index < clientTokens.length; index += 1) {
-        if (clientTokens[index] === null) return 'client entry key is not a supported primitive';
-      }
-      return null;
-    }
-  }
-  const clientCounts = new Map<string, number>();
-  for (let index = 0; index < clientTokens.length; index += 1) {
-    const token = clientTokens[index];
-    if (token === null) return 'client entry key is not a supported primitive';
-    clientCounts.set(token, (clientCounts.get(token) ?? 0) + 1);
-  }
-  const wireCounts = new Map<string, number>();
-  for (let index = 0; index < wireTokens.length; index += 1) {
-    const token = wireTokens[index]!;
-    wireCounts.set(token, (wireCounts.get(token) ?? 0) + 1);
-  }
-  for (const [token, wireCount] of wireCounts) {
-    const clientCount = clientCounts.get(token) ?? 0;
-    if (clientCount === 0) return 'server entry key has no client item';
-    if (wireCount > clientCount) {
-      return `server entry key ${token} occurs ${wireCount} times, client has ${clientCount}`;
-    }
-  }
-  return null;
-}
-
 /** Shadow-including ancestor step (R7): crosses real `ShadowRoot`s via `.host`. */
 function composedParent(node: Node): Node | null {
   const parent = node.parentNode;
@@ -517,44 +310,23 @@ export function assertElementInHtmlNamespace(
   origin?: ClaimOrigin,
 ): void {
   const start = isClaimParentShadowRoot(node) ? node.host : node;
-  const passActive = isClaimNamespacePassActive();
-  if (passActive && start !== null && isVerifiedHtmlElement(start as Element)) {
-    return;
-  }
+  const active = isClaimNamespacePassActive();
+  if (active && start && isVerifiedHtmlElement(start as Element)) return;
   let reason = elementHtmlNamespaceViolation(start);
-  if (reason === null && start !== null) {
-    if (passActive) {
-      const startElement = start as Element;
-      const immediateParent = startElement.parentNode;
-      if (
-        immediateParent !== null &&
-        immediateParent.nodeType === 1 &&
-        isVerifiedHtmlElement(immediateParent as Element)
-      ) {
-        markVerifiedHtmlElement(startElement);
-        return;
-      }
-      const walked: Element[] = [startElement];
-      let current: Node | null = immediateParent;
-      while (current !== null && reason === null) {
-        if (current.nodeType === 1) {
-          const ancestor = current as Element;
-          if (isVerifiedHtmlElement(ancestor)) break;
-          reason = elementHtmlNamespaceViolation(ancestor);
-          if (reason === null) walked.push(ancestor);
-        }
-        current = composedParent(current);
-      }
-      if (reason === null) {
-        markVerifiedHtmlElementChain(walked, startElement);
-        return;
-      }
-    } else {
-      let current: Node | null = start;
-      while (current !== null && reason === null) {
-        current = composedParent(current);
-        if (current?.nodeType === 1) reason = elementHtmlNamespaceViolation(current);
-      }
+  let ancestors: Element[] | undefined;
+  if (start && reason === null) {
+    for (let current = composedParent(start); current; current = composedParent(current)) {
+      if (current.nodeType !== 1) continue;
+      const ancestor = current as Element;
+      if (active && isVerifiedHtmlElement(ancestor)) break;
+      reason = elementHtmlNamespaceViolation(ancestor);
+      if (reason !== null) break;
+      if (active) (ancestors ??= []).push(ancestor);
+    }
+    // Publish only complete chains. A verified parent needs no temporary array.
+    if (active && reason === null) {
+      if (ancestors) for (const ancestor of ancestors) markVerifiedHtmlElement(ancestor);
+      markVerifiedHtmlElement(start as Element);
     }
   }
   if (reason !== null) {

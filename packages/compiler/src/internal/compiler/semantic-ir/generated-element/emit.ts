@@ -531,8 +531,9 @@ export function generateElementModule(
   ].join('\n');
 
   const emitted = `${leafText}${tail}`;
-  if (!parsesGeneratedModule(emitted, 'generated-element.js')) {
-    const code = parsesGeneratedModule(leafText, 'generated-leaf.js')
+  const extension = options.modulePreamble ? 'ts' : 'js';
+  if (!parsesGeneratedModule(emitted, `generated-element.${extension}`)) {
+    const code = parsesGeneratedModule(leafText, `generated-leaf.${extension}`)
       ? GENERATED_ELEMENT_DIAGNOSTIC.INVALID_ARTIFACT
       : 'OEIR_LEAF_INVALID_ARTIFACT';
     return emptyResult(leaf, [

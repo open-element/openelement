@@ -8,18 +8,8 @@
  * @module ./path-utils.ts
  */
 
-/**
- * Normalize path separators and collapse duplicates.
- *
- * - Backslashes and forward slashes are replaced with the chosen separator.
- * - Repeated separators are collapsed to a single separator.
- */
-export function normalizeSeparators(path: string, sep: '/' | '-' = '/'): string {
-  if (!path) return '';
-  const normalized = path.replace(/[\\/]/g, sep);
-  const duplicateRe = sep === '-' ? /-{2,}/g : /\/{2,}/g;
-  return normalized.replace(duplicateRe, sep);
-}
+import { normalizeSeparators } from '@openelement/protocol/app-model';
+export { normalizeSeparators };
 
 /**
  * Convert a file path into a kebab-cased custom element tag name.

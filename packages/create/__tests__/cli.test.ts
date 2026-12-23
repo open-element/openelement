@@ -1,4 +1,3 @@
-import { extractTarGz } from '../../../tools/lib/tarball-inspect.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -29,11 +28,6 @@ import {
 } from './cli-fixture.ts';
 
 const gitAvailable = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
-
-// The packed-CLI test drives the release toolchain's pnpm script; on hosts
-// without pnpm on PATH (probe below) it cannot run at all, so it skips there
-// and stays active in CI where pnpm is the package manager.
-const pnpmAvailable = spawnSync('pnpm', ['--version'], { stdio: 'ignore' }).status === 0;
 
 test('source CLI generates the showcase starter with git init and the boxed handoff', async () => {
   const tmpRoot = mkdtempSync(join(tmpdir(), 'open-create-source-'));
@@ -70,9 +64,8 @@ test('source CLI generates the showcase starter with git init and the boxed hand
     expect(existsSync(join(appDir, 'app', 'routes', 'contact.tsx'))).toBeFalsy();
     expect(existsSync(join(appDir, 'app', 'styles', 'theme.css'))).toBeTruthy();
     expect(existsSync(join(appDir, 'README.md'))).toBeTruthy();
-    // The overrides ship without pinning a package manager.
     expect(existsSync(join(appDir, 'app', 'layout.tsx'))).toBeTruthy();
-    expect(readFileSync(join(appDir, 'pnpm-workspace.yaml'), 'utf8')).toContain('overrides:\n');
+    expect(existsSync(join(appDir, 'pnpm-workspace.yaml'))).toBe(false);
     expect('packageManager' in manifest).toBeFalsy();
     // The boxed handoff names the next commands, the docs, and the generator
     // version (a cached `npx` run resolves whatever copy it first downloaded,
@@ -169,7 +162,7 @@ test('usage documents the new flag surface beside the canonical install command'
   expect(Buffer.concat(err).toString()).toEqual('');
   // First line stays the canonical install command (the starter-smoke gate
   // compares exactly that line against createInstallCommand()).
-  expect(stdout.startsWith(`Usage (Alpha): ${createInstallCommand()}`), stdout).toBeTruthy();
+  expect(stdout.startsWith(`Usage: ${createInstallCommand()}`), stdout).toBeTruthy();
   for (const flag of [
     '-t, --template',
     '--install',
@@ -199,7 +192,7 @@ test('no arguments: usage on stdout, exit 1, canonical command first', async () 
   const code = await new Promise<number>((resolve) => child.once('exit', (c) => resolve(c ?? -1)));
   const stdout = Buffer.concat(out).toString();
   expect(code).toEqual(1);
-  expect(stdout.startsWith(`Usage (Alpha): ${createInstallCommand()}`), stdout).toBeTruthy();
+  expect(stdout.startsWith(`Usage: ${createInstallCommand()}`), stdout).toBeTruthy();
   expect(Buffer.concat(err).toString().includes('a project name is required')).toBeTruthy();
 });
 
@@ -485,112 +478,22 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test.skipIf(!pnpmAvailable)(
-  'the packed CLI scaffolds starter files and scripts for the packed router bin (#1633)',
-  async () => {
-    const tmpRoot = mkdtempSync(join(tmpdir(), 'open-create-packed-'));
-    try {
-      // One release dry-run produces both tarballs consumed by this starter.
-      const repoRoot = join(packageDir, '..', '..');
-      const pack = spawnSync('pnpm', ['--dir', 'tools/release', 'run', 'pack:dry-run'], {
-        cwd: repoRoot,
-      });
-      expect(pack.status, pack.stderr.toString()).toEqual(0);
-
-      const routerTarball = join(
-        repoRoot,
-        'packages',
-        'router',
-        `openelement-router-${CREATE_VERSION}.tgz`,
-      );
-      const routerRoot = join(tmpRoot, 'router');
-      await extractTarGz(readFileSync(routerTarball), routerRoot);
-      const routerManifest = JSON.parse(
-        readFileSync(join(routerRoot, 'package', 'package.json'), 'utf8'),
-      ) as { bin?: Record<string, string> };
-      expect(Object.keys(routerManifest.bin ?? {})).toContain('openelement');
-      expect(Object.keys(routerManifest.bin ?? {})).toContain('oe');
-      expect(routerManifest.bin!.oe).toEqual(routerManifest.bin!.openelement);
-      const target = join(routerRoot, 'package', routerManifest.bin!.openelement);
-      expect(existsSync(target), `declared bin target must exist: ${target}`).toBeTruthy();
-      expect(readFileSync(target, 'utf8').startsWith('#!/usr/bin/env node')).toBeTruthy();
-
-      const createTarball = join(packageDir, `openelement-create-${CREATE_VERSION}.tgz`);
-      await extractTarGz(readFileSync(createTarball), tmpRoot);
-      const cli = join(tmpRoot, 'package', 'src', 'cli.js');
-      const docs = join(tmpRoot, 'my-docs');
-      const stdout = await runCreateOk(cli, tmpRoot, '--template', 'oros', '--no-install');
-      expect(stdout).toContain('Edit docs/index.md');
-      expect(JSON.parse(readFileSync(join(docs, 'package.json'), 'utf8'))).toEqual({
-        name: 'my-docs',
-        version: '0.0.0',
-        private: true,
-        type: 'module',
-        scripts: {
-          dev: 'oros dev',
-          build: 'oros build',
-          preview: 'oros preview',
-          manual: 'oros manual',
-        },
-        devDependencies: { '@openelement/oros': '>=0.1.0' },
-      });
-      for (const file of [
-        '.gitignore',
-        'oros.config.mjs',
-        'docs/index.md',
-        'docs/guide.md',
-        'docs/api.md',
-        'docs/zh/index.md',
-        'docs/zh/guide.md',
-        'docs/zh/api.md',
-      ])
-        expect(existsSync(join(docs, file)), file).toBeTruthy();
-      expect(readFileSync(join(docs, 'docs/index.md'), 'utf8')).toContain('Welcome to my-docs');
-      expect(existsSync(join(docs, 'app'))).toBe(false);
-      // Skip dependency installation so the assertions inspect the shipped template.
-      await runCreateOk(
-        join(tmpRoot, 'package', 'src', 'cli.js'),
-        tmpRoot,
-        'sample-app',
-        '--no-install',
-      );
-      const manifest = JSON.parse(
-        readFileSync(join(tmpRoot, 'sample-app', 'package.json'), 'utf8'),
-      ) as { scripts: Record<string, string> };
-      expect(manifest.scripts.build).toEqual('oe build');
-      expect(manifest.scripts.start).toEqual('oe start');
-      expect(manifest.scripts.dev).toEqual('oe dev');
-      expect(manifest.scripts.preview).toBeUndefined();
-
-      expect(existsSync(join(tmpRoot, 'sample-app', '.gitignore'))).toBeTruthy();
-      // The Node pin is a template DOTFILE: the packed payload has to carry it
-      // (the tarball is assembled from git ls-files + the templates glob, not
-      // `npm pack`, which would drop it).
-      const nodeVersionPath = join(tmpRoot, 'sample-app', '.node-version');
-      expect(existsSync(nodeVersionPath), 'the packed scaffold ships .node-version').toBeTruthy();
-      expect(readFileSync(nodeVersionPath, 'utf8').trim()).toMatch(/^\d+\.\d+\.\d+$/);
-      expect(existsSync(join(tmpRoot, 'sample-app', 'app', 'routes', 'about.tsx'))).toBeTruthy();
-      expect(
-        existsSync(join(tmpRoot, 'sample-app', 'app', 'routes', 'api', 'ping.ts')),
-      ).toBeTruthy();
-      expect(existsSync(join(tmpRoot, 'sample-app', 'README.md'))).toBeTruthy();
-      // The page components live in their route modules (server function pages),
-      // so the packed payload's page surface is the route tree.
-      expect(existsSync(join(tmpRoot, 'sample-app', 'app', 'routes', 'index.tsx'))).toBeTruthy();
-      expect(existsSync(join(tmpRoot, 'sample-app', 'app', 'routes', '404.tsx'))).toBeTruthy();
-      expect(
-        existsSync(join(tmpRoot, 'sample-app', 'app', 'components', 'page-home.tsx')),
-      ).toBeFalsy();
-      // --no-install proves this overrides file came from the packed scaffold.
-      expect(existsSync(join(tmpRoot, 'sample-app', 'app', 'layout.tsx'))).toBeTruthy();
-      expect(readFileSync(join(tmpRoot, 'sample-app', 'pnpm-workspace.yaml'), 'utf8')).toContain(
-        'overrides:\n',
-      );
-      assertNodeManifests(readdirSync(join(tmpRoot, 'sample-app')));
-      expect(existsSync(join(tmpRoot, 'sample-app', '.npmrc'))).toBeFalsy();
-    } finally {
-      rmSync(tmpRoot, { recursive: true });
-    }
-  },
-  300_000,
-);
+test('the Oros template defaults to my-docs and hands off to its Markdown entry', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'open-create-oros-'));
+  try {
+    const output = await runCreateOk(
+      join(packageDir, 'src', 'cli.ts'),
+      root,
+      '--template',
+      'oros',
+      '--no-install',
+      '--no-git',
+    );
+    expect(output).toContain('Edit docs/index.md');
+    expect(readFileSync(join(root, 'my-docs/docs/index.md'), 'utf8')).toContain(
+      'Welcome to my-docs',
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -153,7 +153,7 @@ function Chart() {
 test('SVG integration points keep HTML descendants and can re-enter SVG during mount and claim', async () => {
   const fixture = compileFixture(
     `function Label() {
-  return <svg><desc><span><i /></span><b /></desc><title><b /><svg><circle /></svg></title><foreignobject><i /><svg><lineargradient /><clippath /><fegaussianblur /></svg></foreignobject><path /></svg>;
+  return <svg><desc><span><i /></span><b /></desc><title><b /><svg><circle /></svg></title><foreignObject><i /><svg><linearGradient id="fill" /><clippath /><feGaussianBlur /></svg></foreignObject><path /></svg>;
 }`,
     '/proj/label.tsx',
   );

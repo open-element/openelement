@@ -13,8 +13,7 @@ test('Request chooses one URL before methods; WinterCG middleware composes with 
     c.header('x-host', 'yes');
   });
   app.get('/host', (c) => c.text('host'));
-  // The internal composition adapter: mount the WinterCG route middleware on a
-  // Hono host (the same shape the generated server entry emits).
+  // The optional thin WinterCG layer composes with any host; a Hono app is one.
   const routeMiddleware = createRouteMiddleware([
     {
       id: 'new',

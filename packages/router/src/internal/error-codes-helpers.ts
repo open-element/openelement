@@ -106,13 +106,14 @@ export function errorCause(value: unknown): Error {
 }
 
 /**
- * Whether a failed dynamic import means the OPTIONAL PEER ITSELF is not
- * installed.
+ * Whether a failed dynamic import means the dependency itself is not
+ * installed (an absent optional peer for Native, or a broken install where
+ * `hono` is missing).
  *
  * Node reports `ERR_MODULE_NOT_FOUND` for any unresolved specifier, including
  * a transitive dependency missing from an installed peer. Only a cause that
  * names the peer's own specifier in quotes is the "install this package"
- * condition; everything else is an installed-but-broken peer
+ * condition; everything else is an installed-but-broken dependency
  * ({@linkcode AdapterErrorCode.HONO_LOAD_FAILED} and friends). The cause chain
  * is walked because ESM loaders and test runners may wrap the resolution
  * failure; a hostile `code`/`message`/`cause` accessor simply classifies as

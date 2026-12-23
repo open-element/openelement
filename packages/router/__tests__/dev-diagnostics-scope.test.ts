@@ -20,11 +20,7 @@
  *   overlay) WITHOUT recording the compiler boundary record, while the SAME
  *   source under build mode records it — so the test proves the documented skip
  *   instead of merely the absence of writes;
- * - a watcher-less close (Vite's `NoopWatcher` under `server.watch: null`) has
- *   no `closed` flag to attribute the close with, so `closeBundle` takes its
- *   documented conservative fallback and releases EVERY registration — the
- *   replacement's serve scope included. That limitation is pinned here; the
- *   restart guard above applies to the attributable chokidar shape.
+ * - a direct close without a hook context releases all remaining scopes.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -63,27 +59,7 @@ type Hooked = {
   transform?: (this: unknown, code: string, id: string) => Promise<unknown>;
 };
 
-/** Vite's real watcher exposes a synchronous `closed` flag that attributes a close. */
-class FakeWatcher extends TestFileWatcher {
-  closed = false;
-}
-
-function fakeServer(dir: string): { server: Record<string, unknown>; watcher: FakeWatcher } {
-  const watcher = new FakeWatcher();
-  return {
-    server: {
-      config: { root: dir },
-      watcher,
-      hot: { send: () => {} },
-      ...testDevModuleGraphs(),
-      httpServer: null,
-    },
-    watcher,
-  };
-}
-
-/** Vite's flag-less `NoopWatcher` (`server.watch: null`) cannot attribute a close. */
-function fakeNoopServer(dir: string): Record<string, unknown> {
+function fakeServer(dir: string) {
   return {
     config: { root: dir },
     watcher: new TestFileWatcher(),
@@ -176,7 +152,7 @@ test('a dev session clears both records, ignores dev writes, and releases on clo
     const core = (createOpenPlugin({ routesDir: 'routes' }) as Hooked[]).find(
       (plugin) => (plugin as { name?: string }).name === 'open:core',
     )!;
-    const { server, watcher } = fakeServer(dir);
+    const server = fakeServer(dir);
     await core.configureServer!(server);
 
     // Entering the session clears BOTH records.
@@ -190,7 +166,6 @@ test('a dev session clears both records, ignores dev writes, and releases on clo
     // session boundary owns clearing it on the way out.
     recordCompilerDiagnostics([PROBE_COMPILER_DIAGNOSTIC]);
 
-    watcher.closed = true;
     core.closeBundle!();
     // Leaving the last serve scope clears what the session recorded.
     expect(takeCompilerDiagnostics()).toEqual([]);
@@ -212,19 +187,17 @@ test('a Vite restart keeps the replacement session scoped and only the last clos
       (plugin) => (plugin as { name?: string }).name === 'open:core',
     )!;
     const first = fakeServer(dir);
-    await core.configureServer!(first.server);
+    await core.configureServer!(first);
     // Vite runs the replacement's configureServer BEFORE the outgoing closeBundle.
     const second = fakeServer(dir);
-    await core.configureServer!(second.server);
+    await core.configureServer!(second);
 
-    first.watcher.closed = true;
-    core.closeBundle!();
+    core.closeBundle!.call({ environment: first.environments.client });
     // Still serving through the replacement: writes stay disabled.
     recordBuildDiagnostic(probeWarning('OE_STILL_SERVING', 'replacement server is live'));
     expect(takeBuildDiagnostics()).toEqual([]);
 
-    second.watcher.closed = true;
-    core.closeBundle!();
+    core.closeBundle!.call({ environment: second.environments.client });
     recordBuildDiagnostic(probeWarning('OE_AFTER_RESTART', 'all serve scopes left'));
     expect(takeBuildDiagnostics().map((envelope) => envelope.code)).toEqual(['OE_AFTER_RESTART']);
   } finally {
@@ -235,7 +208,6 @@ test('a Vite restart keeps the replacement session scoped and only the last clos
 test('the serve transform refuses through the host error channel without recording the compiler exit record', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'oe-diagnostics-transform-'));
   let devCore: Hooked | undefined;
-  let devWatcher: FakeWatcher | undefined;
   try {
     await writeFixture(
       dir,
@@ -249,8 +221,7 @@ test('the serve transform refuses through the host error channel without recordi
     await devCore.config!.call({}, { root: dir }, { command: 'serve', mode: 'development' });
     devCore.configResolved!({ root: dir });
     await devCore.buildStart!.call(probeContext(dir));
-    const { server, watcher } = fakeServer(dir);
-    devWatcher = watcher;
+    const server = fakeServer(dir);
     await devCore.configureServer!(server);
     resetBuildExitRecords();
 
@@ -275,7 +246,6 @@ test('the serve transform refuses through the host error channel without recordi
     // has no exit consumer, so the compiler boundary record stays empty.
     expect(takeCompilerDiagnostics()).toEqual([]);
 
-    devWatcher.closed = true;
     devCore.closeBundle!();
 
     // The SAME source under build mode DOES record the boundary envelope, so the
@@ -297,8 +267,7 @@ test('the serve transform refuses through the host error channel without recordi
     expect(buildContext.forwarded).toHaveLength(1);
     expect(takeCompilerDiagnostics().map((envelope) => envelope.code)).toContain('OEC9042');
   } finally {
-    if (devCore !== undefined && devWatcher !== undefined) {
-      devWatcher.closed = true;
+    if (devCore !== undefined) {
       devCore.closeBundle!();
     }
     resetBuildExitRecords();
@@ -306,7 +275,7 @@ test('the serve transform refuses through the host error channel without recordi
   }
 });
 
-test('a watcher-less close takes the conservative fallback and releases the replacement serve scope', async () => {
+test('a direct close without a hook context releases all serve scopes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'oe-diagnostics-noop-'));
   try {
     await writeFixture(
@@ -322,14 +291,10 @@ test('a watcher-less close takes the conservative fallback and releases the repl
     core.configResolved!({ root: dir });
     await core.buildStart!.call(probeContext(dir));
     // Vite restart order: the replacement's configureServer runs first.
-    await core.configureServer!(fakeNoopServer(dir));
-    await core.configureServer!(fakeNoopServer(dir));
+    await core.configureServer!(fakeServer(dir));
+    await core.configureServer!(fakeServer(dir));
     resetBuildExitRecords();
 
-    // No watcher flag names the closing server, so closeBundle takes its
-    // documented conservative fallback and releases EVERY registration — the
-    // replacement's serve scope included. seams.md row 93 conditions the
-    // restart claim on the attributable shape for exactly this reason.
     core.closeBundle!();
     recordBuildDiagnostic(
       probeWarning('OE_AFTER_WATCHERLESS_CLOSE', 'the replacement is still configured'),

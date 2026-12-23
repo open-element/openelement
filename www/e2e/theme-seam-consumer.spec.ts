@@ -70,6 +70,8 @@ test('a dark-preference load mutates html[data-theme] exactly once', async ({ pa
 
   const { mutations, theme } = await readTheme(page);
   expect(theme).toBe('dark');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  expect(await page.locator('html').evaluate((el) => el.style.colorScheme)).toBe('');
   // Pre-paint writes; hydration must be a no-op on the seam attribute.
   expect(mutations).toBe(1);
 });
@@ -85,6 +87,8 @@ test('a saved light theme wins the one write, even with a dark OS preference', a
 
   const { mutations, theme } = await readTheme(page);
   expect(theme).toBe('light');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  expect(await page.locator('html').evaluate((el) => el.style.colorScheme)).toBe('');
   expect(mutations).toBe(1);
 });
 

@@ -508,10 +508,10 @@ describe('root Tailwind delivery', () => {
     // The client's shared sheet rides the same adapter protocol the built entry
     // uses: one CSSStyleSheet, fetch + replace(), the readiness and identity
     // keys — and NO DOM node creation anywhere in the adapter.
-    const adapter = await fetch(`${handle.base}/@id/__x00__oe-style-components-dev.js`).then(
-      (response) => response.text(),
-    );
-    expect(adapter, 'one shared sheet per realm').toContain('__openElementComponentSheet');
+    const adapter = (
+      await handle.server.environments.client.transformRequest('\0oe-style-components-dev.js')
+    )?.code;
+    expect(adapter, 'one shared sheet per realm').toContain('__openElementDevStyleSheets');
     expect(adapter, 'filled by replace(), never a DOM node').toContain('sheet.replace(');
     expect(adapter, 'carries the readiness key').toContain('__openElementStyleReady');
     expect(adapter, 'carries the resource identity key').toContain('__openElementStyleSheetUrl');
@@ -599,6 +599,7 @@ describe('root Tailwind delivery', () => {
     expect(await fetchEntryCss(handle, '', href)).toMatch(/\.p-8\s*\{/);
 
     const original = await readFile(cardPath, 'utf8');
+    const beforeEdit = handle.hotPayloads.length;
     try {
       await writeFile(cardPath, original.replace('p-8', 'p-4'));
       await vi.waitFor(
@@ -607,6 +608,10 @@ describe('root Tailwind delivery', () => {
             href,
           );
           const css = await fetchEntryCss(handle, '', href);
+          expect(handle.hotPayloads.slice(beforeEdit)).toContainEqual({
+            type: 'custom',
+            event: 'oe:sheet:components',
+          });
           expect(css, 'the new class compiles').toMatch(/\.p-4\s*\{/);
           expect(css, 'the replaced candidate leaves the sheet').not.toMatch(/\.p-8\s*\{/);
         },

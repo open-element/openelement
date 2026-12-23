@@ -3,7 +3,7 @@
  *
  * Verifies the SSG post-processing pipeline's declarations in the built HTML:
  * the cross-document View Transition opt-in (the `@view-transition` at-rule,
- * CSS View Transitions Level 2) and the Speculation Rules script.
+ * CSS View Transitions Level 2) and the Speculation Rules delivery path.
  *
  * Core SSG output contract — critical to validate in e2e.
  *
@@ -166,82 +166,20 @@ test.describe('View Transitions', () => {
   }
 });
 
-test.describe('Speculation Rules', () => {
-  test('homepage has <script type="speculationrules">', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-
-    const script = page.locator('script[type="speculationrules"]');
-    expect(await script.count()).toBe(1);
+for (const path of ['/', '/guide/getting-started/', '/zh/']) {
+  test(`one speculation rule set for ${path}`, async ({ page, request }) => {
+    const resource = await request.get('/speculation-rules.json');
+    expect(resource.status()).toBe(200);
+    await page.goto(path);
+    await expect(page.locator('script[type="speculationrules"]')).toHaveCount(0);
+    const rules = JSON.parse(await resource.text());
+    const patterns = [...rules.prefetch, ...rules.prerender]
+      .flatMap((rule) => rule.where?.href_matches ?? [])
+      .map((pattern) => new URLPattern(pattern, page.url()));
+    const docs = path === '/zh/' ? '/zh/docs/' : '/docs/';
+    const link = await page.locator(`a[href="${docs}"]`).first().getAttribute('href');
+    expect(patterns.some((pattern) => pattern.test(new URL(link!, page.url()).href))).toBe(true);
+    expect(patterns.some((pattern) => pattern.test(new URL('/404', page.url()).href))).toBe(false);
+    expect(rules.prerender).toContainEqual({ source: 'list', urls: ['/'], eagerness: 'moderate' });
   });
-
-  test('speculation rules contain valid JSON', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-
-    const jsonText = await page.evaluate(() => {
-      const script = document.querySelector('script[type="speculationrules"]');
-      return script?.textContent ?? '';
-    });
-
-    // Should be parseable JSON
-    let parsed: Record<string, unknown>;
-    expect(() => {
-      parsed = JSON.parse(jsonText);
-    }).not.toThrow();
-
-    // Should have at least one of: prefetch or prerender
-    const hasPrefetch = 'prefetch' in parsed! && Array.isArray(parsed!.prefetch);
-    const hasPrerender = 'prerender' in parsed! && Array.isArray(parsed!.prerender);
-    expect(hasPrefetch || hasPrerender).toBe(true);
-  });
-
-  test('speculation rules include prefetch entries', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-
-    const rules = await page.evaluate(() => {
-      const script = document.querySelector('script[type="speculationrules"]');
-      if (!script) return null;
-      return JSON.parse(script.textContent!);
-    });
-
-    expect(rules).not.toBeNull();
-    expect(rules.prefetch).toBeDefined();
-    expect(Array.isArray(rules.prefetch)).toBe(true);
-    expect(rules.prefetch.length).toBeGreaterThan(0);
-  });
-
-  test('each prefetch rule has href_matches pattern', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-
-    const rules = await page.evaluate(() => {
-      const script = document.querySelector('script[type="speculationrules"]');
-      if (!script) return null;
-      return JSON.parse(script.textContent!);
-    });
-
-    for (const rule of rules.prefetch) {
-      expect(rule.where).toBeDefined();
-      expect(rule.where.href_matches).toBeDefined();
-      expect(typeof rule.where.href_matches).toBe('string');
-    }
-  });
-
-  test('guide page also has speculation rules', async ({ page }) => {
-    await page.goto('/guide/getting-started/');
-    await page.waitForLoadState('networkidle');
-
-    const script = page.locator('script[type="speculationrules"]');
-    expect(await script.count()).toBe(1);
-  });
-
-  test('only one speculationrules script tag per page', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-
-    const count = await page.locator('script[type="speculationrules"]').count();
-    expect(count).toBe(1);
-  });
-});
+}

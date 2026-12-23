@@ -1,0 +1,20 @@
+import { Hono } from "hono";
+import { toHonoHandler } from "@openelement/router/hono";
+import { hello, pageHandler } from "./page.ts";
+
+const app = new Hono();
+
+// Public caching lets `oe build` prerender `/` to dist-public/index.html.
+app.get(
+  "/",
+  async (c, next) => {
+    await next();
+    c.header("cache-control", "public");
+  },
+  toHonoHandler(pageHandler),
+);
+app.get("/api/hello", () => hello());
+app.notFound((c) => c.text("Not found", 404));
+
+// Escape hatch: export the Hono app directly (it exposes `.fetch`).
+export default app;

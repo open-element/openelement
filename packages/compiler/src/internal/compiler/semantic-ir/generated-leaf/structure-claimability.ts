@@ -168,11 +168,18 @@ export function nodeClaimable(
       );
     }
     case 'list': {
-      // The list claim is a chunk of its own: its entry template must be
-      // claimable in the list chunk, including entries nested in another
-      // list and component references without children recipes. The list
-      // markers are comments, so a restricted parser context stays mount-only.
-      if (context.kind !== 'flow') return false;
+      // A row group keeps comments and direct tr children in source order.
+      // Other restricted contexts can relocate or expose the list markers.
+      const rows =
+        context.kind === 'foster' &&
+        context.tag === 'tbody' &&
+        node.template.every((child) => child.kind === 'element' && child.tag === 'tr');
+      // A flat option list retains its entry comments inside select or optgroup.
+      const options =
+        context.kind === 'select' &&
+        context.tag !== 'option' &&
+        node.template.every((child) => child.kind === 'element' && child.tag === 'option');
+      if (context.kind !== 'flow' && !rows && !options) return false;
       return node.template.every((child) => nodeClaimable(child, component, ctx, 'list', context));
     }
     case 'insertion-site': {

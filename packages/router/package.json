@@ -1,6 +1,6 @@
 {
   "name": "@openelement/router",
-  "version": "1.0.0-alpha.20",
+  "version": "1.0.0-beta.1",
   "description": "Routing, application runtime, and lifecycle tooling for the OpenElement framework.",
   "keywords": [
     "openelement",
@@ -20,6 +20,7 @@
     "./server-runtime": "./src/vite/internal/server-runtime/mod.ts",
     "./hono": "./src/hono-adapter.ts",
     "./vite": "./src/vite/index.ts",
+    "./vite/http": "./src/vite/http.ts",
     "./nitro-mount": "./src/nitro-mount.ts",
     "./cli/build": "./src/cli/build.ts",
     "./cli/start": "./src/cli/start.ts"
@@ -38,12 +39,12 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@hono/vite-dev-server": "^0.25.3",
     "@openelement/compiler": "workspace:*",
     "@openelement/element": "workspace:*",
     "@openelement/protocol": "workspace:*",
     "@openelement/url-pattern-list": "0.6.7",
     "exsolve": "1.1.3",
+    "hono": "5.0.0",
     "marked": "^15.0.0",
     "mime": "^4.1.0",
     "pathe": "^2.0.3",
@@ -53,21 +54,13 @@
     "vite": "8.1.7"
   },
   "peerDependencies": {
-    "@hono/vite-dev-server": ">=0.25.3",
     "@tailwindcss/vite": ">=4.3.0",
-    "hono": ">=5.0.0",
     "marked": ">=15.0.0",
     "unocss": ">=66.10.0",
-    "vite": ">=8.0.0"
+    "vite": ">=8.1.7"
   },
   "peerDependenciesMeta": {
-    "hono": {
-      "optional": true
-    },
     "vite": {
-      "optional": true
-    },
-    "@hono/vite-dev-server": {
       "optional": true
     },
     "marked": {
@@ -84,7 +77,6 @@
     "@jridgewell/trace-mapping": "0.3.31",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "26.5.0",
-    "hono": ">=5.0.0",
     "open-props": "1.7.23",
     "tailwindcss": "4.3.3",
     "unocss": "66.10.0"

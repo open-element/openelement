@@ -3,8 +3,9 @@
  * server shadow template and descriptor.
  */
 
+import { parseSync } from 'vite';
 import { describe, expect, test } from 'vitest';
-import ts from 'typescript';
+
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
@@ -76,17 +77,6 @@ function emitted(source: string, root?: 'light' | 'shadow-open' | 'shadow-closed
   expect(result.diagnostics, result.diagnostics.map((item) => item.message).join('\n')).toEqual([]);
   expect(result.tail).not.toBeNull();
   return result;
-}
-
-function parseDiagnostics(text: string): readonly unknown[] {
-  const source = ts.createSourceFile(
-    'generated-element.js',
-    text,
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.ScriptKind.JS,
-  );
-  return (source as unknown as { parseDiagnostics?: readonly unknown[] }).parseDiagnostics ?? [];
 }
 
 describe('M09-2a generated shadow host producer', () => {
@@ -164,8 +154,8 @@ describe('M09-2a generated shadow host producer', () => {
   });
 
   test('the emitted module with the host wrapper parses as JavaScript', () => {
-    expect(parseDiagnostics(emitted(SHADOW, 'shadow-open').module!)).toEqual([]);
-    expect(parseDiagnostics(emitted(LIGHT, 'light').module!)).toEqual([]);
+    expect(parseSync('output.js', emitted(SHADOW, 'shadow-open').module!).errors).toEqual([]);
+    expect(parseSync('output.js', emitted(LIGHT, 'light').module!).errors).toEqual([]);
   });
 
   test("a styles sidecar grows the fail-closed guard; the channel is every shadow host's (F16)", () => {

@@ -17,8 +17,8 @@ import { ssgViewTransitionStyleHash } from './paths.ts';
 export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 /**
- * The one revalidating value: every stable URL (HTML documents, the unhashed
- * client entry, authored public files) must be checked with the origin before
+ * The one revalidating value: every stable URL (HTML documents and
+ * authored public files) must be checked with the origin before
  * reuse.
  */
 export const REVALIDATE_CACHE_CONTROL = 'no-cache';

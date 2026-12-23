@@ -12,6 +12,8 @@ export const openElement = defineIslandConfig({
     example: { default: '' },
     submit: { default: '' },
     hint: { default: '' },
+    action: { default: '' },
+    fallback: { default: '' },
   },
 });
 
@@ -20,10 +22,12 @@ function OpenRegistryLookup(props: {
   example: string;
   submit: string;
   hint: string;
+  action: string;
+  fallback: string;
 }) {
   onConnect(({ host, signal }) => {
-    // The form's hidden attribute is an SSR claim seed. Reveal it after the
-    // generated element has claimed the server-rendered form.
+    // The form is server-rendered visible and submits as a real GET form when
+    // JavaScript is unavailable; the controller only enhances it in place.
     globalThis.queueMicrotask(() => {
       if (!signal.aborted) connectRegistryLookup(host, signal);
     });
@@ -34,7 +38,8 @@ function OpenRegistryLookup(props: {
       class='mb-5 max-w-2xl scroll-mt-[calc(var(--nav-height)+1rem)]'
       role='search'
       aria-label={props.label}
-      hidden
+      action={props.action}
+      method='get'
     >
       <label for='registry-query' class='mb-2 block text-sm font-semibold text-foreground'>
         {props.label}
@@ -43,11 +48,15 @@ function OpenRegistryLookup(props: {
         <input
           class='min-h-11 min-w-0 flex-1 rounded-md border border-border bg-background px-3 font-mono text-base text-foreground placeholder:text-muted-foreground'
           id='registry-query'
+          name='q'
           aria-describedby='registry-query-hint'
           type='search'
           placeholder={props.example}
           autocomplete='off'
+          autocapitalize='none'
+          autocorrect='off'
           spellcheck='false'
+          enterkeyhint='search'
           required
         />
         <button
@@ -59,6 +68,9 @@ function OpenRegistryLookup(props: {
       </div>
       <p id='registry-query-hint' class='mt-2 mb-0 text-sm text-muted-foreground empty:hidden'>
         {props.hint}
+      </p>
+      <p class='registry-fallback-hint mt-2 mb-0 text-sm text-muted-foreground empty:hidden'>
+        {props.fallback}
       </p>
       <p class='mt-2 mb-0 text-sm text-muted-foreground empty:hidden' role='status'></p>
       <ul

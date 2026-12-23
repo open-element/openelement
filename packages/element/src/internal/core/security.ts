@@ -19,40 +19,12 @@
 
 import { createLogger } from './logger.ts';
 import { AuthoringErrorCode, formatError, OpenElementError } from './errors.ts';
-import { isSafeAttributeName as protocolIsSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
+import {
+  isDangerousKey,
+  isSafeAttributeName as protocolIsSafeAttributeName,
+} from '@openelement/protocol/forbidden-sinks';
 
-/** Object prototype keys that must never be injected from untrusted props. */
-export const DANGEROUS_KEYS: ReadonlySet<string> = new Set([
-  '__proto__',
-  'constructor',
-  'prototype',
-  '__defineGetter__',
-  '__defineSetter__',
-  '__lookupGetter__',
-  '__lookupSetter__',
-  'hasOwnProperty',
-  'isPrototypeOf',
-  'propertyIsEnumerable',
-  'toString',
-  'toLocaleString',
-  'valueOf',
-]);
-
-/**
- * Shared dangerous-key predicate (#903, #1214). Prototype-internal keys must
- * never be injected from untrusted props on ANY path: host prop collection
- * (collectPublicProps / normalizePublicProps in props-utils.ts), guarded
- * assignment (injectPropsSafe below — the SPA bootstrap page-projection
- * write boundary in @openelement/router), and page projection (authoring.ts
- * projectPageProps; the Router tooling generated server runtime, which
- * imports this canonical predicate through the kernel-free /authoring leaf
- * — #1470 block e retired the serialized DANGEROUS_KEYS copy in generated
- * code) all filter through this single source so a new dangerous pattern
- * cannot be missed on one path.
- */
-export function isDangerousKey(key: string): boolean {
-  return DANGEROUS_KEYS.has(key);
-}
+export { DANGEROUS_KEYS, isDangerousKey } from '@openelement/protocol/forbidden-sinks';
 
 /**
  * Shared safe-attribute-name predicate (#1033): the SSR face of the one

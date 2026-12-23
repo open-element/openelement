@@ -139,11 +139,9 @@ function gzipSize(file: string): number {
  * identity record (#1471) — never from output chunk file names.
  */
 export interface IslandChunkIdentity {
-  /**
-   * Client-relative chunk paths (`islands/<file>`) carrying an admitted
-   * island or its activation facade. The client entry is excluded; it is the
-   * fixed emitted `<base>client/islands/client.js` bootstrap.
-   */
+  /** Client-relative path of the emitted bootstrap. */
+  readonly entryFile: string | null;
+  /** Other client-relative paths carrying an admitted island or its activation facade. */
   readonly islandChunkFiles: ReadonlySet<string>;
 }
 
@@ -181,7 +179,7 @@ export function islandChunkIdentity(
       islandChunkFiles.add(path);
     }
   }
-  return { islandChunkFiles };
+  return { entryFile, islandChunkFiles };
 }
 
 /**
@@ -238,8 +236,7 @@ export function scanClientBuild(
           gzipBytes: gzip,
           gzipKB: formatSize(gzip),
         };
-        if (file === 'client.js') {
-          // Client entry: the fixed emitted bootstrap (<base>client/islands/client.js).
+        if (info.path === identity?.entryFile) {
           clientEntry = info;
         } else if (identity?.islandChunkFiles.has(info.path) === true) {
           islands.push(info);
@@ -405,7 +402,7 @@ export function printBuildManifest(options: {
     }
 
     if (manifest.clientEntry) {
-      printChunkRow(manifest.clientEntry, 'client.js (entry)');
+      printChunkRow(manifest.clientEntry, manifest.clientEntry.name + ' (entry)');
     }
 
     for (const chunk of manifest.sharedChunks) {

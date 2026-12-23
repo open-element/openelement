@@ -1,5 +1,13 @@
 import { contentLocale } from './i18n.ts';
 
+/** The GET query parameter the no-JS form submits and the controller reads. */
+export const REGISTRY_QUERY_PARAM = 'q';
+
+/** Read the lookup query from a location search string (e.g. `?q=OEC9000`). */
+export function registryQueryFromSearch(search: string): string {
+  return new URLSearchParams(search).get(REGISTRY_QUERY_PARAM)?.trim() ?? '';
+}
+
 /** Locate a visible export without walking the full list on every scroll. */
 function rowAt(rows: HTMLCollection, y: number): number {
   let start = 0;
@@ -473,13 +481,17 @@ export function connectRegistryLookup(host: HTMLElement, signal: AbortSignal): v
       { signal },
     );
   }
+  // A plain GET submission (no-JS fallback, shared/bookmarked URL) lands on
+  // this page with ?q=...; seed the enhanced field from it so both paths
+  // converge on the same server-rendered page. Without JS the visible form
+  // and the complete registry below are the fallback.
+  const initialQuery = registryQueryFromSearch(document.defaultView?.location.search ?? '');
+  if (initialQuery !== '' && input.value.trim() === '') input.value = initialQuery;
   update();
-  form.hidden = false;
   // Restore static claim seeds before a disconnected island can reconnect.
   signal.addEventListener(
     'abort',
     () => {
-      form.hidden = true;
       paging.hidden = true;
       status.replaceChildren();
       results.replaceChildren();

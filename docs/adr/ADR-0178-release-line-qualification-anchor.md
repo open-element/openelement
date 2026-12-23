@@ -1,6 +1,6 @@
-# ADR-0178: A published artifact is qualified against its release line
+# ADR-0178: A published artifact is qualified against its release line (SUPERSEDED)
 
-- Status: ACCEPTED
+- Status: SUPERSEDED (2026-12-22) — the published-consumer qualification tooling and release-line consumer matrix were retired by the Beta1 tools reduction; no automated published-artifact qualification remains
 - Date: 2026-11-14
 - Owner authorization: 2026-11-14 — #1717 named the defect and delegated the
   choice between (a) re-pin the starter in the next release and (b) judge the
@@ -10,6 +10,13 @@
   owner action.
 - Related: ADR-0151 (release-gate verdict contract), ADR-0175 (record vs view),
   ADR-0137, #1717, #1683, #1716
+
+> **Historical record.** The decision below governed the published-consumer
+> qualification that the Beta1 tools reduction retired. See
+> [ADR-0152](./ADR-0152-product-router-and-alpha-convergence.md) for the current
+> release contract; the manual release workflow and the committed
+> [release-state ledger](../release/release-state.json) are the remaining
+> owners of published-artifact state.
 
 ## Context
 

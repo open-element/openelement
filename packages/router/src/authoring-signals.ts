@@ -1,6 +1,5 @@
 /** Redirect and not-found signals, action failure results, and their classification predicates. */
-import { ERROR_PREFIX } from '@openelement/element/authoring';
-import { OpenElementError } from '@openelement/element/authoring';
+import { ERROR_PREFIX, OpenElementError } from '@openelement/protocol/errors';
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 

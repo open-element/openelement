@@ -9,12 +9,13 @@
  * `escapeAttrValue`.
  */
 
+import { formValue } from './form-value.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import { VOID_TAGS } from '@openelement/protocol/part-program';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
 import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification.ts';
 import { type SlotAnchors, normalizeTextRuns, slotNameOf } from './structure-emission-view.ts';
-import { directoryParentAllowed, staticElementDirectory } from './structure-directory.ts';
+import { directoryParentAllowed, staticChildDirectory } from './structure-directory.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { TAG_PATTERN } from './emission-names.ts';
 import { CLIENT_ONLY_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
@@ -91,7 +92,7 @@ function staticSsrNode(
   if (node.kind === 'text') return `${helpers.use('escapeText')}(${literalText(node.value)})`;
   if (node.kind === 'fragment') return staticSsrExpression(helpers, node.children, markers, slots);
   if (node.kind !== 'element') return null;
-  if (!TAG_PATTERN.test(node.tag)) return null;
+  if (!TAG_PATTERN.test(node.tag) || formValue(node)) return null;
   // alpha16 nested-expansion: a DASH tag is a nested custom-element host, and a
   // host's markup is only correct once the render has had the chance to expand
   // it. The static form is a compile-time string with no such call, so a static
@@ -137,7 +138,7 @@ function staticSsrNode(
   // The mount wraps a static sibling directory in its marker comments; the SSR
   // form must carry the same comments or the claim cannot find its ranges.
   const childMarkers = markers && directoryParentAllowed(node.tag);
-  const directory = childMarkers ? staticElementDirectory(node.children) : null;
+  const directory = childMarkers ? staticChildDirectory(node) : null;
   const children =
     directory === null
       ? staticSsrExpression(helpers, node.children, childMarkers, slots)

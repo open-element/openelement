@@ -113,7 +113,7 @@ async function main(): Promise<void> {
       const { root, files } = checkPublishOutput(DEFAULT_OUT_DIR);
       console.log(`Verified ${files.size} public files in ${root}/.`);
     } catch (error) {
-      const { formatError } = await import('@openelement/element');
+      const { formatError } = await import('@openelement/protocol/errors');
       console.error(formatError(error));
       process.exit(1);
     }

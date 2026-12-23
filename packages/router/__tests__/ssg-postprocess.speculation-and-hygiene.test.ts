@@ -192,29 +192,31 @@ test('buildSpeculationRulesJson generates heuristic prerender rules from routes'
 
   const parsed = JSON.parse(result);
   expect(result).toBe(JSON.stringify(parsed));
-  // Heuristic mode generates prerender rules (not prefetch)
-  expect(parsed.prerender).toEqual(expect.anything());
-  // Home page is a list rule (source + urls, no where)
-  expect(
-    parsed.prerender.some(
-      (r: { source?: string; urls?: string[] }) => r.source === 'list' && r.urls?.includes('/'),
-    ),
-    'Home page should be a list rule with / in urls',
-  ).toBeTruthy();
-  // Top-level page produces a document rule (where.href_matches)
-  expect(
-    parsed.prerender.some(
-      (r: { where?: { href_matches: string } }) => r.where?.href_matches === '/about',
-    ),
-    'Top-level page should produce an /about document rule',
-  ).toBeTruthy();
-  // API routes are excluded from the document rules
-  expect(
-    parsed.prerender.some((r: { where?: { not?: unknown } }) => r.where?.not != null),
-    'API routes should be excluded via where.not',
-  ).toBeTruthy();
+  expect(parsed.prerender).toEqual([
+    { source: 'list', urls: ['/'], eagerness: 'moderate' },
+    {
+      where: {
+        and: [
+          { href_matches: ['/about{/}?'] },
+          { not: { href_matches: ['/api/data', '/api/data/*'] } },
+        ],
+      },
+      eagerness: 'conservative',
+    },
+  ]);
   // Dynamic routes (with :) should be excluded
   expect(result.includes('/blog/:slug')).toBeFalsy();
+});
+
+test('a literal route cannot invalidate the other grouped URL patterns', () => {
+  const rules = buildSpeculationRulesJson({}, [
+    { path: '/c++', type: 'page' },
+    { path: '/docs', type: 'page' },
+  ]);
+  const patterns: string[] = JSON.parse(rules).prerender[0].where.href_matches;
+  const [cpp, docs] = patterns.map((pattern) => new URLPattern(pattern, 'https://example.org/'));
+  expect(cpp!.test('https://example.org/c++/')).toBe(true);
+  expect(docs!.test('https://example.org/docs/')).toBe(true);
 });
 
 test('buildSpeculationRulesJson generates user-provided prerender rules', () => {
@@ -254,14 +256,18 @@ test('buildSpeculationRulesJson generates user-provided prefetch rules', () => {
   ]);
 });
 
-test('buildSpeculationRulesJson applies exclusion to user rules', () => {
-  const result = buildSpeculationRulesJson({
-    prerender: ['/guide/*'],
-    exclude: ['/api/*'],
+test('each speculation predicate has one operator, including multiple exclusions', () => {
+  const exclude = ['/*/private', '/*/edit'];
+  const rules = buildSpeculationRulesJson({
+    prerender: ['/read/*'],
+    prefetch: ['/guide/*'],
+    exclude,
   });
-
-  const parsed = JSON.parse(result);
-  expect(parsed.prerender[0].where.not).toEqual(expect.anything());
+  const blocked = { not: { href_matches: exclude } };
+  expect(JSON.parse(rules)).toEqual({
+    prerender: [{ where: { and: [{ href_matches: '/read/*' }, blocked] } }],
+    prefetch: [{ where: { and: [{ href_matches: '/guide/*' }, blocked] } }],
+  });
 });
 
 test('buildSpeculationRulesJson sets eagerness when not moderate', () => {
@@ -284,17 +290,17 @@ test('buildSpeculationRulesJson omits eagerness when moderate (default)', () => 
   expect(parsed.prerender[0].eagerness).toEqual(undefined);
 });
 
-test('buildSpeculationRulesJson excludes API routes in heuristic mode', () => {
-  const result = buildSpeculationRulesJson({}, [
+test('exclude alone filters inferred routes including the home page', () => {
+  const rules = buildSpeculationRulesJson({ exclude: ['/'] }, [
     { path: '/', type: 'page' },
-    { path: '/api/data', type: 'api' },
+    { path: '/guide/start', type: 'page' },
   ]);
-
-  const parsed = JSON.parse(result);
-  // Heuristic mode generates prerender, not prefetch
-  expect(parsed.prerender).toEqual(expect.anything());
-  // Only one static page (/) -> no exclusions needed
-  expect(parsed.prerender.length).toEqual(1);
+  const { prerender, prefetch } = JSON.parse(rules);
+  expect(prerender).toHaveLength(1);
+  expect(prefetch).toHaveLength(1);
+  for (const rule of [...prerender, ...prefetch]) {
+    expect(rule.where.and[1]).toEqual({ not: { href_matches: ['/'] } });
+  }
 });
 
 test('buildSpeculationRulesJson returns empty string when no static pages', () => {
@@ -313,12 +319,12 @@ test('buildSpeculationRulesJson nested pages prefetch the page itself and sub-pa
   ]);
 
   const parsed = JSON.parse(result);
-  expect(parsed.prefetch).toEqual(expect.anything());
-  const matches = parsed.prefetch.map(
-    (r: { where?: { href_matches: string } }) => r.where?.href_matches,
-  );
-  expect(matches.includes('/blog/post'), 'prefetch should match the page itself').toBeTruthy();
-  expect(matches.includes('/blog/post/*'), 'prefetch should match sub-paths').toBeTruthy();
+  const [pattern] = parsed.prefetch[0].where.href_matches;
+  const matches = new URLPattern(pattern, 'https://example.org/');
+  for (const path of ['/blog/post', '/blog/post/', '/blog/post/comments']) {
+    expect(matches.test('https://example.org' + path)).toBe(true);
+  }
+  expect(matches.test('https://example.org/blog/posts')).toBe(false);
 });
 
 test('finalizeHtmlDocuments (speculation) adds script tag to HTML files', () => {

@@ -4,8 +4,9 @@
  * only client callbacks read. The tests also exercise authored channel refusals.
  */
 
+import { parseSync } from 'vite';
 import { describe, expect, test } from 'vitest';
-import ts from 'typescript';
+
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { type GeneratedElementSite } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
@@ -629,16 +630,7 @@ describe('existing leaf shape is preserved', () => {
     expect(compilation.module!).not.toContain('addEventListener');
     expect(compilation.module!).not.toContain('refHandler');
     // The emitted module still parses as JavaScript.
-    const source = ts.createSourceFile(
-      'generated-leaf.js',
-      compilation.module!,
-      ts.ScriptTarget.ES2022,
-      true,
-      ts.ScriptKind.JS,
-    );
-    const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
-      .parseDiagnostics;
-    expect(parseDiagnostics ?? []).toEqual([]);
+    expect(parseSync('generated-leaf.js', compilation.module!).errors).toEqual([]);
   });
 });
 

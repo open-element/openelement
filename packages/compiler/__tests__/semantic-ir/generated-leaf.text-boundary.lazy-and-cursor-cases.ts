@@ -209,6 +209,9 @@ export function describeLazyAndCursorCases() {
     const good = ssr(generated.loaded, 'Empty')({}, { bindings: { value: signal('seed') } });
     const cases = [
       ['missing pair', '<p>seed</p>', /text boundary|missing node/],
+      ['missing start', '<p></p>', /text boundary start is missing/],
+      ['missing end after text', '<p><!--oe:t:0-->seed</p>', /text boundary end is missing/],
+      ['missing end after start', '<p><!--oe:t:0--></p>', /text boundary end is missing/],
       ['wrong ordinal', '<p><!--oe:t:1-->seed<!--oe:/t:1--></p>', /text boundary/],
       ['wrong end', '<p><!--oe:t:0-->seed<!--oe:t:0--></p>', /text boundary/],
       ['element inside pair', '<p><!--oe:t:0--><b>x</b><!--oe:/t:0--></p>', /text boundary/],

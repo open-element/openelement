@@ -1,0 +1,551 @@
+/* 05-docs.css — article and docs reading: host boxes, reading-shell
+ * chrome, section frame, standards visual and the generated Markdown
+ * article body.
+ *
+ * Part of the ordered site-chrome layer; www/assets/site-chrome.css
+ * imports the partials in cascade order.
+ */
+
+/* open-article-view (compiled light host): its ONE authored rule is the host
+ * box. It lives here for the same reason open-reading-shell's does — but also
+ * because the article chain's renderers are server FUNCTION pages, whose
+ * `__h` host constructor never runs the class serializer's nested walk, so a
+ * nested light-root host's sheet is not reported to the render's document sink.
+ * A document sheet is the one owner both paths reach. Selector reach moves from
+ * the build @scope to the explicit tag prefix, exactly as above. */
+open-article-view {
+  display: block;
+}
+
+/* open-reading-shell (compiled light shell, mounted from template pages and
+ * article pages alike): its authored rules joined the linked document
+ * stylesheet (#1569) — a template render owns no document-style sink, so the
+ * document sheet is the one delivery both the static payload and the client
+ * read. Selector reach moved from the build @scope to explicit tag
+ * prefixes, including the host-attribute state forms (`:host([rail])` became
+ * `open-reading-shell[rail]`). */
+
+/* open-reading-shell — the irreducible authored rules (alpha15 utility-first
+ * migration).
+ *
+ * Kept here, and why:
+ *   - the host box (the host tag is not authored markup);
+ *   - the host-state geometry. `rail`, `meta`, `metadata`, `footer` and
+ *     `navigation` are ATTRIBUTES on this component's own tag, set by the page
+ *     components that embed it; CSS is the only place a descendant can react
+ *     to its host's attribute, so the shell's grid, the main column's measure
+ *     and the visibility of the meta block, the rail and the footer stay here.
+ *     Their property values are tier-collapsed by the same host condition
+ *     (below 901px the rail stacks and every variant takes one column), so the
+ *     tier belongs with them rather than in the markup;
+ *   - the footer's empty-pager collapse: `:has()` on slotted content cannot be
+ *     said on the element itself.
+ *
+ * Everything else — the breadcrumb, the title and its accent, the lede, the
+ * freshness and meta rows, the rail label, the pager and its cards — is
+ * authored as Tailwind utilities in open-reading-shell.tsx. One owner per
+ * property: nothing here is also a utility.
+ */
+open-reading-shell {
+  display: block;
+}
+
+/* Keep prose readable while examples and tables use the full track. */
+open-reading-shell:has(.article-content) :is(.meta, .article-content > :is(p, ul, ol, blockquote, h2, h3)) {
+  max-inline-size: var(--site-container-reading);
+}
+
+open-reading-shell .main {
+  position: relative;
+  min-width: 0;
+  line-height: 1.7;
+}
+
+open-reading-shell .reading-start {
+  position: absolute;
+  inset-block-start: 0;
+}
+
+open-reading-shell:not([rail]) .main {
+  margin-inline: auto;
+}
+
+/* The page outline follows the title in reading order. On wide screens its
+   column spans the metadata, content and pager so it stays sticky alongside them. */
+@media (min-width: 901px) {
+  open-reading-shell[rail] .main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(9.5rem, 16vw, 19rem);
+    column-gap: clamp(1.5rem, 3vw, 2.5rem);
+  }
+
+  open-reading-shell[rail] :is(.meta, .reading-body, .footer) {
+    grid-column: 1;
+  }
+
+  open-reading-shell[rail] .rail {
+    position: sticky;
+    inset-block-start: calc(var(--nav-height) + 1.5rem);
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: start;
+    max-block-size: calc(100dvh - var(--nav-height) - 3rem);
+    padding: 0.375rem;
+    overflow: auto;
+    scrollbar-width: thin;
+    scroll-padding-block: 0.375rem;
+  }
+}
+
+/* Use the same outer frame wherever the desktop docs sidebar is shown. */
+@media screen and (min-width: 901px) {
+  .oe-content-frame:has(> nav:not([hidden])) {
+    width: var(--site-container-wide);
+  }
+
+  .oe-content-frame:has(> nav:not([hidden])) open-reading-shell .shell {
+    width: calc(100% - 2rem);
+  }
+}
+
+open-reading-shell .meta {
+  display: none;
+}
+
+/* Route authors enable chrome through the reflected meta and footer booleans. */
+open-reading-shell[meta] .meta {
+  display: block;
+}
+
+open-reading-shell .rail {
+  display: none;
+}
+
+open-reading-shell[rail] .rail {
+  display: block;
+}
+
+open-reading-shell .reading-body {
+  min-width: 0;
+}
+
+.oe-shell :where(#main-content, #home-live-demo),
+open-reading-shell :where(.reading-start, .reading-body [id]) {
+  scroll-margin-block-start: calc(var(--nav-height) + 1rem);
+}
+
+open-reading-shell .footer {
+  display: none;
+}
+
+open-reading-shell[footer] .footer {
+  display: block;
+}
+
+/* The footer is a rule plus padding, so a pager with no visible link would
+   leave an empty 21px bar. Collapse the chrome (not the footer box): the
+   pager nav must stay in the accessibility tree, zero-height, exactly as it
+   already renders with its links hidden (#page-structure pins this). The
+   :has() expressions must stay single-level — nesting :not(:has()) inside :has()
+   is an invalid selector and Chromium drops the whole rule. Scoping to
+   "> slot > [data-pager]" keeps custom footer slot content (changelog, roadmap)
+   untouched. */
+open-reading-shell[footer] .footer:has(> slot > [data-pager]):not(:has(> slot > [data-pager] a:not([hidden]))) {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+@media (max-width: 900px) {
+  open-reading-shell[rail] .rail {
+    margin-block-end: 1.5rem;
+  }
+}
+
+open-artifact-panel {
+  display: block;
+  min-width: 0;
+}
+
+/* open-section-frame — same document-sheet delivery as the reading shell. */
+
+/* open-section-frame — the irreducible authored rules (alpha15 utility-first
+ * migration).
+ *
+ * Kept here, and why:
+ *   - the host box (the host tag is not authored markup).
+ *
+ * Everything else — the frame measure and its 760px tier, the two-column
+ * header grid and its 760px collapse, the gaps, the rhythm, the index/title/
+ * copy type and inks — is authored as Tailwind utilities in
+ * open-section-frame.tsx. One owner per property: nothing here is also a
+ * utility.
+ */
+open-section-frame {
+  display: block;
+}
+
+/* open-standards-visual — same document-sheet delivery as the reading shell. */
+
+/* open-standards-visual — the irreducible authored rules (alpha15
+ * utility-first migration).
+ *
+ * Kept here, and why:
+ *   - the host box (the host tag is not authored markup);
+ *   - `.package::before` (and its two state inks) — the package bar is a
+ *     pseudo-element: `content` + inset geometry + the role/success/warning
+ *     background are one formula no element declaration can carry;
+ *   - the `.package` lift animation (`visual-lift`), its two stagger delays,
+ *     its keyframes and both opt-outs (the `motion="off"` host attribute and
+ *     prefers-reduced-motion).
+ *
+ * Everything else — the wrapper's grid/gap ink, the package boxes, the code
+ * rows' type and the ≤760px column stack — is authored as Tailwind utilities
+ * in open-standards-visual.tsx. The emphasis variant is a host-attribute
+ * utility (`[open-standards-visual[emphasis=high]_&]:`), because `emphasis` is
+ * a reflected host attribute, not an authored class. One owner per property:
+ * nothing here is also a utility.
+ */
+open-standards-visual {
+  display: block;
+}
+
+open-standards-visual .package::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: calc(var(--spacing) * 1);
+  background: var(--color-primary);
+  opacity: 0.72;
+}
+
+open-standards-visual .package--success::before {
+  background: var(--color-success);
+}
+
+open-standards-visual .package--warning::before {
+  background: var(--color-warning);
+}
+
+open-standards-visual .package {
+  animation: visual-lift 7s var(--ease-in-out) infinite alternate;
+}
+
+open-standards-visual .package:nth-child(2) {
+  animation-delay: 600ms;
+}
+
+open-standards-visual .package:nth-child(3) {
+  animation-delay: 1200ms;
+}
+
+open-standards-visual[motion="off"] .package {
+  animation: none;
+}
+
+@keyframes visual-lift {
+  from {
+    filter: brightness(1);
+  }
+  to {
+    filter: brightness(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  open-standards-visual .package {
+    animation: none;
+  }
+}
+
+open-page-rail {
+  display: block;
+}
+
+.rail-current {
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--color-muted-foreground);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-current:empty {
+  display: none;
+}
+
+@media screen and (max-width: 900px) {
+  open-reading-shell[rail]:has(.article-content) {
+    --reading-outline-height: 44px;
+  }
+
+  /* Reserve the same fragment offset before hydration, including deep links. */
+  open-reading-shell[rail]:has(.article-content) :is(.reading-start, .reading-body [id]) {
+    scroll-margin-block-start: calc(var(--nav-height) + var(--reading-outline-height) + 1rem);
+  }
+
+  open-reading-shell .rail:has(details[data-outline-ready]) {
+    position: sticky;
+    inset-block-start: calc(var(--nav-height) + 1px);
+    z-index: 2;
+  }
+
+  open-page-rail details[data-outline-ready] > summary {
+    min-block-size: var(--reading-outline-height);
+    scroll-margin-block-start: var(--nav-height);
+  }
+
+  open-page-rail details[data-outline-ready] > nav {
+    position: absolute;
+    inset: calc(100% + 0.25rem) 0 auto;
+    max-block-size: calc(100dvh - var(--nav-height) - var(--reading-outline-height) - 1rem);
+    padding: 0.375rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    background: var(--surface-1);
+  }
+}
+
+/* Keep a keyboard return link in the article on narrow screens. */
+.article-content a[href='#page-outline'] {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+
+@media (min-width: 901px) {
+  .article-content p:has(> a:only-child[href='#page-outline']) {
+    display: none;
+  }
+}
+
+/* Shared styles for the generated Markdown article body. */
+.article-content {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.8;
+}
+
+/* Shared markdown heading placement. */
+.article-content h2 {
+  font-family: var(--font-sans);
+  text-wrap: balance;
+  scroll-margin-top: calc(var(--nav-height) + calc(var(--spacing) * 4));
+}
+
+/* Inline tokens carry no break opportunity; the article column measured
+   wider than the viewport at 390px (the `csp` token landed at 417px). */
+.article-content :is(h2, h3) {
+  overflow-wrap: anywhere;
+}
+
+.article-content h3 {
+  font-family: var(--font-sans);
+  text-wrap: balance;
+  scroll-margin-top: calc(var(--nav-height) + calc(var(--spacing) * 4));
+}
+
+.article-content h4 {
+  margin: calc(var(--spacing) * 4) 0 calc(var(--spacing) * 2);
+  line-height: 1.3;
+}
+
+.article-content h5,
+.article-content h6 {
+  margin: calc(var(--spacing) * 3) 0 calc(var(--spacing) * 1);
+  line-height: 1.35;
+}
+
+/* ── paragraphs ───────────────────────────────────────────────────────── */
+
+/* Subject-side :lang — @scope'd sheets cannot match the html[lang] ancestor. */
+.article-content p:lang(zh),
+.article-content li:lang(zh) {
+  line-height: 1.9;
+}
+
+/* ── inline semantics (A) ─────────────────────────────────────────────── */
+
+.article-content em {
+  font-family: var(--font-serif);
+  font-style: italic;
+}
+
+.article-content img {
+  max-width: 100%;
+  height: auto;
+}
+
+.article-content :focus-visible {
+  outline: calc(var(--spacing) * 0.5) solid var(--color-ring);
+  outline-offset: calc(var(--spacing) * 0.75);
+}
+
+.article-content a:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .article-content a {
+    transition: none;
+  }
+}
+
+/* ── inline code (B per page; the chip's border came from A) ──────────── */
+.article-content code {
+  background: var(--color-muted);
+  color: var(--color-foreground);
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-family: var(--font-mono);
+}
+
+/* Same reason as the h2 rule above: a bare identifier sets the min-content
+   floor of its paragraph. Fences are unaffected (`white-space: pre` on the
+   pre suppresses breaking). */
+.article-content code {
+  overflow-wrap: anywhere;
+}
+
+/* Article rhythm around the host. site-css.css owns the slotted pre. */
+.article-content open-code-block {
+  margin: calc(var(--spacing) * 5) 0;
+}
+
+/* ── lists ────────────────────────────────────────────────────────────── */
+.article-content ul,
+.article-content ol {
+  padding-left: calc(var(--spacing) * 6);
+  margin: calc(var(--spacing) * 4) 0;
+  color: var(--color-muted-foreground);
+  line-height: 1.7;
+  font-size: var(--text-base);
+}
+
+/* list-style-type is re-declared on purpose: the preset bundle's base layer
+   (Tailwind preflight, since C4 enabled it — #1507) resets lists to none,
+   and this unlayered sheet must win the markers back for prose. */
+.article-content ul {
+  list-style-type: disc;
+}
+
+.article-content ol {
+  list-style-type: decimal;
+}
+
+.article-content li {
+  margin: 0.375rem 0;
+}
+
+/* ── rules, quotes, figures, headings' anchors ────────────────────────── */
+.article-content hr {
+  margin: calc(var(--spacing) * 8) 0;
+}
+
+.article-content blockquote p {
+  margin: 0;
+}
+
+/* The package table carries the data. Keep the decorative diagram in flow. */
+.article-content p:has(> img:only-child[src="/assets/package-graph.svg"]) {
+  margin: calc(var(--spacing) * 6) 0;
+}
+
+.article-content img[src="/assets/package-graph.svg"] {
+  display: block;
+  height: 120px;
+  width: auto;
+}
+
+@media screen {
+  [data-theme="dark"] .article-content img[src="/assets/package-graph.svg"] {
+    filter: invert(1);
+  }
+}
+
+/* Hover/focus anchor: a real same-page link appended by the build pipeline
+   (Oros); the "#" glyph lives in ::after so screen readers hear
+   the bare title. Pseudo-element subject — no utility can address it. */
+.article-content .heading-anchor {
+  margin-inline-start: calc(var(--spacing) * 2);
+  font-weight: var(--font-weight-normal);
+  text-decoration: none;
+  opacity: 0;
+}
+
+.article-content .heading-anchor::after {
+  content: '#';
+}
+
+.article-content h2:hover .heading-anchor,
+.article-content h3:hover .heading-anchor,
+.article-content .heading-anchor:focus-visible {
+  opacity: 1;
+}
+
+.article-content table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: calc(var(--spacing) * 4) 0;
+}
+
+/* A table is its own horizontal scroll container, so it is focusable
+   (tabindex added by Oros); paint the site focus ring. */
+.article-content table:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+/* Tables carry their own scroll container: a comparison table's min-content
+   exceeds the reading column below ~1280px, and at 390px it pushed the
+   document to 722px. overflow is ignored on a display:table box, so the
+   table becomes a block that scrolls only when its content needs the room —
+   desktop output is byte-identical. */
+.article-content th,
+.article-content td {
+  border-bottom: 0.5px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.article-content th {
+  text-transform: uppercase;
+}
+
+.article-content td {
+  color: var(--color-muted-foreground);
+}
+
+@media (max-width: 900px) {
+  .article-content h1 {
+    font-size: var(--text-6xl);
+  }
+
+  .article-content p {
+    font-size: var(--text-sm);
+  }
+
+}
+
+@media (max-width: 480px) {
+  .article-content h1 {
+    font-size: var(--text-5xl);
+  }
+
+
+}
+
+open-registry-lookup button[type='submit']:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+  transition: none;
+}

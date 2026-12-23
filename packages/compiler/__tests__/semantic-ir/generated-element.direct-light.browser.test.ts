@@ -126,8 +126,13 @@ async function buildLight(contents: string, mixed = false) {
 test.each([
   [
     'mount only',
-    '<table><tbody>{rows.value.map(n => <tr key={n}><td>{n}</td></tr>)}</tbody></table>',
+    '<table><thead>{rows.value.map(n => <tr key={n}><td>{n}</td></tr>)}</thead></table>',
     false,
+  ],
+  [
+    'row group claim',
+    '<table><tbody>{rows.value.map(n => <tr key={n}><td>{n}</td></tr>)}</tbody></table>',
+    true,
   ],
   ['claim', '<div>{rows.value.map(n => <b key={n}>{n}</b>)}</div>', true],
 ] as const)(

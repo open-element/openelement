@@ -65,7 +65,7 @@ export function directElementFactory(
       case 'dynamic-text':
         return true;
       case 'list':
-        return light && node.template.every(isDirectNode);
+        return node.template.every(isDirectNode);
       case 'fragment':
         return node.children.every(isDirectNode);
       case 'element':

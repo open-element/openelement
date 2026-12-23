@@ -1,15 +1,14 @@
 /**
  * consumer-packaged-tarballs.ts — the packed-tarball resolution/freshness guard
  * and the scratch-consumer project generators of the packed-artifact consumer
- * harness (tools/release/consumer-packaged-native.ts).
+ * harness.
  */
 
-import { DEV_SERVER_STARTER_PIN, HONO_STARTER_PIN } from '../../packages/create/src/version.ts';
 import { stat } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { readPackages, tarballPath } from '../lib/package-graph.ts';
-import { formatPnpmOverrides } from './starter-pnpm-config.ts';
+import { stringify } from 'yaml';
 import { runWithOutput } from '../lib/node-command.ts';
 import { repoRoot } from './consumer-packaged-process.ts';
 
@@ -131,36 +130,11 @@ export function packedFileSpecs(tarballs: readonly PackedAppTarball[]): Record<s
   return Object.fromEntries(tarballs.map(({ name, path }) => [name, `file:${path}`]));
 }
 
-// Install both optional peers in consumers that actually run the Vite dev server.
-export const consumerDevPeers = {
-  '@hono/vite-dev-server': DEV_SERVER_STARTER_PIN,
-  hono: HONO_STARTER_PIN,
-} as const;
-
-export const consumerCompilerOptions = {
-  target: 'ES2022',
-  module: 'ESNext',
-  moduleResolution: 'bundler',
-  lib: ['ES2023', 'DOM', 'DOM.Iterable'],
-  jsx: 'react-jsx',
-  jsxImportSource: '@openelement/element',
-  strict: true,
-  skipLibCheck: true,
-  noEmit: true,
-  allowImportingTsExtensions: true,
-} as const;
-
 /**
  * Pin the pnpm consumer's transitive framework edges to the candidate tarballs
- * and preserve its dev-server overrides. The override file also gives the
+ * for this test only. The override file also gives the
  * scratch app its own workspace root.
  */
-export function consumerPnpmOverridesYaml(
-  tarballs: readonly PackedAppTarball[],
-  overrides: Readonly<Record<string, string>> = {},
-): string {
-  return formatPnpmOverrides({
-    ...overrides,
-    ...packedFileSpecs(tarballs),
-  });
+export function consumerPnpmOverridesYaml(tarballs: readonly PackedAppTarball[]): string {
+  return stringify({ overrides: packedFileSpecs(tarballs) });
 }

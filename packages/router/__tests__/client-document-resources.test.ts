@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createGeneratedApp } from '../src/vite/internal/server-runtime/app.ts';
+import { createDirectScanSources } from '../src/vite/internal/scan-module-sources.ts';
+import { createScanPass } from '../src/vite/internal/scan-pass.ts';
 import { closedIslandSource } from '../src/vite/internal/ssg/document-island-source.ts';
 import { extractCustomElementTags } from '../src/vite/internal/ssg/island-manifest.ts';
 
@@ -96,6 +98,43 @@ test('open DSD fragment targets and nested delivered hosts keep their capabiliti
   expect(extractCustomElementTags(nested)).toEqual(['static-shell', 'my-counter']);
 });
 
+test('a fragment-only page keeps navigation without an empty island catalogue', () => {
+  const app = makeApp();
+  const file = '/activate.js';
+  app.setRequestTimeClientScript('/client.js', {
+    'my-counter': { file, strategy: 'load', activation: { file, children: [] } },
+  });
+  const html =
+    '<static-shell><template shadowrootmode="open"><p id="target">Copy</p></template></static-shell>';
+  const module = { type: 'module', src: '/client.js' };
+  expect(
+    app.clientScriptDescriptors(html, '<script type="application/ld+json">{}</script>'),
+  ).toEqual([module]);
+  const scripts = app.clientScriptDescriptors(html, '<script src="/theme-init.js"></script>');
+  expect(scripts).toEqual([{ ...module, islandTags: ['*'] }]);
+  expect(app.clientScriptDescriptors(html)).toEqual([module]);
+});
+
+test('only admitted document activations can produce a wildcard', () => {
+  const app = makeApp();
+  const file = '/client.js';
+  const script = '<script src="/theme.js"></script>';
+  const host = '<first-tag></first-tag>';
+  const first = {
+    file,
+    strategy: 'visible',
+    activation: { file, children: ['second-tag'] },
+  } as const;
+  const second = { file, strategy: 'idle', activation: { file } } as const;
+  app.setRequestTimeClientScript(file, { 'first-tag': first, 'second-tag': second });
+  expect(app.clientScriptDescriptors(host)[0]!.islandTags).toEqual(['*']);
+  app.setRequestTimeClientScript(file, {
+    'site-tag': { file, strategy: 'load' },
+    'inert-tag': { ...second, strategy: 'none' },
+  });
+  expect(app.clientScriptDescriptors(script)).toEqual([{ type: 'module', src: file }]);
+});
+
 test('authored code that can introduce a host retains the existing bootstrap', () => {
   const app = makeApp('/client/islands/client.js');
   const html = '<p>Initial markup</p>';
@@ -118,12 +157,9 @@ test('bare scripts and embedded documents select the full catalogue before later
   app.setRequestTimeClientScript('/client.js', { 'my-counter': asset, 'late-host': asset });
   const host = '<my-counter></my-counter>';
   const catalogue = (html: string, head?: string) =>
-    JSON.parse(app.clientScriptDescriptors(html, head)[0]!.code!);
-  expect(catalogue('<main>' + host + '</main>')).toEqual([['my-counter', 'load', file]]);
-  const full = [
-    ['my-counter', 'load', file],
-    ['late-host', 'load', file],
-  ];
+    app.clientScriptDescriptors(html, head)[0]!.islandTags;
+  expect(catalogue('<main>' + host + '</main>')).toEqual(['my-counter']);
+  const full = ['*'];
   for (const executable of [
     '<script></script>',
     '<iframe></iframe>',
@@ -142,14 +178,10 @@ test('fetch middleware keeps all activations even when the current body has no h
   const file = '/activate.js';
   const asset = { file, strategy: 'load', activation: { file, children: [] } } as const;
   app.setRequestTimeClientScript('/client.js', { 'my-counter': asset, 'late-host': asset });
-  const full = [
-    ['my-counter', 'load', file],
-    ['late-host', 'load', file],
-  ];
+  const full = ['*'];
   for (const html of ['<p>Static</p>', '<my-counter></my-counter>']) {
     const scripts = app.clientScriptDescriptors(html, '<title>Page</title>');
-    expect(JSON.parse(scripts[0]!.code!)).toEqual(full);
-    expect(scripts[1]).toEqual({ type: 'module', src: '/client.js' });
+    expect(scripts).toEqual([{ type: 'module', src: '/client.js', islandTags: full }]);
   }
 });
 
@@ -185,6 +217,23 @@ test('primitive generated state proves literal children while an opaque callback
   ).toBeUndefined();
 });
 
+test('the activation manifest reuses syntax and semantic facts only for unchanged island text', () => {
+  const pass = createScanPass(createDirectScanSources());
+  const file = '/app/islands/parent.tsx';
+  const source = 'export default function Parent() { return <future-counter />; }';
+  expect(closedIslandSource(source, file, pass)).toEqual(['future-counter']);
+  expect(pass.stats).toMatchObject({ parses: 1, analyses: 1 });
+  expect(closedIslandSource(source, file, pass)).toEqual(['future-counter']);
+  expect(pass.stats).toMatchObject({ parses: 1, analyses: 1, hits: 2 });
+  expect(closedIslandSource(source.replace('future-counter', 'other-counter'), file, pass)).toEqual(
+    ['other-counter'],
+  );
+  expect(pass.stats).toMatchObject({ parses: 2, analyses: 2 });
+  expect(
+    closedIslandSource(source.replace('future-counter', 'form data-open-enhance'), file, pass),
+  ).toBeUndefined();
+});
+
 test('trusted JavaScript navigation carries late activations even before the first host', () => {
   const app = makeApp();
   const file = '/client/activate.js';
@@ -194,8 +243,8 @@ test('trusted JavaScript navigation carries late activations even before the fir
   } as const;
   app.setRequestTimeClientScript('/client/client.js', islands);
   const host = '<my-counter></my-counter>';
-  const rows = (html: string) => JSON.parse(app.clientScriptDescriptors(html)[0]!.code!);
-  expect(rows(host)).toEqual([['my-counter', 'load', file]]);
+  const rows = (html: string) => app.clientScriptDescriptors(html)[0]!.islandTags;
+  expect(rows(host)).toEqual(['my-counter']);
   for (const link of [
     '<a href="javascript:add()">Add</a>',
     '<a href="JaVaScRiPt&#x3a;add()">Add</a>',
@@ -208,14 +257,14 @@ test('trusted JavaScript navigation carries late activations even before the fir
     '<a href="j&#10avascript:add()">Add</a>',
     '<a href="java&#x0a;script:add()">Add</a>',
   ]) {
-    expect(rows(link)).toHaveLength(2);
+    expect(rows(link)).toEqual(['*']);
   }
   const ordinary = '<a href="/article?lang=en&amp;page=2">Read</a>';
   const escaped = '<a href="java&amp;#115;cript&colon;add()">Read</a>';
   const sandboxed = '<iframe sandbox src="javascript:add()"></iframe>';
   const external = '<iframe src="https://example.test/frame"></iframe>';
-  expect(rows(host + ordinary)).toEqual([['my-counter', 'load', file]]);
-  expect(rows(host + external)).toHaveLength(2);
+  expect(rows(host + ordinary)).toEqual(['my-counter']);
+  expect(rows(host + external)).toEqual(['*']);
   // An absolute frame URL is not provably cross-origin without the document
   // URL, so the frame keeps the client bootstrap (fail closed).
   expect(app.clientScriptDescriptors(external)).not.toEqual([]);

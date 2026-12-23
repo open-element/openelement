@@ -1,5 +1,5 @@
 /** The published CLI version, embedded so packed npm installs are self-contained. */
-export const CREATE_VERSION = '1.0.0-alpha.20';
+export const CREATE_VERSION = '1.0.0-beta.1';
 
 /**
  * The Tailwind line pinned into the generated starter's devDependencies (the
@@ -9,20 +9,3 @@ export const CREATE_VERSION = '1.0.0-alpha.20';
  * see the router's preset-tailwind module).
  */
 export const TAILWIND_STARTER_PIN = '4.3.3';
-
-/**
- * The dev-server pair the generated starter carries in devDependencies: the
- * `@hono/vite-dev-server` peer the router's dev server loads lazily, and the
- * `hono` peer that package declares. Their devDependency ranges track the
- * router's optional peer ranges. npm can retain an optional peer listed
- * in devDependencies even when asked to omit development packages.
- */
-export const DEV_SERVER_STARTER_PIN = '>=0.25.3';
-export const HONO_STARTER_PIN = '>=5.0.0';
-
-// The upstream dev server still requires older majors at these two edges.
-// Every supported manager applies them at the generated project's root.
-export const DEV_SERVER_DEPENDENCY_OVERRIDES = {
-  '@hono/node-server': '2.1.6',
-  minimatch: '11.0.10',
-} as const;

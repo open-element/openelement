@@ -37,7 +37,7 @@ A server function page can read props directly, as in the About example below. F
 
 With the default `renderIntent.mode` of `'static'`, GET serves the HTML built ahead of time. If the route exports an action, form POSTs still go to `dist/server` at request time. Choose `'dynamic'` when each GET needs to run the loader, fetch fresh data or set response headers.
 
-The response starts after the loader and page render finish. The Alpha19 candidate can encode large HTML documents in chunks on demand, but the first chunk still waits for the full render. Set headers or cookies through the loader’s `responseHeaders`. Render essential content on the server so it remains available without JavaScript.
+Native file routes finish loading data and rendering before sending HTML. Encoding a large result in chunks does not move the first byte earlier. For independently rendered sections, use [streaming SSR with an HTTP handler](/guide/islands-and-ssr). Set headers or cookies through the loader’s `responseHeaders`. Render essential content on the server so it remains available without JavaScript.
 
 ## Server function pages
 

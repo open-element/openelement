@@ -38,7 +38,7 @@ const page = (request) => new Response(
   { headers: { 'Content-Type': 'text/html; charset=UTF-8' } },
 );
 export const openElementHandler = (request, context = {}) => page(request, context);
-export default { fetch: (request, env, platform) => openElementHandler(request, { env, platform }) };
+export default (request, env, platform) => openElementHandler(request, { env, platform });
 `,
     );
     await writeFile(join(dir, 'index.js'), renderRequestTimeServerModule());
@@ -48,9 +48,9 @@ export default { fetch: (request, env, platform) => openElementHandler(request, 
     );
 
     const mod = (await import(pathToFileURL(join(dir, 'index.js')).href)) as {
-      default: (event: { req: Request }) => Promise<Response>;
+      default: (request: Request) => Promise<Response>;
     };
-    const response = await mod.default({ req: new Request('http://localhost/live?x=42') });
+    const response = await mod.default(new Request('http://localhost/live?x=42'));
     expect(response.status).toEqual(200);
     const html = await response.text();
     expect(html.includes('live 42')).toBeTruthy();
@@ -80,7 +80,7 @@ const page = (request) => new Response(
   { headers: { 'Content-Type': 'text/html; charset=UTF-8' } },
 );
 export const openElementHandler = (request, context = {}) => page(request, context);
-export default { fetch: (request, env, platform) => openElementHandler(request, { env, platform }) };
+export default (request, env, platform) => openElementHandler(request, { env, platform });
 `,
     );
     await writeFile(join(dir, 'index.js'), renderRequestTimeServerModule());
@@ -90,9 +90,9 @@ export default { fetch: (request, env, platform) => openElementHandler(request, 
     );
 
     const mod = (await import(pathToFileURL(join(dir, 'index.js')).href + '?with-script')) as {
-      default: (event: { req: Request }) => Promise<Response>;
+      default: (request: Request) => Promise<Response>;
     };
-    const response = await mod.default({ req: new Request('http://localhost/live') });
+    const response = await mod.default(new Request('http://localhost/live'));
     const html = await response.text();
     expect(
       html.includes('<script type="module" src="/client/entry-abc123.js"></script>'),

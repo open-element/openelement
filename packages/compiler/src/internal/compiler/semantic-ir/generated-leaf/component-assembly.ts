@@ -229,6 +229,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
   if (claim !== null && claim.diagnostics.length > 0) {
     return refusedComponent([...state.diagnostics, ...claim.diagnostics], state);
   }
+  const retained = claim?.usesRetainedNodes ? `, retained: ${INTERNAL_PREFIX}host.retained` : '';
   if (state.requiresPropsChanged) {
     // The root instance's defining scope is the host props channel: the
     // original OEIR_LEAF_MISSING_VALUE contract stays at factory creation.
@@ -236,7 +237,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
       `  const ${INTERNAL_PREFIX}propsChanged = ${INTERNAL_PREFIX}host.propsChanged; if (${INTERNAL_PREFIX}propsChanged === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: propsChanged");`,
     );
     factoryLines.push(
-      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: [${INTERNAL_PREFIX}propsChanged], propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor${forwardedInstance}${registry}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
+      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: [${INTERNAL_PREFIX}propsChanged], propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor${retained}${forwardedInstance}${registry}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
     );
   } else {
     const forwardedPropSelector =
@@ -244,7 +245,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
         ? `, propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor`
         : '';
     factoryLines.push(
-      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: []${forwardedPropSelector}${forwardedInstance}${registry}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
+      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: []${forwardedPropSelector}${retained}${forwardedInstance}${registry}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
     );
   }
   const recipeFields = [

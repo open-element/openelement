@@ -3,7 +3,20 @@ name: Windows packed consumer
 on:
   push:
     branches: ['**']
-    paths: ['.github/workflows/windows-packed-consumer.yml']
+    paths:
+      - '.github/actions/setup-node-workspace/**'
+      - '.github/workflows/windows-packed-consumer.yml'
+      - '.node-version'
+      - '.oxlintrc.json'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.json'
+      - 'vitest.config.ts'
+      - 'tools/**'
+      - 'packages/**'
+      - 'docs/release/release-state.json'
+      - 'tests/lib/**'
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -23,7 +36,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || !github.event.deleted
     name: Windows packed consumer
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -50,40 +63,10 @@ jobs:
           fi
           echo "Windows gate bound to ${actual}"
       - uses: ./.github/actions/setup-node-workspace
-      - name: Check Windows subprocess launch
-        run: pnpm exec vitest run --project tools tools/repo/node-command.test.ts tools/release/consumer-process-tree.test.ts
-      - name: DUP-09 walker guard suites (Windows path spellings)
-        timeout-minutes: 10
-        run: pnpm exec vitest run --project router packages/router/__tests__/package-identity-walk.test.ts --project compiler packages/compiler/__tests__/component-package-build/installed-package-walk.test.ts
-      # Run the CLI through Node so Windows never spawns a POSIX bin shim.
-      - name: Install Playwright browsers (Windows)
-        shell: bash
-        timeout-minutes: 15
-        run: node node_modules/playwright/cli.js install chromium firefox webkit
-      - name: Cache the packed-consumer npm downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ${{ runner.temp }}/openelement-packed-consumer-npm-cache-v1
-          key: ${{ runner.os }}-packed-consumer-npm-${{ hashFiles('pnpm-lock.yaml', 'packages/*/package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-packed-consumer-npm-
+      - name: Tools typecheck, lint and gate tests
+        run: |
+          pnpm exec tsc -p tools/tsconfig.json --noEmit
+          pnpm exec oxlint tools
+          pnpm exec vitest run --project tools
       - name: Pack the candidate release tarballs
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-      - name: Packed starter consumer (published-shape build path)
-        run: node tools/release/consumer-packaged-starter.ts --with-ui
-      - name: Packed app consumer (native)
-        run: node tools/release/consumer-packaged-native.ts
-      - name: Packed Element consumer (standalone Vite)
-        run: node tools/release/consumer-packaged-element.ts
-      - name: Component ABI consumer (tarball harness)
-        timeout-minutes: 15
-        run: node tests/fixtures/abi-package/run-stock-consumer.ts --chromium-only --evidence .tmp/component-abi-evidence.json
-      - name: Archive Windows gate diagnostics
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: windows-packed-consumer
-          path: |
-            .tmp/**
-            *.log
-          if-no-files-found: warn

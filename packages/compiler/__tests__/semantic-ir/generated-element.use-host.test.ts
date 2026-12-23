@@ -102,3 +102,17 @@ function Panel(props) { const value = useHost(); return <div>{value}</div>; }
   expect(module.module).toBeDefined();
   expect(module.module).not.toContain('__oe_host.__oe_hostElement');
 });
+
+test('a host used only in a click handler is not a server dependency', () => {
+  const front = compile(`import { useHost } from '@openelement/element/lifecycle';
+function Quantity(props) {
+  const host = useHost();
+  return <button onClick={() => { host.quantity++; }}>{props.quantity}</button>;
+}
+`);
+  expect(front.diagnostics).toEqual([]);
+  const generated = generateLeafModule(front.module!);
+  expect(generated.diagnostics).toEqual([]);
+  expect(generated.module).toContain('const host = __oe_host.__oe_hostElement;');
+  expect(generated.module).not.toContain('__oe_requireBinding("host")');
+});

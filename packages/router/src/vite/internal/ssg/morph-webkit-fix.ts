@@ -70,12 +70,8 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
         host.customElementRegistry !== undefined;
       const root = host.attachShadow({
         mode: template.getAttribute('shadowrootmode') as ShadowRootMode,
-        ...(deferred
-          ? {
-              customElementRegistry: null,
-              delegatesFocus: template.hasAttribute('shadowrootdelegatesfocus'),
-            }
-          : {}),
+        delegatesFocus: template.hasAttribute('shadowrootdelegatesfocus'),
+        ...(deferred ? { customElementRegistry: null } : {}),
       });
       if (deferred) {
         const holder = template.content.ownerDocument.createElement('div');

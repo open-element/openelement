@@ -1,7 +1,6 @@
 /**
  * published-consumer-create-alias.ts — the offline `npm create @openelement`
- * initializer-alias probe (`--prepublish-alias`) of
- * tools/release/published-consumer-qualification.ts.
+ * initializer-alias probe used by the packed starter scaffold.
  *
  * It proves what CAN be proven before the version exists on the registry —
  * the packed tarball's initializer alias mapping and the exec-form handoff —
@@ -116,12 +115,8 @@ export async function probeCreateInitializerAlias(archive: string, appDir?: stri
         'the packed CLI no-argument usage path exited 0; exit 1 is its documented code',
       );
     }
-    const canonical = createInstallCommand().trim();
-    const printed = usageOutput
-      .split('\n')
-      .find((line) => line.includes('@openelement'))
-      ?.replace(/^Usage \(Alpha\): /, '')
-      .trim();
+    const canonical = `Usage: ${createInstallCommand()}`;
+    const printed = usageOutput.split('\n').find((line) => line.startsWith('Usage:'));
     if (printed !== canonical) {
       throw new Error(
         'the packed CLI does not print the canonical install command:\n' +

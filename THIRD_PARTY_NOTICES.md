@@ -3,8 +3,7 @@
 OpenElement is MIT-licensed (see [LICENSE](./LICENSE)). This file records the
 third-party components redistributed with the repository's distribution
 artifacts. The machine-readable inventory with per-file SHA-256 digests lives
-in [`www/public/assets/manifest.json`](./www/public/assets/manifest.json)
-(verified by `tools/repo/check-assets-provenance.ts`).
+in [`www/public/assets/manifest.json`](./www/public/assets/manifest.json).
 
 First-party assets (OpenElement brand SVGs and the generated dragon hero media)
 are OpenElement project content under the repository LICENSE and are listed in

@@ -169,3 +169,20 @@ test('assertions outside a pass walk the live chain uncached', () => {
   expect(() => assertElementInHtmlNamespace(asElement(child), '/0')).toThrow(/non-HTML namespace/);
   expect(isClaimNamespacePassActive()).toBe(false);
 });
+
+test('a failed walk leaves the entire unverified path out of the active memo', () => {
+  const foreign = element({ localName: 'svg', namespaceURI: SVG_NAMESPACE });
+  const middle = withParent(element(), foreign);
+  const leaf = withParent(element(), middle);
+  beginClaimNamespacePass();
+  try {
+    expect(() => assertElementInHtmlNamespace(asElement(leaf), '/')).toThrow(/non-HTML namespace/);
+    expect(isVerifiedHtmlElement(asElement(leaf))).toBe(false);
+    expect(isVerifiedHtmlElement(asElement(middle))).toBe(false);
+    expect(() => assertElementInHtmlNamespace(asElement(middle), '/')).toThrow(
+      /non-HTML namespace/,
+    );
+  } finally {
+    endClaimNamespacePass();
+  }
+});

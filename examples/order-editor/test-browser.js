@@ -10,17 +10,25 @@ for (const engine of [chromium, firefox, webkit]) {
       const page = await browser.newPage();
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      let release;
-      const gate = new Promise((resolve) => {
-        release = resolve;
-      });
-      await page.route('**/client/islands/client.js', async (route) => {
+      const { promise: gate, resolve: release } = Promise.withResolvers();
+      // Hold all browser scripts, including content-hashed production entries.
+      const script = page.waitForRequest((request) => request.resourceType() === 'script');
+      await page.route('**/*', async (route) => {
+        if (route.request().resourceType() !== 'script') return route.continue();
         await gate;
         await route.continue();
       });
       await page.goto(routeUrl, { waitUntil: 'commit' });
       await page.waitForSelector('order-jsx');
       await page.waitForSelector('order-tsx');
+      await script;
+      assert.equal(await page.locator('script:not([src]),style,[style]').count(), 0);
+      assert.equal(
+        await page.evaluate(() =>
+          ['order-jsx', 'order-tsx', 'order-scope'].some((tag) => customElements.get(tag)),
+        ),
+        false,
+      );
       const ssr = await page.evaluate(() => {
         window.originals = {};
         return ['order-jsx', 'order-tsx'].map((tag) => {

@@ -9,7 +9,7 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { build as viteBuild } from 'vite';
@@ -25,8 +25,6 @@ export const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 export const ELEMENT_ROOT = join(REPO_ROOT, 'packages', 'element');
 
 export const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
-
-export const CHECKER_CLI = join(REPO_ROOT, 'tools', 'repo', 'check-browser-entry-graph.ts');
 
 export const TMP_PREFIX = join(REPO_ROOT, '.tmp-browser-entry-graph-');
 
@@ -299,30 +297,21 @@ export const SHELL_ENTRY = [
   '',
 ].join('\n');
 
-export interface RealEvidence {
-  t1: BrowserEntryGraphArtifact;
-  t2?: string;
-}
-
 export function readGraphArtifact(source: string, label: string): BrowserEntryGraphArtifact {
   const evaluation = evaluateBrowserEntryGraphArtifact(JSON.parse(source) as unknown);
   expect(evaluation.reason, `${label}: ${evaluation.detail ?? 'no detail'}`).toBeNull();
   return JSON.parse(source) as BrowserEntryGraphArtifact;
 }
 
-export interface SubprocessResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-export function runChecker(args: string[]): Promise<SubprocessResult> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CHECKER_CLI, ...args], { cwd: REPO_ROOT });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('exit', (code) => resolve({ code, stdout, stderr }));
-  });
+// Read the bundler's tag-to-chunk attribution, independent of filename conventions.
+export async function islandChunks(root: string) {
+  const client = join(root, 'dist', 'client');
+  const graph = readGraphArtifact(await readFile(join(client, GRAPH_ASSET), 'utf8'), root);
+  const chunks = new Map<string, string>();
+  for (const { tag, chunkFile } of graph.islands) {
+    expect(chunks.has(tag), tag).toBe(false);
+    expect(existsSync(join(client, chunkFile)), chunkFile).toBe(true);
+    chunks.set(tag, chunkFile);
+  }
+  return chunks;
 }

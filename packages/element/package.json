@@ -1,6 +1,6 @@
 {
   "name": "@openelement/element",
-  "version": "1.0.0-alpha.20",
+  "version": "1.0.0-beta.1",
   "description": "Runtime and authoring APIs for OpenElement function components and custom elements.",
   "keywords": [
     "openelement",

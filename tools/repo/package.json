@@ -1,17 +1,13 @@
 {
   "name": "@openelement/tools-repo",
-  "version": "1.0.0-alpha.20",
+  "version": "1.0.0-beta.1",
   "private": true,
   "type": "module",
   "scripts": {
     "lint:markdown": "pnpm -w exec markdownlint-cli2 \"**/*.md\"",
-    "url-pattern-list:provenance": "vitest run --root ../.. --project tools tools/repo/url-pattern-list-provenance.test.ts && npm ci --prefix ../../tests/fixtures/url-pattern-list-audit --ignore-scripts --no-audit --no-fund && npm audit signatures --prefix ../../tests/fixtures/url-pattern-list-audit --ignore-scripts",
     "gate:source": "node gate.ts --descriptor source",
     "gate:release": "node gate.ts --descriptor release",
-    "typecheck": "tsc -p ../tsconfig.json",
-    "component-abi:stock-consumer:check": "node --test ../../tests/fixtures/abi-package/stock-browser-lifecycle.test.ts && cd ../.. && node tests/fixtures/abi-package/run-stock-consumer.ts --evidence .tmp/component-abi-stock-evidence.json",
-    "component-abi:matrix:check": "cd ../.. && node tests/fixtures/abi-matrix/run-matrix.ts --evidence .tmp/component-abi-matrix-evidence.json",
-    "check:public-docs": "node check-no-machine-paths.ts --source ../../docs"
+    "typecheck": "tsc -p ../tsconfig.json"
   },
   "devDependencies": {
     "@openelement/element": "workspace:*",

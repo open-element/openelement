@@ -54,8 +54,8 @@ test('fixture manifest becomes a schema-valid CEM class declaration with metadat
 
   expect(cem.schemaVersion).toEqual('2.1.0');
   expect(cem.modules.map((module) => module.path).sort()).toEqual([
-    'src/open-fn-card.tsx',
-    'src/open-fn-panel.tsx',
+    'src/open-fn-card.js',
+    'src/open-fn-panel.js',
   ]);
   const moduleAt = (path: string) => {
     const found = cem.modules.find((module) => module.path === path);
@@ -63,7 +63,7 @@ test('fixture manifest becomes a schema-valid CEM class declaration with metadat
     return found;
   };
 
-  const cardModule = moduleAt('src/open-fn-card.tsx');
+  const cardModule = moduleAt('src/open-fn-card.js');
   expect(cardModule.kind).toEqual('javascript-module');
   expect(cardModule.declarations).toHaveLength(1);
   const card = cardModule.declarations[0]!;
@@ -88,7 +88,7 @@ test('fixture manifest becomes a schema-valid CEM class declaration with metadat
   for (const slot of card.slots ?? []) expect(Object.keys(slot)).toEqual(['name']);
   for (const part of card.cssParts ?? []) expect(Object.keys(part)).toEqual(['name']);
 
-  const panel = moduleAt('src/open-fn-panel.tsx').declarations[0]!;
+  const panel = moduleAt('src/open-fn-panel.js').declarations[0]!;
   expect(panel.kind).toEqual('class');
   expect(panel.name).toEqual('FnPanelElement');
   expect(panel.tagName).toEqual('open-fn-panel');
@@ -97,8 +97,27 @@ test('fixture manifest becomes a schema-valid CEM class declaration with metadat
   // property renamed to `data-label`; the `attribute: false` row is not an
   // attribute.
   expect(panel.attributes).toEqual([
-    { name: 'data-label', type: { text: 'string' }, default: 'Untitled' },
+    { name: 'data-label', fieldName: 'label', type: { text: 'string' }, default: 'Untitled' },
     { name: 'count', type: { text: 'number' }, default: '0' },
+  ]);
+  expect(panel.members).toEqual([
+    {
+      kind: 'field',
+      name: 'label',
+      attribute: 'data-label',
+      reflects: true,
+      type: { text: 'string' },
+      default: '"Untitled"',
+    },
+    {
+      kind: 'field',
+      name: 'count',
+      attribute: 'count',
+      reflects: false,
+      type: { text: 'number' },
+      default: '0',
+    },
+    { kind: 'field', name: 'padding', type: { text: 'number' }, default: '0' },
   ]);
   expect(panel.slots).toEqual([{ name: '' }]);
   expect(panel.cssParts).toEqual([{ name: 'panel' }]);

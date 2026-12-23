@@ -16,7 +16,6 @@
  * driver writes.
  */
 
-import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../../packages/create/src/version.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -240,11 +239,6 @@ export function writeStockApp(appRoot: string, fixtureTarball: string): StockApp
           '@acme/leaf-kit': `file:${fixtureTarball}`,
           vite: '8.1.7',
         },
-        devDependencies: {
-          '@hono/vite-dev-server': '0.25.3',
-          hono: '>=5.0.0',
-        },
-        overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
       },
       null,
       2,

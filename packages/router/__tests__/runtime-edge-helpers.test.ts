@@ -169,7 +169,7 @@ test('WebKit morph helpers instantiate nested DSD and repair skipped custom elem
     shadowRoot: null as unknown,
     customElementRegistry: {},
     attachShadow: (options: ShadowRootInit) => {
-      expect(options).toStrictEqual({ mode: 'open' });
+      expect(options).toStrictEqual({ mode: 'open', delegatesFocus: false });
       host.shadowRoot = shadowRoot;
       created.push(shadowRoot);
       return shadowRoot;

@@ -1,0 +1,11 @@
+import { httpApp } from "@openelement/router/vite/http";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [
+    httpApp({
+      server: "server.ts",
+      prerender: ["/"],
+    }),
+  ],
+});
