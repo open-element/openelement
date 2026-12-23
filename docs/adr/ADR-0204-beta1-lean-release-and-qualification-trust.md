@@ -46,7 +46,7 @@ channel dist-tags on already-published versions, publishes nothing and needs
 no qualification evidence. The `autoflow-ci.yml` full-qualification job set is
 unchanged; no extra CI job is created.
 
-## Decision — one version-stamp consistency guard
+## Decision — one version-stamp and generated-catalog guard
 
 `tools/repo/check-release-consistency.ts` is part of `pnpm check` and the
 release gate. It derives `sourceVersion` from `docs/release/release-state.json`
@@ -59,13 +59,16 @@ and fails with an actionable list when any version stamp drifts:
   `CHANGELOG.md` heading;
 - `activeTarget` and `maturity` in the release state.
 
-Registry/catalog coherence is deliberately not duplicated here: the
-`www/tools/release-line.ts` generator and
-`www/__tests__/release-copy.test.ts` already fail when release-state and
-`www/content/releases.json` disagree, and the site build/release gate runs
-them. The check does not bump versions or update the ledger. The manual
-release-prep checklist in `CONTRIBUTING.md` remains the procedure; the check
-makes stamp drift fail instead of becoming site/test surprises.
+`www/content/releases.json` is a generated projection of release-state:
+`tools/release/generate-releases-catalog.ts` writes it, and `pnpm run
+generate:all` runs that before the site content. This checker requires the
+tracked catalog to be byte-identical to the projection, so the catalog is never
+a second hand-maintained ledger; a hand edit fails `pnpm check` and the release
+gate. `www/tools/release-line.ts` and the `www` release-copy tests remain the
+consumer-side validation of the generated data at site build. The check does
+not bump versions or update the ledger. The manual release-prep checklist in
+`CONTRIBUTING.md` remains the procedure; the check makes stamp drift fail
+instead of becoming site/test surprises.
 
 ## Accepted tradeoffs and revisit conditions
 
@@ -87,9 +90,10 @@ makes stamp drift fail instead of becoming site/test surprises.
   a project-specific gap; no line-count target is enforced.
 - **Post-publish bookkeeping stays manual.** The release workflow publishes npm
   tarballs and uploads a success receipt only. Updating
-  `docs/release/release-state.json` (registry blocks + `latestPrerelease`),
-  `www/content/releases.json`, regenerated site content and the GitHub
-  Release/tag are deliberate owner follow-ups.
+  `docs/release/release-state.json` (registry blocks + `latestPrerelease`) from
+  npm read-back, then regenerating `www/content/releases.json` + site content
+  with `pnpm run generate:all` (never hand-editing the catalog), and creating
+  the GitHub Release/tag are deliberate owner follow-ups.
 - **Known residual limitations.** A rare Firefox `page.evaluate` stall in the
   `fixture-gates` document-scope combobox test (60s, once on 2026-12-22) was
   not reproducible in 300+ local iterations or repeated Firefox runs; the

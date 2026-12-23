@@ -16,7 +16,7 @@
     "site:build": "vp run --no-cache --fail-if-no-match --filter @openelement/www build",
     "pages:build": "vp run site:build",
     "site:verify": "node tools/repo/gate.ts site:build",
-    "generate:all": "node tools/repo/gate.ts @openelement/ui#generate:ui-manifest @openelement/ui#generate:ui-cem tools/repo/generate-theme-init.ts @openelement/www#generate:content",
+    "generate:all": "node tools/repo/gate.ts @openelement/ui#generate:ui-manifest @openelement/ui#generate:ui-cem tools/repo/generate-theme-init.ts tools/release/generate-releases-catalog.ts @openelement/www#generate:content",
     "clean": "node tools/repo/clean.ts",
     "bench": "vitest run --project benchmarks",
     "bench:keyed": "node benchmarks/keyed/run.ts",

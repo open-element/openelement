@@ -167,7 +167,16 @@ test('generate:all runs the workspace generators and theme init', () => {
   expect(steps.indexOf('@openelement/ui#generate:ui-manifest')).toBeLessThan(
     steps.indexOf('@openelement/ui#generate:ui-cem'),
   );
-  expect(steps.toSorted()).toEqual([...generate, 'tools/repo/generate-theme-init.ts'].sort());
+  expect(steps.toSorted()).toEqual(
+    [
+      ...generate,
+      'tools/repo/generate-theme-init.ts',
+      'tools/release/generate-releases-catalog.ts',
+    ].sort(),
+  );
+  expect(steps.indexOf('tools/release/generate-releases-catalog.ts')).toBeLessThan(
+    steps.indexOf('@openelement/www#generate:content'),
+  );
 });
 
 test('the root verify descriptor covers tracked checks before source checks', () => {
@@ -188,6 +197,15 @@ test('release gate and root check run the release consistency check', () => {
     'tools/repo/check-release-consistency.ts',
   );
   expect(scriptsAt('../../package.json').check).toContain(
+    'tools/repo/check-release-consistency.ts',
+  );
+});
+
+test('the derived releases catalog is generated and checked by the release consistency guard', () => {
+  const scripts = scriptsAt('../../package.json');
+  expect(scripts['generate:all']).toContain('tools/release/generate-releases-catalog.ts');
+  expect(scripts.check).toContain('tools/repo/check-release-consistency.ts');
+  expect(resolveGateArgv(['--descriptor', 'release'])).toContain(
     'tools/repo/check-release-consistency.ts',
   );
 });

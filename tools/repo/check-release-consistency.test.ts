@@ -8,10 +8,12 @@ import {
   PACKAGE_MANIFEST_PATHS,
   PRIVATE_MANIFEST_PATHS,
   readReleaseConsistencyInput,
+  RELEASES_CATALOG_PATH,
   RELEASE_STATE_PATH,
   releaseStage,
   UI_MANIFEST_PATH,
 } from './check-release-consistency.ts';
+import { renderReleasesCatalog } from '../release/generate-releases-catalog.ts';
 
 const CURRENT = '1.0.0-beta.1';
 const PREVIOUS = '1.0.0-alpha.20';
@@ -28,9 +30,9 @@ interface ReleaseStateFixture {
 }
 
 /**
- * A complete beta.1 fixture. Registry values are carried for realism but are
- * outside this checker's scope: `registryLatest` only proves that neither the
- * pre-publish nor the post-publish registry shape affects the stamp checks.
+ * A complete beta.1 fixture. `registryLatest` only proves that neither the
+ * pre-publish nor the post-publish registry shape affects the stamp checks;
+ * the catalog is always derived from the state, never hand-written.
  */
 function releaseFiles(registryLatest: string): Record<string, string> {
   const state = {
@@ -64,6 +66,7 @@ function releaseFiles(registryLatest: string): Record<string, string> {
       '# OpenElement\n\n## 预览当前源码\n\n' +
       `当前源码预览的是 \`${CURRENT}\`。如果你改了框架代码，可以在仓库根目录运行以下命令。\n`,
     [CHANGELOG_PATH]: `# Changelog\n\n## ${CURRENT}\n\nRelease notes.\n\n## ${PREVIOUS}\n\nOlder notes.\n`,
+    [RELEASES_CATALOG_PATH]: renderReleasesCatalog(state),
   };
 }
 
@@ -248,5 +251,39 @@ describe('invalid and missing inputs', () => {
     expect(report.violations).toEqual([
       expect.stringContaining(`${UI_MANIFEST_PATH}: invalid JSON`),
     ]);
+  });
+});
+
+describe('generated releases catalog', () => {
+  test('a stale catalog fails and names the generator', () => {
+    const files = prePublishFiles();
+    editJson<{ latest: string }>(files, RELEASES_CATALOG_PATH, (catalog) => {
+      catalog.latest = CURRENT;
+    });
+    const report = checkReleaseConsistency(files);
+    expect(report.violations).toHaveLength(1);
+    expect(report.violations[0]).toContain(RELEASES_CATALOG_PATH);
+    expect(report.violations[0]).toContain('generate-releases-catalog.ts');
+  });
+
+  test('a missing catalog is reported like any other missing projection', () => {
+    const files = prePublishFiles();
+    delete files[RELEASES_CATALOG_PATH];
+    const report = checkReleaseConsistency(files);
+    expect(report.violations).toEqual([`${RELEASES_CATALOG_PATH}: missing required file`]);
+  });
+
+  test('a catalog cannot be hand-edited to disagree with release-state registry', () => {
+    const files = prePublishFiles();
+    editJson<{ packages: Record<string, { latest: string }> }>(
+      files,
+      RELEASES_CATALOG_PATH,
+      (catalog) => {
+        catalog.packages['@openelement/router']!.latest = CURRENT;
+      },
+    );
+    const report = checkReleaseConsistency(files);
+    expect(report.violations).toHaveLength(1);
+    expect(report.violations[0]).toContain('stale generated catalog');
   });
 });

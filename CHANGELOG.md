@@ -72,8 +72,9 @@ to follow the `latest` tag. `1.0.0-beta.1` is published under `latest` and
   SHA, uses a digest-bound surface check, restores subset dependency-closure
   checks, advances both `latest` and the channel dist-tag (alpha for
   `1.0.0-alpha.x`, beta for `1.0.0-beta.x`) with a downgrade guard, and
-  uploads a receipt on success. Refreshing the release ledger and creating the
-  GitHub Release/tag remain manual owner follow-ups.
+  uploads a receipt on success. Refreshing the release ledger from npm
+  read-back and creating the GitHub Release/tag remain manual owner
+  follow-ups; `www/content/releases.json` is generated from the ledger.
 
 ### Upgrading from Alpha20
 

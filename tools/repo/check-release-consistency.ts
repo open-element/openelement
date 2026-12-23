@@ -10,10 +10,12 @@
  * (`activeTarget === 'v' + sourceVersion`; `maturity` matching the alpha/beta/rc/
  * stable prerelease stage).
  *
- * Registry/catalog coherence (`www/content/releases.json`) is owned by
- * `www/tools/release-line.ts` and `www/__tests__/release-copy.test.ts`; this
- * checker reads only stamps and identity, so a prepared `sourceVersion` (for
- * example `1.0.0-beta.1` before publish) is valid without duplicating it.
+ * `www/content/releases.json` is generated from release-state by
+ * `tools/release/generate-releases-catalog.ts`; this checker requires that
+ * tracked projection to be byte-identical too, so the catalog is never a
+ * second hand-maintained ledger. `www/tools/release-line.ts` and
+ * `www/__tests__/release-copy.test.ts` remain the consumer-side validation of
+ * the generated data.
  *
  * Every mismatch is printed with its file path; exit 0 only when all agree.
  * Usage: node tools/repo/check-release-consistency.ts [--root=<dir>]
@@ -22,9 +24,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import { renderReleasesCatalog } from '../release/generate-releases-catalog.ts';
 import { checkerRootArg, emitSummary } from './checker-io.ts';
 
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
+export const RELEASES_CATALOG_PATH = 'www/content/releases.json';
 export const CREATE_VERSION_PATH = 'packages/create/src/version.ts';
 export const UI_MANIFEST_PATH = 'packages/ui/src/generated-manifest.json';
 export const CHANGELOG_PATH = 'CHANGELOG.md';
@@ -51,6 +55,7 @@ export const RELEASE_CONSISTENCY_FILES = [
   UI_MANIFEST_PATH,
   ...README_PATHS,
   CHANGELOG_PATH,
+  RELEASES_CATALOG_PATH,
 ] as const;
 
 export type ReleaseConsistencyFiles = Readonly<Record<string, string | undefined>>;
@@ -282,6 +287,24 @@ export function checkReleaseConsistency(files: ReleaseConsistencyFiles): Release
   checkReadmePreview(files, 'README.zh.md', 'zh', sourceVersion, violations);
   checkChangelog(files, sourceVersion, violations);
   checkIdentity(state, sourceVersion, violations);
+  const catalogText = readText(files, RELEASES_CATALOG_PATH, violations);
+  if (catalogText !== undefined) {
+    try {
+      const expectedCatalog = renderReleasesCatalog(state);
+      if (catalogText !== expectedCatalog) {
+        violations.push(
+          `${RELEASES_CATALOG_PATH}: stale generated catalog; run ` +
+            '`node tools/release/generate-releases-catalog.ts` (do not hand-edit it separately ' +
+            `from ${RELEASE_STATE_PATH})`,
+        );
+      }
+    } catch (error) {
+      violations.push(
+        `${RELEASES_CATALOG_PATH}: cannot project ${RELEASE_STATE_PATH} ` +
+          `(${error instanceof Error ? error.message : String(error)})`,
+      );
+    }
+  }
   return { sourceVersion, packageCount, checkedFiles, violations };
 }
 

@@ -60,7 +60,7 @@
     }
   ],
   "commonCompleteVersion": null,
-  "commonCompleteVersionNote": "There is no stable release shared by all six packages. Any non-null value here must be present in every published package and is verified by registry-drift:check.",
+  "commonCompleteVersionNote": "There is no stable release shared by all six packages. Any non-null value here must be present in every published package and is verified by tools/release/generate-releases-catalog.ts and the release catalog checker.",
   "latestPrerelease": {
     "version": "1.0.0-alpha.20",
     "distTag": "latest",
