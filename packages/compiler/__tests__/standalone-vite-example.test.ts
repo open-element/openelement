@@ -77,10 +77,22 @@ test('the standalone Vite example builds to a working custom-element bundle', as
     expect(html).not.toContain('./register.js');
     expect(html).not.toContain('counter.tsx');
 
-    const scripts = [...html.matchAll(/<script\b([^>]*)><\/script>/g)];
-    expect(scripts).toHaveLength(1);
-    expect(scripts[0]![1]).toMatch(/\btype="module"/);
-    const entryUrl = /\bsrc="([^"]+)"/.exec(scripts[0]![1])?.[1];
+    // Inspect the emitted script tag without HTML regex parsing: exactly one
+    // module entry, emitted as a hashed Vite asset.
+    const scriptStart = html.indexOf('<script');
+    expect(scriptStart).toBeGreaterThanOrEqual(0);
+    expect(html.indexOf('<script', scriptStart + '<script'.length)).toBe(-1);
+    const scriptOpenEnd = html.indexOf('>', scriptStart);
+    expect(scriptOpenEnd).toBeGreaterThan(scriptStart);
+    const scriptTag = html.slice(scriptStart, scriptOpenEnd + 1);
+    expect(scriptTag).toMatch(/\btype="module"/);
+    expect(
+      html
+        .slice(scriptOpenEnd + 1)
+        .trimStart()
+        .startsWith('</script>'),
+    ).toBe(true);
+    const entryUrl = /\bsrc="([^"]+)"/.exec(scriptTag)?.[1];
     expect(entryUrl).toMatch(/^\/assets\/index-[A-Za-z0-9_-]+\.js$/);
 
     const entry = await readFile(join(dist, entryUrl!.slice(1)), 'utf8');
