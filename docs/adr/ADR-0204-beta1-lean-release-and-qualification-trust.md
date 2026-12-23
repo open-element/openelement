@@ -96,10 +96,12 @@ instead of becoming site/test surprises.
   `www/content/releases.json` via the exported catalog generator, then runs
   `pnpm run generate:all` for the remaining site content (never hand-edit the
   catalog). Creating the GitHub Release/tag remains a manual follow-up.
-- **Known residual limitations.** A rare Firefox `page.evaluate` stall in the
-  `fixture-gates` document-scope combobox test (60s, once on 2026-12-22) was
+- **Known residual limitations.** Rare Firefox `page.evaluate` stalls in
+  `fixture-gates` browser tests (60s) were observed in the document-scope
+  combobox test (once on 2026-12-22) and the `router-native-framework`
+  enhance-guards plain-links test (once on 2026-12-23, `markWindow`). They were
   not reproducible in 300+ local iterations or repeated Firefox runs; the
-  full-qualification rerun passed and no product error was observed. It stays
+  full-qualification rerun passed and no product error was observed. They stay
   tracked as a Firefox/Playwright or upgrade-path flake (owner: fixture/e2e,
   Firefox lane), not silently waived. A partial publish failure is diagnosed
   from job logs (there is no receipt artifact on failure). The primary `latest` tag's
