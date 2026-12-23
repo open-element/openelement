@@ -132,8 +132,9 @@ function OpenSearch(props: {
         </kbd>
       </button>
 
-      {/* The native top-layer modal owns focus containment, the inert page,
-          Escape/close requests and the backdrop. It is closed until the
+      {/* Native <dialog> provides the top layer, the inert page, Escape/cancel,
+          the backdrop and focus return; the controller adds the cross-engine
+          Tab cycle and the document scroll lock. It is closed until the
           controller calls showModal(), so no display utility may be set here:
           `dialog:not([open])` must keep the UA's display:none. */}
       <dialog

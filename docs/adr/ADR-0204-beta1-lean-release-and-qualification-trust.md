@@ -23,7 +23,8 @@ with it. It does not restore the retired tooling.
 `autoflow-release.yml` gains a `qualification-guard` job beside
 `dispatch-guard` and `release-gate`; it runs only for `operation=publish` and
 needs `actions: read` in addition to `contents: read`. The guard runs
-`tools/release/qualification-evidence.ts` for the dispatch SHA and fails
+`tools/release/qualification-evidence.ts` for the dispatch SHA (using the
+preinstalled `gh api --paginate --slurp` CLI) and fails
 closed unless GitHub reports an `autoflow-ci.yml` `workflow_dispatch` run whose
 head is exactly that 40-character SHA, whose run conclusion is `success`, and
 whose nine full-qualification job names all concluded `success`:
@@ -45,26 +46,26 @@ channel dist-tags on already-published versions, publishes nothing and needs
 no qualification evidence. The `autoflow-ci.yml` full-qualification job set is
 unchanged; no extra CI job is created.
 
-## Decision — one version/ledger consistency guard
+## Decision — one version-stamp consistency guard
 
 `tools/repo/check-release-consistency.ts` is part of `pnpm check` and the
 release gate. It derives `sourceVersion` from `docs/release/release-state.json`
-and fails with an actionable list when any copy drifts:
+and fails with an actionable list when any version stamp drifts:
 
 - the six published package versions, `packages/create/src/version.ts`,
   `www/package.json`, `tools/repo/package.json`, `tools/release/package.json`
   and `packages/ui/src/generated-manifest.json`;
 - the `README.md`/`README.zh.md` source-preview lines and the top
   `CHANGELOG.md` heading;
-- `activeTarget` and `maturity` in the release state;
-- registry/catalog coherence between `docs/release/release-state.json` and
-  `www/content/releases.json` (per-package `latest`/`alpha` and the shared
-  `latest`), allowing both the pre-publish (source ahead of registry) and
-  post-publish shapes.
+- `activeTarget` and `maturity` in the release state.
 
-The check does not bump versions or update the ledger. The manual release-prep
-checklist in `CONTRIBUTING.md` remains the procedure; the check makes drift
-fail instead of becoming site/test surprises.
+Registry/catalog coherence is deliberately not duplicated here: the
+`www/tools/release-line.ts` generator and
+`www/__tests__/release-copy.test.ts` already fail when release-state and
+`www/content/releases.json` disagree, and the site build/release gate runs
+them. The check does not bump versions or update the ledger. The manual
+release-prep checklist in `CONTRIBUTING.md` remains the procedure; the check
+makes stamp drift fail instead of becoming site/test surprises.
 
 ## Accepted tradeoffs and revisit conditions
 

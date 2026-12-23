@@ -44,11 +44,13 @@ open-search {
 }
 
 /* The native modal dialog is the overlay. showModal() puts it in the top
- * layer (no z-index ride along), makes the page inert and contains focus; the
- * browser owns Escape/close requests. The closed dialog keeps the UA's
- * display:none — do not set `display` on the base rule (the [open] rule below
- * is the only display switch). overscroll-behavior keeps wheel/touch scroll
- * from chaining to the page behind the top-layer dialog and its backdrop. */
+ * layer (no z-index ride along), makes the page inert, owns Escape/close
+ * requests and the backdrop, and returns focus. The controller adds the
+ * cross-engine Tab cycle and the document scroll lock (Firefox and WebKit
+ * still scroll the page behind the modal); the overscroll-behavior rules
+ * below are extra containment, not the lock. The closed dialog keeps the
+ * UA's display:none — do not set `display` on the base rule (the [open] rule
+ * below is the only display switch). */
 open-search dialog.overlay {
   position: fixed;
   inset: 0;

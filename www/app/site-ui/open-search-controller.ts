@@ -289,9 +289,10 @@ export function openSearch(host: SearchHost, opener = searchTrigger(host)): void
   state.returnFocus = opener;
   state.openSequence++;
   const sequence = state.openSequence;
-  // Native modal dialog: top layer, inert page, focus containment, Escape /
-  // close requests and focus return come from the platform. The stylesheet
-  // adds overscroll-behavior containment for the backdrop and dialog.
+  // Native modal dialog: top layer, inert page, Escape/cancel, backdrop and
+  // focus return come from the platform. The controller adds the cross-engine
+  // Tab cycle below and the document scroll lock (overscroll-behavior alone
+  // still lets Firefox and WebKit scroll the page behind the modal).
   lockScroll(host, state);
   target.showModal();
   // Restore an explicit, cross-engine Tab cycle inside the dialog. Native
@@ -353,18 +354,13 @@ export function openSearch(host: SearchHost, opener = searchTrigger(host)): void
       };
       const removeGuard = (): void => {
         globalThis.clearTimeout(guardExpiry);
-        panel?.removeEventListener('keydown', clearMovedOnTab, true);
         panel?.removeEventListener('pointerdown', markPointer, true);
         panel?.removeEventListener('click', markPointer, true);
         panel?.removeEventListener('focusin', onPanelFocus, true);
         if (state.focusGuard === removeGuard) state.focusGuard = null;
       };
-      const clearMovedOnTab = (event: KeyboardEvent): void => {
-        if (event.key === 'Tab') moved = null;
-      };
       state.focusGuard?.();
       state.focusGuard = removeGuard;
-      panel?.addEventListener('keydown', clearMovedOnTab, true);
       panel?.addEventListener('pointerdown', markPointer, true);
       panel?.addEventListener('click', markPointer, true);
       panel?.addEventListener('focusin', onPanelFocus, true);

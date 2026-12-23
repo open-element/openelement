@@ -22,7 +22,7 @@ async function openDialog(page: Page): Promise<void> {
 }
 
 test.describe('search dialog modal contract', () => {
-  test('opens as a native modal: scroll is contained, the page is inert and position survives close', async ({
+  test('opens as a native modal with a document scroll lock, an inert page and preserved scroll position', async ({
     page,
   }) => {
     await openHome(page);
@@ -55,7 +55,8 @@ test.describe('search dialog modal contract', () => {
     await expect(page.locator(OVERLAY)).toBeHidden();
     expect(await overlay.evaluate((node) => (node as HTMLDialogElement).open)).toBe(false);
     expect(await page.evaluate(() => scrollY)).toBe(before);
-    // The controller no longer installs an inline overflow lock on html/body.
+    // The controller's document scroll lock is installed while open and
+    // released on close: html/body inline overflow returns to its prior state.
     expect(
       await page.evaluate(() => [
         document.documentElement.style.overflow,

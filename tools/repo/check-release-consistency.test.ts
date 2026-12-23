@@ -1,107 +1,59 @@
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import {
   CHANGELOG_PATH,
   checkReleaseConsistency,
   CREATE_VERSION_PATH,
-  PRIVATE_MANIFESTS,
+  PACKAGE_MANIFEST_PATHS,
+  PRIVATE_MANIFEST_PATHS,
   readReleaseConsistencyInput,
   RELEASE_STATE_PATH,
-  RELEASES_CATALOG_PATH,
   releaseStage,
-  RETAINED_PACKAGE_MANIFESTS,
   UI_MANIFEST_PATH,
 } from './check-release-consistency.ts';
 
 const CURRENT = '1.0.0-beta.1';
 const PREVIOUS = '1.0.0-alpha.20';
-const VERIFIED_AT = '2026-12-15';
 
-interface PackageState {
-  name: string;
-  status: 'published' | 'unpublished';
-  registry?: { alpha: string; latest: string };
+interface ManifestFixture {
+  version: string;
 }
 
 interface ReleaseStateFixture {
   sourceVersion: string;
   activeTarget: string;
   maturity: string;
-  registry: { source?: string; verifiedAt: string; method?: string };
-  packages: PackageState[];
-  commonCompleteVersion: string | null;
-  latestPrerelease: {
-    version: string;
-    distTag?: string;
-    state?: string;
-    publishedPackages?: string[];
-    missingPackages?: string[];
-  };
-}
-
-interface CatalogFixture {
-  verifiedAt: string;
-  packages: Record<string, { alpha: string; latest: string } | null>;
-  latest: string;
-  commonCompleteVersion: string | null;
-}
-
-interface ManifestFixture {
-  version: string;
+  [key: string]: unknown;
 }
 
 /**
- * A complete beta.1 fixture. `registryLatest` is the version the registry
- * serves on `latest`; pre-publish it is the previous alpha, post-publish it is
- * the sourceVersion itself.
+ * A complete beta.1 fixture. Registry values are carried for realism but are
+ * outside this checker's scope: `registryLatest` only proves that neither the
+ * pre-publish nor the post-publish registry shape affects the stamp checks.
  */
 function releaseFiles(registryLatest: string): Record<string, string> {
-  const names = Object.keys(RETAINED_PACKAGE_MANIFESTS);
-  const state: ReleaseStateFixture & Record<string, unknown> = {
+  const state = {
     schemaVersion: 4,
     sourceVersion: CURRENT,
     activeTarget: `v${CURRENT}`,
-    nextPlannedTrain: 'not scheduled',
     maturity: 'beta',
-    registry: {
-      source: 'registry.npmjs.org',
-      verifiedAt: VERIFIED_AT,
-      method: 'read-only npm view versions + dist-tags',
-    },
-    packages: names.map((name) => ({
+    registry: { source: 'registry.npmjs.org', verifiedAt: '2026-12-15' },
+    packages: RETAINED_PACKAGE_NAMES.map((name) => ({
       name,
       status: 'published',
       registry: { alpha: PREVIOUS, latest: registryLatest },
     })),
-    commonCompleteVersion: null,
-    latestPrerelease: {
-      version: registryLatest,
-      distTag: 'latest',
-      state: 'complete',
-      publishedPackages: names,
-      missingPackages: [],
-    },
-  };
-  const catalog: CatalogFixture = {
-    verifiedAt: VERIFIED_AT,
-    packages: Object.fromEntries(
-      names.map((name) => [name, { alpha: PREVIOUS, latest: registryLatest }]),
-    ),
-    latest: registryLatest,
-    commonCompleteVersion: null,
+    latestPrerelease: { version: registryLatest },
   };
   return {
     [RELEASE_STATE_PATH]: JSON.stringify(state, null, 2),
-    [RELEASES_CATALOG_PATH]: JSON.stringify(catalog, null, 2),
     ...Object.fromEntries(
-      Object.values(RETAINED_PACKAGE_MANIFESTS).map((path) => [
-        path,
-        JSON.stringify({ version: CURRENT }),
-      ]),
+      PACKAGE_MANIFEST_PATHS.map((path) => [path, JSON.stringify({ version: CURRENT })]),
     ),
     [CREATE_VERSION_PATH]: `export const CREATE_VERSION = '${CURRENT}';\n`,
     ...Object.fromEntries(
-      PRIVATE_MANIFESTS.map((path) => [path, JSON.stringify({ version: CURRENT })]),
+      PRIVATE_MANIFEST_PATHS.map((path) => [path, JSON.stringify({ version: CURRENT })]),
     ),
     [UI_MANIFEST_PATH]: JSON.stringify({ version: CURRENT }),
     'README.md':
@@ -140,14 +92,14 @@ describe('releaseStage', () => {
   });
 });
 
-describe('pre-publish and post-publish shapes', () => {
+describe('passing release stamps', () => {
   test('pre-publish beta.1 passes while registry latest is the previous alpha', () => {
     const report = checkReleaseConsistency(prePublishFiles());
     expect(report.violations).toEqual([]);
     expect(report.sourceVersion).toBe(CURRENT);
   });
 
-  test('post-publish beta.1 passes when registry and catalog latest advance together', () => {
+  test('post-publish beta.1 passes when registry latest is the source version', () => {
     const report = checkReleaseConsistency(postPublishFiles());
     expect(report.violations).toEqual([]);
     expect(report.sourceVersion).toBe(CURRENT);
@@ -162,39 +114,20 @@ describe('pre-publish and post-publish shapes', () => {
 });
 
 describe('version stamp drift', () => {
-  test('stale www version fails', () => {
+  test.each([
+    ['retained package', 'packages/router/package.json'],
+    ['www member', 'www/package.json'],
+    ['tools repo member', 'tools/repo/package.json'],
+    ['tools release member', 'tools/release/package.json'],
+  ] as const)('stale %s version fails', (_label, path) => {
     const files = prePublishFiles();
-    editJson<ManifestFixture>(files, 'www/package.json', (manifest) => {
+    editJson<ManifestFixture>(files, path, (manifest) => {
       manifest.version = PREVIOUS;
     });
     const report = checkReleaseConsistency(files);
     expect(report.violations).toHaveLength(1);
-    expect(report.violations[0]).toContain('www/package.json');
+    expect(report.violations[0]).toContain(path);
     expect(report.violations[0]).toContain(CURRENT);
-  });
-
-  test('stale retained package version fails', () => {
-    const files = prePublishFiles();
-    editJson<ManifestFixture>(
-      files,
-      RETAINED_PACKAGE_MANIFESTS['@openelement/router'],
-      (manifest) => {
-        manifest.version = PREVIOUS;
-      },
-    );
-    const report = checkReleaseConsistency(files);
-    expect(report.violations).toHaveLength(1);
-    expect(report.violations[0]).toContain('packages/router/package.json');
-  });
-
-  test('stale tools release version fails', () => {
-    const files = prePublishFiles();
-    editJson<ManifestFixture>(files, 'tools/release/package.json', (manifest) => {
-      manifest.version = PREVIOUS;
-    });
-    const report = checkReleaseConsistency(files);
-    expect(report.violations).toHaveLength(1);
-    expect(report.violations[0]).toContain('tools/release/package.json');
   });
 
   test('stale CREATE_VERSION fails', () => {
@@ -234,23 +167,17 @@ describe('version stamp drift', () => {
 });
 
 describe('README and CHANGELOG drift', () => {
-  test('stale English source-preview line fails', () => {
-    const files = prePublishFiles();
-    files['README.md'] = files['README.md']!.replace(CURRENT, PREVIOUS);
-    const report = checkReleaseConsistency(files);
-    expect(report.violations).toHaveLength(1);
-    expect(report.violations[0]).toContain('README.md');
-    expect(report.violations[0]).toContain(CURRENT);
-  });
-
-  test('stale Chinese source-preview line fails', () => {
-    const files = prePublishFiles();
-    files['README.zh.md'] = files['README.zh.md']!.replace(CURRENT, PREVIOUS);
-    const report = checkReleaseConsistency(files);
-    expect(report.violations).toHaveLength(1);
-    expect(report.violations[0]).toContain('README.zh.md');
-    expect(report.violations[0]).toContain(CURRENT);
-  });
+  test.each(['README.md', 'README.zh.md'] as const)(
+    'stale source-preview line in %s fails',
+    (path) => {
+      const files = prePublishFiles();
+      files[path] = files[path]!.replace(CURRENT, PREVIOUS);
+      const report = checkReleaseConsistency(files);
+      expect(report.violations).toHaveLength(1);
+      expect(report.violations[0]).toContain(path);
+      expect(report.violations[0]).toContain(CURRENT);
+    },
+  );
 
   test('a missing source-preview line fails with an actionable message', () => {
     const files = prePublishFiles();
@@ -297,80 +224,29 @@ describe('release-state identity drift', () => {
   });
 });
 
-describe('registry/catalog coherence', () => {
-  test('per-package alpha mismatch fails', () => {
+describe('invalid and missing inputs', () => {
+  test('a missing required file is reported without throwing', () => {
     const files = prePublishFiles();
-    editJson<CatalogFixture>(files, RELEASES_CATALOG_PATH, (catalog) => {
-      catalog.packages['@openelement/router']!.alpha = '1.0.0-alpha.19';
-    });
+    delete files['www/package.json'];
     const report = checkReleaseConsistency(files);
-    expect(report.violations).toHaveLength(1);
-    expect(report.violations[0]).toContain(RELEASES_CATALOG_PATH);
-    expect(report.violations[0]).toContain('@openelement/router');
-    expect(report.violations[0]).toContain('alpha');
+    expect(report.violations).toEqual(['www/package.json: missing required file']);
   });
 
-  test('per-package latest mismatch fails', () => {
+  test('invalid release-state JSON fails closed', () => {
     const files = prePublishFiles();
-    editJson<CatalogFixture>(files, RELEASES_CATALOG_PATH, (catalog) => {
-      catalog.packages['@openelement/create']!.latest = CURRENT;
-    });
+    files[RELEASE_STATE_PATH] = '{';
     const report = checkReleaseConsistency(files);
-    const text = report.violations.join('\n');
-    expect(text).toContain('@openelement/create');
-    expect(text).toContain('latest');
-    expect(text).toContain(RELEASES_CATALOG_PATH);
-  });
-
-  test('release-state registry latest drift fails against the catalog and latestPrerelease', () => {
-    const files = prePublishFiles();
-    editJson<ReleaseStateFixture>(files, RELEASE_STATE_PATH, (state) => {
-      state.packages.find((entry) => entry.name === '@openelement/router')!.registry!.latest =
-        CURRENT;
-    });
-    const report = checkReleaseConsistency(files);
-    const text = report.violations.join('\n');
-    expect(text).toContain('@openelement/router');
-    expect(text).toContain('registry.latest');
-    expect(text).toContain('latestPrerelease.version');
-    expect(text).toContain(RELEASES_CATALOG_PATH);
-  });
-
-  test('top-level latest drift fails against latestPrerelease.version and every package latest', () => {
-    const files = prePublishFiles();
-    editJson<CatalogFixture>(files, RELEASES_CATALOG_PATH, (catalog) => {
-      catalog.latest = CURRENT;
-    });
-    const report = checkReleaseConsistency(files);
-    const text = report.violations.join('\n');
-    expect(text).toContain('top-level latest');
-    expect(text).toContain('latestPrerelease.version');
-    expect(text).toContain('@openelement/protocol latest');
-    expect(text).toContain('must equal top-level latest');
-  });
-
-  test('missing and unexpected packages fail', () => {
-    const files = prePublishFiles();
-    editJson<ReleaseStateFixture>(files, RELEASE_STATE_PATH, (state) => {
-      state.packages = state.packages.filter((entry) => entry.name !== '@openelement/ui');
-    });
-    const report = checkReleaseConsistency(files);
-    const text = report.violations.join('\n');
-    expect(text).toContain('packages[] is missing @openelement/ui');
-    expect(text).toContain('packages has unexpected @openelement/ui');
-  });
-
-  test('missing file and invalid JSON are reported without throwing', () => {
-    const missing = prePublishFiles();
-    delete missing['www/package.json'];
-    expect(checkReleaseConsistency(missing).violations).toEqual([
-      'www/package.json: missing required file',
-    ]);
-
-    const invalid = prePublishFiles();
-    invalid[RELEASE_STATE_PATH] = '{';
-    const report = checkReleaseConsistency(invalid);
     expect(report.sourceVersion).toBeNull();
+    expect(report.violations).toHaveLength(1);
     expect(report.violations[0]).toContain('invalid JSON');
+  });
+
+  test('invalid manifest JSON fails with its file path', () => {
+    const files = prePublishFiles();
+    files[UI_MANIFEST_PATH] = '{';
+    const report = checkReleaseConsistency(files);
+    expect(report.violations).toEqual([
+      expect.stringContaining(`${UI_MANIFEST_PATH}: invalid JSON`),
+    ]);
   });
 });

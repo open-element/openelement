@@ -96,8 +96,8 @@ jobs:
           echo "Release preflight bound to ${actual} on refs/heads/main"
 
   # Reuse the existing autoflow-ci.yml full-qualification dispatch for this
-  # exact SHA; no new CI job is introduced. The workflow token only needs
-  # actions: read to inspect that run's job listing.
+  # exact SHA; no new CI job is introduced. The preinstalled gh CLI reads the
+  # run with --paginate --slurp; the workflow token only needs actions: read.
   qualification-guard:
     needs: [dispatch-guard]
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
