@@ -1,31 +1,37 @@
 {
-  "verifiedAt": "2026-12-15",
+  "verifiedAt": "2026-12-23",
   "packages": {
     "@openelement/protocol": {
       "alpha": "1.0.0-alpha.20",
-      "latest": "1.0.0-alpha.20"
+      "beta": "1.0.0-beta.1",
+      "latest": "1.0.0-beta.1"
     },
     "@openelement/element": {
       "alpha": "1.0.0-alpha.20",
-      "latest": "1.0.0-alpha.20"
+      "beta": "1.0.0-beta.1",
+      "latest": "1.0.0-beta.1"
     },
     "@openelement/compiler": {
       "alpha": "1.0.0-alpha.20",
-      "latest": "1.0.0-alpha.20"
+      "beta": "1.0.0-beta.1",
+      "latest": "1.0.0-beta.1"
     },
     "@openelement/router": {
       "alpha": "1.0.0-alpha.20",
-      "latest": "1.0.0-alpha.20"
+      "beta": "1.0.0-beta.1",
+      "latest": "1.0.0-beta.1"
     },
     "@openelement/create": {
       "alpha": "1.0.0-alpha.20",
-      "latest": "1.0.0-alpha.20"
+      "beta": "1.0.0-beta.1",
+      "latest": "1.0.0-beta.1"
     },
     "@openelement/ui": {
       "alpha": "1.0.0-alpha.20",
-      "latest": "1.0.0-alpha.20"
+      "beta": "1.0.0-beta.1",
+      "latest": "1.0.0-beta.1"
     }
   },
-  "latest": "1.0.0-alpha.20",
+  "latest": "1.0.0-beta.1",
   "commonCompleteVersion": null
 }
