@@ -6,6 +6,7 @@
 
 import type { PrecomputedProjectFrontend } from '../../project-module-cache.ts';
 import {
+  CODES,
   CompiledElementError,
   type ElementCompilerDiagnostic,
 } from '../../semantic-core/compiler-diagnostics.ts';
@@ -483,6 +484,10 @@ function compileGeneratedElement(
       toCompilerDiagnostic(notAComponent(admission.componentName, id)),
     ]);
   }
+  const warnings =
+    admission.serverOnly && frontend.warnings !== undefined
+      ? frontend.warnings.filter((warning) => warning.code !== CODES.snapshot)
+      : frontend.warnings;
   return {
     code: emitted.module,
     map: emitted.sourceMap,
@@ -494,6 +499,6 @@ function compileGeneratedElement(
     lightSsr: emitted.lightSsr,
     classCandidates: emitted.classCandidates,
     usesBlocks: componentUsesBlocks(root),
-    ...(frontend.warnings === undefined ? {} : { warnings: frontend.warnings }),
+    ...(warnings === undefined || warnings.length === 0 ? {} : { warnings }),
   };
 }

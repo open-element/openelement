@@ -215,3 +215,47 @@ test('compiledElementPlugin forwards OEC9045 to Vite this.warn and records it fo
   expect(recorded).toHaveLength(1);
   expect(recorded[0]).toMatchObject({ code: 'OEC9045', severity: 'warning', phase: 'build' });
 });
+
+test('suppresses OEC9045 for server-only generated elements declaring hydrate: "none"', async () => {
+  clearCompilerDiagnostics();
+  const warnings: unknown[] = [];
+  const plugin = compiledElementPlugin({
+    generatedElementSite: () => ({
+      tag: 'static-layout',
+      root: 'light',
+      styles: [],
+    }),
+  });
+  const transform =
+    typeof plugin.transform === 'function' ? plugin.transform : plugin.transform?.handler;
+  expect(transform).toBeTypeOf('function');
+
+  const source = `
+    export const openElement = {
+      tag: 'static-layout',
+      hydrate: 'none',
+      properties: { locale: { default: 'en' } },
+    };
+    export default function StaticLayout(props: { locale: string }) {
+      const heading = props.locale === 'zh' ? '首页' : 'Home';
+      return <header>{heading}</header>;
+    }
+  `;
+  const emitted = await transform!.call(
+    {
+      addWatchFile() {},
+      warn(entry: unknown) {
+        warnings.push(entry);
+      },
+      error(entry: unknown) {
+        throw new Error(`unexpected error: ${String(entry)}`);
+      },
+    } as never,
+    source,
+    '/project/app/layout.tsx',
+  );
+
+  expect(emitted).not.toBeNull();
+  expect(warnings).toEqual([]);
+  expect(takeCompilerDiagnostics()).toEqual([]);
+});
