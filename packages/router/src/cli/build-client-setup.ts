@@ -76,10 +76,8 @@ export interface ClientBuildState {
   readonly serializedAlias: ReturnType<typeof sortAliasEntries>;
   readonly stylePlan: ResolvedStyleSelection | undefined;
   readonly shadowCandidateRegistry: ReturnType<typeof createClassCandidateRegistry>;
-  readonly walkedSources: Map<string, string>;
   readonly componentSheetCandidates: () => readonly string[];
   readonly styleIntegration: Awaited<ReturnType<typeof createStyleBuildIntegration>> | undefined;
-  readonly isSourceExtractingProvider: boolean | undefined;
   /** Pass-scoped scan sources shared by this build's discovery walks (DUP-02). */
   readonly scanSources: ModuleScanSources | undefined;
   readonly seeds: ReturnType<typeof serverRenderedSeeds>;
@@ -170,19 +168,8 @@ export async function prepareClientBuild(
   // and discovery pass, read by this build's stylesheet emitter, and it never
   // sees another build's facts.
   const shadowCandidateRegistry = createClassCandidateRegistry();
-  /**
-   * The module texts this build's discovery walk read (id → source). The walk
-   * already reads every server-rendered module to ask the compiler for its
-   * admission facts; a provider that extracts candidates from SOURCE (UnoCSS)
-   * consumes these through its own extractors, so the framework never
-   * tokenizes anything itself. One writer (the discovery pass), one reader
-   * (the selected provider's document compile).
-   */
-  const walkedSources = new Map<string, string>();
   const componentSheetCandidates = (): readonly string[] =>
     stylePlan ? shadowCandidateRegistry.all() : [];
-  const documentCandidates = (): readonly string[] =>
-    stylePlan ? shadowCandidateRegistry.allLight() : [];
   /**
    * The style engine this build selected, its plugins and its emission
    * records. Constructed once the plan exists; an unselected engine is never
@@ -194,16 +181,8 @@ export async function prepareClientBuild(
       : await createStyleBuildIntegration({
           root,
           plan: stylePlan,
-          unocss: ctx.options.unocss,
           componentSheetCandidates,
-          documentCandidates,
-          sources: () => walkedSources,
         });
-  /**
-   * Whether the selected engine reads its candidates from source. The module
-   * texts the discovery walk reads are republished only for such an engine.
-   */
-  const isSourceExtractingProvider = styleIntegration?.provider.documentDelivery === 'generated';
 
   const localDeliveryTags = localIslands.flatMap((tagName) =>
     deliveryTagsForLocal(
@@ -485,10 +464,8 @@ export async function prepareClientBuild(
     serializedAlias,
     stylePlan,
     shadowCandidateRegistry,
-    walkedSources,
     componentSheetCandidates,
     styleIntegration,
-    isSourceExtractingProvider,
     scanSources: sources,
     seeds,
     selectedPackageDecls,

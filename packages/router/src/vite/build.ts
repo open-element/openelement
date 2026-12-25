@@ -264,12 +264,7 @@ export function buildPlugin(
 
       // A route with no client JS can still need authored stylesheet emission.
       // Phase 2 decides whether to ship a client entry from the reachable graph.
-      const stylePlan = stylePlanForApp(
-        ctx,
-        ctx.phase3.root || process.cwd(),
-        options.tailwind,
-        options.unocss,
-      );
+      const stylePlan = stylePlanForApp(ctx, ctx.phase3.root || process.cwd(), options.tailwind);
       const resolveModule: ModuleWalkResolver = {
         resolve: (specifier, importer) => this.resolve(specifier, importer),
       };

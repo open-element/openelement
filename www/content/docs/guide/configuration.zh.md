@@ -81,7 +81,7 @@ export default defineConfig({
 
 纯客户端组件没有 DSD 模板，无法自动获得这张共享工具类样式表。像 `live-timer` 一样，在 `styles` 中声明组件自己的 CSS 文件。详见[样式指南](/zh/guide/styling)。
 
-只启用一个样式引擎。两项都省略时，只有应用引入的组件包在 `openElement.tailwind` 中声明了样式源或编译要求，框架才会自动启用 Tailwind。包内的 `sources` 路径相对于该包，构建时按实际文件去重，先加载包的样式，再加载应用的主题。若没有启用其他引擎，显式设置 `false` 会关闭自动编译。此时若组件包声明了 `required: true`，构建会报错。
+省略 `tailwind` 时，只有应用引入的组件包在 `openElement.tailwind` 中声明了样式源或编译要求，框架才会自动启用 Tailwind。包内的 `sources` 路径相对于该包，构建时按实际文件去重，先加载包的样式，再加载应用的主题。显式设置 `tailwind: false` 会关闭自动编译；此时若组件包声明了 `required: true`，构建会报错。其他 CSS Vite 插件（如 UnoCSS）可直接在 `vite.config.ts` 中挂载。
 
 配置文件支持以下键。未知键会触发错误。
 
@@ -92,7 +92,6 @@ export default defineConfig({
 - `head`——结构化文档头通道：`title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets: string[]` 与 `scripts: { src, defer?, crossOrigin?, integrity? }[]`。`lang` 设置 `<html lang>`，默认 `en`；配置了 `i18n` 时，按请求路径推导出的 locale 会覆盖它（ADR-0172）。
 - `styles`——`{ tokens }`，把 token 约定指向另一个文件。
 - `tailwind` 可设为布尔值或 `{ theme: ['app/styles/theme.css'] }`。设为 `true` 时使用默认主题和组件包声明的样式源。
-- `unocss` 可设为布尔值或 `{ config: 'uno.config.ts', theme: ['app/styles/tokens.css'] }`。两个字段均可省略。建议为 `theme` 提供普通 CSS 文件。
 - `i18n`——`{ locales, defaultLocale }`；构建会在每个额外 locale 前缀下展开所有路由。
 - `viewTransition`——布尔值（默认 `true`）。
   这里的 `viewTransition` 是构建侧开关（客户端导航是否携带 View Transition 元信息）。它与客户端路由的 `viewTransitions` 选项（`createRouter`，默认关）是两个不同的旋钮——后者把每次导航的渲染包进 `document.startViewTransition`，因输入抑制问题保持 opt-in（其 JSDoc 记录了原因）。

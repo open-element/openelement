@@ -10,20 +10,16 @@
  * utility grammar of any engine (see the candidate registry note in
  * `@openelement/compiler`).
  *
- * Only `true` or an options object selects an engine. Enabling both is an
- * error. Without an explicit selection, `false` on either key disables
- * automatic compilation. Otherwise package sources or requirements enable
- * Tailwind.
+ * Only `true` or an options object enables the first-party Tailwind entry.
+ * Setting `false` disables automatic compilation; otherwise package sources
+ * or requirements enable Tailwind.
  *
  * DIALECT COMPATIBILITY. A component package's utilities are written in one
  * class dialect (`dialect`, defaulting to `tailwind4` — the language of every
  * first-party component). A provider declares which dialects it implements;
  * a declared requirement whose dialect the selected provider does not
  * implement fails closed BEFORE any compile, naming the package, the dialect
- * and the provider — never a half-styled component. A provider that reaches
- * its dialect through a configuration the application owns (UnoCSS's preset)
- * states that in its own support note; the check is against the declared
- * support set, not against a runtime guess.
+ * and the provider — never a half-styled component.
  *
  * One resolver feeds every channel — the client build's Phase 2, the
  * orchestrator's decision to run it, the dev entry and the dev component
@@ -35,7 +31,7 @@ import { resolveModulePath } from 'exsolve';
 import { existsSync, realpathSync } from 'node:fs';
 import { resolve } from 'pathe';
 import { installedPackageRoot } from '@openelement/compiler/internal/package-identity';
-import type { TailwindOptions, UnocssOptions } from '../../config.ts';
+import type { TailwindOptions } from '../../config.ts';
 import { PresetErrorCode, buildError } from '../../internal/error-codes.ts';
 import { admittedTailwindDeclarations } from './ssg/island-style-admission.ts';
 import type { OpenElementBuildContext } from '../build-context.ts';
@@ -44,10 +40,10 @@ type StyleDialect = 'tailwind4';
 
 /**
  * The engine that compiles the declared sources and the admitted candidates.
- * The set is closed: adding one is a product decision with a real adapter and
- * a real consumer, never a registry.
+ * Tailwind 4 is the single first-party style provider; other Vite CSS engines
+ * mount directly in `vite.config.ts`.
  */
-export type StyleProviderId = 'tailwind' | 'unocss';
+export type StyleProviderId = 'tailwind';
 
 /**
  * One ADMITTED package declaration's style facts: the mandatory requirement,
@@ -73,18 +69,15 @@ interface ProviderSupport {
   /** The dialects this provider implements for admitted components. */
   readonly dialects: readonly StyleDialect[];
   /** The declaration key that selects it, for diagnostics. */
-  readonly declarationKey: 'tailwind' | 'unocss';
+  readonly declarationKey: 'tailwind';
 }
 
 /**
  * The provider support table. Tailwind implements `tailwind4` because it IS
- * that language. UnoCSS implements it through `presetWind4`, which the router
- * installs as the framework default when the application's own `uno.config.ts`
- * does not replace the preset set — see the UnoCSS adapter's support note.
+ * that language.
  */
 export const STYLE_PROVIDER_SUPPORT: Readonly<Record<StyleProviderId, ProviderSupport>> = {
   tailwind: { dialects: ['tailwind4'], declarationKey: 'tailwind' },
-  unocss: { dialects: ['tailwind4'], declarationKey: 'unocss' },
 };
 
 /**
@@ -143,25 +136,11 @@ function sourceIdentity(path: string): string {
   }
 }
 
-/** The provider an application's own declarations select, or undefined. */
-function declaredProvider(input: {
-  tailwind: boolean | TailwindOptions | undefined;
-  unocss?: boolean | UnocssOptions | undefined;
-}): StyleProviderId | undefined {
-  const named: StyleProviderId[] = [];
-  // `false` selects nothing: it is the explicit "not this engine" spelling, and
-  // it is what makes the entry's off switch authoritative (below).
-  if (input.tailwind !== undefined && input.tailwind !== false) named.push('tailwind');
-  if (input.unocss !== undefined && input.unocss !== false) named.push('unocss');
-  if (named.length > 1) {
-    throw buildError(
-      PresetErrorCode.STYLE_PROVIDER_CONFLICT,
-      'The application declares both `tailwind` and `unocss`: the style entry has exactly one ' +
-        'compiling engine, and which declaration wins must never depend on key order. Declare ' +
-        'the engine this application uses and remove the other key.',
-    );
-  }
-  return named[0];
+/** The provider an application's own declaration selects, or undefined. */
+function declaredProvider(
+  tailwind: boolean | TailwindOptions | undefined,
+): StyleProviderId | undefined {
+  return tailwind !== undefined && tailwind !== false ? 'tailwind' : undefined;
 }
 
 /**
@@ -183,8 +162,6 @@ export function resolveStylePlan(input: {
   root: string;
   /** The application's own Tailwind declaration (`openelement.config.ts`). */
   tailwind: boolean | TailwindOptions | undefined;
-  /** The application's own UnoCSS declaration (`openelement.config.ts`). */
-  unocss?: boolean | UnocssOptions | undefined;
   /** Every admitted package declaration's facts, in any order. */
   declarations: readonly DeclaredStyleSource[];
 }): ResolvedStyleSelection | undefined {
@@ -199,10 +176,10 @@ export function resolveStylePlan(input: {
     .map(({ entry }) => entry);
   const required = declared.filter((entry) => entry.required);
   const offered = declared.some((entry) => entry.required || entry.sources.length > 0);
-  const selected = declaredProvider(input);
-  const provider = selected ?? 'tailwind';
+  const selected = declaredProvider(input.tailwind);
+  const provider: StyleProviderId = selected ?? 'tailwind';
 
-  const disabled = selected === undefined && (input.tailwind === false || input.unocss === false);
+  const disabled = selected === undefined && input.tailwind === false;
   if (disabled) {
     if (required.length > 0) {
       const names = required.map((entry) => `${entry.packageName} <${entry.tagName}>`).join(', ');
@@ -268,12 +245,9 @@ export function resolveStylePlan(input: {
     }
   }
 
-  const applicationOptions =
-    provider === 'unocss'
-      ? (input.unocss as Exclude<typeof input.unocss, boolean | undefined> | true | undefined)
-      : (input.tailwind as Exclude<typeof input.tailwind, boolean | undefined> | true | undefined);
-  if (applicationOptions !== true) {
-    for (const source of applicationOptions?.theme ?? []) {
+  const applicationOptions = input.tailwind;
+  if (applicationOptions !== undefined && typeof applicationOptions !== 'boolean') {
+    for (const source of applicationOptions.theme ?? []) {
       // An application source keeps its own spelling: the entry renderer
       // resolves it against the app root exactly as it always has (package
       // specifier or app-relative path) — the plan only borrows the file
@@ -308,12 +282,10 @@ export function stylePlanForApp(
   ctx: OpenElementBuildContext,
   root: string,
   tailwind: boolean | TailwindOptions | undefined,
-  unocss?: boolean | UnocssOptions | undefined,
 ): ResolvedStyleSelection | undefined {
   return resolveStylePlan({
     root,
     tailwind,
-    unocss,
     declarations: admittedTailwindDeclarations(
       ctx.phase1.packageManifests ?? [],
       ctx.phase1.packageIslandDecls ?? [],

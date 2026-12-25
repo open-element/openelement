@@ -59,7 +59,7 @@ select the applicable checks.
 | --- | --- |
 | G1 | Typecheck authored code and check refusal codes and source locations. Mount, update and dispose generated components in a browser. Exercise both supported [server await positions](./m14-full-await-definition.md) and exclude server-only code from browser entries. |
 | G2 | Run a stateful hostless list through SSR, claim, update and disposal. Check independent owners, keyed identity, current handlers, subscriptions, focus and selection. Verification must leave DOM untouched. Failed activation releases resources but may leave an earlier dynamic write. [List seed states](./m08-list-wire.md#41-permitted-seed-state-the-single-m08-definition) |
-| G3 | Before freezing an API or recommending a starter default, install [candidate tarballs](../../tests/fixtures/abi-package/README.md) outside the workspace without aliases. Verify public imports, types, runtime ownership, exports, declarations and packed custom-element metadata. Check [ABI mismatch rejection](./compiler-ir-and-abi-boundary.md). |
+| G3 | Before freezing an API or recommending a starter default, install candidate tarballs outside the workspace without aliases. Verify public imports, types, runtime ownership, exports, declarations and packed custom-element metadata. Check [ABI mismatch rejection](./compiler-ir-and-abi-boundary.md). |
 
 For release, exercise applicable scenarios in Chromium, Firefox and WebKit.
 Include request-time rendering, property seeds, form reset and restore,

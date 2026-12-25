@@ -12,10 +12,9 @@
  * resolution, and the fetch adapter module whose default export is this
  * sheet's `CSSStyleSheet`.
  *
- * Extracted from the Tailwind component-sheet plugin, which is now one call
- * site of it; the UnoCSS provider is the other, with two sheets (document and
- * components) through the same machinery. Nothing provider-specific lives
- * here: a sheet is a compile function returning CSS text.
+ * Extracted from the Tailwind component-sheet plugin, which drives this
+ * emitter with its shared component stylesheet. Nothing provider-specific
+ * lives here: a sheet is a compile function returning CSS text.
  *
  * `url()` TARGETS. An engine's compiler rebases `url()` against the entry's
  * directory (a file on disk), not against the asset this build emits, so a

@@ -53,8 +53,6 @@ export function createClientBuildConfig(
     scanSources,
     styleAssetEmission,
     candidateRegistry,
-    isSourceExtractingProvider,
-    walkedSources,
     recipeModuleGraph,
     recipeModuleWorkspaceRoot,
     recipePlan,
@@ -303,11 +301,6 @@ export function createClientBuildConfig(
         // package it merely IMPORTS is not delivered. See the plugin's
         // parameter note.
         (ctx.phase1.packageManifests ?? []).map((manifest) => manifest.packageName),
-        // The walk's own reads, republished for a provider whose extractors
-        // consume source (alpha15 stage 2B). Absent — not empty — when the
-        // selected engine's integration owns its own detection, so a Tailwind
-        // build pays nothing for a map it will never read.
-        isSourceExtractingProvider ? walkedSources : undefined,
         // Under AUTO the scan owns the unadmitted-package report (it knows the
         // derived set and the manifest-less owners directly); the walk-based
         // report is the manual-mode boundary.

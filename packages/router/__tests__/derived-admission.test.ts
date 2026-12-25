@@ -567,45 +567,6 @@ test('a derived requirement still fails closed when the app disables the entry',
   expect(message, 'the diagnostic names the derived owner').toContain('@acme/ui <acme-widget>');
 });
 
-test('a derived `@theme` source reaches the plan under the engine that cannot compile it', async () => {
-  // The refusal itself (OE_PRESET_UNOCSS_THEME_SOURCE_INCOMPATIBLE) fires at
-  // the provider compile and is pinned there plus on the packed consumer; the
-  // chain pin is that a DERIVED requirement produces the same plan shape the
-  // explicit path does — provider unocss, owner source first — so auto
-  // admission cannot route around the refusal.
-  const root = await appWithPackage({
-    manifest: {
-      packageName: '@acme/ui',
-      declarations: [
-        {
-          tagName: 'acme-widget',
-          className: 'AcmeWidget',
-          openElement: {
-            module: '@acme/ui/widget',
-            ssr: true,
-            dsd: true,
-            tailwind: { required: true, sources: ['./src/theme.css'] },
-          },
-        },
-      ],
-    },
-  });
-  await write(
-    root,
-    ['node_modules', '@acme', 'ui', 'src', 'theme.css'].join('/'),
-    '@theme { --color-primary: red; }\n',
-  );
-  const facts = await derivedFacts(realpathSync(root));
-  const plan = resolveStylePlan({
-    root: realpathSync(root),
-    tailwind: undefined,
-    unocss: true,
-    declarations: facts,
-  });
-  expect(plan?.provider).toEqual('unocss');
-  expect(plan?.theme).toEqual([join(realpathSync(root), 'node_modules/@acme/ui/src/theme.css')]);
-});
-
 function packageWithTags(packageName: string, ...groups: [string, ...string[]][]) {
   return {
     packageName,

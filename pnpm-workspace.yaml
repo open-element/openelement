@@ -6,13 +6,6 @@ packages:
   - tools/*
   - tests/fixtures/*
   - tests/e2e/starter-smoke
-  # Own npm ci + audit-signature universe with its own package-lock; never a
-  # workspace member (url-pattern-list:provenance installs it standalone).
-  - '!tests/fixtures/url-pattern-list-audit'
-  # The ABI drivers belong to the tools TypeScript project. Their consumer
-  # packages are created in temporary directories outside the workspace.
-  - '!tests/fixtures/abi-package'
-  - '!tests/fixtures/abi-matrix'
   # tools/repo and tools/release import this shared library by path.
   - '!tools/lib'
 

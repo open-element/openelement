@@ -95,7 +95,7 @@ export async function finalizeClientBuild(
   // still has an asset record, but there's no browser entry to publish.
   const manifestPath = join(clientOutDir, VITE_CLIENT_MANIFEST);
   const viteManifest =
-    entryHasClientJs || styleIntegration?.provider.documentDelivery === 'graph-entry'
+    entryHasClientJs || styleIntegration !== undefined
       ? await readViteClientManifest(manifestPath)
       : {};
   let manifest: ClientAssetManifest | null = null;
@@ -175,37 +175,22 @@ export async function finalizeClientBuild(
   }
 
   // The document stylesheet (S lane): the client entry chunk's emitted CSS
-  // files, read from the same manifest the asset manifest consumes — or, for
-  // an engine that generates its own sheet, the asset this build emitted
-  // directly. Fail closed either way: a declared entry that emitted no
-  // stylesheet would ship pages styled by nothing, silently.
+  // files, read from the same manifest the asset manifest consumes. Fail
+  // closed: a declared entry that emitted no stylesheet would ship pages
+  // styled by nothing, silently.
   if (stylePlan && styleIntegration) {
-    if (styleIntegration.provider.documentDelivery === 'generated') {
-      const fileName = styleIntegration.documentRecord?.fileName;
-      if (fileName === undefined) {
-        throw buildError(
-          ClientAssetErrorCode.STYLESHEET_MISSING,
-          `The ${stylePlan.provider} style entry is enabled but the client build emitted no ` +
-            'document stylesheet — the engine compiled no CSS for the declared sources, ' +
-            'candidates or preflight layers. A missing document sheet is a build defect, ' +
-            'never a silently unstyled page.',
-        );
-      }
-      ctx.clientStyleAssets = [fileName];
-    } else {
-      ctx.clientStyleAssets = findClientEntryStyles(viteManifest, manifestPath, {
-        root,
-        chunks: emittedChunks,
-      });
-      if (ctx.clientStyleAssets.length === 0) {
-        throw buildError(
-          ClientAssetErrorCode.STYLESHEET_MISSING,
-          `The ${stylePlan.provider} style entry is enabled but the client build emitted no ` +
-            `document stylesheet (manifest: ${manifestPath}) — the generated entry imports ` +
-            `${styleIntegration.provider.documentSheetModule}, so a missing CSS asset is a ` +
-            'build defect, never a silently unstyled page',
-        );
-      }
+    ctx.clientStyleAssets = findClientEntryStyles(viteManifest, manifestPath, {
+      root,
+      chunks: emittedChunks,
+    });
+    if (ctx.clientStyleAssets.length === 0) {
+      throw buildError(
+        ClientAssetErrorCode.STYLESHEET_MISSING,
+        `The ${stylePlan.provider} style entry is enabled but the client build emitted no ` +
+          `document stylesheet (manifest: ${manifestPath}) — the generated entry imports ` +
+          `${styleIntegration.provider.documentSheetModule}, so a missing CSS asset is a ` +
+          'build defect, never a silently unstyled page',
+      );
     }
     log.info(
       `${stylePlan.provider} document stylesheet emitted: ${ctx.clientStyleAssets.join(', ')}`,

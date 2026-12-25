@@ -1,18 +1,18 @@
 /**
- * PostCSS and value-parser ownership (B2-02).
+ * PostCSS ownership (B2-02).
  *
- * The Compiler package owns `postcss` and `postcss-value-parser` and exposes
- * them to Router through `@openelement/compiler/internal/postcss`. Router's
- * Native `/vite` style plugins import them from there, so a Router install for
- * Route Mode, the explicit HTTP entry or the server runtime carries neither
- * package. These tests read the boundary the way its consumers do: the
- * published dependency derivation, the source imports it scans, and the
- * parser functions Router receives.
+ * The Compiler package owns `postcss` and exposes it to Router through
+ * `@openelement/compiler/internal/postcss`. Router's Native `/vite` style
+ * plugins import it from there, so a Router install for Route Mode, the
+ * explicit HTTP entry or the server runtime carries no PostCSS dependency.
+ * These tests read the boundary the way its consumers do: the published
+ * dependency derivation, the source imports it scans, and the parser function
+ * Router receives.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { parseValue, postcss } from '@openelement/compiler/internal/postcss';
+import { postcss } from '@openelement/compiler/internal/postcss';
 import { extractStaticModuleSpecifiers } from '../../../tools/lib/typescript-ast.ts';
 import { readPackages } from '../../../tools/lib/package-graph.ts';
 import {
@@ -61,7 +61,7 @@ function sourceFiles(dir: string): string[] {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-test('Router source imports postcss and postcss-value-parser only through the Compiler entry', () => {
+test('Router source imports postcss only through the Compiler entry', () => {
   const direct: string[] = [];
   let borrowed = 0;
   for (const file of sourceFiles(ROUTER_SRC)) {
@@ -82,13 +82,10 @@ test('Router source imports postcss and postcss-value-parser only through the Co
   expect(borrowed).toBeGreaterThan(0);
 });
 
-test('the Compiler entry exposes working PostCSS and value parsers', () => {
+test('the Compiler entry exposes a working PostCSS parser', () => {
   expect(typeof postcss.parse).toBe('function');
-  expect(typeof parseValue).toBe('function');
   const root = postcss.parse('a { color: red; }');
   expect(root.nodes.length).toBe(1);
-  const parsed = parseValue('url("./a.png")');
-  expect(parsed.nodes[0]?.type).toBe('function');
 });
 
 test('the packed Router manifest carries no PostCSS dependencies; the Compiler does', async () => {
@@ -102,7 +99,7 @@ test('the packed Router manifest carries no PostCSS dependencies; the Compiler d
   expect(Object.keys(router!)).not.toContain('postcss');
   expect(Object.keys(router!)).not.toContain('postcss-value-parser');
   expect(compiler?.postcss).toMatch(/^>=8\.5\./);
-  expect(compiler?.['postcss-value-parser']).toMatch(/^>=4\.2\./);
+  expect(compiler?.['postcss-value-parser']).toBeUndefined();
   const manifest = JSON.parse(
     readFileSync(join(REPO, 'packages', 'router', 'package.json'), 'utf8'),
   ) as { dependencies?: Record<string, string> };

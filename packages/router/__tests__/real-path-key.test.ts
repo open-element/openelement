@@ -72,16 +72,21 @@ describe('V1-01 one filesystem-identity key rule', () => {
     expect(realPathKey(file)).toEqual(realpathSync.native(file));
   });
 
-  test('the dev style session consumes the shared owner and defines no private key rule', async () => {
-    const url = new URL('../src/vite/internal/dev-style-session.ts', import.meta.url);
+  test('dev watch registration consumes the shared owner and defines no private key rule', async () => {
+    const url = new URL('../src/vite/internal/dev-watch-registration.ts', import.meta.url);
     const source = await readFile(url, 'utf8');
     expect(source).toContain("import { realPathKey } from './real-path-key.ts';");
-    expect(source).toContain('realPathKey(file)');
-    // Neither the retired private helper nor a fresh inline realpath key rule.
     expect(/const\s+realKey\b/.test(source)).toBe(false);
     expect(/realpathSync/.test(source)).toBe(false);
 
+    const sessionUrl = new URL('../src/vite/internal/dev-style-session.ts', import.meta.url);
+    const sessionSource = await readFile(sessionUrl, 'utf8');
+    expect(/const\s+realKey\b/.test(sessionSource)).toBe(false);
+    expect(/realpathSync/.test(sessionSource)).toBe(false);
+
     // File size guard: this test file must be reading the real module.
-    expect(fileURLToPath(url)).toContain('packages/router/src/vite/internal/dev-style-session.ts');
+    expect(fileURLToPath(url)).toContain(
+      'packages/router/src/vite/internal/dev-watch-registration.ts',
+    );
   });
 });

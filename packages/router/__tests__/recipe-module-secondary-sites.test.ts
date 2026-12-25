@@ -96,11 +96,15 @@ function recipeGraph(resolve: GeneratedComponentModuleResolver | null): RecipeMo
 
 /** The provider gate the links module reads (`providerActive`), no engine is booted. */
 const fakeSession = {
+  reset: () => {},
   setRoot: () => {},
   resolve: () => Promise.resolve(undefined),
-  current: () => ({ provider: { id: 'unocss', componentSheetSpecifier: 'virtual:unocss-sheet' } }),
-  onConfigurationChange: () => {},
-  attach: () => {},
+  current: () => ({
+    provider: {
+      id: 'tailwind',
+      componentSheetSpecifier: 'virtual:open-element-tailwind-components',
+    },
+  }),
 } as unknown as DevStyleSession;
 
 let root = '';
@@ -145,7 +149,7 @@ describe('dev first-paint sheet link under a composing island', () => {
     // One island fact: the tag maps to the shared component sheet. Before the
     // fix the single-module compile threw and this list was empty, so the DSD
     // declared no sheet and the first paint was unstyled.
-    expect(code).toContain('[["card",["/.openElement/unocss-components.current.css"]]]');
+    expect(code).toContain('[["card",["/.openElement/tailwind-components.current.css"]]]');
     // The document list still carries the provider sheet (the light/document
     // half), not the island's per-tag row: it is a shadow host.
     expect(code).toContain('__setRequestTimeStyleSheetUrls(');
@@ -227,7 +231,6 @@ describe('client build server-rendered style discovery under a composing island'
       { emit: async () => {} } as never,
       candidates,
       [],
-      undefined,
       'auto',
       [],
       () => recipe,

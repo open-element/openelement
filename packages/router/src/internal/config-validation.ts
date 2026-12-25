@@ -25,7 +25,6 @@ import {
   OPEN_ELEMENT_MIDDLEWARE_KEYS,
   OPEN_ELEMENT_STYLES_KEYS,
   OPEN_ELEMENT_TAILWIND_KEYS,
-  OPEN_ELEMENT_UNOCSS_KEYS,
 } from '../config-schema.ts';
 
 export function configError(message: string, code: string): OpenElementError {
@@ -111,7 +110,6 @@ export function assertValidUserConfig(value: unknown): asserts value is OpenElem
     i18n,
     viewTransition,
     tailwind,
-    unocss,
     speculation,
     build,
     middleware,
@@ -209,17 +207,10 @@ export function assertValidUserConfig(value: unknown): asserts value is OpenElem
   if (viewTransition !== undefined) assertBooleanKey('viewTransition', viewTransition);
   if (speculation !== undefined && typeof speculation !== 'boolean' && speculation !== 'headers')
     throw typeError('speculation', 'a boolean or "headers"', speculation);
-  for (const [name, options, keys] of [
-    ['tailwind', tailwind, OPEN_ELEMENT_TAILWIND_KEYS],
-    ['unocss', unocss, OPEN_ELEMENT_UNOCSS_KEYS],
-  ] as const) {
-    if (options === undefined || typeof options === 'boolean') continue;
-    if (!isPlainObject(options)) throw typeError(name, 'a boolean or an object', options);
-    assertKnownKeys(options, name, keys);
-    if (options.theme !== undefined) assertStringArray(`${name}.theme`, options.theme);
-    if (name === 'unocss' && options.config !== undefined) {
-      assertStringKey('unocss.config', options.config);
-    }
+  if (tailwind !== undefined && typeof tailwind !== 'boolean') {
+    if (!isPlainObject(tailwind)) throw typeError('tailwind', 'a boolean or an object', tailwind);
+    assertKnownKeys(tailwind, 'tailwind', OPEN_ELEMENT_TAILWIND_KEYS);
+    if (tailwind.theme !== undefined) assertStringArray('tailwind.theme', tailwind.theme);
   }
 
   if (build !== undefined) {

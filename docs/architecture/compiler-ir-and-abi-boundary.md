@@ -402,7 +402,7 @@ also derives runtime dependencies from imports in the shipped source.
 | Oxc parser | The compiler's strict `ParserPort` returns a TypeScript AST and TypeScript diagnostics. | DEFER until AST consumers, locations and diagnostics are evaluated |
 | TypeScript compiler API | Direct Compiler dependency; Router Native scanners consume it through `@openelement/compiler/internal/typescript` | ADOPT |
 | `@preact/signals-core` | Element devDependency imported by `internal/signal/preact-engine.ts`. The packer materializes it as a runtime dependency in `tools/release/npm-manifest-dependencies.ts`. | ADOPT behind the adapter, enforced by the ESM-only and undeclared-import artifact scan in `tools/release/check-package-artifacts.ts` |
-| PostCSS and `postcss-value-parser` | Direct Compiler dependencies; Router Native style passes consume them through `@openelement/compiler/internal/postcss` | ADOPT |
+| PostCSS | Direct Compiler dependency; Router Native style passes consume it through `@openelement/compiler/internal/postcss` | ADOPT |
 | Web Streams, Fetch/Request/Response | Platform APIs | ADOPT |
 | `@jridgewell/sourcemap-codec` | Direct Compiler dependency. `semantic-core/source-map.ts` owns source positions and segment ordering, then calls `encode` for VLQ mappings. | ADOPT for generation |
 | `@jridgewell/trace-mapping` | DevDependency of Compiler, Element and Router. Tests decode generated maps to verify source positions. | ADOPT for consumption |

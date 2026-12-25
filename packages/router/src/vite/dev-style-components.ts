@@ -128,7 +128,6 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
       // document sheet cannot reach; the enclosing DSD's shared sheet must carry
       // its utilities too.
       candidates: state.classCandidates.all(),
-      sources: new Map(),
     });
   };
   /** A change that may move the admitted candidates or the theme layer. */
@@ -151,7 +150,6 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
     async configureServer(server: ViteDevServer) {
       const resolved = await session.resolve();
       if (resolved === undefined) return;
-      session.attach(server);
       // The sheet's own endpoint: a direct `text/css` response, compiled per
       // request from the current candidate set. Registered before Vite's
       // internal middlewares, so neither the module graph nor the CSS plugin
@@ -217,7 +215,6 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
         state.classCandidates.remove(file);
         afterCandidatesMoved();
       };
-      session.onConfigurationChange(afterCandidatesMoved);
       server.watcher.on('change', (file) => {
         void onFile(file).catch((error) => {
           reportRecoveryFailure(

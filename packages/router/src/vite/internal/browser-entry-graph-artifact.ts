@@ -1,93 +1,16 @@
 /**
- * browser-entry-graph-artifact.ts — the M10-P1 browser-entry module-graph
- * artifact contract and its ONE evaluator.
+ * browser-entry-graph-artifact.ts — contract, diagnostics and lightweight
+ * evaluator for `<clientOutDir>/.vite/oe-browser-entry-graph.json`.
  *
- * - **The artifact schema** (`schemaVersion: 2`). The writer
- *    (`browser-entry-graph.ts`, mounted in the router client build) writes one
- *    deterministic, machine-path-free document under
- *    `<clientOutDir>/.vite/oe-browser-entry-graph.json`; this module owns the
- *    shape, the id normalization rule, and the serializer so the writer and
- *    the checker cannot drift.
- *
- * - **The evaluator** (`evaluateBrowserEntryGraphArtifact`). The checker
- *    verifies the schema and graph structure, recomputes the report-only
- *    diagnostics, and derives the Hono-absence verdict from the emitted facts.
- *    Missing, unsupported, malformed, incomplete or self-inconsistent
- *    evidence yields `UNPROVEN` (exit 2).
- *
- * Hard boundaries (deliberate):
- *
- * - **No `vite` import.** The standalone graph checker uses only Node builtins
- *   so it can run without the router's Vite plugin types.
- * - **No public surface.** This file is internal build plumbing; it adds no
- *   package export, no error code, and no release gate.
- * - **No embedded app-completeness claim.** The evaluator judges the
- *   artifacts it is given. Which production apps are covered is a claim of
- *   the evidence record (owner/review), not of this module; there is no
- *   hard-coded app list, no baseline, and no `--all`.
- * - **Report, never fail the build.** The writer only reads the emitted
- *   bundle. The checker separately enforces the Hono-absence verdict.
- * - **The artifact is trusted build output, not authenticated JSON.** The
- *   checker's recomputation catches writer bugs, truncated/partial captures,
- *   structural forgery of the chunk table, and non-canonical spellings that
- *   would otherwise change an exact-identity result by accident. It cannot
- *   authenticate provenance: an actor who can write the artifact can write a
- *   coherent MET document (or replace `dist/` wholesale), and no amount of
- *   self-consistency checking detects that. Trust in the artifact comes from
- *   the build/CI pipeline that produced it (commit, clean tree, exact command,
- *   artifact sha256 recorded in the evidence record), never from this schema.
- *   We do not pretend the checker verifies authenticity.
- * - **Virtual ids are decoded, never published opaque.** The bundler's `\0`
- *   namespace can embed machine paths (the style-asset graph id is
- *   base64url of an absolute sheet path). A known encoded scheme is decoded
- *   and re-anchored on the same workspace/package identity rule; an unknown or
- *   undecodable virtual id makes the capture INCOMPLETE instead of shipping an
- *   opaque id that may leak a machine path.
- *
- * @module ./browser-entry-graph-artifact.ts
+ * Internal build plumbing (no package export, no Vite import, report-only).
+ * The observer plugin (`browser-entry-graph.ts`) emits this deterministic
+ * machine-path-free artifact; `evaluateBrowserEntryGraphArtifact` verifies the
+ * emitted chunk/island structure and confirms no `hono` package module reached
+ * a browser chunk.
  */
 
-import { evaluateBrowserEntryGraphStructure } from './browser-entry-graph-artifact-evaluate.ts';
-import { parseArtifact } from './browser-entry-graph-artifact-parse.ts';
-import { deriveModuleReport } from './browser-entry-graph-artifact-summary.ts';
+import { ISLAND_ACTIVATION_PREFIX } from './ssg/document-island-catalogue.ts';
 import {
-  STYLE_ASSET_VIRTUAL_MODULE_PREFIX,
-  type BrowserEntryGraphCore,
-  type BrowserEntryGraphEvaluation,
-  type BrowserEntryGraphViolation,
-} from './browser-entry-graph-artifact-schema.ts';
-
-export {
-  AUTHORING_RELATIVE_MODULES,
-  BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
-  BROWSER_ENTRY_GRAPH_KIND,
-  BROWSER_ENTRY_GRAPH_PRODUCER,
-  BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
-  EXECUTOR_SUPPORT_RELATIVE_MODULES,
-  GENERATED_ELEMENT_RELATIVE_PREFIX,
-  LEAF_SURFACE_RELATIVE_MODULES,
-  SERVER_PRIVATE_RELATIVE_MODULES,
-  STYLE_ASSET_VIRTUAL_MODULE_PREFIX,
-} from './browser-entry-graph-artifact-schema.ts';
-export type {
-  BrowserEntryGraphApp,
-  BrowserEntryGraphArtifact,
-  BrowserEntryGraphChunk,
-  BrowserEntryGraphCore,
-  BrowserEntryGraphDiagnostics,
-  BrowserEntryGraphElement,
-  BrowserEntryGraphEntry,
-  BrowserEntryGraphEvaluation,
-  BrowserEntryGraphIncompleteArtifact,
-  BrowserEntryGraphIsland,
-  BrowserEntryGraphModule,
-  BrowserEntryGraphModuleCategory,
-  BrowserEntryGraphProducer,
-  BrowserEntryGraphUnprovenReason,
-  BrowserEntryGraphVerdict,
-  BrowserEntryGraphViolation,
-} from './browser-entry-graph-artifact-schema.ts';
-export {
   classifyBrowserEntryGraphModule,
   isBrowserEntryGraphAppRoot,
   isNormalizedBrowserEntryGraphModuleId,
@@ -95,126 +18,403 @@ export {
   isNormalizedBrowserEntryGraphVirtualModuleId,
   normalizeBrowserEntryGraphModuleId,
 } from './browser-entry-graph-artifact-identity.ts';
+
 export {
-  deriveBrowserEntryGraphDiagnostics,
-  serializeBrowserEntryGraphArtifact,
-} from './browser-entry-graph-artifact-summary.ts';
+  classifyBrowserEntryGraphModule,
+  isBrowserEntryGraphAppRoot,
+  isNormalizedBrowserEntryGraphModuleId,
+  isNormalizedBrowserEntryGraphRelativePath,
+  isNormalizedBrowserEntryGraphVirtualModuleId,
+  normalizeBrowserEntryGraphModuleId,
+};
 
-/* ────────────────────────────────────────────────────────────────────────── */
-/* The Hono-absence predicate (the browser dependency graph must not         */
-/* introduce Hono) — derived at EVALUATION time, never stored                */
-/* ────────────────────────────────────────────────────────────────────────── */
+export const BROWSER_ENTRY_GRAPH_SCHEMA_VERSION = 2;
+export const BROWSER_ENTRY_GRAPH_KIND = 'open-browser-entry-graph';
+export const BROWSER_ENTRY_GRAPH_ARTIFACT_FILE = '.vite/oe-browser-entry-graph.json';
+export const BROWSER_ENTRY_GRAPH_PRODUCER = '@openelement/router';
+export const STYLE_ASSET_VIRTUAL_MODULE_PREFIX = '\0oe-style-asset:';
 
-/** The one package the browser dependency graph must never load. */
-const HONO_PACKAGE_NAME = 'hono';
+export const VERBATIM_VIRTUAL_MODULES: ReadonlySet<string> = new Set([
+  '\0empty-preact-rts',
+  '\0oe-tailwind-components.js',
+]);
+export const VIRTUAL_PLAIN_ID: RegExp = /^[A-Za-z0-9_.:-]+$/u;
+export const VIRTUAL_HELPER_ROOTS: readonly string[] = ['\0vite/', '\0rolldown/'];
+export const STYLE_SCOPE_TAG: RegExp = /^[a-z][a-z0-9._-]*$/u;
 
-/**
- * The path payload of a module id that CAN denote an installed package: the id
- * itself, or the decoded file payload of the style-asset virtual id (the only
- * `\0` scheme whose body is a placeable path). Every other virtual id is
- * plugin-namespaced and names no package, so it can never be the `hono`
- * package.
- */
-function honoCandidatePath(moduleId: string): string | null {
-  if (!moduleId.startsWith('\0')) return moduleId;
-  if (!moduleId.startsWith(STYLE_ASSET_VIRTUAL_MODULE_PREFIX)) return null;
-  const body = moduleId.slice(STYLE_ASSET_VIRTUAL_MODULE_PREFIX.length);
-  if (!body.startsWith('file:')) return null;
-  const key = body.slice('file:'.length);
-  const separator = key.indexOf('\0');
-  const filePath = separator === -1 ? key : key.slice(0, separator);
-  return filePath === '' ? null : filePath;
+export const EXECUTOR_SUPPORT_RELATIVE_MODULES = [
+  'src/internal/compiled/runtime/parts.ts',
+  'src/internal/compiled/runtime/blocks.ts',
+  'src/internal/compiled/runtime/props.ts',
+  'src/internal/compiled/runtime/revive.ts',
+  'src/internal/compiled/runtime/error-boundary.ts',
+  'src/internal/compiled/runtime/pre-upgrade-capture.ts',
+  'src/internal/compiled/runtime/hydrate-recovery.ts',
+  'src/internal/compiled/runtime/blocks-seam.ts',
+] as const;
+
+export const SERVER_PRIVATE_RELATIVE_MODULES = [
+  'src/internal/compiled/serializer/serialize-program.ts',
+  'src/internal/compiled/server/index.ts',
+  'src/internal/compiled/server/shared.ts',
+] as const;
+
+export const AUTHORING_RELATIVE_MODULES = [
+  'src/index.ts',
+  'src/client-only.ts',
+  'src/no-blocks.ts',
+  'src/base.ts',
+  'src/open-element.ts',
+  'src/open-element-implementation.ts',
+] as const;
+
+export const LEAF_SURFACE_RELATIVE_MODULES = [
+  'src/internal/compiled/runtime.ts',
+  'src/internal/compiled/runtime/recipe.ts',
+  'src/internal/compiled/runtime/values.ts',
+  'src/internal/compiled/runtime/bindings.ts',
+  'src/internal/compiled/runtime/markers.ts',
+  'src/internal/compiled/runtime/claim-invariants.ts',
+  'src/internal/compiled/runtime/claim-markers.ts',
+  'src/internal/compiled/runtime/lineage.ts',
+  'src/internal/compiled/runtime/observability.ts',
+  'src/internal/compiled/runtime/static-sibling-ranges.ts',
+  'src/internal/compiled/runtime/list-key.ts',
+  'src/internal/compiled/lifetime-scope.ts',
+] as const;
+
+export const GENERATED_ELEMENT_RELATIVE_PREFIX = 'src/internal/compiled/generated-element/';
+
+export type BrowserEntryGraphModuleCategory =
+  | 'executorSupport'
+  | 'serverPrivate'
+  | 'authoring'
+  | 'leafSurface';
+
+export interface BrowserEntryGraphModule {
+  id: string;
+  renderedLength: number;
 }
 
-/**
- * The package a normalized module id belongs to, or `null` when the id names no
- * installed package.
- *
- * Two spellings can name one, and only these two — everything else is a
- * workspace-relative path or a virtual id:
- *
- * - `pkg:<name>` / `pkg:<name>/<path>` (the nearest-manifest spelling);
- * - a path with a `node_modules` SEGMENT, taking the LAST one, so a nested
- *   install and the pnpm virtual store (`node_modules/.pnpm/hono@5.0.0/
- *   node_modules/hono/…`) both resolve to the real package.
- *
- * The name is read as a package NAME (one segment, or two for a scoped
- * `@scope/name`), never by substring: `@hono/vite-dev-server`,
- * `some-hono-helper` and `src/hono-adapter.ts` are all
- * different owners of the letters `hono`.
- */
-function owningPackageOf(path: string): string | null {
-  if (path.startsWith('pkg:')) {
-    const segments = path.slice('pkg:'.length).split('/');
-    const head = segments[0];
-    if (head === undefined || head === '') return null;
-    return head.startsWith('@') ? `${head}/${segments[1] ?? ''}` : head;
+export interface BrowserEntryGraphChunk {
+  file: string;
+  isEntry: boolean;
+  isDynamicEntry: boolean;
+  facadeModuleId: string | null;
+  imports: string[];
+  dynamicImports: string[];
+  implicitlyLoadedBefore: string[];
+  modules: BrowserEntryGraphModule[];
+}
+
+export interface BrowserEntryGraphIsland {
+  tag: string;
+  specifier: string;
+  moduleId: string;
+  strategy: string;
+  chunkFile: string;
+  activationChunkFile?: string;
+}
+
+export interface BrowserEntryGraphDiagnostics {
+  executorSupport: string[];
+  serverPrivate: string[];
+  authoring: string[];
+  leafSurface: string[];
+}
+
+export interface BrowserEntryGraphViolation {
+  moduleId: string;
+  chunkFile: string;
+  islands: string[];
+}
+
+export interface BrowserEntryGraphApp {
+  root: string;
+  outDir: string;
+  base: string;
+}
+
+export interface BrowserEntryGraphElement {
+  packageRoot: string;
+  version: string;
+}
+
+export interface BrowserEntryGraphEntry {
+  moduleId: string;
+  chunkFile: string;
+}
+
+export interface BrowserEntryGraphProducer {
+  package: string;
+  version: string;
+}
+
+export interface BrowserEntryGraphCore {
+  schemaVersion: typeof BROWSER_ENTRY_GRAPH_SCHEMA_VERSION;
+  kind: typeof BROWSER_ENTRY_GRAPH_KIND;
+  status: 'complete';
+  producer: BrowserEntryGraphProducer;
+  app: BrowserEntryGraphApp;
+  element: BrowserEntryGraphElement;
+  entry: BrowserEntryGraphEntry;
+  islands: BrowserEntryGraphIsland[];
+  chunks: BrowserEntryGraphChunk[];
+  parsedModuleIds: string[];
+}
+
+export interface BrowserEntryGraphArtifact extends BrowserEntryGraphCore {
+  diagnostics: BrowserEntryGraphDiagnostics;
+}
+
+export interface BrowserEntryGraphIncompleteArtifact {
+  schemaVersion: typeof BROWSER_ENTRY_GRAPH_SCHEMA_VERSION;
+  kind: typeof BROWSER_ENTRY_GRAPH_KIND;
+  status: 'incomplete';
+  reason: string;
+  diagnostics: string[];
+}
+
+export type BrowserEntryGraphVerdict = 'MET' | 'VIOLATED' | 'UNPROVEN';
+
+export interface BrowserEntryGraphEvaluation {
+  verdict: BrowserEntryGraphVerdict;
+  reason: string | null;
+  detail: string | null;
+  honoViolations: BrowserEntryGraphViolation[];
+  parsedOnlyHonoResidues: string[];
+  diagnostics: BrowserEntryGraphDiagnostics;
+  loadedModuleCount: number;
+  chunkCount: number;
+  islandCount: number;
+}
+
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function sortedUnique(values: Iterable<string>): string[] {
+  return [...new Set(values)].sort(compareStrings);
+}
+
+function reachableChunkFiles(
+  byFile: ReadonlyMap<string, BrowserEntryGraphChunk>,
+  ...roots: string[]
+): Set<string> {
+  const reached = new Set<string>();
+  const pending = [...roots];
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    if (reached.has(file)) continue;
+    reached.add(file);
+    const chunk = byFile.get(file);
+    if (chunk === undefined) continue;
+    pending.push(...chunk.imports, ...chunk.dynamicImports, ...chunk.implicitlyLoadedBefore);
   }
-  const segments = path.split('/');
-  let lastNodeModules = -1;
-  for (let index = segments.length - 1; index >= 0; index--) {
-    if (segments[index] === 'node_modules') {
-      lastNodeModules = index;
-      break;
+  return reached;
+}
+
+function renderedReachableModules(core: BrowserEntryGraphCore): {
+  chunksByFile: Map<string, BrowserEntryGraphChunk>;
+  loadedByModule: Map<string, string>;
+} {
+  const chunksByFile = new Map(core.chunks.map((chunk) => [chunk.file, chunk]));
+  const reachable = reachableChunkFiles(
+    chunksByFile,
+    core.entry.chunkFile,
+    ...core.islands.flatMap(({ activationChunkFile }) => activationChunkFile ?? []),
+  );
+  const loadedByModule = new Map<string, string>();
+  for (const chunk of core.chunks) {
+    if (!reachable.has(chunk.file)) continue;
+    for (const module of chunk.modules) {
+      if (module.renderedLength <= 0) continue;
+      loadedByModule.set(module.id, chunk.file);
     }
   }
-  if (lastNodeModules === -1) return null;
-  const head = segments[lastNodeModules + 1];
-  if (head === undefined || head === '') return null;
-  return head.startsWith('@') ? `${head}/${segments[lastNodeModules + 2] ?? ''}` : head;
+  return { chunksByFile, loadedByModule };
 }
 
-/**
- * Does this normalized artifact module id denote a module OF THE `hono`
- * PACKAGE? Exact package identity only — never a substring, never a suffix,
- * never `@hono/*`.
- */
-export function isHonoBrowserEntryGraphModuleId(moduleId: unknown): boolean {
-  if (typeof moduleId !== 'string' || moduleId === '') return false;
-  const path = honoCandidatePath(moduleId);
-  if (path === null) return false;
-  return owningPackageOf(path) === HONO_PACKAGE_NAME;
-}
-
-/** The Hono modules used for the verdict and the parsed-only report. */
-export interface BrowserEntryGraphHonoReport {
-  /** Hono modules RENDERED into a chunk the browser can reach (gating). */
-  loadedViolations: BrowserEntryGraphViolation[];
-  /** Hono modules the build parsed but rendered into no reachable chunk. */
-  parsedOnlyResidues: string[];
-}
-
-/**
- * Recompute the Hono predicate from a structurally valid core, using the same
- * reachability and "rendered" rules as the diagnostics (`renderedLength > 0` in
- * a chunk reachable from the entry or an island activation root over
- * `imports`, `dynamicImports` AND `implicitlyLoadedBefore` edges).
- */
-export function deriveBrowserEntryGraphHonoReport(
+/** Derive the report-only diagnostics shared by the writer and evaluator. */
+export function deriveBrowserEntryGraphDiagnostics(
   core: BrowserEntryGraphCore,
-): BrowserEntryGraphHonoReport {
-  const { loadedViolations, parsedOnlyResidues } = deriveModuleReport(
-    core,
-    isHonoBrowserEntryGraphModuleId,
-  );
-  return { loadedViolations, parsedOnlyResidues };
+): BrowserEntryGraphDiagnostics {
+  const { loadedByModule } = renderedReachableModules(core);
+  const diagnostics: BrowserEntryGraphDiagnostics = {
+    executorSupport: [],
+    serverPrivate: [],
+    authoring: [],
+    leafSurface: [],
+  };
+  for (const moduleId of loadedByModule.keys()) {
+    const category = classifyBrowserEntryGraphModule(moduleId, core.element.packageRoot);
+    if (category !== null) diagnostics[category].push(moduleId);
+  }
+  return {
+    executorSupport: sortedUnique(diagnostics.executorSupport),
+    serverPrivate: sortedUnique(diagnostics.serverPrivate),
+    authoring: sortedUnique(diagnostics.authoring),
+    leafSurface: sortedUnique(diagnostics.leafSurface),
+  };
 }
 
-/**
- * Verify the graph before evaluating Hono reachability. A valid graph with
- * reachable rendered Hono is VIOLATED (exit 1). Parsed-only Hono modules are
- * listed in the report and do not affect the verdict.
- */
-export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryGraphEvaluation {
-  const parsed = parseArtifact(value);
-  if (!parsed.ok) return parsed.evaluation;
-  const evaluation = evaluateBrowserEntryGraphStructure(parsed.artifact);
-  if (evaluation.verdict === 'UNPROVEN') return evaluation;
-  const hono = deriveBrowserEntryGraphHonoReport(parsed.artifact);
+/** Serialize an artifact deterministically (stable JSON, trailing newline). */
+export function serializeBrowserEntryGraphArtifact(
+  artifact: BrowserEntryGraphArtifact | BrowserEntryGraphIncompleteArtifact,
+): string {
+  return `${JSON.stringify(artifact, null, 2)}\n`;
+}
+
+function owningPackageOf(moduleId: string): string | null {
+  let path: string = moduleId;
+  if (moduleId.startsWith('\0')) {
+    if (!moduleId.startsWith(STYLE_ASSET_VIRTUAL_MODULE_PREFIX)) return null;
+    const body = moduleId.slice(STYLE_ASSET_VIRTUAL_MODULE_PREFIX.length);
+    if (!body.startsWith('file:')) return null;
+    path = body.slice('file:'.length).split('\0', 1)[0] ?? '';
+    if (path === '') return null;
+  }
+  if (path.startsWith('pkg:')) {
+    const [head, second] = path.slice('pkg:'.length).split('/');
+    if (!head) return null;
+    return head.startsWith('@') ? `${head}/${second ?? ''}` : head;
+  }
+  const segments = path.split('/');
+  const idx = segments.lastIndexOf('node_modules');
+  if (idx === -1) return null;
+  const head = segments[idx + 1];
+  if (!head) return null;
+  return head.startsWith('@') ? `${head}/${segments[idx + 2] ?? ''}` : head;
+}
+
+function isHonoModuleId(moduleId: string): boolean {
+  return owningPackageOf(moduleId) === 'hono';
+}
+
+function unproven(reason: string, detail: string): BrowserEntryGraphEvaluation {
   return {
-    ...evaluation,
-    verdict: hono.loadedViolations.length > 0 ? 'VIOLATED' : evaluation.verdict,
-    honoViolations: hono.loadedViolations,
-    parsedOnlyHonoResidues: hono.parsedOnlyResidues,
+    verdict: 'UNPROVEN',
+    reason,
+    detail,
+    honoViolations: [],
+    parsedOnlyHonoResidues: [],
+    diagnostics: { executorSupport: [], serverPrivate: [], authoring: [], leafSurface: [] },
+    loadedModuleCount: 0,
+    chunkCount: 0,
+    islandCount: 0,
+  };
+}
+
+function isArtifactObject(value: unknown): value is BrowserEntryGraphArtifact {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const rec = value as Record<string, unknown>;
+  return (
+    rec.schemaVersion === BROWSER_ENTRY_GRAPH_SCHEMA_VERSION &&
+    rec.kind === BROWSER_ENTRY_GRAPH_KIND &&
+    rec.status === 'complete' &&
+    typeof rec.entry === 'object' &&
+    rec.entry !== null &&
+    Array.isArray(rec.chunks) &&
+    Array.isArray(rec.islands) &&
+    Array.isArray(rec.parsedModuleIds) &&
+    typeof rec.element === 'object' &&
+    rec.element !== null
+  );
+}
+
+/** Verify an emitted browser-entry graph artifact and check Hono absence. */
+export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryGraphEvaluation {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return unproven('artifact-not-an-object', 'the artifact is not a JSON object');
+  }
+  const rec = value as Record<string, unknown>;
+  if (rec.schemaVersion !== BROWSER_ENTRY_GRAPH_SCHEMA_VERSION) {
+    return unproven(
+      'unsupported-schema-version',
+      `unsupported schemaVersion (expected ${BROWSER_ENTRY_GRAPH_SCHEMA_VERSION})`,
+    );
+  }
+  if (rec.kind !== BROWSER_ENTRY_GRAPH_KIND) {
+    return unproven('foreign-kind', `expected kind "${BROWSER_ENTRY_GRAPH_KIND}"`);
+  }
+  if (rec.status === 'incomplete') {
+    return unproven('artifact-incomplete', `artifact is incomplete: ${String(rec.reason ?? '')}`);
+  }
+  if (!isArtifactObject(value)) {
+    return unproven('malformed-artifact', 'artifact is missing required graph fields');
+  }
+
+  const chunksByFile = new Map(value.chunks.map((chunk) => [chunk.file, chunk]));
+  const entryChunk = chunksByFile.get(value.entry.chunkFile);
+  if (entryChunk === undefined || !entryChunk.isEntry) {
+    return unproven('entry-chunk-missing', `entry chunk "${value.entry.chunkFile}" is missing`);
+  }
+  if (entryChunk.facadeModuleId !== value.entry.moduleId) {
+    return unproven('entry-facade-mismatch', 'entry chunk facade does not match entry.moduleId');
+  }
+
+  const activationRoots = value.islands.flatMap(({ activationChunkFile }) =>
+    activationChunkFile ? [activationChunkFile] : [],
+  );
+  const reachable = reachableChunkFiles(chunksByFile, value.entry.chunkFile, ...activationRoots);
+  for (const chunk of value.chunks) {
+    if (!reachable.has(chunk.file)) {
+      return unproven('chunk-unreachable', `chunk "${chunk.file}" is unreachable`);
+    }
+    for (const ref of [
+      ...chunk.imports,
+      ...chunk.dynamicImports,
+      ...chunk.implicitlyLoadedBefore,
+    ]) {
+      if (!chunksByFile.has(ref)) {
+        return unproven('chunk-reference-dangling', `dangling chunk reference "${ref}"`);
+      }
+    }
+  }
+
+  for (const island of value.islands) {
+    const chunk = chunksByFile.get(island.chunkFile);
+    const rendered = chunk?.modules.find((m) => m.id === island.moduleId)?.renderedLength ?? 0;
+    const activation = island.activationChunkFile;
+    const activationChunk = activation ? chunksByFile.get(activation) : undefined;
+    const reachesIsland =
+      activation === undefined ||
+      (activationChunk?.isEntry === true &&
+        activationChunk.facadeModuleId?.startsWith(`\0${ISLAND_ACTIVATION_PREFIX}`) === true &&
+        reachableChunkFiles(chunksByFile, activation).has(island.chunkFile));
+    if (!reachesIsland || rendered <= 0) {
+      return unproven('island-attribution-unsure', `unproven island "${island.tag}"`);
+    }
+  }
+
+  const diagnostics = deriveBrowserEntryGraphDiagnostics(value);
+  const { loadedByModule } = renderedReachableModules(value);
+  const honoIds = [...loadedByModule.keys()].filter(isHonoModuleId).sort(compareStrings);
+  const parsedOnlyHonoResidues = sortedUnique(
+    value.parsedModuleIds.filter((id) => !loadedByModule.has(id) && isHonoModuleId(id)),
+  );
+  const honoViolations: BrowserEntryGraphViolation[] = honoIds.map((moduleId) => {
+    const chunkFile = loadedByModule.get(moduleId)!;
+    const islands = value.islands
+      .filter((island) =>
+        reachableChunkFiles(chunksByFile, island.activationChunkFile ?? island.chunkFile).has(
+          chunkFile,
+        ),
+      )
+      .map((island) => island.tag)
+      .sort(compareStrings);
+    return { moduleId, chunkFile, islands };
+  });
+
+  return {
+    verdict: honoViolations.length > 0 ? 'VIOLATED' : 'MET',
+    reason: null,
+    detail: null,
+    honoViolations,
+    parsedOnlyHonoResidues,
+    diagnostics,
+    loadedModuleCount: loadedByModule.size,
+    chunkCount: value.chunks.length,
+    islandCount: value.islands.length,
   };
 }

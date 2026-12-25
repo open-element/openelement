@@ -30,7 +30,6 @@ export function createTailwindProvider(root: string, plan: ResolvedStyleSelectio
     documentDelivery: 'graph-entry',
     componentSheetSpecifier: COMPONENT_SHEET_SPECIFIER,
     documentSheetModule: tailwindEntryPath(root),
-    watchFiles: [],
     async compileComponents({ candidates }) {
       if (candidates.length === 0) return '';
       return await compileComponentStyleSheet(root, plan, candidates);

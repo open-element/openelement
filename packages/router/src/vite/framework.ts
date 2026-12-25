@@ -1,6 +1,6 @@
 /** Adapter-owned framework, build, content, and routing contracts. */
 import type { FrameworkOptions as ElementFrameworkOptions } from '@openelement/element';
-import type { TailwindOptions, UnocssOptions } from '../config.ts';
+import type { TailwindOptions } from '../config.ts';
 import type { CriticalAssetsOptions } from './internal/ssg/critical-assets.ts';
 
 export type {
@@ -38,17 +38,12 @@ export type FrameworkOptions = ElementFrameworkOptions & {
   criticalAssets?: CriticalAssetsOptions;
   i18n?: OpenElementI18nOptions;
   /**
-   * Set `true` or `{ theme }` to enable Tailwind. Leave `unocss` unset or `false`.
-   * If both keys are omitted, Tailwind runs only when a component package
-   * supplies style sources or requires compilation.
+   * Set `true` or `{ theme }` to enable Tailwind. If omitted, Tailwind runs
+   * only when a component package supplies style sources or requires
+   * compilation. Setting `false` disables automatic compilation; the build
+   * then fails if a package requires it.
    */
   tailwind?: boolean | TailwindOptions;
-  /**
-   * Set `true` or `{ config, theme }` to enable UnoCSS. Leave `tailwind` unset
-   * or `false`. With neither engine enabled, `false` on either key disables
-   * automatic compilation. The build then fails if a package requires it.
-   */
-  unocss?: boolean | UnocssOptions;
 };
 
 // Local declarations keep router plugin augmentation separate from the protocol.

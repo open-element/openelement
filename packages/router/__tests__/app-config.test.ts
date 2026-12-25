@@ -19,7 +19,6 @@ import { join } from 'node:path';
 import { OpenElementError } from '@openelement/element';
 
 import { resolveStylePlan } from '../src/vite/internal/style-plan.ts';
-import { PresetErrorCode } from '../src/internal/error-codes.ts';
 import { serializeHeadExtras } from '../src/vite/head-injection.ts';
 import { assertNoRenamedInlineKeys, resolveAppConfig } from '../src/vite/app-config.ts';
 import {
@@ -88,7 +87,6 @@ test('defineConfig: identity helper, accepted key set is the documented surface'
     'i18n',
     'viewTransition',
     'tailwind',
-    'unocss',
     'speculation',
     'build',
     'middleware',
@@ -207,7 +205,6 @@ test('app config: unknown top-level and nested keys fail closed', () => {
     [{ layout: { import: './x.tsx', props: {}, tagName: 'x-y' } }, 'tagName'],
     [{ styles: { token: 'x.css' } }, 'token'],
     [{ tailwind: { config: 'wrong.ts' } }, 'config'],
-    [{ unocss: { themes: [] } }, 'themes'],
     [{ i18n: { locale: ['en'] } }, 'locale'],
     [{ build: { manifestBudgets: {} } }, 'manifestBudgets'],
     [{ middleware: { corsOrigins: ['https://a'] } }, 'corsOrigins'],
@@ -271,24 +268,21 @@ test('app config: the retired lit renderer fails with an explicit migration erro
 
 test('app config preserves explicit style switches through provider selection', async () => {
   await withApp(({ root }) => {
-    const plan = (tailwind: boolean, unocss: boolean) => {
+    const plan = (tailwind: boolean) => {
       const { options } = resolveAppConfig({
         root,
         configFile: configFileIn(root),
-        importedConfig: defineConfig({ tailwind, unocss }),
+        importedConfig: defineConfig({ tailwind }),
       });
-      expect(options).toMatchObject({ tailwind, unocss });
+      expect(options).toMatchObject({ tailwind });
       return resolveStylePlan({
         root,
         tailwind: options.tailwind,
-        unocss: options.unocss,
         declarations: [],
       });
     };
-    expect(plan(false, false)).toBeUndefined();
-    expect(plan(false, true)?.provider).toBe('unocss');
-    expect(plan(true, false)?.provider).toBe('tailwind');
-    expect(errorCodeOf(() => plan(true, true))).toBe(PresetErrorCode.STYLE_PROVIDER_CONFLICT);
+    expect(plan(false)).toBeUndefined();
+    expect(plan(true)?.provider).toBe('tailwind');
   });
 });
 
@@ -317,10 +311,7 @@ test('app config: type violations fail closed with the offending key named', () 
     { build: { manifestBudget: { islandKB: 'big' } } },
     { styles: { tokens: 42 } },
     { tailwind: 'false' },
-    { unocss: null },
     { tailwind: { theme: 'app.css' } },
-    { unocss: { theme: [42] } },
-    { unocss: { config: '' } },
     { middleware: { corsOrigin: [1, 2] } },
     { middleware: { corsOrigin: 42 } },
   ];

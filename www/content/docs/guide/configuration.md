@@ -81,7 +81,7 @@ In the starter, Tailwind compiles separate stylesheets for the document and serv
 
 A client-only shadow component has no DSD template and does not receive the shared utility sheet automatically. Declare its own CSS file in `styles`, as `live-timer` does. See [Styling](/guide/styling).
 
-Enable one style engine at a time. If you omit both keys, Tailwind runs only when a component package your app uses declares style sources or a compilation requirement in `openElement.tailwind`. Package `sources` resolve relative to the package. The build deduplicates files and loads package styles before your theme. An explicit `false` disables automatic compilation when no other engine is enabled. The build then fails if a package declares `required: true`.
+If you omit `tailwind`, Tailwind runs only when a component package your app uses declares style sources or a compilation requirement in `openElement.tailwind`. Package `sources` resolve relative to the package. The build deduplicates files and loads package styles before your theme. Setting `tailwind: false` disables automatic compilation; the build then fails if a package declares `required: true`. Other CSS Vite plugins (such as UnoCSS) can be mounted directly in `vite.config.ts`.
 
 The config file accepts the following keys. Unknown keys produce an error.
 
@@ -92,7 +92,6 @@ The config file accepts the following keys. Unknown keys produce an error.
 - `head` — the structured document-head channel: `title`, `description`, `lang`, `favicon`, `ogImage`, `stylesheets: string[]` and `scripts: { src, defer?, crossOrigin?, integrity? }[]`. `lang` sets `<html lang>` and defaults to `en`; when `i18n` is configured, the locale derived from the request path overrides it (ADR-0172).
 - `styles` — `{ tokens }` to point the token convention at another file.
 - `tailwind` accepts a boolean or `{ theme: ['app/styles/theme.css'] }`. Set it to `true` for the default theme and package-declared sources.
-- `unocss` accepts a boolean or `{ config: 'uno.config.ts', theme: ['app/styles/tokens.css'] }`. Both fields are optional. Use plain CSS for the theme files.
 - `i18n` — `{ locales, defaultLocale }`; the build expands every route under each additional locale prefix.
 - `viewTransition` — boolean (default `true`).
   This `viewTransition` is the BUILD-side switch (whether client navigation carries the View Transition meta). It is a different knob from the client router's `viewTransitions` option (`createRouter`, default off) — the switch that wraps each navigation's render in `document.startViewTransition` and stays opt-in for the input-suppression reasons its JSDoc records.

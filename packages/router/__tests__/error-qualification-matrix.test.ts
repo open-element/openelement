@@ -17,7 +17,6 @@
  * │ scan: buildStart wrapper              │ ROUTE_SCAN_ERROR                          │ plugin-scanners.ts createBuildStartHook     │
  * │ ssg: routeInfo missing/empty, no app, │ OE_SSG_*                                  │ ssg-render.ts ssgRender                     │
  * │      static non-200                   │                                           │                                             │
- * │ recovery: style configuration reload  │ OE_PRESET_UNOCSS_CONFIG_UNLOADABLE        │ dev-style-session.ts rebuild                │
  * │ recovery: descriptor rescan           │ OE_ROUTE_SCAN_* (the cause's code)        │ plugin-watch.ts rescan queue                │
  * └───────────────────────────────────────┴───────────────────────────────────────────┴─────────────────────────────────────────────┘
  *
@@ -39,7 +38,6 @@ import { dirname, join } from 'node:path';
 import { statSync } from 'node:fs';
 import { afterAll, expect, test, vi, type MockInstance } from 'vitest';
 import type { RouteEntry } from '@openelement/protocol/framework';
-import type { ViteDevServer } from 'vite';
 import { OpenElementError } from '@openelement/element/authoring';
 import { createClassCandidateRegistry } from '@openelement/compiler';
 import { DIAGNOSTIC_REPORT_FORMAT, type DiagnosticReport } from '@openelement/protocol/diagnostics';
@@ -69,10 +67,7 @@ import {
   type SsrBundle,
 } from '../src/vite/internal/ssg/index.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
-import { createDevStyleSession } from '../src/vite/internal/dev-style-session.ts';
 import { collectShadowClassCandidates } from '../src/vite/internal/collect-shadow-candidates.ts';
-import { OpenElementBuildContext } from '../src/vite/build-context.ts';
-import type { OpenPluginState } from '../src/vite/plugin-config.ts';
 import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
@@ -533,64 +528,6 @@ test('matrix · ssg: static non-200 routes reach, code, and write no failed page
 });
 
 // ─── §3 The dev recovery class ───────────────────────────────────────
-
-test('matrix · recovery: a style configuration reload failure keeps serving and reports by code', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'oe-matrix-style-recovery-'));
-  tempRoots.push(root);
-  await write(root, 'uno.config.ts', 'export default {};\n');
-  // The engine resolves from the APPLICATION's tree — link the router dev
-  // dependency's install so the session builds against the real peer.
-  await mkdir(join(root, 'node_modules'), { recursive: true });
-  await symlink(
-    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'unocss'),
-    join(root, 'node_modules', 'unocss'),
-  );
-
-  const state = {
-    ctx: new OpenElementBuildContext({}),
-    resolvedOptions: { tailwind: undefined, unocss: true },
-    classCandidates: createClassCandidateRegistry(),
-  } as unknown as OpenPluginState;
-  const session = createDevStyleSession(state);
-  session.setRoot(root);
-  const serving = await session.resolve();
-  expect(serving?.provider.id, 'the session preconditions: a live unocss engine').toEqual('unocss');
-
-  const watcher = new EventEmitter();
-  (watcher as EventEmitter & { add: () => void }).add = () => {};
-  // attach() only touches server.watcher — the session needs no live dev server.
-  session.attach({ watcher } as unknown as ViteDevServer);
-
-  // Break the configuration, then move the watched input: the reload fails,
-  // and the handled failure is the operator's ONLY signal.
-  await write(root, 'uno.config.ts', 'throw new Error("matrix broken uno config");\n');
-  resetBuildExitRecords();
-  const capture = captureConsoleError();
-  watcher.emit('change', join(root, 'uno.config.ts'));
-  try {
-    await waitFor(
-      () => capture.lines.some((line) => line.includes('previously loaded configuration')),
-      'the recovery report naming the safe state',
-    );
-  } finally {
-    capture.spy.mockRestore();
-  }
-  const report = capture.lines.find((line) => line.includes('previously loaded configuration'))!;
-  expect(report, 'the recovery report names the failure per the envelope (#1612)').toContain(
-    '[OE_PRESET_UNOCSS_CONFIG_UNLOADABLE]',
-  );
-  expect(session.current(), 'SAFE STATE: the previous integration keeps serving').toBe(serving);
-
-  // Recovery without a restart: a fixed configuration rebuilds on the next
-  // change — the failure never poisoned the session.
-  await write(root, 'uno.config.ts', 'export default {};\n');
-  watcher.emit('change', join(root, 'uno.config.ts'));
-  await waitFor(
-    () => session.current() !== undefined && session.current() !== serving,
-    'the rebuilt integration',
-  );
-  expect(session.current()).not.toBe(serving);
-});
 
 test('matrix · recovery: a failed dev rescan keeps the last good entry and never poisons the queue', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'oe-matrix-rescan-'));
