@@ -47,6 +47,8 @@
  * the partials in place, after this declaration. */
 @layer properties, theme, base, components, utilities;
 
+@import '@openelement/oros/highlight.css';
+@import '@openelement/ui/site-header.css';
 @import './site-chrome/01-shell.css';
 @import './site-chrome/02-home.css';
 @import './site-chrome/03-product-window.css';

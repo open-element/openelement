@@ -169,7 +169,7 @@ export async function prepareClientBuild(
   // sees another build's facts.
   const shadowCandidateRegistry = createClassCandidateRegistry();
   const componentSheetCandidates = (): readonly string[] =>
-    stylePlan ? shadowCandidateRegistry.all() : [];
+    stylePlan ? shadowCandidateRegistry.allShadow() : [];
   /**
    * The style engine this build selected, its plugins and its emission
    * records. Constructed once the plan exists; an unselected engine is never

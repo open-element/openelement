@@ -80,7 +80,15 @@ If port 5173 is busy, use the URL printed by Vite. If dependency installation fa
 
 ## Understand the project
 
-A route decides **when to produce HTML**. An island decides **when a component becomes interactive**. The starter shares `app/layout.tsx` across pages and demonstrates both decisions.
+A route decides **when to produce HTML**. An island decides **when a component becomes interactive**. Most pages fit into three progressive tiers:
+
+| Tier | Stack | When to choose it |
+| --- | --- | --- |
+| **0 JS HTML** | Router + Oros | Content pages, docs, marketing routes, and Markdown collections that need no client script. |
+| **Light islands** | Lit (`T0` / `@openelement/router/lit` `T2` DSD) & standard Web Components | Small progressive-enhancement leaves or third-party components (such as Web Awesome) without compiler coupling. |
+| **Compiled DSD & UI** | Element (`T3`) + `@openelement/ui` | Stateful interactive components with signals, Declarative Shadow DOM SSR, and accessible primitives. |
+
+The starter shares `app/layout.tsx` across pages and demonstrates how routes and islands combine.
 
 | Open | Look in | What happens in production |
 | --- | --- | --- |

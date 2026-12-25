@@ -848,6 +848,16 @@ test.each(ENGINE_FACTORIES)(
       } finally {
         writeFileSync(CARD_CSS_PATH, cardCss, 'utf8');
         writeFileSync(LIGHT_CARD_CSS_PATH, lightCss, 'utf8');
+        await expect
+          .poll(
+            async () => {
+              const doc = await fetchDocument(handle);
+              const href = await cardResourceUrl(handle, doc);
+              return (await fetchResource(handle, href)).body;
+            },
+            { timeout: 10_000 },
+          )
+          .toContain('rgb(11, 22, 33)');
       }
     }
   },

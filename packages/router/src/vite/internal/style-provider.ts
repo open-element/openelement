@@ -7,8 +7,12 @@
  */
 
 import type { Plugin } from 'vite';
+import {
+  COMPONENT_SHEET_SPECIFIER,
+  compileComponentStyleSheet,
+  tailwindEntryPath,
+} from '../tailwind.ts';
 import type { SheetFileNameRecord } from './generated-sheets.ts';
-import { createTailwindProvider } from './providers/tailwind.ts';
 import type { ResolvedStyleSelection, StyleProviderId } from './style-plan.ts';
 
 /**
@@ -80,6 +84,20 @@ export interface StyleIntegrationInput {
    * sheet reaches.
    */
   componentSheetCandidates(): readonly string[];
+}
+
+function createTailwindProvider(root: string, plan: ResolvedStyleSelection): StyleProvider {
+  return {
+    id: 'tailwind',
+    dialects: ['tailwind4'],
+    documentDelivery: 'graph-entry',
+    componentSheetSpecifier: COMPONENT_SHEET_SPECIFIER,
+    documentSheetModule: tailwindEntryPath(root),
+    async compileComponents({ candidates }) {
+      if (candidates.length === 0) return '';
+      return await compileComponentStyleSheet(root, plan, candidates);
+    },
+  };
 }
 
 /** Assemble the selected Tailwind integration for a build or dev server. */

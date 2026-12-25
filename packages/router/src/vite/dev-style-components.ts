@@ -122,7 +122,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
         candidates: state.classCandidates,
       });
     }
-    const candidates = state.classCandidates.all();
+    const candidates = state.classCandidates.allShadow();
     const candidatesKey = candidates.join('\n');
     if (
       cachedCss !== undefined &&

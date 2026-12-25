@@ -64,21 +64,7 @@ export interface DeclaredStyleSource {
   readonly sources: readonly string[];
 }
 
-/** What one engine's support is a fact of. */
-interface ProviderSupport {
-  /** The dialects this provider implements for admitted components. */
-  readonly dialects: readonly StyleDialect[];
-  /** The declaration key that selects it, for diagnostics. */
-  readonly declarationKey: 'tailwind';
-}
-
-/**
- * The provider support table. Tailwind implements `tailwind4` because it IS
- * that language.
- */
-export const STYLE_PROVIDER_SUPPORT: Readonly<Record<StyleProviderId, ProviderSupport>> = {
-  tailwind: { dialects: ['tailwind4'], declarationKey: 'tailwind' },
-};
+const SUPPORTED_DIALECT: StyleDialect = 'tailwind4';
 
 /**
  * The resolved plan: the facts every channel reads. The field set is the
@@ -136,13 +122,6 @@ function sourceIdentity(path: string): string {
   }
 }
 
-/** The provider an application's own declaration selects, or undefined. */
-function declaredProvider(
-  tailwind: boolean | TailwindOptions | undefined,
-): StyleProviderId | undefined {
-  return tailwind !== undefined && tailwind !== false ? 'tailwind' : undefined;
-}
-
 /**
  * Resolve the style pipeline for one build or dev server.
  *
@@ -176,7 +155,8 @@ export function resolveStylePlan(input: {
     .map(({ entry }) => entry);
   const required = declared.filter((entry) => entry.required);
   const offered = declared.some((entry) => entry.required || entry.sources.length > 0);
-  const selected = declaredProvider(input.tailwind);
+  const selected =
+    input.tailwind !== undefined && input.tailwind !== false ? ('tailwind' as const) : undefined;
   const provider: StyleProviderId = selected ?? 'tailwind';
 
   const disabled = selected === undefined && input.tailwind === false;
@@ -198,12 +178,12 @@ export function resolveStylePlan(input: {
   // component whose utilities the engine cannot compile would otherwise ship
   // half-styled.
   for (const entry of required) {
-    if (STYLE_PROVIDER_SUPPORT[provider].dialects.includes(entry.dialect)) continue;
+    if (entry.dialect === SUPPORTED_DIALECT) continue;
     throw buildError(
       PresetErrorCode.STYLE_DIALECT_UNSUPPORTED,
       `${entry.packageName} <${entry.tagName}> requires the "${entry.dialect}" utility dialect, ` +
         `which the selected style provider ("${provider}") does not implement ` +
-        `(it implements: ${STYLE_PROVIDER_SUPPORT[provider].dialects.join(', ')}). Select a ` +
+        `(it implements: ${SUPPORTED_DIALECT}). Select a ` +
         'provider that implements the dialect, or stop admitting the package that requires it.',
     );
   }

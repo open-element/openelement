@@ -224,11 +224,13 @@ export const elementMethods = {
       }
       const literal = literalValue(expr);
       if (literal === undefined) {
-        // Pure server attribute expressions on intrinsic elements (ternaries,
-        // template literals, `??`/`&&`/`||`/`+`, nested `props.a.b`).
-        // Custom hosts and `innerHTML` keep their stricter boundaries.
+        // Pure server attribute expressions (ternaries, template literals,
+        // `??`/`&&`/`||`/`+`, nested `props.a.b`). `innerHTML` and conditional
+        // `class` on a custom host keep their stricter boundaries.
+        const allowCustomHostPure =
+          !isCustomHost || !(name === 'class' && ts.isConditionalExpression(expr));
         const pureAnchor =
-          !isCustomHost && name !== 'innerHTML'
+          allowCustomHostPure && name !== 'innerHTML'
             ? pureServerExpressionAnchor(expr, {
                 parameter: this.server.parameter,
                 fieldNames: this.fieldNames,
@@ -238,6 +240,20 @@ export const elementMethods = {
               })
             : null;
         if (pureAnchor !== null) {
+          if (isCustomHost) {
+            const propReason = forbiddenSinkReason('prop', name);
+            if (propReason !== null) {
+              this.fail(
+                prop,
+                'OEC9011',
+                `property sink name "${name}" is unsafe — prototype-pollution primitives are on ` +
+                  'the shared deny list on every boundary; rename the attribute',
+              );
+            }
+            this.serverAttributeReads.set(this.parts.length, expr.getText(this.sf));
+            this.addPart({ k: 'prop', signal: pureAnchor, name, path }, path, elementId);
+            continue;
+          }
           if (name === 'class') {
             collectExpressionStringLiterals(expr, (text) => this.collectClassCandidates(text));
           }
