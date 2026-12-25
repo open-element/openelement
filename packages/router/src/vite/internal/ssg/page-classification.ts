@@ -424,7 +424,7 @@ export function classifyPageRoute(
         ? ` — owning lanes: ${classification.owners.join(', ')}.`
         : '.') +
       ' Choose one page form. Pass a server function or a generated element with an SSR host ' +
-      'producer to definePage, or use a .mdx route.',
+      'producer to definePage.',
   );
 }
 

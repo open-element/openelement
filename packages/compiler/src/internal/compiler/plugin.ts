@@ -526,22 +526,34 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
             });
           }
         }
+        const emitWarnings = (
+          warnings:
+            | readonly {
+                file: string;
+                line: number;
+                character: number;
+                code: string;
+                message: string;
+              }[]
+            | undefined,
+        ): void => {
+          if (!warnings?.length) return;
+          recordCompilerDiagnostics(warnings);
+          for (const warning of warnings) {
+            this.warn({
+              id,
+              loc: { file: warning.file, line: warning.line, column: warning.character },
+              message: `${warning.file}:${warning.line}:${warning.character} - warning ${warning.code}: ${warning.message}`,
+            });
+          }
+        };
         // The generated lane owns the module: return its code and the leaf's
         // unchanged map. The appended tail has no authored source and no map
         // segments. The shell specifier resolves through the element package's
         // `./internal/compiled/generated-element/shell` export subpath, which
         // M09-1b adds to the packed manifest.
         if (generated !== null) {
-          if (generated.warnings?.length) {
-            recordCompilerDiagnostics(generated.warnings);
-            for (const warning of generated.warnings) {
-              this.warn({
-                id,
-                loc: { file: warning.file, line: warning.line, column: warning.character },
-                message: `${warning.file}:${warning.line}:${warning.character} - warning ${warning.code}: ${warning.message}`,
-              });
-            }
-          }
+          emitWarnings(generated.warnings);
           return { code: generated.code, map: generated.map };
         }
         // The recipe module is the content-only leaf plus its frozen entries:
@@ -549,16 +561,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // is the same `{ code, map }` shape. No type-check lane yet (B4 owns the
         // emitted graph check); a recipe module carries no element tail to strip.
         if (recipe !== null) {
-          if (recipe.warnings?.length) {
-            recordCompilerDiagnostics(recipe.warnings);
-            for (const warning of recipe.warnings) {
-              this.warn({
-                id,
-                loc: { file: warning.file, line: warning.line, column: warning.character },
-                message: `${warning.file}:${warning.line}:${warning.character} - warning ${warning.code}: ${warning.message}`,
-              });
-            }
-          }
+          emitWarnings(recipe.warnings);
           return { code: recipe.code, map: recipe.map };
         }
         if (serverCompiled !== null) {

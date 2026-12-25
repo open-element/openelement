@@ -122,7 +122,7 @@ jobs:
         run: node tools/release/qualification-evidence.ts
 
   release-gate:
-    needs: [dispatch-guard]
+    needs: [dispatch-guard, qualification-guard]
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -254,7 +254,16 @@ jobs:
             echo "::error::repoint requires explicit tag, version and packages inputs (tag='${TAG}' version='${INPUT_VERSION}' packages='${INPUT_PACKAGES}'); refusing"
             exit 1
           fi
+          set -f
           VERSION="${INPUT_VERSION}"
+          if ! printf '%s' "${TAG}" | grep -Eq '^[a-z0-9][a-z0-9._-]*$'; then
+            echo "::error::invalid dist-tag format: ${TAG}"
+            exit 1
+          fi
+          if ! printf '%s' "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::invalid semver version format: ${VERSION}"
+            exit 1
+          fi
           SELECTED=$(echo "${INPUT_PACKAGES}" | tr ',' ' ' | xargs)
           for P in ${SELECTED}; do
             case " protocol element compiler router create ui " in

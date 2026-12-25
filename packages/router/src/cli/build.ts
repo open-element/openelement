@@ -1,9 +1,9 @@
 /**
  * @openelement/router/cli/build - CLI: Full Static Build
  *
- * One-command build entry. viteBuild() triggers Phase 1,
- * and closeBundle() in open:build plugin automatically runs Phase 2/3.
- * No orchestrator needed - all three phases run in a single viteBuild() call.
+ * One-command build entry. Calls `buildApp()` (Vite 8 `createBuilder` +
+ * `build-pipeline.ts`) to run Phase 1 (route/island scan) → Phase 2 (client
+ * island bundles) → Phase 3 (SSR bundle + SSG prerender) explicitly.
  *
  * Usage:
  *   openelement build  (or: node <this module> — the bin's build subcommand)
