@@ -171,6 +171,7 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
       part='toggle'
       data-theme={props.theme}
       aria-label='Toggle theme'
+      aria-pressed={props.theme === 'dark' ? 'true' : 'false'}
       onClick={(event: Event) => {
         const target = event.currentTarget as HTMLElement;
         toggle((target.getRootNode() as ShadowRoot).host as HTMLElement);
@@ -179,6 +180,8 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
       <svg
         class='icon-sun size-4'
         part='icon-sun'
+        aria-hidden='true'
+        focusable='false'
         viewBox='0 0 16 16'
         fill='none'
         stroke='currentColor'
@@ -198,6 +201,8 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
       <svg
         class='icon-moon size-4'
         part='icon-moon'
+        aria-hidden='true'
+        focusable='false'
         viewBox='0 0 16 16'
         fill='none'
         stroke='currentColor'

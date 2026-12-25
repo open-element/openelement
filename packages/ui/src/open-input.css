@@ -35,7 +35,12 @@
 .control {
   background: color-mix(in srgb, var(--color-popover) 78%, transparent);
   border: calc(var(--spacing) * 0.25) solid
-    color-mix(in srgb, var(--color-border) 72%, var(--color-primary));
+    color-mix(in srgb, var(--color-muted-foreground) 72%, var(--color-border));
+}
+
+.required-mark {
+  margin-inline-start: 0.25rem;
+  color: var(--color-destructive);
 }
 
 .control:hover {
@@ -45,6 +50,11 @@
 .control:focus {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.control:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
 }
 
 .control:disabled {
@@ -62,14 +72,9 @@
 .control[aria-invalid='true'] {
   border-color: var(--color-destructive);
 }
-/* The control's outline is retired by the component sheet, not by a utility.
- *
- * `outline-none` is a Tailwind utility that lives in the DOCUMENT sheet; a
- * shadow root cannot see the document sheet, and the utility extractor emitted
- * it only into the document layer for this class list. The focus affordance is
- * this component's own contract (the sheet's `box-shadow` ring), so its "no UA
- * outline" half belongs here too — one owner for the control's focus surface.
- */
-.control {
-  outline: none;
+
+@media (prefers-reduced-motion: reduce) {
+  .control {
+    transition: none;
+  }
 }

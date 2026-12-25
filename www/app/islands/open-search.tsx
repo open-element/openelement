@@ -116,6 +116,8 @@ function OpenSearch(props: {
         <svg
           class='inline-block size-5'
           part='icon'
+          aria-hidden='true'
+          focusable='false'
           viewBox='0 0 16 16'
           fill='none'
           stroke='currentColor'
@@ -149,9 +151,9 @@ function OpenSearch(props: {
         onClose={(event: Event) => handleDialogClosed(hostOf(event))}
       >
         {/* Native WAI-ARIA combobox roles and relationships attach on open. */}
-        <label id='open-search-results-label' class='sr-only' for='open-search-input'>
+        <span id='open-search-results-label' class='sr-only'>
           {props.resultsLabel}
-        </label>
+        </span>
         <div id='open-search-control' class='flex items-stretch'>
           <input
             type='text'

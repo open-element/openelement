@@ -41,8 +41,11 @@ export default function OpenCounter(props: CounterProps) {
         aria-label={props.increment + ' ' + count.value}
         onClick={() => count.value++}
       >
-        <span aria-live='polite'>{props.label + ' ' + count.value}</span>
+        <span>{props.label + ' ' + count.value}</span>
       </button>
+      <span role='status' aria-live='polite' aria-atomic='true' class='sr-only'>
+        {props.label + ' ' + count.value}
+      </span>
       <button
         type='button'
         part='reset'

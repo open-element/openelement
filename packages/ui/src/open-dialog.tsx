@@ -122,16 +122,23 @@ function OpenDialog(props: { open: boolean; label: string; closeLabel: string })
       <dialog
         class='p-6 rounded-xl max-w-[min(90vw,480px)] font-sans'
         open={props.open}
-        aria-label={props.label}
+        aria-label={props.label === '' ? 'Dialog' : null}
+        aria-labelledby={props.label === '' ? null : 'open-dialog-title'}
         part='overlay'
         onCancel={(event: Event) => handleDialogCancel(hostOf(event), event)}
         onClose={(event: Event) => handleDialogNativeClose(hostOf(event))}
       >
         <div class='dialog-header mb-4 flex items-center justify-between' part='header'>
-          <h2 class='dialog-title m-0 text-xl font-semibold text-foreground'>{props.label}</h2>
+          <h2
+            id='open-dialog-title'
+            class='dialog-title m-0 text-xl font-semibold text-foreground'
+            hidden={props.label === ''}
+          >
+            {props.label}
+          </h2>
           <button
             type='button'
-            class='dialog-close cursor-pointer rounded-md border-0 bg-transparent p-1 text-xl leading-tight text-muted-foreground transition-colors duration-150 ease-out'
+            class='dialog-close inline-flex min-h-8 min-w-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-1 text-xl leading-tight text-muted-foreground transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
             part='close'
             aria-label={props.closeLabel.trim() || 'Close'}
             onClick={(event: Event) => {

@@ -118,6 +118,7 @@ export function installSearch(host: SearchHost): void {
   // the dialog (the dialog guide's component-Esc exception). Focus return
   // belongs to the browser.
   const keydown = (event: KeyboardEvent): void => {
+    if (event.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       const el = overlay(host);
       if (!el) return;
