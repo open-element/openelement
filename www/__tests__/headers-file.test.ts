@@ -40,6 +40,7 @@ import {
   REVALIDATE_CACHE_CONTROL,
 } from '../../packages/router/src/vite/internal/static-cache.ts';
 import {
+  DEFAULT_SECURITY_HEADERS,
   HEADERS_RULE_LIMIT,
   cacheHeaderRules as translate,
   type CachePolicyFiles,
@@ -353,4 +354,24 @@ test('the built rules have one quoted URL and the required MIME type', () => {
       'content-type': 'application/speculationrules+json',
     },
   ]);
+});
+
+test('renderCacheHeaders emits security headers under /* and rejects CRLF injection', () => {
+  const rendered = render(manifest(SAMPLE_PATHS), policy, config.application.headers, {
+    ...DEFAULT_SECURITY_HEADERS,
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'",
+  });
+  const rules = parseHeaderRules(rendered);
+  expect(rules[0]?.path).toBe('/*');
+  expect(rules[0]?.headers).toEqual({
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'content-security-policy': "default-src 'self'; script-src 'self'",
+  });
+  expect(() =>
+    render(manifest(SAMPLE_PATHS), policy, config.application.headers, {
+      'X-Test': 'ok\r\nInjected: 1',
+    }),
+  ).toThrow(/Invalid security header/);
 });

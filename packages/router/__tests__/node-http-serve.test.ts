@@ -448,3 +448,45 @@ test('node-http: a cross-site Origin beats a same-origin Sec-Fetch-Site under tr
     await close(server);
   }
 });
+
+test('node-http: trustProxy parses RFC 7239 Forwarded proto/host (including quoted host:port and multi-hop)', async () => {
+  const { server, port } = await bootActionServer({ trustProxy: true });
+  try {
+    const quoted = await postRaw(port, {
+      'content-type': 'application/x-www-form-urlencoded',
+      host: '127.0.0.1',
+      origin: 'https://example.test:8443',
+      'sec-fetch-site': 'same-origin',
+      forwarded:
+        'for=203.0.113.7;proto="https";host="example.test:8443", for=198.51.100.1;proto=http;host=internal',
+    });
+    expect(
+      quoted.status,
+      'RFC 7239 first-hop quoted proto and host:port must match Origin',
+    ).toEqual(303);
+  } finally {
+    await close(server);
+  }
+});
+
+test('node-http: OPTIONS * asterisk-form request resolves without 400 URL error', async () => {
+  let seen = '';
+  const { server, port } = await boot((request) => {
+    seen = `${request.method} ${new URL(request.url).pathname}`;
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+  try {
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port, method: 'OPTIONS', path: '*' }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode ?? 0));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(status).toBe(204);
+    expect(seen).toBe('OPTIONS /');
+  } finally {
+    await close(server);
+  }
+});

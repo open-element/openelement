@@ -150,13 +150,18 @@ export async function runActionProtocol(
         const target = new URL(context.req.url);
         const loopback = (host: string) =>
           host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+        const isProduction =
+          env.NODE_ENV === 'production' ||
+          (typeof globalThis.process !== 'undefined' &&
+            globalThis.process.env?.NODE_ENV === 'production');
         crossSite =
           source.origin !== target.origin &&
           !(
             source.protocol === 'http:' &&
             target.protocol === 'http:' &&
             loopback(source.hostname) &&
-            loopback(target.hostname)
+            loopback(target.hostname) &&
+            (!isProduction || source.port === target.port)
           );
       } catch {
         crossSite = true;

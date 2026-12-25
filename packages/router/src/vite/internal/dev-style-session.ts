@@ -37,7 +37,7 @@ export function createDevStyleSession(state: OpenPluginState): DevStyleSession {
     return await createStyleBuildIntegration({
       root: projectRoot,
       plan,
-      componentSheetCandidates: () => state.classCandidates.all(),
+      componentSheetCandidates: () => state.classCandidates.allShadow(),
     });
   };
 

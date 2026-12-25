@@ -16,8 +16,10 @@ import type { Plugin } from 'vite';
 import { expect, test } from 'vitest';
 import {
   isPackageStyleSource,
+  renderComponentUtilitiesEntry,
   renderTailwindEntry,
   resolveTailwindSource,
+  stripShadowIgnoredCss,
   tailwindEntryModuleId,
   tailwindEntryPath,
   tailwindEntryPlugin,
@@ -171,4 +173,42 @@ test('the entry plugin resolves and loads exactly its own module', () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('component sheet entry skips @fontsource imports and strips document-only rules for Shadow DOM', () => {
+  const entry = renderComponentUtilitiesEntry(
+    '/app',
+    {
+      theme: ['@fontsource-variable/inter/wght.css', '@openelement/ui/theme.css'],
+      documentReset: true,
+    },
+    ['flex'],
+  );
+  expect(entry).not.toContain('@fontsource-variable/inter/wght.css');
+  expect(entry).toContain("@import '@openelement/ui/theme.css';");
+
+  const stripped = stripShadowIgnoredCss(
+    [
+      "@font-face { font-family: 'Inter'; src: url('/inter.woff2'); }",
+      'html { visibility: visible; }',
+      'body { margin: 0; }',
+      ':root, :root[data-theme="dark"] { --site-ink: #fff; }',
+      ':root, :host { --color-primary: #111; }',
+      ':root[data-theme="dark"], :host([data-theme="dark"]) { --color-primary: #eee; }',
+      '::view-transition-old(brand) { animation-duration: 200ms; }',
+      '@media print { body { color: #000; } :where(:root) .main { color: #000; } }',
+      '@media (forced-colors: active) { :root { --a: Canvas; } :root[data-theme="dark"], :host([data-theme="dark"]) { --color-bg: Canvas; } }',
+      '.flex { display: flex; }',
+    ].join('\n'),
+  );
+  expect(stripped).not.toContain('@font-face');
+  expect(stripped).not.toContain('visibility: visible');
+  expect(stripped).not.toContain('margin: 0');
+  expect(stripped).not.toContain('--site-ink');
+  expect(stripped).not.toContain('view-transition');
+  expect(stripped).not.toContain('@media print');
+  expect(stripped).toContain(':host{ --color-primary: #111; }');
+  expect(stripped).toContain(':host([data-theme="dark"]){ --color-primary: #eee; }');
+  expect(stripped).toContain('@media (forced-colors: active)');
+  expect(stripped).toContain('.flex { display: flex; }');
 });

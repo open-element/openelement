@@ -11,7 +11,7 @@
  */
 
 import { expect, test } from 'vitest';
-import { injectPropsSafe } from '@openelement/element';
+import { injectPropsSafe } from '../../element/src/internal/core/security.ts';
 import { projectPageProps } from '../src/index.ts';
 
 const silentLog = { warn(): void {}, debug(): void {} };

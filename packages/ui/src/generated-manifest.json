@@ -132,6 +132,11 @@
           "default": "false"
         },
         {
+          "name": "autocomplete",
+          "type": "string",
+          "default": ""
+        },
+        {
           "name": "error",
           "type": "string",
           "default": ""

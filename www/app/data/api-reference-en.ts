@@ -27,7 +27,6 @@ export const englishExportOverrides: ReadonlyMap<string, string> = new Map([
   ['packages/protocol/src/stream-frame-policy.ts#STREAM_FRAME_URL_CONTROL_MAX', 'The highest control character code point removed before checking a URL scheme.'],
   ['packages/protocol/src/stream-frame-policy.ts#unsafeStreamFrameAttribute', 'Check whether a static attribute makes a streamed frame unsafe to install.'],
   ['packages/router/src/authoring-page.ts#definePage', 'Attach a descriptor to a server page function. Pass the function to definePage and default-export the result from the route module. The file name determines the URL.'],
-  ['packages/router/src/config.ts#resolveDirs', 'Fill in missing scan roots, trim trailing slashes, and derive the shared directory for conventions.'],
   ['packages/router/src/internal/page-render.ts#createPagePropsRuntime', 'Create the default, custom, and error page props projectors with the entry’s protected-key rules.'],
   ['packages/router/src/vite/internal/server-runtime/middleware.ts#createLoggerMiddleware', 'Log the request method and path when it enters, then the HTTP status and duration after the response.'],
   ['packages/router/src/vite/internal/server-runtime/middleware.ts#createSecureHeadersMiddleware', 'Apply the built-in security response headers after the response is generated and remove X-Powered-By.'],

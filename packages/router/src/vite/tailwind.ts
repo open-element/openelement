@@ -225,6 +225,9 @@ export function renderComponentUtilitiesEntry(
     "@import 'tailwindcss/theme.css';",
   ];
   for (const source of options.theme) {
+    // CSS Scoping ignores @font-face inside Shadow DOM; skip fontsource CSS
+    // packages before invoking the Tailwind compiler for the shadow sheet.
+    if (source.startsWith('@fontsource')) continue;
     lines.push(`@import '${resolveTailwindSource(root, source)}';`);
   }
   lines.push("@import 'tailwindcss/utilities.css';");
@@ -296,16 +299,164 @@ interface OfficialCompiler {
   readonly build: (candidates: string[]) => string;
 }
 
+const DOCUMENT_ONLY_SELECTOR_RE =
+  /^(?:html|body|:root)(?=$|[\s.:#[>,+~])|^:where\(\s*:root\b|^::view-transition-/i;
+
+function isDocumentOnlySelector(selector: string): boolean {
+  const trimmed = selector.trim();
+  if (!trimmed || /:host\b/i.test(trimmed)) return false;
+  return DOCUMENT_ONLY_SELECTOR_RE.test(trimmed);
+}
+
+/** Split a CSS selector list on top-level commas, respecting parens/brackets/quotes. */
+function splitTopLevelSelectors(prelude: string): string[] {
+  const parts: string[] = [];
+  let paren = 0;
+  let bracket = 0;
+  let quote: string | null = null;
+  let start = 0;
+  for (let i = 0; i < prelude.length; i++) {
+    const ch = prelude[i]!;
+    if (quote !== null) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(') paren++;
+    else if (ch === ')' && paren > 0) paren--;
+    else if (ch === '[') bracket++;
+    else if (ch === ']' && bracket > 0) bracket--;
+    else if (ch === ',' && paren === 0 && bracket === 0) {
+      parts.push(prelude.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(prelude.slice(start));
+  return parts;
+}
+
 /**
- * Strip `@font-face` rules from a shadow-root component stylesheet.
- *
- * Per CSS Scoping, `@font-face` declarations inside Shadow DOM are ignored by
- * browsers — fonts resolve exclusively from document-level `@font-face` rules
- * already emitted in the document stylesheet. Keeping them in the component
- * sheet bloats shadow CSS and causes duplicate font assets to be emitted.
+ * Strip CSS rules that browsers ignore or that can never match inside a Shadow
+ * Root per CSS Scoping:
+ *   - `@font-face` (fonts resolve exclusively from document-level rules);
+ *   - document-root selectors (`html`, `body`, `:root` without `:host`,
+ *     `:where(:root ...)`, `::view-transition-*`) at top-level or inside
+ *     `@media` / `@layer` wrappers.
  */
-function stripShadowIgnoredFontFaces(css: string): string {
-  return css.replace(/@font-face\s*\{[^}]*\}/gi, '');
+export function stripShadowIgnoredCss(css: string): string {
+  const out: string[] = [];
+  let i = 0;
+  const len = css.length;
+
+  const skipString = (q: string): void => {
+    i++;
+    while (i < len) {
+      const ch = css[i]!;
+      if (ch === '\\') i += 2;
+      else if (ch === q) {
+        i++;
+        return;
+      } else i++;
+    }
+  };
+
+  const skipComment = (): void => {
+    const end = css.indexOf('*/', i + 2);
+    i = end === -1 ? len : end + 2;
+  };
+
+  while (i < len) {
+    const stmtStart = i;
+    let quote: string | null = null;
+    while (i < len) {
+      const ch = css[i]!;
+      if (quote !== null) {
+        if (ch === '\\') i += 2;
+        else if (ch === quote) {
+          quote = null;
+          i++;
+        } else i++;
+        continue;
+      }
+      if (ch === '/' && css[i + 1] === '*') {
+        skipComment();
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        i++;
+        continue;
+      }
+      if (ch === ';' || ch === '{') break;
+      i++;
+    }
+
+    if (i >= len) {
+      out.push(css.slice(stmtStart));
+      break;
+    }
+
+    if (css[i] === ';') {
+      i++;
+      out.push(css.slice(stmtStart, i));
+      continue;
+    }
+
+    // Block statement: prelude { body }
+    const preludeRaw = css.slice(stmtStart, i);
+    const bodyStart = i + 1;
+    let depth = 1;
+    i = bodyStart;
+    while (i < len && depth > 0) {
+      const ch = css[i]!;
+      if (ch === '/' && css[i + 1] === '*') {
+        skipComment();
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        skipString(ch);
+        continue;
+      }
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+      i++;
+    }
+    const bodyEnd = depth === 0 ? i - 1 : i;
+    const body = css.slice(bodyStart, bodyEnd);
+    const prelude = preludeRaw.replace(/\/\*[\s\S]*?\*\//g, '').trim();
+
+    if (/^@font-face\b/i.test(prelude)) {
+      continue;
+    }
+    if (/^@(?:media|layer)\b/i.test(prelude)) {
+      const filtered = stripShadowIgnoredCss(body);
+      if (filtered.trim().length > 0) {
+        out.push(`${preludeRaw}{${filtered}}`);
+      }
+      continue;
+    }
+    if (prelude.startsWith('@')) {
+      out.push(css.slice(stmtStart, i));
+      continue;
+    }
+
+    const selectors = splitTopLevelSelectors(prelude);
+    const kept = selectors.filter((selector) => !isDocumentOnlySelector(selector));
+    if (kept.length === 0) continue;
+    if (kept.length === selectors.length) {
+      out.push(css.slice(stmtStart, i));
+    } else {
+      const leading = preludeRaw.match(/^[\s\S]*?(?=\S)/)?.[0] ?? '';
+      out.push(`${leading}${kept.map((s) => s.trim()).join(',')}{${body}}`);
+    }
+  }
+
+  return out.join('');
 }
 
 /**
@@ -330,7 +481,7 @@ export async function compileComponentStyleSheet(
     onDependency: () => {},
     shouldRewriteUrls: true,
   })) as OfficialCompiler;
-  const stripped = stripShadowIgnoredFontFaces(compiler.build([...candidates]));
+  const stripped = stripShadowIgnoredCss(compiler.build([...candidates]));
   return optimize ? optimize(stripped, { file: entryPath, minify: true }).code : stripped;
 }
 

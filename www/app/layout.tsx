@@ -264,6 +264,7 @@ function Layout(props: {
                   <path d='M5.4 14h5.2M8 11.2V14'></path>
                 </svg>
               </button>
+              <span class='sr-only' role='status' aria-live='polite' data-theme-status></span>
             </span>
             <a
               class='oe-header-repo'

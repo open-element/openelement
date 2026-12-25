@@ -6,14 +6,14 @@
  * greedy-hex parser-faithful non-match, and the scheme-anchored boundary).
  */
 import { expect, test } from 'vitest';
-import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 import {
+  decodeUrlSchemeCharacterReferences,
   STREAM_FRAME_FORBIDDEN_TAGS,
   STREAM_FRAME_UNSAFE_URL,
   STREAM_FRAME_URL_ATTRIBUTES,
   STREAM_FRAME_URL_CONTROL_MAX,
   unsafeStreamFrameAttribute,
-} from '../src/index.ts';
+} from '@openelement/protocol/stream-frame-policy';
 
 test('streamed-frame policy: attribute predicate screens names and URL values', () => {
   const corpus: Array<[string, string, boolean]> = [

@@ -31,7 +31,9 @@ import type { ProgramTreeNode } from '@openelement/protocol/part-program';
 import {
   BRANCH_BOUNDARY,
   cleanJsxText,
+  collectExpressionStringLiterals,
   hasMeaningfulJsxChild,
+  pureServerExpressionAnchor,
   serverAwaitRefusal,
   serverEventHandlerRefusal,
   serverLocalRoot,
@@ -222,10 +224,48 @@ export const elementMethods = {
       }
       const literal = literalValue(expr);
       if (literal === undefined) {
+        // Pure server attribute expressions (ternaries, template literals,
+        // `??`/`&&`/`||`/`+`, nested `props.a.b`). `innerHTML` and conditional
+        // `class` on a custom host keep their stricter boundaries.
+        const allowCustomHostPure =
+          !isCustomHost || !(name === 'class' && ts.isConditionalExpression(expr));
+        const pureAnchor =
+          allowCustomHostPure && name !== 'innerHTML'
+            ? pureServerExpressionAnchor(expr, {
+                parameter: this.server.parameter,
+                fieldNames: this.fieldNames,
+                localBindings: this.server.localBindings,
+                promiseFields: this.server.promiseFields,
+                allowNestedProps: true,
+              })
+            : null;
+        if (pureAnchor !== null) {
+          if (isCustomHost) {
+            const propReason = forbiddenSinkReason('prop', name);
+            if (propReason !== null) {
+              this.fail(
+                prop,
+                'OEC9011',
+                `property sink name "${name}" is unsafe — prototype-pollution primitives are on ` +
+                  'the shared deny list on every boundary; rename the attribute',
+              );
+            }
+            this.serverAttributeReads.set(this.parts.length, expr.getText(this.sf));
+            this.addPart({ k: 'prop', signal: pureAnchor, name, path }, path, elementId);
+            continue;
+          }
+          if (name === 'class') {
+            collectExpressionStringLiterals(expr, (text) => this.collectClassCandidates(text));
+          }
+          this.serverAttributeReads.set(this.parts.length, expr.getText(this.sf));
+          this.lowerDynamicAttribute(name, pureAnchor, tag, path, prop, elementId, false);
+          continue;
+        }
         this.fail(
           prop,
           'OEC9011',
-          `attribute "${name}" must be a literal, a declared prop such as props.label, or a supported expression`,
+          `attribute "${name}" must be a literal, a declared prop such as props.label, or a supported expression ` +
+            `(e.g. ${this.server.parameter}.ok ? 'a' : 'b', \`prefix-\${${this.server.parameter}.id}\`, or compute it in a setup const)`,
         );
       }
       const text = primitiveText(literal);

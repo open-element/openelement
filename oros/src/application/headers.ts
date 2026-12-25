@@ -69,12 +69,28 @@ export function cacheHeaderRules(
   return rules;
 }
 
+export const DEFAULT_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+};
+
 export function renderCacheHeaders(
   files: CachePolicyFiles,
   policy: Policy,
   custom: Record<string, string>,
+  security?: Readonly<Record<string, string>>,
 ) {
   const lines = ['# GENERATED FILE — do not edit.'];
+  if (security && Object.keys(security).length > 0) {
+    lines.push('/*');
+    for (const [name, value] of Object.entries(security)) {
+      if (/[\r\n]/.test(name + value) || !/^[A-Za-z-]+$/.test(name)) {
+        throw Error('Invalid security header ' + name);
+      }
+      lines.push(`  ${name}: ${value}`);
+    }
+  }
   for (const rule of cacheHeaderRules(files, policy, custom))
     lines.push(rule.path, '  Cache-Control: ' + rule.cacheControl);
   return lines.join('\n') + '\n';

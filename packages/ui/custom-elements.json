@@ -222,6 +222,16 @@
             },
             {
               "kind": "field",
+              "name": "autocomplete",
+              "attribute": "autocomplete",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"\"",
+              "reflects": false
+            },
+            {
+              "kind": "field",
               "name": "error",
               "attribute": "error",
               "type": {
@@ -280,6 +290,13 @@
                 "text": "boolean"
               },
               "default": "false"
+            },
+            {
+              "name": "autocomplete",
+              "type": {
+                "text": "string"
+              },
+              "default": ""
             },
             {
               "name": "error",

@@ -153,8 +153,9 @@ test.describe('open-input control surface', () => {
     await expect.poll(async () => (await hostSurface(page, '#email')).borderTopColor).toBe(primary);
     const focused = await hostSurface(page, '#email');
 
-    // outline-none retires the UA outline, so the ring must be the sheet's.
-    expect(focused.outlineStyle).toBe('none');
+    // WCAG 2.2 AA (SC 2.4.7): keyboard focus renders a visible focus-visible
+    // outline (survives forced-colors) alongside the sheet's focus ring shadow.
+    expect(focused.outlineStyle).toBe('solid');
     expect(focused.boxShadow, 'a focused control must carry the focus ring').not.toBe('none');
     expect(focused.boxShadow).not.toBe(resting.boxShadow);
   });

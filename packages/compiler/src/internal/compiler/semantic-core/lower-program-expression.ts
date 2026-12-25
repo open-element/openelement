@@ -9,6 +9,7 @@ import {
 } from '@openelement/protocol/part-program';
 import {
   CONDITION_TOKEN_OPS,
+  pureServerExpressionAnchor,
   serverAwaitRefusal,
   serverLocalRoot,
   type ServerAwaitPosition,
@@ -109,7 +110,19 @@ export const expressionMethods = {
       if (text === '') return null;
       return { k: 'text', value: text ?? '' };
     }
-    if (ts.isConditionalExpression(expr)) return lowerWhen(this, expr, child, path);
+    if (ts.isConditionalExpression(expr)) {
+      const pureTextTernary = pureServerExpressionAnchor(expr, {
+        parameter: this.server.parameter,
+        fieldNames: this.fieldNames,
+        localBindings: this.server.localBindings,
+        promiseFields: this.server.promiseFields,
+        allowNestedProps: true,
+      });
+      if (pureTextTernary !== null) {
+        return this.serverSlot(expr.getText(this.sf));
+      }
+      return lowerWhen(this, expr, child, path);
+    }
     if (ts.isCallExpression(expr)) {
       if (staticOnly) {
         this.fail(
@@ -120,10 +133,25 @@ export const expressionMethods = {
       }
       return this.lowerEach(expr, child, path);
     }
+    // Pure server value expressions in text slots (template literals, `??`, `+`, `&&`/`||`, etc.).
+    // In project mode, bare nested property chains (`props.item.value`) stay gated by `projectText`
+    // above so union-with-object types keep failing closed.
+    const isBareNestedProp = ts.isPropertyAccessExpression(expr);
+    const pureTextAnchor = pureServerExpressionAnchor(expr, {
+      parameter: this.server.parameter,
+      fieldNames: this.fieldNames,
+      localBindings: this.server.localBindings,
+      promiseFields: this.server.promiseFields,
+      allowNestedProps: !isBareNestedProp || this.server.projectText === undefined,
+    });
+    if (pureTextAnchor !== null) {
+      return this.serverSlot(expr.getText(this.sf));
+    }
     this.fail(
       child,
       'OEC9013',
-      'unsupported dynamic expression; use a declared prop (e.g. props.label), a supported condition, or props.items.map(...)',
+      `unsupported dynamic expression; use a declared prop (e.g. ${this.server.parameter}.label), ` +
+        `a pure expression (\`\${${this.server.parameter}.name}\`, ?:, ??), a conditional JSX block, or ${this.server.parameter}.items.map(...)`,
     );
   },
 

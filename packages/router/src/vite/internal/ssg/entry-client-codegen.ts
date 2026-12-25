@@ -1,5 +1,6 @@
 /** Client island entry emission; browser runtime wiring only. */
-import { ACTION_FETCH_HEADER, IDLE_FALLBACK_TIMEOUT_MS } from '@openelement/element';
+import { ACTION_FETCH_HEADER } from '@openelement/protocol/data';
+import { IDLE_FALLBACK_TIMEOUT_MS } from '@openelement/protocol/policy';
 import { stableModuleId } from '@openelement/compiler';
 import { VIRTUAL_RUNTIME_SPECIFIERS } from '../runtime-module-path.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';

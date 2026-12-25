@@ -1,11 +1,9 @@
-@import "@openelement/oros/highlight.css";
-@import "@openelement/ui/site-header.css";
-
 /*
  * Document-level site styles. The document-only chrome sheet is linked before
- * the Tailwind entry; the role remaps below remain last in the entry so they
- * retain their cascade. The same Tailwind sources feed shadow sheets, so anchor rules to the
- * document without increasing specificity.
+ * the Tailwind entry (and owns @openelement/oros/highlight.css and
+ * @openelement/ui/site-header.css); the role remaps below remain last in the
+ * entry so they retain their cascade. The same Tailwind sources feed shadow
+ * sheets, so anchor rules to the document without increasing specificity.
  *
  * Keep the root aliases and rules for slotted code blocks here. WebKit does
  * not apply the component's @scope rules to slotted light DOM, but the

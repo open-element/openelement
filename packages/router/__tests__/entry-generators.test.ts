@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { parseSync } from 'vite';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
-import { IDLE_FALLBACK_TIMEOUT_MS } from '@openelement/element';
+import { IDLE_FALLBACK_TIMEOUT_MS } from '@openelement/protocol/policy';
 import { generateClientEntry, validateClientIslandEntry } from '../src/vite/internal/ssg/index.ts';
 
 const REJECTED_ISLAND_MODULE_PATHS = [
