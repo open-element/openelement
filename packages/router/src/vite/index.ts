@@ -53,12 +53,8 @@ export { openElement, type OpenElementOptions } from './app-vite.ts';
 
 export type {
   FrameworkOptions,
-  OpenElementBlogOptions,
-  OpenElementBuildContextLike,
-  OpenElementHeaderNavLink,
   OpenElementI18nContextOptions,
   OpenElementI18nOptions,
-  OpenElementNavSection,
 } from './framework.ts';
 
 // Build context

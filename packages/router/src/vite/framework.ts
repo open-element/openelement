@@ -46,43 +46,11 @@ export type FrameworkOptions = ElementFrameworkOptions & {
   tailwind?: boolean | TailwindOptions;
 };
 
-// Local declarations keep router plugin augmentation separate from the protocol.
-/** Blog options stored in the adapter build context. */
-export interface OpenElementBlogOptions {
-  contentDir?: string;
-  basePath?: string;
-}
-
-/** Navigation section produced by the adapter content pipeline. */
-export interface OpenElementNavSection {
-  section: string;
-  items: Array<{ path: string; label: string; order?: number }>;
-}
-
-/** One header navigation link (href + label) in the generated site nav. */
-export interface OpenElementHeaderNavLink {
-  href: string;
-  label: string;
-}
-
 /** Locale options carried through the build context to the i18n integration. */
 export interface OpenElementI18nContextOptions {
   locales: string[];
   defaultLocale: string;
   [key: string]: unknown;
-}
-
-/** Minimal build-context contract available to adapter sub-plugins. */
-export interface OpenElementBuildContextLike {
-  plugins: {
-    blogOptions: OpenElementBlogOptions | null;
-    navSections: OpenElementNavSection[];
-    headerNav: OpenElementHeaderNavLink[];
-    sitemapOptions: Record<string, unknown> | null;
-    i18nOptions: OpenElementI18nContextOptions | null;
-    [key: string]: unknown;
-  };
-  registerPlugin(name: string, instance: unknown): void;
 }
 
 export type { OpenElementPackageManifest } from '@openelement/element';
