@@ -1,5 +1,8 @@
 import { definePage } from '@openelement/router';
-import '@openelement/ui/open-button';
+import type { TrustedHtml } from '@openelement/element';
+import '../islands/wa-badge.ts';
+import '../islands/wa-button.ts';
+import { renderWaBadge, renderWaButton } from '../site-ui/web-awesome-ssr.ts';
 import '../site-ui/open-standards-visual.tsx';
 import '#site-ui/open-artifact-panel.tsx';
 import '#site-ui/open-section-frame.tsx';
@@ -234,13 +237,10 @@ export function RoadmapPage(props: {
   metadata: { breadcrumb: string; title: string; lede: string };
   railItems: Array<{ id: string; href: string; label: string; depth: string }>;
   locale: string;
-  architectureHref: string;
-  changelogHref: string;
-  deploymentHref: string;
   releaseLineIndex: string;
   releaseLineTitle: string;
   releaseLineCopy: string;
-  freezeBadge: string;
+  freezeBadgeHtml: TrustedHtml;
   nowTitle: string;
   nowCopy: string;
   registryLabel: string;
@@ -287,9 +287,9 @@ export function RoadmapPage(props: {
   noGhostsCopy: string;
   noFogLabel: string;
   noFogCopy: string;
-  architecture: string;
-  changelog: string;
-  deployment: string;
+  architectureButtonHtml: TrustedHtml;
+  changelogButtonHtml: TrustedHtml;
+  deploymentButtonHtml: TrustedHtml;
 }) {
   return (
     // The retired host box carried `display: block` (the page root is a div
@@ -308,7 +308,7 @@ export function RoadmapPage(props: {
             <span slot='title'>{props.releaseLineTitle}</span>
             <span slot='copy'>{props.releaseLineCopy}</span>
             <div class='mt-5 mb-6 px-5 py-4 border border-border rounded-lg'>
-              <span>{props.freezeBadge}</span>
+              <span innerHTML={props.freezeBadgeHtml} trustedHtml></span>
               <p class='mt-3 mb-2 text-foreground font-bold leading-[1.3]'>{props.nowTitle}</p>
               <p class='m-0 text-muted-foreground text-(length:--text-sm) leading-(--leading-normal)'>
                 {props.nowCopy}
@@ -481,9 +481,9 @@ export function RoadmapPage(props: {
           class='flex flex-wrap gap-3 w-[min(var(--site-container-wide),calc(100%_-_3rem))] mt-[clamp(2.5rem,6vh,4.5rem)] mx-auto mb-0 pb-[clamp(2.5rem,6vh,4rem)]'
           slot='footer'
         >
-          <open-button href={props.architectureHref}>{props.architecture}</open-button>
-          <open-button href={props.changelogHref}>{props.changelog}</open-button>
-          <open-button href={props.deploymentHref}>{props.deployment}</open-button>
+          <span innerHTML={props.architectureButtonHtml} trustedHtml></span>
+          <span innerHTML={props.changelogButtonHtml} trustedHtml></span>
+          <span innerHTML={props.deploymentButtonHtml} trustedHtml></span>
         </nav>
       </open-reading-shell>
     </div>
@@ -526,7 +526,11 @@ export default definePage(RoadmapPage, {
       releaseLineIndex: t.releaseLineIndex,
       releaseLineTitle: t.releaseLineTitle,
       releaseLineCopy: t.releaseLineCopy,
-      freezeBadge: t.freezeBadge,
+      freezeBadgeHtml: renderWaBadge(t.freezeBadge, {
+        variant: 'brand',
+        appearance: 'filled-outlined',
+        pill: true,
+      }),
       nowTitle: t.nowTitle,
       nowCopy: t.nowCopy,
       registryLabel: t.registryLabel,
@@ -569,13 +573,25 @@ export default definePage(RoadmapPage, {
       noGhostsCopy: t.noGhostsCopy,
       noFogLabel: t.noFogLabel,
       noFogCopy: t.noFogCopy,
-      architecture: t.architecture,
-      changelog: t.changelog,
-      deployment: t.deployment,
+      architectureButtonHtml: renderWaButton(t.architecture, {
+        href: siteHref('/architecture', resolved),
+        variant: 'neutral',
+        appearance: 'outlined',
+        size: 'small',
+      }),
+      changelogButtonHtml: renderWaButton(t.changelog, {
+        href: siteHref('/changelog', resolved),
+        variant: 'neutral',
+        appearance: 'outlined',
+        size: 'small',
+      }),
+      deploymentButtonHtml: renderWaButton(t.deployment, {
+        href: siteHref('/guide/deployment', resolved),
+        variant: 'neutral',
+        appearance: 'outlined',
+        size: 'small',
+      }),
       locale: resolved,
-      architectureHref: siteHref('/architecture', resolved),
-      changelogHref: siteHref('/changelog', resolved),
-      deploymentHref: siteHref('/guide/deployment', resolved),
     };
   },
 });

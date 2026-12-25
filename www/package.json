@@ -31,6 +31,8 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
+    "@lit-labs/ssr": "4.1.0",
+    "@lit-labs/ssr-client": "1.1.8",
     "@openelement/compiler": "workspace:*",
     "@openelement/oros": "0.1.3",
     "@playwright/test": "1.59.1",

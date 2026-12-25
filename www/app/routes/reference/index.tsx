@@ -1,5 +1,6 @@
 /** WWW API Reference overview page — links to per-package export pages + config options + UI elements. */
 import { definePage } from '@openelement/router';
+import type { TrustedHtml } from '@openelement/element';
 import { siteHead } from '#site-ui/head.ts';
 import { normalizeSiteHref, siteHref } from '#site-ui/site-url.ts';
 import { contentLocale, type SiteLocale } from '#site-ui/i18n.ts';
@@ -7,7 +8,10 @@ import '#site-ui/open-reading-shell.tsx';
 import '../../site-ui/open-section-frame.tsx';
 import '../../islands/open-page-rail.ts';
 import '../../islands/open-registry-lookup.tsx';
+import '../../islands/wa-badge.ts';
+import '../../islands/wa-callout.ts';
 import { PageRailOutline } from '../../site-ui/open-page-rail-outline.tsx';
+import { renderWaBadge, renderWaCallout } from '../../site-ui/web-awesome-ssr.ts';
 import { OPENELEMENT_VERSION, sourceLineStamp } from '../../data/version.ts';
 import {
   packageCount,
@@ -147,11 +151,12 @@ export function ReferencePage(props: {
   jumpLinks: Array<{ label: string; href: string }>;
   s2Index: string;
   s2Title: string;
+  s2BadgeHtml: TrustedHtml;
   s2Copy: string;
   exportsUnit: string;
   changelogLabel: string;
   changelogHref: string;
-  footnote: string;
+  footnoteCallout: TrustedHtml;
   packages: ApiPackageItem[];
   s5Index: string;
   s5Title: string;
@@ -215,7 +220,14 @@ export function ReferencePage(props: {
         </open-section-frame>
         <open-section-frame>
           <span slot='index'>{props.s2Index}</span>
-          <span slot='title'>{props.s2Title}</span>
+          <span slot='title'>
+            {props.s2Title}{' '}
+            <span
+              class='ms-2 inline-block align-middle'
+              innerHTML={props.s2BadgeHtml}
+              trustedHtml
+            ></span>
+          </span>
           <span slot='copy'>
             {props.s2Copy}{' '}
             <a class='text-primary underline underline-offset-4' href={props.changelogHref}>
@@ -238,8 +250,8 @@ export function ReferencePage(props: {
                 <p class='pkg-card-import'>{pkg.subpaths}</p>
               </article>
             ))}
-            <footer class='pt-6 text-(length:--text-xs) leading-normal text-muted-foreground'>
-              <p class='m-0'>{props.footnote}</p>
+            <footer class='pt-6'>
+              <div innerHTML={props.footnoteCallout} trustedHtml></div>
             </footer>
           </div>
         </open-section-frame>
@@ -384,11 +396,20 @@ export default definePage(ReferencePage, {
       ],
       s2Index: t.s2Index,
       s2Title: t.s2Title,
+      s2BadgeHtml: renderWaBadge(OPENELEMENT_VERSION, {
+        variant: 'brand',
+        appearance: 'filled-outlined',
+        pill: true,
+      }),
       s2Copy: t.s2Copy,
       exportsUnit: t.exportsUnit,
       changelogLabel: t.changelogLabel,
       changelogHref: siteHref('/changelog', resolved),
-      footnote: t.footnote(OPENELEMENT_VERSION),
+      footnoteCallout: renderWaCallout(t.footnote(OPENELEMENT_VERSION), {
+        variant: 'neutral',
+        appearance: 'outlined',
+        size: 'small',
+      }),
       packages,
       s5Index: t.s5Index,
       s5Title: t.s5Title,

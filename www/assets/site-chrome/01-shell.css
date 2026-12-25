@@ -816,3 +816,61 @@ html:not([data-js]) .home-counter-static {
 html[data-js] .registry-fallback-hint {
   display: none;
 }
+
+/* Web Awesome semantic token bridge (T2 DSD SSR + light/dark parity).
+ * Maps --wa-* tokens onto the site's semantic palette so <wa-badge>,
+ * <wa-callout>, and <wa-button> track theme switches with zero extra
+ * third-party theme CSS. */
+:root {
+  --wa-border-style: solid;
+  --wa-border-width-s: 1px;
+  --wa-border-radius-s: var(--radius-sm);
+  --wa-border-radius-pill: 9999px;
+  --wa-panel-border-style: solid;
+  --wa-panel-border-width: 1px;
+  --wa-panel-border-radius: var(--radius-lg);
+  --wa-form-control-border-style: solid;
+  --wa-form-control-border-width: 1px;
+  --wa-form-control-border-radius: var(--radius-md);
+  --wa-form-control-height: 2.5rem;
+  --wa-form-control-padding-inline: 0.9rem;
+  --wa-font-size-3xs: var(--text-xs);
+  --wa-font-size-xs: var(--text-xs);
+  --wa-font-size-s: var(--text-sm);
+  --wa-font-size-m: var(--text-base);
+  --wa-font-weight-semibold: 600;
+  --wa-font-weight-action: 600;
+  --wa-focus-ring: 2px solid var(--color-ring);
+  --wa-focus-ring-offset: 2px;
+  --wa-transition-fast: 150ms;
+  --wa-transition-easing: ease;
+  --wa-color-text-normal: var(--color-foreground);
+  --wa-color-surface-default: var(--site-panel);
+  --wa-color-neutral-fill-quiet: var(--site-panel);
+  --wa-color-neutral-fill-normal: var(--color-muted);
+  --wa-color-neutral-fill-loud: var(--color-foreground);
+  --wa-color-neutral-border-quiet: var(--color-border);
+  --wa-color-neutral-border-normal: var(--color-border);
+  --wa-color-neutral-border-loud: var(--color-foreground);
+  --wa-color-neutral-on-quiet: var(--color-foreground);
+  --wa-color-neutral-on-normal: var(--color-foreground);
+  --wa-color-neutral-on-loud: var(--color-background);
+  --wa-color-brand-fill-quiet: var(--site-panel);
+  --wa-color-brand-fill-normal: var(--color-muted);
+  --wa-color-brand-fill-loud: var(--color-primary);
+  --wa-color-brand-border-quiet: var(--color-ring);
+  --wa-color-brand-border-normal: var(--color-ring);
+  --wa-color-brand-border-loud: var(--color-primary);
+  --wa-color-brand-on-quiet: var(--color-foreground);
+  --wa-color-brand-on-normal: var(--color-foreground);
+  --wa-color-brand-on-loud: var(--color-background);
+  --wa-color-success-fill-quiet: var(--site-panel);
+  --wa-color-success-fill-normal: var(--color-muted);
+  --wa-color-success-fill-loud: var(--color-primary);
+  --wa-color-success-border-quiet: var(--color-border);
+  --wa-color-success-border-normal: var(--color-ring);
+  --wa-color-success-border-loud: var(--color-primary);
+  --wa-color-success-on-quiet: var(--color-foreground);
+  --wa-color-success-on-normal: var(--color-foreground);
+  --wa-color-success-on-loud: var(--color-background);
+}

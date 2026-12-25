@@ -119,6 +119,27 @@ describe('@openelement/router/lit — T2 DSD SSR adapter', () => {
     expect(trusted.html).toBe('<x-demo defer-hydration></x-demo>');
   });
 
+  test('renderElementSync and renderElementTrustedHtmlSync work synchronously after preload', () => {
+    const adapter = createLitSsrAdapter({ requireDsd: true });
+    const result = adapter.renderElementSync('oe-lit-t2-probe', { label: 'Sync' }, 'Now');
+    expect(result.tier).toBe('T2');
+    expect(result.html).toContain('shadowrootmode="open"');
+    expect(result.html).toContain('Sync');
+    const trusted = adapter.renderElementTrustedHtmlSync('oe-lit-t2-probe', { label: 'Sync2' });
+    expect(trusted.html).toContain('Sync2');
+
+    let capturedCss = '';
+    const externalized = adapter.renderElementSync('oe-lit-t2-probe', { label: 'Linked' }, '', {
+      externalStyleHref(css) {
+        capturedCss = css;
+        return '/probe-dsd.css';
+      },
+    });
+    expect(capturedCss).toBe(':host{display:block;padding:8px}');
+    expect(externalized.html).toContain('<link rel="stylesheet" href="/probe-dsd.css">');
+    expect(externalized.html).not.toContain('<style>');
+  });
+
   test('hydrateLitElements releases defer-hydration across light and open shadow roots', () => {
     const removed: string[] = [];
     const makeEl = (id: string, shadowRoot: ParentNode | null = null) => ({

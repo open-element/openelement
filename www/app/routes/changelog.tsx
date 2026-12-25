@@ -1,5 +1,7 @@
 import { definePage } from '@openelement/router';
-import '@openelement/ui/open-button';
+import type { TrustedHtml } from '@openelement/element';
+import '../islands/wa-button.ts';
+import { renderWaButton } from '../site-ui/web-awesome-ssr.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
 import { siteHref } from '#site-ui/site-url.ts';
@@ -85,10 +87,8 @@ export function PageChangelog(props: {
   historyHref: string;
   onThisPage: string;
   stateHref: string;
-  guide: string;
-  guideHref: string;
-  roadmap: string;
-  roadmapHref: string;
+  guideButtonHtml: TrustedHtml;
+  roadmapButtonHtml: TrustedHtml;
   locale: string;
 }) {
   return (
@@ -168,12 +168,8 @@ export function PageChangelog(props: {
           </a>
         </section>
         <div slot='footer' class='flex flex-wrap justify-between gap-3 border-t border-border pt-4'>
-          <open-button class='no-underline' variant='ghost' size='sm' href={props.guideHref}>
-            {props.guide}
-          </open-button>
-          <open-button class='no-underline' variant='ghost' size='sm' href={props.roadmapHref}>
-            {props.roadmap}
-          </open-button>
+          <span innerHTML={props.guideButtonHtml} trustedHtml></span>
+          <span innerHTML={props.roadmapButtonHtml} trustedHtml></span>
         </div>
       </open-reading-shell>
     </div>
@@ -203,8 +199,18 @@ export default definePage(PageChangelog, {
       stateHref: registryStateUrl,
       historyHref: releaseNotesUrl,
       changesHref: 'https://github.com/open-element/openelement/blob/main/CHANGELOG.md',
-      guideHref: siteHref('/guide/getting-started', resolved),
-      roadmapHref: siteHref('/roadmap', resolved),
+      guideButtonHtml: renderWaButton(copy.guide, {
+        href: siteHref('/guide/getting-started', resolved),
+        variant: 'neutral',
+        appearance: 'outlined',
+        size: 'small',
+      }),
+      roadmapButtonHtml: renderWaButton(copy.roadmap, {
+        href: siteHref('/roadmap', resolved),
+        variant: 'neutral',
+        appearance: 'outlined',
+        size: 'small',
+      }),
       locale: resolved,
     };
   },

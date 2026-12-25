@@ -222,12 +222,13 @@ export function createClientBuildConfig(
                 priority: 50,
               },
               {
-                // Keep shared Web Awesome internal chunks in a single common
-                // chunk when multiple Web Awesome islands coexist.
-                name(id: string) {
+                // Keep truly shared Web Awesome base modules in a single common
+                // chunk so each `wa-*` island keeps its own component class
+                // isolated and pages only pay for the Web Awesome tags they use.
+                name(id: string, graph) {
                   if (
-                    id.includes('/@awesome.me/webawesome/dist/chunks/') ||
-                    id.includes('/@shoelace-style/')
+                    (id.includes('/@awesome.me/webawesome/') || id.includes('/@shoelace-style/')) &&
+                    (graph.getModuleInfo(id)?.importers.length ?? 0) > 1
                   ) {
                     return 'webawesome-shared';
                   }

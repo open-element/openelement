@@ -34,6 +34,7 @@ export interface LitSsrRuntime {
     renderInfo?: Record<string, unknown>,
   ): Iterable<string | Promise<unknown>>;
   collectResult(result: Iterable<string | Promise<unknown>>): Promise<string>;
+  collectResultSync?: (result: Iterable<string | Promise<unknown>>) => string;
   unsafeHTML?: (value: string) => unknown;
 }
 
@@ -45,6 +46,13 @@ export interface LitSsrOptions {
   trimOuterMarkers?: boolean;
   /** Compact comments and redundant whitespace inside `<style>` blocks emitted into DSD (default `true`). */
   minifyStyles?: boolean;
+  /**
+   * Replace inline `<style>` blocks inside Declarative Shadow DOM with
+   * `<link rel="stylesheet" href="...">` for strict-CSP / zero-inline-style
+   * delivery. Receives the (optionally minified) CSS text and returns the
+   * stylesheet URL to link.
+   */
+  externalStyleHref?: (css: string) => string;
   /** Require `<template shadowrootmode=...>` in the rendered markup; fail/fallback if absent (default `false`). */
   requireDsd?: boolean;
   /** Explicit T0 light-DOM fallback HTML returned when `@lit-labs/ssr` is unavailable or throws. */
@@ -73,8 +81,12 @@ export interface LitSsrAdapter {
   preload(loaders: readonly (() => Promise<unknown>)[]): Promise<void>;
   /** Render a Lit `html` template to DSD HTML with T2/T0 provenance. */
   render(template: unknown, options?: LitSsrOptions): Promise<LitSsrResult>;
+  /** Synchronous variant for sync route projectors after `await preload(...)`. */
+  renderSync(template: unknown, options?: LitSsrOptions): LitSsrResult;
   /** Render a Lit `html` template directly into a `TrustedHtml` payload for OpenElement JSX. */
   renderTrustedHtml(template: unknown, options?: LitSsrOptions): Promise<TrustedHtml>;
+  /** Synchronous variant returning `TrustedHtml` after `await preload(...)`. */
+  renderTrustedHtmlSync(template: unknown, options?: LitSsrOptions): TrustedHtml;
   /**
    * Render a registered Lit custom element by tag name, attributes, and optional
    * slotted inner HTML without hand-authoring a Lit `html` tagged template.
@@ -85,6 +97,13 @@ export interface LitSsrAdapter {
     innerHtml?: string,
     options?: LitSsrOptions,
   ): Promise<LitSsrResult>;
+  /** Synchronous variant for sync `definePage({ props() })` after `await preload(...)`. */
+  renderElementSync(
+    tag: string,
+    attrs?: LitElementAttributes,
+    innerHtml?: string,
+    options?: LitSsrOptions,
+  ): LitSsrResult;
   /** Same as `renderElement`, returning `TrustedHtml` directly for JSX `innerHTML`. */
   renderElementTrustedHtml(
     tag: string,
@@ -92,38 +111,50 @@ export interface LitSsrAdapter {
     innerHtml?: string,
     options?: LitSsrOptions,
   ): Promise<TrustedHtml>;
+  /** Synchronous variant returning `TrustedHtml` after `await preload(...)`. */
+  renderElementTrustedHtmlSync(
+    tag: string,
+    attrs?: LitElementAttributes,
+    innerHtml?: string,
+    options?: LitSsrOptions,
+  ): TrustedHtml;
 }
 
 const VALID_CUSTOM_ELEMENT_TAG = /^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/;
 const VALID_ATTR_NAME = /^[a-zA-Z_:][a-zA-Z0-9._:-]*$/;
 
 let cachedRuntimePromise: Promise<LitSsrRuntime> | undefined;
+let cachedRuntime: LitSsrRuntime | undefined;
 
 function loadDefaultRuntime(): Promise<LitSsrRuntime> {
   if (!cachedRuntimePromise) {
     cachedRuntimePromise = (async () => {
       try {
-        const ssrModuleName = '@lit-labs/ssr';
-        const resultModuleName = '@lit-labs/ssr/lib/render-result.js';
-        const unsafeHtmlModuleName = 'lit/directives/unsafe-html.js';
         const [ssrMod, resultMod, unsafeHtmlMod] = await Promise.all([
-          import(/* @vite-ignore */ ssrModuleName) as Promise<{
+          import('@lit-labs/ssr') as Promise<{
             render: LitSsrRuntime['render'];
           }>,
-          import(/* @vite-ignore */ resultModuleName) as Promise<{
+          import('@lit-labs/ssr/lib/render-result.js') as Promise<{
             collectResult: LitSsrRuntime['collectResult'];
+            collectResultSync?: LitSsrRuntime['collectResultSync'];
           }>,
-          import(/* @vite-ignore */ unsafeHtmlModuleName)
+          import('lit/directives/unsafe-html.js')
             .then((mod) => mod as { unsafeHTML?: (value: string) => unknown })
             .catch(() => ({ unsafeHTML: undefined })),
         ]);
-        return {
+        const resolved: LitSsrRuntime = {
           render: ssrMod.render,
           collectResult: resultMod.collectResult,
+          ...(resultMod.collectResultSync
+            ? { collectResultSync: resultMod.collectResultSync }
+            : {}),
           ...(unsafeHtmlMod.unsafeHTML ? { unsafeHTML: unsafeHtmlMod.unsafeHTML } : {}),
         };
+        cachedRuntime = resolved;
+        return resolved;
       } catch (error) {
         cachedRuntimePromise = undefined;
+        cachedRuntime = undefined;
         const detail = error instanceof Error ? error.message : String(error);
         throw new Error(
           `[openElement] @openelement/router/lit requires optional peer "@lit-labs/ssr" (and "lit"). ` +
@@ -186,11 +217,75 @@ function compactStyleText(css: string): string {
     .trim();
 }
 
-function minifyDsdStyles(markup: string): string {
-  return markup.replace(
-    /<style>([\s\S]*?)<\/style>/g,
-    (_full, css: string) => `<style>${compactStyleText(css)}</style>`,
-  );
+function transformDsdStyles(
+  markup: string,
+  minifyStyles: boolean,
+  externalStyleHref?: (css: string) => string,
+): string {
+  if (!minifyStyles && !externalStyleHref) return markup;
+  return markup.replace(/<style>([\s\S]*?)<\/style>/g, (_full, css: string) => {
+    const processed = minifyStyles ? compactStyleText(css) : css;
+    if (externalStyleHref) {
+      const href = externalStyleHref(processed);
+      return `<link rel="stylesheet" href="${escapeAttrValue(href)}">`;
+    }
+    return `<style>${processed}</style>`;
+  });
+}
+
+function finalizeLitHtml(
+  rawHtml: string,
+  trimOuterMarkers: boolean,
+  minifyStyles: boolean,
+  requireDsd: boolean,
+  externalStyleHref?: (css: string) => string,
+): LitSsrResult {
+  let html = rawHtml;
+  if (trimOuterMarkers) html = trimOuterLitMarkers(html);
+  html = transformDsdStyles(html, minifyStyles, externalStyleHref);
+  if (requireDsd && !html.includes('shadowrootmode=')) {
+    throw new Error(
+      '[openElement] @openelement/router/lit: expected Declarative Shadow DOM (<template shadowrootmode=...>), but none was emitted.',
+    );
+  }
+  return { html, tier: 'T2' };
+}
+
+/**
+ * Synchronously render a Lit template to DSD HTML after `preload()` has loaded
+ * the SSR runtime (or when `options.runtime` supplies `collectResultSync`).
+ */
+export function renderLitSsrSync(template: unknown, options: LitSsrOptions = {}): LitSsrResult {
+  const {
+    deferHydration = true,
+    trimOuterMarkers = true,
+    minifyStyles = true,
+    externalStyleHref,
+    requireDsd = false,
+    fallback,
+    renderInfo,
+    runtime,
+  } = options;
+  try {
+    const engine = runtime ?? cachedRuntime;
+    if (!engine?.collectResultSync) {
+      throw new Error(
+        '[openElement] @openelement/router/lit: renderLitSsrSync requires calling `await adapter.preload(...)` first (or passing a runtime with collectResultSync).',
+      );
+    }
+    const iterator = engine.render(template, {
+      deferHydration,
+      ...renderInfo,
+    });
+    const rawHtml = engine.collectResultSync(iterator);
+    return finalizeLitHtml(rawHtml, trimOuterMarkers, minifyStyles, requireDsd, externalStyleHref);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    if (fallback !== undefined) {
+      return { html: fallback, tier: 'T0', fallbackReason: reason };
+    }
+    throw error;
+  }
 }
 
 /**
@@ -204,6 +299,7 @@ export async function renderLitSsr(
     deferHydration = true,
     trimOuterMarkers = true,
     minifyStyles = true,
+    externalStyleHref,
     requireDsd = false,
     fallback,
     renderInfo,
@@ -215,15 +311,8 @@ export async function renderLitSsr(
       deferHydration,
       ...renderInfo,
     });
-    let html = await engine.collectResult(iterator);
-    if (trimOuterMarkers) html = trimOuterLitMarkers(html);
-    if (minifyStyles) html = minifyDsdStyles(html);
-    if (requireDsd && !html.includes('shadowrootmode=')) {
-      throw new Error(
-        '[openElement] @openelement/router/lit: expected Declarative Shadow DOM (<template shadowrootmode=...>), but none was emitted.',
-      );
-    }
-    return { html, tier: 'T2' };
+    const rawHtml = await engine.collectResult(iterator);
+    return finalizeLitHtml(rawHtml, trimOuterMarkers, minifyStyles, requireDsd, externalStyleHref);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     if (fallback !== undefined) {
@@ -245,9 +334,7 @@ export async function renderLitTrustedHtml(
 }
 
 /**
- * Create a reusable Lit T2 SSR adapter with idempotent module preloading and
- * tag-based element rendering (well-suited for Web Awesome and other Lit UI
- * component libraries).
+ * Create a reusable Lit T2 SSR adapter with module preloading and tag rendering.
  */
 export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter {
   const preloaded = new WeakSet<() => Promise<unknown>>();
@@ -291,8 +378,14 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
   const render = (template: unknown, options?: LitSsrOptions): Promise<LitSsrResult> =>
     renderLitSsr(template, mergeOptions(options));
 
+  const renderSync = (template: unknown, options?: LitSsrOptions): LitSsrResult =>
+    renderLitSsrSync(template, mergeOptions(options));
+
   const renderTrustedHtml = (template: unknown, options?: LitSsrOptions): Promise<TrustedHtml> =>
     renderLitTrustedHtml(template, mergeOptions(options));
+
+  const renderTrustedHtmlSync = (template: unknown, options?: LitSsrOptions): TrustedHtml =>
+    trustedHtml(renderSync(template, options).html);
 
   const renderElement = async (
     tag: string,
@@ -326,6 +419,38 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
     }
   };
 
+  const renderElementSync = (
+    tag: string,
+    attrs?: LitElementAttributes,
+    innerHtml = '',
+    options?: LitSsrOptions,
+  ): LitSsrResult => {
+    const rawMarkup = serializeElementMarkup(tag, attrs, innerHtml);
+    const merged = mergeOptions({
+      fallback: options?.fallback ?? defaults.fallback,
+      ...options,
+    });
+    try {
+      const engine = merged.runtime ?? cachedRuntime;
+      if (!engine?.unsafeHTML) {
+        throw new Error(
+          '[openElement] @openelement/router/lit: renderElementSync requires calling `await adapter.preload(...)` first.',
+        );
+      }
+      return renderLitSsrSync(engine.unsafeHTML(rawMarkup), {
+        ...merged,
+        runtime: engine,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const fallbackHtml = merged.fallback ?? rawMarkup;
+      if (merged.fallback !== undefined) {
+        return { html: fallbackHtml, tier: 'T0', fallbackReason: reason };
+      }
+      throw error;
+    }
+  };
+
   const renderElementTrustedHtml = async (
     tag: string,
     attrs?: LitElementAttributes,
@@ -336,11 +461,22 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
     return trustedHtml(result.html);
   };
 
+  const renderElementTrustedHtmlSync = (
+    tag: string,
+    attrs?: LitElementAttributes,
+    innerHtml = '',
+    options?: LitSsrOptions,
+  ): TrustedHtml => trustedHtml(renderElementSync(tag, attrs, innerHtml, options).html);
+
   return {
     preload,
     render,
+    renderSync,
     renderTrustedHtml,
+    renderTrustedHtmlSync,
     renderElement,
+    renderElementSync,
     renderElementTrustedHtml,
+    renderElementTrustedHtmlSync,
   };
 }

@@ -57,7 +57,12 @@ if (typeof globalThis.customElements === 'undefined') {
     // Contract: SSR_REGISTRY_STUB_MARKER in ../protocol/registry-markers.ts
     // (#965) is injected here; generated code cannot import it.
     '${SSR_REGISTRY_STUB_MARKER}': true,
-    define(name, ctor, _opts) { __openCeRegistry.set(name, ctor); },
+    define(name, ctor, _opts) {
+      __openCeRegistry.set(name, ctor);
+      // HTML Custom Elements spec: reading observedAttributes triggers class
+      // finalization for spec-compliant bases (e.g. Lit ReactiveElement).
+      if (typeof ctor === 'function') { void ctor.observedAttributes; }
+    },
     get(name) { return __openCeRegistry.get(name); },
     whenDefined(name) { return Promise.resolve(__openCeRegistry.get(name)); },
     upgrade(_root) {},

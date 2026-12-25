@@ -2,6 +2,7 @@
 import { loadCollections, CONTENT_PLACEHOLDERS } from '../lib/content.ts';
 import { highlightSiteCode } from '../lib/markdown.ts';
 import { apiReference } from '../app/data/_generated-reference.ts';
+import { createLitSsrAdapter } from '@openelement/router/lit';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
@@ -100,5 +101,28 @@ const referenceIndex = apiReference.packages.flatMap((pkg) =>
   }),
 );
 outputs.set(join(siteRoot, 'public/reference-index.json'), JSON.stringify(referenceIndex) + '\n');
+
+// Extract minified Web Awesome Declarative Shadow DOM stylesheets into static
+// public assets so T2 SSR emits `<link rel="stylesheet" href="/wa-*.css">` with
+// zero inline `<style>` tags in any published HTML page.
+const waStyleAdapter = createLitSsrAdapter({ minifyStyles: true, requireDsd: true });
+await waStyleAdapter.preload([
+  () => import('@awesome.me/webawesome/dist/components/badge/badge.js'),
+  () => import('@awesome.me/webawesome/dist/components/callout/callout.js'),
+  () => import('@awesome.me/webawesome/dist/components/button/button.js'),
+]);
+for (const tag of ['wa-badge', 'wa-callout', 'wa-button'] as const) {
+  let extractedCss = '';
+  waStyleAdapter.renderElementSync(tag, {}, '', {
+    externalStyleHref(css) {
+      extractedCss = css;
+      return `/${tag}.css`;
+    },
+  });
+  if (!extractedCss) {
+    throw new Error(`site-content-data: expected DSD CSS for <${tag}>`);
+  }
+  outputs.set(join(siteRoot, `public/${tag}.css`), extractedCss + '\n');
+}
 
 export default { files: outputs };

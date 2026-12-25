@@ -25,9 +25,7 @@ function collectDeferred(root: ParentNode, selector: string, out: Element[]): vo
 }
 
 /**
- * Remove `defer-hydration` from every SSR-rendered instance of `tagName` inside
- * `root` (including open shadow roots), allowing Lit to hydrate existing DSD in
- * place. Returns the number of elements released.
+ * Remove `defer-hydration` from SSR-rendered instances of `tagName` inside `root`.
  */
 export function hydrateLitElements(tagName: string, root?: ParentNode): number {
   const container = root ?? globalThis.document;
