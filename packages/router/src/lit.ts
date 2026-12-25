@@ -120,7 +120,7 @@ export interface LitSsrAdapter {
   ): TrustedHtml;
 }
 
-const VALID_CUSTOM_ELEMENT_TAG = /^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/;
+const VALID_CUSTOM_ELEMENT_TAG = /^[a-z][a-z0-9._-]*$/;
 const VALID_ATTR_NAME = /^[a-zA-Z_:][a-zA-Z0-9._:-]*$/;
 
 let cachedRuntimePromise: Promise<LitSsrRuntime> | undefined;
@@ -176,7 +176,7 @@ function escapeAttrValue(value: string): string {
 }
 
 function serializeElementMarkup(tag: string, attrs?: LitElementAttributes, innerHtml = ''): string {
-  if (!VALID_CUSTOM_ELEMENT_TAG.test(tag)) {
+  if (!tag.includes('-') || !VALID_CUSTOM_ELEMENT_TAG.test(tag)) {
     throw new Error(
       `[openElement] @openelement/router/lit: invalid custom element tag "${tag}" (must be lowercase and contain a hyphen).`,
     );

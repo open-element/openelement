@@ -58,7 +58,7 @@ const copy = {
   },
 } as const;
 
-export interface PackageReferencePageProps {
+export type PackageReferencePageProps = {
   metadata: { breadcrumb: string; title: string; lede: string };
   railItems: Array<{ id: string; href: string; label: string; depth: string }>;
   allPackagesLabel: string;
@@ -85,7 +85,7 @@ export interface PackageReferencePageProps {
   changelogHref: string;
   exportsHtml: TrustedHtml;
   locale: string;
-}
+};
 
 export function PackageReferencePage(props: PackageReferencePageProps) {
   return (
