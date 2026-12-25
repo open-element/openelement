@@ -41,22 +41,22 @@ export default function OpenCounter(props: CounterProps) {
         aria-label={props.increment + ' ' + count.value}
         onClick={() => count.value++}
       >
-        <span>{props.label + ' ' + count.value}</span>
-      </button>
-      <span role='status' aria-live='polite' aria-atomic='true' class='sr-only'>
         {props.label + ' ' + count.value}
-      </span>
+      </button>
       <button
         type='button'
         part='reset'
         disabled={count.value === 0}
-        onClick={({ currentTarget: reset }: Event) => {
+        onClick={(e: Event) => {
           count.value = 0;
-          (reset as HTMLElement).parentElement?.querySelector('button')?.focus();
+          (e.currentTarget as HTMLElement).parentElement?.querySelector('button')?.focus();
         }}
       >
         {props.reset}
       </button>
+      <output aria-live='polite' class='sr-only'>
+        {props.label + ' ' + count.value}
+      </output>
     </div>
   );
 }

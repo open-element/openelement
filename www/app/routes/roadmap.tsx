@@ -289,6 +289,7 @@ export function RoadmapPage(props: {
   architectureButtonHtml: TrustedHtml;
   changelogButtonHtml: TrustedHtml;
   deploymentButtonHtml: TrustedHtml;
+  relatedPagesLabel: string;
 }) {
   return (
     // The retired host box carried `display: block` (the page root is a div
@@ -479,7 +480,7 @@ export function RoadmapPage(props: {
         <nav
           class='flex flex-wrap gap-3 w-[min(var(--site-container-wide),calc(100%_-_3rem))] mt-[clamp(2.5rem,6vh,4.5rem)] mx-auto mb-0 pb-[clamp(2.5rem,6vh,4rem)]'
           slot='footer'
-          aria-label={props.locale === 'zh' ? '相关页面' : 'Related pages'}
+          aria-label={props.relatedPagesLabel}
         >
           <span innerHTML={props.architectureButtonHtml} trustedHtml></span>
           <span innerHTML={props.changelogButtonHtml} trustedHtml></span>
@@ -591,6 +592,7 @@ export default definePage(RoadmapPage, {
         appearance: 'outlined',
         size: 'small',
       }),
+      relatedPagesLabel: resolved === 'zh' ? '相关页面' : 'Related pages',
       locale: resolved,
     };
   },

@@ -6,7 +6,7 @@
  * Declarative Shadow DOM with zero FOUC / CLS and selective client hydration
  * via `www/app/islands/wa-*.ts`.
  */
-import type { TrustedHtml } from '@openelement/element';
+import { trustedHtml, type TrustedHtml } from '@openelement/element/html';
 import { createLitSsrAdapter } from '@openelement/router/lit';
 
 const waSsr = createLitSsrAdapter({
@@ -45,17 +45,19 @@ export function renderWaBadge(
     className?: string;
   } = {},
 ): TrustedHtml {
-  return waSsr.renderElementTrustedHtmlSync(
-    'wa-badge',
-    {
-      variant: options.variant ?? 'neutral',
-      appearance: options.appearance ?? 'filled-outlined',
-      ...(options.pill ? { pill: true } : {}),
-      ...(options.className ? { class: options.className } : {}),
-    },
-    escapeHtml(label),
-    // Static display badge: T2 DSD SSR delivers complete styled Shadow DOM with zero client JS.
-    { deferHydration: false, externalStyleHref: () => '/wa-badge.css' },
+  return trustedHtml(
+    waSsr.renderElementSync(
+      'wa-badge',
+      {
+        variant: options.variant ?? 'neutral',
+        appearance: options.appearance ?? 'filled-outlined',
+        ...(options.pill ? { pill: true } : {}),
+        ...(options.className ? { class: options.className } : {}),
+      },
+      escapeHtml(label),
+      // Static display badge: T2 DSD SSR delivers complete styled Shadow DOM with zero client JS.
+      { deferHydration: false, externalStyleHref: () => '/wa-badge.css' },
+    ).html,
   );
 }
 
@@ -69,17 +71,19 @@ export function renderWaCallout(
     className?: string;
   } = {},
 ): TrustedHtml {
-  return waSsr.renderElementTrustedHtmlSync(
-    'wa-callout',
-    {
-      variant: options.variant ?? 'neutral',
-      appearance: options.appearance ?? 'outlined',
-      size: options.size ?? 'small',
-      ...(options.className ? { class: options.className } : {}),
-    },
-    innerHtml,
-    // Static display callout: T2 DSD SSR delivers complete styled Shadow DOM with zero client JS.
-    { deferHydration: false, externalStyleHref: () => '/wa-callout.css' },
+  return trustedHtml(
+    waSsr.renderElementSync(
+      'wa-callout',
+      {
+        variant: options.variant ?? 'neutral',
+        appearance: options.appearance ?? 'outlined',
+        size: options.size ?? 'small',
+        ...(options.className ? { class: options.className } : {}),
+      },
+      innerHtml,
+      // Static display callout: T2 DSD SSR delivers complete styled Shadow DOM with zero client JS.
+      { deferHydration: false, externalStyleHref: () => '/wa-callout.css' },
+    ).html,
   );
 }
 
@@ -94,16 +98,18 @@ export function renderWaButton(
     className?: string;
   } = {},
 ): TrustedHtml {
-  return waSsr.renderElementTrustedHtmlSync(
-    'wa-button',
-    {
-      ...(options.href ? { href: options.href } : {}),
-      variant: options.variant ?? 'neutral',
-      appearance: options.appearance ?? 'outlined',
-      size: options.size ?? 'small',
-      ...(options.className ? { class: options.className } : {}),
-    },
-    escapeHtml(label),
-    { externalStyleHref: () => '/wa-button.css' },
+  return trustedHtml(
+    waSsr.renderElementSync(
+      'wa-button',
+      {
+        ...(options.href ? { href: options.href } : {}),
+        variant: options.variant ?? 'neutral',
+        appearance: options.appearance ?? 'outlined',
+        size: options.size ?? 'small',
+        ...(options.className ? { class: options.className } : {}),
+      },
+      escapeHtml(label),
+      { externalStyleHref: () => '/wa-button.css' },
+    ).html,
   );
 }

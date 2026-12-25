@@ -488,13 +488,6 @@ const stages = {
       zh: '打开错误中指明的配置或模块，按实际执行命令的约定核对报告指出的选项和值。',
     },
   },
-  data: {
-    guide: 'data',
-    nextStep: {
-      en: 'Identify the loader or request from the message. Check the returned fields and their shape against what the route render or stream expects.',
-      zh: '根据消息定位 loader 或请求，核对返回的字段和结构是否符合路由渲染或流式响应的要求。',
-    },
-  },
   document: {
     guide: 'head',
     nextStep: {

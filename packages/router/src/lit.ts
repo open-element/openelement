@@ -158,7 +158,7 @@ function loadTrustedHtml(): Promise<(html: string) => TrustedHtml> {
 function requireTrustedHtmlSync(html: string): TrustedHtml {
   if (!cachedTrustedHtml) {
     throw new Error(
-      '[openElement] @openelement/router/lit: *TrustedHtmlSync requires calling `await adapter.preload(...)` first (with optional peer "@openelement/element" installed).',
+      '[openElement] @openelement/router/lit: *TrustedHtmlSync requires optional peer "@openelement/element" to be loaded first (call an async *TrustedHtml helper or wrap renderElementSync(...).html with trustedHtml() from "@openelement/element/html").',
     );
   }
   return cachedTrustedHtml(html);
@@ -551,11 +551,9 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
 
   const preload = async (loaders: readonly (() => Promise<unknown>)[]): Promise<void> => {
     // Ensure @lit-labs/ssr (and its SSR DOM shim) loads before element modules evaluate.
-    // Also opportunistically warm optional @openelement/element/html for sync *TrustedHtml helpers.
-    await Promise.all([
-      defaults.runtime ? Promise.resolve() : loadDefaultRuntime(),
-      loadTrustedHtml().catch(() => undefined),
-    ]);
+    if (!defaults.runtime) {
+      await loadDefaultRuntime();
+    }
     await Promise.all(
       loaders.map((loader) => {
         if (preloaded.has(loader)) return Promise.resolve();

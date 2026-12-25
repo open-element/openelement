@@ -241,7 +241,11 @@ export function stripCssSideEffectImports(text: string): string {
 }
 
 /** One module specifier occurrence in a declaration (import, export or `import()` type). */
-function declarationSpecifiers(source: ts.SourceFile): ts.StringLiteral[] {
+function declarationSpecifiers(sourceOrText: string | ts.SourceFile): ts.StringLiteral[] {
+  const source =
+    typeof sourceOrText === 'string'
+      ? ts.createSourceFile('declaration.d.ts', sourceOrText, ts.ScriptTarget.Latest, true)
+      : sourceOrText;
   const specifiers: ts.StringLiteral[] = [];
   const visit = (node: ts.Node): void => {
     if (
