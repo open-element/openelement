@@ -1,7 +1,7 @@
 import { defineConfig } from '@openelement/router';
 import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from './app/site-ui/i18n.ts';
 
-export const SITE_BUDGET = { islandKB: 84, totalJsKB: 408 } as const;
+export const SITE_BUDGET = { islandKB: 84, totalJsKB: 408, pageKB: 400 } as const;
 
 export default defineConfig({
   dirs: { routes: 'app/routes', islands: 'app/islands', components: 'app/components' },

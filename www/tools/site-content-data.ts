@@ -1,6 +1,7 @@
 /** Project Markdown and authored examples into the view model. */
 import { loadCollections, CONTENT_PLACEHOLDERS } from '../lib/content.ts';
 import { highlightSiteCode } from '../lib/markdown.ts';
+import { apiReference } from '../app/data/_generated-reference.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
@@ -89,5 +90,15 @@ export const contributingSetupCodeHtml: string = ${JSON.stringify(
   )};
 `,
 );
+
+// Compact cross-package symbol index for /reference/ client lookup (loaded on
+// demand as static JSON so /reference/index.html stays lightweight).
+const referenceIndex = apiReference.packages.flatMap((pkg) =>
+  pkg.subpaths.flatMap((subpath) => {
+    const subLabel = subpath.subpath === '.' ? 'root' : subpath.subpath;
+    return subpath.exports.map((item) => [pkg.id, pkg.name, subLabel, item.name, item.anchor]);
+  }),
+);
+outputs.set(join(siteRoot, 'public/reference-index.json'), JSON.stringify(referenceIndex) + '\n');
 
 export default { files: outputs };

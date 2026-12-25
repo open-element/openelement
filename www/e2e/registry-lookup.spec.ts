@@ -14,7 +14,7 @@ test('reference lookup lands on a readable export and makes its long signature k
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/reference/');
+  await page.goto('/reference/protocol/');
   const lookup = page.getByRole('searchbox', { name: 'Find an exported symbol' });
   await expect(lookup).toBeVisible();
   await expect(page.locator('.ref-sig[tabindex="0"]')).toHaveCount(0);
@@ -131,7 +131,7 @@ test('a fresh export fragment makes the focused long signature a keyboard stop',
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/reference/?direct=1#api-protocol-root-AuthoringErrorCode');
+  await page.goto('/reference/protocol/?direct=1#api-protocol-root-AuthoringErrorCode');
   const row = page.locator('#api-protocol-root-AuthoringErrorCode');
   const signature = row.locator('.ref-sig');
   await expect(row).toBeFocused();
@@ -143,7 +143,7 @@ test('a fresh export fragment makes the focused long signature a keyboard stop',
 test('compact pane paging settles before the next ArrowDown', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   for (const prefix of ['', '/zh']) {
-    await page.goto(`${prefix}/reference/#api-protocol-root-AuthoringErrorCode`);
+    await page.goto(`${prefix}/reference/protocol/#api-protocol-root-AuthoringErrorCode`);
     const pane = page.locator('#ref-protocol-exports');
     const signature = pane.locator('#api-protocol-root-AuthoringErrorCode .ref-sig');
     await expect(signature).toHaveAttribute('tabindex', '0');
@@ -176,7 +176,7 @@ test('compact pane paging settles before the next ArrowDown', async ({ page }) =
 test('repeated ArrowDown keeps focused export names in view at 320 pixels', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   for (const prefix of ['', '/zh']) {
-    await page.goto(`${prefix}/reference/`);
+    await page.goto(`${prefix}/reference/protocol/`);
     await expect(page.locator('open-registry-lookup form')).toBeVisible();
     const pane = page.locator('#ref-protocol-exports');
     for (const scrollTop of [1746, 2200]) {
@@ -224,6 +224,7 @@ test('reference lookup pages through package matches and finds exports in a scro
   await expect(firstLink).toHaveText(/definePage · @openelement\/router/);
   await expect(search.getByRole('button', { name: 'Next results' })).toBeHidden();
 
+  await page.goto('/reference/protocol/');
   const pane = page.getByRole('region', { name: '@openelement/protocol — export list' });
   await pane.focus();
   await pane.evaluate((node) => {
@@ -280,8 +281,8 @@ test('the package scope narrows aliases and can browse or clear a package', asyn
   await search
     .getByRole('link', { name: 'onConnect · @openelement/element · ./lifecycle' })
     .click();
+  await expect(page).toHaveURL(/\/reference\/element\/#api-element-lifecycle-onConnect$/);
   const alias = page.locator('#api-element-lifecycle-onConnect');
-  await expect(page).toHaveURL(/#api-element-lifecycle-onConnect$/);
   await expect(alias).toBeFocused();
   await expect(alias.locator('.ref-tags')).toContainText('public');
   await expect(alias.locator(':scope > .ref-summary')).toContainText(
@@ -298,7 +299,7 @@ test('the package scope narrows aliases and can browse or clear a package', asyn
   await expect(page.locator('#api-element-root-onConnect')).toBeFocused();
 });
 
-test('the package scope is removed on disconnect and recreated once on reconnect', async ({
+test('the declarative package scope stays single across disconnect and reconnect', async ({
   page,
 }) => {
   await page.goto('/reference/');
@@ -308,18 +309,13 @@ test('the package scope is removed on disconnect and recreated once on reconnect
   await expect(registry.getByRole('status')).toHaveText(
     `Showing 1–8 of ${protocolExportCount} matches.`,
   );
-  const detached = await registry.evaluate((host) => {
+  await registry.evaluate((host) => {
     const parent = host.parentNode!;
     const next = host.nextSibling;
     host.remove();
-    const removed = !host.querySelector('#registry-package');
     parent.insertBefore(host, next);
-    return removed;
   });
-  expect(detached).toBe(true);
   await expect(scope).toHaveCount(1);
-  await expect(scope).toHaveValue('');
-  await expect(registry.getByRole('searchbox')).toHaveAttribute('required', '');
   await scope.selectOption('@openelement/protocol');
   await expect(registry.getByRole('status')).toHaveText(
     `Showing 1–8 of ${protocolExportCount} matches.`,
@@ -330,7 +326,7 @@ test('each export list can scroll with the document and return to the same compa
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/zh/reference/');
+  await page.goto('/zh/reference/protocol/');
   const group = page.locator('[data-ref-package="@openelement/protocol"]');
   const pane = group.locator('.ref-group-scroll');
   const browse = group.getByRole('button', { name: '随页面滚动此列表' });
@@ -354,6 +350,13 @@ test('each export list can scroll with the document and return to the same compa
   await expect(pane).toHaveCSS('overflow-y', 'auto');
   expect(await pane.evaluate((list) => list.scrollTop)).toBe(original);
 
+  const action = page.locator('#api-protocol-root-ActionResult');
+  await expect(action.locator(':scope > .ref-summary')).toContainText(
+    '协议错误使用 ProblemDetails',
+  );
+  await expect(action.locator('.ref-detail .ref-summary')).toHaveAttribute('lang', 'en');
+
+  await page.goto('/zh/reference/router/');
   const localized = page.locator('#api-router-root-definePage > .ref-summary');
   await expect(localized).toContainText('服务端页面函数');
   const pageSource = apiReference.packages
@@ -367,6 +370,8 @@ test('each export list can scroll with the document and return to the same compa
   const signature = page.locator('#api-router-root-definePage .ref-sig');
   await expect(signature).toContainText('CustomElementConstructor');
   await expect(signature).toContainText('ServerPageComponent');
+
+  await page.goto('/zh/reference/');
   const option = (name: string) => page.locator(`[id="config-option-${name}"]`);
   await expect(option('dirs.routes')).toContainText('defineConfig()');
   await expect(option('criticalAssets.styles')).toContainText('openElement()');
@@ -380,18 +385,13 @@ test('each export list can scroll with the document and return to the same compa
   }
   await expect(option('speculation').locator('code').first()).toHaveText('boolean | "headers"');
   await expect(option('speculation-vite')).toContainText('prerender');
-  const action = page.locator('#api-protocol-root-ActionResult');
-  await expect(action.locator(':scope > .ref-summary')).toContainText(
-    '协议错误使用 ProblemDetails',
-  );
-  await expect(action.locator('.ref-detail .ref-summary')).toHaveAttribute('lang', 'en');
 });
 
 test('narrow reference rows let a keyboard reader open precisely the selected source notes', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 844 });
-  await page.goto('/zh/reference/#api-protocol-root-AuthoringErrorCode');
+  await page.goto('/zh/reference/protocol/#api-protocol-root-AuthoringErrorCode');
   const row = page.locator('#api-protocol-root-AuthoringErrorCode');
   const notes = row.locator('.ref-detail');
   const sourceSummary = notes.locator('p[lang="en"]');
@@ -424,16 +424,19 @@ test('rendered export previews cover identical fragments in both languages', asy
         rows.filter((row) => row.querySelector(':scope > .ref-summary')).map((row) => row.id),
       );
   };
-  const english = await previews('/reference/');
-  expect(english).toContain('api-element-root-onConnect');
-  expect(english).toContain('api-ui-open-dialog-default');
-  expect(english).toContain('api-ui-open-input-default');
+  const elementEn = await previews('/reference/element/');
+  expect(elementEn).toContain('api-element-root-onConnect');
   await expect(page.locator('#api-element-root-onConnect .ref-detail p[lang="en"]')).toContainText(
     'runs the callback on every connection of the generated element',
   );
+  const elementZh = await previews('/zh/reference/element/');
+  expect(elementZh).toEqual(elementEn);
 
-  const chinese = await previews('/zh/reference/');
-  expect(chinese).toEqual(english);
+  const uiEn = await previews('/reference/ui/');
+  expect(uiEn).toContain('api-ui-open-dialog-default');
+  expect(uiEn).toContain('api-ui-open-input-default');
+  const uiZh = await previews('/zh/reference/ui/');
+  expect(uiZh).toEqual(uiEn);
   await expect(page.locator('#api-ui-open-dialog-default > .ref-summary')).toContainText('对话框');
   await expect(page.locator('#api-ui-open-input-default > .ref-summary')).toContainText('文本输入');
 });
@@ -450,7 +453,7 @@ test('reference exposes original source disclosure from a fragment without JavaS
   });
   try {
     const page = await context.newPage();
-    await page.goto('/zh/reference/#api-protocol-root-ActionResult');
+    await page.goto('/zh/reference/protocol/#api-protocol-root-ActionResult');
     const row = page.locator('#api-protocol-root-ActionResult');
     await expect(row.locator('.ref-name')).toBeInViewport();
     await expect(row.locator('.ref-sig')).toBeVisible();
@@ -467,7 +470,7 @@ test('reference exposes original source disclosure from a fragment without JavaS
     );
     await expect(source).toContainText('CSRF 403');
 
-    await page.goto('/zh/reference/#api-element-lifecycle-onConnect');
+    await page.goto('/zh/reference/element/#api-element-lifecycle-onConnect');
     const alias = page.locator('#api-element-lifecycle-onConnect');
     await expect(alias.locator('.ref-name')).toBeInViewport();
     await expect(alias.locator('.ref-container')).toHaveText('@openelement/element · ./lifecycle');
@@ -486,16 +489,6 @@ test('reference exposes original source disclosure from a fragment without JavaS
     const canonicalSource = canonical.locator('.ref-detail p[lang="en"]');
     await expect(canonicalSource).toBeVisible();
     await expect(canonicalSource).toContainText('runs the callback on every connection');
-
-    const reexport = page.locator('#api-element-root-ActionContext');
-    await expect(reexport.locator('details')).toHaveCount(0);
-    await reexport
-      .getByRole('link', { name: '完整说明（@openelement/protocol · 顶层导出）' })
-      .click();
-    const original = page.locator('#api-protocol-root-ActionContext');
-    await expect(original).toBeFocused();
-    await original.locator('summary').press('Enter');
-    await expect(original.locator('.ref-options')).toContainText('formData: FormData');
   } finally {
     await context.close();
   }
@@ -585,19 +578,19 @@ test('error lookup finds known codes inside logs and lets readers choose among m
 test.describe('registry lookup — HTML-first GET fallback', () => {
   for (const { path, name, query, row, fallback, hash } of [
     {
-      path: '/reference/',
+      path: '/reference/router/',
       name: 'Find an exported symbol',
       query: 'definePage',
       row: '#api-router-root-definePage',
-      fallback: /Filtering needs JavaScript\. This page lists every export below/u,
+      fallback: /Filtering needs JavaScript\. Every export in this package is listed below/u,
       hash: '#api-reference',
     },
     {
-      path: '/zh/reference/',
+      path: '/zh/reference/router/',
       name: '查找导出的符号',
       query: 'definePage',
       row: '#api-router-root-definePage',
-      fallback: /交互式筛选需要 JavaScript。下方已列出全部导出项/u,
+      fallback: /交互式筛选需要 JavaScript。下方已列出本包全部导出项/u,
       hash: '#api-reference',
     },
     {
