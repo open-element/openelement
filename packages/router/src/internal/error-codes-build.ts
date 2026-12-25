@@ -4,7 +4,7 @@
  *
  * One table per raising surface of the build pipeline: island delivery and
  * entry admission, the entry descriptor, the SSG render and post-process
- * passes, the client build and its asset manifest, the `.mdx` pipeline, the
+ * passes, the client build and its asset manifest, the
  * package-island/package-admission/precompiled-component hosts, the scan
  * lane, the workspace anchor, the route scanner, the style preset, and the
  * dynamic prerender. Every table carries the shared `build` phase unless its
@@ -213,21 +213,6 @@ export const ClientAssetErrorCode = {
    * stylesheet — the document would ship unstyled (alpha15 S lane).
    */
   STYLESHEET_MISSING: 'OE_CLIENT_ASSET_STYLESHEET_MISSING',
-} as const;
-
-/**
- * Stable codes for the `.mdx` route pipeline (`vite/plugin-mdx.ts` and its
- * lowering module `vite/plugin-mdx-lower.ts`). Phase `build`: one code per
- * way an MDX route fails the build — the optional `marked` peer missing, the
- * route file unreadable, and the source outside the static Markdown subset.
- */
-export const MdxErrorCode = {
-  /** An `.mdx` route exists but the optional `marked` peer is not installed. */
-  OPTIONAL_PEER_MISSING: 'OE_MDX_OPTIONAL_PEER_MISSING',
-  /** The `.mdx` route file cannot be read from disk. */
-  PAGE_UNREADABLE: 'OE_MDX_PAGE_UNREADABLE',
-  /** The MDX source uses raw HTML, JSX, or ESM outside the static subset. */
-  STATIC_CONTRACT: 'OE_MDX_STATIC_CONTRACT',
 } as const;
 
 /**

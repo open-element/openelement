@@ -326,10 +326,7 @@ export async function scanRoutes(
       // Recurse into subdirectories
       const subEntries = await scanRoutes(fullPath, relativePath, options);
       entries.push(...subEntries);
-    } else if (isSourceModulePath(file) || file.endsWith('.mdx')) {
-      // #954: .mdx pages are routes too — the dev entry and the Phase 3 SSR
-      // build both carry mdxPlugin, and the generated importPath keeps the
-      // real extension, so a discovered .mdx file imports cleanly.
+    } else if (isSourceModulePath(file)) {
       // Check for special files
       const specialType = getSpecialFileType(file);
       if (specialType) {
@@ -405,9 +402,7 @@ export async function scanRoutes(
               compiledElement: semantics.compiledElementDecorator,
               functionPage: semantics.pageComponentName,
             });
-            // .mdx routes never carry a tagName export either — the entry
-            // wraps their function component itself (#954), like definePage.
-            if (tagName === undefined && !isDefinePage && !fullPath.endsWith('.mdx')) {
+            if (tagName === undefined && !isDefinePage) {
               // tagName not found is normal — not all page routes define one
               // (an advisory, severity 'info'; the human channel keeps it at
               // debug). Dedupe by resolved path: multiple scan passes spell

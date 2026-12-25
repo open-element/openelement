@@ -1,37 +1,33 @@
 ---
 title: 'MDX'
-lede: 'Documentation content compiles into the same route and component system as authored pages.'
+lede: 'Markdown, Markdoc and MDX content compiles through Oros while Router stays focused on TypeScript routes.'
 order: 50
 ---
 
 ## Content source
 
-An `.mdx` file in the routes directory is a route like any other: `app/routes/about.mdx` serves `/about`, is discovered by the same route scanner, and is prerendered at build time. The file holds plain Markdown, and the supported subset is deliberate — headings, paragraphs, emphasis/strong/delete, links, images, lists, code, blockquotes and horizontal rules.
+`@openelement/router` scans TypeScript and JavaScript routes (`app/routes/**/*.tsx|ts|jsx|js`) and does not bundle a Markdown or MDX compiler. Content pipelines — Markdown, Markdoc (`.mdoc`) and MDX (`.mdx`) — are owned by [`@openelement/oros`](https://oros.openelement.org/), OpenElement's first-party documentation and content generator.
 
-The build compiles the Markdown page to server-rendered HTML using the same route model as a hand-written `.tsx` page.
-
-Markdown parsing is the one dependency this path adds, and it is an optional peer of `@openelement/router` — it is only resolved when an `.mdx` file actually enters the build. Install it in the app:
+Install Oros alongside your app when you author documentation or content collections:
 
 ```sh
-npm install marked@^15.0.0
+npm install --save-dev @openelement/oros
 ```
 
-If an `.mdx` route exists without that dependency, the build fails with install guidance instead of emitting a broken page.
+Oros compiles your content directory (`oros content`) into structured data modules with frontmatter, navigation, syntax highlighting and search indexes, and `@openelement/oros/vite`'s `watchContent()` triggers dev reloads when content files change.
 
 ## Components
 
-The static subset is the contract, not a starting point. Raw HTML blocks, JSX expressions, ESM `import`/`export` statements and component usage inside `.mdx` fail closed with a source-located build error. A Markdown page is a document; interactive behavior belongs to a compiled element in a `.tsx` route or component, where the full compiler surface — properties, signals, event handlers, slots — is available.
+Keeping content compilation in Oros gives Markdown and MDX pages full authoring capabilities (GFM tables, Shiki highlighting, Markdoc schemas, MDX components and frontmatter validation) without pulling Markdown parsers into `@openelement/router`.
 
-Sites that need richer authoring keep the pipeline site-owned. The router ships routing, render context and document ownership — not a content database — so frontmatter schemas, collection loading, navigation mapping and any custom Markdown renderer are yours. That is the split this repository's own site uses: a collection loader renders Markdown to first-party trusted HTML, and the compiled page receives the result through its props.
+Sites that need custom content schemas keep the pipeline site-owned: a collection generator (such as `oros content`) compiles Markdown, Markdoc or MDX into first-party trusted HTML and metadata, and a compiled `.tsx` route receives the result through its props while composing interactive OpenElement islands around it.
 
 ## Build path
 
-`npm run build` compiles `.mdx` routes together with the rest of the route tree. They follow the same rendering rules as any page — the default `renderIntent` mode is static, so they are prerendered into `dist/` at their route path and appear in the sitemap like every other route.
-
-Failures surface at build time, not at request time: an unsupported construct, an unresolvable `marked` import or an undeclarable tag all stop the build with a source-located message. `npm run typecheck` type-checks the app's TypeScript sources alongside the build, so authored `.tsx` pages keep their own fast signal while `.mdx` pages are covered by the build itself.
+Run `oros content` before `oe build` (or wire `watchContent()` into `vite.config.ts` during `oe dev`). Router prerenders the generated `.tsx` routes into `dist/` under the same static or request-time rules as every other page, with zero extra runtime JavaScript on static pages.
 
 ## See also
 
 - [Configuration](/guide/configuration) — where content pipelines stay site-owned.
-- [Routing and Data](/guide/routing-and-data) — the route contract an MDX page joins.
+- [Routing and Data](/guide/routing-and-data) — the route contract your content routes join.
 - [Styling](/guide/styling) — how rendered content is styled on the page.

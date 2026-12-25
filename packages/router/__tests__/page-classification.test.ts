@@ -43,7 +43,6 @@ import {
   type PageKindCarrier,
   type PageModuleFacts,
 } from '../src/vite/internal/ssg/page-classification.ts';
-import { buildPageModuleFacts } from '../src/vite/internal/ssg/page-module-source.ts';
 import { DescriptorErrorCode } from '../src/internal/error-codes.ts';
 import type { GeneratedElementHostCarrier } from '../src/vite/internal/ssg/generated-element-host-metadata.ts';
 
@@ -169,7 +168,6 @@ test('the scan records the class-page facts: imported page component, no functio
   const facts = readPageModuleFacts(route);
   expect(facts).toMatchObject({
     definePage: true,
-    mdx: false,
     compiledElement: false,
     functionPage: undefined,
     pageArgument: { kind: 'import', name: 'AboutPage', specifier: '../components/about-page.tsx' },
@@ -181,20 +179,6 @@ test('the scan records the function-page facts: local admitted component + argum
   const facts = readPageModuleFacts(route);
   expect(facts?.functionPage).toEqual('AboutPage');
   expect(facts?.pageArgument).toEqual({ kind: 'local', name: 'AboutPage', binding: 'function' });
-});
-
-test('a .mdx route is a class page: the router generates its compiled class module', () => {
-  const facts = buildPageModuleFacts({
-    source: '# Hello',
-    filePath: 'about.mdx',
-    definePage: true,
-    compiledElement: false,
-    functionPage: undefined,
-  });
-  expect(facts.mdx).toEqual(true);
-  expect(facts.pageArgument).toEqual(undefined);
-  const classification = classifyPageModule(facts);
-  expect(classification).toMatchObject({ kind: 'classified', pageKind: 'class-page' });
 });
 
 test('buildEntryDescriptor classifies a class page and carries the build fact', async () => {
@@ -231,7 +215,6 @@ test('class-only generated entry bytes are unchanged by the build-time fact', ()
     ...handBuilt,
     pageModule: {
       definePage: true,
-      mdx: false,
       compiledElement: false,
       functionPage: undefined,
       pageArgument: { kind: 'import', name: 'Home', specifier: '../components/home.tsx' },
@@ -543,7 +526,6 @@ test('a generated page whose island is not SSR-admitted fails closed (no silent 
 test('the generated-element page kind is reachable from the pure classifier', () => {
   const facts: PageModuleFacts = {
     definePage: true,
-    mdx: false,
     compiledElement: false,
     functionPage: undefined,
     pageArgument: { kind: 'import', name: 'ProfileCard', specifier: '../islands/profile-card.tsx' },

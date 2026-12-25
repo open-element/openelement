@@ -87,16 +87,6 @@ export default definePage({
   expect(entries, 'definePage routes must not trigger the note').toEqual([]);
 });
 
-test('scanRoutes stays silent for .mdx routes without tagName', async () => {
-  // #954: .mdx pages are routes; the entry wraps their function component
-  // itself, so a missing tagName is by design — no note.
-  const routesDir = await writeRoute('post.mdx', '# Hello\n');
-
-  await scanRoutes(routesDir);
-  const notes = missingTagNotes();
-  expect(notes, '.mdx routes must not trigger the note').toEqual([]);
-});
-
 test('scanRoutes notes a plain route without tagName once across path spellings', async () => {
   // A plain function route: no definePage, no tagName.
   const routesDir = await writeRoute(

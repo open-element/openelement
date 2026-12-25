@@ -27,7 +27,6 @@ import { devStylePlugin } from './dev-style.ts';
 import { devStyleComponentsPlugin } from './dev-style-components.ts';
 import { createDevStyleSession } from './internal/dev-style-session.ts';
 import { elementStyleLinksPlugin } from './internal/element-style-links.ts';
-import { mdxPlugin } from './plugin-mdx.ts';
 import { createConfigHooks, createOpenPluginState } from './plugin-config.ts';
 import { createCompilerHooks } from './plugin-hmr.ts';
 import { createBuildStartHook } from './plugin-scanners.ts';
@@ -105,7 +104,6 @@ export function createOpenPlugin(
 
   const plugins: Plugin[] = [
     { ...browserEntryBoundaryPlugin(), apply: 'serve' },
-    mdxPlugin({ routesDir: state.resolvedOptions.routesDir }),
     compilerProjectPlugin,
     corePlugin,
     // the dev half of the island style asset protocol — the

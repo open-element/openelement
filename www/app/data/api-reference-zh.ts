@@ -436,8 +436,6 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/router/src/vite/internal/server-runtime/wintercg.ts#RequestScopeRequest', '生成入口以 `c.req` 提供的请求视图，包含标准 `Request`、URL、路径、参数和请求头读取接口。'],
   ['packages/router/src/vite/internal/server-runtime/wintercg.ts#WinterCgApp', '生成入口用于组装路由和中间件的内部 WinterCG 应用接口。'],
   ['packages/router/src/vite/internal/server-runtime/wintercg.ts#WinterCgFetchMiddleware', '应用组合使用的通用 Fetch 中间件接口，基于 `Request`、`Response` 和 `next`。'],
-  ['packages/router/src/vite/plugin-mdx.ts#mdxPlugin', '将 `.mdx` 路由文件编译为页面模块的 Vite 插件。'],
-  ['packages/router/src/vite/plugin-mdx.ts#OpenMdxPluginOptions', '`.mdx` 路由插件 `mdxPlugin` 的配置选项。'],
   ['packages/router/src/vite/tailwind.ts#ResolvedTailwindOptions', '解析后的 Tailwind 预设选项，保存按声明次序排列的样式来源。'],
   ['packages/ui/src/manifest.ts#manifest', '构建时生成的 UI 包清单，包含每个组件的声明。'],
   ['packages/ui/src/open-button.tsx#default', '可渲染为按钮或链接，支持外观变体、尺寸和表单参与。'],

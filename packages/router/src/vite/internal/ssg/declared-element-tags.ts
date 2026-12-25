@@ -45,7 +45,6 @@ import {
   type ModuleWalkResolver,
 } from '../module-graph-walk.ts';
 import { readComponentDeclaration } from '../component-declaration.ts';
-import { mdxScanLowering } from '../../plugin-mdx-scan-hook.ts';
 import {
   resolveGeneratedElementHost,
   type DeclaredElementHostRefusal,
@@ -62,11 +61,6 @@ export const DeclaredElementTagScanCode = {
   SIDECAR_UNREADABLE: 'OE_DECLARED_TAG_SIDECAR_UNREADABLE',
   /** The discovery walk stopped at its module bound (a partial map). */
   MODULE_BOUND_EXCEEDED: 'OE_DECLARED_TAG_MODULE_BOUND_EXCEEDED',
-  /**
-   * An `.mdx` route exists but no open:mdx plugin was composed, so the scan
-   * has no published lowering to read its declared tag from.
-   */
-  MDX_PLUGIN_NOT_COMPOSED: 'OE_DECLARED_TAG_MDX_PLUGIN_NOT_COMPOSED',
 } as const;
 
 export interface ScanDeclaredElementTagsInput {
@@ -82,12 +76,6 @@ export interface ScanDeclaredElementTagsInput {
   readonly resolve: ModuleWalkResolver;
   /** Absolute seed module paths (page routes, islands, layout modules). */
   readonly seeds: Iterable<string>;
-  /**
-   * The routes directory, as the MDX lowering needs it: the tag an `.mdx` route
-   * compiles under derives from its route-RELATIVE path, and this scan is one of the
-   * two places that must spell it identically.
-   */
-  readonly routesDir?: string;
   /**
    * The discovery walk's module bound, forwarded to `walkModuleGraph`; the
    * explicit field exists so a truncated walk is testable.
@@ -136,24 +124,6 @@ function inside(root: string, candidate: string): boolean {
   return path === '' || (!path.startsWith('..') && !isAbsolute(path));
 }
 
-/**
- * Read every reachable in-project JSX-bearing module's declared sidecar tag into one
- * `moduleId -> tag` map. Nothing is imported or executed: the walk asks the
- * bundler for edges and the sidecar parser reads literal text.
- */
-/**
- * The tag an MDX lowering pinned in its own sidecar.
- *
- * Read from the LOWERED text rather than re-derived: the lowering's derivation depends
- * on the routes dir and the host's RESOLVED project root (passed explicitly; never the
- * process cwd), so a second copy here could disagree with the module the transform
- * actually compiles — and a page registered under one tag while rendering under another
- * is exactly the split this scan exists to prevent.
- */
-function mdxLoweredTag(lowered: string): string | undefined {
-  return /defineIslandConfig\(\{\s*tag:\s*'([^']+)'/.exec(lowered)?.[1];
-}
-
 export async function scanDeclaredElementTags(
   input: ScanDeclaredElementTagsInput,
 ): Promise<ScanDeclaredElementTagsResult> {
@@ -182,79 +152,6 @@ export async function scanDeclaredElementTags(
   const refusedHosts: DeclaredElementHostRefusal[] = [];
   for (const file of walk.files) {
     if (!inside(root, file)) continue;
-    // An `.mdx` route is lowered to a generated module before the transform ever
-    // sees it, so its declaration must be admitted from the LOWERED source: the
-    // route file itself is Markdown, and the transform's module id is virtual
-    // (`\0open-mdx:<abs>.mdx.tsx`) — a key no file-system walk can produce. Without
-    // this row an .mdx route had a generated page module but no declared fact, so
-    // page classification fell back to the retired class page and the build failed
-    // with PROGRAM_MISSING.
-    if (file.endsWith('.mdx')) {
-      // The optional-peer contract (plugin-mdx.ts): the lowering — and the
-      // `marked` peer it imports at top level — is reached ONLY through the
-      // slot the open:mdx plugin publishes. A STATIC import of the lowering
-      // module would resolve `marked` for every consumer at config load
-      // (measured 2026-11-24 in the packed starter's dev cell), and a static
-      // edge to plugin-mdx's loader would put the in-package dynamic import
-      // on the bundled ./vite graph and ship rolldown's chunk runtime in the
-      // artifact (measured the same night). No plugin composed: report the
-      // row and record no tag — an honest no-op, never a silent drop.
-      const lower = mdxScanLowering();
-      if (lower === undefined) {
-        notes.push({
-          code: DeclaredElementTagScanCode.MDX_PLUGIN_NOT_COMPOSED,
-          file,
-          message:
-            'the .mdx route needs the open:mdx plugin (mdxPlugin()) composed to lower its ' +
-            'declared tag; the scan reports it and records no tag.',
-        });
-        continue;
-      }
-      let mdxSource: string | undefined;
-      try {
-        // DUP-02: the route scan of the SAME pass already read this `.mdx` file
-        // through the memo; lower those exact bytes instead of re-reading it.
-        mdxSource = await readScannedSource(input.sources, file);
-        if (mdxSource === undefined) throw new Error('the file does not exist');
-      } catch (error) {
-        notes.push({
-          code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,
-          file,
-          message: `the .mdx route could not be read (${
-            error instanceof Error ? error.message : String(error)
-          }), so its lowered sidecar tag is not admitted`,
-        });
-        continue;
-      }
-      const lowered = await lower(mdxSource, file, input.routesDir);
-      const loweredTag = mdxLoweredTag(lowered);
-      if (loweredTag === undefined) {
-        notes.push({
-          code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,
-          file,
-          message:
-            'the lowered .mdx module declares no readable tag, so no tag is recorded and ' +
-            'the route cannot be classified',
-        });
-        continue;
-      }
-      // The VIRTUAL module id, because that is the id the transform compiles under
-      // and therefore the id the classification lookup is keyed by.
-      const virtualId = `${file}.tsx`;
-      const moduleId = stableModuleId(virtualId, root, input.workspaceRoot);
-      tags.set(moduleId, loweredTag);
-      const identity = resolveGeneratedElementHost({
-        source: lowered,
-        moduleId: virtualId,
-        // The lane's extension gate is `.tsx`; the lowered module IS one.
-        filePath: virtualId,
-        root: 'shadow',
-        site: { tag: loweredTag },
-      });
-      hostIdentities.set(moduleId, identity);
-      if (identity.kind === 'producer') hostExports.set(moduleId, identity.ssrHostExport);
-      continue;
-    }
     // Match the generated lane's extension gate. A package module's identity
     // still comes from its manifest.
     if (!isJsxModuleId(file)) continue;

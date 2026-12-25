@@ -70,10 +70,6 @@ export type { ArtifactInfo, BuildManifest } from './build-manifest.ts';
 // Protocol type re-exports
 export type { SpeculationRulesOptions, SsgBehaviorOptions } from '@openelement/protocol/ssg';
 
-// MDX integration
-export { mdxPlugin } from './plugin-mdx.ts';
-export type { OpenMdxPluginOptions } from './plugin-mdx.ts';
-
 // Tailwind entry (alpha9 C2 #1505; externalized alpha15 S lane): the option
 // type lives on the host-neutral config surface, the implementation is the
 // official @tailwindcss/vite pipeline mounted by the build/dev channels.

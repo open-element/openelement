@@ -37,7 +37,6 @@ import {
   DocumentErrorCode,
   IslandEntryErrorCode,
   IslandErrorCode,
-  MdxErrorCode,
   PackageComponentErrorCode,
   PackageIslandErrorCode,
   PageErrorCode,
@@ -59,7 +58,6 @@ import { ssgRender } from '../src/vite/internal/ssg/ssg-render.ts';
 import { buildPackageIslandDecls } from '../src/vite/internal/ssg/island-scanner.ts';
 import { scanRoutes } from '../src/vite/internal/ssg/index.ts';
 import { resolveDynamicRoutePath } from '../src/vite/internal/ssg/ssg-helpers.ts';
-import { mdxToCompiledPageSource } from '../src/vite/plugin-mdx-lower.ts';
 import { createNativePageRenderer } from '../src/vite/internal/server-runtime/renderer-runtime.ts';
 import {
   buildClientAssetManifest,
@@ -83,7 +81,6 @@ const TABLES = {
   SsgRenderErrorCode,
   DocumentErrorCode,
   RendererErrorCode,
-  MdxErrorCode,
   PackageComponentErrorCode,
   PackageIslandErrorCode,
   RouteScanErrorCode,
@@ -439,15 +436,7 @@ test('error codes: the dispatch guards and the renderer seam report ssr-phase co
   expect(tagUnregistered.phase).toEqual('ssr');
 });
 
-test('error codes: the mdx pipeline, the island scan, and the route scan report build-phase codes', async () => {
-  const mdx = assertThrowsIncludes(
-    () => mdxToCompiledPageSource('import x from "y";\n', '/proj/app/routes/hero.mdx'),
-    OpenElementError,
-    'static Markdown subset',
-  );
-  expect(mdx.code).toEqual(MdxErrorCode.STATIC_CONTRACT);
-  expect(mdx.phase).toEqual('build');
-
+test('error codes: the island scan and the route scan report build-phase codes', async () => {
   const manifest = (hydrate: string, media?: string) => ({
     schemaVersion: '1',
     packageName: 'pkg',

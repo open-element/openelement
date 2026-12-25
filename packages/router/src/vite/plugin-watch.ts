@@ -36,7 +36,6 @@ import { scanSourcesOf } from './internal/scan-module-sources.ts';
 import { createScanPass } from './internal/scan-pass.ts';
 import { realPathKey } from './internal/real-path-key.ts';
 import { normalizeModuleId } from './internal/module-id.ts';
-import { mdxVirtualModuleId } from './internal/mdx-virtual-module.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 import {
   isInsideNodeModules,
@@ -466,20 +465,17 @@ export function createConfigureServerHook(
       const onSource = (event: (typeof events)[number]) => (file: string) => {
         if (closed) return;
         const key = realPathKey(file);
-        const mdx = file.endsWith('.mdx');
-        if (event === 'change' || mdx) {
+        if (event === 'change') {
           const paths = modulePaths(file, key);
-          const ids = mdx ? Array.from(paths, (path) => mdxVirtualModuleId(path)) : [];
-          if (event === 'change') ids.push(RESOLVED_ENTRY_ID);
           invalidateEnvironmentModules(server, {
-            files: event === 'change' ? paths : undefined,
+            files: paths,
             indexedOnly: !server.config.resolve?.preserveSymlinks,
-            ids,
+            ids: [RESOLVED_ENTRY_ID],
           });
         }
 
         const source = isSourceModulePath(file);
-        const route = (source || mdx) && inside(absoluteRoutesDir, key);
+        const route = source && inside(absoluteRoutesDir, key);
         const island = source && inside(absoluteIslandsDir, key);
         // A new source may satisfy an unresolved import outside the previous closure.
         const recipe =

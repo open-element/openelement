@@ -400,11 +400,6 @@ export async function prepareClientBuild(
     // slice): the second source, after package manifests and before the
     // islands-directory convention.
     ctx.phase1.declaredElementTags,
-    // An .mdx route's tag derives from its route-relative path; the resolver is
-    // the only place that can answer its virtual module id. The route-relative
-    // derivation anchors at this client build's ROOT, never the process cwd.
-    ctx.phase3.routesDir || 'app/routes',
-    root,
     ctx,
   );
   // The islands' scan seeds + (A18-04 I3) their package-sheet delivery

@@ -136,7 +136,6 @@ export {
   DeliveryErrorCode,
   DescriptorErrorCode,
   IslandEntryErrorCode,
-  MdxErrorCode,
   PackageAdmissionErrorCode,
   PackageComponentErrorCode,
   PackageIslandErrorCode,
