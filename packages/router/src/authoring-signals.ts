@@ -1,7 +1,16 @@
 /** Redirect and not-found signals, action failure results, and their classification predicates. */
 import { ERROR_PREFIX, OpenElementError } from '@openelement/protocol/errors';
+import { unsafeUrlSchemeAttribute } from '@openelement/protocol/stream-frame-policy';
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 /** Redirect signal thrown from a loader/action to short-circuit rendering with an HTTP redirect. */
 export class OpenElementRedirect extends OpenElementError {
@@ -18,7 +27,14 @@ export class OpenElementRedirect extends OpenElementError {
         { code: 'INVALID_REDIRECT_STATUS', phase: 'validation' },
       );
     }
-    super(`Redirect to ${String(location)}`, {
+    const target = String(location);
+    if (hasControlChar(target) || unsafeUrlSchemeAttribute('href', target)) {
+      throw new OpenElementError(
+        `${ERROR_PREFIX} redirect() location must not contain control characters or dangerous URL schemes.`,
+        { code: 'INVALID_REDIRECT_LOCATION', phase: 'validation' },
+      );
+    }
+    super(`Redirect to ${target}`, {
       code: 'REDIRECT',
       severity: 'error',
       phase: 'navigation',
@@ -26,7 +42,7 @@ export class OpenElementRedirect extends OpenElementError {
       statusCode: status,
     });
     this.name = 'OpenElementRedirect';
-    this.location = String(location);
+    this.location = target;
     this.status = status;
   }
 }

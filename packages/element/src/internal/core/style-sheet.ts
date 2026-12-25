@@ -9,13 +9,17 @@
 import type { StyleSheetLike, StyleSheetRule } from '@openelement/protocol/style-sheet';
 export type { StyleSheetLike, StyleSheetRule };
 
+function isAsciiWhitespace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13);
+}
+
 function parseRules(css: string): StyleSheetRule[] {
   const rules: StyleSheetRule[] = [];
   let i = 0;
   const len = css.length;
 
   while (i < len) {
-    while (i < len && /\s/.test(css[i])) i++;
+    while (i < len && isAsciiWhitespace(css.charCodeAt(i))) i++;
     if (i >= len) break;
 
     if (css[i] === '/' && css[i + 1] === '*') {
@@ -25,11 +29,23 @@ function parseRules(css: string): StyleSheetRule[] {
       continue;
     }
 
-    const openBrace = nextStructural(css, i, (c) => c === '{');
-    if (openBrace === -1) break;
+    const boundary = nextStructuralBraceOrSemicolon(css, i);
+    if (boundary === -1) {
+      const trailing = css.substring(i).trim();
+      if (trailing) rules.push({ cssText: trailing });
+      break;
+    }
+
+    // Statement rule without braces (e.g. `@charset`, `@import`, `@layer base;`).
+    if (css[boundary] === ';') {
+      const ruleText = css.substring(i, boundary + 1).trim();
+      if (ruleText) rules.push({ cssText: ruleText });
+      i = boundary + 1;
+      continue;
+    }
 
     let depth = 0;
-    let j = openBrace;
+    let j = boundary;
     while (j < len) {
       if (css[j] === '{') depth++;
       else if (css[j] === '}') {
@@ -52,29 +68,33 @@ function parseRules(css: string): StyleSheetRule[] {
 }
 
 /**
- * The next position at or after `from` holding `match` at a STRUCTURAL
- * position — outside CSS strings (single/double quoted) and comments. Rules
- * are found by brace counting, and a `}` inside `content: "}"`, a quoted
- * string or a comment is content, never a rule boundary: counting raw brace
- * characters truncates the rule text and corrupts the inline text the SSR
- * serializer reads back (alpha15 N-2A).
+ * The next position at or after `from` holding `{` or `;` at a STRUCTURAL
+ * position — outside CSS strings (single/double quoted), backslash escapes,
+ * and comments. Rules are found by brace counting, and a `}` inside
+ * `content: "}"`, an escaped selector `.\{` (Tailwind v4 arbitrary values),
+ * a quoted string, or a comment is content, never a rule boundary (alpha15 N-2A).
  */
-function nextStructural(css: string, from: number, match: (char: string) => boolean): number {
+function nextStructuralBraceOrSemicolon(css: string, from: number): number {
   let i = from;
   while (i < css.length) {
-    if (match(css[i]!)) return i;
+    const ch = css[i];
+    if (ch === '{' || ch === ';') return i;
     i = skipProtected(css, i);
   }
   return -1;
 }
 
 /**
- * The first index at or after `from` not inside a string or comment: skips a
- * quoted string to its closing quote (honouring backslash escapes) and a
- * comment to its terminator; every other character advances by one.
+ * The first index at or after `from` not inside a string, backslash escape, or
+ * comment: skips a quoted string to its closing quote (honouring backslash
+ * escapes), a CSS backslash escape pair, and a comment to its terminator;
+ * every other character advances by one.
  */
 function skipProtected(css: string, from: number): number {
   const char = css[from];
+  if (char === '\\') {
+    return Math.min(from + 2, css.length);
+  }
   if (char === '/' && css[from + 1] === '*') {
     const end = css.indexOf('*/', from + 2);
     return end === -1 ? css.length : end + 2;

@@ -313,14 +313,40 @@ export function createActionBodyLimit(
     }
     return scope.text('Payload Too Large', 413);
   };
+  const onBadContentLength = (request: Request): Response => {
+    const scope = boundRequestScope(request);
+    if (!scope) return new Response('Bad Request', { status: 400 });
+    scope.header('Cache-Control', 'no-store');
+    scope.header('Vary', ACTION_FETCH_HEADER);
+    if (scope.req.header(ACTION_FETCH_HEADER) === 'true') {
+      return scope.json(
+        {
+          type: 'about:blank',
+          title: 'Bad Request',
+          status: 400,
+          detail: 'Invalid Content-Length header.',
+        },
+        400,
+        { 'Content-Type': PROBLEM_JSON_MEDIA_TYPE },
+      );
+    }
+    return scope.text('Bad Request', 400);
+  };
   return async (request, _route, next) => {
     if (!request.body) return next();
     const hasTransferEncoding = request.headers.has('transfer-encoding');
-    if (request.headers.has('content-length') && !hasTransferEncoding) {
-      return parseInt(request.headers.get('content-length') || '0', 10) > maxSize
-        ? Promise.resolve(onLimit(request))
-        : next();
+    const rawContentLength = request.headers.get('content-length');
+    let declaredLength: number | null = null;
+    if (rawContentLength !== null && !hasTransferEncoding) {
+      const trimmed = rawContentLength.trim();
+      if (!/^\d+$/.test(trimmed)) return onBadContentLength(request);
+      declaredLength = Number(trimmed);
+      if (declaredLength > maxSize) return onLimit(request);
     }
+    const scope = boundRequestScope(request);
+    // When no request scope is bound (standalone middleware unit test), avoid
+    // draining the body if a valid Content-Length already proves it fits.
+    if (!scope && declaredLength !== null) return next();
     let size = 0;
     const chunks: Uint8Array[] = [];
     const rawReader = request.body.getReader();
@@ -328,10 +354,12 @@ export function createActionBodyLimit(
       const { done, value } = await rawReader.read();
       if (done) break;
       size += value.length;
-      if (size > maxSize) return onLimit(request);
+      if (size > maxSize) {
+        void rawReader.cancel().catch(() => {});
+        return onLimit(request);
+      }
       chunks.push(value);
     }
-    const scope = boundRequestScope(request);
     if (scope) {
       // Built from the request's own parts rather than copy-constructed: a
       // host may hand over a `Request` created without its constructor

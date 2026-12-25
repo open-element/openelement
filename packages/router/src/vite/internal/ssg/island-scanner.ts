@@ -119,6 +119,11 @@ export interface LocalIslandMeta {
    */
   pendingShadowStyles?: string[];
   /**
+   * Composing `scopedElements` check deferred until the post-recipe
+   * generated-host refresh proves a DSD host producer.
+   */
+  pendingScopedElementsCheck?: true;
+  /**
    * The root family the sidecar declares: `'light'`, or `'shadow'` for the DSD
    * default. Absent when the author pinned none: the compiled program's own
    * root decision stands, and the generated shell applies its `light` default.
@@ -402,7 +407,15 @@ export async function scanIslandMeta(
             root: islandConfig.root,
           });
 
-    if (islandConfig.scopedElements && generatedElementHost.kind !== 'producer') {
+    const deferScopedElements =
+      options.deferComposingShadowStyles === true &&
+      islandConfig.scopedElements !== undefined &&
+      isCrossModuleCompositionRefusal(generatedElementHost);
+    if (
+      islandConfig.scopedElements &&
+      !deferScopedElements &&
+      generatedElementHost.kind !== 'producer'
+    ) {
       throw buildError(
         IslandErrorCode.TAGS,
         `${filePath}: scopedElements requires a generated shadow owner`,
@@ -419,6 +432,7 @@ export async function scanIslandMeta(
       ...(islandConfig.media === undefined ? {} : { media: islandConfig.media }),
       ...(styles === undefined || styles.length === 0 ? {} : { styles }),
       ...(deferShadowStyles ? { pendingShadowStyles: [...islandConfig.styles!] } : {}),
+      ...(deferScopedElements ? { pendingScopedElementsCheck: true as const } : {}),
       ...(islandConfig.root === undefined ? {} : { root: islandConfig.root }),
       ...(islandConfig.delegatesFocus === undefined
         ? {}

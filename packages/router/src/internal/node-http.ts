@@ -104,7 +104,9 @@ export function fetchListener(
       let resolvedUrl: URL;
       try {
         const origin = requestOrigin(req, fallbackHost, policy);
-        resolvedUrl = new URL(`${origin}${req.url ?? '/'}`);
+        // RFC 9110 §7.1: `OPTIONS *` uses asterisk-form request-target.
+        const target = req.url === '*' ? '/' : (req.url ?? '/');
+        resolvedUrl = new URL(`${origin}${target}`);
       } catch {
         res.statusCode = 400;
         res.end('Bad Request');
@@ -112,8 +114,8 @@ export function fetchListener(
       }
 
       const request = new NodeRequest({ req, res }) as Request & {
-        _url: InstanceType<typeof FastURL>;
-        _abortController: AbortController;
+        _url?: InstanceType<typeof FastURL>;
+        _abortController?: AbortController;
       };
       request._url = new FastURL(resolvedUrl.href);
       // Arm srvx's AbortController eagerly before the handler runs, and also
@@ -121,7 +123,9 @@ export function fetchListener(
       // handler awaiting work before `res` closes observes disconnect immediately.
       const signal = request.signal;
       const abortOnClientGone = () => {
-        if (!signal.aborted) request._abortController.abort();
+        if (!signal.aborted && typeof request._abortController?.abort === 'function') {
+          request._abortController.abort();
+        }
       };
       const onReqClose = () => {
         if (!req.complete && !res.writableFinished) abortOnClientGone();
@@ -140,13 +144,17 @@ export function fetchListener(
       try {
         response = await handler(request);
       } catch (error) {
-        if (signal.aborted && error === signal.reason) return;
+        if (signal.aborted && error === signal.reason) {
+          if (!res.writableEnded && !res.destroyed) res.destroy();
+          return;
+        }
         console.error('[openElement HTTP] request dispatch failure:', error);
         response = new Response('Internal Server Error', { status: 500 });
       }
 
       if (signal.aborted) {
         cancelBodyQuietly(response);
+        if (!res.writableEnded && !res.destroyed) res.destroy();
         return;
       }
 
