@@ -190,6 +190,21 @@ export function createClientBuildConfig(
                 priority: 100,
               },
               {
+                // Keep Lit T2 hydration support separate from the T0 `lit`
+                // chunk so T0-only pages never pay for SSR hydrate support,
+                // while T2 islands share one tiny hydrate chunk.
+                name(id: string) {
+                  if (
+                    id.includes('/@lit-labs/ssr-client/') ||
+                    /\/(?:packages|@openelement)\/router\/src\/lit-hydrate\./.test(id)
+                  ) {
+                    return 'lit-hydrate';
+                  }
+                  return null;
+                },
+                priority: 55,
+              },
+              {
                 // Keep Lit runtime packages in one shared chunk across
                 // heterogeneous Lit T0/T2 islands instead of folding them into
                 // whichever island chunk Rolldown visits first.
@@ -205,6 +220,20 @@ export function createClientBuildConfig(
                   return null;
                 },
                 priority: 50,
+              },
+              {
+                // Keep shared Web Awesome internal chunks in a single common
+                // chunk when multiple Web Awesome islands coexist.
+                name(id: string) {
+                  if (
+                    id.includes('/@awesome.me/webawesome/dist/chunks/') ||
+                    id.includes('/@shoelace-style/')
+                  ) {
+                    return 'webawesome-shared';
+                  }
+                  return null;
+                },
+                priority: 45,
               },
               {
                 // Keep shared non-island helpers (protocol error codes, router

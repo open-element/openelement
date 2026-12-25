@@ -18,6 +18,7 @@
     "e2e:browsers": "playwright test --config=e2e/playwright.config.ts --retries=1 --reporter=list,./e2e/full-suite.ts"
   },
   "dependencies": {
+    "@awesome.me/webawesome": "3.16.0",
     "@fontsource-variable/inter": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "@fontsource/instrument-serif": "5.3.0",
