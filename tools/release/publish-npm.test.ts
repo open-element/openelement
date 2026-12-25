@@ -22,6 +22,7 @@ import {
   type PackedCandidate,
 } from './publish-npm-candidate.ts';
 import { NpmViewError } from './npm-release-verifier.ts';
+import { deriveDependencies } from './npm-manifest-dependencies.ts';
 import { expect, test } from 'vitest';
 
 function pkg(short: string, version = '1.0.0-alpha.20'): PackageInfo {
@@ -516,4 +517,30 @@ test('publishedVersions parses npm version lists and treats only E404 as absence
       Promise.reject(new NpmViewError('npm view failed: E403 Forbidden', false)),
     ),
   ).rejects.toThrow('E403');
+});
+
+test('deriveDependencies materializes external packages imported via bare subpaths', () => {
+  const router = pkg('router', '1.0.0-beta.1');
+  const deps = deriveDependencies(router, [router], {
+    readPkgJson: () => ({ imports: {} }),
+    readRootJson: () => ({
+      imports: {
+        srvx: 'npm:srvx@1.0.11',
+        '@scope/adapter': 'npm:@scope/adapter@^2.3.0',
+        hono: 'npm:hono@5.0.0',
+      },
+    }),
+    readSrcFiles: () => [
+      "import { NodeRequest } from 'srvx/node';",
+      "import { run } from '@scope/adapter/edge/handler';",
+      "import { cors } from 'hono/cors';",
+      "import { readFile } from 'node:fs/promises';",
+      "import { local } from './local.ts';",
+    ],
+  });
+  expect(deps).toEqual({
+    srvx: '>=1.0.11',
+    '@scope/adapter': '>=2.3.0',
+    hono: '>=5.0.0',
+  });
 });

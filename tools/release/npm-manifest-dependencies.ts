@@ -240,22 +240,49 @@ export function deriveDependencies(
     }
   }
 
-  // External npm dependencies: every bare specifier used by package source
+  // External npm dependencies: every bare specifier (including package
+  // subpaths such as `srvx/node` or `@scope/pkg/sub`) used by package source
   // that the workspace-wide resolution set (readRootJson) resolves must be
   // materialized as a dependency in the packed artifact. This includes
   // `@preact/signals-core`: it is the current sole signal implementation and
   // stays in `dependencies` (replaceable in the future — product source never
   // imports it directly).
   for (const specifier of sourceSpecifiers) {
-    const value = rootImports[specifier];
-    if (typeof value !== 'string') continue;
+    let lookupKey = specifier;
+    let value = rootImports[lookupKey];
+    if (typeof value !== 'string') {
+      const pkgName = barePackageName(specifier);
+      if (pkgName === null) continue;
+      lookupKey = pkgName;
+      value = rootImports[lookupKey];
+      if (typeof value !== 'string') continue;
+    }
     const spec = parseNpmSpec(value, `${pkg.name} resolution`);
     if (spec) {
-      deps[dependencyKey(specifier, spec)] = dependencyRange(specifier, spec);
+      deps[dependencyKey(lookupKey, spec)] = dependencyRange(lookupKey, spec);
     }
   }
 
   return deps;
+}
+
+function barePackageName(specifier: string): string | null {
+  if (
+    specifier.startsWith('.') ||
+    specifier.startsWith('/') ||
+    specifier.startsWith('#') ||
+    specifier.includes(':')
+  ) {
+    return null;
+  }
+  if (specifier.startsWith('@')) {
+    const firstSlash = specifier.indexOf('/');
+    if (firstSlash === -1) return null;
+    const secondSlash = specifier.indexOf('/', firstSlash + 1);
+    return secondSlash === -1 ? specifier : specifier.slice(0, secondSlash);
+  }
+  const slash = specifier.indexOf('/');
+  return slash === -1 ? specifier : specifier.slice(0, slash);
 }
 
 // A bare source specifier that resolves to a differently named published
