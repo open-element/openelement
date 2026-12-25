@@ -259,16 +259,26 @@ function connect(host: HTMLElement, options: SiteMenuOptions): () => void {
     setExpanded(false);
   };
 
+  const onFocusOutside = (event: FocusEvent): void => {
+    if (!details.open) return;
+    const target = event.target;
+    if (target instanceof Node && (details.contains(target) || target.contains(details))) return;
+    details.open = false;
+    setExpanded(false);
+  };
+
   setExpanded(details.open);
   details.addEventListener('toggle', onToggle);
   doc.addEventListener('keydown', onKeydown);
   doc.addEventListener('pointerdown', onPointerDown, true);
+  doc.addEventListener('focusin', onFocusOutside);
 
   return () => {
     cancelFocus();
     details.removeEventListener('toggle', onToggle);
     doc.removeEventListener('keydown', onKeydown);
     doc.removeEventListener('pointerdown', onPointerDown, true);
+    doc.removeEventListener('focusin', onFocusOutside);
   };
 }
 

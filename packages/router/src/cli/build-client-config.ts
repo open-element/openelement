@@ -222,15 +222,16 @@ export function createClientBuildConfig(
                 priority: 50,
               },
               {
-                // Keep truly shared Web Awesome base modules in a single common
-                // chunk so each `wa-*` island keeps its own component class
-                // isolated and pages only pay for the Web Awesome tags they use.
+                // Keep third-party `node_modules` modules shared across multiple
+                // islands in a single common vendor chunk without coupling
+                // `@openelement/router` to any specific third-party library name.
                 name(id: string, graph) {
                   if (
-                    (id.includes('/@awesome.me/webawesome/') || id.includes('/@shoelace-style/')) &&
+                    id.includes('/node_modules/') &&
+                    !id.includes('/@openelement/') &&
                     (graph.getModuleInfo(id)?.importers.length ?? 0) > 1
                   ) {
-                    return 'webawesome-shared';
+                    return 'vendor-shared';
                   }
                   return null;
                 },

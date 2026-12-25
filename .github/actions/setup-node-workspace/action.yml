@@ -12,7 +12,7 @@ runs:
     # manifest conversion (single pnpm-lock.yaml) and the B4 CI swap.
     - name: Install pnpm
       shell: bash
-      run: npm install -g pnpm@12.8.1 # zizmor: ignore[adhoc-packages] — runner ships no preinstalled pnpm; corepack route awaits an ADR; exact pin integrity-verified over https against registry.npmjs.org
+      run: npm install -g pnpm@12.30.1 # zizmor: ignore[adhoc-packages] — runner ships no preinstalled pnpm; corepack route awaits an ADR; exact pin integrity-verified over https against registry.npmjs.org
     # Cache the pnpm STORE, never node_modules. pnpm's node_modules is a
     # symlink/junction forest into .pnpm; zipping and restoring that forest
     # on Windows corrupts permissions and the following

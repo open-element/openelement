@@ -83,6 +83,35 @@ function OpenRegistryLookup(props: {
     locale: 'en' as SiteLocale,
     currentQuery: '',
     currentPackage: '',
+    indexLoaded: false,
+    indexPromise: null as Promise<void> | null,
+    abortSignal: null as AbortSignal | null,
+  };
+
+  const ensureIndexLoaded = (): Promise<void> => {
+    if (!props.indexUrl || session.indexLoaded) return Promise.resolve();
+    if (session.indexPromise) return session.indexPromise;
+    session.indexPromise = globalThis
+      .fetch(props.indexUrl)
+      .then((response) => (response.ok ? response.json() : []))
+      .then((tuples: CompactReferenceTuple[]) => {
+        if (session.abortSignal?.aborted) return;
+        session.allEntries = tuples.map(([pkgId, pkgName, subLabel, exportName, anchor]) => ({
+          key: anchor,
+          label: exportName,
+          context: `${pkgName} · ${subLabel}`,
+          href: `${siteHref(`/reference/${pkgId}`, session.locale)}#${anchor}`,
+          pkg: pkgName,
+        }));
+        session.indexLoaded = true;
+        const input = session.hostEl?.querySelector<HTMLInputElement>('#registry-query');
+        runSearch(input?.value ?? session.currentQuery, session.currentPackage);
+      })
+      .catch(() => {
+        session.indexPromise = null;
+        // Static package links remain usable when offline.
+      });
+    return session.indexPromise;
   };
 
   const syncView = () => {
@@ -124,6 +153,7 @@ function OpenRegistryLookup(props: {
 
   onConnect(({ host, signal: abortSignal }) => {
     session.hostEl = host;
+    session.abortSignal = abortSignal;
     globalThis.queueMicrotask(() => {
       if (abortSignal.aborted) return;
       const page = host.closest<HTMLElement>('[data-registry]');
@@ -140,23 +170,11 @@ function OpenRegistryLookup(props: {
         if (input && initial !== '' && input.value.trim() === '') {
           input.value = initial;
         }
-        globalThis
-          .fetch(props.indexUrl)
-          .then((response) => (response.ok ? response.json() : []))
-          .then((tuples: CompactReferenceTuple[]) => {
-            if (abortSignal.aborted) return;
-            session.allEntries = tuples.map(([pkgId, pkgName, subLabel, exportName, anchor]) => ({
-              key: anchor,
-              label: exportName,
-              context: `${pkgName} · ${subLabel}`,
-              href: `${siteHref(`/reference/${pkgId}`, session.locale)}#${anchor}`,
-              pkg: pkgName,
-            }));
-            runSearch(input?.value ?? session.currentQuery, session.currentPackage);
-          })
-          .catch(() => {
-            // Static package links remain usable when offline.
-          });
+        // Only fetch the 92 KB reference index eagerly if the URL already carries a query;
+        // otherwise defer until the visitor focuses/types/changes package.
+        if ((input?.value ?? '').trim() !== '') {
+          void ensureIndexLoaded();
+        }
       } else {
         const scanned = collectPageRegistryEntries(page);
         session.exactMode = scanned.exact;
@@ -191,11 +209,13 @@ function OpenRegistryLookup(props: {
       onSubmit={(event: Event) => {
         event.preventDefault();
         const input = session.hostEl?.querySelector<HTMLInputElement>('#registry-query');
-        runSearch(input?.value ?? session.currentQuery, session.currentPackage);
-        const first = session.hostEl?.querySelector<HTMLAnchorElement>('#registry-results a');
-        if (!first) return;
-        if (session.matches.length === 1) first.click();
-        else focusFirstResult();
+        void ensureIndexLoaded().then(() => {
+          runSearch(input?.value ?? session.currentQuery, session.currentPackage);
+          const first = session.hostEl?.querySelector<HTMLAnchorElement>('#registry-results a');
+          if (!first) return;
+          if (session.matches.length === 1) first.click();
+          else focusFirstResult();
+        });
       }}
     >
       <label for='registry-query' class='mb-2 block text-sm font-semibold text-foreground'>
@@ -203,7 +223,7 @@ function OpenRegistryLookup(props: {
       </label>
       <div class='flex gap-2'>
         <input
-          class='min-h-11 min-w-0 flex-1 rounded-md border border-border bg-background px-3 font-mono text-base text-foreground placeholder:text-muted-foreground'
+          class='min-h-11 min-w-0 flex-1 rounded-md border border-(--site-hairline-strong) bg-background px-3 font-mono text-base text-foreground placeholder:text-muted-foreground'
           id='registry-query'
           name='q'
           aria-describedby='registry-query-hint'
@@ -215,9 +235,16 @@ function OpenRegistryLookup(props: {
           spellcheck='false'
           enterkeyhint='search'
           required={queryRequired.value}
+          onFocus={() => {
+            void ensureIndexLoaded();
+          }}
           onInput={(event: Event) => {
             const target = event.currentTarget as HTMLInputElement;
-            runSearch(target.value, session.currentPackage);
+            session.currentQuery = target.value;
+            void ensureIndexLoaded();
+            if (session.indexLoaded || !props.indexUrl) {
+              runSearch(target.value, session.currentPackage);
+            }
           }}
           onPaste={(event: ClipboardEvent) => {
             if (!session.exactMode) return;
@@ -248,11 +275,18 @@ function OpenRegistryLookup(props: {
           </label>
           <select
             id='registry-package'
-            class='min-h-11 max-w-full rounded-md border border-border bg-background px-3 text-base text-foreground'
+            class='min-h-11 max-w-full rounded-md border border-(--site-hairline-strong) bg-background px-3 text-base text-foreground'
+            onFocus={() => {
+              void ensureIndexLoaded();
+            }}
             onChange={(event: Event) => {
               const value = (event.currentTarget as HTMLSelectElement).value;
               queryRequired.value = !value;
-              runSearch(session.currentQuery, value);
+              session.currentPackage = value;
+              void ensureIndexLoaded();
+              if (session.indexLoaded || !props.indexUrl) {
+                runSearch(session.currentQuery, value);
+              }
             }}
           >
             <option value=''>{props.allPackagesLabel}</option>

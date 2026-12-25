@@ -243,6 +243,8 @@ function tryStaticOutcome(
     const headers = {
       'content-type': contentTypeFor(filePath),
       'cache-control': record?.cacheControl ?? cacheControlFor(relative(root, filePath)),
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
     };
     // basename of the CONTAINMENT-CHECKED path: it equals the real file's
     // name (the realpath check above refused symlinks out of the root, and an

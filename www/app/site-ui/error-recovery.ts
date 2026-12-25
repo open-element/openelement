@@ -44,10 +44,6 @@ export const recoveryGuides = {
     en: { href: '/guide/compiled-grammar#a-page-is-a-server-function', label: 'Server JSX' },
     zh: { href: '/guide/compiled-grammar#页面是服务端函数', label: '服务端 JSX' },
   },
-  handlers: {
-    en: { href: '/guide/compiled-grammar#handlers-are-functions', label: 'Event handlers' },
-    zh: { href: '/guide/compiled-grammar#处理器是函数', label: '事件处理器' },
-  },
   html: {
     en: {
       href: '/guide/compiled-grammar#innerhtml-is-out-of-this-lane',
@@ -62,10 +58,6 @@ export const recoveryGuides = {
   routes: {
     en: { href: '/guide/routing-and-data#file-routes', label: 'File routes' },
     zh: { href: '/guide/routing-and-data#文件路由', label: '文件路由' },
-  },
-  data: {
-    en: { href: '/guide/routing-and-data#data-boundary', label: 'Loader data boundary' },
-    zh: { href: '/guide/routing-and-data#数据边界', label: 'Loader 数据边界' },
   },
   hydration: {
     en: { href: '/guide/islands-and-ssr#hydration-boundary', label: 'Hydration boundary' },
@@ -93,10 +85,6 @@ export const recoveryGuides = {
   build: {
     en: { href: '/guide/deployment#build-start-preview', label: 'Build and serve the output' },
     zh: { href: '/guide/deployment#build-start-preview', label: '构建并运行产物' },
-  },
-  mdx: {
-    en: { href: '/guide/mdx#build-path', label: 'MDX build path' },
-    zh: { href: '/guide/mdx#构建路径', label: 'MDX 构建路径' },
   },
 } satisfies Record<string, Record<SiteLocale, { href: string; label: string }>>;
 
@@ -500,13 +488,6 @@ const stages = {
       zh: '打开错误中指明的配置或模块，按实际执行命令的约定核对报告指出的选项和值。',
     },
   },
-  data: {
-    guide: 'data',
-    nextStep: {
-      en: 'Identify the loader or request from the message. Check the returned fields and their shape against what the route render or stream expects.',
-      zh: '根据消息定位 loader 或请求，核对返回的字段和结构是否符合路由渲染或流式响应的要求。',
-    },
-  },
   document: {
     guide: 'head',
     nextStep: {
@@ -519,13 +500,6 @@ const stages = {
     nextStep: {
       en: 'Find the named island, tag, or package. Check its declaration and import path, then verify what the build admits and emits for that entry.',
       zh: '定位报告指明的 island、标签或包。核对它的声明和导入路径，再检查构建实际准入并生成了哪些入口。',
-    },
-  },
-  mdx: {
-    guide: 'mdx',
-    nextStep: {
-      en: 'Check the reported route file or dependency against the supported MDX input and its build requirements.',
-      zh: '按照支持的 MDX 输入和构建要求，核对报告指明的路由文件或依赖。',
     },
   },
   routing: {

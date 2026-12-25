@@ -233,6 +233,26 @@ export function resolvePageDocument(
     fail('head.description must be a string.');
   }
   if (meta !== undefined && !Array.isArray(meta)) fail('head.meta must be an array.');
+  const disallowedHttpEquiv = new Set([
+    'refresh',
+    'content-security-policy',
+    'set-cookie',
+    'location',
+  ]);
+  for (const entry of meta ?? []) {
+    if (entry && typeof entry === 'object') {
+      for (const [k, v] of Object.entries(entry)) {
+        if (
+          k.toLowerCase() === 'http-equiv' &&
+          disallowedHttpEquiv.has(String(v).trim().toLowerCase())
+        ) {
+          fail(
+            `head.meta cannot set http-equiv="${String(v)}" on a route; use HTTP response headers or redirect().`,
+          );
+        }
+      }
+    }
+  }
   const normalizedStructuredData =
     structuredData !== undefined ? normalizeStructuredData(structuredData) : undefined;
   if (

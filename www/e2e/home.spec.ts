@@ -19,7 +19,7 @@ const locales = [
     demoJump: 'Try the live counter',
     releaseNotes: 'release notes',
     copyName: 'Copy install command',
-    sourceCopyName: 'Copy component source',
+    sourceCopyName: 'Copy source (component)',
     sourceLabel: 'Component body',
     menuName: 'Navigation',
     mobileNavName: 'Mobile navigation',
@@ -37,7 +37,7 @@ const locales = [
     demoJump: '试用计数器',
     releaseNotes: '发布说明',
     copyName: '复制安装命令',
-    sourceCopyName: '复制组件源码',
+    sourceCopyName: '复制源码（组件）',
     sourceLabel: '组件主体',
     menuName: '导航',
     mobileNavName: '移动端导航',
@@ -264,7 +264,7 @@ test('Copy source writes just the sample code', async ({ page }) => {
   });
   await page.goto('/');
   const code = (await page.locator('.home-source pre code').textContent())!.trimEnd();
-  await page.getByRole('button', { name: 'Copy component source' }).click();
+  await page.getByRole('button', { name: 'Copy source (component)' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-copied-home-source', code);
 });
 

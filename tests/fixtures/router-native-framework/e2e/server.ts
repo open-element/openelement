@@ -48,7 +48,7 @@ let lastSubmission: {
   rawBody: string;
 } | null = null;
 
-serve({
+const server = serve({
   port: PORT,
   hostname: '127.0.0.1',
   fetch: async (request) => {
@@ -78,5 +78,14 @@ serve({
     });
   },
 });
+
+const shutdown = () => {
+  if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function') {
+    server.closeAllConnections();
+  }
+  server.close(() => process.exit(0));
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 console.log(`app-flow-native fixture server -> http://127.0.0.1:${PORT} (root: ${ROOT})`);

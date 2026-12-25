@@ -9,6 +9,7 @@ import type { GeneratedComponentModuleResolver } from '@openelement/compiler';
 import { projectRoot } from '../project-root.ts';
 import type { OpenPluginState } from '../../plugin-config.ts';
 import { DEFAULT_ISLANDS_DIR } from '../paths.ts';
+import { buildError, IslandErrorCode } from '../../../internal/error-codes.ts';
 import {
   readGeneratedElementHost,
   resolveGeneratedElementHost,
@@ -59,33 +60,51 @@ export async function refreshGeneratedElementHostIdentities(
   const islandsRoot = join(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR);
   const islandMeta = state.ctx.phase1.islandMeta as Record<string, StoredIslandMeta>;
 
-  const finalizePendingShadowStyles = (
+  const finalizeDeferredIslandChecks = (
     tagName: string,
     meta: StoredIslandMeta,
     identity: GeneratedElementHostIdentity,
     absoluteModuleId: string,
   ): StoredIslandMeta => {
-    if (meta.pendingShadowStyles === undefined || meta.filePath === undefined) return meta;
+    let nextMeta = meta;
+    if (nextMeta.pendingScopedElementsCheck === true) {
+      if (identity.kind !== 'producer') {
+        throw buildError(
+          IslandErrorCode.TAGS,
+          `${nextMeta.filePath ?? tagName}: scopedElements requires a generated shadow owner`,
+        );
+      }
+      const { pendingScopedElementsCheck: _settledScoped, ...rest } = nextMeta;
+      nextMeta = rest;
+    }
+    if (nextMeta.pendingShadowStyles === undefined || nextMeta.filePath === undefined) {
+      return nextMeta;
+    }
     const admitted = admitIslandStyles(state.ctx, {
-      filePath: meta.filePath,
+      filePath: nextMeta.filePath,
       tagName,
       islandsDir: islandsRoot,
       absoluteModuleId: normalizeSeparators(absoluteModuleId),
       identity,
-      styles: meta.pendingShadowStyles,
-      clientOnly: meta.ssr === false,
-      root: meta.root,
+      styles: nextMeta.pendingShadowStyles,
+      clientOnly: nextMeta.ssr === false,
+      root: nextMeta.root,
     });
-    const { pendingShadowStyles: _settled, ...rest } = meta;
+    const { pendingShadowStyles: _settled, ...rest } = nextMeta;
     return admitted.length === 0 ? rest : { ...rest, styles: admitted };
   };
 
   if (facts === null) {
     for (const [tagName, meta] of Object.entries(islandMeta)) {
-      if (meta.pendingShadowStyles === undefined || meta.filePath === undefined) continue;
+      if (
+        (meta.pendingShadowStyles === undefined && meta.pendingScopedElementsCheck !== true) ||
+        meta.filePath === undefined
+      ) {
+        continue;
+      }
       const identity = readGeneratedElementHost(meta);
       if (identity === undefined) continue;
-      islandMeta[tagName] = finalizePendingShadowStyles(
+      islandMeta[tagName] = finalizeDeferredIslandChecks(
         tagName,
         meta,
         identity,
@@ -146,7 +165,7 @@ export async function refreshGeneratedElementHostIdentities(
       ...meta,
       generatedElementHost: resolvedIdentity,
     };
-    islandMeta[tagName] = finalizePendingShadowStyles(
+    islandMeta[tagName] = finalizeDeferredIslandChecks(
       tagName,
       updated,
       resolvedIdentity,

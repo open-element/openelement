@@ -6,10 +6,9 @@
  * then imports it to render all pages to static HTML, and post-processes
  * island paths.
  *
- * Library module: exports buildSSG(), invoked from closeBundle() in the
- * open:build plugin (the `oe build` task of a generated project runs the
- * unified multi-phase build). ctx parameter is required (no globalThis
- * fallback).
+ * Library module: exports buildSSG(), invoked as Phase 3 of the unified
+ * multi-phase build orchestrated by `build-pipeline.ts` (via `buildApp()`).
+ * ctx parameter is required (no globalThis fallback).
  */
 
 import { clearStyleRequests } from '../vite/internal/style-requests.ts';

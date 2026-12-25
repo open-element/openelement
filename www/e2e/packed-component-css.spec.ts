@@ -83,9 +83,13 @@ test("the installed package component's authored sheet is an external emitted as
 test.describe('with JavaScript disabled', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('home does not preload reading-page fonts', async ({ page }) => {
-    await page.goto('/');
+  test('404 does not preload reading-page fonts while home preloads its hero fonts', async ({
+    page,
+  }) => {
+    await page.goto('/404/');
     await expect(page.locator('head link[rel="preload"][as="font"]')).toHaveCount(0);
+    await page.goto('/');
+    await expect(page.locator('head link[rel="preload"][as="font"]')).toHaveCount(2);
   });
 
   for (const route of ['/guide/core-concepts/', '/zh/guide/core-concepts/']) {

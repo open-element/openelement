@@ -157,6 +157,7 @@ export function PageContributing(props: {
   title: string;
   lede: string;
   locale: string;
+  navLabel: string;
   setupCodeHtml: TrustedHtml;
   setupLabel: string;
   setupCopy: string;
@@ -198,7 +199,7 @@ export function PageContributing(props: {
           <p class='mt-[clamp(1.25rem,3vh,2rem)] mb-0 max-w-[38rem] text-muted-foreground text-[clamp(1rem,1.2vw,1.1rem)] leading-[1.75]'>
             {props.lede}
           </p>
-          <nav class='mt-3 flex flex-wrap gap-x-6'>
+          <nav class='mt-3 flex flex-wrap gap-x-6' aria-label={props.navLabel}>
             <a
               class='inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4'
               href='#contributing-help-heading'
@@ -364,6 +365,7 @@ export default definePage(PageContributing, {
     return {
       ...text,
       locale: resolved,
+      navLabel: resolved === 'zh' ? '本页导航' : 'On this page',
       helpRows: text.helpRows.map((item) => ({
         ...item,
         href: siteHref(item.href, resolved),

@@ -7,6 +7,7 @@ interface RailState {
   links: HTMLAnchorElement[];
   intersecting: Set<string>;
   status: HTMLElement | null;
+  scrollMarginTop?: number;
 }
 
 const states = new WeakMap<RailHost, RailState>();
@@ -52,11 +53,13 @@ function refreshFromIntersections(state: RailState, targets: Map<string, Element
   const summary = state.status?.parentElement;
   if (summary && summary.offsetHeight > 0) {
     // The same clearance also seats native fragments below the sticky menu.
-    const heading = targets.values().next().value;
-    const margin = heading
-      ? Number.parseFloat(getComputedStyle(heading).scrollMarginBlockStart)
-      : 0;
-    markSectionAboveBand(state, targets, margin + 1);
+    if (state.scrollMarginTop === undefined) {
+      const heading = targets.values().next().value;
+      state.scrollMarginTop = heading
+        ? Number.parseFloat(getComputedStyle(heading).scrollMarginBlockStart) || 0
+        : 0;
+    }
+    markSectionAboveBand(state, targets, state.scrollMarginTop + 1);
     return;
   }
   let best: string | null = null;

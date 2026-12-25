@@ -128,6 +128,7 @@ interface CliFlags {
   /** --git/--no-git; undefined = the default (git init). */
   git?: boolean;
   help: boolean;
+  version: boolean;
 }
 
 /** Pairwise flag reconciliation: a flag and its negation cannot both appear. */
@@ -151,7 +152,7 @@ function parseHttpMode(value: string): HttpMode {
  * --help/-h short-circuits before parsing.
  */
 function parseArgs(argv: readonly string[]): CliFlags {
-  const flags: CliFlags = { start: false, help: false };
+  const flags: CliFlags = { start: false, help: false, version: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg.startsWith('--template=')) {
@@ -166,6 +167,10 @@ function parseArgs(argv: readonly string[]): CliFlags {
       case '-h':
       case '--help':
         flags.help = true;
+        break;
+      case '-v':
+      case '--version':
+        flags.version = true;
         break;
       case '-t':
       case '--template': {
@@ -454,6 +459,10 @@ async function main(): Promise<void> {
     if (problem) throw new Error(problem);
   }
   const flags = parseArgs(argv);
+  if (flags.version) {
+    console.log(CREATE_VERSION);
+    process.exit(0);
+  }
   if (flags.help) {
     printUsage();
     process.exit(0);

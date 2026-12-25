@@ -386,8 +386,8 @@ function sanitizeHeadExtras(
   // fixed point: a match ending at a quoted value can leave a concatenated
   // `on...=` sequence that only becomes strippable once the earlier match is
   // removed (CodeQL #1281).
-  if (/\s+on\w+\s*=/i.test(safeHeadExtras)) {
-    const EVENT_HANDLER_ATTR_RE = /\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+  if (/(?:[\s/]+)on[a-z]+\s*=/i.test(safeHeadExtras)) {
+    const EVENT_HANDLER_ATTR_RE = /(?:[\s/]+)on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
     for (;;) {
       const stripped = safeHeadExtras.replace(EVENT_HANDLER_ATTR_RE, '');
       if (stripped === safeHeadExtras) break;

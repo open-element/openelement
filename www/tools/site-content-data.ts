@@ -35,8 +35,9 @@ function homeCounterSample(): string[] {
     .trim()
     .split('\n')
     .map((line) => line.trimEnd());
-  if (lines.length > 26) {
-    throw new Error(`the home sample grew to ${lines.length} lines (limit 26)`);
+  // 30 lines accommodates the WCAG SC 4.1.3 sibling <output aria-live='polite'> outside <button>.
+  if (lines.length > 30) {
+    throw new Error(`the home sample grew to ${lines.length} lines (limit 30)`);
   }
   return lines;
 }

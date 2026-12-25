@@ -53,6 +53,7 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
   const win = deps.win;
   const doc = deps.doc;
   const tags = deps.tags;
+  const upperTagSet = new Set(tags.map((tag) => tag.toUpperCase()));
   const instantiateDsd = deps.webkit.instantiateDsd;
   const repairShadowUpgrades = deps.webkit.repairShadowUpgrades;
   const islandIntact = deps.islands.islandIntact;
@@ -246,7 +247,7 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     }
     const isPageRoot =
       oldElement.hasAttribute(PAGE_ROOT_ATTRIBUTE) && newElement.hasAttribute(PAGE_ROOT_ATTRIBUTE);
-    const isIsland = !isPageRoot && tags.includes(oldElement.tagName.toLowerCase());
+    const isIsland = !isPageRoot && upperTagSet.has(oldElement.tagName);
     if (isIsland) {
       if (
         (oldElement as HTMLElement).shadowRoot &&

@@ -173,6 +173,7 @@ manifest; the per-component JSDoc is the source of truth for those.
 @openelement/ui/open-dropdown
 @openelement/ui/theme                  (theme preference, storage and document helpers without component registration)
 @openelement/ui/theme.css              (the @theme role source; compiled through the router Tailwind entry)
+@openelement/ui/site-header.css        (optional sticky site-header shell CSS)
 @openelement/ui/manifest               (generated WC package manifest; node-safe leaf)
 ```
 

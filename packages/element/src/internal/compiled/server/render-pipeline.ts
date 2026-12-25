@@ -109,6 +109,8 @@ interface InternalRenderToStringOptions extends Omit<
   styleDestination?: NestedStyleDestination;
   /** Live stylesheet destination inherited while composing nested light roots. */
   nestedStyleLinkSink?: NestedStyleLinkSink;
+  /** Precomputed set of `ssrRenderableTags` reused across nested recursion frames. */
+  admittedNestedTags?: ReadonlySet<string>;
 }
 
 /**
@@ -121,10 +123,14 @@ function createNestedHostExpander(
   sharedStyleSink?: NestedStyleLinkSink,
   styleDestination: NestedStyleDestination = 'shadow',
 ): ((request: NestedHostRequest) => string | undefined | NestedHostFallback) | undefined {
-  const admittedNested = new Set(options.ssrRenderableTags ?? []);
+  const admittedNested = options.admittedNestedTags ?? new Set(options.ssrRenderableTags ?? []);
   // The host needs its DSD flag even when there are no nested admissions.
   const scoped = options.registry !== undefined;
   if (admittedNested.size === 0 && !scoped) return undefined;
+  const childOptions =
+    options.admittedNestedTags === admittedNested
+      ? options
+      : { ...options, admittedNestedTags: admittedNested };
   const nestedStyleSink = sharedStyleSink ?? createNestedStyleLinkSink();
   const expander = (request: NestedHostRequest): string | undefined | NestedHostFallback => {
     if (!admittedNested.has(request.tag)) return undefined;
@@ -136,7 +142,7 @@ function createNestedHostExpander(
     // render with NO boundary keeps the pre-`16b-EB` behaviour because this
     // re-raises when the host supplies no reporter.
     try {
-      return expandNestedHostOnce(options, depth, request, nestedStyleSink, styleDestination);
+      return expandNestedHostOnce(childOptions, depth, request, nestedStyleSink, styleDestination);
     } catch (error) {
       if (options.onNestedFailure === undefined) throw error;
       options.onNestedFailure(error);

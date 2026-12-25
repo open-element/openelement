@@ -197,6 +197,8 @@ jobs:
         # closed on all three; the local gate:source and gate:release lists run
         # the same task.
         run: node tools/repo/check-seams.ts
+      - name: Dependency audit (lockfile)
+        run: pnpm audit --audit-level=high
       - name: Dependency review (PR only)
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294
@@ -297,6 +299,15 @@ jobs:
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only e2e:browsers --project=chromium e2e/light-probe/
       - name: Web component interop
         run: vp run --no-cache --fail-if-no-match --filter @openelement/fixture-web-component-interop test
+      - name: Upload site E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: site-e2e-chromium-failure-artifacts
+          path: |
+            www/e2e/test-results/**
+            www/e2e/playwright-report/**
+          if-no-files-found: ignore
 
   # ── Job 4: Pack & Consumer Verification ────────────────────────────────
   # 40 minutes (measured): this job runs pack, starter scaffold,
@@ -395,8 +406,18 @@ jobs:
         if: matrix.leg == 'site-e2e'
         run: vp run --fail-if-no-match site:build
       - name: Site E2E (3 engines)
+        id: site_e2e
         if: matrix.leg == 'site-e2e'
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www e2e:browsers
+      - name: Upload site E2E failure artifacts
+        if: failure() && steps.site_e2e.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: site-e2e-full-failure-artifacts
+          path: |
+            www/e2e/test-results/**
+            www/e2e/playwright-report/**
+          if-no-files-found: ignore
       - name: Element browser gate (full matrix, chromium+firefox+webkit)
         if: matrix.leg == 'fixture-gates'
         run: vp run --no-cache --fail-if-no-match --filter @openelement/element browser:gate:full
@@ -488,7 +509,7 @@ jobs:
       # (whose node_modules cache would defeat it), so pnpm is installed here
       # the same way: exact pin over https against registry.npmjs.org.
       - name: Install pnpm
-        run: npm install -g pnpm@12.8.1 # zizmor: ignore[adhoc-packages] — same pin and rationale as the setup action
+        run: npm install -g pnpm@12.30.1 # zizmor: ignore[adhoc-packages] — same pin and rationale as the setup action
       - name: Fresh install (empty store)
         # --cache-dir is gone from pnpm 12's install (the error blames
         # --frozen-lockfile but the parser dies on cache-dir); the empty

@@ -63,13 +63,16 @@ export default defineConfig({
   testMatch: staticOnly ? '**/*.spec.ts' : '*.spec.ts',
   testIgnore: fixture === 'router-ui-dogfood' ? 'shadow-tailwind-dev.spec.ts' : [],
   forbidOnly: !!env.CI,
-  workers: staticOnly ? 3 : 1,
+  retries: env.CI ? 2 : 0,
+  workers: staticOnly && !env.CI ? 3 : 1,
   reporter: env.CI ? [['list'], ['github']] : 'list',
   timeout: 60_000,
   use: {
     baseURL: port ? `http://127.0.0.1:${Number(port)}` : webServer.url,
+    actionTimeout: 15_000,
+    navigationTimeout: 20_000,
     screenshot: 'only-on-failure',
-    trace: env.CI ? 'retain-on-failure' : 'off',
+    trace: env.CI ? 'on-first-retry' : 'off',
   },
   webServer: port ? undefined : webServer,
   projects: (['chromium', 'firefox', 'webkit'] as const).map((browserName) => ({

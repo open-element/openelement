@@ -35,6 +35,7 @@ const copy = {
     optionalLabel: 'optional',
     railExports: 'Exports',
     railPackages: 'Other packages',
+    packagesNavLabel: 'Packages',
   },
   zh: {
     breadcrumb: 'API 参考',
@@ -55,6 +56,7 @@ const copy = {
     optionalLabel: '可选',
     railExports: '导出列表',
     railPackages: '其他包',
+    packagesNavLabel: '包列表',
   },
 } as const;
 
@@ -63,12 +65,13 @@ export type PackageReferencePageProps = {
   railItems: Array<{ id: string; href: string; label: string; depth: string }>;
   allPackagesLabel: string;
   allPackagesHref: string;
+  packagesNavLabel: string;
   pkg: ApiPackageItem;
   siblingPackages: Array<{
     id: string;
     name: string;
     href: string;
-    ariaCurrent: string;
+    ariaCurrent?: string;
     className: string;
   }>;
   lookupLabel: string;
@@ -94,7 +97,10 @@ export function PackageReferencePage(props: PackageReferencePageProps) {
         <div slot='rail'>
           <PageRailOutline items={props.railItems} locale={props.locale} />
         </div>
-        <nav class='mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm' aria-label='Packages'>
+        <nav
+          class='mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm'
+          aria-label={props.packagesNavLabel}
+        >
           <a class='text-primary underline underline-offset-4' href={props.allPackagesHref}>
             ← {props.allPackagesLabel}
           </a>
@@ -171,12 +177,13 @@ export function projectPackageReferenceProps(
     railItems: [{ id: 'api-reference', href: '#api-reference', label: t.railExports, depth: '2' }],
     allPackagesLabel: t.allPackages,
     allPackagesHref: siteHref('/reference', resolved),
+    packagesNavLabel: t.packagesNavLabel,
     pkg,
     siblingPackages: packages.map((item) => ({
       id: item.id,
       name: item.name,
       href: item.exportsHref,
-      ariaCurrent: item.id === pkgId ? 'page' : '',
+      ariaCurrent: item.id === pkgId ? 'page' : undefined,
       className:
         item.id === pkgId
           ? 'rounded-md bg-primary/10 px-2.5 py-1 font-mono text-xs font-semibold text-primary no-underline'

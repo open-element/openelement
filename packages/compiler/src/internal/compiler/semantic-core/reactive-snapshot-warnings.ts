@@ -133,8 +133,7 @@ export function detectReactiveSnapshotWarnings(
     if (!TRACKED_MODES.has(record.mode) || record.runtimeSignalReads?.opaqueMember !== true) {
       continue;
     }
-    for (const read of record.reads) {
-      const key = bindingKey(read.binding);
+    for (const key of record.runtimeSignalReads.opaqueBindings) {
       if (snapshots.has(key)) reactiveControllers.add(key);
     }
   }

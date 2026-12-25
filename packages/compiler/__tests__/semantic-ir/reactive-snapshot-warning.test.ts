@@ -135,6 +135,23 @@ test('does not warn for reactive store factories read via opaque .value members'
   expect(result.warnings).toBeUndefined();
 });
 
+test('still warns on a stale snapshot local mixed with an opaque .value read in the same expression', () => {
+  const result = compile(`
+    import { createQuote } from './quote.ts';
+    export default function MixedQuote(props: { price: number }) {
+      const stale = props.price * 2;
+      const model = createQuote(props.price);
+      return <output>{stale + model.total.value}</output>;
+    }
+  `);
+
+  expect(result.module).not.toBeNull();
+  expect(result.diagnostics).toEqual([]);
+  expect(result.warnings).toHaveLength(1);
+  expect(result.warnings![0]!.code).toBe('OEC9045');
+  expect(result.warnings![0]!.message).toContain("local 'stale'");
+});
+
 test('does not warn for live destructured props read directly in JSX', () => {
   const result = compile(`
     export default function Destructured({ error, label }: { error: string; label: string }) {

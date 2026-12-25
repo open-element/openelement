@@ -112,10 +112,12 @@ function OpenInput(props: {
         hidden={props.label === ''}
       >
         {props.label}
-        <span class='required-mark'></span>
+        <span class='required-mark' aria-hidden='true' hidden={!props.required}>
+          *
+        </span>
       </label>
       <input
-        class='control w-full px-3 py-2 font-sans text-base text-foreground rounded-md outline-none transition-[border-color,box-shadow] duration-200 ease-out placeholder:text-muted-foreground'
+        class='control w-full px-3 py-2 font-sans text-base text-foreground rounded-md transition-[border-color,box-shadow] duration-200 ease-out placeholder:text-muted-foreground'
         part='control'
         id='open-input-control'
         data-form-validation='email'

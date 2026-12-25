@@ -14,6 +14,10 @@
 import '@lit-labs/ssr-client/lit-element-hydrate-support.js';
 
 function collectDeferred(root: ParentNode, selector: string, out: Element[]): void {
+  const maybeEl = root as Partial<Element>;
+  if (typeof maybeEl.matches === 'function' && maybeEl.matches(selector)) {
+    out.push(root as Element);
+  }
   for (const el of root.querySelectorAll(selector)) {
     out.push(el);
   }
@@ -24,14 +28,11 @@ function collectDeferred(root: ParentNode, selector: string, out: Element[]): vo
   }
 }
 
-/**
- * Remove `defer-hydration` from SSR-rendered instances of `tagName` inside `root`.
- */
-export function hydrateLitElements(tagName: string, root?: ParentNode): number {
+function releaseSelector(selector: string, root?: ParentNode): number {
   const container = root ?? globalThis.document;
   if (!container) return 0;
   const targets: Element[] = [];
-  collectDeferred(container, `${tagName}[defer-hydration]`, targets);
+  collectDeferred(container, selector, targets);
   for (const el of targets) {
     el.removeAttribute('defer-hydration');
   }
@@ -39,14 +40,20 @@ export function hydrateLitElements(tagName: string, root?: ParentNode): number {
 }
 
 /**
- * Release multiple SSR-rendered Lit custom element tags for in-place hydration.
+ * Remove `defer-hydration` from SSR-rendered instances of `tagName` inside `root`.
+ */
+export function hydrateLitElements(tagName: string, root?: ParentNode): number {
+  return releaseSelector(`${tagName}[defer-hydration]`, root);
+}
+
+/**
+ * Release multiple SSR-rendered Lit custom element tags for in-place hydration
+ * in a single DOM + open shadow-root pass.
  */
 export function hydrateLitTags(tagNames: readonly string[], root?: ParentNode): number {
-  let count = 0;
-  for (const tag of tagNames) {
-    count += hydrateLitElements(tag, root);
-  }
-  return count;
+  if (tagNames.length === 0) return 0;
+  const selector = tagNames.map((tag) => `${tag}[defer-hydration]`).join(',');
+  return releaseSelector(selector, root);
 }
 
 /**
