@@ -15,8 +15,8 @@ import {
 } from './check-release-consistency.ts';
 import { renderReleasesCatalog } from '../release/generate-releases-catalog.ts';
 
-const CURRENT = '1.0.0-beta.1';
-const PREVIOUS = '1.0.0-alpha.20';
+const CURRENT = '1.0.0-beta.2';
+const PREVIOUS = '1.0.0-beta.1';
 
 interface ManifestFixture {
   version: string;
