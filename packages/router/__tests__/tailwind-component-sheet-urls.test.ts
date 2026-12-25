@@ -38,14 +38,16 @@ import { styleAssetFileName } from '../src/vite/internal/style-assets-identity.t
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 
-/** A font below Vite's default 4096-byte inline limit, and one above it. */
-const SMALL_FONT = Buffer.alloc(2048, 7);
-const LARGE_FONT = Buffer.alloc(8192, 11);
+/** An image below Vite's default 4096-byte inline limit, and one above it. */
+const SMALL_ASSET = Buffer.alloc(2048, 7);
+const LARGE_ASSET = Buffer.alloc(8192, 11);
+const IGNORED_FONT = Buffer.alloc(1024, 3);
 
 const THEME_CSS = [
   '@theme { --color-proof-role: #123456; }',
-  "@font-face { font-family: 'Proof Small'; src: url('./fonts/proof-small.woff2') format('woff2'); }",
-  "@font-face { font-family: 'Proof Large'; src: url('./fonts/proof-large.woff2') format('woff2'); }",
+  ".proof-small-bg { background-image: url('./media/proof-small.png'); }",
+  ".proof-large-bg { background-image: url('./media/proof-large.png'); }",
+  "@font-face { font-family: 'Proof Ignored'; src: url('./fonts/proof-ignored.woff2') format('woff2'); }",
   '',
 ].join('\n');
 
@@ -62,10 +64,12 @@ interface EmittedAsset {
 
 function writeUnitFixture(): void {
   rmSync(UNIT_FIXTURE, { recursive: true, force: true });
+  mkdirSync(join(UNIT_FIXTURE, 'app', 'media'), { recursive: true });
   mkdirSync(join(UNIT_FIXTURE, 'app', 'fonts'), { recursive: true });
   writeFileSync(join(UNIT_FIXTURE, 'app', 'theme.css'), THEME_CSS, 'utf8');
-  writeFileSync(join(UNIT_FIXTURE, 'app', 'fonts', 'proof-small.woff2'), SMALL_FONT);
-  writeFileSync(join(UNIT_FIXTURE, 'app', 'fonts', 'proof-large.woff2'), LARGE_FONT);
+  writeFileSync(join(UNIT_FIXTURE, 'app', 'media', 'proof-small.png'), SMALL_ASSET);
+  writeFileSync(join(UNIT_FIXTURE, 'app', 'media', 'proof-large.png'), LARGE_ASSET);
+  writeFileSync(join(UNIT_FIXTURE, 'app', 'fonts', 'proof-ignored.woff2'), IGNORED_FONT);
 }
 
 /** The emit/getFileName half of the plugin context, with caller-chosen ids. */
@@ -98,9 +102,12 @@ test('the component sheet rebases every file url() onto an emitted asset, indepe
     const options = { theme: ['app/theme.css'], documentReset: true } as const;
     const compiled = await compileComponentStyleSheet(UNIT_FIXTURE, options, ['flex']);
     // Precondition (the failure this test pins): the official compiler writes
-    // project-relative FILE targets, unaddressable from the emitted sheet.
-    expect(compiled).toContain("url('../app/fonts/proof-small.woff2')");
-    expect(compiled).toContain("url('../app/fonts/proof-large.woff2')");
+    // project-relative FILE targets, unaddressable from the emitted sheet,
+    // while shadow-ignored @font-face blocks are stripped and output is minified.
+    expect(compiled).toMatch(/url\((['"]?)\.\.\/app\/media\/proof-small\.png\1\)/);
+    expect(compiled).toMatch(/url\((['"]?)\.\.\/app\/media\/proof-large\.png\1\)/);
+    expect(compiled).not.toContain('@font-face');
+    expect(compiled).not.toContain('proof-ignored.woff2');
 
     const run = async (idPrefix: string): Promise<{ fileName: string; sheet: string }> => {
       const emitted: EmittedAsset[] = [];
@@ -111,8 +118,8 @@ test('the component sheet rebases every file url() onto an emitted asset, indepe
       );
       expect(graphId).toBeTruthy();
       const emittedNames = new Map([
-        [`${idPrefix}0`, `assets/proof-small-${idPrefix}0.woff2`],
-        [`${idPrefix}1`, `assets/proof-large-${idPrefix}1.woff2`],
+        [`${idPrefix}0`, `assets/proof-small-${idPrefix}0.png`],
+        [`${idPrefix}1`, `assets/proof-large-${idPrefix}1.png`],
       ]);
       const context = fakeContext(emitted, idPrefix, emittedNames);
       const load = plugin.load as (this: unknown, id: string) => Promise<string | null>;
@@ -122,7 +129,7 @@ test('the component sheet rebases every file url() onto an emitted asset, indepe
       const sheet = emitted.find((asset) => asset.fileName !== undefined);
       expect(sheet, 'the sheet asset is emitted').toBeDefined();
       expect(sheet!.source.toString(), 'no file target survives the rebase').not.toContain(
-        '../app/fonts/',
+        '../app/media/',
       );
       // The emitted text carries the digest placeholder — the grammar
       // `generateBundle` resolves, never a URL the bundle pass could rewrite.
@@ -139,8 +146,12 @@ test('the component sheet rebases every file url() onto an emitted asset, indepe
       ) => void;
       generateBundle.call(context, {}, bundle);
       const resolved = bundle[record.fileName!].source.toString();
-      expect(resolved).toContain(`url('/client/assets/proof-small-${idPrefix}0.woff2')`);
-      expect(resolved).toContain(`url('/client/assets/proof-large-${idPrefix}1.woff2')`);
+      expect(resolved).toMatch(
+        new RegExp(`url\\((['"]?)/client/assets/proof-small-${idPrefix}0\\.png\\1\\)`),
+      );
+      expect(resolved).toMatch(
+        new RegExp(`url\\((['"]?)/client/assets/proof-large-${idPrefix}1\\.png\\1\\)`),
+      );
       expect(resolved).not.toContain('__OE_COMPONENT_URL__');
       expect(resolved).not.toContain('__VITE_ASSET__');
       expect(resolved).not.toContain('node_modules');
@@ -169,17 +180,19 @@ test('changing the referenced asset bytes changes the sheet identity — never a
     import.meta.dirname!,
     '../__test_fixtures__/tailwind-component-urls-identity',
   );
-  const smallFontPath = join(fixture, 'app', 'fonts', 'proof-small.woff2');
+  const smallAssetPath = join(fixture, 'app', 'media', 'proof-small.png');
   rmSync(fixture, { recursive: true, force: true });
+  mkdirSync(join(fixture, 'app', 'media'), { recursive: true });
   mkdirSync(join(fixture, 'app', 'fonts'), { recursive: true });
   writeFileSync(join(fixture, 'app', 'theme.css'), THEME_CSS, 'utf8');
-  writeFileSync(join(fixture, 'app', 'fonts', 'proof-large.woff2'), LARGE_FONT);
+  writeFileSync(join(fixture, 'app', 'media', 'proof-large.png'), LARGE_ASSET);
+  writeFileSync(join(fixture, 'app', 'fonts', 'proof-ignored.woff2'), IGNORED_FONT);
   try {
     const run = async (
       smallBytes: Buffer,
       idPrefix: string,
     ): Promise<{ fileName: string; sheet: string }> => {
-      writeFileSync(smallFontPath, smallBytes);
+      writeFileSync(smallAssetPath, smallBytes);
       const emitted: EmittedAsset[] = [];
       const record: ComponentStyleSheetRecord = { fileName: undefined };
       const plugin = componentStyleSheetPlugin(
@@ -193,8 +206,8 @@ test('changing the referenced asset bytes changes the sheet identity — never a
       );
       expect(graphId).toBeTruthy();
       const emittedNames = new Map([
-        [`${idPrefix}0`, `assets/referenced-${idPrefix}.woff2`],
-        [`${idPrefix}1`, `assets/large-${idPrefix}.woff2`],
+        [`${idPrefix}0`, `assets/referenced-${idPrefix}.png`],
+        [`${idPrefix}1`, `assets/large-${idPrefix}.png`],
       ]);
       const context = fakeContext(emitted, idPrefix, emittedNames);
       const load = plugin.load as (this: unknown, id: string) => Promise<string | null>;
@@ -208,7 +221,7 @@ test('changing the referenced asset bytes changes the sheet identity — never a
       // The placeholder digest is the referenced bytes' own digest and the
       // build emits exactly those bytes: the URL replacement below can never
       // name an asset this build did not ship.
-      const referenced = emitted.find((asset) => asset.name === 'proof-small.woff2');
+      const referenced = emitted.find((asset) => asset.name === 'proof-small.png');
       expect(referenced, 'the referenced bytes are emitted').toBeDefined();
       expect(Buffer.from(referenced!.source)).toEqual(smallBytes);
       const bundle: Record<string, { type: string; source: string | Uint8Array }> = {
@@ -222,21 +235,23 @@ test('changing the referenced asset bytes changes the sheet identity — never a
       generateBundle.call(context, {}, bundle);
       const resolved = bundle[record.fileName!].source.toString();
       expect(resolved).not.toContain('__OE_COMPONENT_URL__');
-      expect(resolved).not.toContain('../app/fonts/');
-      // The final bytes address THIS run's emitted font, never a sibling run's.
-      expect(resolved).toContain(`url('/client/assets/referenced-${idPrefix}.woff2')`);
+      expect(resolved).not.toContain('../app/media/');
+      // The final bytes address THIS run's emitted asset, never a sibling run's.
+      expect(resolved).toMatch(
+        new RegExp(`url\\((['"]?)/client/assets/referenced-${idPrefix}\\.png\\1\\)`),
+      );
       return { fileName: record.fileName!, sheet: resolved };
     };
 
-    const first = await run(SMALL_FONT, 'a');
+    const first = await run(SMALL_ASSET, 'a');
     // Same length, different bytes: only the content digest can move the name.
-    const second = await run(Buffer.alloc(SMALL_FONT.length, 9), 'b');
+    const second = await run(Buffer.alloc(SMALL_ASSET.length, 9), 'b');
     expect(second.fileName).not.toEqual(first.fileName);
     expect(second.sheet).not.toEqual(first.sheet);
     expect(second.sheet).not.toContain('referenced-a');
     // Determinism: the identical referenced bytes reproduce the identical
     // identity, so a cache key never drifts run to run.
-    const again = await run(SMALL_FONT, 'a');
+    const again = await run(SMALL_ASSET, 'a');
     expect(again.fileName).toEqual(first.fileName);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
@@ -278,8 +293,9 @@ async function buildFixture(): Promise<string> {
     ].join('\n'),
   );
   await write(join(appDir, 'app', 'theme.css'), THEME_CSS);
-  await write(join(appDir, 'app', 'fonts', 'proof-small.woff2'), SMALL_FONT);
-  await write(join(appDir, 'app', 'fonts', 'proof-large.woff2'), LARGE_FONT);
+  await write(join(appDir, 'app', 'media', 'proof-small.png'), SMALL_ASSET);
+  await write(join(appDir, 'app', 'media', 'proof-large.png'), LARGE_ASSET);
+  await write(join(appDir, 'app', 'fonts', 'proof-ignored.woff2'), IGNORED_FONT);
   await write(
     join(appDir, 'app', 'islands', 'proof-island.tsx'),
     [
@@ -372,7 +388,7 @@ afterAll(async () => {
   }
 });
 
-test('the emitted component sheet addresses emitted fonts — never a source path or a placeholder', async () => {
+test('the emitted component sheet addresses emitted assets and strips shadow-ignored @font-face', async () => {
   const assetsDir = join(appDir, 'dist', 'client', 'assets');
   const cssFiles = (await readdir(assetsDir)).filter((file) => file.endsWith('.css'));
   const bodies = await Promise.all(cssFiles.map((file) => readFile(join(assetsDir, file), 'utf8')));
@@ -388,17 +404,21 @@ test('the emitted component sheet addresses emitted fonts — never a source pat
   expect(componentBodies, 'the component sheet is emitted').toHaveLength(1);
   const componentSheet = componentBodies[0]!;
 
-  // The document pipeline inlined the small font (below the inline limit), so
+  // The document pipeline inlined the small asset (below the inline limit), so
   // the component sheet cannot borrow its URL — it must own the emission.
-  expect(documentBody, 'the small font is inlined into the document sheet').toContain(
-    'data:font/woff2;base64,',
+  expect(documentBody, 'the small asset is inlined into the document sheet').toContain(
+    'data:image/png;base64,',
   );
+  // Document stylesheet retains @font-face; component stylesheet strips it.
+  expect(documentBody).toContain('@font-face');
+  expect(componentSheet).not.toContain('@font-face');
+  expect(componentSheet).not.toContain('proof-ignored');
 
   const urls = [...componentSheet.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)].map((m) => m[2]!);
   expect(urls.length).toBeGreaterThanOrEqual(2);
   for (const url of urls) {
     expect(url, 'no source-relative or placeholder target ships').toMatch(
-      /^\/sub\/client\/assets\/[^/]+\.woff2$/,
+      /^\/sub\/client\/assets\/[^/]+\.png$/,
     );
     const emitted = url.replace('/sub/client/assets/', '');
     expect(
@@ -412,12 +432,12 @@ test('the emitted component sheet addresses emitted fonts — never a source pat
   expect(componentSheet).not.toContain('../app/');
 
   // Both referenced foreign bytes ship, content-identical to the fixture.
-  const emittedFonts = (await readdir(assetsDir)).filter((file) => file.endsWith('.woff2'));
-  expect(emittedFonts.sort()).toHaveLength(2);
-  const small = emittedFonts.find((file) => file.startsWith('proof-small-'));
-  const large = emittedFonts.find((file) => file.startsWith('proof-large-'));
-  expect(small, 'the inlineable font is emitted for the component sheet').toBeDefined();
-  expect(large, 'the document-emitted font is shared').toBeDefined();
-  expect(await readFile(join(assetsDir, small!))).toEqual(SMALL_FONT);
-  expect(await readFile(join(assetsDir, large!))).toEqual(LARGE_FONT);
+  const emittedMedia = (await readdir(assetsDir)).filter((file) => file.endsWith('.png'));
+  expect(emittedMedia.sort()).toHaveLength(2);
+  const small = emittedMedia.find((file) => file.startsWith('proof-small-'));
+  const large = emittedMedia.find((file) => file.startsWith('proof-large-'));
+  expect(small, 'the inlineable asset is emitted for the component sheet').toBeDefined();
+  expect(large, 'the document-emitted asset is shared').toBeDefined();
+  expect(await readFile(join(assetsDir, small!))).toEqual(SMALL_ASSET);
+  expect(await readFile(join(assetsDir, large!))).toEqual(LARGE_ASSET);
 });

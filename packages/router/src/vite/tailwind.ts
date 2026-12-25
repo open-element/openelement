@@ -297,6 +297,18 @@ interface OfficialCompiler {
 }
 
 /**
+ * Strip `@font-face` rules from a shadow-root component stylesheet.
+ *
+ * Per CSS Scoping, `@font-face` declarations inside Shadow DOM are ignored by
+ * browsers — fonts resolve exclusively from document-level `@font-face` rules
+ * already emitted in the document stylesheet. Keeping them in the component
+ * sheet bloats shadow CSS and causes duplicate font assets to be emitted.
+ */
+function stripShadowIgnoredFontFaces(css: string): string {
+  return css.replace(/@font-face\s*\{[^}]*\}/gi, '');
+}
+
+/**
  * Resolve and compile the component stylesheet through the OFFICIAL Tailwind
  * compiler, loaded from the installed peer's own dependency tree — a nested
  * build would duplicate the framework's emission, and a hand-written CSS
@@ -308,7 +320,7 @@ export async function compileComponentStyleSheet(
   options: ResolvedTailwindOptions,
   candidates: readonly string[],
 ): Promise<string> {
-  const { compile } = await loadOfficialCompiler();
+  const { compile, optimize } = await loadOfficialCompiler();
   const entryPath = join(root, COMPONENT_SHEET_PATH);
   const compiler = (await compile(renderComponentUtilitiesEntry(root, options, candidates), {
     // The virtual entry's directory is the resolution base for its `@import`s
@@ -318,12 +330,14 @@ export async function compileComponentStyleSheet(
     onDependency: () => {},
     shouldRewriteUrls: true,
   })) as OfficialCompiler;
-  return compiler.build([...candidates]);
+  const stripped = stripShadowIgnoredFontFaces(compiler.build([...candidates]));
+  return optimize ? optimize(stripped, { file: entryPath, minify: true }).code : stripped;
 }
 
 /** Load the official compiler module through the peer's own resolution. */
 async function loadOfficialCompiler(): Promise<{
   compile: (css: string, options: Record<string, unknown>) => Promise<OfficialCompiler>;
+  optimize?: (input: string, options?: { file?: string; minify?: boolean }) => { code: string };
 }> {
   const { pathToFileURL } = await import('node:url');
   let peerEntry: string;
