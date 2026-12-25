@@ -60,6 +60,140 @@ export function serverLocalRoot(
   return ts.isIdentifier(root) && locals.has(root.text) ? root.text : null;
 }
 
+const PURE_SERVER_BINARY_OPS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.PlusToken,
+  ts.SyntaxKind.MinusToken,
+  ts.SyntaxKind.AsteriskToken,
+  ts.SyntaxKind.SlashToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+]);
+
+const PURE_SERVER_UNARY_OPS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.ExclamationToken,
+  ts.SyntaxKind.MinusToken,
+  ts.SyntaxKind.PlusToken,
+]);
+
+/**
+ * Admit pure, side-effect-free server JSX expressions rooted in declared
+ * `props.<field>` (including nested member chains), visible `const` locals,
+ * and primitive literals: ternaries, template literals, `??`, `&&`, `||`,
+ * arithmetic/comparison, and unary `!`/`-`/`+`.
+ *
+ * Returns the first referenced root identifier (for Part anchoring) or `null`
+ * if any subexpression steps outside the pure boundary (calls, JSX, assignments,
+ * array/object literals, `this`, unknown globals, or `Promise<...>` props).
+ */
+export function pureServerExpressionAnchor(
+  expression: ts.Expression,
+  context: {
+    readonly parameter: string;
+    readonly fieldNames: ReadonlySet<string>;
+    readonly localBindings?: ReadonlySet<string>;
+    readonly promiseFields: ReadonlySet<string>;
+    readonly allowNestedProps: boolean;
+  },
+): string | null {
+  let anchor: string | null = null;
+  let hasDynamicRead = false;
+
+  const walk = (node: ts.Expression): boolean => {
+    const expr = unwrapServerExpression(node);
+
+    // Primitive literals
+    if (
+      ts.isStringLiteralLike(expr) ||
+      ts.isNumericLiteral(expr) ||
+      expr.kind === ts.SyntaxKind.TrueKeyword ||
+      expr.kind === ts.SyntaxKind.FalseKeyword ||
+      expr.kind === ts.SyntaxKind.NullKeyword ||
+      (ts.isIdentifier(expr) && expr.text === 'undefined')
+    ) {
+      return true;
+    }
+
+    // Visible local identifier or member chain rooted at a visible local
+    const localRoot = serverLocalRoot(expr, context.localBindings);
+    if (localRoot !== null) {
+      hasDynamicRead = true;
+      anchor ??= localRoot;
+      return true;
+    }
+
+    // Property access chain rooted at `props.<declaredField>`
+    if (ts.isPropertyAccessExpression(expr)) {
+      const chain: string[] = [];
+      let cur: ts.Expression = expr;
+      while (ts.isPropertyAccessExpression(cur)) {
+        chain.push(cur.name.text);
+        cur = unwrapServerExpression(cur.expression);
+      }
+      if (ts.isIdentifier(cur) && cur.text === context.parameter && chain.length >= 1) {
+        const topField = chain[chain.length - 1]!;
+        if (!context.fieldNames.has(topField)) return false;
+        if (context.promiseFields.has(topField)) return false;
+        if (chain.length > 1 && !context.allowNestedProps) return false;
+        hasDynamicRead = true;
+        anchor ??= topField;
+        return true;
+      }
+      return false;
+    }
+
+    // Template literals: `prefix ${expr}`
+    if (ts.isTemplateExpression(expr)) {
+      return expr.templateSpans.every((span) => walk(span.expression));
+    }
+
+    // Conditional ternary: `cond ? a : b` (non-JSX pure value arms)
+    if (ts.isConditionalExpression(expr)) {
+      return walk(expr.condition) && walk(expr.whenTrue) && walk(expr.whenFalse);
+    }
+
+    // Pure binary expressions: `??`, `||`, `&&`, `+`, `===`, `!==`, etc.
+    if (ts.isBinaryExpression(expr) && PURE_SERVER_BINARY_OPS.has(expr.operatorToken.kind)) {
+      return walk(expr.left) && walk(expr.right);
+    }
+
+    // Pure prefix unary expressions: `!`, `-`, `+`
+    if (ts.isPrefixUnaryExpression(expr) && PURE_SERVER_UNARY_OPS.has(expr.operator)) {
+      return walk(expr.operand);
+    }
+
+    return false;
+  };
+
+  if (!walk(expression) || !hasDynamicRead) return null;
+  return anchor;
+}
+
+/** Collect every compile-time string literal chunk inside a pure class expression for Tailwind. */
+export function collectExpressionStringLiterals(
+  expression: ts.Expression,
+  visitTokenText: (text: string) => void,
+): void {
+  const walk = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node)) {
+      visitTokenText(node.text);
+      return;
+    }
+    if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+      visitTokenText(node.text);
+      return;
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(expression);
+}
+
 /** Distributive input union for addPart (Omit<union> collapses; do not use). */
 export type ProgramPartInput =
   | { k: 'text'; signal: string }
