@@ -338,6 +338,7 @@ export async function scanIslandsIntoCtx(
     state.compilerProject?.compileGeneratedElement,
     sources,
     state.ctx,
+    { deferComposingShadowStyles: state.resolveModule !== undefined },
   );
   // The island scan reset the style declaration carrier; re-register the
   // PAGE-LOCAL generated components' declared sheets (P-2) here: they have no

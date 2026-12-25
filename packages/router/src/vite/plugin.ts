@@ -135,13 +135,12 @@ export function createOpenPlugin(
 
   plugins.push(
     nativeDevServer(VIRTUAL_ENTRY_ID, DEV_PAGE_CLIENT, (req) => {
-      const failure = state.devPageError;
-      if (
-        failure &&
-        req.method === 'GET' &&
-        new URLPattern({ pathname: failure.path }).test(req.url)
-      )
-        return failure.code;
+      if (req.method !== 'GET') return undefined;
+      const candidates = [
+        ...(state.devPageError ? [state.devPageError] : []),
+        ...(state.devPageSyntaxErrors?.values() ?? []),
+      ];
+      return candidates.find((failure) => new URLPattern({ pathname: failure.path }).test(req.url));
     }),
     // The layout convention module lives outside islandsDir
     // (`app/layout.tsx`): the gate admits exactly the resolved layout

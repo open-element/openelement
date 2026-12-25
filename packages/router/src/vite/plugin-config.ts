@@ -87,8 +87,17 @@ function computeHeadExtras(options: FrameworkOptions, assets: HeadAssets): Criti
   };
 }
 
+export interface DevPageError {
+  readonly path: string;
+  readonly code: string;
+  readonly file?: string;
+  readonly line?: number;
+  readonly column?: number;
+}
+
 export interface OpenPluginState {
-  devPageError?: { path: string; code: string };
+  devPageError?: DevPageError;
+  devPageSyntaxErrors?: Map<string, DevPageError>;
   /** The shared build context every phase reads and mutates. */
   readonly ctx: OpenElementBuildContext;
   readonly routeScanDiagnostics: RouteScanDiagnostics;

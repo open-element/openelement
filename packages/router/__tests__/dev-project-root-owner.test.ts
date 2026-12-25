@@ -209,6 +209,34 @@ test('a broken definePage edit reports the build diagnostic and recovers without
     await expect
       .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
       .toContain('OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION');
+    const broken = await page(handle, '/');
+    expect(broken.status).toBe(500);
+    expect(broken.body).toContain('app/routes/index.tsx');
+  } finally {
+    writeFileSync(file, INDEX_PAGE);
+  }
+  await expect
+    .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
+    .toContain('the project-root page rendered');
+});
+
+test('a direct request during a broken TSX syntax edit reports OEC9000 with source coordinates and recovers', async () => {
+  const file = join(FIXTURE_DIR, 'app/routes/index.tsx');
+  writeFileSync(
+    file,
+    `import {definePage} from '@openelement/router';
+export function HomePage() {
+  return <main><h1>broken;
+}
+export default definePage(HomePage);`,
+  );
+  try {
+    await expect
+      .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
+      .toContain('OEC9000');
+    const broken = await page(handle, '/');
+    expect(broken.status).toBe(500);
+    expect(broken.body).toMatch(/app\/routes\/index\.tsx:\d+:\d+/);
   } finally {
     writeFileSync(file, INDEX_PAGE);
   }

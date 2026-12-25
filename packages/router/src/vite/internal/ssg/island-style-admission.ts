@@ -234,6 +234,21 @@ const ISLAND_STYLES_LANE_UNSUPPORTED_CODE = IslandErrorCode.STYLE_LANE_UNSUPPORT
 const CROSS_MODULE_COMPONENT_REFUSAL_CODE = UNKNOWN_COMPONENT_DIAGNOSTIC_CODE;
 
 /**
+ * True when a single-module scan refused an island SOLELY because it
+ * references an imported component whose recipe facts are resolved after the
+ * island scan (GH issue #1847 / B2-05).
+ */
+export function isCrossModuleCompositionRefusal(identity: GeneratedElementHostIdentity): boolean {
+  return (
+    identity.kind === 'lane-refused' &&
+    identity.diagnostics.length > 0 &&
+    identity.diagnostics.every(
+      (diagnostic) => diagnostic.code === CROSS_MODULE_COMPONENT_REFUSAL_CODE,
+    )
+  );
+}
+
+/**
  * Admit one island's declared stylesheets (`IslandConfig.styles`, GH issue
  * #1800) on the lane/root the compiler identity resolved for it, or fail
  * closed.
@@ -353,12 +368,7 @@ export function admitIslandStyles(
     case 'lane-refused': {
       // #1847: the scan precedes cross-module recipe resolution. Only an
       // unresolved component alone can defer to the authored root here.
-      const crossModuleComposition =
-        input.identity.diagnostics.length > 0 &&
-        input.identity.diagnostics.every(
-          (diagnostic) => diagnostic.code === CROSS_MODULE_COMPONENT_REFUSAL_CODE,
-        );
-      if (!crossModuleComposition) return [];
+      if (!isCrossModuleCompositionRefusal(input.identity)) return [];
       if (input.root !== 'shadow' && input.root !== 'closed') return register('light');
       if (input.clientOnly) return register('shadow');
       // Server-rendered shadow styles need a proven DSD producer.

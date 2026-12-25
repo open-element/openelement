@@ -3,6 +3,7 @@
  */
 
 import { join } from 'pathe';
+import { normalizeSeparators } from '@openelement/element/build-utils';
 import { stableModuleId } from '@openelement/compiler';
 import type { GeneratedComponentModuleResolver } from '@openelement/compiler';
 import { projectRoot } from '../project-root.ts';
@@ -15,6 +16,7 @@ import {
 } from './generated-element-host-metadata.ts';
 import { phase1GeneratedHostFacts, setPhase1GeneratedHostFacts } from './generated-host-facts.ts';
 import type { StoredIslandMeta } from './island-scanner.ts';
+import { admitIslandStyles } from './island-style-admission.ts';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { readScannedSource } from '../scan-pass.ts';
 
@@ -52,10 +54,46 @@ export async function refreshGeneratedElementHostIdentities(
    */
   sources?: ModuleScanSources,
 ): Promise<void> {
-  if (facts === null) return;
   const root = projectRoot(state);
   const workspaceRoot = state.workspaceRoot;
   const islandsRoot = join(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR);
+  const islandMeta = state.ctx.phase1.islandMeta as Record<string, StoredIslandMeta>;
+
+  const finalizePendingShadowStyles = (
+    tagName: string,
+    meta: StoredIslandMeta,
+    identity: GeneratedElementHostIdentity,
+    absoluteModuleId: string,
+  ): StoredIslandMeta => {
+    if (meta.pendingShadowStyles === undefined || meta.filePath === undefined) return meta;
+    const admitted = admitIslandStyles(state.ctx, {
+      filePath: meta.filePath,
+      tagName,
+      islandsDir: islandsRoot,
+      absoluteModuleId: normalizeSeparators(absoluteModuleId),
+      identity,
+      styles: meta.pendingShadowStyles,
+      clientOnly: meta.ssr === false,
+      root: meta.root,
+    });
+    const { pendingShadowStyles: _settled, ...rest } = meta;
+    return admitted.length === 0 ? rest : { ...rest, styles: admitted };
+  };
+
+  if (facts === null) {
+    for (const [tagName, meta] of Object.entries(islandMeta)) {
+      if (meta.pendingShadowStyles === undefined || meta.filePath === undefined) continue;
+      const identity = readGeneratedElementHost(meta);
+      if (identity === undefined) continue;
+      islandMeta[tagName] = finalizePendingShadowStyles(
+        tagName,
+        meta,
+        identity,
+        join(islandsRoot, meta.filePath),
+      );
+    }
+    return;
+  }
 
   const recompile = async (input: {
     readonly file: string;
@@ -89,7 +127,6 @@ export async function refreshGeneratedElementHostIdentities(
   //    view, the client island entry's lane fact, the descriptor's re-attach).
   //    The ctx field's declared type predates the carrier; the scan's stored
   //    record is the one that carries `filePath`/`root` (StoredIslandMeta).
-  const islandMeta = state.ctx.phase1.islandMeta as Record<string, StoredIslandMeta>;
   for (const [tagName, meta] of Object.entries(islandMeta)) {
     const identity = readGeneratedElementHost(meta);
     if (identity?.kind !== 'lane-refused') continue;
@@ -104,11 +141,17 @@ export async function refreshGeneratedElementHostIdentities(
       root: meta.root === 'closed' ? 'closed' : meta.root === 'shadow' ? 'shadow' : 'light',
       tag: tagName,
     });
-    if (next === undefined) continue;
-    islandMeta[tagName] = {
+    const resolvedIdentity = next ?? identity;
+    const updated: StoredIslandMeta = {
       ...meta,
-      generatedElementHost: next,
+      generatedElementHost: resolvedIdentity,
     };
+    islandMeta[tagName] = finalizePendingShadowStyles(
+      tagName,
+      updated,
+      resolvedIdentity,
+      absoluteModuleId,
+    );
   }
 
   // 2) Declared components (a page-local generated page root, a convention

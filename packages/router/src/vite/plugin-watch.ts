@@ -363,6 +363,7 @@ export function createConfigureServerHook(
                   const next = state.ctx.phase1.cachedRoutes.find((r) => r.filePath === path);
                   if (next?.source === undefined) {
                     pageErrors.delete(path);
+                    state.devPageSyntaxErrors?.delete(path);
                     continue;
                   }
                   const previous = previousRoutes.find((r) => r.filePath === path);
@@ -373,9 +374,18 @@ export function createConfigureServerHook(
                     const error = pageSyntaxError(source);
                     if (error) {
                       pageErrors.set(path, error);
+                      (state.devPageSyntaxErrors ??= new Map()).set(path, {
+                        path: next.path,
+                        code: 'OEC9000',
+                        file: relative(projectRootPath, file).replaceAll('\\', '/'),
+                        ...(error.loc
+                          ? { line: error.loc.line, column: error.loc.column + 1 }
+                          : {}),
+                      });
                       continue;
                     }
                     pageErrors.delete(path);
+                    state.devPageSyntaxErrors?.delete(path);
                   }
                   if (!canPatch || !previous) continue;
                   const edit = pageTextEdit(previous, next, source);
@@ -423,7 +433,18 @@ export function createConfigureServerHook(
                 'pagePath' in err &&
                 typeof err.pagePath === 'string'
               ) {
-                state.devPageError = { path: err.pagePath, code: err.code };
+                const pageFile =
+                  'pageFile' in err && typeof err.pageFile === 'string'
+                    ? `${state.resolvedOptions.routesDir ?? 'app/routes'}/${err.pageFile}`.replaceAll(
+                        '\\',
+                        '/',
+                      )
+                    : undefined;
+                state.devPageError = {
+                  path: err.pagePath,
+                  code: err.code,
+                  ...(pageFile === undefined ? {} : { file: pageFile }),
+                };
                 server.hot.send({
                   type: 'error',
                   err: { message: err.code + ': ' + err.message, stack: '' },

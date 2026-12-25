@@ -23,7 +23,7 @@ into the others' graphs.
 | `@openelement/protocol/manifest`       | CEM manifest and compatibility contract types.                                                                                               |
 | `@openelement/protocol/module-descriptors` | Binding-identity module descriptors shared by the compiler's semantic core and its hosts (#1557 package split).                           |
 | `@openelement/protocol/module-vocabulary` | The router's module-scan vocabulary injected into the element semantic core.                                                               |
-| `@openelement/protocol/part-program`   | Server JSX lowering types and the generated host markers and root modes. |
+| `@openelement/protocol/part-program`   | Server JSX lowering types and generated host markers/root modes (`RootMode`, `DATA_OE_LIGHT`, `GENERATED_PROP_SEED`, `STATIC_STYLES_MARKER`); legacy subpath name retained while the Alpha17 serialized Part Program executor itself is retired. |
 | `@openelement/protocol/policy`         | Numeric bounds for composition depth, action bodies, and idle delivery.                                     |
 | `@openelement/protocol/registry-markers` | SSR customElements registry marker contract (#965).                                                                                        |
 | `@openelement/protocol/render`         | Render pipeline types (render errors, hydration hints, SSR admission decisions).                                                                                    |

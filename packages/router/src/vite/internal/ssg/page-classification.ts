@@ -439,7 +439,7 @@ export function classifyPageRoute(
           'Export a named function returning JSX in the route module and pass its name, for example ' +
           'export function Page() { return <main />; } export default definePage(Page);',
       ),
-      { pagePath: route.path },
+      { pagePath: route.path, pageFile: route.filePath },
     );
   }
   if (classification.kind === 'unsupported-generated-page') {

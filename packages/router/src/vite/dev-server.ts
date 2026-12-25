@@ -1,7 +1,22 @@
 import { basename } from 'pathe';
 import type { Plugin, Rolldown, ViteDevServer } from 'vite';
+import { escapeHtml } from '@openelement/protocol/framework';
 import { fetchListener, type FetchHandler } from '../internal/node-http.ts';
 import { normalizeModuleId } from './internal/module-id.ts';
+
+export interface DevPageDiagnostic {
+  readonly code: string;
+  readonly file?: string;
+  readonly line?: number;
+  readonly column?: number;
+}
+
+const SAFE_RELATIVE_SOURCE_PATH = /^(?:[\w-]+\/)*[\w.-]+\.[cm]?[jt]sx?$/i;
+
+function formatSafeLocation(file: unknown, line: unknown, column: unknown): string {
+  if (typeof file !== 'string' || !SAFE_RELATIVE_SOURCE_PATH.test(file)) return '';
+  return Number.isInteger(line) && Number.isInteger(column) ? `${file}:${line}:${column}` : file;
+}
 
 // Only display public plugin diagnostic fields. Source and stack stay in the terminal.
 function moduleLocation({ loc, id }: Rolldown.RolldownError): string {
@@ -21,11 +36,14 @@ export function devListener<T>(
   hasClient: boolean,
   dispatch: (mod: T, request: Request) => Response | Promise<Response>,
   errorClient?: () => string,
-  pageError?: (req: Request) => string | undefined,
+  pageError?: (req: Request) => DevPageDiagnostic | string | undefined,
 ): ReturnType<typeof fetchListener> {
   const { config } = dev;
   return fetchListener(async (req) => {
-    const pageCode = pageError?.(req);
+    const rawPageError = pageError?.(req);
+    const pageDiagnostic: DevPageDiagnostic | undefined =
+      typeof rawPageError === 'string' ? { code: rawPageError } : rawPageError;
+    const pageCode = pageDiagnostic?.code;
     let loaded = false;
     try {
       if (pageCode) throw new Error(pageCode);
@@ -56,19 +74,15 @@ export function devListener<T>(
       config.logger.error(String(error));
       // Native compiler coordinates are already one-based. Only expose a relative source path.
       const location =
-        code &&
-        typeof diagnostic?.file === 'string' &&
-        /^(?:[\w-]+\/)*[\w.-]+\.[cm]?[jt]sx?$/i.test(diagnostic.file) &&
-        Number.isInteger(diagnostic.line) &&
-        Number.isInteger(diagnostic.character)
-          ? `${diagnostic.file}:${diagnostic.line}:${diagnostic.character}`
-          : !loaded && error instanceof Error
-            ? moduleLocation(error)
-            : '';
-      const reason = code || 'Module error';
+        formatSafeLocation(pageDiagnostic?.file, pageDiagnostic?.line, pageDiagnostic?.column) ||
+        (code
+          ? formatSafeLocation(diagnostic?.file, diagnostic?.line, diagnostic?.character)
+          : '') ||
+        (!loaded && error instanceof Error ? moduleLocation(error) : '');
+      const reason = escapeHtml(code || 'Module error');
       const detail = location
-        ? `${reason} in <code>${location}</code>. See the dev server terminal.`
-        : code || 'Internal Server Error';
+        ? `${reason} in <code>${escapeHtml(location)}</code>. See the dev server terminal.`
+        : escapeHtml(code || 'Internal Server Error');
       if (!navigation)
         return new Response([code, location].join(' ').trim(), {
           status: 500,
@@ -90,7 +104,7 @@ export function devListener<T>(
 export function nativeDevServer(
   entry: string,
   errorClient: string,
-  pageError?: (req: Request) => string | undefined,
+  pageError?: (req: Request) => DevPageDiagnostic | string | undefined,
 ): Plugin {
   return {
     name: 'open:dev-server',
