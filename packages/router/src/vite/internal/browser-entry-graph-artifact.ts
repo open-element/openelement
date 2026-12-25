@@ -306,7 +306,7 @@ function unproven(reason: string, detail: string): BrowserEntryGraphEvaluation {
 }
 
 function isArtifactObject(value: unknown): value is BrowserEntryGraphArtifact {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const rec = value as Record<string, unknown>;
   return (
     rec.schemaVersion === BROWSER_ENTRY_GRAPH_SCHEMA_VERSION &&
