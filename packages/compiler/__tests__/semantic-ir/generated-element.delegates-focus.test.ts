@@ -70,6 +70,7 @@ describe('M09-2a sidecar delegatesFocus source (D-delegatesFocus)', () => {
       facts: {
         root: 'shadow-open',
         clientOnly: false,
+        serverOnly: false,
         delegatesFocus: true,
         formAssociated: false,
         declaresStyles: false,
@@ -86,6 +87,7 @@ describe('M09-2a sidecar delegatesFocus source (D-delegatesFocus)', () => {
       facts: {
         root: undefined,
         clientOnly: false,
+        serverOnly: false,
         delegatesFocus: false,
         formAssociated: false,
         declaresStyles: false,
@@ -99,6 +101,7 @@ describe('M09-2a sidecar delegatesFocus source (D-delegatesFocus)', () => {
       facts: {
         root: 'light',
         clientOnly: false,
+        serverOnly: false,
         delegatesFocus: false,
         formAssociated: false,
         declaresStyles: false,
@@ -115,6 +118,7 @@ describe('M09-2a sidecar delegatesFocus source (D-delegatesFocus)', () => {
       facts: {
         root: 'shadow-open',
         clientOnly: false,
+        serverOnly: false,
         delegatesFocus: false,
         formAssociated: false,
         declaresStyles: false,
@@ -128,6 +132,7 @@ describe('M09-2a sidecar delegatesFocus source (D-delegatesFocus)', () => {
       facts: {
         root: undefined,
         clientOnly: false,
+        serverOnly: false,
         delegatesFocus: false,
         formAssociated: false,
         declaresStyles: false,
@@ -144,6 +149,7 @@ describe('M09-2a sidecar delegatesFocus source (D-delegatesFocus)', () => {
       facts: {
         root: 'shadow-open',
         clientOnly: false,
+        serverOnly: false,
         delegatesFocus: true,
         formAssociated: false,
         declaresStyles: false,
