@@ -486,7 +486,7 @@ export function PageHome(props: {
 
               {/* Press `All layers` or the active row again to clear the selection.
                   SSR puts the tab stop on the default row. The arrow keys
-                  move it via open-layer-strip-controller.ts, and selecting
+                  move it via open-layer-strip.ts (Lit T0), and selecting
                   a row keeps focus on the page. */}
               <div class='home-layers' role='group' aria-label={props.layerTitle}>
                 <p class='home-layer-hint'>

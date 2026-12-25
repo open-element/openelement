@@ -21,7 +21,7 @@ TypeScript checks the types. The component compiler also needs to determine whic
 | A local helper with an early return inside a returning branch | Pass reactive values as arguments so updates reach the helper. |
 | A function declared inside a list mapper | It can capture the current row index, including after a keyed reorder. |
 
-Use direct reads such as `props.label` when a property can change after setup. A destructured snapshot or an object copied during setup keeps its original values. A sparse array can be a client update, but a server property seed must survive JSON serialization. Fill missing entries before sending it to the browser.
+Use direct reads such as `props.label` when a property can change after setup. A destructured snapshot or an object copied during setup keeps its original values; in client-hydrated components, reading such a setup snapshot in tracked JSX or `computed` emits build-time warning `OEC9045` (server-only components declaring `hydrate: 'none'` are exempt because setup runs once per SSR render). A sparse array can be a client update, but a server property seed must survive JSON serialization. Fill missing entries before sending it to the browser.
 
 ## The laws
 

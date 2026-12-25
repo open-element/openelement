@@ -13,9 +13,10 @@ OpenElement does not require every interactive widget to use the same component 
 | --- | --- | --- | --- |
 | **0-JS HTML** | `@openelement/router` + `@openelement/oros` | Static / SSR | Articles, marketing sections, `<details>` disclosures, native forms, anchor navigation. |
 | **Light interaction** | `LitElement` (`lit`) | **T0** | Progressive-enhancement leaves: copy buttons, disclosure toggles, scrollspy, roving focus, mobile menus. |
+| **Third-party Lit UI (DSD SSR)** | `@openelement/router/lit` + Lit / Web Awesome | **T2** | Standard Shadow DOM UI libraries (`@awesome.me/webawesome`, Material Web, custom Lit elements) rendered to Declarative Shadow DOM on the server with zero FOUC and lazy hydration. |
 | **Rich stateful UI** | `@openelement/element` + `@openelement/ui` | **T3** | Declarative Shadow DOM SSR components with reactive signals and zero-CLS first paint: search dialogs, filterable registries, counters, design-system controls. |
 
-This documentation site itself runs on all three layers: Oros and Router pre-render the pages as plain HTML, Lit powers five lightweight progressive-enhancement islands (`open-copy-button`, `open-source-toggle`, `open-layer-strip`, `open-site-menu`, `open-page-rail`), and `@openelement/element` + `@openelement/ui` power the stateful islands (`open-search`, `open-registry-lookup`, `open-counter`, theme toggle, code blocks).
+This documentation site itself runs on every layer: Oros and Router pre-render the pages as plain HTML, Lit T0 powers five lightweight progressive-enhancement islands (`open-copy-button`, `open-source-toggle`, `open-layer-strip`, `open-site-menu`, `open-page-rail`), `@openelement/router/lit` T2 DSD SSR renders Web Awesome components (`<wa-badge>`, `<wa-callout>`, `<wa-button>`) with externalized `/wa-*.css` stylesheets and zero inline `<style>` tags, and `@openelement/element` + `@openelement/ui` power the stateful islands (`open-search`, `open-registry-lookup`, `open-counter`, theme toggle, code blocks).
 
 ## Authoring a Lit T0 island
 
@@ -81,11 +82,66 @@ Attach event listeners or observers in `connectedCallback()` and tear them down 
 
 With modern TypeScript targets (`ES2022+`, where `useDefineForClassFields` defaults to `true`), declare Lit reactive properties with `declare` and assign default values inside `constructor()` after `super()`. Plain class field initializers shadow Lit's prototype accessors and prevent reactive updates.
 
+## T2 DSD SSR with `@openelement/router/lit` and Web Awesome
+
+When you use a Shadow DOM UI library built on Lit — such as [Web Awesome](https://webawesome.com/) (`@awesome.me/webawesome`) — you do not need to rebuild buttons, badges, callouts, or dialogs from scratch, and you do not have to accept client-side FOUC either.
+
+Install the optional peers (`lit`, `@lit-labs/ssr`, `@lit-labs/ssr-client`, and your UI library), preload component modules once on the server, and render Declarative Shadow DOM with `createLitSsrAdapter`:
+
+```ts
+// app/site-ui/web-awesome-ssr.ts
+import { createLitSsrAdapter } from '@openelement/router/lit';
+
+const waSsr = createLitSsrAdapter({
+  deferHydration: true,
+  minifyStyles: true,
+  requireDsd: true,
+});
+
+await waSsr.preload([
+  () => import('@awesome.me/webawesome/dist/components/badge/badge.js'),
+  () => import('@awesome.me/webawesome/dist/components/button/button.js'),
+]);
+
+export function renderWaButton(label: string, href: string) {
+  return waSsr.renderElementTrustedHtmlSync(
+    'wa-button',
+    { href, variant: 'neutral', appearance: 'outlined', size: 'small' },
+    label,
+    // Optional: link extracted CSS instead of emitting inline <style> for strict CSP.
+    { externalStyleHref: () => '/wa-button.css' },
+  );
+}
+```
+
+Pair each server-rendered tag with a tiny client island that imports `@openelement/router/lit/hydrate` before the component module and releases `defer-hydration` when the island's `hydrate` trigger fires:
+
+```ts
+// app/islands/wa-button.ts
+import '@openelement/router/lit/hydrate';
+import { hydrateLitElements } from '@openelement/router/lit/hydrate';
+import WaButton from '@awesome.me/webawesome/dist/components/button/button.js';
+import { defineIslandConfig } from '@openelement/router';
+
+export const openElement = defineIslandConfig({
+  tag: 'wa-button',
+  root: 'shadow',
+  hydrate: 'visible',
+  ssr: false,
+});
+
+hydrateLitElements('wa-button');
+export default WaButton;
+```
+
+Router keeps `@lit-labs/ssr-client` in its own `lit-hydrate` chunk (so T0-only pages never download it) and isolates each Web Awesome component class into its own lazy island chunk while sharing only common base modules.
+
 ## When to choose Lit vs Element
 
 - Choose **0-JS HTML** first whenever native `<details>`, `<form>`, `<dialog>`, or CSS `:target` covers the interaction.
 - Choose **Lit (T0)** when a widget is small, client-enhanced, does not require Declarative Shadow DOM SSR, or wants full unrestricted JavaScript/TypeScript authoring.
-- Choose **Element (T3)** when a component needs server-rendered Declarative Shadow DOM, instant styled first paint before JS arrives, or fine-grained compiled signal updates.
+- Choose **Lit / Web Awesome (T2)** via `@openelement/router/lit` when adopting mature Lit-based UI libraries with zero-FOUC Declarative Shadow DOM SSR and selective lazy hydration.
+- Choose **Element (T3)** when authoring first-party compiled components that need fine-grained signals, DSD SSR, and build-time static analysis without bringing in an extra runtime.
 
 ## See also
 
