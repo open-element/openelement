@@ -1,6 +1,6 @@
 {
   "name": "@openelement/router",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "description": "Routing, application runtime, and lifecycle tooling for the OpenElement framework.",
   "keywords": [
     "openelement",

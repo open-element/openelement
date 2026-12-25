@@ -214,6 +214,24 @@ import { createRouter } from '@openelement/router/router/client';
 import { createRouteMiddleware } from '@openelement/router/http';
 ```
 
+## Lit T2 DSD SSR subpaths
+
+Render Lit and Lit-based third-party component libraries (such as
+`@awesome.me/webawesome`) to Declarative Shadow DOM on the server and hydrate
+them lazily in the browser through two opt-in subpaths (`lit`, `@lit-labs/ssr`,
+and `@lit-labs/ssr-client` stay optional peer dependencies):
+
+```ts
+// Server: preload element definitions once and emit DSD HTML (with optional
+// externalStyleHref to replace inline <style> with <link rel="stylesheet">).
+import { createLitSsrAdapter, renderLitSsr } from '@openelement/router/lit';
+
+// Client island: install Lit DSD hydrate support before the component module,
+// then release defer-hydration when the island activates.
+import '@openelement/router/lit/hydrate';
+import { hydrateLitElements } from '@openelement/router/lit/hydrate';
+```
+
 Import `createRequestContext()` from the package root. It works with Router
 alone. Native component applications also install Element and Compiler.
 

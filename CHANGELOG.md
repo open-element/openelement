@@ -1,5 +1,86 @@
 # Changelog
 
+## 1.0.0-beta.2
+
+Beta2 slims down `@openelement/router`'s installed dependency tree, adds a
+first-party Lit T2 Declarative Shadow DOM SSR adapter (`@openelement/router/lit`),
+eliminates silent setup-time reactive snapshot traps, and proves a heterogeneous
+Web Components architecture (0-JS Router+Oros, Lit T0, Web Awesome T2 DSD SSR,
+and compiled Element T3) on the official documentation site.
+
+Use Node.js 24.2 or newer. Start a project with
+`npm create @openelement@1.0.0-beta.2 my-app`, or run `npm create @openelement my-app`
+to follow the `latest` tag.
+
+### Breaking removals
+
+- **First-party UnoCSS provider retired**: `@openelement/router` no longer
+  bundles `unocss`, `open-props`, or `postcss-value-parser`. Mount UnoCSS (or
+  any other CSS Vite plugin) directly in `vite.config.ts` if needed.
+- **Markdown/MDX route compilation handed off to `@openelement/oros`**:
+  `@openelement/router` no longer bundles `marked` or compiles `.mdx` routes
+  directly; use `@openelement/oros` (`oros content`) for Markdown, Markdoc, and
+  MDX content pipelines.
+
+### First-party Lit T2 DSD SSR adapter and Web Awesome interop
+
+- Added `@openelement/router/lit` (`createLitSsrAdapter`, `renderLitSsr`,
+  `renderLitSsrSync`, `renderLitTrustedHtml`) and `@openelement/router/lit/hydrate`
+  (`hydrateLitElements`, `hydrateLitTags`, `whenLitDefined`) with `lit`,
+  `@lit-labs/ssr`, and `@lit-labs/ssr-client` as optional peer dependencies
+  (zero added bytes for apps that do not use Lit).
+- Added `externalStyleHref` on `LitSsrOptions` to extract Declarative Shadow DOM
+  `<style>` blocks into external `<link rel="stylesheet">` assets for strict-CSP
+  / zero-inline-`<style>` delivery.
+- Added `ShimStyleSheet.cssText` in `@openelement/element` and spec-compliant
+  `observedAttributes` finalization in Router's SSR `customElements.define()`
+  polyfill so Lit and Lit-based UI libraries (such as `@awesome.me/webawesome`)
+  render full Declarative Shadow DOM and attributes during SSG/SSR.
+- Added isolated `lit`, `lit-hydrate`, and shared `webawesome-shared` Rolldown
+  chunks so T0 pages never load `@lit-labs/ssr-client` and each `wa-*` island
+  loads lazily per tag.
+
+### Leaner Router, Vite 8 build pipeline, and CSS optimization
+
+- Moved `typescript` and `postcss` build-time parser ownership out of
+  `@openelement/router` into `@openelement/compiler/internal/*`, removing both
+  from packed Router installs.
+- Refactored Phase 1–3 build orchestration onto Vite 8 `createBuilder` /
+  `buildApp` (`packages/router/src/vite/build-pipeline.ts`), delegated local
+  Node HTTP serving to UnJS `srvx/node`, delegated child process helpers to
+  `tinyexec`, and simplified CLI argument parsing with Node 24 native
+  `node:util` `parseArgs`.
+- Minified Tailwind Shadow DOM component stylesheets via `@tailwindcss/node`
+  `optimize({ minify: true })` and stripped shadow-ignored `@font-face` blocks
+  while retaining them in the document stylesheet.
+
+### Compiler diagnostics and server-only ergonomics
+
+- Added compile-time advisory warning `OEC9045` when a setup local captures a
+  reactive `props`, `signal`, or `computed` value and is read in tracked JSX or
+  `computed` slots, projected through `openelement.diagnostics/1` and `/errors`.
+- Exempted server-only generated elements declaring `hydrate: 'none'` from
+  `OEC9045`, eliminating unnecessary `computed()` wrappers in zero-JS layouts.
+- Admitted composing SSR shadow island stylesheets once post-recipe host
+  refresh proves a DSD host producer, and added automated production-build
+  gating for `examples/quote`.
+
+### Official site (`www`)
+
+- Split `/reference` into `/reference/` overview + per-package pages
+  (`/reference/{protocol,element,compiler,router,create,ui}`) backed by static
+  `reference-index.json`, cutting `/reference/` HTML from 821/894 KB to 86 KB.
+- Replaced `@zag-js/combobox` with a native `<dialog>` + zero-dep WAI-ARIA
+  combobox (`open-search-combobox`: 107 KB → 10 KB) and rewrote
+  `open-registry-lookup` declaratively with zero manual DOM stitching.
+- Adopted four-tier heterogeneous rendering on `www`: 0-JS Router+Oros pages,
+  5 light Lit T0 islands, Web Awesome T2 DSD SSR components (`<wa-badge>`,
+  `<wa-callout>`, `<wa-button>` with external `/wa-*.css`), and Element T3
+  stateful islands.
+- Reorganized EN/ZH documentation by product line (`START`, `ROUTER`, `ELEMENT`,
+  `OROS & LIT`, `REFERENCE`, `PROJECT`) and added the bilingual Lit & Web
+  Awesome interop guide.
+
 ## 1.0.0-beta.1
 
 Beta1 is HTML-first progressive enhancement: server-rendered pages, links and
