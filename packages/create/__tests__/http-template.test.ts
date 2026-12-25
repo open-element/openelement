@@ -75,6 +75,9 @@ test('one HTTP template: the file map is shared and only server.ts changes by mo
   const routerManifest = json<PackageManifest>(
     readFileSync(join(routerDir, 'package.json'), 'utf8'),
   );
+  const compilerManifest = json<PackageManifest>(
+    readFileSync(join(repoRoot, 'packages', 'compiler', 'package.json'), 'utf8'),
+  );
   const repoManifest = json<PackageManifest>(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
   const byMode = await Promise.all(
     HTTP_MODES.map((mode) => buildTemplates(versions, 'sample-app', 'http', mode)),
@@ -130,7 +133,7 @@ test('one HTTP template: the file map is shared and only server.ts changes by mo
       'vite',
     ]);
     expect(manifest.devDependencies.vite).toEqual(routerManifest.dependencies.vite);
-    expect(manifest.devDependencies.typescript).toEqual(routerManifest.dependencies.typescript);
+    expect(manifest.devDependencies.typescript).toEqual(compilerManifest.dependencies.typescript);
     expect(manifest.devDependencies.oxfmt).toEqual(repoManifest.devDependencies.oxfmt);
     expect(manifest.devDependencies.oxlint).toEqual(repoManifest.devDependencies.oxlint);
     expect(manifest.devDependencies['@types/node']).toEqual(
