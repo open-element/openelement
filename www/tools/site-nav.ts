@@ -16,48 +16,44 @@ const outFile = join(siteRoot, 'app/data/_generated-nav-data.ts');
  * here so every route presents the same information architecture.
  */
 const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
-  LEARN: [
-    '/guide/getting-started',
-    '/guide/tutorial',
-    '/guide/core-concepts',
-    '/guide/islands-and-ssr',
-    '/architecture',
-    '/architecture/dsd',
-  ],
-  GUIDES: [
-    '/guide/styling',
+  START: ['/guide/getting-started', '/guide/tutorial', '/guide/core-concepts', '/architecture'],
+  ROUTER: [
     '/guide/routing-and-data',
-    '/guide/mdx',
-    '/guide/i18n',
+    '/guide/islands-and-ssr',
+    '/guide/api',
     '/guide/configuration',
-    '/guide/error-handling',
+    '/guide/i18n',
     '/guide/security',
     '/guide/deployment',
-    '/guide/testing',
     '/guide/recipe-form-actions',
-    '/guide/recipe-theming',
     '/guide/recipe-island-strategies',
   ],
-  REFERENCE: [
-    '/reference',
-    '/guide/api',
-    '/errors',
+  ELEMENT: [
     '/guide/compiled-grammar',
-    '/guide/glossary',
-    '/architecture/web-component-admission',
+    '/architecture/dsd',
+    '/guide/styling',
+    '/guide/recipe-theming',
+    '/architecture/design-system',
+    '/guide/testing',
   ],
-  PROJECT: ['/roadmap', '/changelog', '/contributing', '/architecture/design-system'],
+  'OROS & LIT': ['/guide/mdx', '/guide/lit-and-interop', '/architecture/web-component-admission'],
+  REFERENCE: ['/reference', '/errors', '/guide/error-handling', '/guide/glossary'],
+  PROJECT: ['/roadmap', '/changelog', '/contributing'],
 };
 const ROUTE_LABELS: Readonly<Record<string, { en: string; zh: string }>> = {
   '/guide/api': { en: 'Route handlers', zh: '路由处理器' },
+  '/guide/mdx': { en: 'Oros & Content', zh: 'Oros 与内容' },
+  '/guide/lit-and-interop': { en: 'Lit & Heterogeneous WC', zh: 'Lit 与异构渲染' },
   '/architecture/web-component-admission': { en: 'WC admission tiers', zh: 'WC 准入等级' },
   '/changelog': { en: 'Changelog', zh: '更新日志' },
 };
 
 /** Localized group headings. */
 const SECTION_ZH: Readonly<Record<string, string>> = {
-  LEARN: '学习',
-  GUIDES: '指南',
+  START: '开始',
+  ROUTER: 'Router',
+  ELEMENT: 'Element',
+  'OROS & LIT': 'Oros 与 Lit',
   REFERENCE: '参考',
   PROJECT: '项目',
 };

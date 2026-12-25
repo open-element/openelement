@@ -207,32 +207,37 @@ test.describe('Unified page structure', () => {
     });
   }
 
-  test('docs landing offers four task routes alongside the complete sidebar', async ({ page }) => {
+  test('docs landing offers product and reference routes alongside the complete sidebar', async ({
+    page,
+  }) => {
     await page.goto('/docs/');
     const hub = page.locator('.page-docs');
     await expect(hub.getByRole('heading', { level: 1 })).toHaveText('Documentation');
     const sections = hub.getByRole('navigation', { name: 'Documentation sections' });
     await expect(sections.locator(':scope > section > h2')).toHaveText([
-      'LEARN',
-      'GUIDES',
+      'ROUTER',
+      'ELEMENT',
+      'OROS & LIT',
       'REFERENCE',
       'PROJECT',
     ]);
     const sectionLinks = sections.getByRole('link');
     await expect(sectionLinks).toHaveText([
       'Read about hydration',
-      'Build a form action',
+      'Explore DSD rendering',
+      'Read the Lit interop guide',
       'Browse exported symbols',
       'Read the release roadmap',
     ]);
     const sidebarLinks = page.locator('.oe-content-frame > nav').getByRole('link');
-    await expect(sidebarLinks).toHaveCount(28);
+    await expect(sidebarLinks).toHaveCount(29);
     const paths = await sectionLinks.evaluateAll((links) =>
       links.map((link) => link.getAttribute('href')),
     );
     expect(paths).toEqual([
       '/guide/islands-and-ssr/#hydration-boundary',
-      '/guide/routing-and-data/#form-actions',
+      '/architecture/dsd/#the-platform-contract',
+      '/guide/lit-and-interop/#three-rendering-layers',
       '/reference/#api-reference',
       '/roadmap/#release-line',
     ]);
@@ -287,7 +292,8 @@ test.describe('Unified page structure', () => {
     const paths = hub.getByRole('navigation', { name: '文档分区' }).getByRole('link');
     await expect(paths).toHaveText([
       '了解水合边界',
-      '实现表单提交',
+      '了解 DSD 渲染',
+      '阅读 Lit 异构指南',
       '浏览导出项',
       '查看发布路线图',
     ]);
@@ -295,7 +301,8 @@ test.describe('Unified page structure', () => {
       await paths.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
     ).toEqual([
       '/zh/guide/islands-and-ssr/#hydration-边界',
-      '/zh/guide/routing-and-data/#表单-action',
+      '/zh/architecture/dsd/#平台契约',
+      '/zh/guide/lit-and-interop/#三层异构渲染模型',
       '/zh/reference/#api-reference',
       '/zh/roadmap/#release-line',
     ]);

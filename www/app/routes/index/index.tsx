@@ -8,8 +8,7 @@ import { BRAND, SITE_ORIGIN, siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
 import { REPOSITORY_URL } from '#site-ui/open-layout-navigation.ts';
 import { siteHref } from '#site-ui/site-url.ts';
-import { HISTORICAL_PRERELEASE_VERSION, OPENELEMENT_VERSION } from '../../data/version.ts';
-import { releaseStatus } from '../../data/release-status.ts';
+import { OPENELEMENT_VERSION } from '../../data/version.ts';
 import { installCommand, homeHeroCodeHtml } from '../../data/_generated-page-code.ts';
 import {
   DOC_FIGURE_GZIP_COMMAND,
@@ -26,13 +25,10 @@ const content = {
     titleAccent: 'the browser.',
     description:
       'Build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads where users interact.',
-    release: 'Source checkout',
-    tagsUnavailable: 'No npm tags recorded for this build.',
-    historyLabel: 'Historical npm snapshot',
-    registryNote: 'npm create uses the ',
-    registryLink: 'live npm tag',
-    registryEnd: '. The source version may differ.',
-    alphaNote: 'Prerelease APIs can change. See the ',
+    release: 'Prerelease',
+    alphaNote: 'Prerelease · APIs may change before 1.0. See the ',
+    alphaMid: ' and ',
+    changelog: 'changelog',
     alphaEnd: '.',
     releaseNotes: 'release notes',
     start: 'Start building',
@@ -93,32 +89,33 @@ const content = {
     evidenceHydrationNote: '· loads when visible',
     evidenceComparisonLabel: 'Architecture comparison',
     evidenceComparisonNote: 'Qualitative fit, no speed ranking.',
-    featuresTitle: 'From source to browser',
-    featuresDescription: 'Write components in JSX and control when they come to life.',
+    featuresTitle: 'Three layers, one platform',
+    featuresDescription:
+      'Render 0-JS HTML first, add light Lit leaves where progressive enhancement suffices, and compile stateful Element islands with Declarative Shadow DOM.',
     steps: [
       {
-        label: 'Author',
-        title: 'Native Web Components',
+        label: 'Router + Oros',
+        title: '0-JS HTML on first paint',
         description:
-          'Define components as Custom Elements. Compose them in JSX and use signals for local state.',
-        link: 'Explore the architecture',
-        href: '/architecture/',
+          'Pre-render pages and Markdown/MDX collections at build time or render on request. Complete HTML arrives before any script runs.',
+        link: 'Explore Router and data',
+        href: '/guide/routing-and-data/',
       },
       {
-        label: 'Render',
-        title: 'HTML on first paint',
+        label: 'Element · T3',
+        title: 'Compiled DSD components & UI',
         description:
-          'Pre-render pages at build time or render on request. Shadow roots can arrive as Declarative Shadow DOM.',
-        link: 'See how rendering works',
+          'Compile TSX components into native Custom Elements with signals, Declarative Shadow DOM SSR, and accessible @openelement/ui primitives.',
+        link: 'See how DSD rendering works',
         href: '/architecture/dsd/',
       },
       {
-        label: 'Activate',
-        title: 'JavaScript where it matters',
+        label: 'Lit · T0',
+        title: 'Light heterogeneous islands',
         description:
-          'Choose when each interactive island hydrates: on load, when the browser is idle, or when it scrolls into view.',
-        link: 'Learn about islands',
-        href: '/guide/islands-and-ssr/',
+          'Author lightweight progressive-enhancement leaves with standard LitElement and hydrate them on load, idle, or viewport visibility.',
+        link: 'Read the Lit interop guide',
+        href: '/guide/lit-and-interop/',
       },
     ],
     nextTitle: 'Build your first app',
@@ -137,13 +134,10 @@ const content = {
     titleAccent: '构建应用。',
     description:
       '用浏览器原生 Web Components 构建应用。页面以完整 HTML 送达，用户可立即阅读，只有交互部分加载 JavaScript。',
-    release: '源码版本',
-    tagsUnavailable: '本次构建未获取 npm 标签。',
-    historyLabel: 'npm 历史快照',
-    registryNote: '创建时按 ',
-    registryLink: 'npm 当前标签',
-    registryEnd: ' 安装，版本可能与源码不同。',
-    alphaNote: '预发布版本的 API 可能调整，详见',
+    release: '预发布',
+    alphaNote: '预发布版本 · 1.0 之前 API 可能调整，详见',
+    alphaMid: '与',
+    changelog: '更新日志',
     alphaEnd: '。',
     releaseNotes: '发布说明',
     start: '开始构建',
@@ -203,30 +197,33 @@ const content = {
     evidenceHydrationNote: '· 进入视口时加载',
     evidenceComparisonLabel: '架构对比',
     evidenceComparisonNote: '只看适配，不做速度排名。',
-    featuresTitle: '从源码到浏览器',
-    featuresDescription: '用 JSX 编写组件，自行决定何时启用交互。',
+    featuresTitle: '三层架构，一套平台',
+    featuresDescription:
+      '首屏直出 0 JS HTML，轻交互用标准 Lit 渐进增强，重交互与设计系统用编译型 Element 与声明式 Shadow DOM。',
     steps: [
       {
-        label: '编写',
-        title: '原生 Web Components',
-        description: '用 Custom Elements 定义组件，在 JSX 中组合组件，并用 signals 管理局部状态。',
-        link: '探索框架架构',
-        href: '/architecture/',
+        label: 'Router + Oros',
+        title: '首屏直出 0 JS HTML',
+        description:
+          '通过 Router 与 Oros 在构建时预渲染页面与 Markdown/MDX 内容，或按请求渲染。浏览器无需脚本即可完整呈现页面。',
+        link: '了解路由与数据',
+        href: '/guide/routing-and-data/',
       },
       {
-        label: '渲染',
-        title: '首屏即有 HTML',
+        label: 'Element · T3',
+        title: '编译型 DSD 组件与 UI',
         description:
-          '可在构建时预渲染页面，也可按请求渲染。Shadow root 可以以声明式 Shadow DOM 的形式随 HTML 发送。',
-        link: '了解渲染机制',
+          '将 TSX 编译为原生 Custom Elements，自带细粒度信号、声明式 Shadow DOM 服务端渲染与无障碍 @openelement/ui 原语。',
+        link: '了解 DSD 渲染机制',
         href: '/architecture/dsd/',
       },
       {
-        label: '水合',
-        title: '按需加载 JavaScript',
-        description: '按交互岛配置水合时机：页面加载时、浏览器空闲时，或滚动进入视口时。',
-        link: '了解交互岛',
-        href: '/guide/islands-and-ssr/',
+        label: 'Lit · T0',
+        title: '轻交互异构渲染',
+        description:
+          '用标准 LitElement 编写轻量渐进增强部件，按需在 load、idle 或进入视口时水合，不引入额外编译约束。',
+        link: '阅读 Lit 异构指南',
+        href: '/guide/lit-and-interop/',
       },
     ],
     nextTitle: '开始上手',
@@ -248,14 +245,9 @@ export function PageHome(props: {
   description: string;
   release: string;
   version: string;
-  observedTags: string;
-  historyDate: string;
-  historyLabel: string;
-  historyVersion: string;
-  registryNote: string;
-  registryLink: string;
-  registryEnd: string;
   alphaNote: string;
+  alphaMid: string;
+  changelog: string;
   alphaEnd: string;
   releaseNotes: string;
   releaseNotesHref: string;
@@ -417,20 +409,9 @@ export function PageHome(props: {
 
             <div class='home-alpha' data-release-status>
               <p>
-                {props.registryNote}
-                <a href='https://www.npmjs.com/package/@openelement/create?activeTab=versions'>
-                  {props.registryLink}
-                </a>
-                {props.registryEnd}
-              </p>
-              <p>{props.observedTags}</p>
-              <p>
-                {props.historyLabel} <time dateTime={props.historyDate}>{props.historyDate}</time>
-                {' · latest '}
-                {props.historyVersion}
-              </p>
-              <p>
                 {props.alphaNote}
+                <a href={props.changelogHref}>{props.changelog}</a>
+                {props.alphaMid}
                 <a href={props.releaseNotesHref}>{props.releaseNotes}</a>
                 {props.alphaEnd}
               </p>
@@ -744,9 +725,8 @@ export default definePage(PageHome, {
   },
   props({ locale }) {
     const resolved = contentLocale(locale ?? 'en');
-    const { headTitle: _headTitle, tagsUnavailable, steps, ...copy } = content[resolved];
+    const { headTitle: _headTitle, steps, ...copy } = content[resolved];
     const hydrationValue = homeKilobytes(HOME_COUNTER_FIGURE.rawBytes);
-    const { observedLabel, observedSummary, historyDate } = releaseStatus(resolved);
     const sourceLineCount = (homeHeroCodeHtml.match(/class="line"/g) ?? []).length;
     return {
       ...copy,
@@ -756,9 +736,6 @@ export default definePage(PageHome, {
       locale: resolved,
       steps: steps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
       version: OPENELEMENT_VERSION,
-      observedTags: observedSummary ? `${observedLabel} · ${observedSummary}` : tagsUnavailable,
-      historyDate,
-      historyVersion: HISTORICAL_PRERELEASE_VERSION,
       command: installCommand,
       hydrationValue,
       hydrationNote: `${homeKilobytes(HOME_COUNTER_FIGURE.gzipBytes)} (${DOC_FIGURE_GZIP_COMMAND}) ${copy.evidenceHydrationNote}`,

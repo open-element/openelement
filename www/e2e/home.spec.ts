@@ -421,8 +421,8 @@ test('the hero labels the source version and the theme control is live on home',
   await page.goto('/');
   const version = await page.locator('.home-release-version').textContent();
   expect(version).toMatch(/^v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/);
-  await expect(page.locator('.home-release')).toContainText('Source checkout');
-  await expect(page.locator('[data-release-status]')).toContainText('Historical npm snapshot');
+  await expect(page.locator('.home-release')).toContainText('Prerelease');
+  await expect(page.locator('[data-release-status]')).toContainText('APIs may change before 1.0');
   await expect(page.locator('.home-window-stamp')).not.toContainText('alpha.');
   await expect(page.locator('open-theme-toggle')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeVisible();
