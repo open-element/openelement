@@ -61,36 +61,7 @@ export type { CreateRequestContextOptions, OpenElementRequestContext } from './m
 // defineConfig from here. Host-neutral — this module reads no files and
 // imports no host APIs; loading lives in @openelement/router/vite and
 // @openelement/router/cli/*.
-export {
-  CONVENTION_LAYOUT_PATH,
-  CONVENTION_LAYOUT_SUFFIX,
-  CONVENTION_LAYOUT_TAG,
-  CONVENTION_BASE_DIR,
-  CONVENTION_COMPONENTS_DIR,
-  CONVENTION_HEAD_PATH,
-  CONVENTION_HEAD_SUFFIX,
-  CONVENTION_ISLANDS_DIR,
-  CONVENTION_PACKAGE_JSON,
-  CONVENTION_ROUTES_DIR,
-  CONVENTION_STYLES_SUFFIX,
-  CONVENTION_TOKENS_PATH,
-  conventionLayoutPath,
-  conventionHeadPath,
-  conventionTokensPath,
-  defineConfig,
-  OPEN_ELEMENT_LAYOUT_KEYS,
-  OPEN_ELEMENT_BUILD_KEYS,
-  OPEN_ELEMENT_CONFIG_FILE,
-  OPEN_ELEMENT_CONFIG_KEYS,
-  OPEN_ELEMENT_DIRS_KEYS,
-  OPEN_ELEMENT_HEAD_KEYS,
-  OPEN_ELEMENT_HEAD_SCRIPT_KEYS,
-  OPEN_ELEMENT_HEAD_STRING_KEYS,
-  OPEN_ELEMENT_I18N_KEYS,
-  OPEN_ELEMENT_MIDDLEWARE_KEYS,
-  OPEN_ELEMENT_STYLES_KEYS,
-  resolveDirs,
-} from './config.ts';
+export { defineConfig } from './config.ts';
 export type {
   OpenElementBuildConfig,
   OpenElementDirsConfig,
