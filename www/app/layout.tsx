@@ -155,6 +155,7 @@ function Layout(props: {
   const searchResultsLabel = computed(() => searchChrome.resultsLabel);
   const searchEmptyMessage = computed(() => searchChrome.emptyMessage);
   const searchCloseLabel = computed(() => searchChrome.closeLabel);
+  const searchClearLabel = computed(() => searchChrome.clearLabel);
   const searchSuggestionsLabel = computed(() => searchChrome.suggestionsLabel);
   const searchDocsLabel = computed(() => searchChrome.docsLabel);
   const searchDocsHref = computed(() => siteHref('/docs', locale));
@@ -330,6 +331,7 @@ function Layout(props: {
               results={searchResultsLabel.value}
               empty={searchEmptyMessage.value}
               message={searchEmptyMessage.value}
+              clear={searchClearLabel.value}
               close={searchCloseLabel.value}
               suggestion-label={searchSuggestionsLabel.value}
               term1={searchTerm1.value}

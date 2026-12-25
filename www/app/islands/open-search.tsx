@@ -3,6 +3,7 @@
 import { onConnect, onDispose } from '@openelement/element/lifecycle';
 import { defineIslandConfig } from '@openelement/router';
 import {
+  clearSearchInput,
   closeSearch,
   closeSearchFromResults,
   handleDialogClosed,
@@ -41,6 +42,7 @@ export const openElement = defineIslandConfig({
     resultsLabel: { attribute: 'results', default: 'Search results' },
     emptyMessage: { attribute: 'empty', default: 'Type at least 2 characters to search' },
     message: { attribute: 'message', default: '' },
+    clearLabel: { attribute: 'clear', default: 'Clear' },
     closeLabel: { attribute: 'close', default: 'Close dialog' },
     resultCount: { attribute: false, default: '' },
     suggestionLabel: { attribute: 'suggestion-label', default: 'Try:' },
@@ -64,6 +66,7 @@ function OpenSearch(props: {
   resultsLabel: string;
   emptyMessage: string;
   message: string;
+  clearLabel: string;
   closeLabel: string;
   resultCount: string;
   suggestionLabel: string;
@@ -145,7 +148,7 @@ function OpenSearch(props: {
         data-pagefind-ignore
         onClose={(event: Event) => handleDialogClosed(hostOf(event))}
       >
-        {/* Zag supplies the interactive roles and relationships on open. */}
+        {/* Native WAI-ARIA combobox roles and relationships attach on open. */}
         <label id='open-search-results-label' class='sr-only' for='open-search-input'>
           {props.resultsLabel}
         </label>
@@ -163,6 +166,16 @@ function OpenSearch(props: {
             enterkeyhint='search'
             onInput={(event: Event) => searchFromInput(hostOf(event))}
           />
+          <button
+            type='button'
+            id='open-search-clear'
+            class='search-clear'
+            aria-label={props.clearLabel}
+            title={props.clearLabel}
+            onClick={(event: Event) => clearSearchInput(hostOf(event))}
+          >
+            {props.clearLabel}
+          </button>
           <button
             type='button'
             id='open-search-close'
