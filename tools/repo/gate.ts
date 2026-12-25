@@ -113,6 +113,7 @@ const TRACKED_CHECKS = [
 const routerFixtures = [
   '@openelement/fixture-router-static-only#gate',
   '@openelement/fixture-router-native-framework#gate',
+  '@openelement/fixture-router-request-time#gate',
   '@openelement/fixture-router-ui-dogfood#gate',
 ] as const;
 const nitroAndSite = [

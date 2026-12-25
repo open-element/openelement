@@ -125,7 +125,7 @@ jobs:
     needs: [dispatch-guard, qualification-guard]
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -135,9 +135,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-node-workspace
-      - uses: ./.github/actions/install-browsers
-      - name: Run the release gate
-        run: vp run --no-cache --fail-if-no-match -w gate:release
+      - name: Supply-chain audit
+        run: pnpm audit --audit-level=high
+      # qualification-guard already verified the same-SHA full qualification run
+      # (3-engine site-e2e, fixture-gates, element browser:gate:full, bfcache,
+      # fresh-install, and pack). Re-verify the deterministic release phases here.
+      - name: Run deterministic release gate phases
+        run: |
+          node tools/repo/gate.ts --descriptor release --phase release-line
+          node tools/repo/gate.ts --descriptor release --phase generated-surfaces
+          node tools/repo/gate.ts --descriptor release --phase boundaries
 
   release:
     needs: [dispatch-guard, qualification-guard, release-gate]

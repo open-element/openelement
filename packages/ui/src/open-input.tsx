@@ -63,6 +63,7 @@ export const openElement: {
     value: { default: string };
     disabled: { default: false; reflect: true };
     required: { default: false };
+    autocomplete: { default: string };
     error: { default: string };
   };
 } = /* @__PURE__ */ defineComponentConfig({
@@ -78,6 +79,7 @@ export const openElement: {
     value: { default: '' },
     disabled: { default: false, reflect: true },
     required: { default: false },
+    autocomplete: { default: '' },
     error: { default: '' },
   },
 });
@@ -91,6 +93,7 @@ function OpenInput(props: {
   value: string;
   disabled: boolean;
   required: boolean;
+  autocomplete: string;
   error: string;
 }): JSX.Element {
   // EVERY row-derived value below is spelled INLINE at its JSX position, on
@@ -129,6 +132,7 @@ function OpenInput(props: {
         value={props.value}
         disabled={props.disabled}
         required={props.required}
+        autocomplete={props.autocomplete === '' ? null : props.autocomplete}
         aria-invalid={props.error === '' ? null : 'true'}
         aria-describedby={props.error === '' ? null : 'open-input-error'}
         aria-errormessage={props.error === '' ? null : 'open-input-error'}

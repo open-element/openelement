@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "ES2023",
+    "target": "ES2024",
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
@@ -10,10 +10,10 @@
     "allowJs": true,
     "checkJs": true,
     "noImplicitOverride": true,
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "jsxImportSource": "@openelement/element",
     "types": ["node", "@openelement/element/css-modules"]
   },
-  "include": ["app"]
+  "include": ["app", "tools", "lib"]
 }

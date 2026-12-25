@@ -358,6 +358,26 @@ test('same-origin posts pass; the http loopback allowance covers host variety (#
   expect(execution.response!.status).toEqual(303);
 });
 
+test('production restricts cross-port http loopback posts fail-closed', async () => {
+  const raw = new Request('http://127.0.0.1:8000/form', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      origin: 'http://localhost:3000',
+    },
+    body: 'message=hello',
+  });
+  const context = createRequestScope(raw);
+  const execution = await runActionProtocol(
+    context,
+    { action: () => 'ok' },
+    { env: { NODE_ENV: 'production' } },
+    statusPage,
+    { isFetch: false },
+  );
+  expect(execution.response!.status).toEqual(403);
+});
+
 test('an Origin of literal null is the no-referrer case and is allowed (#938)', async () => {
   const { context, state } = formPost({
     origin: 'null',

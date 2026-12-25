@@ -1301,13 +1301,13 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "904336cca83a5b93c8d71e3b8980b113111a6aefdbb693df0c37308716fa454d",
+          "publicShapeSha256": "23d2bef8a43d8ae54334bfe369dd1c0c3176a1dc7aa3b6b1451231fb10298e60",
           "publicSymbols": [
             "OpenButton=value:{call:(props:{disabled:union(false|true);href:string;size:string;target:string;type:string;variant:string})=>Element}",
             "OpenCodeBlock=value:{call:(props:{copyLabel:string})=>Element}",
             "OpenDialog=value:{call:(props:{closeLabel:string;label:string;open:union(false|true)})=>Element}",
             "OpenDropdown=value:{call:(props:{anchorName:string})=>Element}",
-            "OpenInput=value:{call:(props:{disabled:union(false|true);error:string;label:string;name:string;placeholder:string;required:union(false|true);type:string;value:string})=>Element}",
+            "OpenInput=value:{call:(props:{autocomplete:string;disabled:union(false|true);error:string;label:string;name:string;placeholder:string;required:union(false|true);type:string;value:string})=>Element}",
             "OpenThemeToggle=value:{call:(props:{theme:string})=>Element}",
             "manifest=value:OpenElementPackageManifest"
           ]
@@ -1347,10 +1347,10 @@
           ]
         },
         "./open-input": {
-          "publicShapeSha256": "4e901d4547f8c776ccb780afa0d40cfb66b1b34422acdbc06a7ded6bf31c6ef3",
+          "publicShapeSha256": "76d77abc922004794a846cb864a92117393bb46b8b6b9f313f3178a88f4cb4ef",
           "publicSymbols": [
-            "default=value:{call:(props:{disabled:union(false|true);error:string;label:string;name:string;placeholder:string;required:union(false|true);type:string;value:string})=>Element}",
-            "openElement=value:{delegatesFocus:true;formAssociated:true;properties:{disabled:{default:false;reflect:true};error:{default:string};label:{default:string};name:{default:string;reflect:true};placeholder:{default:string};required:{default:false};type:{default:string};value:{default:string}};root:\"shadow\";styles:array(string)}"
+            "default=value:{call:(props:{autocomplete:string;disabled:union(false|true);error:string;label:string;name:string;placeholder:string;required:union(false|true);type:string;value:string})=>Element}",
+            "openElement=value:{delegatesFocus:true;formAssociated:true;properties:{autocomplete:{default:string};disabled:{default:false;reflect:true};error:{default:string};label:{default:string};name:{default:string;reflect:true};placeholder:{default:string};required:{default:false};type:{default:string};value:{default:string}};root:\"shadow\";styles:array(string)}"
           ]
         },
         "./open-theme-toggle": {

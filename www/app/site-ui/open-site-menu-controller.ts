@@ -84,11 +84,12 @@ function wireThemeControls(doc: Document): void {
   const menuSystem = doc.querySelector<HTMLButtonElement>('[data-menu-theme-system]');
   const menuMode = doc.querySelector<HTMLElement>('[data-menu-theme-mode]');
   const themeGroup = doc.querySelector<HTMLElement>('[data-theme-group]');
+  const themeStatus = doc.querySelector<HTMLElement>('[data-theme-status]');
   const packageToggle = doc.querySelector<HTMLElement>('open-theme-toggle');
   let painting = false;
   let toggleClicked = false;
 
-  const paintMode = (mode: ThemePreference): void => {
+  const paintMode = (mode: ThemePreference, announce = false): void => {
     doc.documentElement.dataset.themeMode = mode;
     const followsSystem = mode === 'system' ? 'true' : 'false';
     systemButton?.setAttribute('aria-pressed', followsSystem);
@@ -104,18 +105,19 @@ function wireThemeControls(doc: Document): void {
       if (label) {
         themeGroup.setAttribute('aria-label', label);
         if (menuMode) menuMode.textContent = label;
+        if (announce && themeStatus) themeStatus.textContent = label;
       }
     }
   };
 
-  const paintTheme = (theme: SiteTheme, mode: ThemePreference): void => {
+  const paintTheme = (theme: SiteTheme, mode: ThemePreference, announce = false): void => {
     painting = true;
     applyDocumentTheme(doc.documentElement, theme);
     // The package host reflects its icon from `theme`; the zh button from
     // `data-theme`. Neither write is the document theme seam.
     packageToggle?.setAttribute('theme', theme);
     if (zhButton) zhButton.dataset.theme = theme;
-    paintMode(mode);
+    paintMode(mode, announce);
     globalThis.queueMicrotask(() => {
       painting = false;
     });
@@ -133,13 +135,13 @@ function wireThemeControls(doc: Document): void {
     // A blocked storage still keeps the in-page theme; the contract owns the
     // persistence representation and its failure policy.
     persistThemePreference(doc.defaultView, next);
-    paintTheme(next, next);
+    paintTheme(next, next, true);
     dispatchThemeChange(next);
   };
   const followSystem = (): void => {
     persistThemePreference(doc.defaultView, 'system');
     const theme = systemTheme(doc);
-    paintTheme(theme, 'system');
+    paintTheme(theme, 'system', true);
     dispatchThemeChange(theme);
   };
   if (zhButton && !zhButton.hidden) zhButton.addEventListener('click', toggleTheme);
@@ -172,7 +174,7 @@ function wireThemeControls(doc: Document): void {
     if (painting || !toggleClicked) return;
     const detail = (event as CustomEvent<{ theme?: unknown }>).detail;
     const theme = isSiteTheme(detail?.theme) ? detail.theme : 'dark';
-    paintMode(theme);
+    paintMode(theme, true);
     // Keep the in-page explicit mode even when persistence is unavailable;
     // the write representation belongs to the theme contract.
     persistThemePreference(doc.defaultView, theme);

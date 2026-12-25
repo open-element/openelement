@@ -336,6 +336,7 @@ test("manifest: every declaration carries the component's published attributes a
         'value',
         'disabled',
         'required',
+        'autocomplete',
         'error',
       ],
       events: ['open-input', 'open-change', 'open-focus', 'open-blur'],

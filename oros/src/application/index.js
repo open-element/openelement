@@ -59,8 +59,11 @@ export async function runApplication(command, args, options) {
   }
   const router = await import(resolveModuleURL('@openelement/router/vite', { cache: false }));
   const root = router.finalizeStaticOutput(dist, (files) => {
-    if (application.headers) {
-      writeFileSync(join(dist, '_headers'), renderCacheHeaders(files, router, application.headers));
+    if (application.headers || application.securityHeaders) {
+      writeFileSync(
+        join(dist, '_headers'),
+        renderCacheHeaders(files, router, application.headers ?? {}, application.securityHeaders),
+      );
       assets.push('_headers');
     }
     return assets;
