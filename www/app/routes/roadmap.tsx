@@ -4,7 +4,8 @@ import '../site-ui/open-standards-visual.tsx';
 import '#site-ui/open-artifact-panel.tsx';
 import '#site-ui/open-section-frame.tsx';
 import '#site-ui/open-reading-shell.tsx';
-import '../islands/open-page-rail.tsx';
+import '../islands/open-page-rail.ts';
+import { PageRailOutline } from '../site-ui/open-page-rail-outline.tsx';
 import { HISTORICAL_REGISTRY_DATE } from '../data/_generated-release-line.ts';
 import { OPENELEMENT_VERSION, PUBLISHED_LATEST, sourceLineNote } from '../data/version.ts';
 import { siteHead } from '#site-ui/head.ts';
@@ -298,7 +299,7 @@ export function RoadmapPage(props: {
     <div class='page-roadmap text-foreground' data-pagefind-body>
       <open-reading-shell meta rail footer metadata={props.metadata} locale={props.locale}>
         <div slot='rail'>
-          <open-page-rail items={props.railItems} locale={props.locale}></open-page-rail>
+          <PageRailOutline items={props.railItems} locale={props.locale} />
         </div>
 
         <section id='release-line'>

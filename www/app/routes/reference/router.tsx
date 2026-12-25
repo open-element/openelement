@@ -1,7 +1,7 @@
 import { definePage } from '@openelement/router';
 import '../../site-ui/open-reading-shell.tsx';
 import '../../site-ui/open-section-frame.tsx';
-import '../../islands/open-page-rail.tsx';
+import '../../islands/open-page-rail.ts';
 import '../../islands/open-registry-lookup.tsx';
 import {
   PackageReferencePage,

@@ -8,8 +8,9 @@ import { contentLocale } from '#site-ui/i18n.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import '#site-ui/open-reading-shell.tsx';
 import type { SiteLocale } from '../site-ui/i18n.ts';
-import '../islands/open-page-rail.tsx';
+import '../islands/open-page-rail.ts';
 import '../islands/open-registry-lookup.tsx';
+import { PageRailOutline } from '../site-ui/open-page-rail-outline.tsx';
 import { errorCodes } from '../data/_generated-reference.ts';
 import { sourceLineStamp } from '../data/version.ts';
 
@@ -182,7 +183,7 @@ export function PageErrors(props: {
     <div class='page-errors text-foreground' data-registry='errors' data-pagefind-body>
       <open-reading-shell meta rail metadata={props.metadata} locale={props.locale}>
         <div slot='rail'>
-          <open-page-rail items={props.railItems} locale={props.locale}></open-page-rail>
+          <PageRailOutline items={props.railItems} locale={props.locale} />
         </div>
         <div id='error-lookup' class='scroll-mt-[calc(var(--nav-height)+1rem)]' tabindex='-1'>
           <open-registry-lookup

@@ -46,7 +46,7 @@ import {
 import { searchChromeStrings } from './site-ui/chrome-strings.ts';
 import { normalizeSiteHref, siteHref } from './site-ui/site-url.ts';
 import './islands/open-search.tsx';
-import './islands/open-site-menu.tsx';
+import './islands/open-site-menu.ts';
 
 /**
  * THE SITE LAYOUT — generated-element lane (2026-11-20 migration).

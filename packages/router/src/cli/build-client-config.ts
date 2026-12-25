@@ -190,6 +190,49 @@ export function createClientBuildConfig(
                 priority: 100,
               },
               {
+                // Keep Lit runtime packages in one shared chunk across
+                // heterogeneous Lit T0/T2 islands instead of folding them into
+                // whichever island chunk Rolldown visits first.
+                name(id: string) {
+                  if (
+                    id.includes('/lit/') ||
+                    id.includes('/@lit/') ||
+                    id.includes('/lit-html/') ||
+                    id.includes('/lit-element/')
+                  ) {
+                    return 'lit';
+                  }
+                  return null;
+                },
+                priority: 50,
+              },
+              {
+                // Keep shared non-island helpers (protocol error codes, router
+                // authoring helpers, shared package contracts such as
+                // theme-contract) out of individual island chunks so unrelated
+                // islands never cross-import another island chunk.
+                name(id: string) {
+                  if (directActivationSources.has(id)) return null;
+                  if (id.includes(`/${islandsDir}/`)) return null;
+                  if (packageIslandChunkName(id, packageDeclIdentities()) !== undefined) {
+                    return null;
+                  }
+                  if (
+                    /\/(?:packages|@openelement)\/protocol\/src\/(?:errors|forbidden-sinks|framework|island)\./.test(
+                      id,
+                    ) ||
+                    /\/(?:packages|@openelement)\/router\/src\/(?:index|authoring|config|internal\/(?:error-codes|island-|control-characters))/.test(
+                      id,
+                    ) ||
+                    id.includes('/theme-contract.')
+                  ) {
+                    return 'shared-contracts';
+                  }
+                  return null;
+                },
+                priority: 40,
+              },
+              {
                 name(id: string) {
                   // Force preact + preact/hooks into a single chunk so the
                   // shared options object is not duplicated across chunks

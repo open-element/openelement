@@ -114,11 +114,9 @@ for (const locale of locales) {
       await expect(
         page.getByRole('navigation', { name: locale.mobileNavName }).getByRole('link').first(),
       ).toBeVisible();
-      // Copy controls are island-owned: hidden (visibility:hidden) until the
-      // island upgrades, so a no-JS reader never sees a dead button.
-      await expect(main.locator('.home-copy')).toHaveCount(2);
-      await expect(main.locator('.home-copy').first()).not.toBeVisible();
-      await expect(main.locator('.home-copy').last()).not.toBeVisible();
+      // Copy controls are Lit T0 client-only islands (ssr: false): absent from
+      // no-JS HTML so a static reader never sees a dead copy button.
+      await expect(main.locator('.home-copy')).toHaveCount(0);
       // Static readers see neither a loading message nor an activation hint.
       await expect(main.locator('.home-demo-state')).toBeHidden();
       await expect(main.locator('.home-demo-server')).toBeVisible();

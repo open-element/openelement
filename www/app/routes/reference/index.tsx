@@ -5,8 +5,9 @@ import { normalizeSiteHref, siteHref } from '#site-ui/site-url.ts';
 import { contentLocale, type SiteLocale } from '#site-ui/i18n.ts';
 import '#site-ui/open-reading-shell.tsx';
 import '../../site-ui/open-section-frame.tsx';
-import '../../islands/open-page-rail.tsx';
+import '../../islands/open-page-rail.ts';
 import '../../islands/open-registry-lookup.tsx';
+import { PageRailOutline } from '../../site-ui/open-page-rail-outline.tsx';
 import { OPENELEMENT_VERSION, sourceLineStamp } from '../../data/version.ts';
 import {
   packageCount,
@@ -169,7 +170,7 @@ export function ReferencePage(props: {
     <div class='page-reference text-foreground' data-registry='reference' data-pagefind-body>
       <open-reading-shell meta rail footer metadata={props.metadata} locale={props.locale}>
         <div slot='rail'>
-          <open-page-rail items={props.railItems} locale={props.locale}></open-page-rail>
+          <PageRailOutline items={props.railItems} locale={props.locale} />
         </div>
         <open-registry-lookup
           label={props.lookupLabel}
@@ -353,14 +354,15 @@ export default definePage(ReferencePage, {
         lede: t.lede(sourceLineStamp(resolved)),
       },
       railItems: [
+        { id: 'api-reference', href: '#api-reference', label: t.railPackages, depth: '2' },
         ...packages.map((pkg) => ({
           id: pkg.id,
           href: `#${pkg.id}`,
           label: pkg.name,
           depth: '3',
         })),
-        { id: 'config-options', href: '#config-options', label: t.railOptions, depth: '3' },
-        { id: 'element-reference', href: '#element-reference', label: t.railElements, depth: '3' },
+        { id: 'config-options', href: '#config-options', label: t.railOptions, depth: '2' },
+        { id: 'element-reference', href: '#element-reference', label: t.railElements, depth: '2' },
       ],
       s1Index: t.s1Index,
       s1Title: t.s1Title,

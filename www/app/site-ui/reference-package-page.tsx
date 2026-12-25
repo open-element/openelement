@@ -5,8 +5,9 @@ import { contentLocale, type SiteLocale } from './i18n.ts';
 import { siteHref } from './site-url.ts';
 import './open-reading-shell.tsx';
 import './open-section-frame.tsx';
-import '../islands/open-page-rail.tsx';
+import '../islands/open-page-rail.ts';
 import '../islands/open-registry-lookup.tsx';
+import { PageRailOutline } from './open-page-rail-outline.tsx';
 import { sourceLineStamp } from '../data/version.ts';
 import {
   projectPackages,
@@ -91,7 +92,7 @@ export function PackageReferencePage(props: PackageReferencePageProps) {
     <div class='page-reference text-foreground' data-registry='reference' data-pagefind-body>
       <open-reading-shell meta rail footer metadata={props.metadata} locale={props.locale}>
         <div slot='rail'>
-          <open-page-rail items={props.railItems} locale={props.locale}></open-page-rail>
+          <PageRailOutline items={props.railItems} locale={props.locale} />
         </div>
         <nav class='mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm' aria-label='Packages'>
           <a class='text-primary underline underline-offset-4' href={props.allPackagesHref}>

@@ -1,4 +1,5 @@
 import type { ArticleViewProps } from './article-page-model.ts';
+import { PageRailOutline } from './open-page-rail-outline.tsx';
 
 export function ArticleRouteView(props: ArticleViewProps) {
   return (
@@ -13,7 +14,7 @@ export function ArticleRouteView(props: ArticleViewProps) {
           locale={props.locale}
         >
           <div slot='rail'>
-            <open-page-rail items={props.railItems} locale={props.locale}></open-page-rail>
+            <PageRailOutline items={props.railItems} locale={props.locale} />
           </div>
           <div class='article-content' innerHTML={props.articleHtml} trustedHtml />
         </open-reading-shell>

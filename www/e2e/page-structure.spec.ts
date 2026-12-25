@@ -465,9 +465,10 @@ test.describe('Unified page structure', () => {
     // (page-reference) with the server function page migration (alpha15);
     // the frame locator is rooted at it so frames of other routes cannot match.
     const frames = page.locator('.page-reference open-section-frame[data-oe-light]');
-    // Light DOM only: the page hook is a class on a light-div (no shadow root
-    // to pierce), so every one of the page's frames is addressable.
-    await expect(frames).toHaveCount(5);
+    // Light DOM only: overview carries 4 frames (interface rule, packages,
+    // config options, element reference); per-package export tables live on
+    // `/reference/<package>/`.
+    await expect(frames).toHaveCount(4);
     await expect(frames.first().locator('h2')).toContainText('Start with routes and components');
     // The second frame's body is the package registry; `.registry` went away
     // with the utility-first migration, and the generated rows now carry their
@@ -479,11 +480,6 @@ test.describe('Unified page structure', () => {
     page,
   }) => {
     await page.goto('/reference/');
-    const exportRow = page.locator('#api-element-root-Action');
-    await expect(exportRow).toBeVisible();
-    // The row leads with its name cell; `.ref-name` went away with the
-    // utility-first migration.
-    await expect(exportRow.locator('span').first()).toHaveText('Action');
     const elementRow = page.locator('#ce-open-button');
     await expect(elementRow).toBeVisible();
     await expect(elementRow.locator('span').first()).toHaveText('<open-button>');
@@ -491,23 +487,32 @@ test.describe('Unified page structure', () => {
     // reference table carries the frozen six-component roster.
     // Element rows are the generated `ce-*` anchors.
     expect(await page.locator('[id^="ce-"]').count()).toBe(6);
+
+    await page.goto('/reference/element/');
+    const exportRow = page.locator('#api-element-root-Action');
+    await expect(exportRow).toBeVisible();
+    // The row leads with its name cell; `.ref-name` went away with the
+    // utility-first migration.
+    await expect(exportRow.locator('span').first()).toHaveText('Action');
+
     // zh renders the same generated anchors with zh chrome.
     await page.goto('/zh/reference/');
     await expect(page.locator('#ce-open-input')).toBeVisible();
+    await page.goto('/zh/reference/element/');
     await expect(page.locator('[id^="api-"]').first()).toBeVisible();
   });
 
-  test('reference export inventory stays navigable: grouped panes and working deep links', async ({
+  test('reference export inventory stays navigable: per-package routes and working deep links', async ({
     page,
   }) => {
-    await page.goto('/reference/');
-    const expectedGroups = apiReference.packages.map((pkg) => ({
-      packageName: pkg.name,
-      anchors: pkg.subpaths.flatMap((subpath) => subpath.exports.map(({ anchor }) => anchor)),
-    }));
-    expect(expectedGroups.length).toBeGreaterThan(1);
-    for (const group of expectedGroups) expect(group.anchors.length).toBeGreaterThan(0);
+    const elementPackage = apiReference.packages.find((pkg) => pkg.name === '@openelement/element');
+    expect(elementPackage).toBeTruthy();
+    const expectedAnchors = elementPackage!.subpaths.flatMap((subpath) =>
+      subpath.exports.map(({ anchor }) => anchor),
+    );
+    expect(expectedAnchors.length).toBeGreaterThan(0);
 
+    await page.goto('/reference/element/');
     const metrics = await page.evaluate(() => ({
       docHeight: document.documentElement.scrollHeight,
       groups: Array.from(document.querySelectorAll('.ref-group'), (group) => ({
@@ -516,17 +521,16 @@ test.describe('Unified page structure', () => {
       })),
       anchors: Array.from(document.querySelectorAll('[id^="api-"]'), (element) => element.id),
     }));
-    expect(metrics.groups).toEqual(expectedGroups);
-    expect(metrics.anchors).toEqual([
-      'api-reference',
-      ...expectedGroups.flatMap(({ anchors }) => anchors),
+    expect(metrics.groups).toEqual([
+      { packageName: '@openelement/element', anchors: expectedAnchors },
     ]);
-    // Grouped panes keep the full inventory off the document's scroll height.
+    expect(metrics.anchors).toEqual(['api-reference', ...expectedAnchors]);
+    // Per-package pages + scroll panes keep the document height compact.
     expect(metrics.docHeight).toBeLessThan(30000);
 
     // A generated search anchor inside a scroll pane must still land: native
     // fragment navigation scrolls the pane, so no client JavaScript is needed.
-    await page.goto('/reference/#api-element-root-Action');
+    await page.goto('/reference/element/#api-element-root-Action');
     const deepLink = await page.evaluate(() => {
       const row = document.getElementById('api-element-root-Action');
       const pane = row?.closest('.ref-group-scroll');
