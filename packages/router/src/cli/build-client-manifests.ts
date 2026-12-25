@@ -321,6 +321,18 @@ export async function finalizeClientBuild(
       ...islandStyleDeclarations(ctx)
         .filter((declaration) => declaration.root === 'shadow' && moduleHasCandidates(declaration))
         .map((declaration) => declaration.tagName),
+      // Styleless local shadow islands (TSX-only Tailwind classes, no `styles`
+      // sidecar array) are absent from `islandStyleDeclarations(ctx)` yet still
+      // need the shared component stylesheet linked into their DSD template.
+      ...clientAssetIslands
+        .filter((island) => {
+          if (!island.sourceFile) return false;
+          const meta = ctx.phase1.islandMeta[island.entry.tagName] as
+            | { root?: 'shadow' | 'light' }
+            | undefined;
+          return meta?.root === 'shadow' && moduleHasCandidates({ moduleId: island.sourceFile });
+        })
+        .map((island) => island.entry.tagName),
       // A page-local GENERATED shadow component (P-2) has no island declaration:
       // its `styles` may be empty (TSX-only Tailwind), so the class-candidate
       // registry is the only fact that says "this shadow tree's utilities live in

@@ -159,7 +159,13 @@ for (const locale of locales) {
     await reset.press('Space');
     await expect(button).toBeFocused();
     await expect(reset).toBeDisabled();
-    await expect(counter.locator('[aria-live="polite"]')).toHaveText(`${locale.count} 0`);
+    const liveRegion = counter.locator('[aria-live="polite"]');
+    await expect(liveRegion).toHaveText(`${locale.count} 0`);
+    const liveBox = await liveRegion.boundingBox();
+    expect(
+      liveBox !== null && liveBox.width <= 1 && liveBox.height <= 1,
+      'sr-only live region inside shadow root must stay visually hidden',
+    ).toBe(true);
   });
 
   test(`${locale.path} takes phone visitors from the hero to the live counter`, async ({

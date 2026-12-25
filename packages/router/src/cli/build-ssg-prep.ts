@@ -62,14 +62,15 @@ export async function prepareSsgInputs(
       { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
     >,
   );
+  const utilityRequiredTags = clientIslandUtilityTags(ctx);
   const styledShadowTags = new Set([
     ...deliveredStyleTags.shadow,
     ...deliveredStyleTags.light,
+    ...utilityRequiredTags,
     ...staticComponents
       .filter((component) => component.root === 'shadow' || component.root === 'light')
       .map((component) => component.tagName),
   ]);
-  const utilityRequiredTags = clientIslandUtilityTags(ctx);
   if (componentStyleSheetUrls.length > 0) {
     log.info(`Component stylesheet linked into DSD: ${componentStyleSheetUrls.join(', ')}`);
   }
