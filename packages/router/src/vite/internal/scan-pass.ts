@@ -56,7 +56,7 @@
  * so they require no additional disk reads.
  */
 import { resolve } from 'pathe';
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import type { ProjectModuleGraphFacts } from './compiler-project.ts';
 import type { ModuleScanSources } from './scan-module-sources.ts';
 import { safeReadFile } from './ssg/route-scanner-fs.ts';

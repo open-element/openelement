@@ -27,7 +27,7 @@
  * island scan owns. This module adds no second grammar; it adds one answer.
  */
 
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import type { ModuleScanSources } from './scan-module-sources.ts';
 import { readIslandConfig, type StaticIslandConfig } from './ssg/island-sidecar-config.ts';
 

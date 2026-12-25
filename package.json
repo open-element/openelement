@@ -24,7 +24,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "lint": "oxlint",
-    "typecheck": "pnpm -r --parallel --filter @openelement/protocol --filter @openelement/element --filter @openelement/compiler --filter @openelement/router --filter @openelement/create --filter @openelement/ui --filter @openelement/oros run typecheck",
+    "typecheck": "pnpm -r --parallel --filter @openelement/protocol --filter @openelement/element --filter @openelement/compiler --filter @openelement/router --filter @openelement/create --filter @openelement/ui --filter @openelement/oros --filter \"@openelement/fixture-*\" --filter @openelement/e2e-starter-smoke run typecheck",
     "gate:release": "node tools/repo/gate.ts @openelement/tools-repo#gate:release @openelement/tools-release#gate:packed",
     "verify:core": "node tools/repo/gate.ts @openelement/tools-repo#gate:source @openelement/tools-release#gate:packed",
     "prepare": "git config core.hooksPath .githooks"

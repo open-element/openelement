@@ -79,6 +79,8 @@ export interface CompiledGeneratedElement {
    * Derived from the same function model used to lower this module.
    */
   readonly usesBlocks: boolean;
+  /** Non-fatal compile-time advisories (such as setup-time reactive snapshots). */
+  readonly warnings?: readonly ElementCompilerDiagnostic[];
 }
 
 /**
@@ -492,5 +494,6 @@ function compileGeneratedElement(
     lightSsr: emitted.lightSsr,
     classCandidates: emitted.classCandidates,
     usesBlocks: componentUsesBlocks(root),
+    ...(frontend.warnings === undefined ? {} : { warnings: frontend.warnings }),
   };
 }

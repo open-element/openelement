@@ -9,7 +9,7 @@
  * into the recorded `PageModuleFacts`.
  */
 
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { unwrapStaticExpression } from './island-sidecar-literal.ts';
 import type { PageArgument, PageModuleFacts } from './page-classification.ts';
 

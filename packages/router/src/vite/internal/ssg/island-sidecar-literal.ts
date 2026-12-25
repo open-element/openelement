@@ -1,5 +1,5 @@
 /** The static-literal grammar the island sidecar reader accepts: AST helpers for primitive, array, record and property-table literals. */
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { OpenElementError } from '@openelement/element';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import {

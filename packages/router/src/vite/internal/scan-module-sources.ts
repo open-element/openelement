@@ -1,6 +1,6 @@
 import { compiledElementPlugin } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
-import type ts from 'typescript';
+import type ts from '@openelement/compiler/internal/typescript';
 import {
   compilerProjectOf,
   type CompilerProject,

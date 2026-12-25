@@ -15,8 +15,8 @@
  * runtime can re-derive them.
  *
  * The shadow-selector projection is a CSS-AST rewrite, not a text scan:
- * `postcss` is a direct dependency of this package (`package.json`) and its
- * parser is the boundary that makes the projection selector-only. Only
+ * `postcss` is owned by the Compiler package (`@openelement/compiler/internal/postcss`)
+ * and its parser is the boundary that makes the projection selector-only. Only
  * `Rule.selector` strings are ever candidates for rewriting, so a `:host`
  * token in a declaration value (`--selector: :host`, `animation: :host 1s`,
  * an unquoted `url(data:…:host…)`), in a comment, in a string, or in an
@@ -70,7 +70,7 @@
  * than failing the build or guessing at selectors.
  */
 
-import postcss from 'postcss';
+import { postcss, type PostcssRoot } from '@openelement/compiler/internal/postcss';
 
 /** At-rules that must precede every other rule, so they cannot be scoped. */
 const PROLOGUE_AT_RULES = new Set(['charset', 'import', 'namespace']);
@@ -413,7 +413,7 @@ function projectSelector(selector: string): string {
  * whether any selector moved (so the caller can keep the authored bytes when
  * nothing did).
  */
-function projectRuleSelectors(root: postcss.Root): boolean {
+function projectRuleSelectors(root: PostcssRoot): boolean {
   let changed = false;
   root.walkRules((rule) => {
     const projected = projectSelector(rule.selector);
@@ -430,7 +430,7 @@ function projectRuleSelectors(root: postcss.Root): boolean {
  * authored bytes when no selector changed by any deliberate move.
  */
 function projectBody(body: string): string {
-  let root: postcss.Root;
+  let root: PostcssRoot;
   try {
     root = postcss.parse(body);
   } catch {

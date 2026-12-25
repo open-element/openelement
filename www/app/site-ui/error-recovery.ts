@@ -296,6 +296,17 @@ export const compilerRecovery: Readonly<Record<string, Recovery>> = {
     ],
     zh: ['函数组件编译器不支持 innerHTML 输出。', '普通内容请改用受支持的 JSX 或文本绑定。'],
   },
+  OEC9045: {
+    guide: 'compiler',
+    en: [
+      'An ordinary setup local captured a reactive prop, signal, or computed value once and is read in a tracked JSX or computed expression.',
+      'Read the prop or signal directly at the JSX binding, or wrap the derivation in computed(() => ...) so client updates refresh it.',
+    ],
+    zh: [
+      '普通 setup 局部变量在初始化时一次性捕获了响应式 prop、signal 或 computed 值，却被放进了受追踪的 JSX 或 computed 表达式中，客户端更新时不会刷新。',
+      '请在 JSX 绑定位置直接读取该 prop 或 signal，或改用 computed(() => ...) 包装派生值。',
+    ],
+  },
 };
 
 export const runtimeSpecific: Readonly<Record<string, Recovery>> = {

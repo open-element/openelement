@@ -53,6 +53,11 @@ for package-relative and filesystem resource references, including `@import`.
 
 Compiler and Router build tooling share the Node-only package identity resolver
 through the internal `@openelement/compiler/internal/package-identity` export.
+Router's Native scanners read the TypeScript compiler API through the internal
+`@openelement/compiler/internal/typescript` export, and its Native style passes
+read PostCSS through `@openelement/compiler/internal/postcss`, so the Compiler
+owns those build-time parser dependencies and a Router install without Compiler
+carries none.
 
 The standalone Vite plugin requires `vite@>=8.1.7`. The compiler API works without Vite.
 

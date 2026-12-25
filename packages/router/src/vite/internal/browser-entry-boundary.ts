@@ -27,7 +27,7 @@
  */
 
 import type { Plugin } from 'vite';
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { errorToEnvelope } from '@openelement/protocol/diagnostics';
 import { BrowserEntryBoundaryErrorCode, buildError } from '../../internal/error-codes.ts';
 import { recordBuildDiagnostic } from './build-diagnostics.ts';

@@ -357,6 +357,12 @@ importers:
       '@openelement/protocol':
         specifier: workspace:*
         version: link:../protocol
+      postcss:
+        specifier: ^8.5.34
+        version: 8.5.34
+      postcss-value-parser:
+        specifier: ^4.2.0
+        version: 4.2.0
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -430,15 +436,6 @@ importers:
       pathe:
         specifier: ^2.0.3
         version: 2.0.3
-      postcss:
-        specifier: ^8.5.34
-        version: 8.5.34
-      postcss-value-parser:
-        specifier: ^4.2.0
-        version: 4.2.0
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
       vite:
         specifier: 8.1.7
         version: 8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)

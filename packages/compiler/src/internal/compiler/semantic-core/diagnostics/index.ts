@@ -21,6 +21,7 @@ import {
 
 export interface CompilerDiagnostic {
   code: string;
+  severity?: 'error' | 'warning';
   message: string;
   file: string;
   line: number;

@@ -28,7 +28,7 @@
  *   per-file checker produced.
  */
 
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 
 interface LocalValueImport {
   readonly specifier: string;

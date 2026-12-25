@@ -39,6 +39,9 @@ The browser test checks the built client assets omit the terms, records the serv
 
 ## Release status
 
-This example is a manual acceptance input: it is **not part of the release gate**.
+The production build and request-time form action are covered by
+`packages/router/__tests__/quote-example.test.ts` (linking workspace packages
+in a scratch copy). The browser walkthrough (`npm run test:browser`) against
+packed candidate archives remains a manual acceptance step.
 The repository checks all six archive names against the current source
 version. See [example coverage](../README.md) for the other applications.

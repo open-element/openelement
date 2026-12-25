@@ -10,7 +10,7 @@
  * dispose function.
  */
 
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { PageClassificationCode } from './internal/ssg/page-classification.ts';
 import type { RouteEntry } from './framework.ts';
 import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';

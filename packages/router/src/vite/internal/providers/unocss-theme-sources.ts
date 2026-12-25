@@ -15,8 +15,7 @@ import { dirname, isAbsolute, relative, resolve } from 'pathe';
 import { PresetErrorCode, buildError } from '../../../internal/error-codes.ts';
 import { generatedSheetBase } from '../generated-sheets.ts';
 
-import postcss from 'postcss';
-import parseValue from 'postcss-value-parser';
+import { parseValue, postcss } from '@openelement/compiler/internal/postcss';
 
 /** The postcss AST types this module walks, read off the parser's own surface. */
 type CssRoot = ReturnType<typeof postcss.parse>;

@@ -1,5 +1,5 @@
 /** Read `export const openElement = defineIslandConfig({ ... })` without executing the island module. */
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { isValidTagName } from '@openelement/element';
 import { isIslandConfigField, checkIslandExports } from '../../../internal/island-config.ts';
 import { islandMediaMismatch } from '../../../internal/island-media.ts';

@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 
 // Reuse the scanned AST. The program has no library or import graph.
 export function syntaxDiagnostics(file: ts.SourceFile): readonly ts.Diagnostic[] {

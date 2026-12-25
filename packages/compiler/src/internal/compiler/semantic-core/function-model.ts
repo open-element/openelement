@@ -398,4 +398,6 @@ export interface FunctionFrontendResult {
   /** Existing lexical resolution for compiler-private consumers of a successful model. */
   readonly resolved?: ResolvedModule;
   readonly diagnostics: readonly CompilerDiagnostic[];
+  /** Non-fatal compile-time advisories (such as setup-time reactive snapshots). */
+  readonly warnings?: readonly CompilerDiagnostic[];
 }

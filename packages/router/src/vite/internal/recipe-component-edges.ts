@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { GeneratedComponentModuleAnalysis } from '@openelement/compiler';
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { syntaxDiagnostics } from './syntax-diagnostics.ts';
 import { COMPILED_ENTRY_MARKER } from './package-component-module.ts';
 import { createRecipeForwardedValueChecker, localValueImports } from './recipe-forwarded-value.ts';
