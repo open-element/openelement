@@ -24,12 +24,7 @@ const baseURL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: '.',
-  testMatch:
-    variant === 'ui'
-      ? 'ui-lab.packed.ts'
-      : variant?.startsWith('unocss')
-        ? 'unocss.packed.ts'
-        : '*.spec.ts',
+  testMatch: variant === 'ui' ? 'ui-lab.packed.ts' : '*.spec.ts',
   // dev.spec.ts targets the vite dev server (playwright.dev.config.ts), not
   // the production `start` server this config boots; the engine projects below
   // also ignore bfcache.spec.ts (Chrome-channel lane).

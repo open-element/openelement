@@ -10,7 +10,7 @@
  * dispose function.
  */
 
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { PageClassificationCode } from './internal/ssg/page-classification.ts';
 import type { RouteEntry } from './framework.ts';
 import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';
@@ -36,7 +36,6 @@ import { scanSourcesOf } from './internal/scan-module-sources.ts';
 import { createScanPass } from './internal/scan-pass.ts';
 import { realPathKey } from './internal/real-path-key.ts';
 import { normalizeModuleId } from './internal/module-id.ts';
-import { mdxVirtualModuleId } from './internal/mdx-virtual-module.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 import {
   isInsideNodeModules,
@@ -363,6 +362,7 @@ export function createConfigureServerHook(
                   const next = state.ctx.phase1.cachedRoutes.find((r) => r.filePath === path);
                   if (next?.source === undefined) {
                     pageErrors.delete(path);
+                    state.devPageSyntaxErrors?.delete(path);
                     continue;
                   }
                   const previous = previousRoutes.find((r) => r.filePath === path);
@@ -373,9 +373,18 @@ export function createConfigureServerHook(
                     const error = pageSyntaxError(source);
                     if (error) {
                       pageErrors.set(path, error);
+                      (state.devPageSyntaxErrors ??= new Map()).set(path, {
+                        path: next.path,
+                        code: 'OEC9000',
+                        file: relative(projectRootPath, file).replaceAll('\\', '/'),
+                        ...(error.loc
+                          ? { line: error.loc.line, column: error.loc.column + 1 }
+                          : {}),
+                      });
                       continue;
                     }
                     pageErrors.delete(path);
+                    state.devPageSyntaxErrors?.delete(path);
                   }
                   if (!canPatch || !previous) continue;
                   const edit = pageTextEdit(previous, next, source);
@@ -423,7 +432,18 @@ export function createConfigureServerHook(
                 'pagePath' in err &&
                 typeof err.pagePath === 'string'
               ) {
-                state.devPageError = { path: err.pagePath, code: err.code };
+                const pageFile =
+                  'pageFile' in err && typeof err.pageFile === 'string'
+                    ? `${state.resolvedOptions.routesDir ?? 'app/routes'}/${err.pageFile}`.replaceAll(
+                        '\\',
+                        '/',
+                      )
+                    : undefined;
+                state.devPageError = {
+                  path: err.pagePath,
+                  code: err.code,
+                  ...(pageFile === undefined ? {} : { file: pageFile }),
+                };
                 server.hot.send({
                   type: 'error',
                   err: { message: err.code + ': ' + err.message, stack: '' },
@@ -445,20 +465,17 @@ export function createConfigureServerHook(
       const onSource = (event: (typeof events)[number]) => (file: string) => {
         if (closed) return;
         const key = realPathKey(file);
-        const mdx = file.endsWith('.mdx');
-        if (event === 'change' || mdx) {
+        if (event === 'change') {
           const paths = modulePaths(file, key);
-          const ids = mdx ? Array.from(paths, (path) => mdxVirtualModuleId(path)) : [];
-          if (event === 'change') ids.push(RESOLVED_ENTRY_ID);
           invalidateEnvironmentModules(server, {
-            files: event === 'change' ? paths : undefined,
+            files: paths,
             indexedOnly: !server.config.resolve?.preserveSymlinks,
-            ids,
+            ids: [RESOLVED_ENTRY_ID],
           });
         }
 
         const source = isSourceModulePath(file);
-        const route = (source || mdx) && inside(absoluteRoutesDir, key);
+        const route = source && inside(absoluteRoutesDir, key);
         const island = source && inside(absoluteIslandsDir, key);
         // A new source may satisfy an unresolved import outside the previous closure.
         const recipe =

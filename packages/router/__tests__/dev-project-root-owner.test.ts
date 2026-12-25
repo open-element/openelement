@@ -21,11 +21,19 @@ export function AddedPage() {
 export default definePage(AddedPage);
 `;
 
-/** A route at a nested path: only the route-RELATIVE tag derivation can name it. */
 const docs = ['getting-started', 'overview'] as const;
-const NESTED_MDX = `# Nested MDX page
+const nestedTsx = (slug: string, extra = '') => `import { definePage } from '@openelement/router';
 
-The nested .mdx route rendered from the project root.
+export function DocsPage() {
+  return (
+    <main data-route="docs-${slug}">
+      <h1>Nested TSX page</h1>
+      <p>The nested route rendered from the project root.${extra}</p>
+    </main>
+  );
+}
+
+export default definePage(DocsPage);
 `;
 
 function writeFixture(): void {
@@ -41,7 +49,7 @@ function writeFixture(): void {
   );
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_PAGE, 'utf8');
   for (const slug of docs)
-    writeFileSync(join(FIXTURE_DIR, 'app/routes/docs', slug + '.mdx'), NESTED_MDX, 'utf8');
+    writeFileSync(join(FIXTURE_DIR, 'app/routes/docs', slug + '.tsx'), nestedTsx(slug), 'utf8');
   // The framework packages resolve through the workspace package manager's
   // node_modules layout above the fixture; the router entry gets its own link
   // so an app import of the public authoring API resolves from the fixture.
@@ -173,19 +181,19 @@ test('a route CHANGED while dev runs full-reloads after the root-anchored rescan
     .toBeGreaterThan(baseline);
 });
 
-test('rapid edits refresh each nested MDX route outside cwd', async () => {
+test('rapid edits refresh each nested route outside cwd', async () => {
   const get = (slug: string) => page(handle, '/docs/' + slug);
   for (const slug of docs) {
     const nested = await get(slug);
     expect(nested.status).toEqual(200);
-    expect(nested.body).toContain('The nested .mdx route rendered from the project root.');
+    expect(nested.body).toContain('The nested route rendered from the project root.');
     expect(nested.body).toContain('docs-' + slug);
   }
   const baseline = handle.fullReloads();
   for (const slug of docs) {
     writeFileSync(
-      join(FIXTURE_DIR, 'app/routes/docs', slug + '.mdx'),
-      NESTED_MDX + '\nEdited ' + slug + ' page.\n',
+      join(FIXTURE_DIR, 'app/routes/docs', slug + '.tsx'),
+      nestedTsx(slug, ' Edited ' + slug + ' page.'),
     );
   }
   await expect
@@ -209,6 +217,34 @@ test('a broken definePage edit reports the build diagnostic and recovers without
     await expect
       .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
       .toContain('OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION');
+    const broken = await page(handle, '/');
+    expect(broken.status).toBe(500);
+    expect(broken.body).toContain('app/routes/index.tsx');
+  } finally {
+    writeFileSync(file, INDEX_PAGE);
+  }
+  await expect
+    .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
+    .toContain('the project-root page rendered');
+});
+
+test('a direct request during a broken TSX syntax edit reports OEC9000 with source coordinates and recovers', async () => {
+  const file = join(FIXTURE_DIR, 'app/routes/index.tsx');
+  writeFileSync(
+    file,
+    `import {definePage} from '@openelement/router';
+export function HomePage() {
+  return <main><h1>broken;
+}
+export default definePage(HomePage);`,
+  );
+  try {
+    await expect
+      .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
+      .toContain('OEC9000');
+    const broken = await page(handle, '/');
+    expect(broken.status).toBe(500);
+    expect(broken.body).toMatch(/app\/routes\/index\.tsx:\d+:\d+/);
   } finally {
     writeFileSync(file, INDEX_PAGE);
   }

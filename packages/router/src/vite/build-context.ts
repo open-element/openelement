@@ -22,10 +22,7 @@ import type {
   CompatibilityClassification,
   FrameworkOptions,
   HydrationStrategy,
-  OpenElementBlogOptions,
-  OpenElementHeaderNavLink,
   OpenElementI18nContextOptions,
-  OpenElementNavSection,
   OpenElementPackageManifest,
   RouteEntry,
 } from './framework.ts';
@@ -281,18 +278,10 @@ export class OpenElementBuildContext {
   /** Phase 3: SSG rendering state */
   readonly phase3: Phase3Meta = new Phase3Meta();
 
-  /** Plugin data from content/i18n sub-plugins */
+  /** Plugin data derived from framework configuration (i18n). */
   readonly plugins: {
-    blogOptions: OpenElementBlogOptions | null;
-    navSections: OpenElementNavSection[];
-    headerNav: OpenElementHeaderNavLink[];
-    sitemapOptions: Record<string, unknown> | null;
     i18nOptions: OpenElementI18nContextOptions | null;
   } = {
-    blogOptions: null,
-    navSections: [],
-    headerNav: [],
-    sitemapOptions: null,
     i18nOptions: null,
   };
 
@@ -321,14 +310,6 @@ export class OpenElementBuildContext {
    */
   refreshDerivedState(): void {
     this.plugins.i18nOptions = normalizeI18nOptions(this.options.i18n);
-  }
-
-  /** Register plugin data by name. */
-  registerPlugin<K extends keyof OpenElementBuildContext['plugins']>(
-    name: K,
-    instance: OpenElementBuildContext['plugins'][K],
-  ): void {
-    this.plugins[name] = instance;
   }
 
   /** Mark a phase as complete, enforcing ordering constraints. */
@@ -408,10 +389,6 @@ export class OpenElementBuildContext {
     });
     Object.assign(this.phase3, new Phase3Meta());
     Object.assign(this.plugins, {
-      blogOptions: null,
-      navSections: [],
-      headerNav: [],
-      sitemapOptions: null,
       // Declared locales come from the user's options and survive reset.
       i18nOptions,
     });

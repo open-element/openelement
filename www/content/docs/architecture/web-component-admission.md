@@ -16,7 +16,7 @@ server and browser checks.
 | ---------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | **T0 · Custom Element leaf** | The host, attributes, and authored slot-first light-DOM children. No third-party shadow root is promised. | The component registers and upgrades itself; CSS `:not(:defined)` and `:defined` can style the transition. | Any usable WC without proven SSR; no adapter required.                                           |
 | **T1 · Structure snapshot**  | A build-time headless DSD snapshot of stable structure, **not request data**.                             | Upgrades the existing host without discarding that structure.                                              | Components whose pinned version passes snapshot and upgrade checks.                              |
-| **T2 · Runtime adapter** | Qualified SSR output from an adapter. | Upgrades through the component runtime. | Proposed for third-party packages that pass SSR and upgrade checks. |
+| **T2 · Runtime adapter** | Qualified SSR output from an adapter (e.g. `@openelement/router/lit` with `@lit-labs/ssr` and optional externalized DSD stylesheets). | Upgrades in place via `@openelement/router/lit/hydrate` (`defer-hydration` release) without rebuilding the shadow tree. | Lit components and Lit-based libraries such as Web Awesome that need zero-FOUC DSD SSR. |
 | **T3 · Native compiled** | Generated server renderer emits HTML and DSD. | Generated mount and claim functions bind behavior. | openElement components. |
 
 T0 is useful even without JavaScript when the authored children contain the
@@ -37,9 +37,13 @@ A T1 snapshot captures stable structure. Request data comes from the page loader
 
 ## What is available now
 
-Browser tests cover T0 behavior for standard, Lit, FAST and Stencil elements in Chromium, Firefox and WebKit. The server emits the host and authored light DOM children, and third-party components upgrade in the browser. openElement’s T3 components render HTML through generated renderers and activate according to their hydration strategies. T1 snapshots and T2 third-party SSR adapters are planned.
+- **T0 (Custom Element leaf)**: Browser tests cover T0 behavior for standard, Lit, FAST and Stencil elements in Chromium, Firefox and WebKit. The server emits the host and authored light DOM children, and third-party components upgrade in the browser.
+- **T2 (Lit SSR adapter)**: `@openelement/router/lit` and `@openelement/router/lit/hydrate` provide first-party Declarative Shadow DOM SSR for Lit and Lit-based component libraries (such as `@awesome.me/webawesome`), with optional `externalStyleHref` stylesheet extraction for zero inline `<style>` tags and explicit T0 fallback when SSR is unavailable.
+- **T3 (Native compiled)**: openElement’s compiled components render HTML and DSD through generated renderers and activate according to their hydration strategies.
+- **T1 (Structure snapshots)**: Planned.
 
 ## See also
 
+- [Lit & Heterogeneous Web Components](/guide/lit-and-interop) — authoring T0 Lit leaves and T2 Web Awesome / Lit DSD SSR islands.
 - [Island Hydration](/guide/islands-and-ssr) — delivery and upgrade strategies.
 - [DSD Rendering](/architecture/dsd) — the platform shadow-root contract.

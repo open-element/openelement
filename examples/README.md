@@ -37,7 +37,7 @@ Standalone Vite pins the published Element and Compiler versions in its package.
 | `cloudbase-orders` | manual | Test the built Node handler, container inputs and account boundaries. |
 | `worker-orders` | manual | Test PostgreSQL policies and run two accounts through the local Worker. |
 | `order-editor` | manual | Run the type check, production build and browser tests against the packed candidate. |
-| `quote` | manual | Run the type check, production build and browser tests against local tarballs. |
+| `quote` | gated | `packages/router/__tests__/quote-example.test.ts` copies the example to a scratch project with workspace packages, runs its real production build, and verifies the script-free `/` HTML, `/edit` DSD island HTML, and 303 PRG form actions. |
 
 [Quote](./quote/README.md) reads the [source version](../docs/release/release-state.json) at install time. Keep the resulting archives together until installation finishes. Run `node tools/repo/check-examples.ts` at the repository root to verify the table and filenames.
 

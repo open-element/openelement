@@ -41,8 +41,10 @@ test.describe('Site chrome: docs sidebar', () => {
     ).toHaveAttribute('aria-current', 'location');
 
     // Section headings come from the generated navSections tree.
-    await expect(sidebar.getByText('GUIDES', { exact: true })).toBeVisible();
-    await expect(sidebar.getByText('LEARN', { exact: true })).toBeVisible();
+    await expect(sidebar.getByText('ROUTER', { exact: true })).toBeVisible();
+    await expect(sidebar.getByText('START', { exact: true })).toBeVisible();
+    await expect(sidebar.getByText('ELEMENT', { exact: true })).toBeVisible();
+    await expect(sidebar.getByText('OROS & LIT', { exact: true })).toBeVisible();
 
     // The current page is marked exactly once, on its own link.
     const current = sidebar.getByRole('link', { name: 'Getting Started' });
@@ -70,7 +72,8 @@ test.describe('Site chrome: docs sidebar', () => {
 
     const sidebar = page.getByRole('navigation', { name: 'Documentation navigation' });
     await expect(sidebar).toBeVisible();
-    await expect(sidebar.getByText('LEARN', { exact: true })).toBeVisible();
+    await expect(sidebar.getByText('START', { exact: true })).toBeVisible();
+    await expect(sidebar.getByText('ELEMENT', { exact: true })).toBeVisible();
     await expect(sidebar.getByText('REFERENCE', { exact: true })).toBeVisible();
     await expect(sidebar.getByRole('link', { name: 'DSD Rendering' })).toHaveAttribute(
       'aria-current',

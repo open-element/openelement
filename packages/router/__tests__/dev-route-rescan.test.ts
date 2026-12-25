@@ -18,7 +18,6 @@ import {
   TestFileWatcher,
   waitFor,
 } from './test-watcher.ts';
-import { mdxVirtualModuleId } from '../src/vite/internal/mdx-virtual-module.ts';
 import { normalizeModuleId } from '../src/vite/internal/module-id.ts';
 
 test('a broken page reports its syntax location without searching for imported packages', () => {
@@ -195,10 +194,6 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     await writeFile(routeFile, ENHANCED_INDEX_ROUTE);
     // Chokidar can coalesce or duplicate editor writes. Three rapid events
     // must produce one serialized descriptor commit from the final file.
-    const notes = join(routesDir, 'notes.mdx');
-    const guide = join(routesDir, 'guide.mdx');
-    watcher.emit('change', notes);
-    watcher.emit('change', guide);
     watcher.emit('change', routeFile);
     watcher.emit('change', routeFile);
     watcher.emit('change', routeFile);
@@ -210,9 +205,6 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     expect(entryAfter).toContain('import.meta.env.DEV && true');
     for (const env of ['client', 'ssr']) {
       expect(invalidated).toContain(env + ':' + RESOLVED_ENTRY_ID);
-      for (const path of [notes, guide]) {
-        expect(invalidated).toContain(env + ':' + mdxVirtualModuleId(normalizeModuleId(path)));
-      }
     }
 
     // Disabling the overlay keeps text patches but delegates syntax errors to a reload.

@@ -4,7 +4,7 @@
  * The file is optional. The framework applies these defaults where available.
  *
  *   - design tokens: `app/styles/tokens.css` in the document head. Including
- *     this file in `tailwind.theme` or `unocss.theme` skips automatic inlining.
+ *     this file in `tailwind.theme` skips automatic inlining.
  *   - layout:        `app/layout.tsx` (auto-registered, deletable)
  *   - site title:    the `name` field of `package.json`
  *   - document head: `app/head.tsx` (structural head content, see below)
@@ -164,20 +164,6 @@ export interface TailwindOptions {
   theme?: string[];
 }
 
-/**
- * UnoCSS options. Setting `unocss: true` uses the project's UnoCSS config
- * and package sources. Without project presets the framework uses `presetWind4`.
- */
-export interface UnocssOptions {
-  /**
-   * Plain CSS files to include after package sources. Use package specifiers
-   * or app-relative paths. Tailwind `@theme` blocks are unsupported.
-   */
-  theme?: string[];
-  /** App-relative config path. Omit it to let UnoCSS discover `uno.config.ts`. */
-  config?: string;
-}
-
 /** Overrides accepted by an `openelement.config.ts` file (unknown keys fail closed). */
 export interface OpenElementUserConfig {
   /** The native renderer is the only supported page renderer and the default. */
@@ -219,17 +205,12 @@ export interface OpenElementUserConfig {
    */
   viewTransition?: boolean;
   /**
-   * Set `true` or `{ theme }` to enable Tailwind. Leave `unocss` unset or `false`.
-   * If both keys are omitted, Tailwind runs only when a component package
-   * supplies style sources or requires compilation.
+   * Set `true` or `{ theme }` to enable Tailwind. If omitted, Tailwind runs
+   * only when a component package supplies style sources or requires
+   * compilation. Setting `false` disables automatic compilation; the build
+   * then fails if a package requires it.
    */
   tailwind?: boolean | TailwindOptions;
-  /**
-   * Set `true` or `{ config, theme }` to enable UnoCSS. Leave `tailwind` unset
-   * or `false`. With neither engine enabled, `false` on either key disables
-   * automatic compilation. The build then fails if a package requires it.
-   */
-  unocss?: boolean | UnocssOptions;
   /**
    * With `true` embed route-derived rules in HTML. Use `'headers'` for
    * a root-hosted site that serves _headers and speculation-rules.json.
@@ -262,7 +243,6 @@ export {
   OPEN_ELEMENT_MIDDLEWARE_KEYS,
   OPEN_ELEMENT_STYLES_KEYS,
   OPEN_ELEMENT_TAILWIND_KEYS,
-  OPEN_ELEMENT_UNOCSS_KEYS,
 } from './config-schema.ts';
 
 /** True when a config-file export carries at least one override. */

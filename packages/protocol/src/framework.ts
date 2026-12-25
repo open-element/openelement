@@ -73,46 +73,13 @@ export type HydrationStrategy = (typeof HYDRATION_STRATEGIES)[number];
 /** Where an island's resolved hydration strategy came from. */
 export type StrategySource = 'default' | 'manifest' | 'component' | 'route';
 
-// --- Blog / Content / i18n build types ----------------------------
-
-/** Blog content directory and URL prefix in the build context. */
-export interface OpenElementBlogOptions {
-  contentDir?: string;
-  basePath?: string;
-}
-
-/** A named group of navigation links in the build context. */
-export interface OpenElementNavSection {
-  section: string;
-  items: Array<{ path: string; label: string; order?: number }>;
-}
-
-/** Header navigation link. */
-export interface OpenElementHeaderNavLink {
-  href: string;
-  label: string;
-}
+// --- i18n build types ---------------------------------------------
 
 /** Locale settings shared by build plugins. */
 export interface OpenElementI18nContextOptions {
   locales: string[];
   defaultLocale: string;
   [key: string]: unknown;
-}
-
-/** Minimal build context interface that sub-plugins can use. */
-export interface OpenElementBuildContextLike {
-  plugins: {
-    blogOptions: OpenElementBlogOptions | null;
-    navSections: OpenElementNavSection[];
-    headerNav: OpenElementHeaderNavLink[];
-    sitemapOptions: Record<string, unknown> | null;
-    i18nOptions: OpenElementI18nContextOptions | null;
-    [key: string]: unknown;
-  };
-  /** Register plugin data by name. Protocol level uses loose typing;
-   * concrete implementations should tighten the generic constraint. */
-  registerPlugin(name: string, instance: unknown): void;
 }
 
 // --- Routing types ------------------------------------------------

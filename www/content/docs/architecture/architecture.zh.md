@@ -111,7 +111,7 @@ Compiler 生成渲染器和生命周期函数，Element 提供 Custom Element �
 | **Lit** — Web Components 基座                   | 带响应式属性的 Custom Elements 基类；应用路由被刻意留在组件模型之外。    | SSR 工具链（@lit-labs/ssr）；编写方式仍是 Lit 专有。                      | TypeScript、decorator、tagged-template 渲染。      | 低——纯标准 Web Components；自身不带框架。                                                                |
 | **Enhance** — HTML-first 的 Web Components 全栈 | Custom Elements、文件路由与服务端 Custom Elements。                      | SSR 输出 Web Components、默认零 JS、渐进增强。                       | HTML-first、单文件组件、抽象极少。                 | 低——标准 Web Components；Enhance 只加 helper，不加运行时。                                               |
 | **Stencil** — Web Components 编译器             | 输出标准 Web Components 的编译器；产物框架无关。                         | 客户端 Web Components，带预渲染；依赖 Stencil 编译器/运行时。              | TSX、decorator、面向设计系统的工具链。             | 产物是无锁定的 Web Components；编写时使用 Stencil 工具链。                                               |
-| **FAST / Web Awesome** — 组件体系               | FAST 提供 Web Component 编写基础设施；Web Awesome 分发组件库与设计资产。 | —                                                                    | —                                                  | 当你的首要需求是组件体系时任选其一。openElement 并不替代成熟的设计系统，应作为围绕组件的应用框架来评估。 |
+| **FAST / Web Awesome** — 组件体系               | FAST 提供 Web Component 编写基础设施；Web Awesome 分发基于 Lit 的组件库与设计资产。 | —                                                                    | —                                                  | 可通过 `@openelement/router/lit` 直接在 openElement 中使用 Web Awesome（T2 DSD 服务端渲染 + 按需水合）。openElement 并不替代成熟的设计系统，而是围绕 Web Components 的应用框架。 |
 
 ## 如何阅读本页
 

@@ -44,7 +44,9 @@ JS
 
 ## 选择显式 HTTP 起步项目
 
-默认的 showcase 使用 Native 文件路由。如果需要显式 HTTP 入口，可以生成 `http` 模板。它只有一个共享项目：页面、样式、清单和 README 完全相同，只有 `server.ts` 随 `--http=<mode>` 变化。
+默认的 showcase 使用 Native 文件路由，也是新 HTML 优先项目的推荐起点。如果已有服务端、Lit 渲染器或需要显式 HTTP 入口，可以生成 `http` 模板。它只有一个共享项目：页面、样式、清单和 README 完全相同，只有 `server.ts` 随 `--http=<mode>` 变化。
+
+客户端路由跳转（`@openelement/router/router/client`）要求浏览器支持 Navigation API；不支持的浏览器会自然回退为普通的整页文档链接与原生表单提交。
 
 | 模式 | `server.ts` 的默认导出 | 内部运行方式 |
 | --- | --- | --- |

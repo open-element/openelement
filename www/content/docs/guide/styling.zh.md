@@ -31,7 +31,7 @@ light DOM 组件的样式表使用原生 `@scope (<tag>)` 限定范围。构建�
 - **服务端函数页**的样式表直接作用于文档。
 - **纯客户端 shadow 组件**没有服务端模板。例如起步项目的 `live-timer` 在 `styles` 里声明 `./live-timer.css`，挂载后通过 `adoptedStyleSheets` 使用该样式表。
 
-启用 Tailwind 或 UnoCSS 后，页面在文档中加载工具类，服务端渲染的 shadow 组件通过 DSD 模板加载共享组件样式表。纯客户端的 shadow root 不会自动加载这张表，请把内部布局和排版写在组件自己的 CSS 文件中。编译模板不接受原始 `<style>` 标签。
+启用 Tailwind 后，页面在文档中加载工具类，服务端渲染的 shadow 组件通过 DSD 模板加载共享组件样式表。组件样式表在构建时会自动压缩并剥离 Shadow DOM 忽略的 `@font-face` 块（文档样式表仍保留它们）。纯客户端的 shadow root 不会自动加载这张表，请把内部布局和排版写在组件自己的 CSS 文件中。编译模板不接受原始 `<style>` 标签。
 
 ### 文档级样式表（不会生效）
 

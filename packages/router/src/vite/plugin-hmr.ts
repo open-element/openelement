@@ -255,6 +255,16 @@ export function createCompilerHooks(
           }
         }
         if (recipeResult !== null) {
+          if (recipeResult.warnings?.length) {
+            if (state.produceMode !== 'serve') recordCompilerDiagnostics(recipeResult.warnings);
+            for (const warning of recipeResult.warnings) {
+              this.warn({
+                id,
+                loc: { file: warning.file, line: warning.line, column: warning.character },
+                message: `${warning.file}:${warning.line}:${warning.character} - warning ${warning.code}: ${warning.message}`,
+              });
+            }
+          }
           // Same shape as the build host: the content-only leaf plus its frozen
           // entries, unchanged map.
           return {
@@ -266,6 +276,16 @@ export function createCompilerHooks(
           };
         }
         if (generatedResult !== null) {
+          if (generatedResult.warnings?.length) {
+            if (state.produceMode !== 'serve') recordCompilerDiagnostics(generatedResult.warnings);
+            for (const warning of generatedResult.warnings) {
+              this.warn({
+                id,
+                loc: { file: warning.file, line: warning.line, column: warning.character },
+                message: `${warning.file}:${warning.line}:${warning.character} - warning ${warning.code}: ${warning.message}`,
+              });
+            }
+          }
           // Same shape as the build host: the leaf's unchanged map, no authored
           // source for the appended tail, no inline map comment to strip.
           return {

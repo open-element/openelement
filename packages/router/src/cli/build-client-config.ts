@@ -53,8 +53,6 @@ export function createClientBuildConfig(
     scanSources,
     styleAssetEmission,
     candidateRegistry,
-    isSourceExtractingProvider,
-    walkedSources,
     recipeModuleGraph,
     recipeModuleWorkspaceRoot,
     recipePlan,
@@ -192,6 +190,79 @@ export function createClientBuildConfig(
                 priority: 100,
               },
               {
+                // Keep Lit T2 hydration support separate from the T0 `lit`
+                // chunk so T0-only pages never pay for SSR hydrate support,
+                // while T2 islands share one tiny hydrate chunk.
+                name(id: string) {
+                  if (
+                    id.includes('/@lit-labs/ssr-client/') ||
+                    /\/(?:packages|@openelement)\/router\/src\/lit-hydrate\./.test(id)
+                  ) {
+                    return 'lit-hydrate';
+                  }
+                  return null;
+                },
+                priority: 55,
+              },
+              {
+                // Keep Lit runtime packages in one shared chunk across
+                // heterogeneous Lit T0/T2 islands instead of folding them into
+                // whichever island chunk Rolldown visits first.
+                name(id: string) {
+                  if (
+                    id.includes('/lit/') ||
+                    id.includes('/@lit/') ||
+                    id.includes('/lit-html/') ||
+                    id.includes('/lit-element/')
+                  ) {
+                    return 'lit';
+                  }
+                  return null;
+                },
+                priority: 50,
+              },
+              {
+                // Keep truly shared Web Awesome base modules in a single common
+                // chunk so each `wa-*` island keeps its own component class
+                // isolated and pages only pay for the Web Awesome tags they use.
+                name(id: string, graph) {
+                  if (
+                    (id.includes('/@awesome.me/webawesome/') || id.includes('/@shoelace-style/')) &&
+                    (graph.getModuleInfo(id)?.importers.length ?? 0) > 1
+                  ) {
+                    return 'webawesome-shared';
+                  }
+                  return null;
+                },
+                priority: 45,
+              },
+              {
+                // Keep shared non-island helpers (protocol error codes, router
+                // authoring helpers, shared package contracts such as
+                // theme-contract) out of individual island chunks so unrelated
+                // islands never cross-import another island chunk.
+                name(id: string) {
+                  if (directActivationSources.has(id)) return null;
+                  if (id.includes(`/${islandsDir}/`)) return null;
+                  if (packageIslandChunkName(id, packageDeclIdentities()) !== undefined) {
+                    return null;
+                  }
+                  if (
+                    /\/(?:packages|@openelement)\/protocol\/src\/(?:errors|forbidden-sinks|framework|island)\./.test(
+                      id,
+                    ) ||
+                    /\/(?:packages|@openelement)\/router\/src\/(?:index|authoring|config|internal\/(?:error-codes|island-|control-characters))/.test(
+                      id,
+                    ) ||
+                    id.includes('/theme-contract.')
+                  ) {
+                    return 'shared-contracts';
+                  }
+                  return null;
+                },
+                priority: 40,
+              },
+              {
                 name(id: string) {
                   // Force preact + preact/hooks into a single chunk so the
                   // shared options object is not duplicated across chunks
@@ -303,11 +374,6 @@ export function createClientBuildConfig(
         // package it merely IMPORTS is not delivered. See the plugin's
         // parameter note.
         (ctx.phase1.packageManifests ?? []).map((manifest) => manifest.packageName),
-        // The walk's own reads, republished for a provider whose extractors
-        // consume source (alpha15 stage 2B). Absent — not empty — when the
-        // selected engine's integration owns its own detection, so a Tailwind
-        // build pays nothing for a map it will never read.
-        isSourceExtractingProvider ? walkedSources : undefined,
         // Under AUTO the scan owns the unadmitted-package report (it knows the
         // derived set and the manifest-less owners directly); the walk-based
         // report is the manual-mode boundary.

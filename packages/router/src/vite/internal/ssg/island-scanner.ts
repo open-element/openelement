@@ -40,7 +40,7 @@ import { safeReadDir, safeStat } from './route-scanner-fs.ts';
 import { resolveIslandSsrDsd, type IslandDeliveryStrategy } from './delivery.ts';
 import { readIslandConfig } from './island-sidecar-config.ts';
 import { sidecarSourceFile } from '../component-declaration.ts';
-import { admitIslandStyles } from './island-style-admission.ts';
+import { admitIslandStyles, isCrossModuleCompositionRefusal } from './island-style-admission.ts';
 
 const log = createLogger('island-scan');
 
@@ -112,6 +112,12 @@ export interface LocalIslandMeta {
    * module-graph import the shell adopts (2026-11-20).
    */
   styles?: string[];
+  /**
+   * Composing server-rendered shadow styles deferred until the post-recipe
+   * generated-host refresh proves a DSD host producer (B2-05). Absent once
+   * admitted or when no recipe refresh follows.
+   */
+  pendingShadowStyles?: string[];
   /**
    * The root family the sidecar declares: `'light'`, or `'shadow'` for the DSD
    * default. Absent when the author pinned none: the compiled program's own
@@ -281,6 +287,7 @@ export async function scanIslandMeta(
    */
   sources?: ModuleScanSources,
   styleContext: object = {},
+  options: { readonly deferComposingShadowStyles?: boolean } = {},
 ): Promise<Record<string, StoredIslandMeta>> {
   const meta: Record<string, LocalIslandMeta> = {};
   /** tag -> the island file that first wrote it (islandsDir-relative). */
@@ -363,11 +370,19 @@ export async function scanIslandMeta(
       // module path (M09-1b); null means this host never admits the module.
       site: generatedElementSite(absoluteModuleId),
     });
-    // The generated-island `styles` declaration (GH issue #1800): admitted only
-    // on the one lane/root this slice can deliver (light-root generated island),
-    // and refused with a coded build error everywhere else — never dropped.
+    // The generated-island `styles` declaration (GH issue #1800 / B2-05):
+    // when a recipe refresh follows this scan, defer composing server-rendered
+    // shadow islands until `refreshGeneratedElementHostIdentities` proves
+    // whether the cross-module compile emits a DSD host producer. Standalone
+    // callers keep immediate fail-closed refusal.
+    const deferShadowStyles =
+      options.deferComposingShadowStyles === true &&
+      islandConfig.styles !== undefined &&
+      ssr !== false &&
+      (islandConfig.root === 'shadow' || islandConfig.root === 'closed') &&
+      isCrossModuleCompositionRefusal(generatedElementHost);
     const styles =
-      islandConfig.styles === undefined
+      islandConfig.styles === undefined || deferShadowStyles
         ? undefined
         : admitIslandStyles(styleContext, {
             filePath,
@@ -403,6 +418,7 @@ export async function scanIslandMeta(
       hydrate,
       ...(islandConfig.media === undefined ? {} : { media: islandConfig.media }),
       ...(styles === undefined || styles.length === 0 ? {} : { styles }),
+      ...(deferShadowStyles ? { pendingShadowStyles: [...islandConfig.styles!] } : {}),
       ...(islandConfig.root === undefined ? {} : { root: islandConfig.root }),
       ...(islandConfig.delegatesFocus === undefined
         ? {}

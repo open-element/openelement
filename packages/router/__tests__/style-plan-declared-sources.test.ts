@@ -52,7 +52,6 @@ test('a declared package that is not installed is a coded failure naming it', as
     resolveStylePlan({
       root,
       tailwind: { theme: [] },
-      unocss: undefined,
       declarations: [declaration()],
     });
   } catch (error) {
@@ -71,7 +70,6 @@ test('an installed package admits its declared source, resolved inside its own d
   const plan = resolveStylePlan({
     root: REPO_ROOT,
     tailwind: { theme: [] },
-    unocss: undefined,
     declarations: [
       declaration({
         packageName: '@openelement/ui',
@@ -91,7 +89,6 @@ test('a required declaration with no sources still enables the default entry', (
   const plan = resolveStylePlan({
     root: REPO_ROOT,
     tailwind: undefined,
-    unocss: undefined,
     declarations: [declaration({ packageName: '@openelement/ui', sources: [] })],
   });
   expect(plan?.provider).toBe('tailwind');

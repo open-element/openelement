@@ -96,12 +96,19 @@ function skipProtected(css: string, from: number): number {
 
 class ShimStyleSheet implements StyleSheetLike {
   #rules: StyleSheetRule[] = [];
+  #cssText = '';
 
   get cssRules(): StyleSheetRule[] {
     return this.#rules;
   }
 
+  /** Preserved for third-party SSR renderers (such as @lit-labs/ssr) that read `style.cssText`. */
+  get cssText(): string {
+    return this.#cssText;
+  }
+
   replaceSync(text: string): void {
+    this.#cssText = text;
     this.#rules = parseRules(text);
   }
 }

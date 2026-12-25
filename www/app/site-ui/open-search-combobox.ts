@@ -1,15 +1,12 @@
 /**
- * Lazy search runtime. Zag owns focus, positioning and ARIA. The controller
- * owns the dialog. Fetch Pagefind only on input to keep initial JS small.
+ * Lazy search runtime — zero third-party state machine dependencies.
+ * Native WAI-ARIA combobox keyboard/focus wiring + lazy Pagefind search.
  */
-import * as combobox from '@zag-js/combobox';
-import { normalizeProps, spreadProps, VanillaMachine } from '@zag-js/vanilla';
 import { stripLocalePrefix } from '#site-ui/link.ts';
 import {
   announce,
   IDS,
   input,
-  overlay,
   overlayOpen,
   searchLocale,
   showMessage,
@@ -37,9 +34,6 @@ function sectionFor(url: string, locale: string): string {
   if (locale === 'zh') return ZH_SECTIONS[first] ?? (first === '' ? '首页' : first);
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : 'Home';
 }
-
-/** spreadProps scopes its per-node attr diff by this id. */
-const MACHINE_SCOPE = 'open-search';
 
 export interface SearchRuntime {
   open(): void;
@@ -73,12 +67,6 @@ function copy(): SearchCopy {
   return COPY[searchLocale()] ?? COPY.en;
 }
 
-/** Clear the last highlight even if teardown prevents another prop flush. */
-function clearActiveDescendant(host: SearchHost): void {
-  const field = input(host);
-  if (field?.hasAttribute('aria-activedescendant')) field.removeAttribute('aria-activedescendant');
-}
-
 function toHit(hit: PagefindResultData, query: string, locale: string): SearchHit {
   return {
     key: hit.url,
@@ -90,263 +78,146 @@ function toHit(hit: PagefindResultData, query: string, locale: string): SearchHi
 }
 
 export function connectSearchRuntime(host: SearchHost): SearchRuntime {
-  // One runtime per connection. Closing keeps the index, teardown retires it.
   let pagefind: PagefindModule | undefined;
   let loaded = false;
   let searchSequence = 0;
   let loadAttempts = 0;
   let disposed = false;
-  let positioningEpoch = 0;
-  let readyPositioner: HTMLElement | null = null;
+  let activeKey: string | null = null;
+  let isOpen = false;
 
-  function keepPanelOpen(event: {
-    detail: { target: EventTarget | null };
-    preventDefault(): void;
-  }): void {
-    const target = event.detail.target;
-    if (target instanceof Node && host.querySelector('.panel')?.contains(target))
-      event.preventDefault();
-  }
+  const contentEl = () => host.querySelector<HTMLElement>(`#${IDS.content}`);
+  const resultAnchors = () => [...host.querySelectorAll<HTMLAnchorElement>('a.result')];
 
-  const machine = new VanillaMachine(combobox.machine, () => ({
-    id: MACHINE_SCOPE,
-    ids: IDS,
-    getRootNode: () => host.getRootNode(),
-    placeholder: host.getAttribute('placeholder') ?? '',
-    // Typing opens the popup; the machine's collection mirrors the rendered
-    // hits (syncHits). Enter on a highlighted anchor item walks the machine's
-    // default navigate (clickIfLink) — one navigation path shared with
-    // pointer clicks on the result links.
-    openOnClick: false,
-    loopFocus: true,
-    positioning: {
-      placement: 'bottom-start' as const,
-      sameWidth: true,
-      strategy: 'fixed' as const,
-      // Place the popover flush with the panel so the surface is continuous.
-      offset: { mainAxis: 0 },
-      // Keep the visible SSR flow until popper has written this node's actual
-      // coordinates. A close invalidates any pending placement completion.
-      async updatePosition({ updatePosition, floatingElement }) {
-        const epoch = positioningEpoch;
-        await updatePosition();
-        if (
-          disposed ||
-          epoch !== positioningEpoch ||
-          !floatingElement ||
-          floatingElement !== host.querySelector(`#${IDS.positioner}`) ||
-          readyPositioner === floatingElement
-        )
-          return;
-        if (
-          !['--x', '--y', '--reference-width'].every((key) =>
-            floatingElement.style.getPropertyValue(key),
-          )
-        )
-          return;
-        readyPositioner = floatingElement;
-        scheduleSync();
-      },
-      onPositioned({ placed }) {
-        if (placed) return;
-        positioningEpoch++;
-        readyPositioner = null;
-        scheduleSync();
-      },
-    },
-    // Tab and pointer navigation inside the dialog must keep the popup open.
-    onFocusOutside: keepPanelOpen,
-    onInteractOutside: keepPanelOpen,
-    onOpenChange(details) {
-      if (details.open) {
-        // Keep the existing idle hint to avoid disturbing keyboard focus.
-        if ((input(host)?.value.trim().length ?? 0) >= 2) runSearch();
-      }
-    },
-  }));
-  machine.start();
-
-  /**
-   * Create the in-field clear control with the lazy runtime. The input is
-   * unavailable until it connects, so deferring this button keeps the
-   * always-shipped search island smaller.
-   */
-  const clearControl = host.ownerDocument.createElement('button');
-  clearControl.type = 'button';
-  clearControl.id = IDS.clear;
-  clearControl.className = 'search-clear';
-  // Give the field-clear control a text label to distinguish it from the
-  // dialog close icon.
-  const clearLabel = searchChromeStrings(searchLocale()).clearLabel;
-  clearControl.setAttribute('aria-label', clearLabel);
-  clearControl.textContent = clearLabel;
-  clearControl.title = clearLabel;
-  const onClear = (): void => {
+  const clearActiveDescendant = (): void => {
+    activeKey = null;
     const field = input(host);
-    if (!field) return;
-    field.value = '';
-    field.focus({ preventScroll: true });
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-  clearControl.addEventListener('click', onClear);
-  const control = host.querySelector(`#${IDS.control}`);
-  const closeControl = host.querySelector(`#${IDS.close}`);
-  if (control && closeControl) control.insertBefore(clearControl, closeControl);
-
-  const cleanups = new Map<string, () => void>();
-  /**
-   * Attribute snapshot per machine-touched node (see teardown): spreadProps's
-   * own cleanup removes listeners only.
-   */
-  const touched = new Map<string, { node: Element; original: Set<string> }>();
-
-  /** Coalesce machine ticks into one microtask prop application. */
-  let syncQueued = false;
-  const scheduleSync = (): void => {
-    if (syncQueued || disposed) return;
-    syncQueued = true;
-    queueMicrotask(() => {
-      syncQueued = false;
-      // The flush can land after teardown removed the machine's listeners;
-      // a post-teardown flush must not re-apply attributes.
-      if (disposed) return;
-      sync();
-    });
+    field?.removeAttribute('aria-activedescendant');
+    for (const anchor of resultAnchors()) {
+      anchor.removeAttribute('data-highlighted');
+      anchor.setAttribute('aria-selected', 'false');
+    }
   };
 
-  const unsubscribe = machine.subscribe(() => scheduleSync());
-
-  /** Check whether more results remain below the scrollable list. */
   const syncResultsOverflow = (): void => {
     if (disposed) return;
-    const list = host.querySelector<HTMLElement>(`#${IDS.content}`);
+    const list = contentEl();
     if (!list) return;
     const more = list.scrollHeight - list.scrollTop - list.clientHeight > 2;
     if (more) list.setAttribute('data-scrollable', '');
     else list.removeAttribute('data-scrollable');
   };
 
+  const applyHighlight = (anchors: HTMLAnchorElement[], scrollIntoView: boolean): void => {
+    const field = input(host);
+    let activeAnchor: HTMLAnchorElement | null = null;
+    for (let i = 0; i < anchors.length; i++) {
+      const anchor = anchors[i]!;
+      const optionId = `open-search:option:${i}`;
+      if (anchor.id !== optionId) anchor.id = optionId;
+      anchor.setAttribute('role', 'option');
+      const key = anchor.getAttribute('href') ?? optionId;
+      const isHighlighted = activeKey !== null && key === activeKey;
+      if (isHighlighted) {
+        anchor.setAttribute('data-highlighted', '');
+        anchor.setAttribute('aria-selected', 'true');
+        activeAnchor = anchor;
+      } else {
+        anchor.removeAttribute('data-highlighted');
+        anchor.setAttribute('aria-selected', 'false');
+      }
+    }
+    if (activeAnchor) {
+      field?.setAttribute('aria-activedescendant', activeAnchor.id);
+      if (scrollIntoView) activeAnchor.scrollIntoView({ block: 'nearest' });
+    } else {
+      activeKey = null;
+      field?.removeAttribute('aria-activedescendant');
+    }
+  };
+
+  const syncDom = (resetScroll = false): void => {
+    if (disposed) return;
+    const field = input(host);
+    const list = contentEl();
+    const anchors = resultAnchors();
+    const hasOptions = isOpen && anchors.length > 0;
+
+    if (field) {
+      field.setAttribute('role', 'combobox');
+      field.setAttribute('aria-autocomplete', 'list');
+      field.setAttribute('aria-controls', IDS.content);
+      field.setAttribute('aria-expanded', hasOptions ? 'true' : 'false');
+    }
+
+    if (list) {
+      if (isOpen) list.setAttribute('data-state', 'open');
+      else list.removeAttribute('data-state');
+      if (resetScroll && activeKey === null && list.scrollTop !== 0) list.scrollTop = 0;
+      if (hasOptions) {
+        list.setAttribute('role', 'listbox');
+        list.setAttribute('aria-labelledby', IDS.label);
+      } else {
+        list.removeAttribute('role');
+        list.removeAttribute('aria-labelledby');
+      }
+    }
+
+    applyHighlight(anchors, false);
+    globalThis.requestAnimationFrame(syncResultsOverflow);
+  };
+
+  const onInputKeydown = (event: KeyboardEvent): void => {
+    if (disposed || !isOpen) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') return;
+    const anchors = resultAnchors();
+    if (anchors.length === 0) return;
+
+    if (event.key === 'Enter') {
+      if (activeKey === null) return;
+      const target = anchors.find((anchor) => anchor.getAttribute('href') === activeKey);
+      if (!target) return;
+      event.preventDefault();
+      target.click();
+      return;
+    }
+
+    event.preventDefault();
+    const currentIndex =
+      activeKey === null
+        ? -1
+        : anchors.findIndex((anchor) => anchor.getAttribute('href') === activeKey);
+    const nextIndex =
+      event.key === 'ArrowDown'
+        ? currentIndex < 0
+          ? 0
+          : (currentIndex + 1) % anchors.length
+        : currentIndex <= 0
+          ? anchors.length - 1
+          : currentIndex - 1;
+    activeKey = anchors[nextIndex]?.getAttribute('href') ?? null;
+    applyHighlight(anchors, true);
+  };
+
+  const onResultsPointerMove = (event: PointerEvent): void => {
+    if (disposed || !isOpen) return;
+    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a.result');
+    if (!anchor) return;
+    const key = anchor.getAttribute('href');
+    if (!key || key === activeKey) return;
+    activeKey = key;
+    applyHighlight(resultAnchors(), false);
+  };
+
   const onResultsScroll = (event: Event): void => {
     const target = event.target;
     if (target instanceof HTMLElement && target.id === IDS.content) syncResultsOverflow();
   };
+
+  const fieldEl = input(host);
+  fieldEl?.addEventListener('keydown', onInputKeydown);
+  host.addEventListener('pointermove', onResultsPointerMove);
   host.addEventListener('scroll', onResultsScroll, true);
-
-  /**
-   * The standard property keys this runtime last wrote onto the positioner
-   * from the shell style. The shell key set varies with the machine state
-   * (e.g. `pointer-events` appears only in the unpositioned string —
-   * toStyleString skips undefined values), and a per-declaration write never
-   * removes a key, so the diff in sync() clears the vanished ones. `--*`
-   * custom properties are never tracked: they belong to @zag-js/popper's
-   * imperative writes into the same style attribute.
-   */
-  let positionerShell: { node: Element; keys: Set<string> } | null = null;
-
-  const sync = (resetScroll = false): void => {
-    const api = combobox.connect(machine.service, normalizeProps);
-    const apply = (key: string, node: Element | null, props: Record<string, unknown>) => {
-      if (!node) return;
-      if (!touched.has(key)) {
-        touched.set(key, { node, original: new Set(node.getAttributeNames()) });
-      }
-      cleanups.get(key)?.();
-      cleanups.set(key, spreadProps(node, props, MACHINE_SCOPE));
-      return node;
-    };
-    apply('control', host.querySelector(`#${IDS.control}`), api.getControlProps());
-    // The DOM input owns its value: the machine's inputValue lags one
-    // microtask behind the user's keystroke (the machine learns it from the
-    // input event payload), so re-applying `value` here would wipe the
-    // character the browser just inserted. Every other input prop — role,
-    // aria-*, the keydown/focus/change listeners — still comes from the
-    // machine; the controller clears the field explicitly on close.
-    const inputProps: Record<string, unknown> = { ...api.getInputProps() };
-    delete inputProps.value;
-    apply('input', host.querySelector(`#${IDS.input}`), inputProps);
-    // Zag double-writes the positioner's style: the static shell comes in via
-    // getPositionerProps() while @zag-js/popper writes --x/--y/--reference-width/
-    // --z-index imperatively into the same style attribute — some of those
-    // writes are memoized one-shots. A wholesale style replacement (the
-    // setAttribute path spreadProps uses) erases them for good, so the shell
-    // lands per declaration and both writers' values coexist.
-    const positionerProps: Record<string, unknown> = { ...api.getPositionerProps() };
-    const positionerStyle = positionerProps.style;
-    delete positionerProps.style;
-    const positioner = apply(
-      'positioner',
-      host.querySelector(`#${IDS.positioner}`),
-      positionerProps,
-    );
-    // HTMLElement narrowing: the style declarations below need CSSStyleDeclaration.
-    if (positioner instanceof HTMLElement && typeof positionerStyle === 'string') {
-      if (positionerShell?.node !== positioner) {
-        positionerShell = { node: positioner, keys: new Set() };
-      }
-      const shellKeys = positionerShell.keys;
-      const written = new Set<string>();
-      for (const declaration of (readyPositioner === positioner ? positionerStyle : '').split(
-        ';',
-      )) {
-        const separator = declaration.indexOf(':');
-        if (separator === -1) continue;
-        const property = declaration.slice(0, separator).trim();
-        positioner.style.setProperty(property, declaration.slice(separator + 1).trim());
-        if (!property.startsWith('--')) written.add(property);
-      }
-      // The shell's ownership covers keys it stopped emitting: a standard
-      // property absent from the current shell string was written by an
-      // earlier sync and must go. Custom properties are popper's — untouched.
-      for (const key of shellKeys) {
-        if (!written.has(key) && !key.startsWith('--')) positioner.style.removeProperty(key);
-      }
-      shellKeys.clear();
-      for (const key of written) shellKeys.add(key);
-    }
-    const content = apply('content', host.querySelector(`#${IDS.content}`), api.getContentProps());
-    // The machine owns role=listbox on the results surface, but the role is
-    // only valid while option children exist: the idle ("type at least 2
-    // characters") and no-results states render a status message, not
-    // options, and axe's aria-required-children (critical) fires on a
-    // listbox without option/group children (P2 audit D2). Populate the role
-    // with the same options the view actually shows: absent until Pagefind
-    // returns, restored when the hit anchors render. Both directions are
-    // written explicitly because spreadProps diffs attributes against its own
-    // snapshot and cannot observe a manual override.
-    if (content instanceof HTMLElement) {
-      // Read first so Firefox finishes snapping to a reused row during layout.
-      if (resetScroll && !api.highlightedValue && content.scrollTop !== 0) content.scrollTop = 0;
-      const hasOptions = content.querySelector('a.result') !== null;
-      if (hasOptions) {
-        if (content.getAttribute('role') !== 'listbox') content.setAttribute('role', 'listbox');
-      } else {
-        content.removeAttribute('role');
-      }
-    }
-    apply('label', host.querySelector(`#${IDS.label}`), api.getLabelProps());
-    // Per-hit option props: the anchors are declaratively rendered by the
-    // island, so they are (re)spread after every render that changed them.
-    for (const [key, cleanup] of cleanups) {
-      if (!key.startsWith('item:')) continue;
-      cleanup();
-      cleanups.delete(key);
-      touched.delete(key);
-    }
-    for (const node of host.querySelectorAll<HTMLAnchorElement>('a.result')) {
-      const href = node.getAttribute('href');
-      const hit = host.hits.find((candidate) => candidate.href === href);
-      if (hit)
-        apply(
-          `item:${hit.key}`,
-          node,
-          api.getItemProps({ item: { value: hit.key, label: hit.title } }),
-        );
-    }
-    // The rendered hit list is committed after this sync's prop flush; one
-    // frame later the scroller has its final rows and can tell the fade
-    // whether a whole row remains below the fold.
-    globalThis.requestAnimationFrame(syncResultsOverflow);
-  };
 
   function showEmpty(message: string): void {
     showMessage(host, message);
@@ -358,12 +229,10 @@ export function connectSearchRuntime(host: SearchHost): SearchRuntime {
     if (disposed || loaded) return;
     loaded = true;
     try {
-      // Dynamic imports cache rejections by URL. Retry with a fresh URL.
       const attempt = ++loadAttempts;
       const pagefindUrl =
         attempt === 1 ? '/pagefind/pagefind.js' : `/pagefind/pagefind.js?retry=${attempt}`;
       const module = (await import(/* @vite-ignore */ pagefindUrl)) as PagefindModule;
-      // Pagefind selects the language from <html lang>, just like searchLocale().
       await module.init?.();
       await module.options?.({ ranking: { metaWeights: { title: 25 } } });
       if (disposed) return;
@@ -383,13 +252,10 @@ export function connectSearchRuntime(host: SearchHost): SearchRuntime {
     if (disposed) return;
     const query = input(host)?.value.trim() ?? '';
     if (query.length < 2) {
-      // Bump the sequence even on this early return: an in-flight request
-      // must not land afterwards and re-fill the results.
       searchSequence++;
       showEmpty(searchChromeStrings(searchLocale()).emptyMessage);
       return;
     }
-    // Show a skeleton only on first load. Leave existing hits until replaced.
     if (!host.hasHits) host.searching = true;
     announce(host, searchChromeStrings(searchLocale()).loadingMessage);
     if (!pagefind) return;
@@ -402,7 +268,6 @@ export function connectSearchRuntime(host: SearchHost): SearchRuntime {
         hits: await Promise.all(response.results.slice(0, 10).map((result) => result.data())),
       }))
       .then(({ hits, total }) => {
-        // A newer query, close or teardown invalidates this round.
         if (disposed || sequence !== searchSequence) return;
         host.searching = false;
         if (hits.length === 0) {
@@ -412,11 +277,7 @@ export function connectSearchRuntime(host: SearchHost): SearchRuntime {
         const locale = searchLocale();
         const visible = hits.map((hit) => toHit(hit, query, locale));
         const count = searchChromeStrings(locale).resultCount(visible.length, total);
-        // Pagefind reports word positions, not match type. Describe only the
-        // visible snippets without filtering or requesting another search.
         const phrase = normalizeExcerptText(query, locale).toLowerCase();
-        // A partial title match can outscore a full phrase in segmented text.
-        // Keep Pagefind order within each group and fetch no extra fragments.
         const titleMatch = (hit: SearchHit) => hit.title.toLowerCase().includes(phrase);
         visible.sort((a, b) => Number(titleMatch(b)) - Number(titleMatch(a)));
         const related =
@@ -429,7 +290,6 @@ export function connectSearchRuntime(host: SearchHost): SearchRuntime {
         runtime.syncHits(host.hits);
       })
       .catch(() => {
-        // A failed search keeps previous hits and clears only its own skeleton.
         if (disposed || sequence !== searchSequence) return;
         host.searching = false;
       });
@@ -437,125 +297,60 @@ export function connectSearchRuntime(host: SearchHost): SearchRuntime {
 
   const runtime: SearchRuntime = {
     open() {
-      const doc = host.ownerDocument;
-      const field = input(host);
-      const dialog = overlay(host);
-      const panel = host.querySelector('.panel');
-      // Zag's OPEN schedules one rAF that focuses the input. Track the latest
-      // control the reader reaches before that frame; when the machine focus
-      // lands, restore once. A Tab key's own focus change lands synchronously
-      // before its microtask clears keyboardTab, while Zag's rAF runs later.
-      let moved: HTMLElement | null =
-        doc.activeElement instanceof HTMLElement &&
-        doc.activeElement !== field &&
-        panel?.contains(doc.activeElement)
-          ? doc.activeElement
-          : null;
-      let pointerDown = false;
-      let keyboardTab = false;
-      const cleanup = (): void => {
-        globalThis.clearTimeout(timeout);
-        dialog?.removeEventListener('focusin', onFocusIn, true);
-        dialog?.removeEventListener('pointerdown', onPointerDown, true);
-        dialog?.removeEventListener('keydown', onKeyDown, true);
-      };
-      const onPointerDown = (): void => {
-        pointerDown = true;
-        queueMicrotask(() => {
-          pointerDown = false;
-        });
-      };
-      const onKeyDown = (event: KeyboardEvent): void => {
-        if (event.key !== 'Tab') return;
-        keyboardTab = true;
-        queueMicrotask(() => {
-          keyboardTab = false;
-        });
-      };
-      const onFocusIn = (event: FocusEvent): void => {
-        if (disposed || !overlayOpen(host) || !(event.target instanceof HTMLElement)) return;
-        if (event.target !== field) {
-          moved = event.target;
-          return;
-        }
-        if (pointerDown || keyboardTab) {
-          cleanup();
-          return;
-        }
-        if (moved?.isConnected) {
-          const back = moved;
-          moved = null;
-          cleanup();
-          back.focus({ preventScroll: true });
-        }
-      };
-      dialog?.addEventListener('focusin', onFocusIn, true);
-      dialog?.addEventListener('pointerdown', onPointerDown, true);
-      dialog?.addEventListener('keydown', onKeyDown, true);
-      const timeout = globalThis.setTimeout(cleanup, 1500);
-      globalThis.requestAnimationFrame(() => {
-        if (!disposed && overlayOpen(host) && moved?.isConnected && doc.activeElement === field) {
-          cleanup();
-          moved.focus({ preventScroll: true });
-        }
-      });
-      machine.send({ type: 'OPEN' });
-      sync();
+      isOpen = true;
+      syncDom();
+      if ((input(host)?.value.trim().length ?? 0) >= 2) runSearch();
     },
     close() {
-      // Invalidate every in-flight round FIRST: any result landing after this
-      // point is stale and must not re-fill the closed dialog.
       searchSequence++;
-      const api = combobox.connect(machine.service, normalizeProps);
-      // Clear the highlight on every dismissal (Esc, close button, backdrop, result navigation) so
-      // the input cannot keep pointing at an option node after the overlay
-      // is hidden. The prop spread that follows removes the attribute.
-      api.clearHighlightValue();
-      clearActiveDescendant(host);
-      if (api.open) api.setOpen(false, 'script');
-      api.setInputValue('', 'script');
+      isOpen = false;
+      clearActiveDescendant();
+      const field = input(host);
+      field?.setAttribute('aria-expanded', 'false');
+      const list = contentEl();
+      list?.removeAttribute('data-state');
+      list?.removeAttribute('role');
+      list?.removeAttribute('aria-labelledby');
+      list?.removeAttribute('data-scrollable');
     },
     runSearch,
     loadIndex,
     syncHits(hits) {
-      // Drop a stale highlight before spreading aria-activedescendant.
-      const api = combobox.connect(machine.service, normalizeProps);
-      if (api.highlightedValue && !hits.some((hit) => hit.key === api.highlightedValue)) {
-        api.clearHighlightValue();
-        clearActiveDescendant(host);
+      if (activeKey && !hits.some((hit) => hit.key === activeKey)) {
+        clearActiveDescendant();
       }
-      machine.updateProps({
-        collection: combobox.collection({
-          items: hits.map((hit) => ({ value: hit.key, label: hit.title })),
-        }),
-      });
-      scheduleSync();
-      // The view's keyed hit list commits on a later frame than the
-      // microtask above. Re-spread once after that commit so the items
-      // receive their role=option / id / aria wiring even when the first
-      // flush ran against the previous (empty) row set.
       const sequence = searchSequence;
+      queueMicrotask(() => {
+        if (!disposed) syncDom();
+      });
       globalThis.requestAnimationFrame(() => {
-        if (!disposed) sync(hits.length > 0 && sequence === searchSequence);
+        if (!disposed) syncDom(hits.length > 0 && sequence === searchSequence);
       });
     },
     teardown() {
-      // Invalidate async work before a new runtime can claim this host.
       disposed = true;
-      clearActiveDescendant(host);
-      unsubscribe();
+      isOpen = false;
+      clearActiveDescendant();
+      fieldEl?.removeEventListener('keydown', onInputKeydown);
+      host.removeEventListener('pointermove', onResultsPointerMove);
       host.removeEventListener('scroll', onResultsScroll, true);
-      clearControl.removeEventListener('click', onClear);
-      clearControl.remove();
-      for (const cleanup of cleanups.values()) cleanup();
-      cleanups.clear();
-      for (const { node, original } of touched.values()) {
-        for (const name of node.getAttributeNames()) {
-          if (!original.has(name)) node.removeAttribute(name);
+      if (fieldEl) {
+        for (const attr of [
+          'role',
+          'aria-autocomplete',
+          'aria-controls',
+          'aria-expanded',
+          'aria-activedescendant',
+        ]) {
+          fieldEl.removeAttribute(attr);
         }
       }
-      touched.clear();
-      machine.stop();
+      const list = contentEl();
+      if (list) {
+        for (const attr of ['role', 'aria-labelledby', 'data-state', 'data-scrollable']) {
+          list.removeAttribute(attr);
+        }
+      }
     },
   };
   return runtime;

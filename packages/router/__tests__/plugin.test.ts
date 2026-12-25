@@ -65,7 +65,6 @@ function callLoad(plugin: unknown, id: string): unknown {
 function expectPluginOrder(plugins: ReturnType<typeof createOpenPlugin>): void {
   expect(plugins.map((plugin) => plugin.name)).toEqual([
     'open:browser-entry-boundary',
-    'open:mdx',
     'open:compiled-element',
     'open:core',
     // ADR-0164: the dev half of the island style asset protocol — serves the

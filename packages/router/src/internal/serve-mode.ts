@@ -1,49 +1,77 @@
 /**
- * `--mode=start|preview` argument parsing for `src/cli/start.ts`.
- *
- * Internal to the Router CLI: the `./cli/start` export entry exists so the
- * generated project's `start` script (its `openelement start` bin) can boot
- * the built-output server; its argument parsing is not public API.
+ * `--mode=start|preview` argument parsing for `src/cli/start.ts`, using
+ * Node's native `node:util` `parseArgs`.
  */
 
+import { parseArgs } from 'node:util';
 import { authoringError, ServeErrorCode } from './error-codes.ts';
 
 export type ServeMode = 'start' | 'preview';
 
 /**
- * Splits `--mode=start|preview` (or `--mode start|preview`) off the CLI args.
- * `--debug` is hoisted out of the pass-through args too: it selects the CLI's
- * own raw-stack rendering (#1413), so it must not reach Vite's argument
- * parser as an unknown flag.
+ * Splits `--mode=start|preview` (or `--mode start|preview`) and `--debug` off
+ * the CLI args, forwarding every other token verbatim in `rest`.
  */
 export function extractServeMode(argv: string[]): {
   mode: ServeMode;
   rest: string[];
   debug: boolean;
 } {
-  const rest: string[] = [];
+  let parsed: ReturnType<typeof parseArgs>;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: false,
+      allowPositionals: true,
+      tokens: true,
+      options: {
+        mode: { type: 'string' },
+        debug: { type: 'boolean' },
+      },
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      throw authoringError(
+        ServeErrorCode.MODE,
+        '[openElement start] --mode requires a value: start or preview.',
+      );
+    }
+    throw error;
+  }
+
   let mode: ServeMode = 'start';
   let debug = false;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    const inline = arg.match(/^--mode=(.+)$/);
-    if (inline) {
-      mode = parseMode(inline[1]);
-    } else if (arg === '--mode') {
-      const value = argv[++i];
-      if (value === undefined) {
-        throw authoringError(
-          ServeErrorCode.MODE,
-          '[openElement start] --mode requires a value: start or preview.',
-        );
+  const rest: string[] = [];
+
+  for (const token of parsed.tokens ?? []) {
+    if (token.kind === 'option') {
+      if (token.name === 'mode') {
+        if (typeof token.value !== 'string' || token.value === '') {
+          throw authoringError(
+            ServeErrorCode.MODE,
+            '[openElement start] --mode requires a value: start or preview.',
+          );
+        }
+        mode = parseMode(token.value);
+        continue;
       }
-      mode = parseMode(value);
-    } else if (arg === '--debug') {
-      debug = true;
-    } else {
-      rest.push(arg);
+      if (token.name === 'debug') {
+        debug = true;
+        continue;
+      }
+      if (token.inlineValue) {
+        rest.push(`${token.rawName}=${token.value ?? ''}`);
+      } else {
+        rest.push(token.rawName);
+        if (typeof token.value === 'string') rest.push(token.value);
+      }
+    } else if (token.kind === 'positional') {
+      rest.push(token.value);
+    } else if (token.kind === 'option-terminator') {
+      rest.push('--');
     }
   }
+
   return { mode, rest, debug };
 }
 

@@ -19,7 +19,7 @@ const countZh = packageCountModifier('zh');
 // that implements the scenario. These are real, current sources — no invented
 // demo links and no hosted preview exists to link to.
 const REPO = 'https://github.com/open-element/openelement';
-const pathIds = ['learn', 'guides', 'reference', 'project'] as const;
+const pathIds = ['router', 'element', 'oros-lit', 'reference', 'project'] as const;
 
 const content = {
   en: {
@@ -52,14 +52,19 @@ const content = {
     ],
     paths: [
       {
-        copy: 'See what the server renders and which regions hydrate in the browser.',
+        copy: 'File-based routing, request loaders, form actions, and selective island hydration.',
         action: 'Read about hydration',
         href: '/guide/islands-and-ssr#hydration-boundary',
       },
       {
-        copy: 'Add a native form and handle submissions on the server.',
-        action: 'Build a form action',
-        href: '/guide/routing-and-data#form-actions',
+        copy: 'Compiled TSX Web Components, signals, Declarative Shadow DOM, and @openelement/ui.',
+        action: 'Explore DSD rendering',
+        href: '/architecture/dsd#the-platform-contract',
+      },
+      {
+        copy: 'Markdown/MDX content pipelines with Oros and lightweight Lit T0 progressive enhancement.',
+        action: 'Read the Lit interop guide',
+        href: '/guide/lit-and-interop#three-rendering-layers',
       },
       {
         copy: 'Check import paths, signatures, and source notes for public exports.',
@@ -168,14 +173,19 @@ const content = {
     ],
     paths: [
       {
-        copy: '了解哪些内容由服务端生成，哪些交互区域在浏览器中激活。',
+        copy: '文件路由、请求期数据加载、原生表单 action 与按需水合边界。',
         action: '了解水合边界',
         href: '/guide/islands-and-ssr#hydration-边界',
       },
       {
-        copy: '为页面添加原生表单，在服务端处理提交。',
-        action: '实现表单提交',
-        href: '/guide/routing-and-data#表单-action',
+        copy: '编译型 TSX Web Components、细粒度信号、声明式 Shadow DOM 与 @openelement/ui。',
+        action: '了解 DSD 渲染',
+        href: '/architecture/dsd#平台契约',
+      },
+      {
+        copy: '基于 Oros 的 Markdown/MDX 内容流水线，以及轻交互 Lit T0 异构渲染。',
+        action: '阅读 Lit 异构指南',
+        href: '/guide/lit-and-interop#三层异构渲染模型',
       },
       {
         copy: '查阅公开导出项的导入路径、签名和源码说明。',
@@ -447,8 +457,9 @@ export default definePage(PageDocs, {
       paths,
       ...text
     } = content[resolved];
+    const productSections = navSections.slice(1);
     const taskPaths = paths.map((path, index) => {
-      const section = navSections[index];
+      const section = productSections[index];
       return {
         ...path,
         id: pathIds[index],

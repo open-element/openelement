@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 // This fixture has no islands, authored browser scripts, or enhanced forms.
-const requiredPages = ['index.html', 'about/index.html', 'mdx-page/index.html'];
+const requiredPages = ['index.html', 'about/index.html', 'docs/nested-page/index.html'];
 const scriptTag = /<script(?=[\t\n\f\r />])/i;
 const linkTags = /<link(?=[\t\n\f\r />])(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 const clientLink =

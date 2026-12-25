@@ -24,6 +24,8 @@ export const CODES = {
   expression: 'OEC9043',
   /** A security sink the function model refuses on its own. */
   security: 'OEC9044',
+  /** A setup-time local captures a reactive value and is read in a tracked JSX/computed slot. */
+  snapshot: 'OEC9045',
 } as const;
 
 /** A source-aware compiler diagnostic: stable OEC code, message and source range. */

@@ -31,7 +31,7 @@ Declare `styles: ['./name.css']` once in the component configuration. Paths are 
 - A **server function page** uses an unscoped document stylesheet.
 - A **client-only shadow component** has no server template. For example, the starter’s `live-timer` declares `./live-timer.css` in `styles` and applies it through `adoptedStyleSheets` on mount.
 
-With Tailwind or UnoCSS enabled, pages load utilities in the document and server-rendered shadow roots link a shared component sheet in their DSD templates. Client-only shadow roots do not automatically load this shared sheet. Put their layout and typography in the component’s own CSS file. Compiled templates reject raw `<style>` tags.
+With Tailwind enabled, pages load utilities in the document and server-rendered shadow roots link a shared component sheet in their DSD templates. The emitted component sheet is automatically minified and strips shadow-ignored `@font-face` blocks (keeping them in the document sheet). Client-only shadow roots do not automatically load this shared sheet. Put their layout and typography in the component’s own CSS file. Compiled templates reject raw `<style>` tags.
 
 ### A document-level stylesheet (does not apply)
 

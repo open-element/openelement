@@ -158,14 +158,24 @@ for (const guide of guides) {
 }
 
 for (const docs of [
-  { path: '/docs/', label: 'On this page', groups: ['LEARN', 'GUIDES', 'REFERENCE', 'PROJECT'] },
-  { path: '/zh/docs/', label: '本页目录', groups: ['学习', '指南', '参考', '项目'] },
+  {
+    path: '/docs/',
+    label: 'On this page',
+    groups: ['ROUTER', 'ELEMENT', 'OROS & LIT', 'REFERENCE', 'PROJECT'],
+  },
+  {
+    path: '/zh/docs/',
+    label: '本页目录',
+    groups: ['Router', 'Element', 'Oros 与 Lit', '参考', '项目'],
+  },
 ]) {
   test.describe(docs.path, () => {
     test.use({ javaScriptEnabled: false, viewport: { width: 320, height: 844 } });
 
-    test('jumps to all four document groups on a phone without JavaScript', async ({ page }) => {
-      const ids = ['learn', 'guides', 'reference', 'project'];
+    test('jumps to all product and reference groups on a phone without JavaScript', async ({
+      page,
+    }) => {
+      const ids = ['router', 'element', 'oros-lit', 'reference', 'project'];
       await page.goto(docs.path);
       const links = page.getByRole('navigation', { name: docs.label }).getByRole('link');
       await expect(links).toHaveText(docs.groups);

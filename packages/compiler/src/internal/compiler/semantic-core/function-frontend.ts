@@ -15,6 +15,7 @@ import {
 } from './function-frontend-support.ts';
 import type { ComponentCandidate } from './function-frontend-support.ts';
 import { FunctionFrontendBuilder } from './function-frontend-builder.ts';
+import { detectReactiveSnapshotWarnings } from './reactive-snapshot-warnings.ts';
 import { resolveModule } from './scope-resolution.ts';
 import { type ParsedModule, typescriptParser } from './parse-module.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
@@ -134,7 +135,12 @@ export function compileParsedFunctionModule(
     options.resolveTypeModule,
   );
   const module = builder.build(components);
-  return module === null
-    ? { module: null, diagnostics: builder.diagnosticsView() }
-    : { module, resolved, diagnostics: [] };
+  if (module === null) return { module: null, diagnostics: builder.diagnosticsView() };
+  const warnings = detectReactiveSnapshotWarnings(module, resolved);
+  return {
+    module,
+    resolved,
+    diagnostics: [],
+    ...(warnings.length === 0 ? {} : { warnings }),
+  };
 }

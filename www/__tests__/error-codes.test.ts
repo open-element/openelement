@@ -10,7 +10,7 @@ test('/errors discovers every exported runtime error-code family', async () => {
   for (const code of [
     'OE_ROUTE_SCAN_TAG_SHADOW',
     'OE_ADAPTER_HONO_MISSING',
-    'OE_PRESET_UNOCSS_CONFIG_UNRESOLVED',
+    'OE_PRESET_TAILWIND_SOURCE_UNRESOLVED',
     'OE_SSG_PARAM_MISSING',
     'OE_CLIENT_ASSET_MANIFEST_READ',
     'OE_PACKAGE_ADMISSION_MODULE_UNREADABLE',

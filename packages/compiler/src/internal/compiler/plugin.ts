@@ -532,6 +532,16 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // `./internal/compiled/generated-element/shell` export subpath, which
         // M09-1b adds to the packed manifest.
         if (generated !== null) {
+          if (generated.warnings?.length) {
+            recordCompilerDiagnostics(generated.warnings);
+            for (const warning of generated.warnings) {
+              this.warn({
+                id,
+                loc: { file: warning.file, line: warning.line, column: warning.character },
+                message: `${warning.file}:${warning.line}:${warning.character} - warning ${warning.code}: ${warning.message}`,
+              });
+            }
+          }
           return { code: generated.code, map: generated.map };
         }
         // The recipe module is the content-only leaf plus its frozen entries:
@@ -539,6 +549,16 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // is the same `{ code, map }` shape. No type-check lane yet (B4 owns the
         // emitted graph check); a recipe module carries no element tail to strip.
         if (recipe !== null) {
+          if (recipe.warnings?.length) {
+            recordCompilerDiagnostics(recipe.warnings);
+            for (const warning of recipe.warnings) {
+              this.warn({
+                id,
+                loc: { file: warning.file, line: warning.line, column: warning.character },
+                message: `${warning.file}:${warning.line}:${warning.character} - warning ${warning.code}: ${warning.message}`,
+              });
+            }
+          }
           return { code: recipe.code, map: recipe.map };
         }
         if (serverCompiled !== null) {

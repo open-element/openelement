@@ -12,7 +12,6 @@
  */
 
 import { CompiledElementError } from '@openelement/compiler';
-import { normalizeSeparators, pathToTagName } from '@openelement/element/build-utils';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { RouteEntry } from '../../framework.ts';
 import {
@@ -63,10 +62,8 @@ export type PageArgument =
  * Recorded only for page routes; absent on API/special routes.
  */
 export interface PageModuleFacts {
-  /** True when the module default-exports the host's page-definition binding (or is `.mdx`). */
+  /** True when the module default-exports the host's page-definition binding. */
   readonly definePage: boolean;
-  /** MDX resolves through the generated component declaration for its virtual module. */
-  readonly mdx: boolean;
   /** True when the route module itself carries the canonically bound `@element` decorator. */
   readonly compiledElement: boolean;
   /** The server function page fact (`RouteEntry.functionPage`), when recorded. */
@@ -359,33 +356,6 @@ function generatedPageRefusalReason(laneKind: GeneratedElementHostIdentity['kind
   );
 }
 
-/**
- * The declared-component record for a route whose module is the lowered MDX module.
- *
- * The scan now registers that module under the VIRTUAL id the transform compiles
- * under, and the route entry carries the tag, so the lookup is by tag against the one
- * map that is keyed by module id — the same map every other declared page uses, not a
- * parallel table for MDX.
- */
-function findDeclaredComponentForRoute(
-  route: RouteEntry,
-  context: PageClassificationContext,
-): LocalPageIsland | undefined {
-  const declared = context.declaredComponents;
-  if (declared === undefined || declared.size === 0) return undefined;
-  const expectedTag = route.tagName ?? pathToTagName(normalizeSeparators(route.filePath));
-  for (const component of declared.values()) {
-    if (component.tagName !== expectedTag) continue;
-    return {
-      filePath: route.filePath,
-      tagName: component.tagName,
-      generatedLaneKind: component.identity.kind,
-      generatedElementHost: component.identity,
-    };
-  }
-  return undefined;
-}
-
 /** Resolve the page kind and reject conflicting ownership or a missing producer. */
 export function classifyPageRoute(
   route: RouteEntry,
@@ -401,12 +371,8 @@ export function classifyPageRoute(
     return { pageKind: route.functionPage === undefined ? 'class-page' : 'function-page' };
   }
   const facts = carried;
-  const resolvedIsland = facts.mdx
-    ? // An MDX route has no `definePage(...)` argument to resolve; its declaration is
-      // keyed by the VIRTUAL module id the transform compiles under, which the
-      // declared-tag scan now writes (it lowers the `.mdx` source itself).
-      findDeclaredComponentForRoute(route, context)
-    : facts.pageArgument?.kind === 'import'
+  const resolvedIsland =
+    facts.pageArgument?.kind === 'import'
       ? resolveLocalIsland(facts.pageArgument.specifier, route.filePath, context)
       : undefined;
   // Only the page component actually selected by this route can stop
@@ -439,7 +405,7 @@ export function classifyPageRoute(
           'Export a named function returning JSX in the route module and pass its name, for example ' +
           'export function Page() { return <main />; } export default definePage(Page);',
       ),
-      { pagePath: route.path },
+      { pagePath: route.path, pageFile: route.filePath },
     );
   }
   if (classification.kind === 'unsupported-generated-page') {

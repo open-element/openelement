@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { sidecarSourceFile } from '../component-declaration.ts';
 import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
 

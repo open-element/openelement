@@ -6,13 +6,6 @@ packages:
   - tools/*
   - tests/fixtures/*
   - tests/e2e/starter-smoke
-  # Own npm ci + audit-signature universe with its own package-lock; never a
-  # workspace member (url-pattern-list:provenance installs it standalone).
-  - '!tests/fixtures/url-pattern-list-audit'
-  # The ABI drivers belong to the tools TypeScript project. Their consumer
-  # packages are created in temporary directories outside the workspace.
-  - '!tests/fixtures/abi-package'
-  - '!tests/fixtures/abi-matrix'
   # tools/repo and tools/release import this shared library by path.
   - '!tools/lib'
 
@@ -30,3 +23,5 @@ overrides:
   'source-map-js@<1.2.2': 1.2.2
   "@vitest/browser>ws": 8.23.0
   'zod@>=4 <4.6.6': 4.6.6
+  # @lit-labs/ssr pulls parse5@7.3.0 (GHSA-wp8c-jm64-5g84).
+  'parse5@<8.1.1': 8.1.1

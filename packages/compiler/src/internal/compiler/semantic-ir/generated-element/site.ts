@@ -76,6 +76,8 @@ export interface GeneratedElementSiteAdmission {
    * `ssr: true`/absent keep the SSR delivery and add no descriptor byte.
    */
   readonly clientOnly: boolean;
+  /** Sidecar declares `hydrate: 'none'` (SSR-only, zero client JS). */
+  readonly serverOnly: boolean;
   /**
    * The native `delegatesFocus` fact the sidecar declares; false covers both an
    * absent key and an explicit `false` (the same descriptor behavior). The
@@ -241,6 +243,7 @@ export function admitGeneratedElementSite(
       : {
           root: undefined,
           clientOnly: false,
+          serverOnly: false,
           delegatesFocus: false,
           formAssociated: false,
           declaresStyles: false,
@@ -275,6 +278,7 @@ export function admitGeneratedElementSite(
       defaultExportSpan: fact.span,
       root: facts.root,
       clientOnly: facts.clientOnly,
+      serverOnly: facts.serverOnly,
       delegatesFocus: facts.delegatesFocus,
       ...(facts.scoped ? { scoped: true } : {}),
       formAssociated: facts.formAssociated,

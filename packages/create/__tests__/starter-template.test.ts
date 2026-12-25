@@ -764,12 +764,15 @@ test('starter pins the Vite tree directly, aligned with the router', async () =>
     (await buildTemplates(resolveVersions(), 'sample-app'))['package.json'],
   );
   const routerManifest = JSON.parse(readFileSync(join(packageDir, '..', 'router', 'package.json')));
+  const compilerManifest = JSON.parse(
+    readFileSync(join(packageDir, '..', 'compiler', 'package.json')),
+  );
   expect(raw.devDependencies.vite).toEqual(routerManifest.dependencies.vite);
   expect(generated.devDependencies.vite).toEqual(routerManifest.dependencies.vite);
   expect(raw.devDependencies['vite-plus']).toEqual(undefined);
   expect(generated.devDependencies['vite-plus']).toEqual(undefined);
-  // The build-time TypeScript pin stays aligned with the router's own.
-  expect(raw.devDependencies.typescript).toEqual(routerManifest.dependencies.typescript);
+  // The build-time TypeScript pin stays aligned with @openelement/compiler.
+  expect(raw.devDependencies.typescript).toEqual(compilerManifest.dependencies.typescript);
   expect(generated.devDependencies).not.toHaveProperty('hono');
   expect(generated.devDependencies).not.toHaveProperty('@hono/vite-dev-server');
   // The two formatter/linter tools are the repo's own pins, so the scaffold

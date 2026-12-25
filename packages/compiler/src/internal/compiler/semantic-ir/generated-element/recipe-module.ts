@@ -166,6 +166,8 @@ export interface CompiledGeneratedRecipeModule {
   readonly components: readonly CompiledRecipeComponent[];
   /** The child component tree's static class tokens (root-attribution is B4). */
   readonly classCandidates: readonly string[];
+  /** Non-fatal compile-time advisories (such as setup-time reactive snapshots). */
+  readonly warnings?: readonly ElementCompilerDiagnostic[];
 }
 
 function componentDiagnostic(
@@ -565,5 +567,6 @@ export function compileGeneratedRecipeModuleInProject(
     map: leaf.sourceMap,
     components,
     classCandidates: leaf.classCandidates,
+    ...(frontend.warnings === undefined ? {} : { warnings: frontend.warnings }),
   };
 }

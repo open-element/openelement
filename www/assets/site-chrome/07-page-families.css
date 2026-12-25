@@ -420,7 +420,11 @@ open-section-frame > section > div {
 
 @media screen and (max-width: 900px) {
   .page-docs .masthead {
-    padding-block: 1.75rem 1rem;
+    padding-block: 1.25rem 0.75rem;
+  }
+
+  .page-docs .docs-start {
+    padding-block: 1.25rem;
   }
 
   .page-docs .docs-jumps {

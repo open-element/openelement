@@ -297,6 +297,7 @@ export function errorToEnvelope(
 /** Source location and message retained across compiler and build errors. */
 export interface ProjectableCompilerDiagnostic {
   code: string;
+  severity?: DiagnosticSeverity;
   message: string;
   file: string;
   line: number;
@@ -313,7 +314,7 @@ export function compilerDiagnosticsToEnvelopes(
 ): DiagnosticEnvelope[] {
   return diagnostics.map((diagnostic) => ({
     code: diagnostic.code,
-    severity: 'error',
+    severity: diagnostic.severity ?? 'error',
     phase: 'build',
     message: diagnostic.message,
     file: diagnostic.file,

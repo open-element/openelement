@@ -4,7 +4,7 @@
  *
  * One table per raising surface of the build pipeline: island delivery and
  * entry admission, the entry descriptor, the SSG render and post-process
- * passes, the client build and its asset manifest, the `.mdx` pipeline, the
+ * passes, the client build and its asset manifest, the
  * package-island/package-admission/precompiled-component hosts, the scan
  * lane, the workspace anchor, the route scanner, the style preset, and the
  * dynamic prerender. Every table carries the shared `build` phase unless its
@@ -216,21 +216,6 @@ export const ClientAssetErrorCode = {
 } as const;
 
 /**
- * Stable codes for the `.mdx` route pipeline (`vite/plugin-mdx.ts` and its
- * lowering module `vite/plugin-mdx-lower.ts`). Phase `build`: one code per
- * way an MDX route fails the build — the optional `marked` peer missing, the
- * route file unreadable, and the source outside the static Markdown subset.
- */
-export const MdxErrorCode = {
-  /** An `.mdx` route exists but the optional `marked` peer is not installed. */
-  OPTIONAL_PEER_MISSING: 'OE_MDX_OPTIONAL_PEER_MISSING',
-  /** The `.mdx` route file cannot be read from disk. */
-  PAGE_UNREADABLE: 'OE_MDX_PAGE_UNREADABLE',
-  /** The MDX source uses raw HTML, JSX, or ESM outside the static subset. */
-  STATIC_CONTRACT: 'OE_MDX_STATIC_CONTRACT',
-} as const;
-
-/**
  * Stable codes for the package-island manifest admission
  * (`vite/internal/ssg/island-scanner.ts`). Phase `build`: these reject a
  * package manifest declaration the island build could not honor.
@@ -422,40 +407,12 @@ export const PresetErrorCode = {
    * the installed package does not carry.
    */
   TAILWIND_SOURCE_UNRESOLVED: 'OE_PRESET_TAILWIND_SOURCE_UNRESOLVED',
-  /** The application enabled both Tailwind and UnoCSS. */
-  STYLE_PROVIDER_CONFLICT: 'OE_PRESET_STYLE_PROVIDER_CONFLICT',
   /**
    * An admitted component requires a utility dialect the selected provider
    * does not implement. Checked before any compile: the alternative is a
    * half-styled component.
    */
   STYLE_DIALECT_UNSUPPORTED: 'OE_PRESET_STYLE_DIALECT_UNSUPPORTED',
-  /**
-   * The UnoCSS entry is enabled but the `unocss` package is not resolvable
-   * from the application.
-   */
-  UNOCSS_UNRESOLVABLE: 'OE_PRESET_UNOCSS_UNRESOLVABLE',
-  /**
-   * The project's own `uno.config.ts` (or the declared config path) cannot be
-   * loaded, or does not export the configuration shape the loader expects.
-   */
-  UNOCSS_CONFIG_UNLOADABLE: 'OE_PRESET_UNOCSS_CONFIG_UNLOADABLE',
-  /**
-   * The UnoCSS compile produced no CSS for a sheet that cannot be empty: the
-   * provider is enabled and candidates were admitted, so an empty result is a
-   * defect of the adapter, never a silently unstyled document.
-   */
-  UNOCSS_EMPTY_COMPILE: 'OE_PRESET_UNOCSS_EMPTY_COMPILE',
-  /**
-   * The declared UnoCSS config path is not app-relative, or names a file the
-   * project does not carry.
-   */
-  UNOCSS_CONFIG_UNRESOLVED: 'OE_PRESET_UNOCSS_CONFIG_UNRESOLVED',
-  /**
-   * A declared UnoCSS `theme` source carries Tailwind's `@theme` at-rule,
-   * which UnoCSS does not compile: the roles would be silently absent.
-   */
-  UNOCSS_THEME_SOURCE_INCOMPATIBLE: 'OE_PRESET_UNOCSS_THEME_SOURCE_INCOMPATIBLE',
 } as const;
 
 /**

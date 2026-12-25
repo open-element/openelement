@@ -26,7 +26,6 @@ import { ssgRender } from '../vite/internal/ssg/index.ts';
 import { SsrRenderError } from '@openelement/element/build-utils';
 import { createLogger, formatError } from '@openelement/element';
 import { createSsgRenderEvidence } from './ssg-render.ts';
-import { mdxPlugin } from '../vite/plugin-mdx.ts';
 import { quoteGeneratedJavaScriptValue } from '../vite/internal/ssg/codegen-literals.ts';
 import { generateCustomElementsPolyfill } from '../vite/internal/ssg/index.ts';
 import { compiledElementPlugin, stableModuleId } from '@openelement/compiler';
@@ -73,7 +72,6 @@ async function buildSSG(
   const {
     root,
     outDir,
-    routesDir,
     islandsDir,
     base,
     headExtras,
@@ -138,10 +136,6 @@ async function buildSSG(
       // tag-source slice): the SSR half must lower the very modules the client
       // half compiled, so the source order is shared.
       ctx.phase1.declaredElementTags,
-      // An .mdx route's tag derives from its route-relative path, anchored at
-      // this build's RESOLVED root (never the process cwd).
-      routesDir,
-      root,
       ctx,
     );
     const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
@@ -256,17 +250,6 @@ async function buildSSG(
           // expandable at render time — one fact, one list.
           ssrRenderableTags,
         ),
-        // MDX route support must mirror the outer plugin list (plugin.ts),
-        // otherwise .mdx routes fail Phase 3 parse (the oxc transform treats
-        // them as JS).
-        // The routesDir keeps the compiled page tag aligned with the
-        // path-derived registration tag the entry uses. The MDX transform
-        // emits the compiled page module source, so it must run BEFORE the
-        // compiler (both are enforce:'pre'; array order decides).
-        // The relative routesDir anchors at the root this build's Vite config
-        // resolves (never the process cwd), so a nested `.mdx` route compiles
-        // under the same route-relative tag the generated entry registers.
-        mdxPlugin({ routesDir }),
         // ADR-0185 D-1/D-2: the same authoritative recipe graph the client build
         // derives, scanned from the SSR build's own island entries and resolver.
         // Mounted before the compiler so its `buildStart` facts are complete

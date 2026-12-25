@@ -162,9 +162,6 @@ export async function scanDeclaredTagsInto(
     resolve,
     seeds,
     sources,
-    // An .mdx route's tag derives from its route-relative path, so the scan needs
-    // the same routes dir the lowering gets.
-    routesDir,
   });
   for (const note of scanned.notes) reportScanWarning(log, note);
   // A DEV RESCAN may run while the author is mid-edit and a module cannot be
@@ -304,9 +301,7 @@ function unreadableModuleIds(
   root: string,
   workspaceRoot: string | undefined,
 ): string[] {
-  const ids = [stableModuleId(file, root, workspaceRoot)];
-  if (file.endsWith('.mdx')) ids.push(stableModuleId(`${file}.tsx`, root, workspaceRoot));
-  return ids;
+  return [stableModuleId(file, root, workspaceRoot)];
 }
 
 /**
@@ -338,6 +333,7 @@ export async function scanIslandsIntoCtx(
     state.compilerProject?.compileGeneratedElement,
     sources,
     state.ctx,
+    { deferComposingShadowStyles: state.resolveModule !== undefined },
   );
   // The island scan reset the style declaration carrier; re-register the
   // PAGE-LOCAL generated components' declared sheets (P-2) here: they have no

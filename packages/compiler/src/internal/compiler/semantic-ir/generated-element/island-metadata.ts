@@ -60,6 +60,8 @@ export interface IslandMetadataFacts {
    * from (never a host boolean, never a second sidecar read).
    */
   readonly clientOnly: boolean;
+  /** Explicit `hydrate: 'none'` (SSR-only, zero client JS — setup runs once per render). */
+  readonly serverOnly: boolean;
   readonly delegatesFocus: boolean;
   readonly scoped?: true;
   /**
@@ -152,6 +154,7 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
    */
   let ssrExplicit: boolean | undefined;
   let hydrateOnly = false;
+  let hydrateNone = false;
   let seenDelegatesFocus = false;
   let delegatesFocus = false;
   let delegatesFocusSpan: ts.Node | null = null;
@@ -287,8 +290,9 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
       // unstyled). Other hydrate values carry no phase fact for this lane; the
       // router scan owns their validation.
       const hydrate = unwrapExpression(property.initializer);
-      if (ts.isStringLiteral(hydrate) && hydrate.text === 'only') {
-        hydrateOnly = true;
+      if (ts.isStringLiteral(hydrate)) {
+        if (hydrate.text === 'only') hydrateOnly = true;
+        else if (hydrate.text === 'none') hydrateNone = true;
       }
       continue;
     }
@@ -465,6 +469,7 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
       // `hydrate: 'only'` coercion the router scanner applies. `ssr: true` and
       // an absent key stay the SSR case.
       clientOnly: ssrExplicit === false || hydrateOnly,
+      serverOnly: hydrateNone,
       delegatesFocus,
       ...(scoped ? { scoped: true } : {}),
       formAssociated,

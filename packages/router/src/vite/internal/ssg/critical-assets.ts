@@ -8,7 +8,7 @@
  */
 
 import { escapeAttr, OpenElementError } from '@openelement/element';
-import postcss from 'postcss';
+import { postcss } from '@openelement/compiler/internal/postcss';
 import { assertSafeStyleCss } from '../../../internal/head-safety.ts';
 import { validateSafeUrl } from '../../head-injection.ts';
 

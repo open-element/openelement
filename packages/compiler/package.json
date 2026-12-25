@@ -1,6 +1,6 @@
 {
   "name": "@openelement/compiler",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "description": "Build-time compiler for OpenElement function components. Generates custom elements and server rendering code from JSX and TSX.",
   "keywords": [
     "openelement",
@@ -8,8 +8,7 @@
     "compiler",
     "tsx",
     "vite",
-    "vite-plugin",
-    "part-program"
+    "vite-plugin"
   ],
   "type": "module",
   "license": "MIT",
@@ -21,6 +20,7 @@
     "@csstools/css-tokenizer": "4.0.3",
     "@jridgewell/sourcemap-codec": "1.6.0",
     "@openelement/protocol": "workspace:*",
+    "postcss": "^8.5.34",
     "typescript": "6.0.3"
   },
   "peerDependencies": {
@@ -35,6 +35,8 @@
   "exports": {
     ".": "./src/compiler.ts",
     "./internal/package-identity": "./src/internal/package-identity.ts",
+    "./internal/postcss": "./src/internal/postcss.ts",
+    "./internal/typescript": "./src/internal/typescript.ts",
     "./package": "./src/package.ts",
     "./vite": "./src/vite.ts"
   },

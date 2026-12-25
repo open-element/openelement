@@ -1,6 +1,6 @@
 /** Adapter-owned framework, build, content, and routing contracts. */
 import type { FrameworkOptions as ElementFrameworkOptions } from '@openelement/element';
-import type { TailwindOptions, UnocssOptions } from '../config.ts';
+import type { TailwindOptions } from '../config.ts';
 import type { CriticalAssetsOptions } from './internal/ssg/critical-assets.ts';
 
 export type {
@@ -38,56 +38,19 @@ export type FrameworkOptions = ElementFrameworkOptions & {
   criticalAssets?: CriticalAssetsOptions;
   i18n?: OpenElementI18nOptions;
   /**
-   * Set `true` or `{ theme }` to enable Tailwind. Leave `unocss` unset or `false`.
-   * If both keys are omitted, Tailwind runs only when a component package
-   * supplies style sources or requires compilation.
+   * Set `true` or `{ theme }` to enable Tailwind. If omitted, Tailwind runs
+   * only when a component package supplies style sources or requires
+   * compilation. Setting `false` disables automatic compilation; the build
+   * then fails if a package requires it.
    */
   tailwind?: boolean | TailwindOptions;
-  /**
-   * Set `true` or `{ config, theme }` to enable UnoCSS. Leave `tailwind` unset
-   * or `false`. With neither engine enabled, `false` on either key disables
-   * automatic compilation. The build then fails if a package requires it.
-   */
-  unocss?: boolean | UnocssOptions;
 };
-
-// Local declarations keep router plugin augmentation separate from the protocol.
-/** Blog options stored in the adapter build context. */
-export interface OpenElementBlogOptions {
-  contentDir?: string;
-  basePath?: string;
-}
-
-/** Navigation section produced by the adapter content pipeline. */
-export interface OpenElementNavSection {
-  section: string;
-  items: Array<{ path: string; label: string; order?: number }>;
-}
-
-/** One header navigation link (href + label) in the generated site nav. */
-export interface OpenElementHeaderNavLink {
-  href: string;
-  label: string;
-}
 
 /** Locale options carried through the build context to the i18n integration. */
 export interface OpenElementI18nContextOptions {
   locales: string[];
   defaultLocale: string;
   [key: string]: unknown;
-}
-
-/** Minimal build-context contract available to adapter sub-plugins. */
-export interface OpenElementBuildContextLike {
-  plugins: {
-    blogOptions: OpenElementBlogOptions | null;
-    navSections: OpenElementNavSection[];
-    headerNav: OpenElementHeaderNavLink[];
-    sitemapOptions: Record<string, unknown> | null;
-    i18nOptions: OpenElementI18nContextOptions | null;
-    [key: string]: unknown;
-  };
-  registerPlugin(name: string, instance: unknown): void;
 }
 
 export type { OpenElementPackageManifest } from '@openelement/element';

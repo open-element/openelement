@@ -32,7 +32,7 @@ evidence separately names every applicable build and explains any omission.
 | --- | --- |
 | Site | Base CI `e2e` rebuilds the website and runs the Chromium site E2E; full qualification `e2e-full` runs the three-engine site E2E. The standalone `test:p1` graph gate is retired; the observer artifact is report-only. |
 | Packed starter and external application consumers | Check the graph of the actual independent app build. Keep the temporary artifact long enough to inspect it. A source build in the monorepo does not establish the packed app's resolution graph. |
-| Router fixture apps | Native Framework, Request Time, UI Dogfood, UnoCSS and the light probe in Router Static Only exercise specialized browser delivery paths. Capture the graph from any fixture that produces a JS entry when claiming graph coverage for that fixture. |
+| Router fixture apps | Native Framework, Request Time, UI Dogfood and the light probe in Router Static Only exercise specialized browser delivery paths. Capture the graph from any fixture that produces a JS entry when claiming graph coverage for that fixture. |
 | Static-only and style-only builds | First verify that no executable browser entry is delivered. A build can emit CSS only or omit client output entirely. An observer artifact that names a removed entry is insufficient to classify the result. |
 | Library packages and server adapters | Library typechecking and server-only Nitro packaging do not produce a Router browser entry. When an application uses them, verify the application's entry graph. |
 

@@ -71,7 +71,7 @@ Before changing OpenElement, read the [developer guide](./DEVELOPER.md).
 
 ## Preview the source checkout
 
-This checkout previews `1.0.0-beta.1` from source. To try a local framework change, run these commands from the repository root. They install the locally built packages into a temporary starter.
+This checkout previews `1.0.0-beta.2` from source. To try a local framework change, run these commands from the repository root. They install the locally built packages into a temporary starter.
 
 ```sh
 pnpm install --frozen-lockfile

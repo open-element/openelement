@@ -29,14 +29,14 @@ import {
 
 test('an OpenElementError maps onto the envelope and round-trips the report channel', () => {
   const failure = new OpenElementError('the preset engine is required by this component', {
-    code: 'OE_PRESET_STYLE_PROVIDER_CONFLICT',
+    code: 'OE_PRESET_TAILWIND_REQUIRED_DISABLED',
     severity: 'error',
     phase: 'build',
   });
 
   const envelope = errorToEnvelope(failure);
   expect(envelope).toEqual({
-    code: 'OE_PRESET_STYLE_PROVIDER_CONFLICT',
+    code: 'OE_PRESET_TAILWIND_REQUIRED_DISABLED',
     severity: 'error',
     phase: 'build',
     message: 'the preset engine is required by this component',

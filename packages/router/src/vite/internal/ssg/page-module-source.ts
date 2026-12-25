@@ -9,7 +9,7 @@
  * into the recorded `PageModuleFacts`.
  */
 
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { unwrapStaticExpression } from './island-sidecar-literal.ts';
 import type { PageArgument, PageModuleFacts } from './page-classification.ts';
 
@@ -113,26 +113,10 @@ export function readPageArgument(
   return undefined;
 }
 
-/**
- * Build the build-only page facts for one scanned page route.
- *
- * MDX has no authored definePage call. The classifier resolves the lowered
- * module through its generated component declaration.
- */
+/** Build the build-only page facts for one scanned page route. */
 export function buildPageModuleFacts(facts: PageModuleSourceFacts): PageModuleFacts {
-  const mdx = /\.mdx(?:[?#]|$)/.test(facts.filePath);
-  if (mdx) {
-    return {
-      definePage: true,
-      mdx: true,
-      compiledElement: false,
-      functionPage: undefined,
-      pageArgument: undefined,
-    };
-  }
   return {
     definePage: facts.definePage,
-    mdx: false,
     compiledElement: facts.compiledElement,
     functionPage: facts.functionPage,
     pageArgument: facts.definePage

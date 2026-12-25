@@ -69,7 +69,7 @@ export default definePage(Scoreboard, { head: { title: 'Scoreboard' } });
 
 ## 预览当前源码
 
-当前源码预览的是 `1.0.0-beta.1`。如果你改了框架代码，可以在仓库根目录运行以下命令，将本地构建的包安装到临时示例项目中试用。
+当前源码预览的是 `1.0.0-beta.2`。如果你改了框架代码，可以在仓库根目录运行以下命令，将本地构建的包安装到临时示例项目中试用。
 
 ```sh
 pnpm install --frozen-lockfile

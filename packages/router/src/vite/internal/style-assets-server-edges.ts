@@ -80,14 +80,6 @@ export function serverRenderedStyleEdgesPlugin(
    */
   admittedPackages: readonly string[] = [],
   /**
-   * The module texts this walk read, offered to a provider that extracts
-   * candidates from source (alpha15 stage 2B). The walk already reads every
-   * module to ask the compiler for its facts, so the map costs no extra read:
-   * it is the SAME fact, published for the engine that needs it. Omit it when
-   * the selected engine's integration owns its own source detection (Tailwind).
-   */
-  sources?: Map<string, string>,
-  /**
    * The admission mode the scan resolved (`packageIslands`, default 'auto'):
    * 'auto' silences the walk-based unadmitted-package report in favor of the
    * scan's own diagnostics; 'manual' keeps the report.
@@ -176,7 +168,6 @@ export function serverRenderedStyleEdgesPlugin(
           seeds,
           candidates,
           admissionMode === 'manual' ? new Set(admittedPackages) : undefined,
-          sources,
           resolvedRoot,
           serverComponentTags,
           serverResolver ?? this,
@@ -215,7 +206,6 @@ async function discoverServerRenderedModules(
   seeds: ServerRenderedSeeds,
   candidates: ClassCandidateRegistry,
   manualPackages: ReadonlySet<string> | undefined,
-  sources?: Map<string, string>,
   /** The Vite build's resolved root (the plugin's `configResolved`); the process working directory only stands in when absent. */
   root?: string,
   /** The admitted static component tags the server function component lane routes through `__ssr`. */
@@ -317,11 +307,6 @@ async function discoverServerRenderedModules(
       continue;
     }
     if (source === undefined) continue;
-    // The text this walk just read is published for a provider that extracts
-    // candidates from source. Absence stays authoritative: a module that left
-    // the graph drops its entry, so an edited or deleted file cannot leave
-    // stale tokens in the next compile.
-    sources?.set(file, source);
     // The generated-element lane: an island module the scan declared carries the
     // function component + policy sidecar, so its class candidates are a SHADOW
     // fact exactly when the declared root is a shadow root. Registered here (and

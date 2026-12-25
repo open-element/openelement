@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import ts from '@openelement/compiler/internal/typescript';
 import { syntaxDiagnostics } from './internal/syntax-diagnostics.ts';
 import type { ErrorPayload } from 'vite';
 import type { RouteEntry } from './framework.ts';

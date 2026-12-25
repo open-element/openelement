@@ -14,9 +14,7 @@
   "include": [
     "repo/**/*.ts",
     "lib/**/*.ts",
-    "release/**/*.ts",
-    "../tests/fixtures/abi-matrix/*.ts",
-    "../tests/fixtures/abi-package/*.ts"
+    "release/**/*.ts"
   ],
   "exclude": [
     "**/node_modules/**"

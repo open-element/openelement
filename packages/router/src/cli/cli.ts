@@ -37,6 +37,7 @@
 
 import process from 'node:process';
 import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 import { enforceNodeFloor } from './node-version.ts';
 
 /**
@@ -82,18 +83,15 @@ function packageVersion(): string {
 }
 
 async function main(): Promise<void> {
-  const [command, ...rest] = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  const [command, ...rest] = argv;
   if (command === 'dev') {
     const { runDevCli } = await import('./dev.ts');
-    // The subcommand's own flags ride along (`--port`, `--host`,
-    // `--strictPort`, `--open`, `--debug`).
     await runDevCli(rest);
     return;
   }
   if (command === 'build') {
     const { runBuildCli } = await import('./build.ts');
-    // The subcommand's own flags ride along (`--diagnostics=json` and
-    // `--diagnostics-file=<path>` open the machine-readable exit, #1612).
     await runBuildCli(rest);
     return;
   }
@@ -103,7 +101,15 @@ async function main(): Promise<void> {
     return;
   }
   if (command === 'publish') {
-    if (rest.length !== 1 || rest[0] !== '--check') {
+    const parsed = parseArgs({
+      args: rest,
+      strict: false,
+      allowPositionals: true,
+      options: { check: { type: 'boolean' } },
+    });
+    const onlyCheck =
+      rest.length === 1 && parsed.values.check === true && parsed.positionals.length === 0;
+    if (!onlyCheck) {
       console.error('Usage: oe publish --check');
       process.exit(2);
     }
@@ -119,11 +125,20 @@ async function main(): Promise<void> {
     }
     return;
   }
-  if (command === 'version' || command === '--version' || command === '-v') {
+  const top = parseArgs({
+    args: argv,
+    strict: false,
+    allowPositionals: true,
+    options: {
+      version: { type: 'boolean', short: 'v' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (command === 'version' || top.values.version === true) {
     console.log(packageVersion());
     process.exit(0);
   }
-  if (command === 'help' || command === '--help' || command === '-h') {
+  if (command === 'help' || top.values.help === true) {
     console.log(USAGE);
     process.exit(0);
   }

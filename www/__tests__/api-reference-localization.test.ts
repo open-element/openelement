@@ -21,7 +21,11 @@ const exports = apiReference.packages.flatMap<ExportRow>((pkg) =>
 test('internal import targets are marked in the inventory and excluded from author declarations', () => {
   const compiler = apiReference.packages.find((pkg) => pkg.id === 'compiler');
   const element = apiReference.packages.find((pkg) => pkg.id === 'element');
-  expect(compiler?.internalSubpaths).toEqual(['./internal/package-identity']);
+  expect(compiler?.internalSubpaths).toEqual([
+    './internal/package-identity',
+    './internal/postcss',
+    './internal/typescript',
+  ]);
   expect(compiler?.supportedSubpaths).toEqual(['.', './package', './vite']);
   expect(element?.internalSubpaths).toContain('./internal/compiled/leaf-runtime');
   for (const pkg of apiReference.packages) {

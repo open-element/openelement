@@ -16,7 +16,7 @@ import {
   VIRTUAL_HELPER_ROOTS,
   VIRTUAL_PLAIN_ID,
   type BrowserEntryGraphModuleCategory,
-} from './browser-entry-graph-artifact-schema.ts';
+} from './browser-entry-graph-artifact.ts';
 
 /* ────────────────────────────────────────────────────────────────────────── */
 /* Id normalization                                                          */

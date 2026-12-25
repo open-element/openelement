@@ -27,7 +27,6 @@ import { devStylePlugin } from './dev-style.ts';
 import { devStyleComponentsPlugin } from './dev-style-components.ts';
 import { createDevStyleSession } from './internal/dev-style-session.ts';
 import { elementStyleLinksPlugin } from './internal/element-style-links.ts';
-import { mdxPlugin } from './plugin-mdx.ts';
 import { createConfigHooks, createOpenPluginState } from './plugin-config.ts';
 import { createCompilerHooks } from './plugin-hmr.ts';
 import { createBuildStartHook } from './plugin-scanners.ts';
@@ -105,7 +104,6 @@ export function createOpenPlugin(
 
   const plugins: Plugin[] = [
     { ...browserEntryBoundaryPlugin(), apply: 'serve' },
-    mdxPlugin({ routesDir: state.resolvedOptions.routesDir }),
     compilerProjectPlugin,
     corePlugin,
     // the dev half of the island style asset protocol — the
@@ -135,13 +133,12 @@ export function createOpenPlugin(
 
   plugins.push(
     nativeDevServer(VIRTUAL_ENTRY_ID, DEV_PAGE_CLIENT, (req) => {
-      const failure = state.devPageError;
-      if (
-        failure &&
-        req.method === 'GET' &&
-        new URLPattern({ pathname: failure.path }).test(req.url)
-      )
-        return failure.code;
+      if (req.method !== 'GET') return undefined;
+      const candidates = [
+        ...(state.devPageError ? [state.devPageError] : []),
+        ...(state.devPageSyntaxErrors?.values() ?? []),
+      ];
+      return candidates.find((failure) => new URLPattern({ pathname: failure.path }).test(req.url));
     }),
     // The layout convention module lives outside islandsDir
     // (`app/layout.tsx`): the gate admits exactly the resolved layout

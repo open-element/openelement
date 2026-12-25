@@ -1,37 +1,33 @@
 ---
 title: 'MDX'
-lede: '文档内容编译进与手写页面相同的 route 与 component 体系。'
+lede: 'Markdown、Markdoc 与 MDX 内容由 Oros 负责编译，Router 专注 TypeScript 路由。'
 order: 50
 ---
 
 ## 内容来源
 
-routes 目录下的 `.mdx` 文件与其他路由一样是路由：`app/routes/about.mdx` 伺服 `/about`，被同一个路由扫描器发现，并在构建时预渲染。文件里是纯 Markdown，受支持的子集是刻意划定的——标题、段落、emphasis/strong/delete、链接、图片、列表、代码、引用块与水平线。
+`@openelement/router` 只扫描 TypeScript / JavaScript 路由（`app/routes/**/*.tsx|ts|jsx|js`），不内置 Markdown 或 MDX 编译器。Markdown、Markdoc（`.mdoc`）和 MDX（`.mdx`）等内容流水线由 OpenElement 第一方文档与内容工具 [`@openelement/oros`](https://oros.openelement.org/) 负责。
 
-构建将 Markdown 页面编译为服务端 HTML，遵循与手写 `.tsx` 页面相同的路由模型。
-
-Markdown 解析是这条路径唯一的依赖，而它是 `@openelement/router` 的可选 peer——只有真正有 `.mdx` 文件进入构建时才会解析它。把它安装为应用依赖：
+需要编写文档或内容集合时，安装 Oros：
 
 ```sh
-npm install marked@^15.0.0
+npm install --save-dev @openelement/oros
 ```
 
-如果存在 `.mdx` 路由却没有该依赖，构建会带着安装指引失败，而不是产出一个坏页面。
+Oros 通过 `oros content` 将内容目录编译为结构化数据模块（包含 frontmatter、导航、Shiki 代码高亮与搜索索引），并在开发模式下通过 `@openelement/oros/vite` 导出的 `watchContent()` 监听内容文件变更并触发刷新。
 
 ## 组件
 
-静态子集是契约本身，不是起点。`.mdx` 里的原始 HTML 块、JSX 表达式、ESM `import`/`export` 语句以及组件使用都会以带源码位置的构建错误 fail closed。Markdown 页面是文档；交互行为属于 `.tsx` 路由或组件里的编译元素，那里有完整的编译器表面——属性、signal、事件处理器、slot。
+将内容编译交给 Oros 可以让 Markdown / MDX 页面直接使用完整的编写能力（GFM 表格、Shiki 高亮、Markdoc schema、MDX 组件与 frontmatter 校验），同时不把 Markdown 解析器带进 `@openelement/router`。
 
-需要更丰富写法的站点把管线留在自己手里。router 提供路由、渲染上下文与 Document 所有权——不是内容数据库——因此 frontmatter schema、集合加载、导航映射与任何自定义 Markdown 渲染器都属于你。本仓库自己的站点就用这个划分：集合加载器把 Markdown 渲染为第一方可信 HTML，编译页面通过 props 收到结果。
+站点自有内容模型也保持清晰分工：内容生成器（如 `oros content`）将 Markdown、Markdoc 或 MDX 编译为受信任的 HTML 与元数据，编译后的 `.tsx` 路由通过 props 接收结果，并在页面中按需组合交互式 OpenElement island。
 
 ## 构建路径
 
-`npm run build` 会连同整棵路由树一起编译 `.mdx` 路由。它们与任何页面遵循同样的渲染规则——默认 `renderIntent` 模式是 static，因此会被预渲染到 `dist/` 下的路由路径，并与其他路由一样进入 sitemap。
-
-失败发生在构建期而不是请求期：不受支持的构造、无法解析的 `marked` import、无法派生的标签都会以带源码位置的信息中止构建。`npm run typecheck` 与此同时对应用的 TypeScript 源码做类型检查，所以手写 `.tsx` 页面保留自己的快速信号，而 `.mdx` 页面由构建本身覆盖。
+在 `oe build` 之前运行 `oros content`（开发期在 `vite.config.ts` 中挂载 `watchContent()`）。Router 会以与其他 `.tsx` 页面完全相同的静态预渲染或请求期规则构建这些路由，纯静态页面仍保持零客户端运行时。
 
 ## 另见
 
-- [配置](/zh/guide/configuration)——内容管线为何留在站点一侧。
-- [路由与数据](/zh/guide/routing-and-data)——MDX 页面加入的路由契约。
-- [样式](/zh/guide/styling)——渲染出的内容在页面上如何被样式化。
+- [配置](/zh/guide/configuration)——内容流水线如何归站点所有。
+- [路由与数据](/zh/guide/routing-and-data)——内容路由接入的路由契约。
+- [样式](/zh/guide/styling)——页面中渲染内容的样式规则。

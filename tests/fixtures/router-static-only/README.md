@@ -5,9 +5,8 @@ at a path prefix.
 
 - **root build** — `app/` holds the zero-island app: no route uses
   `renderIntent: { mode: 'dynamic' }`, so the build must not produce a
-  request-time server entry or any client runtime. The `.mdx` route pins
-  build-time markdown prerendering (#954). `check:zero-island` asserts the
-  emitted documents and assets.
+  request-time server entry or any client runtime. `check:zero-island` asserts
+  the emitted documents and assets.
 - **`/sub/` build** — `app/base-path/` holds the non-root-base delivery app
   (S-C2/S-12). The home and sibling routes exercise base-prefixed assets,
   island catalogues, event replay and trusted-markup navigation. The

@@ -1,4 +1,4 @@
-/** Search dialog, keyboard and focus management. Zag loads on first open. */
+/** Search dialog, keyboard and focus management. Runtime loads lazily on first open. */
 import {
   announce,
   input,
@@ -289,8 +289,16 @@ export function searchSuggestedTerm(host: SearchHost, event: Event): void {
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+export function clearSearchInput(host: SearchHost): void {
+  const field = input(host);
+  if (!field) return;
+  field.value = '';
+  field.focus({ preventScroll: true });
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 // The compiled input binding alone drives queries, including input that
-// arrives before Zag connects. Zag's listener updates machine state.
+// arrives before the lazy search runtime connects.
 export function searchFromInput(host: SearchHost): void {
   const state = states.get(host);
   if (!state) return;

@@ -44,7 +44,9 @@ The Router and Compiler Vite plugins require Vite 8.1.7 or newer. Fetch handlers
 
 ## Choose an explicit HTTP starter
 
-The default showcase uses Native file routing. For an explicit HTTP entry, generate the `http` template. It is one shared starter: the page, styles, manifest and README are identical; only `server.ts` changes with `--http=<mode>`.
+The default showcase uses Native file routing and is the recommended starting point for new HTML-first apps. For an existing server, Lit renderer, or explicit HTTP entry, generate the `http` template. It is one shared starter: the page, styles, manifest and README are identical; only `server.ts` changes with `--http=<mode>`.
+
+Client-side route transitions (`@openelement/router/router/client`) require the browser Navigation API; browsers without it fall back naturally to ordinary full-document links and native forms.
 
 | Mode | `server.ts` default export | What runs inside |
 | --- | --- | --- |

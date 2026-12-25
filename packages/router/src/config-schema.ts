@@ -18,7 +18,6 @@ export const OPEN_ELEMENT_CONFIG_KEYS: readonly string[] = [
   'i18n',
   'viewTransition',
   'tailwind',
-  'unocss',
   'speculation',
   'build',
   'middleware',
@@ -26,9 +25,6 @@ export const OPEN_ELEMENT_CONFIG_KEYS: readonly string[] = [
 
 /** Accepted keys inside the `tailwind` options object. */
 export const OPEN_ELEMENT_TAILWIND_KEYS: readonly string[] = ['theme'];
-
-/** Accepted keys inside the `unocss` options object. */
-export const OPEN_ELEMENT_UNOCSS_KEYS: readonly string[] = ['theme', 'config'];
 
 /** Accepted keys inside `head`. */
 export const OPEN_ELEMENT_HEAD_KEYS: readonly string[] = [

@@ -37,7 +37,7 @@ export interface ModuleSemanticFacts {
   /** Unsupported or ambiguous `@element` decorator provenance (refusal evidence). */
   unsupportedElementDecorator?: string;
   exportedTagName?: string;
-  /** True when default-exporting an injected page-definition factory call, or an `.mdx` route. */
+  /** True when default-exporting an injected page-definition factory call. */
   definePage: boolean;
   /** First identifier argument of a default-exported `definePage(…)` naming a local server component. */
   pageComponentName?: string;
@@ -338,7 +338,6 @@ function analyzeSourceModule(
   options: ModuleSemanticsOptions,
   dynamicImportSpecifiers?: string[],
 ): ModuleSemanticFacts {
-  const fileName = sourceFile.fileName;
   const imports = createModuleIntrinsicBindings(sourceFile);
   const vocabulary = [...CORE_VOCABULARY, ...(options.vocabulary ?? [])];
   const pageDefinitionBindings = vocabulary.filter(
@@ -367,7 +366,7 @@ function analyzeSourceModule(
   let exportedTagName: string | undefined;
   let compiledElementDecorator = false;
   let unsupportedElementDecorator: string | undefined;
-  let definePage = fileName.endsWith('.mdx');
+  let definePage = false;
   let pageComponentName: string | undefined;
   let usesExportedTagName = false;
   let enhancedForm = false;

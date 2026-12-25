@@ -1,7 +1,7 @@
 {
   "name": "@openelement/tools-release",
   "private": true,
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "type": "module",
   "scripts": {
     "pack": "cd ../.. && node tools/release/publish-npm.ts pack",

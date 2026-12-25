@@ -432,6 +432,9 @@ test('build output: island runtime is shared and preloaded only by pages that re
     'open-site-menu',
     'open-source-toggle',
     'open-theme-toggle',
+    'wa-badge',
+    'wa-button',
+    'wa-callout',
   ]);
   // The bundled evaluator recomputes the report summary from the chunk/module
   // facts instead of trusting the writer's summary — the same recomputation the

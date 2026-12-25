@@ -1,27 +1,24 @@
 /**
- * @openelement/router - Build plugin
- * Build produces only static files; islands are the only JS. API routes
- * deploy separately.
+ * @openelement/router - Build plugin (`open:build`).
  *
- * closeBundle writes metadata to ctx, then triggers Phase 2 (client) and
- * Phase 3 (SSG), in that order (#1471).
- * No globalThis bridge - ctx stays in createOpenPlugin() closure scope throughout.
+ * Uses Vite 8's native `buildApp` hook so Phase 1 finishes and closes its
+ * Rolldown bundle BEFORE Phase 2 (client islands & styles) and Phase 3 (SSG)
+ * execute sequentially via `runBuildPipeline()`. Setting `builder: {}` in
+ * `config()` ensures plain `vite build` CLI and `oe build` (`buildApp()`)
+ * both take this non-nested path.
  */
 
 import { existsSync, realpathSync } from 'node:fs';
 import process from 'node:process';
-import type { Plugin, ResolvedConfig, Rolldown } from 'vite';
-import type { FrameworkOptions } from './framework.ts';
-import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
+import { createIdResolver, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
+import { basename, dirname, join, normalize, resolve } from 'pathe';
+import { createLogger } from '@openelement/element';
 import type { OpenElementBuildContext } from './build-context.ts';
 import type { CompilerProject } from './internal/compiler-project.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
-import { basename, dirname, join, normalize, resolve } from 'pathe';
-import { createLogger } from '@openelement/element';
-import { stylePlanForApp, type ResolvedStyleSelection } from './internal/style-plan.ts';
-import { stylesheetLinkTag } from './head-injection.ts';
-import { DEFAULT_OUT_DIR, SPECULATION_FILES } from './internal/paths.ts';
+import { DEFAULT_OUT_DIR } from './internal/paths.ts';
 import { RESOLVED_BUILD_TRIGGER_ID, VIRTUAL_BUILD_TRIGGER_ID } from './plugin-virtual-modules.ts';
+import { runBuildPipeline, type BuildPluginOptions } from './build-pipeline.ts';
 
 const log = createLogger('build');
 
@@ -103,8 +100,6 @@ function collectDeclaredBundleClosure(
       for (const dep of item.dynamicImports ?? []) enqueue(dep);
       enqueue(item.sourcemapFileName);
     }
-    // Vite reports CSS and asset edges on both JS chunks and CSS entries.
-    // A matching basename or a sibling .map alone does not imply ownership.
     for (const css of item.viteMetadata?.importedCss ?? []) enqueue(css);
     for (const asset of item.viteMetadata?.importedAssets ?? []) enqueue(asset);
   }
@@ -112,53 +107,36 @@ function collectDeclaredBundleClosure(
   return [...admitted];
 }
 
-/** Phase 2: client island bundle. Shared by the SPA and SSG closeBundle paths. */
-async function runClientIslandBuild(
-  ctx: OpenElementBuildContext,
-  resolve: ModuleWalkResolver,
-  stylePlan: ResolvedStyleSelection | undefined,
-  publicFiles: readonly string[],
-  project?: CompilerProject,
-) {
-  log.info('[2/3] Client island build...');
-  try {
-    const { buildClient } = await import('../cli/build-client.ts');
-    const result = await buildClient(ctx, resolve, stylePlan, project, publicFiles);
-    ctx.clientAssetManifest = result?.delivery?.manifest ?? null;
-    ctx.markComplete(2);
-    log.info('[2/3] Client island build - complete');
-    return result;
-  } catch (error) {
-    log.error(`[2/3] Client island build - FAILED: ${error}`);
-    throw error;
-  }
-}
-
-/** Vite plugin: writes build metadata to ctx, then runs Phase 2 + Phase 3 */
+/** Vite plugin: runs Phase 1 scan/inputs, then orchestrates Phase 2 + Phase 3 via `buildApp`. */
 export function buildPlugin(
-  options: FrameworkOptions & { allowHeadExtrasScripts?: boolean; ssg?: SsgBehaviorOptions } = {},
+  options: BuildPluginOptions = {},
   ctx?: OpenElementBuildContext,
   compilerProject?: CompilerProject,
 ): Plugin {
   let config: ResolvedConfig;
   let failed = false;
   let phase1Files = new Set<string>();
+  let emittedPhase1Files = new Set<string>();
+  let orchestratedByBuildApp = false;
 
   return {
     name: 'open:build',
 
+    config(_userConfig, env) {
+      // Opt `vite build` CLI into Vite 8's ViteBuilder with shared plugin
+      // instances so `open:build`'s `buildApp` hook runs Phase 2 + Phase 3
+      // sequentially once after Phase 1 closes.
+      if (env.command === 'build') return { builder: { sharedPlugins: true } };
+    },
+
     configResolved(resolvedConfig) {
       config = resolvedConfig;
       phase1Files = new Set();
+      emittedPhase1Files = new Set();
     },
 
     async buildStart() {
       failed = false;
-      // A production build replaces the public output a previous record
-      // describes. Drop that record NOW, before any phase rewrites dist: while
-      // the build runs — and if it fails half-way — no consumer may verify
-      // (and publish) the previous snapshot. The pipeline's final producer
-      // writes the one new record at the end (closeBundle).
       if (!config || config.command !== 'build') return;
       const { invalidatePublishOutput } = await import('./internal/publish-manifest.ts');
       const root = config.root || process.cwd();
@@ -190,180 +168,62 @@ export function buildPlugin(
       if (error) failed = true;
     },
 
-    async closeBundle(error) {
-      const emittedPhase1Files = phase1Files;
-      phase1Files = new Set();
-      // Vite 8 may close again without the error after Rolldown closes a failed
-      // build. Both calls must leave the original failure in charge.
-      if (error) failed = true;
-      if (config.command !== 'build' || failed) return;
+    async buildApp(builder) {
+      orchestratedByBuildApp = true;
+      emittedPhase1Files = new Set();
+      try {
+        const clientEnv = builder.environments.client;
+        await builder.build(clientEnv);
+        if (failed) return;
+        if (!ctx) {
+          log.warn('open:build skipped Phase 2/3 because no OpenElementBuildContext was provided.');
+          return;
+        }
+        const resolveId = createIdResolver(builder.config);
+        const resolveModule: ModuleWalkResolver = {
+          async resolve(specifier, importer) {
+            const id = await resolveId(clientEnv, specifier, importer);
+            return id === undefined ? null : { id };
+          },
+        };
+        await runBuildPipeline({
+          ctx,
+          options,
+          config: builder.config,
+          emittedPhase1Files,
+          resolveModule,
+          compilerProject,
+        });
+      } finally {
+        orchestratedByBuildApp = false;
+        emittedPhase1Files = new Set();
+      }
+    },
 
+    async closeBundle(error) {
+      for (const file of phase1Files) emittedPhase1Files.add(file);
+      phase1Files = new Set();
+      if (error) failed = true;
+      if (orchestratedByBuildApp || config.command !== 'build' || failed) return;
+
+      // Fallback for callers that invoke legacy `vite.build()` directly or
+      // unit-test `closeBundle` without ViteBuilder.
+      const captured = emittedPhase1Files;
+      emittedPhase1Files = new Set();
       if (!ctx) {
         log.warn('open:build skipped Phase 2/3 because no OpenElementBuildContext was provided.');
         return;
       }
-
-      // The dev server uses the same plugin list, but it never finalizes build output.
-      const [
-        { collectBuildArtifacts, createProductionBuildPlan, writeBuildEvidence },
-        { postProcessClientIslandBuild },
-        { readSsgOutputManifest },
-        { authoredPublicPaths, isReservedPublicPath, publishesPartialRecord, writePublishOutput },
-        { publishCliProject },
-        { compilerBehaviorDeclarations },
-      ] = await Promise.all([
-        import('./build-plan.ts'),
-        import('./internal/ssg/build-postprocess.ts'),
-        import('./internal/ssg/output-manifest.ts'),
-        import('./internal/publish-manifest.ts'),
-        import('./internal/publish-invocation.ts'),
-        import('./internal/ssg/client-admission.ts'),
-      ]);
-
-      // Serialize SSR noExternal patterns (RegExp -> marker objects)
-      const ssrNoExternal = (
-        options.ssr?.noExternal ||
-        (config.ssr as { noExternal?: (string | RegExp)[] } | undefined)?.noExternal ||
-        []
-      ).map((item) => {
-        if (item instanceof RegExp) {
-          return { __type: 'RegExp', source: item.source, flags: item.flags };
-        }
-        return item;
-      });
-
-      // --- Write to OpenElementBuildContext ----------
-      ctx.populatePhase3(
-        options,
-        config,
-        ssrNoExternal as (string | { __type: 'RegExp'; source: string; flags: string })[],
-      );
-
-      log.info('Phase 1 complete - build inputs collected');
-
-      ctx.phase1.compilerBehaviorDecls = compilerBehaviorDeclarations(
-        ctx.phase1.staticComponents,
-        ctx.phase3.upgradeStrategy,
-      );
-      ctx.markComplete(1);
-      ctx.buildPlan = createProductionBuildPlan(ctx);
-      const outputDir = join(
-        ctx.phase3.root || process.cwd(),
-        ctx.phase3.outDir || DEFAULT_OUT_DIR,
-      );
-      const authored =
-        config.build.copyPublicDir && config.publicDir && existsSync(config.publicDir)
-          ? authoredPublicPaths(config.publicDir)
-          : [];
-      const phase1PublicFiles = [
-        ...new Set([
-          ...authored,
-          ...[...emittedPhase1Files].filter((name) => !isReservedPublicPath(name)),
-        ]),
-      ];
-
-      // A route with no client JS can still need authored stylesheet emission.
-      // Phase 2 decides whether to ship a client entry from the reachable graph.
-      const stylePlan = stylePlanForApp(
-        ctx,
-        ctx.phase3.root || process.cwd(),
-        options.tailwind,
-        options.unocss,
-      );
       const resolveModule: ModuleWalkResolver = {
         resolve: (specifier, importer) => this.resolve(specifier, importer),
       };
-      const needsClientBuild =
-        stylePlan ||
-        ctx.phase1.islandTagNames.length > 0 ||
-        ctx.phase1.packageIslandDecls.length > 0 ||
-        ctx.phase1.cachedRoutes.some((route) => route.type === 'page');
-      const clientOutput = needsClientBuild
-        ? await runClientIslandBuild(
-            ctx,
-            resolveModule,
-            stylePlan,
-            phase1PublicFiles,
-            compilerProject,
-          )
-        : null;
-      if (!needsClientBuild) {
-        const { invalidateClientReports } = await import('./internal/client-output.ts');
-        invalidateClientReports(outputDir);
-      }
-
-      // Phase 2 owns the document CSS and validates any declared entry before
-      // returning. Both render targets see these same emitted links.
-      if (ctx.clientStyleAssets.length > 0) {
-        const base = ctx.phase3.base;
-        const links = ctx.clientStyleAssets
-          .map((file) => stylesheetLinkTag(`${base}client/${file}`))
-          .join('\n  ');
-        ctx.phase3.headExtras = [ctx.phase3.headExtras, links].filter(Boolean).join('\n  ');
-      }
-
-      log.info('[3/3] Static site generation...');
-      try {
-        const { buildSSG } = await import('../cli/build-ssg.ts');
-        await buildSSG(
-          ctx,
-          resolveModule,
-          options.ssg?.dynamicRouteFailure,
-          compilerProject,
-          phase1PublicFiles,
-        );
-        ctx.markComplete(3);
-        log.info('[3/3] Static site generation - complete');
-      } catch (error) {
-        log.error(`[3/3] Static site generation - FAILED: ${error}`);
-        throw error;
-      }
-
-      const { pages, viewTransitionStyle, speculationHeaders } = readSsgOutputManifest(outputDir);
-      const publicDocuments = [...phase1PublicFiles, ...pages];
-      let islandManifestFiles: string[] = [];
-      const clientDelivery = clientOutput?.delivery;
-      if (clientDelivery) {
-        try {
-          islandManifestFiles = await postProcessClientIslandBuild(
-            {
-              phase3: ctx.phase3,
-              islands: clientDelivery.islands,
-              clientAssetManifest: clientDelivery.manifest,
-            },
-            clientDelivery.runtimePreloads,
-            publicDocuments,
-          );
-        } catch (error) {
-          log.error(`Failed to record client assets: ${error}`);
-          throw error;
-        }
-      }
-
-      log.info('Build complete.');
-      const publicFiles = [
-        ...publicDocuments,
-        ...(clientOutput?.files ?? []),
-        ...islandManifestFiles,
-        ...(speculationHeaders ? SPECULATION_FILES : []),
-        ...(viewTransitionStyle ? [viewTransitionStyle] : []),
-      ];
-      ctx.buildArtifacts = collectBuildArtifacts(ctx.buildPlan, publicFiles);
-      writeBuildEvidence(ctx.buildPlan, ctx.buildArtifacts);
-      if (!ctx.buildArtifacts.success) {
-        throw new Error(`BuildPlan failed: ${ctx.buildArtifacts.errors.join('; ')}`);
-      }
-      const invokingProject = publishCliProject(config.plugins);
-      // The one writer. This build is the pipeline's final producer for an
-      // application build and seals a complete record; a pipeline that runs
-      // further public producers after it (the Site build's Router step, via
-      // --publish-partial) stages an INCOMPLETE record that every consumer
-      // refuses until that pipeline's final producer re-seals it.
-      writePublishOutput(outputDir, publicFiles, {
-        stable: new Set(authored),
-        complete: !publishesPartialRecord(),
-        invokingProject: invokingProject ?? config.root,
-        rememberOutput: invokingProject !== undefined,
+      await runBuildPipeline({
+        ctx,
+        options,
+        config,
+        emittedPhase1Files: captured,
+        resolveModule,
+        compilerProject,
       });
     },
   };

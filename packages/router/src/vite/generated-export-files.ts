@@ -5,6 +5,8 @@ export const OPENELEMENT_EXPORT_FILES: Record<string, Record<string, string>> = 
   compiler: {
     '.': 'src/compiler.ts',
     'internal/package-identity': 'src/internal/package-identity.ts',
+    'internal/postcss': 'src/internal/postcss.ts',
+    'internal/typescript': 'src/internal/typescript.ts',
     package: 'src/package.ts',
     vite: 'src/vite.ts',
   },
