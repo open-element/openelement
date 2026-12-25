@@ -16,6 +16,10 @@ import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   build: {
+    // Keep font files external so unused unicode-range subsets (e.g. cyrillic-ext)
+    // are never base64-inlined into render-blocking CSS.
+    assetsInlineLimit: (filePath) =>
+      filePath.endsWith('.woff2') || filePath.endsWith('.woff') ? 0 : 4096,
     rollupOptions: {
       // This document-only CSS must not enter the shared shadow Tailwind sheet.
       // Vite compiles it alongside the framework's virtual build entry.

@@ -1,6 +1,5 @@
 import { definePage } from '@openelement/router';
 import type { TrustedHtml } from '@openelement/element';
-import '../islands/wa-badge.ts';
 import '../islands/wa-button.ts';
 import { renderWaBadge, renderWaButton } from '../site-ui/web-awesome-ssr.ts';
 import '../site-ui/open-standards-visual.tsx';

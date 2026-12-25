@@ -86,6 +86,10 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
   const styleLinksId = DEV_STYLE_LINKS_MODULE_ID;
   const adapterId = '\0oe-style-components-dev.js';
   const engine = (): string => session.current()?.provider.id ?? 'style';
+  let cachedCss: { provider: unknown; candidatesKey: string; css: string } | undefined;
+  const invalidateCssCache = (): void => {
+    cachedCss = undefined;
+  };
   const currentCss = async (): Promise<string> => {
     const provider = session.current()?.provider;
     if (provider === undefined) return '';
@@ -118,17 +122,24 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
         candidates: state.classCandidates,
       });
     }
-    // Always compile for the CURRENT candidate set and the CURRENT generator,
-    // never from a cache: the served URL is stable by design (see the URL's
-    // note), so the response is the only place the compiled sheet can be
-    // fresh — including after the engine's configuration has been rebuilt.
-    return await provider.compileComponents({
+    const candidates = state.classCandidates.all();
+    const candidatesKey = candidates.join('\n');
+    if (
+      cachedCss !== undefined &&
+      cachedCss.provider === provider &&
+      cachedCss.candidatesKey === candidatesKey
+    ) {
+      return cachedCss.css;
+    }
+    const css = await provider.compileComponents({
       // Every admitted candidate, matching the build's component sheet. A
       // light-root generated child can render inside a shadow tree, where the
       // document sheet cannot reach; the enclosing DSD's shared sheet must carry
       // its utilities too.
-      candidates: state.classCandidates.all(),
+      candidates,
     });
+    cachedCss = { provider, candidatesKey, css };
+    return css;
   };
   /** A change that may move the admitted candidates or the theme layer. */
   const relevantChange = (file: string): boolean =>
@@ -185,7 +196,10 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
           '(compiled by the engine’s own API, adopted as one shared CSSStyleSheet)',
       );
       // No module invalidation: each request compiles the latest candidates.
-      const afterCandidatesMoved = (): void => refreshDevSheet(server);
+      const afterCandidatesMoved = (): void => {
+        invalidateCssCache();
+        refreshDevSheet(server);
+      };
       // Await registration so an immediate refetch sees the edited candidates.
       const onFile = async (file: string): Promise<void> => {
         if (!relevantChange(file)) return;

@@ -169,6 +169,7 @@ export function connectSearchRuntime(host: SearchHost): SearchRuntime {
 
   const onInputKeydown = (event: KeyboardEvent): void => {
     if (disposed || !isOpen) return;
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') return;
     const anchors = resultAnchors();
     if (anchors.length === 0) return;
@@ -209,15 +210,21 @@ export function connectSearchRuntime(host: SearchHost): SearchRuntime {
     applyHighlight(resultAnchors(), false);
   };
 
+  let scrollRaf = 0;
   const onResultsScroll = (event: Event): void => {
     const target = event.target;
-    if (target instanceof HTMLElement && target.id === IDS.content) syncResultsOverflow();
+    if (target instanceof HTMLElement && target.id === IDS.content && scrollRaf === 0) {
+      scrollRaf = globalThis.requestAnimationFrame(() => {
+        scrollRaf = 0;
+        syncResultsOverflow();
+      });
+    }
   };
 
   const fieldEl = input(host);
   fieldEl?.addEventListener('keydown', onInputKeydown);
   host.addEventListener('pointermove', onResultsPointerMove);
-  host.addEventListener('scroll', onResultsScroll, true);
+  host.addEventListener('scroll', onResultsScroll, { capture: true, passive: true });
 
   function showEmpty(message: string): void {
     showMessage(host, message);

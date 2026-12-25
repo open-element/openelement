@@ -241,8 +241,7 @@ export function stripCssSideEffectImports(text: string): string {
 }
 
 /** One module specifier occurrence in a declaration (import, export or `import()` type). */
-function declarationSpecifiers(text: string): ts.StringLiteral[] {
-  const source = ts.createSourceFile('declaration.d.ts', text, ts.ScriptTarget.Latest, true);
+function declarationSpecifiers(source: ts.SourceFile): ts.StringLiteral[] {
   const specifiers: ts.StringLiteral[] = [];
   const visit = (node: ts.Node): void => {
     if (
@@ -270,7 +269,7 @@ function declarationSpecifiers(text: string): ts.StringLiteral[] {
 export function rewriteRelativeDeclarationSpecifiers(text: string): string {
   const source = ts.createSourceFile('declaration.d.ts', text, ts.ScriptTarget.Latest, true);
   const edits: Array<{ start: number; end: number; text: string }> = [];
-  for (const specifier of declarationSpecifiers(text)) {
+  for (const specifier of declarationSpecifiers(source)) {
     const value = specifier.text;
     if (!value.startsWith('./') && !value.startsWith('../')) continue;
     const rewritten = value.replace(/\.(ts|tsx|mts)$/, '.js');

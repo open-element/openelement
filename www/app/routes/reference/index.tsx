@@ -8,8 +8,6 @@ import '#site-ui/open-reading-shell.tsx';
 import '../../site-ui/open-section-frame.tsx';
 import '../../islands/open-page-rail.ts';
 import '../../islands/open-registry-lookup.tsx';
-import '../../islands/wa-badge.ts';
-import '../../islands/wa-callout.ts';
 import { PageRailOutline } from '../../site-ui/open-page-rail-outline.tsx';
 import { renderWaBadge, renderWaCallout } from '../../site-ui/web-awesome-ssr.ts';
 import { OPENELEMENT_VERSION, sourceLineStamp } from '../../data/version.ts';

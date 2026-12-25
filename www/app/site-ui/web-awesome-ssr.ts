@@ -12,7 +12,9 @@ import { createLitSsrAdapter } from '@openelement/router/lit';
 const waSsr = createLitSsrAdapter({
   deferHydration: true,
   trimOuterMarkers: true,
-  minifyStyles: true,
+  // All Web Awesome components externalize styles via `/wa-*.css`, so skip
+  // per-render CSS compaction work.
+  minifyStyles: false,
   requireDsd: true,
 });
 
@@ -52,7 +54,8 @@ export function renderWaBadge(
       ...(options.className ? { class: options.className } : {}),
     },
     escapeHtml(label),
-    { externalStyleHref: () => '/wa-badge.css' },
+    // Static display badge: T2 DSD SSR delivers complete styled Shadow DOM with zero client JS.
+    { deferHydration: false, externalStyleHref: () => '/wa-badge.css' },
   );
 }
 
@@ -75,7 +78,8 @@ export function renderWaCallout(
       ...(options.className ? { class: options.className } : {}),
     },
     innerHtml,
-    { externalStyleHref: () => '/wa-callout.css' },
+    // Static display callout: T2 DSD SSR delivers complete styled Shadow DOM with zero client JS.
+    { deferHydration: false, externalStyleHref: () => '/wa-callout.css' },
   );
 }
 

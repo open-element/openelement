@@ -20,7 +20,7 @@ export default {
       sources: ['inter', 'jetbrains-mono'].map(
         (family) => `@fontsource-variable/${family}/files/${family}-latin-wght-normal.woff2`,
       ),
-      matches: (html) => /<open-reading-shell(?=[\s/>])/i.test(html),
+      matches: (html) => /<open-reading-shell(?=[\s/>])|id=["']home-title["']/i.test(html),
     },
     sitemap: {
       origin: SITE_ORIGIN,
