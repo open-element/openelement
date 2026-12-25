@@ -239,7 +239,7 @@ test.describe('native validation ordering (JS on)', () => {
   }) => {
     const countBefore = await actionCount(request);
     const posts: string[] = [];
-    await page.goto('/notes/new');
+    await gotoEnhanceReady(page, '/notes/new');
     page.on('request', (r) => {
       if (r.method() === 'POST') posts.push(r.url());
     });
@@ -250,10 +250,8 @@ test.describe('native validation ordering (JS on)', () => {
     await page.click('#submit');
     // Native constraint validation focuses the invalid control in its shadow root.
     await expect(title).toBeFocused();
-    const valueMissing = await title.evaluateAll(
-      (fields) => fields.length === 1 && (fields[0] as HTMLInputElement).validity.valueMissing,
-    );
-    expect(valueMissing).toBe(true);
+    await expect(title).toHaveCount(1);
+    await expect(title).toHaveJSProperty('validity.valueMissing', true);
 
     expect(posts).toEqual([]);
     expect(await actionCount(request)).toBe(countBefore);

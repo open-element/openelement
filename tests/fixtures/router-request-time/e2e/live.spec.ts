@@ -534,8 +534,7 @@ test.describe('morph continuity hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     // hydrates from the server render.
     await expect(page.locator('ul > li')).toHaveCount(3);
     await expect(page.locator('ul > li').first().locator('span.row-label')).toHaveText('new');
-    const counts = await page.locator('live-counter #count').allTextContents();
-    expect(counts).toEqual(['2', '0', '0']);
+    await expect(page.locator('live-counter #count')).toHaveText(['2', '0', '0']);
   });
 });
 
@@ -648,8 +647,7 @@ test.describe('round-2 morph client fixes (0.42.0-alpha.6)', () => {
     await page.waitForURL('**/items?items=b*');
     // Order flips and both islands survive with their state intact.
     await expect(page.locator('ul > li').first().locator('span.row-label')).toHaveText('b');
-    const counts = await page.locator('live-counter #count').allTextContents();
-    expect(counts).toEqual(['2', '0']);
+    await expect(page.locator('live-counter #count')).toHaveText(['2', '0']);
   });
 
   test('an enhanced form inside an imported component enhances (#577)', async ({ page }) => {

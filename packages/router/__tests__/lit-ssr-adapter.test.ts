@@ -1,19 +1,93 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { StyleSheet } from '@openelement/element';
 import {
   createLitSsrAdapter,
   renderLitSsr,
+  renderLitSsrSync,
   renderLitTrustedHtml,
   type LitSsrRuntime,
 } from '../src/lit.ts';
-import { hydrateLitElements, hydrateLitTags } from '../src/lit-hydrate.ts';
+import { hydrateLitElements, hydrateLitTags, whenLitDefined } from '../src/lit-hydrate.ts';
 
 describe('@openelement/router/lit — T2 DSD SSR adapter', () => {
+  test('does not statically import optional peer @openelement/element at runtime', () => {
+    const source = readFileSync(fileURLToPath(new URL('../src/lit.ts', import.meta.url)), 'utf8');
+    expect(source).not.toMatch(/^\s*import\s+\{[^}]*\}\s+from\s+['"]@openelement\/element/m);
+  });
+
   test('ShimStyleSheet exposes cssText for Lit SSR interoperability', () => {
     const sheet = new StyleSheet();
     sheet.replaceSync(':host { display: inline-flex; color: red; }');
     expect((sheet as unknown as { cssText?: string }).cssText).toContain('display: inline-flex');
     expect(sheet.cssRules.length).toBeGreaterThan(0);
+  });
+
+  test('renderLitSsrSync fails closed before runtime preload when no fallback is provided', () => {
+    const noSyncRuntime: LitSsrRuntime = {
+      render: () => [],
+      collectResult: () => Promise.resolve(''),
+    };
+    expect(() => renderLitSsrSync({}, { runtime: noSyncRuntime })).toThrow(
+      /collectResultSync|preload/i,
+    );
+    const degraded = renderLitSsrSync({}, { runtime: noSyncRuntime, fallback: '<x-el>T0</x-el>' });
+    expect(degraded.tier).toBe('T0');
+    expect(degraded.html).toBe('<x-el>T0</x-el>');
+  });
+
+  test('CSS compactor preserves descendant pseudo-selectors, strings, and space toggles, and only rewrites DSD styles', async () => {
+    const stubRuntime: LitSsrRuntime = {
+      render() {
+        return [
+          '<x-card defer-hydration>' +
+            '<template shadowrootmode="open">' +
+            '<style>\n' +
+            '  /* strip comment */\n' +
+            '  .card :is(a, button) { color: red; }\n' +
+            '  .card ::slotted(span) { display: block; }\n' +
+            '  :host :focus-visible { outline: 2px solid blue; }\n' +
+            '  .note::before { content: "a : b /* keep */"; }\n' +
+            '  :host { --toggle: ; }\n' +
+            '</style>' +
+            '<slot></slot>' +
+            '</template>' +
+            '<style>.light-slot :is(p) { margin: 0; }</style>' +
+            '</x-card>',
+        ];
+      },
+      collectResult(chunks) {
+        return Promise.resolve([...chunks].join(''));
+      },
+    };
+
+    const res = await renderLitSsr({}, { runtime: stubRuntime, requireDsd: true });
+    expect(res.html).toContain('.card :is(a,button){color:red}');
+    expect(res.html).toContain('.card ::slotted(span){display:block}');
+    expect(res.html).toContain(':host :focus-visible{outline:2px solid blue}');
+    expect(res.html).toContain('content:"a : b /* keep */"');
+    expect(res.html).toContain('--toggle: ');
+    expect(res.html).not.toContain('strip comment');
+    // Light-DOM slotted <style> outside <template shadowrootmode=...> is untouched.
+    expect(res.html).toContain('<style>.light-slot :is(p) { margin: 0; }</style>');
+
+    // externalStyleHref replaces only DSD <style>, leaving light-DOM <style> untouched.
+    const linked = await renderLitSsr(
+      {},
+      {
+        runtime: stubRuntime,
+        minifyStyles: false,
+        externalStyleHref: () => '/card.css',
+      },
+    );
+    expect(linked.html).toContain('<link rel="stylesheet" href="/card.css">');
+    expect(linked.html).toContain('<style>.light-slot :is(p) { margin: 0; }</style>');
+
+    // Rejects unsafe externalStyleHref schemes.
+    await expect(
+      renderLitSsr({}, { runtime: stubRuntime, externalStyleHref: () => 'javascript:alert(1)' }),
+    ).rejects.toThrow(/unsafe URL/i);
   });
 
   test('renders a LitElement to Declarative Shadow DOM with defer-hydration and minified styles', async () => {
@@ -62,7 +136,7 @@ describe('@openelement/router/lit — T2 DSD SSR adapter', () => {
     expect(result.html).toContain('Body');
   });
 
-  test('renderElement escapes attributes, handles boolean attrs, and rejects invalid tags', async () => {
+  test('renderElement escapes attributes, rejects unsafe attrs/URLs, and enforces requireDsd', async () => {
     const adapter = createLitSsrAdapter();
     const res = await adapter.renderElement(
       'oe-lit-t2-probe',
@@ -78,8 +152,31 @@ describe('@openelement/router/lit — T2 DSD SSR adapter', () => {
 
     await expect(adapter.renderElement('div', {})).rejects.toThrow(/invalid custom element tag/i);
     await expect(adapter.renderElement('oe-lit-t2-probe', { 'bad attr': 'x' })).rejects.toThrow(
-      /invalid attribute name/i,
+      /invalid or unsafe attribute name/i,
     );
+    await expect(adapter.renderElement('oe-lit-t2-probe', { onclick: 'alert(1)' })).rejects.toThrow(
+      /invalid or unsafe attribute name/i,
+    );
+    await expect(adapter.renderElement('oe-lit-t2-probe', { srcdoc: '<p>x</p>' })).rejects.toThrow(
+      /invalid or unsafe attribute name/i,
+    );
+    await expect(
+      adapter.renderElement('oe-lit-t2-probe', { href: 'javascript:alert(1)' }),
+    ).rejects.toThrow(/unsafe URL scheme/i);
+
+    const noDsdRuntime: LitSsrRuntime = {
+      render: () => ['<x-plain></x-plain>'],
+      collectResult: (chunks) => Promise.resolve([...chunks].join('')),
+    };
+    await expect(renderLitSsr({}, { runtime: noDsdRuntime, requireDsd: true })).rejects.toThrow(
+      /Declarative Shadow DOM/i,
+    );
+    const dsdFallback = await renderLitSsr(
+      {},
+      { runtime: noDsdRuntime, requireDsd: true, fallback: '<x-plain>T0</x-plain>' },
+    );
+    expect(dsdFallback.tier).toBe('T0');
+    expect(dsdFallback.html).toBe('<x-plain>T0</x-plain>');
   });
 
   test('degrades explicitly to T0 when runtime fails and fallback is supplied', async () => {
@@ -140,24 +237,31 @@ describe('@openelement/router/lit — T2 DSD SSR adapter', () => {
     expect(externalized.html).not.toContain('<style>');
   });
 
-  test('hydrateLitElements releases defer-hydration across light and open shadow roots', () => {
+  test('hydrateLitElements, hydrateLitTags, and whenLitDefined release defer-hydration across roots', async () => {
     const removed: string[] = [];
-    const makeEl = (id: string, shadowRoot: ParentNode | null = null) => ({
+    const makeEl = (id: string, matchesSelector: string, shadowRoot: ParentNode | null = null) => ({
       shadowRoot,
+      matches(selector: string) {
+        return selector.split(',').includes(matchesSelector);
+      },
       removeAttribute(attr: string) {
         if (attr === 'defer-hydration') removed.push(id);
       },
     });
-    const innerTarget = makeEl('inner');
-    const outerTarget = makeEl('outer');
-    const hostWithShadow = makeEl('host', {
+    const innerTarget = makeEl('inner', 'wa-badge[defer-hydration]');
+    const outerTarget = makeEl('outer', 'wa-badge[defer-hydration]');
+    const buttonTarget = makeEl('btn', 'wa-button[defer-hydration]');
+    const hostWithShadow = makeEl('host', 'x-host[defer-hydration]', {
       querySelectorAll(selector: string) {
-        return selector === 'wa-badge[defer-hydration]' ? [innerTarget] : [];
+        return selector.includes('wa-badge[defer-hydration]') ? [innerTarget] : [];
       },
     } as unknown as ParentNode);
     const fakeRoot = {
       querySelectorAll(selector: string) {
         if (selector === 'wa-badge[defer-hydration]') return [outerTarget];
+        if (selector === 'wa-badge[defer-hydration],wa-button[defer-hydration]') {
+          return [outerTarget, buttonTarget];
+        }
         if (selector === '*') return [hostWithShadow];
         return [];
       },
@@ -165,6 +269,29 @@ describe('@openelement/router/lit — T2 DSD SSR adapter', () => {
 
     expect(hydrateLitElements('wa-badge', fakeRoot)).toBe(2);
     expect(removed).toEqual(['outer', 'inner']);
-    expect(hydrateLitTags(['wa-badge'], fakeRoot)).toBe(2);
+
+    removed.length = 0;
+    expect(hydrateLitTags(['wa-badge', 'wa-button'], fakeRoot)).toBe(3);
+    expect(removed).toEqual(['outer', 'btn', 'inner']);
+    expect(hydrateLitTags([], fakeRoot)).toBe(0);
+
+    // Matches root itself when host element is passed directly.
+    removed.length = 0;
+    const selfRoot = {
+      ...makeEl('self', 'wa-badge[defer-hydration]'),
+      querySelectorAll: () => [],
+    } as unknown as ParentNode;
+    expect(hydrateLitElements('wa-badge', selfRoot)).toBe(1);
+    expect(removed).toEqual(['self']);
+
+    // whenLitDefined resolves against already-registered tag.
+    removed.length = 0;
+    expect(await whenLitDefined('oe-lit-t2-probe', selfRoot)).toBe(0);
+    const definedCount = await whenLitDefined('oe-lit-t2-probe', {
+      ...makeEl('probe-self', 'oe-lit-t2-probe[defer-hydration]'),
+      querySelectorAll: () => [],
+    } as unknown as ParentNode);
+    expect(definedCount).toBe(1);
+    expect(removed).toEqual(['probe-self']);
   });
 });

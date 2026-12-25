@@ -43,7 +43,7 @@ const serverEntry = existsSync(join(ROOT, 'server/index.js'))
   ? await importRequestTimeServer(join(ROOT, 'server/index.js'))
   : null;
 
-createServer((nodeRequest, nodeResponse) => {
+const httpServer = createServer((nodeRequest, nodeResponse) => {
   void (async () => {
     try {
       const url = new URL(
@@ -84,3 +84,10 @@ createServer((nodeRequest, nodeResponse) => {
 }).listen(PORT, '127.0.0.1', () => {
   console.log(`base-path fixture server -> http://127.0.0.1:${PORT}${BASE} (root: ${ROOT})`);
 });
+
+const shutdown = () => {
+  httpServer.closeAllConnections();
+  httpServer.close(() => process.exit(0));
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

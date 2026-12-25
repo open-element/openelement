@@ -15,7 +15,9 @@
  *   caller provides an explicit `fallback` string (in which case the result
  *   reports `tier: 'T0'` and `fallbackReason` — never silent degradation).
  */
-import { trustedHtml, type TrustedHtml } from '@openelement/element';
+import type { TrustedHtml } from '@openelement/element/html';
+import { isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
+import { unsafeUrlSchemeAttribute } from '@openelement/protocol/stream-frame-policy';
 
 /** Web Component admission tier achieved by a Lit SSR render call. */
 export type LitSsrTier = 'T2' | 'T0';
@@ -125,6 +127,42 @@ const VALID_ATTR_NAME = /^[a-zA-Z_:][a-zA-Z0-9._:-]*$/;
 
 let cachedRuntimePromise: Promise<LitSsrRuntime> | undefined;
 let cachedRuntime: LitSsrRuntime | undefined;
+let cachedTrustedHtmlPromise: Promise<(html: string) => TrustedHtml> | undefined;
+let cachedTrustedHtml: ((html: string) => TrustedHtml) | undefined;
+
+function loadTrustedHtml(): Promise<(html: string) => TrustedHtml> {
+  if (cachedTrustedHtml) return Promise.resolve(cachedTrustedHtml);
+  if (!cachedTrustedHtmlPromise) {
+    cachedTrustedHtmlPromise = (
+      import('@openelement/element/html') as Promise<{
+        trustedHtml: (html: string) => TrustedHtml;
+      }>
+    )
+      .then((mod) => {
+        cachedTrustedHtml = mod.trustedHtml;
+        return mod.trustedHtml;
+      })
+      .catch((error) => {
+        cachedTrustedHtmlPromise = undefined;
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `[openElement] @openelement/router/lit: *TrustedHtml helpers require optional peer "@openelement/element". ` +
+            `Install "@openelement/element" or use renderLitSsr() / renderElement() for raw HTML strings. (${detail})`,
+          { cause: error },
+        );
+      });
+  }
+  return cachedTrustedHtmlPromise;
+}
+
+function requireTrustedHtmlSync(html: string): TrustedHtml {
+  if (!cachedTrustedHtml) {
+    throw new Error(
+      '[openElement] @openelement/router/lit: *TrustedHtmlSync requires calling `await adapter.preload(...)` first (with optional peer "@openelement/element" installed).',
+    );
+  }
+  return cachedTrustedHtml(html);
+}
 
 function loadDefaultRuntime(): Promise<LitSsrRuntime> {
   if (!cachedRuntimePromise) {
@@ -175,6 +213,21 @@ function escapeAttrValue(value: string): string {
     .replaceAll('>', '&gt;');
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function isSafeExternalStyleHref(href: string): boolean {
+  const trimmed = href.trim();
+  if (trimmed.length === 0) return false;
+  if (hasControlChar(trimmed)) return false;
+  return !unsafeUrlSchemeAttribute('href', trimmed);
+}
+
 function serializeElementMarkup(tag: string, attrs?: LitElementAttributes, innerHtml = ''): string {
   if (!tag.includes('-') || !VALID_CUSTOM_ELEMENT_TAG.test(tag)) {
     throw new Error(
@@ -185,15 +238,21 @@ function serializeElementMarkup(tag: string, attrs?: LitElementAttributes, inner
   if (attrs) {
     for (const [name, value] of Object.entries(attrs)) {
       if (value === undefined || value === null || value === false) continue;
-      if (!VALID_ATTR_NAME.test(name)) {
+      if (!VALID_ATTR_NAME.test(name) || !isSafeAttributeName(name)) {
         throw new Error(
-          `[openElement] @openelement/router/lit: invalid attribute name "${name}" on <${tag}>.`,
+          `[openElement] @openelement/router/lit: invalid or unsafe attribute name "${name}" on <${tag}>.`,
         );
       }
       if (value === true) {
         parts.push(name);
       } else {
-        parts.push(`${name}="${escapeAttrValue(String(value))}"`);
+        const stringValue = String(value);
+        if (unsafeUrlSchemeAttribute(name, stringValue)) {
+          throw new Error(
+            `[openElement] @openelement/router/lit: unsafe URL scheme in attribute "${name}" on <${tag}>.`,
+          );
+        }
+        parts.push(`${name}="${escapeAttrValue(stringValue)}"`);
       }
     }
   }
@@ -207,30 +266,180 @@ function trimOuterLitMarkers(markup: string): string {
     .replace(/<!--\/lit-part-->\s*$/, '');
 }
 
+const COMPACT_CSS_CACHE_LIMIT = 128;
+const compactCssCache = new Map<string, string>();
+
+/**
+ * Lexer-safe CSS compactor: strips comments and redundant whitespace outside
+ * strings while preserving descendant combinators before `:` / `::` (e.g.
+ * `.card :is(a, button)`, `.card ::slotted(span)`) and custom-property space
+ * toggles (`--x: ;`).
+ */
 function compactStyleText(css: string): string {
-  return css
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\s*\n\s*/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/\s*([{}:;,>~])\s*/g, '$1')
-    .replace(/;}/g, '}')
-    .trim();
+  const cached = compactCssCache.get(css);
+  if (cached !== undefined) return cached;
+
+  let out = '';
+  const len = css.length;
+  let i = 0;
+  let pendingSpace = false;
+
+  const lastChar = () => (out.length > 0 ? out[out.length - 1] : '');
+
+  while (i < len) {
+    const ch = css[i]!;
+
+    // Quoted strings: copy verbatim including escapes.
+    if (ch === '"' || ch === "'") {
+      if (pendingSpace) {
+        const prev = lastChar();
+        if (prev && !'{};,:>~('.includes(prev)) out += ' ';
+        pendingSpace = false;
+      }
+      const quote = ch;
+      out += ch;
+      i++;
+      while (i < len) {
+        const c = css[i]!;
+        out += c;
+        i++;
+        if (c === '\\' && i < len) {
+          out += css[i]!;
+          i++;
+          continue;
+        }
+        if (c === quote) break;
+      }
+      continue;
+    }
+
+    // Block comments outside strings: strip.
+    if (ch === '/' && i + 1 < len && css[i + 1] === '*') {
+      i += 2;
+      while (i < len && !(css[i] === '*' && i + 1 < len && css[i + 1] === '/')) {
+        i++;
+      }
+      if (i < len) i += 2;
+      pendingSpace = true;
+      continue;
+    }
+
+    // Whitespace runs.
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f') {
+      pendingSpace = true;
+      i++;
+      continue;
+    }
+
+    // Drop trailing semicolon before `}`.
+    if (ch === '}' && lastChar() === ';') {
+      out = out.slice(0, -1);
+      pendingSpace = false;
+      out += '}';
+      i++;
+      continue;
+    }
+
+    // Flush a single space only when syntactically needed.
+    // Crucially: NEVER strip space BEFORE `:` (preserves `.a :is(b)` and `.a ::slotted(b)`),
+    // and preserve `--prop: ;` custom-property space toggles.
+    if (pendingSpace) {
+      const prev = lastChar();
+      if (ch === ':') {
+        if (prev && !'{};,('.includes(prev)) out += ' ';
+      } else if (ch === ';' || ch === '}') {
+        if (prev === ':') out += ' ';
+      } else if ('{,>~)'.includes(ch)) {
+        // Safe to omit space before `{`, `,`, `>`, `~`, `)`.
+      } else if (prev && !'{};,:>~('.includes(prev)) {
+        out += ' ';
+      }
+      pendingSpace = false;
+    }
+
+    out += ch;
+    i++;
+  }
+
+  const result = out.trim();
+  if (compactCssCache.size >= COMPACT_CSS_CACHE_LIMIT) {
+    compactCssCache.clear();
+  }
+  compactCssCache.set(css, result);
+  return result;
 }
 
+const DSD_TEMPLATE_OPEN_RE = /<template\b[^>]*\bshadowrootmode\s*=/gi;
+
+/**
+ * Rewrite `<style>...</style>` blocks strictly inside Declarative Shadow DOM
+ * `<template shadowrootmode=...>` regions, leaving light-DOM slot content intact.
+ */
 function transformDsdStyles(
   markup: string,
   minifyStyles: boolean,
   externalStyleHref?: (css: string) => string,
 ): string {
   if (!minifyStyles && !externalStyleHref) return markup;
-  return markup.replace(/<style>([\s\S]*?)<\/style>/g, (_full, css: string) => {
-    const processed = minifyStyles ? compactStyleText(css) : css;
-    if (externalStyleHref) {
-      const href = externalStyleHref(processed);
-      return `<link rel="stylesheet" href="${escapeAttrValue(href)}">`;
+  if (!markup.includes('<style>') || !markup.includes('shadowrootmode=')) return markup;
+
+  const rewriteSegment = (segment: string): string =>
+    segment.replace(/<style>([\s\S]*?)<\/style>/g, (_full, css: string) => {
+      const processed = minifyStyles ? compactStyleText(css) : css;
+      if (externalStyleHref) {
+        const href = externalStyleHref(processed);
+        if (!isSafeExternalStyleHref(href)) {
+          throw new Error(
+            `[openElement] @openelement/router/lit: externalStyleHref returned an unsafe URL ${JSON.stringify(href)}.`,
+          );
+        }
+        return `<link rel="stylesheet" href="${escapeAttrValue(href)}">`;
+      }
+      return `<style>${processed}</style>`;
+    });
+
+  let out = '';
+  let cursor = 0;
+  DSD_TEMPLATE_OPEN_RE.lastIndex = 0;
+
+  while (true) {
+    const match = DSD_TEMPLATE_OPEN_RE.exec(markup);
+    if (!match) break;
+    const openStart = match.index;
+    if (openStart < cursor) continue;
+    const openEnd = markup.indexOf('>', openStart);
+    if (openEnd === -1) break;
+
+    // Find matching </template> accounting for nested <template> tags.
+    let depth = 1;
+    const scan = openEnd + 1;
+    let closeStart = -1;
+    let closeEnd = -1;
+    const tagRe = /<(\/?)template\b[^>]*>/gi;
+    tagRe.lastIndex = scan;
+    while (depth > 0) {
+      const tagMatch = tagRe.exec(markup);
+      if (!tagMatch) break;
+      if (tagMatch[1] === '/') {
+        depth--;
+        if (depth === 0) {
+          closeStart = tagMatch.index;
+          closeEnd = tagMatch.index + tagMatch[0].length;
+        }
+      } else {
+        depth++;
+      }
     }
-    return `<style>${processed}</style>`;
-  });
+    if (closeStart === -1) break;
+
+    out += markup.slice(cursor, openEnd + 1);
+    out += rewriteSegment(markup.slice(openEnd + 1, closeStart));
+    out += markup.slice(closeStart, closeEnd);
+    cursor = closeEnd;
+    DSD_TEMPLATE_OPEN_RE.lastIndex = closeEnd;
+  }
+
+  return cursor === 0 ? markup : out + markup.slice(cursor);
 }
 
 function finalizeLitHtml(
@@ -329,8 +538,8 @@ export async function renderLitTrustedHtml(
   template: unknown,
   options: LitSsrOptions = {},
 ): Promise<TrustedHtml> {
-  const result = await renderLitSsr(template, options);
-  return trustedHtml(result.html);
+  const [result, brand] = await Promise.all([renderLitSsr(template, options), loadTrustedHtml()]);
+  return brand(result.html);
 }
 
 /**
@@ -342,9 +551,11 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
 
   const preload = async (loaders: readonly (() => Promise<unknown>)[]): Promise<void> => {
     // Ensure @lit-labs/ssr (and its SSR DOM shim) loads before element modules evaluate.
-    if (!defaults.runtime) {
-      await loadDefaultRuntime();
-    }
+    // Also opportunistically warm optional @openelement/element/html for sync *TrustedHtml helpers.
+    await Promise.all([
+      defaults.runtime ? Promise.resolve() : loadDefaultRuntime(),
+      loadTrustedHtml().catch(() => undefined),
+    ]);
     await Promise.all(
       loaders.map((loader) => {
         if (preloaded.has(loader)) return Promise.resolve();
@@ -385,7 +596,7 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
     renderLitTrustedHtml(template, mergeOptions(options));
 
   const renderTrustedHtmlSync = (template: unknown, options?: LitSsrOptions): TrustedHtml =>
-    trustedHtml(renderSync(template, options).html);
+    requireTrustedHtmlSync(renderSync(template, options).html);
 
   const renderElement = async (
     tag: string,
@@ -394,10 +605,7 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
     options?: LitSsrOptions,
   ): Promise<LitSsrResult> => {
     const rawMarkup = serializeElementMarkup(tag, attrs, innerHtml);
-    const merged = mergeOptions({
-      fallback: options?.fallback ?? defaults.fallback,
-      ...options,
-    });
+    const merged = mergeOptions(options);
     try {
       const engine = merged.runtime ?? (await loadDefaultRuntime());
       if (!engine.unsafeHTML) {
@@ -411,9 +619,8 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      const fallbackHtml = merged.fallback ?? rawMarkup;
       if (merged.fallback !== undefined) {
-        return { html: fallbackHtml, tier: 'T0', fallbackReason: reason };
+        return { html: merged.fallback, tier: 'T0', fallbackReason: reason };
       }
       throw error;
     }
@@ -426,10 +633,7 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
     options?: LitSsrOptions,
   ): LitSsrResult => {
     const rawMarkup = serializeElementMarkup(tag, attrs, innerHtml);
-    const merged = mergeOptions({
-      fallback: options?.fallback ?? defaults.fallback,
-      ...options,
-    });
+    const merged = mergeOptions(options);
     try {
       const engine = merged.runtime ?? cachedRuntime;
       if (!engine?.unsafeHTML) {
@@ -443,9 +647,8 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      const fallbackHtml = merged.fallback ?? rawMarkup;
       if (merged.fallback !== undefined) {
-        return { html: fallbackHtml, tier: 'T0', fallbackReason: reason };
+        return { html: merged.fallback, tier: 'T0', fallbackReason: reason };
       }
       throw error;
     }
@@ -457,8 +660,11 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
     innerHtml = '',
     options?: LitSsrOptions,
   ): Promise<TrustedHtml> => {
-    const result = await renderElement(tag, attrs, innerHtml, options);
-    return trustedHtml(result.html);
+    const [result, brand] = await Promise.all([
+      renderElement(tag, attrs, innerHtml, options),
+      loadTrustedHtml(),
+    ]);
+    return brand(result.html);
   };
 
   const renderElementTrustedHtmlSync = (
@@ -466,7 +672,7 @@ export function createLitSsrAdapter(defaults: LitSsrOptions = {}): LitSsrAdapter
     attrs?: LitElementAttributes,
     innerHtml = '',
     options?: LitSsrOptions,
-  ): TrustedHtml => trustedHtml(renderElementSync(tag, attrs, innerHtml, options).html);
+  ): TrustedHtml => requireTrustedHtmlSync(renderElementSync(tag, attrs, innerHtml, options).html);
 
   return {
     preload,

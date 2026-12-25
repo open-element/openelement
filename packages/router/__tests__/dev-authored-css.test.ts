@@ -326,6 +326,8 @@ beforeAll(() => {
 
 afterAll(async () => {
   try {
+    for (const browser of browsers.values()) await browser.close();
+    browsers.clear();
     await Promise.all([rootHandle?.close(), subpathHandle?.close()]);
   } finally {
     vi.unstubAllEnvs();
@@ -709,27 +711,20 @@ for (const [name, engine] of ENGINE_FACTORIES) {
   });
 }
 
-test('light and shadow CSS edits update the same base deployment in every engine', async () => {
-  await rootHandle?.close();
-  rootHandle = undefined;
-  const handle = await subpathDev();
-  const sessions: Array<{
-    name: string;
-    page: Page;
-    documentSheets: number;
-    shadowSheets: number;
-  }> = [];
-  const contexts: BrowserContext[] = [];
-  const cardCss = readFileSync(CARD_CSS_PATH, 'utf8');
-  const lightCss = readFileSync(LIGHT_CARD_CSS_PATH, 'utf8');
-  // A rounded performance.timeOrigin can drift within a single document.
-  const sameDocument = () =>
-    (window as Window & { __devCssDocument?: Document }).__devCssDocument === document;
-  try {
-    for (const [name, engine] of ENGINE_FACTORIES) {
-      const browser = await browserFor(name, engine);
-      const { context, page, served, failed } = await openPages(browser, handle.base);
-      contexts.push(context);
+test.each(ENGINE_FACTORIES)(
+  '[%s] light and shadow CSS edits update the same base deployment',
+  async (name, engine) => {
+    await rootHandle?.close();
+    rootHandle = undefined;
+    const handle = await subpathDev();
+    const cardCss = readFileSync(CARD_CSS_PATH, 'utf8');
+    const lightCss = readFileSync(LIGHT_CARD_CSS_PATH, 'utf8');
+    // A rounded performance.timeOrigin can drift within a single document.
+    const sameDocument = () =>
+      (window as Window & { __devCssDocument?: Document }).__devCssDocument === document;
+    const browser = await browserFor(name, engine);
+    const { context, page, served, failed } = await openPages(browser, handle.base);
+    try {
       const before = await readPageState(page);
       const styles = await page.evaluate(() => {
         const card = document.querySelector('dev-css-card');
@@ -745,12 +740,6 @@ test('light and shadow CSS edits update the same base deployment in every engine
           lightMargin: getComputedStyle(document.querySelector('.light-card')!).marginTop,
           pagePadding: getComputedStyle(document.getElementById('dev-css-page')!).paddingTop,
         };
-      });
-      sessions.push({
-        name,
-        page,
-        documentSheets: before.documentSheets,
-        shadowSheets: before.shadowSheets,
       });
       expect(before.shadowColor).toBe('rgb(11, 22, 33)');
       expect(before.lightColor).toBe('rgb(0, 0, 200)');
@@ -772,15 +761,13 @@ test('light and shadow CSS edits update the same base deployment in every engine
       expect(served.size, `${name}: the client module graph requested resources`).toBeGreaterThan(
         10,
       );
-    }
 
-    handle.hotPayloads.length = 0;
-    writeFileSync(
-      LIGHT_CARD_CSS_PATH,
-      lightCss.replace('rgb(0, 0, 200)', 'rgb(7, 70, 70)'),
-      'utf8',
-    );
-    for (const { name, page, documentSheets } of sessions) {
+      handle.hotPayloads.length = 0;
+      writeFileSync(
+        LIGHT_CARD_CSS_PATH,
+        lightCss.replace('rgb(0, 0, 200)', 'rgb(7, 70, 70)'),
+        'utf8',
+      );
       await page.waitForFunction(
         () => {
           const section = document.querySelector('.light-card');
@@ -792,13 +779,11 @@ test('light and shadow CSS edits update the same base deployment in every engine
       const afterLight = await readPageState(page);
       expect(afterLight.runtimeNodes, `${name}: the light edit creates no node`).toBe(0);
       expect(afterLight.documentSheets, `${name}: the light edit preserves the sheet count`).toBe(
-        documentSheets,
+        before.documentSheets,
       );
       expect(await page.evaluate(sameDocument), `${name}: light edit`).toBe(true);
-    }
 
-    writeFileSync(CARD_CSS_PATH, cardCss.replace('rgb(11, 22, 33)', 'rgb(77, 88, 99)'), 'utf8');
-    for (const { name, page, shadowSheets } of sessions) {
+      writeFileSync(CARD_CSS_PATH, cardCss.replace('rgb(11, 22, 33)', 'rgb(77, 88, 99)'), 'utf8');
       await page.waitForFunction(
         () => {
           const article = document
@@ -844,29 +829,29 @@ test('light and shadow CSS edits update the same base deployment in every engine
       ).toBe(true);
       expect(after.runtimeNodes, name + ': ' + 'the update created no node').toEqual(0);
       expect(after.shadowSheets, `${name}: the shadow edit preserves the sheet count`).toBe(
-        shadowSheets,
+        before.shadowSheets,
       );
       expect(divergence.sameSheet, `${name}: the update refilled the same sheet object`).toBe(true);
       expect(after.letterSpacing, 'the rest of the sheet is intact').toBe('3px');
-    }
-    const updatedDocument = await fetchDocument(handle);
-    const href = await cardResourceUrl(handle, updatedDocument);
-    const resource = await fetchResource(handle, href);
-    expect(resource.body).toContain('rgb(77, 88, 99)');
-    expect(handle.hotPayloads.filter((payload) => payload.type === 'full-reload')).toEqual([]);
-    expect(handle.hotPayloads).toContainEqual({
-      type: 'custom',
-      event: expect.stringMatching(/^oe:sheet:[a-f0-9]{16}$/),
-    });
-  } finally {
-    try {
-      await Promise.all(contexts.map((context) => context.close()));
+      const updatedDocument = await fetchDocument(handle);
+      const href = await cardResourceUrl(handle, updatedDocument);
+      const resource = await fetchResource(handle, href);
+      expect(resource.body).toContain('rgb(77, 88, 99)');
+      expect(handle.hotPayloads.filter((payload) => payload.type === 'full-reload')).toEqual([]);
+      expect(handle.hotPayloads).toContainEqual({
+        type: 'custom',
+        event: expect.stringMatching(/^oe:sheet:[a-f0-9]{16}$/),
+      });
     } finally {
-      writeFileSync(CARD_CSS_PATH, cardCss, 'utf8');
-      writeFileSync(LIGHT_CARD_CSS_PATH, lightCss, 'utf8');
+      try {
+        await context.close();
+      } finally {
+        writeFileSync(CARD_CSS_PATH, cardCss, 'utf8');
+        writeFileSync(LIGHT_CARD_CSS_PATH, lightCss, 'utf8');
+      }
     }
-  }
-});
+  },
+);
 
 test('page text edits preserve islands, focus and input under a non-root base', async () => {
   const handle = await subpathDev();
@@ -991,7 +976,8 @@ test.each(['server.ts', 'islands/dev-css-card.tsx'])(
     const handle = await subpathDev();
     const path = join(FIXTURE_DIR, 'app', file);
     const original = readFileSync(path, 'utf8');
-    const page = await (await browserFor('chromium', chromium)).newPage();
+    const context = await (await browserFor('chromium', chromium)).newContext();
+    const page = await context.newPage();
     try {
       writeFileSync(path, original + "\nconst secret = 'private-value'; export const broken = ;");
       const url = handle.base + '/';
@@ -1012,12 +998,8 @@ test.each(['server.ts', 'islands/dev-css-card.tsx'])(
       });
       expect(await page.locator('#unrelated').textContent()).toBe('unrelated document text');
     } finally {
-      await page.close();
+      await context.close();
       if (readFileSync(path, 'utf8') !== original) writeFileSync(path, original);
     }
   },
 );
-
-afterAll(async () => {
-  for (const browser of browsers.values()) await browser.close();
-});
