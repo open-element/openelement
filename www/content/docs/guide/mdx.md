@@ -18,7 +18,9 @@ Oros compiles your content directory (`oros content`) into structured data modul
 
 ## Components
 
-Keeping content compilation in Oros gives Markdown and MDX pages full authoring capabilities (GFM tables, Shiki highlighting, Markdoc schemas, MDX components and frontmatter validation) without pulling Markdown parsers into `@openelement/router`.
+Keeping content compilation in Oros gives Markdown, Markdoc, and MDX pages full authoring capabilities (GFM tables, Shiki highlighting, Markdoc schemas, React-free native Web Components MDX, and frontmatter validation) without pulling Markdown parsers into `@openelement/router`.
+
+Starting with `@openelement/oros@0.2.0`, `.mdx` compiles by default through Oros's zero-React HTML/Web Components JSX runtime (no `react` or `react-dom` required; pass `mdx: { renderer: 'react' }` only if you need legacy React MDX components). Declare `islands` (`@openelement/oros/islands`) to render Lit, Web Awesome, or compiled Element custom elements into Declarative Shadow DOM at build time while keeping pages without those tags at **0 B** extra client JS/CSS. `oros manual` automatically strips `<template shadowrootmode>` boilerplate so `agent-docs.json` preserves clean Light DOM text.
 
 Sites that need custom content schemas keep the pipeline site-owned: a collection generator (such as `oros content`) compiles Markdown, Markdoc or MDX into first-party trusted HTML and metadata, and a compiled `.tsx` route receives the result through its props while composing interactive OpenElement islands around it.
 

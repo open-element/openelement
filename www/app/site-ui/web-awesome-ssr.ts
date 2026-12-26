@@ -7,14 +7,15 @@
  * via `www/app/islands/wa-*.ts`.
  */
 import { trustedHtml, type TrustedHtml } from '@openelement/element/html';
+import type { OrosIslandDefinition } from '@openelement/oros/islands';
 import { createLitSsrAdapter } from '@openelement/router/lit';
+
+export const WEB_AWESOME_TAGS = ['wa-badge', 'wa-callout', 'wa-button'] as const;
 
 const waSsr = createLitSsrAdapter({
   deferHydration: true,
   trimOuterMarkers: true,
-  // All Web Awesome components externalize styles via `/wa-*.css`, so skip
-  // per-render CSS compaction work.
-  minifyStyles: false,
+  minifyStyles: true,
   requireDsd: true,
 });
 
@@ -23,6 +24,51 @@ await waSsr.preload([
   () => import('@awesome.me/webawesome/dist/components/callout/callout.js'),
   () => import('@awesome.me/webawesome/dist/components/button/button.js'),
 ]);
+
+/**
+ * Extract minified Declarative Shadow DOM stylesheets for every preloaded
+ * Web Awesome component once at content-generation time (single source of truth
+ * shared with `www/tools/site-content-data.ts`).
+ */
+export function extractWebAwesomeStyles(): Map<string, string> {
+  const styles = new Map<string, string>();
+  for (const tag of WEB_AWESOME_TAGS) {
+    let extractedCss = '';
+    waSsr.renderElementSync(tag, {}, '', {
+      externalStyleHref(css) {
+        extractedCss = css;
+        return `/${tag}.css`;
+      },
+    });
+    if (!extractedCss) {
+      throw new Error(`web-awesome-ssr: expected DSD CSS for <${tag}>`);
+    }
+    styles.set(tag, extractedCss);
+  }
+  return styles;
+}
+
+/** Oros 0.2.0 heterogeneous island definitions for Web Awesome T2 DSD SSR inside docs. */
+export const webAwesomeOrosIslands: readonly OrosIslandDefinition[] = [
+  {
+    tag: 'wa-badge',
+    stylesheet: '/wa-badge.css',
+    render: (attrs, innerHtml) =>
+      waSsr.renderElementSync('wa-badge', attrs, innerHtml, {
+        deferHydration: false,
+        externalStyleHref: () => '/wa-badge.css',
+      }).html,
+  },
+  {
+    tag: 'wa-callout',
+    stylesheet: '/wa-callout.css',
+    render: (attrs, innerHtml) =>
+      waSsr.renderElementSync('wa-callout', attrs, innerHtml, {
+        deferHydration: false,
+        externalStyleHref: () => '/wa-callout.css',
+      }).html,
+  },
+];
 
 function escapeHtml(text: string): string {
   return text
