@@ -18,8 +18,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { createClassCandidateRegistry } from '@openelement/compiler';
+import { createClassCandidateRegistry, stableModuleId } from '@openelement/compiler';
 import { collectShadowClassCandidates } from '../src/vite/internal/collect-shadow-candidates.ts';
+import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
+import { serverRenderedStyleEdgesPlugin } from '../src/vite/internal/style-assets-server-edges.ts';
 
 const SCRATCH_ROOTS: string[] = [];
 
@@ -130,4 +132,50 @@ test('a specifier that does not resolve is skipped, not fatal', async () => {
   });
   expect(contributed).toBe(0);
   expect(candidates.all()).toEqual([]);
+});
+
+test('serverRenderedStyleEdgesPlugin collects shadow utilities for a styleless convention island without explicit tag', async () => {
+  const root = await scratchRoot({
+    'app/islands/open-counter.tsx': `import { defineIslandConfig } from '@openelement/router';
+
+export const openElement = defineIslandConfig({
+  root: 'shadow',
+  hydrate: 'visible',
+  ssr: true,
+});
+
+export default function OpenCounter() {
+  return <output class="sr-only">0</output>;
+}
+`,
+  });
+  const islandFile = join(root, 'app', 'islands', 'open-counter.tsx');
+  const candidates = createClassCandidateRegistry();
+  const plugin = serverRenderedStyleEdgesPlugin(
+    {},
+    { files: [islandFile], specifiers: [] },
+    { emit: async () => {} } as never,
+    candidates,
+    [],
+    'auto',
+    [],
+    () => null,
+    () => null,
+    undefined,
+    undefined,
+    createGeneratedElementSiteResolver('app/islands'),
+  );
+  (plugin.configResolved as unknown as (config: unknown) => void)({
+    root,
+    environments: {},
+  });
+  await (plugin.buildStart as unknown as (this: unknown) => Promise<void>).call({
+    resolve: () => Promise.resolve(null),
+    info: () => {},
+    warn: () => {},
+  });
+
+  const moduleId = stableModuleId(islandFile, root);
+  expect(candidates.forModule(moduleId)).toContain('sr-only');
+  expect(candidates.allShadow()).toContain('sr-only');
 });
