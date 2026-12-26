@@ -1,5 +1,19 @@
 # Oros by openElement
 
+## 0.2.1
+
+Adds lightweight personal-site and blog primitives with zero new dependencies:
+
+- **Timeline & RSS (`date`, `tags`, `draft`, `feed`)**: Dated pages support
+  `date` (`YYYY-MM-DD`), `tags`, and `draft: true` filtering; enable
+  `feed: true` (with `origin`) to emit an RSS 2.0 `rss.xml` and `<link rel="alternate">`.
+- **Personal-site layouts & top navigation**: Optional `nav` links in the site
+  header, single-column `layout: post` (with `<time>` and tag chips), and
+  `layout: list` (automatic reverse-chronological post feed).
+- **Social metadata**: Frontmatter `image` / `cover` emits Open Graph
+  (`og:title`, `og:description`, `og:type`, `og:url`, `og:image`) and
+  `twitter:card` meta tags.
+
 ## 0.2.0
 
 Oros adds first-party heterogeneous Web Components support, React-free native

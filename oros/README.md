@@ -127,12 +127,18 @@ function can return `{ xml, robots }`, and `headers(files)` can return
 the host's cache rules. Set `pages: true` under `application` to place
 the verified static snapshot in `dist` for Cloudflare Pages.
 
-## Give the site a home page
+## Give the site a home page or blog
 
 Set `layout: home` in the front matter of `docs/index.md` to hide the
-sidebar, outline and adjacent chapter links. Use Markdown links in the
-page body to lead readers to a guide. Without this field the index keeps
-the same layout as other chapters.
+sidebar, outline and adjacent chapter links. For personal sites and blogs:
+
+- Configure top-level links with `nav: [{ label: 'Posts', href: '/posts.html' }]`.
+- Set `layout: post`, `date: '2026-12-26'`, `tags: ['web']`, `image: '/cover.png'`,
+  or `draft: true` in article front matter for single-column reading, social
+  meta tags (`og:*` / `twitter:card`), and draft exclusion.
+- Set `layout: list` (and optional `collection: '/posts/'`) on an index page to
+  render a reverse-chronological feed of dated posts with zero client JS.
+- Enable `feed: true` (with `origin`) to emit `rss.xml` and link it in `<head>`.
 
 Language links preserve the current section when the heading IDs match.
 Set `alignedSections: true` only if translators keep sections in the same

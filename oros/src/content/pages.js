@@ -120,7 +120,35 @@ export function pages(entries, extension = '.html', options = {}) {
         navLabel,
         locale,
         translationKey,
+        date: rawDate,
+        tags: rawTags,
+        draft: rawDraft,
+        image: rawImage,
+        cover: rawCover,
+        collection,
       } = first;
+      let date;
+      if (rawDate !== undefined) {
+        const iso =
+          rawDate instanceof Date
+            ? rawDate.toISOString().slice(0, 10)
+            : typeof rawDate === 'string'
+              ? rawDate.trim()
+              : '';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(iso + 'T00:00:00Z'))) {
+          throw Error(`${path}: invalid frontmatter date ${JSON.stringify(rawDate)}`);
+        }
+        date = iso;
+      }
+      const tags = Array.isArray(rawTags)
+        ? [...new Set(rawTags.map((tag) => String(tag).trim()).filter(Boolean))]
+        : undefined;
+      const image =
+        typeof rawImage === 'string' && rawImage.trim()
+          ? rawImage.trim()
+          : typeof rawCover === 'string' && rawCover.trim()
+            ? rawCover.trim()
+            : undefined;
       return {
         path,
         lang,
@@ -137,6 +165,11 @@ export function pages(entries, extension = '.html', options = {}) {
           navLabel,
           locale,
           translationKey,
+          date,
+          tags,
+          draft: rawDraft === true,
+          image,
+          collection: typeof collection === 'string' ? collection : undefined,
         },
       };
     });

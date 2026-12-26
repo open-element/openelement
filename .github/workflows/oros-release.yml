@@ -183,4 +183,11 @@ jobs:
           assert.equal(installed.integrity, process.env.EXPECTED_INTEGRITY);
           JS
           npm ci --ignore-scripts --no-audit --no-fund
-          npm audit signatures
+          for delay in 0 10 20 30; do
+            sleep "$delay"
+            if npm audit signatures; then
+              exit 0
+            fi
+          done
+          echo '::error::npm audit signatures failed after retries.'
+          exit 1

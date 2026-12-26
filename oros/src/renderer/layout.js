@@ -1,6 +1,7 @@
 import { sitemapXml } from '../application/sitemap.ts';
+import { rssXml } from '../application/feed.ts';
 import { checkOutput, emit } from '../output.js';
-import { trustedHtml, wrapInDocument } from '@openelement/element/html';
+import { escapeAttr, trustedHtml, wrapInDocument } from '@openelement/element/html';
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -13,6 +14,13 @@ import {
   Skip,
   Header,
   Brand,
+  TopNav,
+  PostDate,
+  PostTags,
+  PostMeta,
+  PostSummary,
+  PostFeedItem,
+  PostFeed,
   Languages,
   Search,
   Modal,
@@ -29,11 +37,36 @@ function canonicalUrl({ origin, cleanCanonicalUrls }, href) {
   return origin + (cleanCanonicalUrls ? cleanPath(href) : href);
 }
 
-function render(page, index, options, locale) {
+function resolveSocialImage(image, { origin, base }) {
+  if (!image) return undefined;
+  if (/^https?:\/\//.test(image)) return image;
+  if (image.startsWith('/') && !image.startsWith('//') && !image.includes('..')) {
+    return origin ? origin + image : image;
+  }
+  throw Error(
+    `Oros: invalid social image URL ${JSON.stringify(image)} (use https:// or ${base}...)`,
+  );
+}
+
+function render(page, index, options, locale, datedPosts) {
   const { title, lang, href, outline, html, hasHeading, group } = page;
-  const { title: brand, header, origin, base, stylesheet, search } = options;
+  const {
+    title: brand,
+    header,
+    origin,
+    base,
+    stylesheet,
+    search,
+    nav,
+    feedHref,
+    feedTitle,
+  } = options;
   const { t, dir, client } = locale;
-  const home = page.metadata.layout === 'home';
+  const layoutKind = page.metadata.layout;
+  const home = layoutKind === 'home';
+  const post = layoutKind === 'post';
+  const list = layoutKind === 'list';
+  const standalone = home || post || list;
   const local = index.filter((item) => item.lang === lang);
   const position = local.findIndex((item) => item.href === href);
   const translations = index.filter((item) => item.group === group);
@@ -80,6 +113,9 @@ function render(page, index, options, locale) {
     links.push({ rel: 'stylesheet', href: base + 'pagefind/pagefind-component-ui.css' });
     scripts.push({ type: 'module', src: base + 'pagefind/pagefind-component-ui.js' });
   }
+  const headExtras = feedHref
+    ? `<link rel="alternate" type="application/rss+xml" title="${escapeAttr(feedTitle ?? brand ?? 'RSS')}" href="${escapeAttr(feedHref)}">`
+    : '';
   if (origin) {
     links.push(
       { rel: 'canonical', href: canonicalUrl(options, href) },
@@ -90,9 +126,34 @@ function render(page, index, options, locale) {
       })),
     );
   }
+  const socialImage = resolveSocialImage(page.metadata.image, { origin, base });
+  const metaTags = [
+    { property: 'og:title', content: title },
+    { property: 'og:description', content: page.description },
+    { property: 'og:type', content: post ? 'article' : 'website' },
+    ...(origin ? [{ property: 'og:url', content: canonicalUrl(options, href) }] : []),
+    ...(socialImage
+      ? [
+          { property: 'og:image', content: socialImage },
+          { name: 'twitter:card', content: 'summary_large_image' },
+        ]
+      : [{ name: 'twitter:card', content: 'summary' }]),
+  ];
   // Only developer-provided header markup and the sanitized article cross the
   // trusted HTML boundary. All authored labels are escaped by Element.
   const identity = header ? header({ lang, title, href }) : Brand({ title: brand ?? '' });
+  const topNav =
+    Array.isArray(nav) && nav.length
+      ? TopNav({
+          label: t('pages'),
+          items: nav.map((item) => ({
+            label: item.label,
+            href: item.href,
+            current:
+              cleanPath(item.href) === cleanPath(href) || item.href === href ? 'page' : undefined,
+          })),
+        })
+      : '';
   const switcher =
     languages.length > 1
       ? Languages({
@@ -101,23 +162,74 @@ function render(page, index, options, locale) {
         })
       : languages.join('');
   const masthead = Header({
-    identity: hash('sha256', identity).slice(0, 16),
+    identity: hash('sha256', identity + topNav).slice(0, 16),
     content: trustedHtml(
-      [identity, search ? Search({ label: t('search') }) : '', switcher].join(''),
+      [identity, topNav, search ? Search({ label: t('search') }) : '', switcher].join(''),
     ),
   });
+  const postMetaHtml =
+    post && (page.metadata.date || page.metadata.tags?.length)
+      ? PostMeta({
+          content: trustedHtml(
+            [
+              page.metadata.date ? PostDate({ date: page.metadata.date }) : '',
+              page.metadata.tags?.length
+                ? PostTags({ tags: page.metadata.tags.map((name) => ({ name })) })
+                : '',
+            ].join(''),
+          ),
+        })
+      : '';
+  const feedItemsHtml = list
+    ? PostFeed({
+        content: trustedHtml(
+          datedPosts
+            .filter(
+              (item) =>
+                item.lang === lang &&
+                item.href !== href &&
+                (!page.metadata.collection || item.path.startsWith(page.metadata.collection)),
+            )
+            .map((item) =>
+              PostFeedItem({
+                href: item.href,
+                title: item.title,
+                meta: trustedHtml(
+                  [
+                    item.metadata.date ? PostDate({ date: item.metadata.date }) : '',
+                    item.description ? PostSummary({ text: item.description }) : '',
+                    item.metadata.tags?.length
+                      ? PostTags({ tags: item.metadata.tags.map((name) => ({ name })) })
+                      : '',
+                  ].join(''),
+                ),
+              }),
+            )
+            .join(''),
+        ),
+      })
+    : '';
+  const articleLayoutClass = home
+    ? 'oros-home'
+    : post
+      ? 'oros-post'
+      : list
+        ? 'oros-list'
+        : undefined;
   const content = Layout({
     labels: client,
     content: trustedHtml(
       [
-        Chapters({
-          chapters: t('pages'),
-          pages: local.map((item) => ({
-            ...item,
-            current: item.href === href ? 'page' : undefined,
-          })),
-        }),
-        !home && outline.length
+        standalone
+          ? ''
+          : Chapters({
+              chapters: t('pages'),
+              pages: local.map((item) => ({
+                ...item,
+                current: item.href === href ? 'page' : undefined,
+              })),
+            }),
+        !standalone && outline.length
           ? Outline({
               toc: t('toc'),
               outline: outline.map((item) => ({
@@ -127,10 +239,12 @@ function render(page, index, options, locale) {
             })
           : '',
         Article({
-          layout: home ? 'oros-home' : undefined,
-          content: trustedHtml((hasHeading ? '' : Heading({ title })) + html),
+          layout: articleLayoutClass,
+          content: trustedHtml(
+            (hasHeading ? '' : Heading({ title })) + postMetaHtml + html + feedItemsHtml,
+          ),
         }),
-        home
+        home || list
           ? ''
           : Neighbors({
               neighbors: t('neighbors'),
@@ -147,8 +261,9 @@ function render(page, index, options, locale) {
   return wrapInDocument(body, {
     title: brand ? title + ' · ' + brand : title,
     lang,
-    meta: { description: page.description },
+    meta: { description: page.description, tags: metaTags },
     links,
+    headExtras,
     scripts,
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
 }
@@ -195,9 +310,27 @@ export async function writeSite(articles, options) {
     stylesheet,
     scripts = [],
     islands: rawIslands = [],
+    feed = false,
+    drafts = false,
   } = options;
   checkBase(base);
   const islands = validateIslands(rawIslands, base);
+  const feedConfig = feed
+    ? {
+        path: typeof feed === 'object' && feed.path ? feed.path : 'rss.xml',
+        title: typeof feed === 'object' && feed.title ? feed.title : (options.title ?? 'RSS'),
+        description:
+          typeof feed === 'object' && feed.description
+            ? feed.description
+            : (options.title ?? 'Latest posts'),
+      }
+    : null;
+  if (feedConfig) {
+    if (!origin) throw Error('Oros: feed requires site origin');
+    if (!/^[a-zA-Z0-9._-]+\.xml$/.test(feedConfig.path)) {
+      throw Error('Oros: invalid feed path ' + JSON.stringify(feedConfig.path));
+    }
+  }
   if (
     !Array.isArray(scripts) ||
     scripts.some(
@@ -216,7 +349,8 @@ export async function writeSite(articles, options) {
       throw Error('Oros: invalid ' + name + ' URL');
   }
   const groups = new Set();
-  const pages = articles
+  const visibleArticles = drafts ? articles : articles.filter((item) => !item.metadata.draft);
+  const pages = visibleArticles
     .map((article) => {
       const {
         path,
@@ -240,6 +374,11 @@ export async function writeSite(articles, options) {
       };
     })
     .sort((a, b) => a.order - b.order);
+  const datedPosts = pages
+    .filter((item) => typeof item.metadata.date === 'string')
+    .sort((a, b) =>
+      a.metadata.date < b.metadata.date ? 1 : a.metadata.date > b.metadata.date ? -1 : 0,
+    );
   const index = pages.map(({ href, title, lang, outline, group }) => ({
     href,
     title,
@@ -248,10 +387,17 @@ export async function writeSite(articles, options) {
     group,
   }));
   const locale = await siteLocale(options.labels);
+  const feedHref = feedConfig ? base + feedConfig.path : undefined;
   const files = new Map(
     pages.map((page) => [
       page.path.slice(1) + '.html',
-      render(page, index, { ...options, base, scripts, islands }, locale(page.lang)),
+      render(
+        page,
+        index,
+        { ...options, base, scripts, islands, feedHref, feedTitle: feedConfig?.title },
+        locale(page.lang),
+        datedPosts,
+      ),
     ]),
   );
   const state = '.oros-files.json';
@@ -264,6 +410,24 @@ export async function writeSite(articles, options) {
     files.set(
       'sitemap.xml',
       sitemapXml(index.map(({ href }) => ({ loc: canonicalUrl(options, href) }))) + '\n',
+    );
+  }
+  if (feedConfig && origin) {
+    files.set(
+      feedConfig.path,
+      rssXml({
+        title: feedConfig.title,
+        description: feedConfig.description,
+        siteUrl: origin + base,
+        feedUrl: origin + base + feedConfig.path,
+        items: datedPosts.map((item) => ({
+          title: item.title,
+          link: canonicalUrl(options, item.href),
+          description: item.description,
+          date: item.metadata.date,
+          tags: item.metadata.tags,
+        })),
+      }),
     );
   }
   files.set('articles.json', JSON.stringify(index));

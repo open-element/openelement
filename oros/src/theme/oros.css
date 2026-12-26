@@ -171,6 +171,18 @@ th { @apply bg-chrome }
 .sample pre { @apply m-0 p-4 rounded-b-lg; tab-size: 2 }
 oros-code-copy { @apply inline-flex items-center }
 oros-code-copy:not(:defined) { @apply hidden }
+.oros-layout:has(.oros-home, .oros-post, .oros-list) { @apply block max-w-3xl }
+.oros-nav { @apply flex items-center gap-4 text-sm }
+.oros-nav a { @apply text-muted no-underline hover:text-ink }
+.oros-nav a[aria-current="page"] { @apply text-ink font-medium }
+.oros-post-meta { @apply flex flex-wrap items-center gap-3 text-sm text-muted mb-6 }
+.oros-tags { @apply flex flex-wrap gap-1.5 list-none m-0 p-0 }
+.oros-tags li { @apply text-xs px-2 py-0.5 rounded-full border border-rule text-muted }
+.oros-feed-list { @apply list-none m-0 mt-8 p-0 divide-y divide-rule }
+.oros-feed-list > li { @apply py-5 flex flex-col gap-1.5 }
+.oros-feed-list > li > a { @apply text-lg font-medium text-ink no-underline hover:underline }
+.oros-feed-list > li > time { @apply text-xs text-muted }
+.oros-feed-list > li > p { @apply m-0 text-sm text-muted }
 .oros-copy {
   @apply min-w-11 min-h-10 ms-auto px-2 rounded-md text-sm;
   @apply flex items-center justify-center gap-2;
