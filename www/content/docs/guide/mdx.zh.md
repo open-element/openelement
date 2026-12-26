@@ -18,7 +18,9 @@ Oros 通过 `oros content` 将内容目录编译为结构化数据模块（包�
 
 ## 组件
 
-将内容编译交给 Oros 可以让 Markdown / MDX 页面直接使用完整的编写能力（GFM 表格、Shiki 高亮、Markdoc schema、MDX 组件与 frontmatter 校验），同时不把 Markdown 解析器带进 `@openelement/router`。
+将内容编译交给 Oros 可以让 Markdown、Markdoc 与 MDX 页面直接使用完整的编写能力（GFM 表格、Shiki 高亮、Markdoc schema、无 React 原生 Web Components MDX 与 frontmatter 校验），同时不把 Markdown 解析器带进 `@openelement/router`。
+
+从 `@openelement/oros@0.2.0` 起，`.mdx` 默认通过 Oros 内置的零 React 原生 HTML / Web Components JSX 运行时编译（无需安装 `react` 或 `react-dom`；仅在需要旧版 React MDX 组件时显式配置 `mdx: { renderer: 'react' }`）。通过 `islands`（`@openelement/oros/islands`）可在构建期把 Lit、Web Awesome 或编译态 Element 自定义元素展开为声明式 Shadow DOM，未出现对应标签的页面保持 **0 B** 额外客户端 JS/CSS；同时 `oros manual` 会自动剥离 `<template shadowrootmode>` 模板，确保 `agent-docs.json` 只保留清晰语义的 Light DOM 文本。
 
 站点自有内容模型也保持清晰分工：内容生成器（如 `oros content`）将 Markdown、Markdoc 或 MDX 编译为受信任的 HTML 与元数据，编译后的 `.tsx` 路由通过 props 接收结果，并在页面中按需组合交互式 OpenElement island。
 

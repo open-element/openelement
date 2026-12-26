@@ -10,6 +10,7 @@ import { type Article, buildArticles } from '@openelement/oros/generator';
 import { readingChromeStrings } from '../app/site-ui/chrome-strings.ts';
 import { slugifyHeadingId } from '../app/site-ui/article-body.ts';
 import { normalizeSiteHref } from '../app/site-ui/site-url.ts';
+import { webAwesomeOrosIslands } from '../app/site-ui/web-awesome-ssr.ts';
 /**
  * Fence-info aliases the authored content uses, mapped onto the grammars
  * for this site. Anything outside this table (or PLAIN_FENCE_LANGS) fails the build.
@@ -83,6 +84,7 @@ export async function renderSiteArticles(
     sectionAnchor: (lang) => readingChromeStrings(lang).sectionAnchor,
     normalizeHref: normalizeSiteHref,
     transformText,
+    islands: webAwesomeOrosIslands,
     highlight(source, lang, fallback) {
       const fence = normalizeFenceLang(lang);
       const html = PLAIN_FENCE_LANGS.has(fence)
