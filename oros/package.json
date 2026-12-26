@@ -1,6 +1,6 @@
 {
   "name": "@openelement/oros",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "homepage": "https://oros.openelement.org/",
   "engines": {
     "node": ">=24.2"

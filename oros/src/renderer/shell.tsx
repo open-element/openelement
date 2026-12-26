@@ -20,6 +20,56 @@ export function Brand(p: { title: string }) {
   );
 }
 
+export function TopNav(p: {
+  label: string;
+  items: { label: string; href: string; current?: string }[];
+}) {
+  return (
+    <nav class='oros-nav' aria-label={p.label}>
+      {p.items.map((item) => (
+        <a key={item.href} href={item.href} aria-current={item.current}>
+          {item.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+export function PostDate(p: { date: string }) {
+  return <time datetime={p.date}>{p.date}</time>;
+}
+
+export function PostTags(p: { tags: { name: string }[] }) {
+  return (
+    <ul class='oros-tags'>
+      {p.tags.map((tag) => (
+        <li key={tag.name}>{tag.name}</li>
+      ))}
+    </ul>
+  );
+}
+
+export function PostMeta(p: { content: TrustedHtml }) {
+  return <div class='oros-post-meta' innerHTML={p.content} trustedHtml />;
+}
+
+export function PostFeedItem(p: { href: string; title: string; meta: TrustedHtml }) {
+  return (
+    <li>
+      <a href={p.href}>{p.title}</a>
+      <div innerHTML={p.meta} trustedHtml />
+    </li>
+  );
+}
+
+export function PostSummary(p: { text: string }) {
+  return <p>{p.text}</p>;
+}
+
+export function PostFeed(p: { content: TrustedHtml }) {
+  return <ul class='oros-feed-list' innerHTML={p.content} trustedHtml />;
+}
+
 export function Languages(p: { label: string; content: TrustedHtml }) {
   return (
     <details class='oros-languages'>

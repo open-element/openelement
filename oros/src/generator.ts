@@ -57,6 +57,12 @@ export type SiteOptions = ArticleOptions & {
   origin?: string;
   /** Site icon URL, including the base path. */
   icon?: string;
+  /** Optional top-level navigation links rendered in the site header (ideal for personal sites and blogs). */
+  nav?: readonly { label: string; href: string }[];
+  /** Emit an RSS 2.0 feed for dated non-draft posts (requires `origin`). Defaults to `rss.xml`. */
+  feed?: boolean | { path?: string; title?: string; description?: string };
+  /** Include `draft: true` pages in the generated site. Defaults to `false`. */
+  drafts?: boolean;
   /** Use directory and extensionless URLs in canonical links, language alternates and sitemap. */
   cleanCanonicalUrls?: boolean;
   assets?: string;
