@@ -6,7 +6,7 @@ order: 1
 
 ## 安装
 
-运行 `node --version`，确认 Node.js 版本为 24.2 或更高。
+运行 `node --version`，确认 Node.js 版本为 24.2 或更高（可通过 `nvm use 24`、`fnm use 24` 或 `mise use node@24` 快速切换）。
 三条命令即可创建 `my-app`、安装依赖并启动开发服务器。
 
 ```bash

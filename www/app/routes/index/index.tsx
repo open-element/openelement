@@ -4,10 +4,12 @@ import '../../islands/open-counter.tsx';
 import '../../islands/open-copy-button.ts';
 import '../../islands/open-source-toggle.ts';
 import '../../islands/open-layer-strip.ts';
+import '../../islands/open-quote-preview.ts';
 import { BRAND, SITE_ORIGIN, siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
 import { REPOSITORY_URL } from '#site-ui/open-layout-navigation.ts';
 import { siteHref } from '#site-ui/site-url.ts';
+import { renderWaBadge, renderWaCallout } from '#site-ui/web-awesome-ssr.ts';
 import { OPENELEMENT_VERSION } from '../../data/version.ts';
 import { installCommand, homeHeroCodeHtml } from '../../data/_generated-page-code.ts';
 import {
@@ -16,12 +18,14 @@ import {
   homeKilobytes,
 } from '../../data/home-measurements.ts';
 import { homeContent, type HomeCopy } from '#site-ui/home-content.ts';
+import perfBaseline from '../../../e2e/perf-baseline.json' with { type: 'json' };
 
 interface HomeHrefs {
   glossIsland: string;
   glossDsd: string;
   glossHydration: string;
   comparison: string;
+  litInterop: string;
   start: string;
   docs: string;
   reference: string;
@@ -39,6 +43,7 @@ interface HomeMeta {
   command: string;
   hydrationValue: string;
   hydrationNote: string;
+  labValue: string;
   sourceCue: string;
 }
 
@@ -56,6 +61,8 @@ export function PageHome(props: {
   meta: HomeMeta;
   steps: HomeStep[];
   code: TrustedHtml;
+  waBadgeHtml: TrustedHtml;
+  waCalloutHtml: TrustedHtml;
 }) {
   return (
     <div class='page-home' data-pagefind-body itemscope itemtype='https://schema.org/WebSite'>
@@ -350,6 +357,11 @@ export function PageHome(props: {
               <span class='home-evidence-label'>{props.copy.evidenceHydrationLabel}</span>
               <span class='home-evidence-note'>{props.meta.hydrationNote}</span>
             </div>
+            <div class='home-evidence-cell'>
+              <span class='home-evidence-value'>{props.meta.labValue}</span>
+              <span class='home-evidence-label'>{props.copy.evidenceLabLabel}</span>
+              <span class='home-evidence-note'>{props.copy.evidenceLabNote}</span>
+            </div>
             <a class='home-evidence-cell home-evidence-link' href={props.hrefs.comparison}>
               <span class='home-evidence-value'>
                 <span class='home-evidence-link-label'>
@@ -382,6 +394,64 @@ export function PageHome(props: {
             </li>
           ))}
         </ol>
+
+        <div
+          class='home-showcase'
+          id='home-heterogeneous-demo'
+          aria-labelledby='home-showcase-title'
+        >
+          <p class='home-step-label' id='home-showcase-title'>
+            {props.copy.showcaseTitle}
+          </p>
+          <div class='home-showcase-grid'>
+            <div class='home-showcase-card'>
+              <span class='home-showcase-tag'>{props.copy.showcaseFormBadge}</span>
+              <h3>{props.copy.showcaseFormTitle}</h3>
+              <p class='home-step-description'>{props.copy.showcaseFormBody}</p>
+              <open-quote-preview
+                data-unit-price='29'
+                data-currency='$'
+                data-submitted-label={props.copy.showcaseFormSubmitted}
+              >
+                <form class='home-quote-form' method='get' action='#home-heterogeneous-demo'>
+                  <label class='home-quote-field' for='home-quote-seats'>
+                    <span>{props.copy.showcaseFormSeatsLabel}</span>
+                    <input
+                      id='home-quote-seats'
+                      name='seats'
+                      type='number'
+                      min='1'
+                      max='50'
+                      value='3'
+                      inputmode='numeric'
+                    />
+                  </label>
+                  <span class='home-quote-unit'>{props.copy.showcaseFormUnitNote}</span>
+                  <div class='home-quote-summary'>
+                    <span class='home-quote-total-label'>{props.copy.showcaseFormTotalLabel}</span>
+                    <output class='home-quote-total' data-quote-total for='home-quote-seats'>
+                      $87
+                    </output>
+                  </div>
+                  <button type='submit' class='home-quote-submit'>
+                    {props.copy.showcaseFormSubmit}
+                  </button>
+                  <span class='home-quote-status' role='status' data-quote-status></span>
+                </form>
+              </open-quote-preview>
+            </div>
+
+            <div class='home-showcase-card'>
+              <div class='home-showcase-wa-badge' innerHTML={props.waBadgeHtml} trustedHtml />
+              <h3>{props.copy.showcaseWaTitle}</h3>
+              <div class='home-showcase-wa-callout' innerHTML={props.waCalloutHtml} trustedHtml />
+              <a class='home-text-link' href={props.hrefs.litInterop}>
+                {props.copy.showcaseWaLink}
+                <span aria-hidden='true'>→</span>
+              </a>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class='home-next' id='begin' aria-labelledby='home-next-title'>
@@ -432,10 +502,22 @@ export default definePage(PageHome, {
     const { headTitle: _headTitle, steps, ...copy } = homeContent[resolved];
     const hydrationValue = homeKilobytes(HOME_COUNTER_FIGURE.rawBytes);
     const sourceLineCount = (homeHeroCodeHtml.match(/class="line"/g) ?? []).length;
+    const homeMetrics = perfBaseline.routes['/'];
+    const labValue = `${(homeMetrics.lcpMs / 1000).toFixed(2)}s · ${homeMetrics.inpMs}ms`;
     return {
       copy,
       steps: steps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
       code: trustedHtml(homeHeroCodeHtml),
+      waBadgeHtml: renderWaBadge(copy.showcaseWaBadge, {
+        variant: 'brand',
+        appearance: 'filled-outlined',
+        pill: true,
+      }),
+      waCalloutHtml: renderWaCallout(copy.showcaseWaCallout, {
+        variant: 'brand',
+        appearance: 'outlined',
+        size: 'small',
+      }),
       meta: {
         brand: BRAND,
         origin: SITE_ORIGIN,
@@ -445,6 +527,7 @@ export default definePage(PageHome, {
         command: installCommand,
         hydrationValue,
         hydrationNote: `${homeKilobytes(HOME_COUNTER_FIGURE.gzipBytes)} (${DOC_FIGURE_GZIP_COMMAND}) ${copy.evidenceHydrationNote}`,
+        labValue,
         sourceCue: `${copy.sourceView} · ${sourceLineCount} ${resolved === 'zh' ? '行' : 'lines'}`,
       },
       hrefs: {
@@ -452,6 +535,7 @@ export default definePage(PageHome, {
         glossDsd: siteHref('/architecture/dsd', resolved),
         glossHydration: siteHref('/guide/islands-and-ssr', resolved),
         comparison: siteHref('/architecture', resolved),
+        litInterop: siteHref('/guide/lit-and-interop', resolved),
         start: siteHref('/guide/getting-started', resolved),
         docs: siteHref('/docs', resolved),
         reference: siteHref('/reference', resolved),

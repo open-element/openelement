@@ -30,6 +30,30 @@ const content = {
     jumpLabel: 'On this page',
     statusLabel: 'Release status',
     startTitle: 'Start here',
+    goalTitle: 'Choose by goal',
+    goals: [
+      {
+        badge: '0 JS · Docs & Marketing',
+        title: 'Ship a zero-JS docs or content site',
+        copy: 'Generate static pages, Pagefind search, and an offline npm package manual with Oros + Router.',
+        action: 'Start with Getting Started',
+        href: '/guide/getting-started',
+      },
+      {
+        badge: 'Lit & Web Awesome · T2 DSD',
+        title: 'Server-render Lit or Web Awesome components',
+        copy: 'Use @openelement/router/lit for Declarative Shadow DOM SSR, external CSS, and per-tag lazy hydration.',
+        action: 'Read the Lit & Web Awesome guide',
+        href: '/guide/lit-and-interop',
+      },
+      {
+        badge: 'Standalone · Vite 8',
+        title: 'Embed Web Components in an existing Vite app',
+        copy: 'Use @openelement/element + @openelement/compiler without Router to ship compiled Custom Elements.',
+        action: 'Read Compiled Grammar',
+        href: '/guide/compiled-grammar',
+      },
+    ],
     startSteps: [
       {
         index: '1.',
@@ -62,8 +86,8 @@ const content = {
         href: '/architecture/dsd#the-platform-contract',
       },
       {
-        copy: 'Markdown/MDX content pipelines with Oros and lightweight Lit T0 progressive enhancement.',
-        action: 'Read the Lit interop guide',
+        copy: 'Markdown/MDX content pipelines with Oros, light Lit T0 islands, and @openelement/router/lit T2 DSD SSR for Web Awesome.',
+        action: 'Read the Lit & Web Awesome guide',
         href: '/guide/lit-and-interop#three-rendering-layers',
       },
       {
@@ -151,6 +175,30 @@ const content = {
     jumpLabel: '本页目录',
     statusLabel: '发布状态',
     startTitle: '从这里开始',
+    goalTitle: '按目标直达',
+    goals: [
+      {
+        badge: '0 JS · 文档与官网',
+        title: '构建零 JS 文档站或内容官网',
+        copy: '使用 Oros + Router 生成静态站点、Pagefind 搜索与随包发布的离线 / Agent 手册。',
+        action: '进入快速开始',
+        href: '/guide/getting-started',
+      },
+      {
+        badge: 'Lit 与 Web Awesome · T2 DSD',
+        title: '给 Lit / Web Awesome 做服务端 DSD 渲染',
+        copy: '通过 @openelement/router/lit 实现声明式 Shadow DOM SSR、外置 CSS 与按标签懒加载水合。',
+        action: '阅读 Lit 与 Web Awesome 指南',
+        href: '/guide/lit-and-interop',
+      },
+      {
+        badge: '独立使用 · Vite 8',
+        title: '在现有 Vite 项目嵌入 Web Components',
+        copy: '无需安装 Router，单独使用 @openelement/element + @openelement/compiler 编译自定义元素。',
+        action: '阅读编译语法指南',
+        href: '/guide/compiled-grammar',
+      },
+    ],
     startSteps: [
       {
         index: '1.',
@@ -183,8 +231,8 @@ const content = {
         href: '/architecture/dsd#平台契约',
       },
       {
-        copy: '基于 Oros 的 Markdown/MDX 内容流水线，以及轻交互 Lit T0 异构渲染。',
-        action: '阅读 Lit 异构指南',
+        copy: '基于 Oros 的 Markdown/MDX 内容流水线、轻量 Lit T0 岛，以及面向 Web Awesome 的 @openelement/router/lit T2 DSD SSR。',
+        action: '阅读 Lit 与 Web Awesome 指南',
         href: '/guide/lit-and-interop#三层异构渲染模型',
       },
       {
@@ -275,6 +323,8 @@ export function PageDocs(props: {
   statusHref: string;
   startTitle: string;
   startSteps: Array<{ index: string; title: string; copy: string; href: string }>;
+  goalTitle: string;
+  goals: Array<{ badge: string; title: string; copy: string; action: string; href: string }>;
   paths: Array<{ id: string; title: string; copy: string; action: string; href: string }>;
   examplesTitle: string;
   examplesLabel: string;
@@ -353,6 +403,32 @@ export function PageDocs(props: {
             </li>
           ))}
         </ol>
+      </section>
+      <section
+        class='docs-goals border-t border-border py-[clamp(1.75rem,4vh,2.75rem)]'
+        aria-labelledby='docs-goals-title'
+      >
+        <h2
+          id='docs-goals-title'
+          class='m-0 text-[length:clamp(1.2rem,2vw,1.5rem)] font-semibold tracking-[-0.02em] text-foreground'
+        >
+          {props.goalTitle}
+        </h2>
+        <ul class='mt-4 grid list-none grid-cols-1 gap-4 p-0 min-[821px]:grid-cols-3' role='list'>
+          {props.goals.map((goal) => (
+            <li class='flex min-w-0 flex-col rounded-lg border border-border p-4' key={goal.href}>
+              <span class='font-mono text-xs text-muted-foreground'>{goal.badge}</span>
+              <h3 class='mt-2 mb-1.5 text-base font-semibold text-foreground'>{goal.title}</h3>
+              <p class='mt-0 mb-3 text-sm leading-relaxed text-muted-foreground'>{goal.copy}</p>
+              <a
+                class='mt-auto text-sm font-medium text-primary no-underline hover:underline'
+                href={goal.href}
+              >
+                {goal.action} →
+              </a>
+            </li>
+          ))}
+        </ul>
       </section>
       <nav class='docs-paths border-t border-border' aria-label={props.navLabel}>
         {props.paths.map((path) => (
@@ -477,6 +553,7 @@ export default definePage(PageDocs, {
       paths: taskPaths,
       jumpLinks: taskPaths.map(({ id, title }) => ({ href: `#${id}`, title })),
       startSteps: text.startSteps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
+      goals: text.goals.map((goal) => ({ ...goal, href: siteHref(goal.href, resolved) })),
       // The Examples cards keep their repository links absolute (they leave the
       // site) and localize only the related in-site doc route.
       examples: examples.map((example) => ({

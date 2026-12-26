@@ -6,7 +6,7 @@ order: 1
 
 ## Install
 
-Check that `node --version` reports Node.js 24.2 or newer.
+Check that `node --version` reports Node.js 24.2 or newer (switch quickly with `nvm use 24`, `fnm use 24`, or `mise use node@24`).
 Three commands create `my-app`, install its dependencies and start the dev server.
 
 ```bash

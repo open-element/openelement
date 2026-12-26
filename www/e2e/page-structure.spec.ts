@@ -225,10 +225,13 @@ test.describe('Unified page structure', () => {
     await expect(sectionLinks).toHaveText([
       'Read about hydration',
       'Explore DSD rendering',
-      'Read the Lit interop guide',
+      'Read the Lit & Web Awesome guide',
       'Browse exported symbols',
       'Read the release roadmap',
     ]);
+    await expect(hub.getByRole('region', { name: 'Choose by goal' }).getByRole('link')).toHaveCount(
+      3,
+    );
     const sidebarLinks = page.locator('.oe-content-frame > nav').getByRole('link');
     await expect(sidebarLinks).toHaveCount(29);
     const paths = await sectionLinks.evaluateAll((links) =>
@@ -293,10 +296,11 @@ test.describe('Unified page structure', () => {
     await expect(paths).toHaveText([
       '了解水合边界',
       '了解 DSD 渲染',
-      '阅读 Lit 异构指南',
+      '阅读 Lit 与 Web Awesome 指南',
       '浏览导出项',
       '查看发布路线图',
     ]);
+    await expect(hub.getByRole('region', { name: '按目标直达' }).getByRole('link')).toHaveCount(3);
     expect(
       await paths.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
     ).toEqual([

@@ -436,3 +436,28 @@ test('the hero labels the source version and the theme control is live on home',
   await page.goto('/guide/getting-started/');
   await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeVisible();
 });
+
+test('the homepage heterogeneous showcase enhances the quote form and renders Web Awesome DSD', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const showcase = page.locator('#home-heterogeneous-demo');
+  await showcase.scrollIntoViewIfNeeded();
+  const seats = showcase.locator('#home-quote-seats');
+  const total = showcase.locator('[data-quote-total]');
+  await expect(total).toHaveText('$87');
+  await expect
+    .poll(() => showcase.locator('open-quote-preview').evaluate((host) => host.matches(':defined')))
+    .toBe(true);
+  await seats.fill('5');
+  await expect(total).toHaveText('$145');
+  await showcase.locator('.home-quote-submit').click();
+  await expect(showcase.locator('[data-quote-status]')).toContainText('$145');
+
+  const waCallout = showcase.locator('wa-callout');
+  await expect(waCallout).toBeVisible();
+  const hasShadowLink = await waCallout.evaluate((el) =>
+    Boolean(el.shadowRoot?.querySelector('link[rel="stylesheet"][href="/wa-callout.css"]')),
+  );
+  expect(hasShadowLink).toBe(true);
+});
