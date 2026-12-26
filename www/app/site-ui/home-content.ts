@@ -6,7 +6,7 @@ export const homeContent = {
     title: 'Build with',
     titleAccent: 'the browser.',
     description:
-      'Build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads where users interact.',
+      'Build apps with native Web Components. Pages arrive as 0-JS HTML with native forms, and Lit, Web Awesome, or compiled Shadow DOM islands load only where users interact.',
     release: 'Prerelease',
     alphaNote: 'Prerelease · APIs may change before 1.0. See the ',
     alphaMid: ' and ',
@@ -69,17 +69,19 @@ export const homeContent = {
     evidenceJsNote: 'The HTML renders completely with JavaScript disabled.',
     evidenceHydrationLabel: 'demo island hydration chunk',
     evidenceHydrationNote: '· loads when visible',
+    evidenceLabLabel: 'Mobile 4G + 4x CPU cold-cache baseline',
+    evidenceLabNote: 'Measured on this site (perf-baseline.json · median of 3 runs).',
     evidenceComparisonLabel: 'Architecture comparison',
     evidenceComparisonNote: 'Qualitative fit, no speed ranking.',
     featuresTitle: 'Three layers, one platform',
     featuresDescription:
-      'Render 0-JS HTML first, add light Lit leaves where progressive enhancement suffices, and compile stateful Element islands with Declarative Shadow DOM.',
+      'Render 0-JS HTML and WinterCG HTTP first, mix Lit T0 or Web Awesome T2 DSD SSR where standard components fit, and compile stateful Element islands with Declarative Shadow DOM.',
     steps: [
       {
         label: 'Router + Oros',
-        title: '0-JS HTML on first paint',
+        title: '0-JS HTML & WinterCG HTTP',
         description:
-          'Pre-render pages and Markdown/MDX collections at build time or render on request. Complete HTML arrives before any script runs.',
+          'Pre-render pages and Markdown/MDX collections or serve standard Fetch handlers and native PRG forms. Complete HTML arrives before any script runs.',
         link: 'Explore Router and data',
         href: '/guide/routing-and-data/',
       },
@@ -92,14 +94,29 @@ export const homeContent = {
         href: '/architecture/dsd/',
       },
       {
-        label: 'Lit · T0',
-        title: 'Light heterogeneous islands',
+        label: 'Lit & Web Awesome · T0 / T2',
+        title: 'Heterogeneous DSD SSR islands',
         description:
-          'Author lightweight progressive-enhancement leaves with standard LitElement and hydrate them on load, idle, or viewport visibility.',
-        link: 'Read the Lit interop guide',
+          'Pair light Lit T0 islands with first-party @openelement/router/lit T2 Declarative Shadow DOM SSR and external-CSS Web Awesome components.',
+        link: 'Read the Lit & Web Awesome guide',
         href: '/guide/lit-and-interop/',
       },
     ],
+    showcaseTitle: 'Two more patterns on this same page',
+    showcaseFormBadge: 'Native Form + Lit T0',
+    showcaseFormTitle: 'Progressive quote form',
+    showcaseFormBody:
+      'Works as a plain HTML form with scripts disabled; once visible, a tiny Lit T0 enhancer recalculates the total in place without losing focus.',
+    showcaseFormSeatsLabel: 'Seats',
+    showcaseFormUnitNote: '$29 / seat',
+    showcaseFormTotalLabel: 'Estimated total',
+    showcaseFormSubmit: 'Update quote',
+    showcaseFormSubmitted: 'Updated in place: {total}',
+    showcaseWaBadge: 'Web Awesome · T2 DSD · 0 B JS',
+    showcaseWaTitle: 'Third-party DSD SSR with strict CSP',
+    showcaseWaCallout:
+      'Rendered on the server via @openelement/router/lit with an external /wa-callout.css sheet — zero inline styles and zero client JS required.',
+    showcaseWaLink: 'See how T2 DSD SSR works',
     nextTitle: 'Build your first app',
     // Keep these three steps aligned with the getting-started guide.
     nextLede:
@@ -115,7 +132,7 @@ export const homeContent = {
     title: '用浏览器原生能力',
     titleAccent: '构建应用。',
     description:
-      '用浏览器原生 Web Components 构建应用。页面以完整 HTML 送达，用户可立即阅读，只有交互部分加载 JavaScript。',
+      '用浏览器原生 Web Components 构建应用。默认直出 0 JS 页面与原生表单，仅在交互局部按需接入 Lit、Web Awesome 或编译态 Shadow DOM 交互岛。',
     release: '预发布',
     alphaNote: '预发布版本 · 1.0 之前 API 可能调整，详见',
     alphaMid: '与',
@@ -177,17 +194,19 @@ export const homeContent = {
     evidenceJsNote: '禁用 JavaScript，页面依然完整呈现。',
     evidenceHydrationLabel: '演示交互岛的水合产物',
     evidenceHydrationNote: '· 进入视口时加载',
+    evidenceLabLabel: 'Mobile 4G + 4x CPU 冷缓存实测基线',
+    evidenceLabNote: '基于本站构建实测（perf-baseline.json · 3 次取中位数）。',
     evidenceComparisonLabel: '架构对比',
     evidenceComparisonNote: '只看适配，不做速度排名。',
     featuresTitle: '三层架构，一套平台',
     featuresDescription:
-      '首屏直出 0 JS HTML，轻交互用标准 Lit 渐进增强，重交互与设计系统用编译型 Element 与声明式 Shadow DOM。',
+      '首屏直出 0 JS HTML 与 WinterCG HTTP，轻交互与第三方设计系统接入 Lit T0 / Web Awesome T2 DSD SSR，状态组件用编译态 Element 与声明式 Shadow DOM。',
     steps: [
       {
         label: 'Router + Oros',
-        title: '首屏直出 0 JS HTML',
+        title: '0 JS 首屏与 WinterCG HTTP',
         description:
-          '通过 Router 与 Oros 在构建时预渲染页面与 Markdown/MDX 内容，或按请求渲染。浏览器无需脚本即可完整呈现页面。',
+          '通过 Router 与 Oros 预渲染页面与 Markdown/MDX 内容，或直接暴露标准 Fetch 入口与原生 PRG 表单，脚本加载前页面即可完整交互。',
         link: '了解路由与数据',
         href: '/guide/routing-and-data/',
       },
@@ -200,14 +219,29 @@ export const homeContent = {
         href: '/architecture/dsd/',
       },
       {
-        label: 'Lit · T0',
-        title: '轻交互异构渲染',
+        label: 'Lit 与 Web Awesome · T0 / T2',
+        title: '异构 DSD 服务端渲染岛',
         description:
-          '用标准 LitElement 编写轻量渐进增强部件，按需在 load、idle 或进入视口时水合，不引入额外编译约束。',
-        link: '阅读 Lit 异构指南',
+          '结合轻量 Lit T0 岛与第一方 @openelement/router/lit T2 DSD SSR 适配器，支持 Web Awesome 外置样式表与严格 CSP。',
+        link: '阅读 Lit 与 Web Awesome 指南',
         href: '/guide/lit-and-interop/',
       },
     ],
+    showcaseTitle: '同页运行的另外两种模式',
+    showcaseFormBadge: '原生表单 + Lit T0',
+    showcaseFormTitle: '渐进增强报价表单',
+    showcaseFormBody:
+      '禁用 JavaScript 时依然是标准可提交表单；进入视口后，极轻的 Lit T0 增强器原地实时算价，不丢焦点与输入状态。',
+    showcaseFormSeatsLabel: '席位数',
+    showcaseFormUnitNote: '$29 / 席位',
+    showcaseFormTotalLabel: '预估总价',
+    showcaseFormSubmit: '更新报价',
+    showcaseFormSubmitted: '已原地更新：{total}',
+    showcaseWaBadge: 'Web Awesome · T2 DSD · 0 B JS',
+    showcaseWaTitle: '兼容严格 CSP 的第三方 DSD SSR',
+    showcaseWaCallout:
+      '由 @openelement/router/lit 在服务端渲染并通过外置 /wa-callout.css 承载样式——零内联样式、零客户端脚本即可完整呈现。',
+    showcaseWaLink: '查看 T2 DSD SSR 实现方式',
     nextTitle: '开始上手',
     nextLede: '生成应用，启动开发服务器，再添加一个不携带客户端 JavaScript 的页面。',
     gettingStarted: '快速开始',
