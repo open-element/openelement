@@ -9,8 +9,9 @@
  *   GITHUB_REPOSITORY=owner/repo CANDIDATE_SHA=<40-hex> GH_TOKEN=<token> \
  *     node tools/release/qualification-evidence.ts
  */
+import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { runWithOutput } from '../lib/node-command.ts';
+import process from 'node:process';
 
 export const EVIDENCE_WORKFLOW = 'autoflow-ci.yml';
 export const REQUIRED_QUALIFICATION_JOBS = [
@@ -180,14 +181,27 @@ export async function findQualificationEvidence(options: GhOptions) {
   throw new Error(`${header}: ${rejected.join(' | ')}`);
 }
 
-/** Production gh runner; the token travels via env, never in argv. */
+/** Production gh runner; zero external deps (runs before pnpm install), token via env only. */
 export function createGhRunner(token: string): GhRunner {
-  return async (args) => {
-    const result = await runWithOutput('gh', args, { env: { GH_TOKEN: token }, stdin: 'null' });
-    if (result.success) return result.stdout;
-    const detail = result.stderr.trim() || result.stdout.trim();
-    throw new Error(`gh ${args.join(' ')} failed: ${detail || `exit ${result.code}`}`);
-  };
+  return (args) =>
+    new Promise((resolve, reject) => {
+      execFile(
+        'gh',
+        args,
+        {
+          env: { ...process.env, GH_TOKEN: token },
+          maxBuffer: 16 * 1024 * 1024,
+        },
+        (error, stdout, stderr) => {
+          if (!error) {
+            resolve(stdout);
+            return;
+          }
+          const detail = stderr.trim() || stdout.trim() || error.message;
+          reject(new Error(`gh ${args.join(' ')} failed: ${detail}`));
+        },
+      );
+    });
 }
 
 /** Read and validate the CLI environment contract. */
