@@ -1,52 +1,21 @@
 # @openelement/router
 
-Docs and guides: <https://openelement.org>.
+**HTML-first SSR/SSG/streaming router, WinterCG HTTP handlers, Vite 8 build pipeline, and Lit T2 Declarative Shadow DOM SSR adapter.**
 
-Application authoring API and lifecycle tooling for openElement: pages,
-routes, loaders, actions, islands, and the Vite/SSG build
-pipeline (dev/build/start/preview) that ships Framework Mode applications.
+[![npm](https://img.shields.io/npm/v/%40openelement%2Frouter)](https://www.npmjs.com/package/@openelement/router) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-The Route Mode subpaths (`@openelement/router/router`,
-`@openelement/router/router/client`, `@openelement/router/http`) are host-free
-at runtime: their module graph imports no Hono, Vite, Nitro, Element or Node
-host module. Hono is a regular dependency of Router and a replaceable
-internal/optional engine, not part of the public contract: the public HTTP
-boundary stays WinterCG `Request`/`Response`.
+[Documentation](https://openelement.org/guide/routing-and-data/) · [Lit & Web Awesome Interop](https://openelement.org/guide/lit-and-interop/) · [API Reference](https://openelement.org/reference/router/)
 
-The root authoring API, including `definePage`, `defineIslandConfig` and
-route data types, works without Element or the openElement compiler.
-Both packages are optional peers of the published Router.
-Use `resolvePageDocument` from `@openelement/router/document` to resolve
-the title, metadata, canonical links and locale before serialization.
+## Choose your mode
 
-See [Install](#install) for Native dependencies and upgrade instructions.
+| Mode | Subpaths | What it gives you |
+| --- | --- | --- |
+| **Framework Mode** | `@openelement/router`, `./vite`, `oe` / `openelement` CLI (`dev`, `build`, `start`) | File-based routes, loaders, actions, per-page island hydration, Vite 8 `buildApp` SSG/SSR |
+| **Explicit HTTP Mode** | `./http`, `./vite/http`, `./hono`, `./document`, `./nitro-mount` | Standard WinterCG `(request, env?, platform?) => Response` handlers; Hono is a replaceable internal default |
+| **Route Mode (host-free)** | `./router`, `./router/client`, `./http` | Zero Hono/Vite/Nitro/Element/Node imports in the runtime module graph |
+| **Lit T2 DSD SSR** | `./lit`, `./lit/hydrate` | Server-render Lit & Web Awesome components into Declarative Shadow DOM with optional external CSS (strict CSP); `lit` is an optional peer |
 
-OpenElement is HTML-first: render complete documents on the server, then add
-browser modules as progressive enhancement. Use `@openelement/router/vite/http`
-to serve explicit HTML routes through a thin WinterCG handler (`(request, env?,
-platform?) => Response`) with an optional browser entry. Hono is the default
-engine inside the documented examples and can be replaced by another `.fetch`
-framework; a plain handler can skip Hono entirely.
-
-Host tooling lives behind explicit subpath exports (`./vite`, `./cli/build`,
-`./cli/start`); Vite is an optional peer, so a Route Mode install does not pull
-it. The lifecycle commands are bin subcommands rather than exports: the package
-installs one dispatcher under two names — the long `openelement` and the short
-`oe` — and it answers `dev`, `build` and `start`, where `preview` is not a
-fourth command but `start --mode=preview` (static-only serve). `dev` is
-bin-only: no application imports a dev server, so it deliberately has no
-subpath. The `./nitro-mount`
-deployment subpath instead expects the deploying application to install
-`nitro` itself: declaring it as a peer would make npm auto-place
-`nitro@3.0.0`, whose own `vite@^7` peer conflicts with the tooling's
-`vite@>=8.1.7` requirement and breaks a bare `npm install`.
-
-The `./vite` and `./cli/*` tooling subpaths run under Node at **build
-time** — `openElement()` is invoked from the project's `vite.config.ts` and
-the CLI subpaths run through `node`. The request-time output is
-WinterCG-pure; deployment support is limited to the runtimes and Nitro
-targets actually covered by the release qualification matrix (the Node and
-Workers fixtures), not every runtime that can load ESM.
+> **Boundary**: Element and Compiler are optional peers — Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite`, `./cli/build`, `./cli/start`) runs on Node.js 24.2+ with `vite@>=8.1.7`; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using `./nitro-mount`.
 
 Author pages and islands as JSX or TSX function components. A server function
 page exports its component and passes it to `definePage()` in the route

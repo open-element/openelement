@@ -33,6 +33,14 @@
 
 ## 渐进式分层架构
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture-light.svg" />
+    <img src="./docs/assets/architecture-light.svg" alt="openElement 三层渐进架构示意图：0 JS HTML、Lit 与 Web Awesome T2 DSD 交互岛、编译态 Element T3 Shadow DOM 交互岛，共享 WinterCG HTTP 与 Vite 8 底座" width="880" />
+  </picture>
+</p>
+
 为页面上的每个区域选择最轻的一层：
 
 | 层级 | 技术组合 | 客户端 JS | 适用场景 |
@@ -51,7 +59,7 @@ cd my-app
 npm run dev
 ```
 
-如需显式 HTTP 入口（`wintercg`、`hono` 或纯 `fetch`），可在创建命令后附加 `-- --template http`（或 `-- --http=fetch`）。
+如需显式 HTTP 入口（`wintercg`、`hono` 或纯 `fetch`），可在创建命令后附加 `-- --template http`（或 `-- --http=fetch`）。想免安装直接在浏览器体验独立组件岛？可打开 [StackBlitz 上的 `examples/standalone-vite`](https://stackblitz.com/github/open-element/openelement/tree/main/examples/standalone-vite)。
 
 ### 写一个零 JS 页面 + 独立交互岛
 
@@ -108,6 +116,13 @@ export default definePage(Scoreboard, { head: { title: 'Scoreboard' } });
 
 - 共享压缩后的 Shadow DSD 组件样式表：**18.5 KB**（支持严格 CSP，无需内联 `<style>`）。
 - 如需在本机对比响应式 DOM 更新耗时，可运行 [1,000 行 Keyed Chromium 基准测试](./benchmarks/keyed/README.md)。
+
+## 选型定位
+
+- **对比 Astro**：两者都坚持默认 0 JS HTML 与局部交互岛；openElement 直接以浏览器原生 Custom Elements、Declarative Shadow DOM 和原生 PRG 表单为底座，而非桥接 React/Vue/Svelte 组件树。
+- **对比 Fresh**：两者都追求极简、贴近 Web 标准的服务端 HTML 与按需水合；openElement 基于 Node.js 24.2+ 与 Vite 8，暴露标准 WinterCG Fetch 边界，并内置 Lit / Web Awesome T2 DSD SSR。
+- **对比单独使用 Lit**：Lit 擅长编写 Web Components；openElement 在其上补齐文件路由 SSR/SSG、按标签懒加载水合、兼容严格 CSP 的外置样式表 DSD 输出（`@openelement/router/lit`）以及可选的编译态 TSX Signal 交互岛。
+- **不适合的场景**：重度客户端富应用（如在线画布、复杂协同编辑器）或强绑定 React 庞大组件生态的团队，直接选用成熟 SPA 框架更合适。详见[架构对比](https://openelement.org/zh/architecture/)。
 
 ## 构建与部署
 

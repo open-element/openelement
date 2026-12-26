@@ -1,25 +1,26 @@
 # @openelement/element
 
-Runtime surface for the generated component lane of the OpenElement 1.0 baseline.
+**Signals, reactive runtime, and Custom Element primitives for openElement — usable standalone in any Vite or browser app without Router.**
 
-Docs and guides: <https://openelement.org>.
+[![npm](https://img.shields.io/npm/v/%40openelement%2Felement)](https://www.npmjs.com/package/@openelement/element) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-OpenElement's compiler generates native Custom Elements from JSX and TSX
-function components. The generated code renders HTML on the server, mounts
-fresh DOM or claims existing DOM in the browser, and updates reactive bindings.
-Declare shadow DOM in the `defineIslandConfig` sidecar with `root: 'shadow'`
-or `root: 'closed'`. The default is light DOM.
+[Documentation](https://openelement.org/guide/core-concepts/) · [Standalone Vite Example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) · [API Reference](https://openelement.org/reference/element/)
 
-Also includes:
+Pair `@openelement/element` with `@openelement/compiler` to compile TSX function components into standard Custom Elements that render HTML on the server, claim existing Declarative Shadow DOM in place, and update reactively with fine-grained signals.
 
-- `onError(cb)` — the compiler-erased error-boundary intrinsic (16b-EB): the generated element's shell runs the registered handler at its connect/claim, update and event-dispatch capture points; outside a compiled generated element module the function fails closed
-- Signals: `signal`, `computed`, `effect`, and the `Signal` type
-- Context (`createContext` / `provideContext` / `consumeContext`), `StyleSheet`, HTML escaping utilities, and the `trustedHtml` explicit trust boundary
+Key primitives included:
+
+- **Signals**: `signal`, `computed`, `effect`, and the `Signal` type
+- **Shadow & Light DOM**: declare `root: 'shadow'` or `'closed'` in `defineIslandConfig` (default: light DOM)
+- **Context & HTML safety**: `createContext` / `provideContext` / `consumeContext`, `StyleSheet`, HTML escaping utilities, and the explicit `trustedHtml` boundary
+- **Error boundaries**: `onError(cb)` (compiler-erased intrinsic that catches connect/claim, update, and event-dispatch failures inside compiled elements)
 
 ## Install
 
 ```bash
 npm install @openelement/element
+# add the compiler when authoring TSX components:
+npm install -D @openelement/compiler
 ```
 
 ## Usage

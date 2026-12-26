@@ -33,6 +33,14 @@
 
 ## Progressive Architecture
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture-light.svg" />
+    <img src="./docs/assets/architecture-light.svg" alt="openElement three-tier progressive architecture: 0-JS HTML, Lit and Web Awesome T2 DSD islands, and compiled Element T3 Shadow DOM islands over a shared WinterCG HTTP and Vite 8 base" width="880" />
+  </picture>
+</p>
+
 Pick the lightest rendering tier each UI region needs:
 
 | Tier | Stack | Client JS | Best for |
@@ -51,7 +59,7 @@ cd my-app
 npm run dev
 ```
 
-Need an explicit HTTP entry (`wintercg`, `hono`, or pure `fetch`)? Pass `-- --template http` (or `-- --http=fetch`) to the starter command.
+Need an explicit HTTP entry (`wintercg`, `hono`, or pure `fetch`)? Pass `-- --template http` (or `-- --http=fetch`) to the starter command. Want to try a standalone Element island in the browser first? Open [`examples/standalone-vite` on StackBlitz](https://stackblitz.com/github/open-element/openelement/tree/main/examples/standalone-vite).
 
 ### Add a zero-JS page with isolated islands
 
@@ -108,6 +116,13 @@ Measured on the `1.0.0-beta.2` build under **Mobile 4G (4 Mbps / 150 ms RTT) + 4
 
 - Shared minified Shadow DSD component stylesheet: **18.5 KB** (strict-CSP friendly, zero inline `<style>` required).
 - For micro-benchmarking reactive DOM updates on your own machine, run the [1,000-row keyed Chromium benchmark](./benchmarks/keyed/README.md).
+
+## How It Compares
+
+- **vs. Astro**: Both default to 0-JS HTML and islands; openElement builds directly on browser-native Custom Elements, Declarative Shadow DOM, and native PRG forms rather than framework adapters for React/Vue/Svelte trees.
+- **vs. Fresh**: Both favor minimal, standards-first server HTML and selective islands; openElement runs on Node.js 24.2+ + Vite 8 with WinterCG Fetch handlers and first-party Lit / Web Awesome DSD SSR.
+- **vs. standalone Lit**: Lit shines for authoring Web Components; openElement adds file-based SSR/SSG routing, per-tag lazy hydration, external-CSS strict-CSP DSD delivery (`@openelement/router/lit`), and optional compiled TSX signal islands.
+- **When not to pick openElement**: Heavy client-side SPAs (canvas editors, dense real-time dashboards) or teams tightly coupled to React UI ecosystems are better served by a dedicated SPA framework. See the full [Architecture Comparison](https://openelement.org/architecture/).
 
 ## Build and Deploy
 

@@ -1,12 +1,14 @@
 # Oros by openElement
 
-Build a static documentation site and an offline npm manual from Markdown.
+**Zero-JS-first static documentation site generator and offline/Agent npm package manual builder.**
 
-Doc Kit Core supplies the content metadata. OpenElement renders the site layout
-and API reference from TSX at build time. On browsers with the Navigation API
-and URLPattern, OpenElement Router keeps the sidebar in place when switching
-chapters in the same language. Each chapter also works as a direct HTML link
-without JavaScript. Pagefind provides the search index and search dialog.
+[![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+
+[Documentation](https://openelement.org/guide/getting-started/) · [Changelog](./CHANGELOG.md)
+
+One Markdown / Markdoc / MDX source produces two outputs:
+- **Static documentation site (`oros build`)**: zero-JS-first HTML chapters with Pagefind search, bilingual routing, and optional Navigation API chapter transitions.
+- **Offline & AI Agent package manual (`oros manual`)**: ships `agent-docs.json` and offline docs directly inside your npm package so humans and coding agents read exact version-matched guidance without network access.
 
 For Markdown-only offline manuals, you can skip the optional React packages
 with `npm install -D --omit=optional @openelement/oros`. Use a regular install
