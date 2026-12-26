@@ -1,37 +1,37 @@
 {
-  "verifiedAt": "2026-12-23",
+  "verifiedAt": "2026-12-26",
   "packages": {
     "@openelement/protocol": {
       "alpha": "1.0.0-alpha.20",
-      "beta": "1.0.0-beta.1",
-      "latest": "1.0.0-beta.1"
+      "beta": "1.0.0-beta.2",
+      "latest": "1.0.0-beta.2"
     },
     "@openelement/element": {
       "alpha": "1.0.0-alpha.20",
-      "beta": "1.0.0-beta.1",
-      "latest": "1.0.0-beta.1"
+      "beta": "1.0.0-beta.2",
+      "latest": "1.0.0-beta.2"
     },
     "@openelement/compiler": {
       "alpha": "1.0.0-alpha.20",
-      "beta": "1.0.0-beta.1",
-      "latest": "1.0.0-beta.1"
+      "beta": "1.0.0-beta.2",
+      "latest": "1.0.0-beta.2"
     },
     "@openelement/router": {
       "alpha": "1.0.0-alpha.20",
-      "beta": "1.0.0-beta.1",
-      "latest": "1.0.0-beta.1"
+      "beta": "1.0.0-beta.2",
+      "latest": "1.0.0-beta.2"
     },
     "@openelement/create": {
       "alpha": "1.0.0-alpha.20",
-      "beta": "1.0.0-beta.1",
-      "latest": "1.0.0-beta.1"
+      "beta": "1.0.0-beta.2",
+      "latest": "1.0.0-beta.2"
     },
     "@openelement/ui": {
       "alpha": "1.0.0-alpha.20",
-      "beta": "1.0.0-beta.1",
-      "latest": "1.0.0-beta.1"
+      "beta": "1.0.0-beta.2",
+      "latest": "1.0.0-beta.2"
     }
   },
-  "latest": "1.0.0-beta.1",
+  "latest": "1.0.0-beta.2",
   "commonCompleteVersion": null
 }
