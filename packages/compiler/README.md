@@ -1,9 +1,27 @@
 # @openelement/compiler
 
-Build-time compiler for OpenElement function components authored in JSX or TSX.
-It emits HTML renderers for server function components and native Custom
-Elements for components admitted by the host. Generated elements include the
-code to mount fresh DOM, claim server-rendered DOM, and update reactive bindings.
+**Build-time TSX compiler that lowers openElement components into Declarative Shadow DOM HTML renderers and native Custom Elements with source-located `OEC*` diagnostics.**
+
+[![npm](https://img.shields.io/npm/v/%40openelement%2Fcompiler)](https://www.npmjs.com/package/@openelement/compiler) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+
+[Compiled Grammar](https://openelement.org/guide/compiled-grammar/) · [Error Codes](https://openelement.org/errors/) · [API Reference](https://openelement.org/reference/compiler/)
+
+## Install & standalone Vite usage
+
+```bash
+npm install @openelement/element
+npm install -D @openelement/compiler
+```
+
+```ts
+// vite.config.ts — use compiled Custom Elements in any Vite 8 app without Router
+import { element } from '@openelement/compiler/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [element()],
+});
+```
 
 When using `clientBundle: true`, install the same version of
 `@openelement/element` as `@openelement/compiler`. Browser bundles can import

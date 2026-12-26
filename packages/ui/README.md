@@ -1,13 +1,14 @@
 # @openelement/ui
 
-> Experimental product: maintained in the OpenElement repository, outside the
-> 1.0 stable API promise. APIs may change before stabilization.
+**Accessible, Shadow DOM-encapsulated Web Component primitives built on `@openelement/element` and semantic CSS tokens.**
 
-Docs and guides: <https://openelement.org>.
+[![npm](https://img.shields.io/npm/v/%40openelement%2Fui)](https://www.npmjs.com/package/@openelement/ui) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-Use these six Web Components to add controls to an OpenElement app. They
-share semantic color roles from `@openelement/ui/theme.css`. See
-[customization](./CUSTOMIZATION.md) for CSS parts and styling.
+[Documentation](https://openelement.org/) · [API Reference](https://openelement.org/reference/ui/) · [Customization Guide](./CUSTOMIZATION.md)
+
+> Experimental package: maintained alongside openElement outside the 1.0 stable API promise. APIs may change before stabilization.
+
+Use these six standard Web Components (`open-button`, `open-input`, `open-code-block`, `open-theme-toggle`, `open-dialog`, `open-dropdown`) with Router or register them directly in any browser app. They share semantic color roles from `@openelement/ui/theme.css`.
 
 ## Install
 
