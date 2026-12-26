@@ -35,9 +35,10 @@ function homeCounterSample(): string[] {
     .trim()
     .split('\n')
     .map((line) => line.trimEnd());
-  // 30 lines accommodates the WCAG SC 4.1.3 sibling <output aria-live='polite'> outside <button>.
-  if (lines.length > 30) {
-    throw new Error(`the home sample grew to ${lines.length} lines (limit 30)`);
+  // 56 lines accommodates the full self-contained Element + Router island
+  // (imports, defineIslandConfig, signal/computed/ref, and WCAG live region).
+  if (lines.length > 56) {
+    throw new Error(`the home sample grew to ${lines.length} lines (limit 56)`);
   }
   return lines;
 }

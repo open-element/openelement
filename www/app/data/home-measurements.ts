@@ -8,9 +8,9 @@ export const DOC_FIGURE_GZIP_COMMAND = ['gzip', ...DOC_FIGURE_GZIP_ARGS].join(' 
 
 export const HOME_COUNTER_FIGURE = {
   chunk: 'island-open-counter',
-  measuredOn: '2026-12-21',
-  rawBytes: 5509,
-  gzipBytes: 2097,
+  measuredOn: '2026-12-26',
+  rawBytes: 6839,
+  gzipBytes: 2493,
 } as const;
 
 const formatBytes = new Intl.NumberFormat('en-US');
