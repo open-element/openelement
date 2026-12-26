@@ -245,3 +245,12 @@ test('workflow contract: autoflow-ci full qualification and autoflow-release gua
   expect(needs).toContain('qualification-guard');
   expect(releaseJob?.if).toContain("needs.qualification-guard.result == 'success'");
 });
+
+test('qualification-evidence.ts uses only Node built-in modules (runs before pnpm install)', () => {
+  const source = readFileSync(new URL('./qualification-evidence.ts', import.meta.url), 'utf8');
+  const specifiers = [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+['"]([^'"]+)['"]/gm)].map(
+    (match) => match[1]!,
+  );
+  expect(specifiers.length).toBeGreaterThan(0);
+  expect(specifiers.every((specifier) => specifier.startsWith('node:'))).toBe(true);
+});
