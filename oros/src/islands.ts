@@ -1,8 +1,8 @@
 import { visit } from 'unist-util-visit';
 import { toHtml } from 'hast-util-to-html';
 
-const CUSTOM_ELEMENT_TAG = /^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/;
-const SAFE_ASSET_PATH = /^\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:js|mjs|css)$/;
+const CUSTOM_ELEMENT_TAG = /^[a-z][a-z0-9._]*-[a-z0-9._-]+$/;
+const SAFE_ASSET_PATH = /^\/[a-zA-Z0-9._/-]+\.(?:js|mjs|css)$/;
 
 export interface OrosIslandDefinition {
   /** Valid custom element tag name containing a hyphen (e.g. 'wa-callout', 'my-counter'). */
@@ -46,7 +46,13 @@ export function validateIslands(
       ['stylesheet', island.stylesheet],
     ] as const) {
       if (url === undefined) continue;
-      if (typeof url !== 'string' || !url.startsWith(base) || !SAFE_ASSET_PATH.test(url)) {
+      if (
+        typeof url !== 'string' ||
+        !url.startsWith(base) ||
+        url.includes('..') ||
+        url.includes('//') ||
+        !SAFE_ASSET_PATH.test(url)
+      ) {
         throw Error(`Oros: island <${island.tag}> invalid ${kind} path ${JSON.stringify(url)}`);
       }
     }
