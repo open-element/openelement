@@ -427,6 +427,7 @@ test('build output: island runtime is shared and preloaded only by pages that re
     'open-counter',
     'open-layer-strip',
     'open-page-rail',
+    'open-quote-preview',
     'open-registry-lookup',
     'open-search',
     'open-site-menu',
