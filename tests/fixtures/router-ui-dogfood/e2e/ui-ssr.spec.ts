@@ -23,7 +23,8 @@ test.describe('ui dogfood SSR/DSD output', () => {
     // element carries the documented `overlay` part (its class list is the
     // alpha15 utility authoring, which may grow).
     expect(html).toMatch(/<dialog [^>]*part="overlay"/);
-    expect(html).toContain('aria-label="Dogfood dialog"');
+    expect(html).toMatch(/<dialog [^>]*aria-labelledby="open-dialog-title"/);
+    expect(html).toMatch(/<h2 id="open-dialog-title"[^>]*>(?:<!--[^>]*-->)*Dogfood dialog/);
     // Trigger/footer slots stay in the light DOM (slot projection).
     expect(html).toContain('<button slot="trigger" id="dialog-trigger" type="button">');
     // The SSR-open dialog: host `open` attribute + bool sink opened the inner
@@ -34,10 +35,15 @@ test.describe('ui dogfood SSR/DSD output', () => {
     expect(ssrOpenHost, 'the SSR-open host exists').not.toBe('');
     expect(ssrOpenHost).toContain('open=""');
     expect(ssrOpenHost).toContain('label="SSR open dialog"');
-    const ssrOpenDialog = html.match(/<dialog [^>]*aria-label="SSR open dialog"[^>]*>/)?.[0] ?? '';
+    const ssrOpenFragment = html.slice(html.indexOf(ssrOpenHost));
+    const ssrOpenDialog = ssrOpenFragment.match(/<dialog [^>]*>/)?.[0] ?? '';
     expect(ssrOpenDialog, 'the inner dialog rendered open').not.toBe('');
     expect(ssrOpenDialog).toContain('open=""');
     expect(ssrOpenDialog).toContain('part="overlay"');
+    expect(ssrOpenDialog).toContain('aria-labelledby="open-dialog-title"');
+    expect(ssrOpenFragment).toMatch(
+      /<h2 id="open-dialog-title"[^>]*>(?:<!--[^>]*-->)*SSR open dialog/,
+    );
     expect(html).toMatch(/<button [^>]*part="close"[^>]*aria-label="关闭"/);
   });
 
