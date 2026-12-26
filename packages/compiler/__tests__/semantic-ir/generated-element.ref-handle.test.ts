@@ -512,4 +512,70 @@ describe('16b-REF node handle — emitted artifact contract (Node)', () => {
     expect(compiled).not.toBeNull();
     expect(compiled!.code).toContain('const count = signal((');
   });
+
+  test('R17 sync listener-only local functions may read ref.current, while escaped/called helpers stay refused', () => {
+    const frontendCodes = (source: string): string[] =>
+      compileFunctionModule(source, `${ISLANDS_DIR}/ref-listener-helper.tsx`, {
+        importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+        lifecycleAdmission: { admission: 'module' },
+      }).diagnostics.map((diagnostic) => diagnostic.code);
+
+    const syncDecl =
+      SIDECAR +
+      "import { ref, signal } from '@openelement/element';\n" +
+      'export default function Counter(props: { seed: number }) {\n' +
+      '  const count = signal(props.seed);\n' +
+      '  const btn = ref<HTMLButtonElement>();\n' +
+      '  function reset() {\n' +
+      '    count.value = 0;\n' +
+      '    btn.current?.focus();\n' +
+      '  }\n' +
+      '  return <div><button ref={btn}>{count.value}</button><button onClick={reset}>Reset</button></div>;\n' +
+      '}\n';
+    expect(frontendCodes(syncDecl)).toEqual([]);
+    const compiledDecl = compileIsland('ref-sync-listener-decl', syncDecl);
+    expect(functionText(compiledDecl, '__oe_rootInstance')).toMatch(
+      /btn\s*\.\s*current\s*\?\.\s*focus\s*\(\)/,
+    );
+
+    const syncArrow =
+      SIDECAR +
+      "import { ref, signal } from '@openelement/element';\n" +
+      'export default function Counter(props: { seed: number }) {\n' +
+      '  const count = signal(props.seed);\n' +
+      '  const btn = ref<HTMLButtonElement>();\n' +
+      '  const reset = () => {\n' +
+      '    count.value = 0;\n' +
+      '    btn.current?.focus();\n' +
+      '  };\n' +
+      '  return <div><button ref={btn}>{count.value}</button><button onClick={reset}>Reset</button></div>;\n' +
+      '}\n';
+    expect(frontendCodes(syncArrow)).toEqual([]);
+    const compiledArrow = compileIsland('ref-sync-listener-arrow', syncArrow);
+    expect(functionText(compiledArrow, '__oe_rootInstance')).toMatch(
+      /btn\s*\.\s*current\s*\?\.\s*focus\s*\(\)/,
+    );
+
+    // Calling the helper during setup escapes listener-only proof and stays refused.
+    const calledInSetup =
+      "import { ref } from '@openelement/element';\n" +
+      'export default function Bad() {\n' +
+      '  const btn = ref<HTMLButtonElement>();\n' +
+      '  function readNow() { return btn.current?.tagName ?? ""; }\n' +
+      '  const snap = readNow();\n' +
+      '  return <button ref={btn} onClick={readNow}>{snap}</button>;\n' +
+      '}\n';
+    expect(frontendCodes(calledInSetup)).toContain('OEC9042');
+
+    // A non-function setup initializer stays refused because it evaluates eagerly during setup.
+    const eagerFactory =
+      "import { ref } from '@openelement/element';\n" +
+      'function makeHandler(el: HTMLButtonElement | null) { return () => el?.focus(); }\n' +
+      'export default function BadFactory() {\n' +
+      '  const btn = ref<HTMLButtonElement>();\n' +
+      '  const reset = makeHandler(btn.current);\n' +
+      '  return <button ref={btn} onClick={reset}>Reset</button>;\n' +
+      '}\n';
+    expect(frontendCodes(eagerFactory)).toContain('OEC9042');
+  });
 });

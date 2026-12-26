@@ -393,6 +393,7 @@ export function createClientBuildConfig(
         () => recipeModuleGraph.current?.modules ?? null,
         mountedProject,
         scanSources,
+        generatedElementSite,
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never

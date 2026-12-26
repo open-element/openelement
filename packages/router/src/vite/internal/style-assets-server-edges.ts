@@ -115,6 +115,13 @@ export function serverRenderedStyleEdgesPlugin(
    * graph again. Absent: direct sources over the same project.
    */
   scanSources?: ModuleScanSources,
+  /**
+   * Optional site resolver for convention-derived island tags (e.g. an island
+   * under `app/islands/` whose sidecar omits an explicit `tag` and `styles`,
+   * yet still uses shadow-root utility classes that belong in the component
+   * stylesheet).
+   */
+  generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
 ): Plugin {
   let admitted = false;
   /**
@@ -175,6 +182,7 @@ export function serverRenderedStyleEdgesPlugin(
           recipeModules,
           project,
           scanSources,
+          generatedElementSite,
         )
         .catch((error: unknown) => {
           // Preserve the same source diagnostics as the Compiler's transform
@@ -230,6 +238,7 @@ async function discoverServerRenderedModules(
   project?: CompilerProject,
   /** The client build's pass-scoped scan sources (DUP-02); absent = direct sources. */
   passSources?: ModuleScanSources,
+  generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -325,8 +334,11 @@ async function discoverServerRenderedModules(
     // composing island stayed unresolved and its class tokens never reached the
     // sheet).
     const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
+    const fallbackTag =
+      generatedElementSite?.(compilerModuleId)?.tag ?? generatedElementSite?.(file)?.tag;
     const declared =
-      generatedSites.get(file) ?? readPageLocalGeneratedSite(source, file, passSources);
+      generatedSites.get(file) ??
+      readPageLocalGeneratedSite(source, file, passSources, fallbackTag);
     if (declared !== undefined) {
       let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {

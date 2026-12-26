@@ -177,8 +177,9 @@ export function readPageLocalGeneratedSite(
   source: string,
   file: string,
   sources: ModuleScanSources | undefined,
+  fallbackTag?: string,
 ): PageLocalGeneratedSite | undefined {
-  const reading = readComponentDeclaration(source, undefined, file, sources);
+  const reading = readComponentDeclaration(source, fallbackTag, file, sources);
   if (reading.kind !== 'declared' || reading.declaration.tag === undefined) return undefined;
   return { tagName: reading.declaration.tag, root: reading.declaration.root ?? 'light' };
 }

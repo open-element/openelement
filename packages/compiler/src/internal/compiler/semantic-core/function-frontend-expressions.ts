@@ -119,12 +119,13 @@ export const expressionMethods = {
     // `props.children && …` test would otherwise pass the opaque recipe object
     // to a value consumer. JSX subtrees are skipped: they are replaced by recipe
     // references, and their own child slots are built by the node walk.
+    const eventRoot = options.event ? eventFunction(node) : undefined;
     const asyncEvent =
       options.event === true && isAsyncEventValue(node, this.resolved, this.eventBindings);
     const { children, misplacedRef, handle } = expressionReads(
       this,
       node,
-      mode !== 'handler' && !asyncEvent && this.refHandleNames.size > 0,
+      mode !== 'handler' && eventRoot === undefined && !asyncEvent && this.refHandleNames.size > 0,
     );
     if (children) {
       this.fail(
@@ -168,7 +169,6 @@ export const expressionMethods = {
       );
       return null;
     }
-    const eventRoot = options.event ? eventFunction(node) : undefined;
     const { record, diagnostics } = this.registry.lower(node, mode, {
       ...(eventRoot ? { eventRoot } : {}),
       ...(this.currentPropsRecord === null ? {} : { propsRecord: this.currentPropsRecord }),
