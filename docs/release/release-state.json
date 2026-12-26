@@ -6,7 +6,7 @@
   "maturity": "beta",
   "registry": {
     "source": "registry.npmjs.org",
-    "verifiedAt": "2026-12-23",
+    "verifiedAt": "2026-12-26",
     "method": "read-only npm view versions + dist-tags"
   },
   "packages": [
@@ -15,8 +15,8 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.1",
-        "latest": "1.0.0-beta.1"
+        "beta": "1.0.0-beta.2",
+        "latest": "1.0.0-beta.2"
       }
     },
     {
@@ -24,8 +24,8 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.1",
-        "latest": "1.0.0-beta.1"
+        "beta": "1.0.0-beta.2",
+        "latest": "1.0.0-beta.2"
       }
     },
     {
@@ -33,8 +33,8 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.1",
-        "latest": "1.0.0-beta.1"
+        "beta": "1.0.0-beta.2",
+        "latest": "1.0.0-beta.2"
       }
     },
     {
@@ -42,8 +42,8 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.1",
-        "latest": "1.0.0-beta.1"
+        "beta": "1.0.0-beta.2",
+        "latest": "1.0.0-beta.2"
       }
     },
     {
@@ -51,8 +51,8 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.1",
-        "latest": "1.0.0-beta.1"
+        "beta": "1.0.0-beta.2",
+        "latest": "1.0.0-beta.2"
       }
     },
     {
@@ -60,15 +60,15 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.1",
-        "latest": "1.0.0-beta.1"
+        "beta": "1.0.0-beta.2",
+        "latest": "1.0.0-beta.2"
       }
     }
   ],
   "commonCompleteVersion": null,
   "commonCompleteVersionNote": "There is no stable release shared by all six packages. Any non-null value here must be present in every published package and is verified by tools/release/generate-releases-catalog.ts and the release catalog checker.",
   "latestPrerelease": {
-    "version": "1.0.0-beta.1",
+    "version": "1.0.0-beta.2",
     "distTag": "latest",
     "state": "complete",
     "publishedPackages": [
@@ -80,6 +80,6 @@
       "@openelement/ui"
     ],
     "missingPackages": [],
-    "note": "Registry read-back on 2026-12-23 (tools/release/sync-registry-state.ts): the per-package registry blocks record the dist-tags npm served, and 1.0.0-beta.1 is the shared latest version."
+    "note": "Registry read-back on 2026-12-26 (tools/release/sync-registry-state.ts): the per-package registry blocks record the dist-tags npm served, and 1.0.0-beta.2 is the shared latest version."
   }
 }
