@@ -5,11 +5,16 @@ import { writeSite } from './renderer/layout.js';
 import { pages } from './content/pages.js';
 import { article } from './renderer/article.js';
 import { indexSite as index } from './search.js';
+import type { OrosIslandDefinition } from './islands.js';
+
+export type { OrosIslandDefinition };
 
 export interface ArticleOptions {
-  /** Executes trusted modules at build time with Node.js privileges. */
-  mdx?: boolean | { components: Record<string, unknown> };
+  /** Executes trusted modules at build time with Node.js privileges. Defaults to the zero-React native HTML/Web Components JSX runtime; pass `{ renderer: 'react' }` to opt into React MDX. */
+  mdx?: boolean | { renderer?: 'native' | 'react'; components?: Record<string, unknown> };
   markdoc?: import('@markdoc/markdoc').Config;
+  /** Admitted heterogeneous Web Component islands (e.g. Lit T2 DSD SSR, Web Awesome, Element) with optional per-page script/stylesheet delivery. */
+  islands?: readonly OrosIslandDefinition[];
   reservedIds?: readonly string[];
   headingId?: (label: string, usedIds: Set<string>) => string;
   language?: (path: string) => string;

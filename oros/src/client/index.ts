@@ -2,32 +2,79 @@
 import { cleanPath } from '../paths.ts';
 import { createRouter } from '@openelement/router/router/client';
 
+class OrosCodeCopy extends HTMLElement {
+  private timer: number | undefined;
+  private controller: AbortController | null = null;
+
+  connectedCallback() {
+    if (!navigator.clipboard?.writeText) return;
+    const layout = this.closest<HTMLElement>('.oros-layout');
+    if (!layout?.dataset.labels) return;
+    const labels: { copy?: string; copied: string; copyFailed: string } = JSON.parse(
+      layout.dataset.labels,
+    );
+    const label = this.getAttribute('label') ?? labels.copy ?? 'Copy';
+    let button = this.querySelector<HTMLButtonElement>('button.oros-copy');
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'oros-copy';
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      const status = document.createElement('span');
+      status.setAttribute('role', 'status');
+      button.append(status);
+      this.append(button);
+    }
+    const feedback = button.querySelector<HTMLElement>('[role=status]');
+    if (!feedback) return;
+
+    this.controller?.abort();
+    const controller = new AbortController();
+    this.controller = controller;
+    button.addEventListener(
+      'click',
+      async () => {
+        const host = this.closest('figure') ?? this.parentElement;
+        const code =
+          host?.querySelector('pre > code') ?? this.nextElementSibling?.querySelector('code');
+        if (!code) return;
+        try {
+          await navigator.clipboard.writeText(code.textContent ?? '');
+          feedback.textContent = labels.copied;
+        } catch {
+          window.getSelection()?.selectAllChildren(code);
+          feedback.textContent = labels.copyFailed;
+        }
+        clearTimeout(this.timer);
+        this.timer = window.setTimeout(() => (feedback.textContent = ''), 2500);
+      },
+      { signal: controller.signal },
+    );
+  }
+
+  disconnectedCallback() {
+    this.controller?.abort();
+    this.controller = null;
+    clearTimeout(this.timer);
+  }
+}
+
+if (!customElements.get('oros-code-copy')) {
+  customElements.define('oros-code-copy', OrosCodeCopy);
+}
+
 function enhanceCopy(layout: HTMLElement) {
-  const template = document.querySelector<HTMLTemplateElement>('template[data-copy]');
-  const copyButton = template?.content.querySelector('button');
-  if (!copyButton || !navigator.clipboard?.writeText || !layout.dataset.labels) return;
-  const labels: { copied: string; copyFailed: string } = JSON.parse(layout.dataset.labels);
+  if (!navigator.clipboard?.writeText || !layout.dataset.labels) return;
   for (const code of layout.querySelectorAll('main pre > code')) {
     const pre = code.parentElement;
-    const button = copyButton.cloneNode(true) as HTMLButtonElement;
-    const feedback = button.querySelector('[role=status]');
-    if (!pre || !feedback) continue;
-    let timer: number;
-    button.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        feedback.textContent = labels.copied;
-      } catch {
-        window.getSelection()?.selectAllChildren(code);
-        feedback.textContent = labels.copyFailed;
-      }
-      clearTimeout(timer);
-      timer = window.setTimeout(() => (feedback.textContent = ''), 2500);
-    };
-
+    if (!pre) continue;
     const caption = pre.previousElementSibling;
-    if (caption?.matches('figcaption')) caption.append(button);
-    else pre.before(button);
+    const container = caption?.matches('figcaption') ? caption : pre.parentElement;
+    if (container?.querySelector('oros-code-copy')) continue;
+    const control = document.createElement('oros-code-copy');
+    if (caption?.matches('figcaption')) caption.append(control);
+    else pre.before(control);
   }
 }
 

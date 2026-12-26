@@ -7,10 +7,10 @@ import { join, relative } from 'node:path';
 import { checkBase, cleanPath } from '../paths.js';
 import { siteLocale } from './locale.js';
 import { searchFiles } from '../search.js';
+import { collectUsedIslands, validateIslands } from '../islands.js';
 
 import {
   Skip,
-  CopyButton,
   Header,
   Brand,
   Languages,
@@ -63,6 +63,19 @@ function render(page, index, options, locale) {
     ...options.scripts.map((src) => ({ src })),
     { type: 'module', src: base + 'oros.js' },
   ];
+  const usedIslands = collectUsedIslands(html, options.islands);
+  const seenLinks = new Set(links.map((item) => item.href));
+  const seenScripts = new Set(scripts.map((item) => item.src));
+  for (const island of usedIslands) {
+    if (island.stylesheet && !seenLinks.has(island.stylesheet)) {
+      seenLinks.add(island.stylesheet);
+      links.push({ rel: 'stylesheet', href: island.stylesheet });
+    }
+    if (island.script && !seenScripts.has(island.script)) {
+      seenScripts.add(island.script);
+      scripts.push({ type: 'module', src: island.script });
+    }
+  }
   if (search) {
     links.push({ rel: 'stylesheet', href: base + 'pagefind/pagefind-component-ui.css' });
     scripts.push({ type: 'module', src: base + 'pagefind/pagefind-component-ui.js' });
@@ -129,12 +142,7 @@ function render(page, index, options, locale) {
       ].join(''),
     ),
   });
-  const body =
-    Skip({ label: t('skip') }) +
-    masthead +
-    (search ? Modal() : '') +
-    content +
-    CopyButton({ label: t('copy') });
+  const body = Skip({ label: t('skip') }) + masthead + (search ? Modal() : '') + content;
   // Element's wrapper owns the full document except the locale direction.
   return wrapInDocument(body, {
     title: brand ? title + ' · ' + brand : title,
@@ -178,8 +186,18 @@ async function buildTheme({ base = '/', theme }) {
 }
 
 export async function writeSite(articles, options) {
-  const { output, base = '/', origin, assets, search, stylesheet, scripts = [] } = options;
+  const {
+    output,
+    base = '/',
+    origin,
+    assets,
+    search,
+    stylesheet,
+    scripts = [],
+    islands: rawIslands = [],
+  } = options;
   checkBase(base);
+  const islands = validateIslands(rawIslands, base);
   if (
     !Array.isArray(scripts) ||
     scripts.some(
@@ -233,7 +251,7 @@ export async function writeSite(articles, options) {
   const files = new Map(
     pages.map((page) => [
       page.path.slice(1) + '.html',
-      render(page, index, { ...options, base, scripts }, locale(page.lang)),
+      render(page, index, { ...options, base, scripts, islands }, locale(page.lang)),
     ]),
   );
   const state = '.oros-files.json';

@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { renderMdxToHtml } from './mdx-jsx-runtime.js';
 
 export const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/;
 
@@ -15,7 +17,47 @@ async function markdoc(source, config) {
   return Markdoc.renderers.html(config.nodes?.document ? output : output.children);
 }
 
-async function mdx(path, source, components) {
+async function mdxNative(path, source, components) {
+  const { compile } = await import('@mdx-js/mdx');
+  const { runnerImport } = await import('vite');
+  const { default: gfm } = await import('remark-gfm');
+  const runtimePath = join(import.meta.dirname, 'mdx-jsx-runtime.js');
+  const {
+    module: { default: Document },
+  } = await runnerImport(path, {
+    root: import.meta.dirname,
+    resolve: {
+      alias: {
+        '@oros-mdx-runtime/jsx-runtime': runtimePath,
+        '@oros-mdx-runtime/jsx-dev-runtime': runtimePath,
+      },
+    },
+    plugins: [
+      {
+        name: 'oros-mdx-native',
+        enforce: 'pre',
+        async load(id) {
+          if (!id.endsWith('.mdx')) return;
+          const value =
+            id === path ? source : (await readFile(id, 'utf8')).replace(frontmatter, '');
+          return String(
+            await compile(
+              { path: id, value },
+              {
+                format: 'mdx',
+                jsxImportSource: '@oros-mdx-runtime',
+                remarkPlugins: [gfm],
+              },
+            ),
+          );
+        },
+      },
+    ],
+  });
+  return renderMdxToHtml(Document({ components: components ?? {} }));
+}
+
+async function mdxReact(path, source, components) {
   const { compile } = await import('@mdx-js/mdx');
   const { MDXProvider } = await import('@mdx-js/react');
   const { runnerImport } = await import('vite');
@@ -29,7 +71,7 @@ async function mdx(path, source, components) {
     resolve: { dedupe: ['react', 'react-dom', '@mdx-js/react'] },
     plugins: [
       {
-        name: 'oros-mdx',
+        name: 'oros-mdx-react',
         enforce: 'pre',
         async load(id) {
           if (!id.endsWith('.mdx')) return;
@@ -51,9 +93,13 @@ async function mdx(path, source, components) {
 export async function renderSource(path, source, options = {}) {
   try {
     if (path.endsWith('.mdoc')) return await markdoc(source, options.markdoc || {});
-    if (options.mdx !== true && !options.mdx?.components)
+    if (options.mdx !== true && !options.mdx?.components && !options.mdx?.renderer)
       throw Error('enable mdx only for trusted sources');
-    return await mdx(path, source, options.mdx.components);
+    const mdxOpts = typeof options.mdx === 'object' ? options.mdx : {};
+    if (mdxOpts.renderer === 'react') {
+      return await mdxReact(path, source, mdxOpts.components);
+    }
+    return await mdxNative(path, source, mdxOpts.components);
   } catch (cause) {
     throw Error(`${path}: ${cause.message}`, { cause });
   }

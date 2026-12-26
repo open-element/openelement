@@ -1,5 +1,31 @@
 # Oros by openElement
 
+## 0.2.0
+
+Oros adds first-party heterogeneous Web Components support, React-free native
+MDX rendering, and declarative code-copy enhancement while keeping plain
+Markdown pages strictly zero-JS.
+
+- **Heterogeneous Web Components & DSD SSR (`@openelement/oros/islands`)**:
+  Declare `islands` in `oros.config.mjs`, `buildSite`, or `buildArticles` to
+  embed Lit, Web Awesome, or compiled Element custom elements in Markdoc and
+  MDX with build-time Declarative Shadow DOM SSR (for example via
+  `@openelement/router/lit`).
+- **Per-page zero-JS conservation**: Oros scans each rendered page for admitted
+  island tags and injects an island's external `stylesheet` or `script` only on
+  pages where that custom element appears.
+- **React-free native MDX**: `.mdx` now compiles by default through Oros's
+  zero-React HTML / Web Components JSX runtime, so `--omit=optional` installs
+  support MDX without `react`, `react-dom`, or `@mdx-js/react`. Pass
+  `mdx: { renderer: 'react' }` to opt into legacy React MDX components.
+- **Clean offline & AI Agent manuals**: `oros manual` strips
+  `<template shadowrootmode=...>` DSD markup before projecting into
+  `agent-docs.json`, keeping readable Light DOM content without shadow-root
+  noise.
+- **Declarative `<oros-code-copy>`**: Replaced `<template data-copy>` and
+  imperative `cloneNode` DOM stitching in `oros.js` with a lightweight standard
+  custom element hidden when JavaScript is disabled.
+
 ## 0.1.3
 
 The default header keeps search and language controls within reach on narrow

@@ -1,6 +1,6 @@
 {
   "name": "@openelement/oros",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "homepage": "https://oros.openelement.org/",
   "engines": {
     "node": ">=24.2"
@@ -19,6 +19,7 @@
     "./reference": "./dist/reference.js",
     "./highlight": "./dist/highlight.js",
     "./highlight.css": "./dist/theme/highlight.css",
+    "./islands": "./dist/islands.js",
     "./manual": "./dist/manual.js",
     "./agent-docs.json": "./agent-docs.json",
     "./vite": "./dist/vite.js"

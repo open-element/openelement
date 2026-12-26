@@ -169,6 +169,8 @@ th { @apply bg-chrome }
 .sample figcaption::before { content: "</>"; @apply text-accent font-semibold text-base font-mono me-2 }
 .sample.terminal figcaption::before { content: "›_" }
 .sample pre { @apply m-0 p-4 rounded-b-lg; tab-size: 2 }
+oros-code-copy { @apply inline-flex items-center }
+oros-code-copy:not(:defined) { @apply hidden }
 .oros-copy {
   @apply min-w-11 min-h-10 ms-auto px-2 rounded-md text-sm;
   @apply flex items-center justify-center gap-2;
