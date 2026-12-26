@@ -10,9 +10,40 @@ One Markdown / Markdoc / MDX source produces two outputs:
 - **Static documentation site (`oros build`)**: zero-JS-first HTML chapters with Pagefind search, bilingual routing, and optional Navigation API chapter transitions.
 - **Offline & AI Agent package manual (`oros manual`)**: ships `agent-docs.json` and offline docs directly inside your npm package so humans and coding agents read exact version-matched guidance without network access.
 
-For Markdown-only offline manuals, you can skip the optional React packages
-with `npm install -D --omit=optional @openelement/oros`. Use a regular install
-for trusted MDX modules and components.
+For Markdown and native Web Components MDX (default), you can skip the optional
+React packages with `npm install -D --omit=optional @openelement/oros`. Pass
+`mdx: { renderer: 'react' }` only if you need legacy React MDX components.
+
+## Heterogeneous Web Components & DSD SSR
+
+Declare `islands` in `oros.config.mjs` (or pass them to `buildSite` /
+`buildArticles`) to embed Lit, Web Awesome, or compiled Element components in
+Markdoc/MDX with build-time Declarative Shadow DOM SSR and **per-page** lazy
+asset loading:
+
+```js
+// oros.config.mjs
+import { createLitSsrAdapter } from '@openelement/router/lit';
+
+const lit = createLitSsrAdapter({ deferHydration: false });
+await lit.preload([() => import('@awesome.me/webawesome/dist/components/callout/callout.js')]);
+
+export default {
+  islands: [
+    {
+      tag: 'wa-callout',
+      render: (attrs, innerHtml) =>
+        lit.renderElementSync('wa-callout', attrs, innerHtml, {
+          externalStyleHref: () => '/wa-callout.css',
+        }).html,
+      stylesheet: '/wa-callout.css',
+    },
+  ],
+};
+```
+
+- Pages without `<wa-callout>` receive **0 extra JS and 0 extra CSS**.
+- `oros manual` strips `<template shadowrootmode=...>` DSD markup automatically while keeping the component's readable Light DOM text inside `agent-docs.json`.
 
 ## Create a documentation site
 

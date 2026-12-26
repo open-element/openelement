@@ -71,6 +71,10 @@ export function article(
       Object.assign(node, { type: 'raw', value: html, children: [] });
     }
   });
+  let hasRawNodes = Boolean(highlight);
+  visit(tree, 'raw', () => {
+    hasRawNodes = true;
+  });
   return {
     path,
     lang,
@@ -83,7 +87,7 @@ export function article(
         : toString(tree.children.find((node) => node.tagName === 'p'))
             .replace(/\s+/g, ' ')
             .trim() || title,
-    html: toHtml(tree, { allowDangerousHtml: Boolean(highlight) }),
+    html: toHtml(tree, { allowDangerousHtml: hasRawNodes }),
     hasHeading: rendered
       ? blocks.some((b) => b.depth === 1 && b.text)
       : blocks.some(({ depth }) => depth === 1),

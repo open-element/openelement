@@ -124,13 +124,3 @@ export function Outline(p: {
     </details>
   );
 }
-
-export function CopyButton(p: { label: string }) {
-  return (
-    <template data-copy>
-      <button type='button' class='oros-copy' aria-label={p.label} title={p.label}>
-        <span role='status' />
-      </button>
-    </template>
-  );
-}

@@ -33,7 +33,7 @@ export async function siteLocale(labels) {
 
   return (lang) => {
     const t = i18n.getFixedT(lang);
-    const client = { copied: t('copied'), copyFailed: t('copyFailed') };
+    const client = { copy: t('copy'), copied: t('copied'), copyFailed: t('copyFailed') };
     return { t, dir: i18n.dir(lang), client: JSON.stringify(client) };
   };
 }

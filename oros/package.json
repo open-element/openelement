@@ -19,6 +19,7 @@
     "./reference": "./dist/reference.js",
     "./highlight": "./dist/highlight.js",
     "./highlight.css": "./dist/theme/highlight.css",
+    "./islands": "./dist/islands.js",
     "./manual": "./dist/manual.js",
     "./agent-docs.json": "./agent-docs.json",
     "./vite": "./dist/vite.js"
