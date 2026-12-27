@@ -1,19 +1,21 @@
-import { Hono } from "hono";
+import { createRouteMiddleware } from "@openelement/router/http";
 import { hello, pageHandler } from "./page.ts";
 
-const app = new Hono();
-app.get("/", async (c) => {
-  const url = new URL(c.req.url);
-  return pageHandler(
-    c.req.raw,
-    { params: {}, searchParams: url.searchParams, url },
-    async () => new Response(null, { status: 404 }),
-  );
-});
-app.get("/api/hello", () => hello());
-app.notFound((c) => c.text("Not found", 404));
+const routes = createRouteMiddleware([
+  { path: "/", handlers: { GET: pageHandler } },
+  { path: "/api/hello", handlers: { GET: hello } },
+]);
 
-/** Export the host-neutral fetch boundary. */
+// Default entry: a lean, framework-neutral WinterCG boundary. The public
+// `@openelement/router/http` middleware owns routing; nothing here imports a
+// server framework or declares one as a direct dependency.
 export default function fetchHandler(request: Request): Response | Promise<Response> {
-  return app.fetch(request);
+  return routes(
+    request,
+    async () =>
+      new Response("Not found", {
+        status: 404,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      }),
+  );
 }

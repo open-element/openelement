@@ -4,6 +4,6 @@ Use Node.js 22.12 or newer and the package manager that installed the project.
 
 This explicit HTTP application registers `httpApp` in `vite.config.ts`. The `server.ts` entry owns routes and the host boundary. The `page.ts` module supplies the home page and JSON response. The `render.ts` module serializes the document.
 
-Keep secrets and Node-only imports in server code. The `wintercg` and `hono` entries import Hono. The `fetch` entry uses the router's request middleware.
+Keep secrets and Node-only imports in server code. The default `wintercg` and `fetch` entries are framework-neutral and built on `@openelement/router/http`; only the explicit opt-in `hono` entry imports Hono and declares it as a direct dependency.
 
 Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build`. Preview with `npm start`. Treat `dist/` and `dist-public/` as generated output and keep `dist/server/` private.

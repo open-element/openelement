@@ -1,7 +1,8 @@
 import { createRouteMiddleware, type HttpHandler } from "@openelement/router/http";
 import { hello, pageHandler } from "./page.ts";
 
-// Public caching lets `oe build` prerender `/` to dist-public/index.html.
+// Fetch middleware runs around a matched route. `pageHandler` already marks the
+// page public; add the headers or per-request work your host needs here.
 const publicCache: HttpHandler = async (_request, _context, next) => {
   const response = await next();
   response.headers.set("cache-control", "public");
@@ -13,7 +14,9 @@ const routes = createRouteMiddleware([
   { path: "/api/hello", handlers: { GET: hello } },
 ]);
 
-// Public boundary: a plain WinterCG fetch handler with no framework.
+// Explicit fetch entry: a three-argument host handler with a fetch middleware
+// chain around matched routes. It is framework-neutral and shows the host
+// bindings (`env`, `platform`) plus fetch middleware.
 export default async function fetchHandler(
   request: Request,
   _env?: Record<string, unknown>,

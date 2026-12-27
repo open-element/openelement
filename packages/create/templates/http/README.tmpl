@@ -12,7 +12,13 @@ This is an explicit HTTP application. The Vite configuration registers `httpApp`
 - `public/app.css` contains the page styles.
 - `tests/render.test.ts` tests document serialization.
 
-The CLI supports three server entries. The default `wintercg` exports a fetch handler around a Hono app. The `hono` entry exports the app directly. The `fetch` entry uses `createRouteMiddleware` and has no Hono imports.
+The CLI supports three server entries:
+
+- `wintercg` (default) - the lean framework-neutral boundary: `fetchHandler(request)` is built with `createRouteMiddleware` from `@openelement/router/http`, and no server framework is imported or declared as a direct dependency.
+- `hono` - the explicit Hono opt-in: it exports a Hono app and is the only mode that imports Hono and declares the `hono` dependency.
+- `fetch` - also framework-neutral: it exports a three-argument `(request, env?, platform?) => Response` handler with a fetch middleware chain, for hosts that pass bindings or need middleware around matched routes.
+
+`@openelement/router/hono` provides opt-in adapters (`toFetchHandler`, `toHonoHandler`) when you need to bridge an existing Hono app or mount a handler on Hono; the default and `fetch` entries do not import it.
 
 Choose an entry with `--template http --http=<mode>`, where the mode is `wintercg`, `hono`, or `fetch`.
 

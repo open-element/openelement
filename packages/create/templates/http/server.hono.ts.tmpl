@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { hello, pageHandler } from "./page.ts";
 
+// Explicit opt-in Hono entry: only this mode imports Hono and declares it as a
+// direct dependency. Export the app directly as the escape hatch.
 const app = new Hono();
 app.get("/", async (c) => {
   const url = new URL(c.req.url);

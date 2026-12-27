@@ -13,7 +13,8 @@ export type TemplateName = 'showcase' | 'oros' | 'http';
 
 /**
  * The explicit-HTTP starter's server entry variants. All three share one
- * template; only `server.ts` differs (see {@link HTTP_SERVER_FILES}).
+ * template; only `server.ts` and the manifest's dependency list differ (see
+ * {@link HTTP_SERVER_FILES} and {@link HTTP_PACKAGE_FILES}).
  */
 export type HttpMode = 'wintercg' | 'hono' | 'fetch';
 
@@ -151,8 +152,9 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
 
 /**
  * The explicit-HTTP starter's shared files. Every HTTP mode gets exactly this
- * set plus the one `server.ts` entry selected from {@link HTTP_SERVER_FILES},
- * so the page, manifest, README and stylesheet cannot drift between variants.
+ * set plus the `server.ts` entry from {@link HTTP_SERVER_FILES} and the
+ * manifest from {@link HTTP_PACKAGE_FILES}, so the page, README, tsconfig and
+ * stylesheet cannot drift between variants.
  */
 export const HTTP_TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['gitignore.tmpl', '.gitignore'],
@@ -160,7 +162,6 @@ export const HTTP_TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['http/README.tmpl', 'README.md'],
   ['http/AGENTS.md.tmpl', 'AGENTS.md'],
   ['http/public/app.css', 'public/app.css'],
-  ['http/package.json.tmpl', 'package.json'],
   ['http/tsconfig.json.tmpl', 'tsconfig.json'],
   ['http/vite.config.ts.tmpl', 'vite.config.ts'],
   ['http/render.ts.tmpl', 'render.ts'],
@@ -168,11 +169,23 @@ export const HTTP_TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['http/tests/render.test.ts.tmpl', 'tests/render.test.ts'],
 ];
 
-/** The one template payload that changes between HTTP modes. */
+/** The server entry payload per HTTP mode. */
 export const HTTP_SERVER_FILES: Readonly<Record<HttpMode, readonly [string, string]>> = {
   wintercg: ['http/server.wintercg.ts.tmpl', 'server.ts'],
   hono: ['http/server.hono.ts.tmpl', 'server.ts'],
   fetch: ['http/server.fetch.ts.tmpl', 'server.ts'],
+};
+
+/**
+ * The manifest payload per HTTP mode. `hono` is the explicit opt-in entry and
+ * the only mode whose `server.ts` imports Hono, so only its manifest declares
+ * the direct `hono` dependency; `wintercg` and `fetch` install
+ * `@openelement/router` alone.
+ */
+export const HTTP_PACKAGE_FILES: Readonly<Record<HttpMode, readonly [string, string]>> = {
+  wintercg: ['http/package.json.tmpl', 'package.json'],
+  hono: ['http/package.hono.json.tmpl', 'package.json'],
+  fetch: ['http/package.json.tmpl', 'package.json'],
 };
 
 /**
@@ -214,7 +227,7 @@ export async function buildTemplates(
     template === 'oros'
       ? OROS_FILES
       : template === 'http'
-        ? [...HTTP_TEMPLATE_FILES, HTTP_SERVER_FILES[http]]
+        ? [...HTTP_TEMPLATE_FILES, HTTP_PACKAGE_FILES[http], HTTP_SERVER_FILES[http]]
         : TEMPLATE_FILES;
   const entries = await Promise.all(
     files.map(async ([source, target]) => {
