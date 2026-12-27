@@ -65,6 +65,7 @@ export default defineConfig({
         test: {
           name: 'router',
           include: ['packages/router/__tests__/**/*.test.ts'],
+          setupFiles: ['./tests/setup-urlpattern.ts'],
           // Router suites spawn real subprocesses per test/hook — cli/start
           // boots, fixture vite SSG builds, dev-server boots — so the 5s/10s
           // defaults only hold on an idle machine (same class as the tools

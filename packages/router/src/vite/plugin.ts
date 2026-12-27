@@ -1,4 +1,7 @@
 import { directPagePlugin } from './internal/page-source.ts';
+// Server-only URLPattern polyfill boundary: the dev server matches error
+// pages with the global URLPattern, which Node 22 does not ship.
+import '../internal/router/url-pattern-init.ts';
 /**
  * This is the core build plugin implementation. It is NOT part of the
  * public API. Use `openElement()` from the main entry instead.
