@@ -38,7 +38,7 @@ JS
 
 Have your agent read the project's `AGENTS.md` first. Select tasks by `entry`, `symbols` or `diagnostics`. Save the example as an `.mjs` file in the project and run it. Expect `405 POST null`. Resolve the index again after an upgrade or when switching projects.
 
-The public HTTP boundary is WinterCG `Request`/`Response`. Hono is a regular Router dependency and a replaceable internal default engine: explicit examples build a `new Hono()` app inside and export `toFetchHandler(app)` from `@openelement/router/hono`, mounting page handlers with `toHonoHandler(...)`. The task above uses the optional pure-fetch `@openelement/router/http` layer directly and needs no Hono app.
+The public HTTP boundary is WinterCG `Request`/`Response`. Hono is a regular Router dependency and the replaceable internal default engine; the default `wintercg` and `fetch` HTTP starters are framework-neutral and use the public `@openelement/router/http` layer directly. Applications that already own a Hono app can opt in to `@openelement/router/hono` and the explicit `--http=hono` starter; that is the only mode that imports and declares Hono.
 
 The Router and Compiler Vite plugins require Vite 8.1.7 or newer. Fetch handlers alone need no Vite installation.
 
@@ -46,13 +46,13 @@ The Router and Compiler Vite plugins require Vite 8.1.7 or newer. Fetch handlers
 
 The default showcase uses Native file routing and is the recommended starting point for new HTML-first apps. For an existing server, Lit renderer, or explicit HTTP entry, generate the `http` template. It is one shared starter: the page, styles, manifest and README are identical; only `server.ts` changes with `--http=<mode>`.
 
-Client-side route transitions (`@openelement/router/router/client`) require the browser Navigation API; browsers without it fall back naturally to ordinary full-document links and native forms.
+Client-side route transitions (`@openelement/router/client`) require the browser Navigation API; browsers without it fall back naturally to ordinary full-document links and native forms.
 
 | Mode | `server.ts` default export | What runs inside |
 | --- | --- | --- |
-| `wintercg` (default) | `toFetchHandler(app)` | Hono app internally; the page is mounted with `toHonoHandler(createPageHandler(...))` |
-| `hono` | `app` directly | The same Hono app, exported as the escape hatch |
-| `fetch` | a plain `(request, env?, platform?) => Response` handler | `createRouteMiddleware` + `createPageHandler`; no Hono |
+| `wintercg` (default) | `fetchHandler(request)` | Framework-neutral `createRouteMiddleware` + `pageHandler`; no Hono |
+| `hono` | `app` directly | Explicit opt-in Hono app; the only mode that imports and declares `hono` |
+| `fetch` | a plain `(request, env?, platform?) => Response` handler | `createRouteMiddleware` + `pageHandler` and a fetch middleware chain; no Hono |
 
 ```bash
 npm create @openelement@latest my-http-app -- --template http
@@ -70,7 +70,7 @@ npm run dev
 - **Server ready.** Visit the local URL Vite prints, usually `http://localhost:5173/`.
 - **Page responds.** Click `+` in the counter. The count changes from 0 to 1.
 
-In `HomePage`, change the text of the first `<h1>` to `My first site` and save. The heading on `/` updates. To change the browser tab title too, edit `head.title` in `definePage` at the bottom of the file.
+In `HomePage`, change the text of the first `<h1>` to `My first site` and save. The heading on `/` updates. To change the browser tab title too, edit `head.title` in the `export const head = { ... }` declaration at the bottom of the file.
 
 **Troubleshoot startup**
 
@@ -86,7 +86,7 @@ A route decides **when to produce HTML**. An island decides **when a component b
 | --- | --- | --- |
 | **0 JS HTML** | Router + Oros | Content pages, docs, marketing routes, and Markdown collections that need no client script. |
 | **Light islands** | Lit (`T0` / `@openelement/router/lit` `T2` DSD) & standard Web Components | Small progressive-enhancement leaves or third-party components (such as Web Awesome) without compiler coupling. |
-| **Compiled DSD & UI** | Element (`T3`) + `@openelement/ui` | Stateful interactive components with signals, Declarative Shadow DOM SSR, and accessible primitives. |
+| **Compiled DSD** | Element (`T3`) | Stateful interactive components with signals and Declarative Shadow DOM SSR. |
 
 The starter shares `app/layout.tsx` across pages and demonstrates how routes and islands combine.
 
@@ -105,9 +105,7 @@ Disable JavaScript and reload `/`. You can still read the heading and the initia
 Create `app/routes/hello.tsx`. The filename gives the page its URL, `/hello`.
 
 ```tsx
-import { definePage } from '@openelement/router';
-
-export function HelloPage() {
+export default function HelloPage() {
   return (
     <div class="page-content">
       <h1>Hello from my site</h1>
@@ -115,7 +113,7 @@ export function HelloPage() {
   );
 }
 
-export default definePage(HelloPage, { head: { title: 'Hello' } });
+export const head = { title: 'Hello' };
 ```
 
 Open `/hello` on the dev server. You should see **Hello from my site** inside the shared layout. View the page source to find the heading in the HTML. With the starter defaults, the production build prerenders this page without a client script.

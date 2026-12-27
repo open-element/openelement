@@ -38,7 +38,7 @@ JS
 
 让 Agent 先读项目的 `AGENTS.md`，再按 `entry`、`symbols` 或 `diagnostics` 查任务。把示例保存为项目中的 `.mjs` 并运行，预期输出为 `405 POST null`。更换依赖或进入子项目后重新解析索引。
 
-公共 HTTP 边界是 WinterCG `Request`/`Response`。Hono 是 Router 的常规依赖，也是可替换的内部默认引擎：显式示例在内部构建 `new Hono()` 应用，并导出 `@openelement/router/hono` 的 `toFetchHandler(app)`，再用 `toHonoHandler(...)` 挂载页面处理器。上面的任务直接使用可选的纯 fetch `@openelement/router/http` 层，不需要 Hono 应用。
+公共 HTTP 边界是 WinterCG `Request`/`Response`。Hono 是 Router 的常规依赖与可替换的内部默认引擎；默认的 `wintercg` 与 `fetch` HTTP 起步模板是框架中立的，直接使用公开的 `@openelement/router/http` 层。已有自有 Hono 应用可以显式选择 `@openelement/router/hono` 与 `--http=hono` 模板；只有该模式会 import 并声明 Hono。
 
 使用 Router 或 Compiler 的 Vite 插件需要 Vite 8.1.7 或更高版本。只处理 Fetch 请求时无需安装 Vite。
 
@@ -46,13 +46,13 @@ JS
 
 默认的 showcase 使用 Native 文件路由，也是新 HTML 优先项目的推荐起点。如果已有服务端、Lit 渲染器或需要显式 HTTP 入口，可以生成 `http` 模板。它只有一个共享项目：页面、样式、清单和 README 完全相同，只有 `server.ts` 随 `--http=<mode>` 变化。
 
-客户端路由跳转（`@openelement/router/router/client`）要求浏览器支持 Navigation API；不支持的浏览器会自然回退为普通的整页文档链接与原生表单提交。
+客户端路由跳转（`@openelement/router/client`）要求浏览器支持 Navigation API；不支持的浏览器会自然回退为普通的整页文档链接与原生表单提交。
 
 | 模式 | `server.ts` 的默认导出 | 内部运行方式 |
 | --- | --- | --- |
-| `wintercg`（默认） | `toFetchHandler(app)` | 内部是 Hono 应用，页面通过 `toHonoHandler(createPageHandler(...))` 挂载 |
-| `hono` | 直接导出 `app` | 同一个 Hono 应用，作为 escape hatch 直接导出 |
-| `fetch` | 普通的 `(request, env?, platform?) => Response` 处理器 | 使用 `createRouteMiddleware` 与 `createPageHandler`，不依赖 Hono |
+| `wintercg`（默认） | `fetchHandler(request)` | 框架中立的 `createRouteMiddleware` + `pageHandler`，不依赖 Hono |
+| `hono` | 直接导出 `app` | 显式 opt-in 的 Hono 应用；唯一 import 并声明 `hono` 的模式 |
+| `fetch` | 普通的 `(request, env?, platform?) => Response` 处理器 | `createRouteMiddleware` + `pageHandler` 与 fetch 中间件链，不依赖 Hono |
 
 ```bash
 npm create @openelement@latest my-http-app -- --template http
@@ -70,7 +70,7 @@ npm run dev
 - **服务器已启动。** 打开 Vite 输出的本地地址，通常是 `http://localhost:5173/`。
 - **页面可以交互。** 点击计数器的 `+`，数字会从 0 变成 1。
 
-把 `HomePage` 中第一个 `<h1>` 的文字改为 `我的第一个网站`，保存后就能在首页 `/` 看到新标题。要同步修改浏览器标签页标题，再改文件底部 `definePage` 里的 `head.title`。
+把 `HomePage` 中第一个 `<h1>` 的文字改为 `我的第一个网站`，保存后就能在首页 `/` 看到新标题。要同步修改浏览器标签页标题，再改文件底部 `export const head = { ... }` 里的 `head.title`。
 
 **排查启动问题**
 
@@ -86,7 +86,7 @@ npm run dev
 | --- | --- | --- |
 | **0 JS HTML** | Router + Oros | 内容页、文档、营销页与 Markdown 集合，无需任何客户端脚本。 |
 | **轻交互岛** | Lit（`T0` / `@openelement/router/lit` `T2` DSD）与标准 Web Components | 轻量渐进增强部件，或直接接入 Web Awesome 等第三方组件库，无需编译耦合。 |
-| **编译型 DSD 与 UI** | Element（`T3`）+ `@openelement/ui` | 有复杂交互状态的组件，自带细粒度信号、声明式 Shadow DOM 服务端渲染与无障碍原语。 |
+| **编译型 DSD** | Element（`T3`） | 有复杂交互状态的组件，自带细粒度信号与声明式 Shadow DOM 服务端渲染。 |
 
 起步项目的页面共用 `app/layout.tsx` 布局。打开下面几个地址，就能看到这些选择如何搭配。
 
@@ -105,9 +105,7 @@ npm run dev
 新建 `app/routes/hello.tsx`。文件名决定了页面地址是 `/hello`。
 
 ```tsx
-import { definePage } from '@openelement/router';
-
-export function HelloPage() {
+export default function HelloPage() {
   return (
     <div class="page-content">
       <h1>Hello from my site</h1>
@@ -115,7 +113,7 @@ export function HelloPage() {
   );
 }
 
-export default definePage(HelloPage, { head: { title: 'Hello' } });
+export const head = { title: 'Hello' };
 ```
 
 在开发服务器上打开 `/hello`，共享布局里会出现 **Hello from my site**。查看网页源代码，可以直接在 HTML 中找到这个标题。按起步项目的默认配置，生产构建会预渲染这一页，无需加载客户端脚本。

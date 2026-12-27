@@ -23,11 +23,11 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | 文件路由、布局、错误页、loader/action、`staticPaths` | `@openelement/router` 根入口 + `./vite` | 保留；唯一配置入口 `openElement({...})` | CP2 Oros 切片 |
 | HTTP 原语、客户端导航 | `router/http`、`router/client` | 保留，纯 WinterCG `Request`/`Response` | 独立 HTTP 消费者 |
 | 中间件与安全头 | `router/middleware` + 应用 `app/middleware.ts` | 保留组合与 `cors`/`csp`/`securityHeaders` 等；见 D3/D4 | CSRF 全矩阵 |
-| Hono 引擎 | `router` 内部（`wintercg.ts` 封装） | 保留内部实现、默认开；零 Hono 类型泄漏、不进用户 `package.json`、无 `./hono` 公开子路径；1.0 前可内部替换（D6） | 快照查 Hono 类型；生成入口审查 |
+| Hono 引擎 | `router` 内部（`wintercg.ts` 封装）；显式 opt-in `router/hono` adapter | 保留内部实现、默认开；默认面零 Hono 类型泄漏、默认模板/应用 `package.json` 不进 Hono；`./hono` 仅作应用自有 Hono app 的显式 opt-in 例外，`--http=hono` 是唯一声明 Hono 的 starter 模式；1.0 前可内部替换（D6） | 快照查 Hono 类型；生成入口审查；默认/opt-in 模板依赖断言 |
 | Lit 渲染器 | `router/lit`、`router/lit/hydrate` | 可选保留、非默认开、可选 peer；与 Element native 并列收编 | peer 有/无双验收 |
 | 表单与渐进增强 | `router` 的 `<Form>` | 唯一公开 API；`data-open-enhance` 仅内部 wire 属性（D5） | 无 JS + 增强双路径 |
 | `defineElement(Comp, options)` | `element` 根入口 | 第二层唯一逃生舱（D2） | 快照 Diff |
-| `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` | 无 | 彻底删除，零兼容债（D2） | CP3；全仓旧词清零 |
+| `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` | 无 | 彻底删除，零兼容债（D2）。当前候选已删 `defineIslandConfig`（纯对象 `export const openElement = { ... }` sidecar 取代）与 `defineConfig`/`openPipeline`；`definePage` 因 generated-element page 替代未落地保留至 CP3 | CP3；全仓旧词清零；候选快照不得含 `defineIslandConfig` 导出 |
 | 嵌套 `routes/_middleware.ts`、`app/islands/`、`_app`/`_404`/`_500` | 无 | 删除并由 `OE-MIGRATE-001/002` 拦截指路（D3） | 路由诊断测试 |
 | `<oe-c is="...">` 统一宿主 | 无 | 放弃；活组件用自主 Custom Element 标签（D7） | CP2 原型① |
 | Tailwind / 样式扫描 | 应用侧官方 `@tailwindcss/vite`；Light DOM 显式 CSS import | 编译器零 PostCSS/候选扫描；DSD 共享样式 URL 方案待 CP2 定案 | CP2 原型③ |
@@ -42,11 +42,11 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | 裁决 | 本表落点 |
 | --- | --- |
 | D1 诚实划界 | 编译器行 + [spec/02](../spec/02-compiler-grammar.md)：纯函数放开，响应式控制流受 `OE-GRAMMAR-*` 约束，不宣称任意 React 代码照单全收 |
-| D2 唯一 `defineElement` | 上表删除行；`definePage`/`defineIslandConfig`/`defineConfig`/`openPipeline` 全删 |
+| D2 唯一 `defineElement` | 上表删除行；`definePage`/`defineIslandConfig`/`defineConfig`/`openPipeline` 最终全删；候选先删 `defineIslandConfig`/`defineConfig`/`openPipeline`，`definePage` 留 CP3 |
 | D3 删嵌套中间件 | 仅 `app/middleware.ts` + 路由 `export const middleware` |
 | D4 静态页护栏 | `render='static'` 挂 `middleware` 编译报错；安全头/CSP 构建期分离 `_headers` |
 | D5 `<Form>` 唯一 API | `data-open-enhance` 降内部 wire 属性 |
-| D6 Hono 内部封装 | 无 `./hono` 子路径，零类型泄漏 |
+| D6 Hono 内部封装 | 默认面无 `./hono` 子路径、零类型泄漏；`./hono` 仅显式 opt-in |
 | D7 自主标签 | 弃 `<oe-c is="...">`，原生 `customElements.define` 升级 |
 | D8 检查点顺序 | CP0 治理 → CP1 先绿打回滚点 → CP2 原型/Oros 切片 → CP3 大删除；不得跳步先删 |
 
@@ -57,9 +57,16 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 阶段（markdownlint + `check-seams.ts`）；`release` 描述符 `boundaries`
 阶段同样跑 seams 与快照检查。快照
 `docs/release/public-interface-snapshot.json` 已只含三包
-（element/router/create），但仍 328,251 B，且导出面远超锁稿：
-element 15 个子路径（锁稿 6）、router 16 个（锁稿 7，含 `./hono`）、
-create 仍有 `.` 与 `./install-command`（锁稿仅 `bin`）。
+（element/router/create），当前 294,717 B。作者公开入口已按 ADR-0205 及
+明确例外收口：element 7 个（`.`、`./html`、`./vite`、`./package`、
+`./jsx-runtime`、`./jsx-dev-runtime`、types-only `./css-modules`）、
+router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、
+`./lit/hydrate`、`./vite/http`、显式 opt-in `./hono`）、create 仅 `bin`
+（零库 exports）。包清单仍保留生成代码/内部 ABI 与过渡入口
+（element 6 个：`./server`、`./document-services`、`./internal/compiled/*`、
+`./build-utils`、`./lifecycle`；router 5 个：`./server-runtime`、`./document`、
+`./nitro-mount`、`./cli/build`、`./cli/start`），它们不是作者 API，
+在快照中与作者面分账前仍会计入字节数。
 
 差距：快照检查器只做逐字节比对（漂移即报错、`--write` 重新生成），
 不输出「新增/删除符号」语义 Diff、不查禁用名

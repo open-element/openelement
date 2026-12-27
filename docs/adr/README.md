@@ -18,7 +18,7 @@ annotation.
 - [ADR-0142-light-mode-in-place-activation.md](./ADR-0142-light-mode-in-place-activation.md)
 - [ADR-0143-0-44-compiled-element-model-reentry.md](./ADR-0143-0-44-compiled-element-model-reentry.md) — AMENDED: hostless function composition and explicit custom-element boundaries (ADR-0173 and ADR-0174, 2026-10-31)
 - [ADR-0148-compiler-semantic-core-vite-integration-boundary.md](./ADR-0148-compiler-semantic-core-vite-integration-boundary.md) — AMENDED: separate compiler IR, generated-module ABI and HTML/data contracts (ADR-0174, 2026-10-31)
-- [ADR-0152-product-router-and-alpha-convergence.md](./ADR-0152-product-router-and-alpha-convergence.md) — AMENDED: Current position at top — HTML-first, WinterCG public boundary, Hono internal default engine behind the thin layer; first-party Lit renderer retired in November; Beta 1 adds application-owned SSR and hydration and optional Element/Compiler peers (2026-12-22)
+- [ADR-0152-product-router-and-alpha-convergence.md](./ADR-0152-product-router-and-alpha-convergence.md) — AMENDED: Current position at top — HTML-first, WinterCG public boundary, Hono internal default engine behind the thin layer; first-party Lit renderer retired in November; Beta 1 adds application-owned SSR and hydration and optional Element/Compiler peers; the Lit-retired position is replaced by ADR-0205's optional Lit renderer (2026-12-27)
 - [ADR-0153-beta2-2-document-seam-and-submission-tuple.md](./ADR-0153-beta2-2-document-seam-and-submission-tuple.md)
 - [ADR-0154-alpha-baseline-removals.md](./ADR-0154-alpha-baseline-removals.md)
 - [ADR-0155-client-only-entry-subpath.md](./ADR-0155-client-only-entry-subpath.md) — AMENDED: retirement condition 2 discharged under the amendment's operative reading (owner-ratified; literal satisfaction not claimed) — `./client-only` retired with the generic claim executor in Alpha17 (ADR-0184, 2026-11-28); condition 1 remains unmet
@@ -26,7 +26,7 @@ annotation.
 - [ADR-0158-streaming-server-executor.md](./ADR-0158-streaming-server-executor.md) — AMENDED: separate browser execution from server IR while preserving streaming admission and transport constraints (2026-10-31)
 - [ADR-0159-part-backfill-and-late-claim.md](./ADR-0159-part-backfill-and-late-claim.md)
 - [ADR-0160-architecture-debt-repayment.md](./ADR-0160-architecture-debt-repayment.md)
-- [ADR-0161-node-pnpm-consumer-surface.md](./ADR-0161-node-pnpm-consumer-surface.md)
+- [ADR-0161-node-pnpm-consumer-surface.md](./ADR-0161-node-pnpm-consumer-surface.md) — AMENDED (Beta 3): consumer floor is Node 22.12 per ADR-0205; the Router CLI uses the `isMainModule` fallback, retiring the 24.2 `import.meta.main` rationale (2026-12-27)
 - [ADR-0163-seam-single-ownership.md](./ADR-0163-seam-single-ownership.md) — PARTIALLY SUPERSEDED (Beta 3 CP0): seams registry frozen, ownership now in capability migration table (2026-12-27)
 - [ADR-0164-island-style-asset-protocol.md](./ADR-0164-island-style-asset-protocol.md)
 - [ADR-0166-regions-axis-entry-subpaths.md](./ADR-0166-regions-axis-entry-subpaths.md) — AMENDED: `./no-regions` retired in alpha15 (blocks axis: `./no-blocks` / `./base`); the blocks-axis entries retired in Alpha17 under a recorded owner-ratified replacement of retirement condition 2, not literal satisfaction of it (ADR-0184, 2026-11-28)

@@ -51,11 +51,11 @@ summary: Locked 1.0.0-beta.3 specification; D1-D8 govern spec drafts, migration 
 | 编号 | 裁决项 | 最终锁定口径 |
 |---|---|---|
 | **D1** | 语法边界与“去方言” | **诚实划界**：纯工具函数、模块级函数与无状态逻辑不设限；组件体内涉及响应式状态的控制流受可验证子集硬约束（`OE-GRAMMAR-*`），绝不宣称“任意命令式 React 代码照单全收”。 |
-| **D2** | 逃生舱 API | **零兼容债，唯一 `defineElement`**：彻底删除 `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline`，全仓第二层逃生舱唯一收口为 `defineElement(Comp, options)`。 |
+| **D2** | 逃生舱 API | **零兼容债，唯一 `defineElement`**：最终 Beta 3 彻底删除 `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline`，全仓第二层逃生舱唯一收口为 `defineElement(Comp, options)`。当前候选已删除 `defineIslandConfig`（纯对象 `export const openElement = { ... }` sidecar 取代）以及 `defineConfig`/`openPipeline`；`definePage` 因 generated-element page 尚无替代而保留到 Checkpoint 3。 |
 | **D3** | 中间件位置 | **彻底删除嵌套 `routes/_middleware.ts`**：全仓统一为单一全局 `app/middleware.ts` + 路由文件显式导出 `export const middleware = [...]`。 |
 | **D4** | 静态页与中间件安全护栏 | **编译期拦截 + 响应头分离**：`render = 'static'` 路由若显式挂了 `middleware` 直接编译报错（提示切 `render = 'dynamic'`）；静态页安全头/CSP 在构建期分离输出为平台 `_headers` 或静态服务统一响应头，禁止安全基线静默失效。 |
 | **D5** | 表单渐进增强入口 | **`<Form>` 为唯一公开 API**：文档、类型与多动作编译校验全部围绕 `<Form>`；`data-open-enhance` 降级为内部渲染的 wire 属性。 |
-| **D6** | `wintercg.ts` 内部 Hono | **Beta 3 保留内部 Hono 封装**：对外严格暴露纯 WinterCG 门面，保证零 Hono 类型泄漏、不污染用户 `package.json` 依赖；未来 1.0 前可在不破坏公开 API 下随时内部替换。 |
+| **D6** | `wintercg.ts` 内部 Hono | **Beta 3 保留内部 Hono 封装**：默认面对外严格暴露纯 WinterCG 门面，保证零 Hono 类型泄漏、默认模板/应用 `package.json` 不依赖 Hono；`@openelement/router/hono` 仅作为应用自有 Hono app 的显式 opt-in adapter 保留，`--http=hono` 是唯一声明 Hono 的显式模式；未来 1.0 前可在不破坏公开 API 下随时内部替换。 |
 | **D7** | Light DOM 活组件宿主 | **锁定独立自主 Custom Element 标签**：如 `<oe-counter>` 或确定性短标签，直接复用浏览器原生 `customElements.define` / `whenDefined` 升级，彻底放弃 `<oe-c is="...">` 统一宿主方案。 |
 | **D8** | PR #1948 推进策略 | **单分支分检查点闭环**：在 PR #1948 内按 Checkpoint 0 → 3 顺序推进，强制“先清 18 个失败跑绿托管 CI 打回滚点 → 再跑原型与 Oros 切片 → 最后执行大删除轮次”。 |
 
@@ -67,8 +67,8 @@ summary: Locked 1.0.0-beta.3 specification; D1-D8 govern spec drafts, migration 
 
 | 公开包 | 核心职责 | 公开 `exports` 入口 |
 |---|---|---|
-| **`@openelement/element`** | 原生编译引擎、信号、生命周期、WCCG Context、`defineElement`、HTML 渲染 | `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime` |
-| **`@openelement/router`** | 路由、HTTP 原语、表单、中间件、Vite 全栈编排，以及可选 Lit WC 生态兼容渲染器 | `.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、`./lit/hydrate` |
+| **`@openelement/element`** | 原生编译引擎、信号、生命周期、WCCG Context、`defineElement`、HTML 渲染 | `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime`，另加 types-only `./css-modules` |
+| **`@openelement/router`** | 路由、HTTP 原语、表单、中间件、Vite 全栈编排，以及可选 Lit WC 生态兼容渲染器 | `.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、`./lit/hydrate`，另加 compiler-free `./vite/http` 与显式 opt-in Hono adapter `./hono` |
 | **`@openelement/create`** | 脚手架 CLI（`npm create @openelement`） | 仅 `bin`，零库子路径导出 |
 
 ### 包边界与打包铁律

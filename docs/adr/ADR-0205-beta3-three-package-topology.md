@@ -51,6 +51,12 @@ hatch is exactly one API (D2): `defineElement(Comp, options)`.
 are deleted outright, with no compatibility debt. Supporting TSX is
 not React compatibility: hooks and VDOM are not supported, and the
 compiler reports diagnostics pointing to signals instead.
+Implementation status in the Beta 3 candidate: `defineIslandConfig`,
+`defineConfig` and `openPipeline` are removed and `export const openElement = { ... }`
+is the pure-object island sidecar; `definePage` remains only as a migration
+bridge because generated-element pages (`definePage(ImportedComponent)`) have
+no replacement yet. `definePage` is not part of the final Beta 3 public
+contract and is removed at Checkpoint 3 with that replacement.
 
 ## Decision — three public packages
 
@@ -62,10 +68,16 @@ From the Beta 3 line, exactly three packages are published to npm:
 | `@openelement/router` | File routing, HTTP, forms, middleware, the Vite orchestration, and the renderer adapters (`./lit`, `./lit/hydrate`). |
 | `@openelement/create` | Project scaffolding CLI and starter templates. |
 
-Public entries are exactly: Element `.`, `./html`, `./vite`, `./package`,
-`./jsx-runtime`, `./jsx-dev-runtime`; Router `.`, `./vite`, `./client`,
-`./http`, `./middleware`, `./lit`, `./lit/hydrate`; Create `bin` only,
-with no library subpath exports. The three share one version line and one Node floor:
+Author-facing public entries are exactly: Element `.`, `./html`, `./vite`,
+`./package`, `./jsx-runtime`, `./jsx-dev-runtime`, and the types-only
+`./css-modules`; Router `.`, `./vite`, `./client`, `./http`, `./middleware`,
+`./lit`, `./lit/hydrate`, `./vite/http` (the compiler-free explicit HTTP entry),
+and the explicit opt-in Hono adapter `./hono` (the only entry that names Hono
+types and never part of the default surface); Create `bin` only, with no
+library subpath exports. Entries listed as internal ABI in
+`docs/architecture/beta3-capability-migration.md` (generated-code runtime and
+transitional subpaths) must remain resolvable for packaged output but are not
+author API. The three share one version line and one Node floor:
 `engines.node >=22.12.0` in each published manifest and at the
 workspace root. The development pin in `.node-version` may move ahead
 of the floor; support claims are made against the floor, and
@@ -148,13 +160,18 @@ and the default application surface speak
 Hono `Context`, `Handler` or other Hono type appears in a default
 public signature. Hono stays a regular dependency of
 `@openelement/router`; applications do not install, configure or
-import it for the default path, and `create` templates present the
-WinterCG facade, not a Hono application.
+import it for the default path, and the default `create` templates present
+the WinterCG facade, not a Hono application.
 
-Absorption is not removal and not exposure (D6). There is no
-`@openelement/router/hono` public subpath in Beta 3: zero Hono types
-leak into public signatures and Hono never enters the application's
-`package.json`. A plain WinterCG handler or any `.fetch` framework
+Absorption is not removal and not exposure (D6). Zero Hono types leak into
+default public signatures, and default generated entries and starter modes do
+not install, configure or import Hono: Hono never enters the default
+application's `package.json`. One explicit opt-in exception is retained:
+`@openelement/router/hono` is the adapter for applications that already own a
+Hono app, and the `--http=hono` starter mode is the only template that imports
+and declares Hono. The `./hono` subpath is the only public surface naming
+Hono types and is never imported by generated entries or default templates.
+A plain WinterCG handler or any `.fetch` framework
 object remains acceptable where the explicit HTTP entry accepts one,
 so the internal engine stays replaceable before 1.0 without changing
 the public contract. This carries

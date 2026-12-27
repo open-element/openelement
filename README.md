@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@openelement/router"><img src="https://img.shields.io/npm/v/%40openelement%2Frouter?label=npm" alt="npm version" /></a>
   <a href="https://www.bestpractices.dev/projects/16052"><img src="https://www.bestpractices.dev/projects/16052/badge" alt="OpenSSF Best Practices: passing" /></a>
-  <img src="https://img.shields.io/badge/node-%3E%3D24.2-339933" alt="Node.js 24.2+" />
+  <img src="https://img.shields.io/badge/node-%3E%3D22.12-339933" alt="Node.js 22.12+" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
 </p>
 
@@ -47,11 +47,11 @@ Pick the lightest rendering tier each UI region needs:
 | --- | --- | --- | --- |
 | **0 JS · HTML & Forms** | `@openelement/router` + `@openelement/oros` | `0 B` | Content pages, documentation, catalogs, native PRG forms |
 | **Light & Ecosystem Islands** | Lit (T0) · `@openelement/router/lit` (T2 DSD SSR) · Web Awesome | Per-tag lazy chunk | Lightweight widgets, design-system components (`<wa-*>`) |
-| **Compiled DSD & UI** | `@openelement/element` + `@openelement/compiler` + `@openelement/ui` | Per-island (`idle` / `visible` / `load`) | Stateful interactive islands with fine-grained signals & Shadow DOM |
+| **Compiled DSD** | `@openelement/element` (compiler capability included through `vite`) | Per-island (`idle` / `visible` / `load`) | Stateful interactive islands with fine-grained signals & Shadow DOM |
 
 ## Quick Start
 
-Requires **Node.js 24.2+**. Prerelease APIs may still evolve before `1.0.0`.
+Requires **Node.js 22.12+**. Prerelease APIs may still evolve before `1.0.0`.
 
 ```sh
 npm create @openelement my-app
@@ -66,9 +66,7 @@ Need an explicit HTTP entry (`wintercg`, `hono`, or pure `fetch`)? Pass `-- --te
 Create `app/routes/score.tsx` in the new project and reuse the starter's counter twice:
 
 ```tsx
-import { definePage } from '@openelement/router';
-
-export function Scoreboard() {
+export default function Scoreboard() {
   return (
     <section>
       <h1>Scoreboard</h1>
@@ -80,7 +78,7 @@ export function Scoreboard() {
   );
 }
 
-export default definePage(Scoreboard, { head: { title: 'Scoreboard' } });
+export const head = { title: 'Scoreboard' };
 ```
 
 Open `/score` on the dev server and click **+** under Home — Away stays at `0`. Disable JavaScript and reload: both initial scores are still rendered in HTML.
@@ -94,12 +92,14 @@ Adopt the full stack or pick individual packages:
 | Package | Role | Standalone |
 | --- | --- | --- |
 | [`@openelement/router`](./packages/router) | File-based SSR/SSG/streaming router, WinterCG HTTP handlers, Vite 8 build pipeline, and `@openelement/router/lit` T2 DSD SSR adapter | Works with HTML, Lit, Web Awesome, or any renderer |
-| [`@openelement/element`](./packages/element) | Signals, reactive runtime, and Custom Element primitives | Works in any Vite or browser app without Router |
-| [`@openelement/compiler`](./packages/compiler) | Compiles TSX components into Declarative Shadow DOM + Custom Elements with compile-time diagnostics (`OEC*`) | Pairs with `@openelement/element` |
-| [`@openelement/ui`](./packages/ui) | Accessible, shadow-encapsulated UI primitives (dialog, disclosure, tabs, switch, checkbox, toast) | Standard Custom Elements |
+| [`@openelement/element`](./packages/element) | Signals, reactive runtime, Custom Element primitives, and the carried compiler capability (TSX → Declarative Shadow DOM / Custom Elements with compile-time diagnostics) | Works in any Vite or browser app without Router |
 | [`@openelement/create`](./packages/create) | Interactive project scaffolder (`default`, `http`, `showcase`, `oros`) | CLI initializer |
-| [`@openelement/protocol`](./packages/protocol) | Shared wire, diagnostics, and manifest contracts across compiler, runtime, and router | Type & contract layer |
 | [`@openelement/oros`](./oros) | Content pipeline & offline package manual generator (Markdown, Markdoc, MDX, Pagefind) | Independently versioned ([changelog](./oros/CHANGELOG.md)) |
+
+Beta 3 publishes exactly `@openelement/element`, `@openelement/router`, and
+`@openelement/create`; the compiler and protocol packages are workspace-private
+and inlined into those packages. `@openelement/ui` no longer publishes new
+versions from this line.
 
 ## Measured on `openelement.org`
 
@@ -120,7 +120,7 @@ Measured on the `1.0.0-beta.2` build under **Mobile 4G (4 Mbps / 150 ms RTT) + 4
 ## How It Compares
 
 - **vs. Astro**: Both default to 0-JS HTML and islands; openElement builds directly on browser-native Custom Elements, Declarative Shadow DOM, and native PRG forms rather than framework adapters for React/Vue/Svelte trees.
-- **vs. Fresh**: Both favor minimal, standards-first server HTML and selective islands; openElement runs on Node.js 24.2+ + Vite 8 with WinterCG Fetch handlers and first-party Lit / Web Awesome DSD SSR.
+- **vs. Fresh**: Both favor minimal, standards-first server HTML and selective islands; openElement runs on Node.js 22.12+ + Vite 8 with WinterCG Fetch handlers and first-party Lit / Web Awesome DSD SSR.
 - **vs. standalone Lit**: Lit shines for authoring Web Components; openElement adds file-based SSR/SSG routing, per-tag lazy hydration, external-CSS strict-CSP DSD delivery (`@openelement/router/lit`), and optional compiled TSX signal islands.
 - **When not to pick openElement**: Heavy client-side SPAs (canvas editors, dense real-time dashboards) or teams tightly coupled to React UI ecosystems are better served by a dedicated SPA framework. See the full [Architecture Comparison](https://openelement.org/architecture/).
 

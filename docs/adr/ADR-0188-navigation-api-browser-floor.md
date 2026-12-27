@@ -16,7 +16,7 @@
 
 **D-5. Require engines with the Navigation API.** The [router runtime](../architecture/router-and-server-runtime.md) targets current Chromium, Firefox and WebKit with native support. As with [native URLPattern](./ADR-0154-alpha-baseline-removals.md), there is no polyfill or separate version guarantee.
 
-**D-6. Keep the driver private.** Applications select `RouterMode` through `@openelement/router/router/client`. The adapter is internal and adds no transport dependency.
+**D-6. Keep the driver private.** Applications select `RouterMode` through `@openelement/router/client`. The adapter is internal and adds no transport dependency.
 
 **D-7. Keep route policy in the framework.** The browser provides interceptable `navigate` events, `finished` and abort signals. The router owns matching, guards, redirects, disposal and mode semantics. A second transport would duplicate commit and recovery logic.
 

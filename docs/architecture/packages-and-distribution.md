@@ -6,6 +6,14 @@ summary: The six public packages for two core products, their boundaries and the
 
 # Packages and distribution
 
+> **Beta 3 status (2026-12-27):** The six-package/two-product description
+> below is the Beta 2 baseline. [ADR-0205](../adr/ADR-0205-beta3-three-package-topology.md)
+> supersedes it for the Beta 3 line: three public packages
+> (`@openelement/element`, `@openelement/router`, `@openelement/create`),
+> compiler and protocol private and inlined, UI stopped, Node `>=22.12.0`, and
+> the Router CLI guarded by `isMainModule` rather than `import.meta.main`.
+> Use ADR-0205 for the current package boundaries and public entries.
+
 The repository publishes six public packages for two core products:
 
 - `@openelement/protocol` — shared contract types both products build on.
