@@ -7,10 +7,10 @@
  * (`@openelement/protocol/forbidden-sinks`, re-exported through
  * `@openelement/element` and packages/element/src/internal/core/security.ts)
  * and the generated entry carries NO serialized copy of it. The projection
- * seams (`defaultPageProps` / `pageProps` / `pageErrorProps`) must filter the
- * canonical dangerous keys so hostile route params, loader data, or author
- * projector records can never pollute the props record that flows into the
- * compiled serializer.
+ * seams (`defaultPageProps` / `pageProps`) must filter the canonical dangerous
+ * keys so hostile route params, loader data, or author projector records can
+ * never pollute the props record that flows into the compiled serializer. The
+ * retired descriptor `error` projector seam (replaced by `_error.tsx`) is gone.
  */
 import { expect, test } from 'vitest';
 import { DANGEROUS_KEYS as CANONICAL_DANGEROUS_KEYS } from '../../element/src/internal/core/security.ts';
@@ -87,8 +87,11 @@ test('pageProps filters dangerous keys returned by the descriptor props projecto
   assertFiltered(runtime.pageProps(routeModule, { data: {}, params: {} }), { title: 'legit' });
 });
 
-test('pageErrorProps filters dangerous keys returned by the descriptor error projector (#1214)', () => {
+test('the retired descriptor error projector seam is gone from the props runtime', () => {
   const runtime = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS });
+  expect(Object.hasOwn(runtime, 'pageErrorProps')).toEqual(false);
+  // A leftover `openElementPage.error` field cannot project props anymore: the
+  // error boundary is its own `_error.tsx` module, not a page descriptor field.
   const routeModule = {
     default: {
       openElementPage: {
@@ -96,5 +99,5 @@ test('pageErrorProps filters dangerous keys returned by the descriptor error pro
       },
     },
   };
-  assertFiltered(runtime.pageErrorProps(routeModule, new Error('boom'), {}), { title: 'legit' });
+  expect(runtime.pageProps(routeModule, { data: { ok: true }, params: {} })).toEqual({ ok: true });
 });

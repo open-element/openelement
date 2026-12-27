@@ -168,6 +168,10 @@ export interface PageProps<L = unknown, A = unknown> {
   readonly params: Record<string, string>;
   readonly locale: string;
 }
+export interface ErrorBoundaryProps {
+  readonly status: number;
+  readonly error: unknown;
+}
 export interface ActionFailure<T = unknown> {
   readonly __oeFailure: true;
   readonly status: number;

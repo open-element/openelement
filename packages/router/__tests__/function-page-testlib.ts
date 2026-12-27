@@ -163,7 +163,6 @@ const HARNESS_RUNTIME = `
 import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta } from '@openelement/router/internal/server-runtime';
 const __propsRuntime = createPagePropsRuntime({ dangerousKeys: new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__', 'hasOwnProperty']) });
 const __pageProps = __propsRuntime.pageProps;
-const __pageErrorProps = __propsRuntime.pageErrorProps;
 function wrapInDocument(content, opts) {
   return '<!DOCTYPE html><html lang="' + opts.lang + '"><head><title>' + opts.title + '</title></head><body>' + content + '</body></html>';
 }
@@ -252,9 +251,6 @@ export function useFunctionPageHarness(defaultFile: string) {
     );
     const emitted = lines.join('\n');
     expect(emitted).toContain('let __content = await __renderFunctionPageAwaited(__page,');
-    expect(emitted).toContain(
-      'let __errorHtml = await __renderFunctionPageAwaited(__page, __pageErrorProps(',
-    );
     const harness = `
 ${HARNESS_RUNTIME}
 import * as $${route.varName} from './${routeModuleFile}';
@@ -281,9 +277,6 @@ ${emitted}
     const desc = buildEntryDescriptor([route], { ssg: true, layout: false });
     const section = renderSsgSection(desc);
     expect(section).toContain('content = await __renderFunctionPageAwaited(page, props);');
-    expect(section).toContain(
-      '__errorPageHtml = await __renderFunctionPageAwaited(page, __pageErrorProps(',
-    );
     const harness = `
 const __headExtras = '';
 ${HARNESS_RUNTIME}

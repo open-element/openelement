@@ -31,7 +31,11 @@
 
 import { join, relative } from 'pathe';
 import { writeBuildOutputFile } from '../build-output-path.ts';
-import { buildError, SsgDynamicErrorCode } from '../../../internal/error-codes.ts';
+import {
+  buildError,
+  RouteAuthoringErrorCode,
+  SsgDynamicErrorCode,
+} from '../../../internal/error-codes.ts';
 import type {
   RouteInfoEntry,
   SsgPageOutput,
@@ -78,7 +82,7 @@ function handleRenderFailure(policy: 'fail' | 'warn', context: string, error: un
   log.warn(`${context} - skipped: ${formatError(error)}`);
 }
 
-/** OE-ROUTE-005: staticPaths() must not return duplicate parameter sets. */
+/** OE-ROUTE-008: staticPaths() must not return duplicate parameter sets. */
 function assertUniqueStaticPathParams(
   route: RouteInfoItem,
   paramsList: Array<Record<string, string>>,
@@ -90,8 +94,8 @@ function assertUniqueStaticPathParams(
     const key = JSON.stringify(entries);
     if (seen.has(key)) {
       throw buildError(
-        'OE-ROUTE-005',
-        `[OE-ROUTE-005] Duplicate staticPaths params on dynamic route "${route.path}": ${JSON.stringify(
+        RouteAuthoringErrorCode.STATIC_PATHS_DUPLICATE,
+        `[${RouteAuthoringErrorCode.STATIC_PATHS_DUPLICATE}] Duplicate staticPaths params on dynamic route "${route.path}": ${JSON.stringify(
           params,
         )}. Each staticPaths() entry must produce distinct route params (or set render = 'dynamic').`,
       );

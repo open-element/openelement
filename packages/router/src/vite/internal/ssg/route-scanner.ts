@@ -2,19 +2,21 @@ import {
   analyzeRouteExports,
   normalizePageAndFormSource,
   validateDirectPage,
+  validateErrorBoundary,
 } from '../page-source.ts';
 /**
  * route-scanner.ts - Route scanner
  * Scans the routes directory and generates a route map.
  * Produces the virtual:routes module.
  *
- * Phase 1 enhancement: support for _renderer.ts / _layout.tsx special files.
+ * Phase 1 enhancement: support for _renderer.ts / _layout.tsx / _error.tsx special files.
  *
  * Phase 2 enhancement: support for package islands auto-detection.
  * Packages can export an `islands` array in their main entry.
  *
  * Convention (minimal augmentation):
  * - _renderer.ts / _layout.tsx: exports a server wrapper around rendered route HTML
+ * - _error.tsx: exports the nearest-enclosing error-boundary component
  * - Files starting with _ are not route handlers but are loaded by the framework
  *   (nested `_middleware.ts` is removed in Beta 3 and rejected with OE-MIGRATE-001)
  *
@@ -241,11 +243,13 @@ function pathToVarName(path: string): string {
 
 /**
  * Identify special file types by name.
- * _renderer.ts / _layout.tsx -> renderer
+ * _renderer.ts / _layout.tsx -> renderer; _error.tsx -> error.
  */
 function getSpecialFileType(fileName: string): SpecialFileType | null {
   const baseName = fileName.replace(/\.[^.]+$/, '');
-  return baseName === '_renderer' || baseName === '_layout' ? 'renderer' : null;
+  if (baseName === '_renderer' || baseName === '_layout') return 'renderer';
+  if (baseName === '_error') return 'error';
+  return null;
 }
 
 /**
@@ -429,7 +433,13 @@ export async function scanRoutes(
       // Check for special files
       const specialType = getSpecialFileType(file);
       if (specialType) {
+        const specialVarName =
+          specialType === 'error'
+            ? `Special_error_${baseDir ? baseDir.replace(/[^a-zA-Z0-9_$]+/g, '_') : 'root'}`
+            : `Special_${specialType}_${baseDir.replace(/[\\/]/g, '_') || 'root'}`;
         let hasLayoutMiddleware = false;
+        let specialPageDefinition = false;
+        let specialFunctionPage: string | undefined;
         if (specialType === 'renderer') {
           const layoutSource = await readScannedSource(options.sources, fullPath);
           if (layoutSource !== undefined) {
@@ -437,15 +447,55 @@ export async function scanRoutes(
               'middleware',
             );
           }
+        } else if (specialType === 'error') {
+          if (!/\.[jt]sx$/i.test(file)) {
+            throw buildError(
+              RouteAuthoringErrorCode.ERROR_BOUNDARY,
+              `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${fullPath}: _error must be a TSX module — ` +
+                'rename it to _error.tsx and default-export an error-boundary function ' +
+                '(`export default function Error({ status, error }) { return <main>...</main>; }`).',
+            );
+          }
+          const errorSource = await readScannedSource(options.sources, fullPath);
+          if (errorSource === undefined) {
+            diagnostics.note(
+              'warning',
+              ScanSurfaceErrorCode.ROUTE_MODULE_UNREADABLE,
+              fullPath,
+              `Unable to read error boundary module; the error boundary is not part of this scan's route tree.`,
+            );
+          } else {
+            validateErrorBoundary(errorSource, fullPath);
+            const transform = normalizePageAndFormSource(errorSource, fullPath);
+            const normalized = transform.changed ? transform.code : errorSource;
+            const semantics =
+              options.sources === undefined || transform.changed
+                ? analyzeModuleSemantics(normalized, fullPath, {
+                    vocabulary: ROUTER_MODULE_VOCABULARY,
+                  })
+                : options.sources.analyzeRouterModule(normalized, fullPath);
+            if (semantics.pageDefinition !== true || semantics.pageComponentName === undefined) {
+              throw buildError(
+                RouteAuthoringErrorCode.ERROR_BOUNDARY,
+                `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${fullPath}: _error.tsx default export must be ` +
+                  'a function that returns JSX — write ' +
+                  '`export default function Error({ status, error }) { return <main>...</main>; }`.',
+              );
+            }
+            specialPageDefinition = true;
+            specialFunctionPage = semantics.pageComponentName;
+          }
         }
         // Add as a special entry - not a route handler, but loadable
         entries.push({
           path: parseRouteFilePath(relativePath),
           filePath: normalizeSeparators(relativePath),
-          type: 'special', // Not a page or API route - renderer/middleware only
-          varName: `Special_${specialType}_${baseDir.replace(/[\\/]/g, '_') || 'root'}`,
+          type: 'special', // Not a page or API route - renderer or error boundary only
+          varName: specialVarName,
           special: specialType,
           ...(hasLayoutMiddleware ? { hasPageMiddleware: true } : {}),
+          ...(specialPageDefinition ? { pageDefinition: true } : {}),
+          ...(specialFunctionPage === undefined ? {} : { functionPage: specialFunctionPage }),
         });
       } else if (!file.startsWith('_')) {
         // Regular route file
@@ -736,7 +786,7 @@ export interface AdapterRouteSourceInput {
  * same page/form lowering, page module facts and Beta 3 export rules as disk
  * routes (`OE-ROUTE-001` missing page default, `OE-ROUTE-002` action/actions,
  * `OE-ROUTE-003` missing API method, `OE-ROUTE-004` unknown Form action,
- * `OE-ROUTE-005` dynamic parameter page without staticPaths/dynamic).
+ * `OE-ROUTE-007` dynamic parameter page without staticPaths/dynamic).
  */
 export async function buildAdapterRouteEntry(
   input: AdapterRouteSourceInput,

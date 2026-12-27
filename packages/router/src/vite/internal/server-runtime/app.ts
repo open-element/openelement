@@ -148,7 +148,6 @@ export interface GeneratedApp {
   /** Page-render bindings — present only when the config carried `pageRuntime`. */
   ssr?: PageSsrRenderer;
   pageProps?: PagePropsRuntime['pageProps'];
-  pageErrorProps?: PagePropsRuntime['pageErrorProps'];
   statusHtml?: StatusHtmlRenderer;
   resolveLayout?: LayoutRuntime['resolveLayout'];
   renderLayout?: LayoutRuntime['renderLayout'];
@@ -423,7 +422,6 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
     generated.resolveLayout = layout.resolveLayout;
     generated.renderLayout = layout.renderLayout;
     generated.pageProps = props.pageProps;
-    generated.pageErrorProps = props.pageErrorProps;
   }
 
   return generated;

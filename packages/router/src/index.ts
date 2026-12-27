@@ -62,6 +62,7 @@ export { json } from './page-api.ts';
 export type {
   ActionContext,
   ActionData,
+  ErrorBoundaryProps,
   LoaderContext,
   LoaderData,
   PageProps,

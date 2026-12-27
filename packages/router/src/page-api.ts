@@ -49,6 +49,15 @@ export interface PageProps<L = unknown, A = unknown> {
   readonly locale: string;
 }
 
+/**
+ * Props an `_error.tsx` error boundary receives: the failure status (500 for an
+ * uncaught loader/action/render failure) and the caught failure value.
+ */
+export interface ErrorBoundaryProps {
+  readonly status: number;
+  readonly error: unknown;
+}
+
 /** Return a JSON response with standard ResponseInit options. */
 export function json<T>(data: T, init?: ResponseInit): Response {
   return Response.json(data, init);

@@ -94,7 +94,6 @@ function wrapInDocument(content, opts) {
 }
 function __ssr(tag, props) { return tag + (props.context.locale ? ":" + props.context.locale : ""); }
 function __pageProps(routeModule, context) { return { context: context }; }
-function __pageErrorProps(routeModule, error, context) { return { error: error, context: context }; }
 function __clientDocumentResources() { return { scripts: [{ type: "module", src: "/client/islands/client.js" }] }; }
 // Faithful miniature of @openelement/router/internal/document resolvePageDocument (#1326):
 // resolver heads receive the same context object; lang carries the locale;

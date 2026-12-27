@@ -94,18 +94,16 @@ export type ProjectedProps = Record<string, unknown>;
 
 /**
  * The page props projection runtime: the default projection from route
- * params/loader data plus the descriptor's `props`/`error` projector seams.
- * Every seam filters the canonical dangerous-key set (#1214) so hostile
- * params, loader data, or author projector output can never pollute the props
- * record that flows into the compiled serializer.
+ * params/loader data plus the descriptor's `props` projector seam. Every seam
+ * filters the canonical dangerous-key set (#1214) so hostile params, loader
+ * data, or author projector output can never pollute the props record that
+ * flows into the compiled serializer.
  */
 export interface PagePropsRuntime {
   /** The descriptor-less fallback: params + plain-object loader data. */
   defaultPageProps(context: PageContext): ProjectedProps;
   /** The descriptor `props` projector, falling back to the default projection. */
   pageProps(routeModule: unknown, context: PageContext): ProjectedProps;
-  /** The descriptor `error` projector for the error-boundary re-render. */
-  pageErrorProps(routeModule: unknown, error: unknown, context: PageContext): ProjectedProps;
 }
 
 /** The binding the generated-app factory hands {@linkcode createPagePropsRuntime}. */
@@ -202,9 +200,8 @@ export function renderFunctionPageAwaited(page: unknown, props: ProjectedProps):
 
 /**
  * Binds the page props projection to the generated entry's serialized
- * dangerous-key list. Returns the three projection seams under their
- * generated binding names (`__pageProps`, `__pageErrorProps` — the entry
- * destructures them).
+ * dangerous-key list. Returns the two projection seams under their generated
+ * binding names (`__pageProps` — the entry destructures it).
  */
 export function createPagePropsRuntime(deps: PagePropsRuntimeDeps): PagePropsRuntime {
   const { dangerousKeys } = deps;
@@ -247,17 +244,6 @@ export function createPagePropsRuntime(deps: PagePropsRuntimeDeps): PagePropsRun
           : {};
       }
       return defaultPageProps(context);
-    },
-    pageErrorProps(routeModule: unknown, error: unknown, context: PageContext): ProjectedProps {
-      const module = routeModule as RouteModule | undefined | null;
-      const page = module?.default?.openElementPage;
-      const projected =
-        page && typeof (page as { error?: unknown }).error === 'function'
-          ? (page.error as (error: unknown, context: PageContext) => unknown)(error, context)
-          : {};
-      return projected && typeof projected === 'object'
-        ? filterPageProps(projected as Record<string, unknown>)
-        : {};
     },
   };
 }

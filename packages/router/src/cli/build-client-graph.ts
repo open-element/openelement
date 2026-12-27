@@ -109,7 +109,7 @@ export function serverRenderedSeeds(
 ): ServerRenderedSeeds {
   const seeds = new Set(scanned);
   for (const route of ctx.phase1.cachedRoutes) {
-    if (route.type !== 'page' && route.type !== 'api') continue;
+    if (route.type !== 'page' && route.type !== 'api' && route.special !== 'error') continue;
     const file = resolve(root, route.filePath);
     if (existsSync(file)) seeds.add(file);
   }
@@ -241,8 +241,10 @@ export async function findReachableIslandTags(
   // configured layout shells. Both are resolved by the BUNDLER when they are
   // specifiers; a route module is known as an absolute file already.
   const routesDir = ctx.phase3.routesDir || 'app/routes';
+  // Error-boundary modules are server-rendered roots too: an island or styled
+  // component used only by `_error.tsx` must reach the client bundle.
   const pageRoutes = (ctx.phase1.cachedRoutes ?? []).filter(
-    (route) => route.type === 'page' && !route.special,
+    (route) => (route.type === 'page' && !route.special) || route.special === 'error',
   );
   const roots = new Set<string>();
   for (const route of pageRoutes) {

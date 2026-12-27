@@ -85,35 +85,62 @@ test('renderEntry: lifecycle control produces redirect and not-found responses',
   expect(code).toContain('__statusHtml("404 Not Found", err.message || "Not Found")');
   expect(code).toContain('redirect: { location: error.location, status: error.status }');
   expect(code).toContain('notFound: true');
-  expect(code).toContain('__pageErrorProps($pageIndex, err,');
+  // The retired descriptor `error` projector seam is gone; without an
+  // `_error.tsx` boundary the catch path stays on the built-in 500 fallback.
+  expect(code.includes('__pageErrorProps')).toBeFalsy();
+  expect(code.includes('typeof __page.error')).toBeFalsy();
+  expect(code.includes('__resolveErrorBoundary')).toBeFalsy();
 });
 
-test('renderEntry: SSG renderRoute renders the page error component on failure', () => {
+test('renderEntry: SSG renderRoute falls back to the built-in 500 without an _error boundary', () => {
   const desc = buildEntryDescriptor(basicRoutes, { ssg: true });
   const code = renderEntry(desc);
 
-  // Parity with the dev/server route handler: a page declaring an error
-  // component renders it with __openElementError inside the SSG renderRoute
-  // catch, and the failure still surfaces as a 500 result carrying the
-  // RenderError (no silent normal-page write).
-  expect(code).toContain('if (typeof page.error === "function") {');
-  expect(code).toContain('__pageErrorProps(info.module, error,');
-  // The boundary re-render forks on the page kind only when a server function
-  // page exists (alpha15). This descriptor has only class pages, so the entry
-  // keeps the plain __ssr expression with no kind check at all.
-  expect(code).not.toContain('page.kind === "function-page"');
+  expect(code.includes('__pageErrorProps')).toBeFalsy();
+  expect(code.includes('typeof page.error')).toBeFalsy();
+  expect(code.includes('__resolveErrorBoundary')).toBeFalsy();
   expect(code).toContain(
-    'const __errorPageHtml = __ssr(info.tagName, __pageErrorProps(info.module, error,',
+    'return { html, status: 500, errors: [renderError], componentCount: 0, renderTimeMs };',
   );
-  expect(code).toContain('__renderLayout(__errorPageHtml, routePath,');
-  expect(code).toContain(
-    'return { html: errorHtml, status: 500, errors: [renderError], componentCount: errorComponentCount, renderTimeMs };',
-  );
-  // A failing error renderer falls back to the plain 500 status page.
-  expect(code).toContain("'[openElement] Route error renderer failed for ' + routePath + ':'");
   expect(code).toContain('__statusHtml("500 Internal Server Error", detail)');
   // The routeInfo emission no longer carries the dead streaming contract.
   expect(code.includes('renderIntent?.streaming')).toBeFalsy();
+});
+
+test('renderEntry: SSG renderRoute renders the nearest _error boundary on failure', () => {
+  const routes: RouteEntry[] = [
+    ...basicRoutes,
+    {
+      path: '/_error',
+      filePath: '_error.tsx',
+      type: 'special',
+      special: 'error',
+      varName: 'Special_error_root',
+    },
+  ];
+  const code = renderEntry(buildEntryDescriptor(routes, { ssg: true }));
+
+  expect(code).toContain('import * as $Special_error_root from "/app/routes/_error.tsx"');
+  expect(code).toContain('const __errorBoundaries = [');
+  expect(code).toContain('{ scope: "/", module: $Special_error_root }');
+  expect(code).toContain('function __resolveErrorBoundary(routePath, failedLayoutScope)');
+  expect(code).toContain('function __errorLayoutAllowed(layoutScope, failedLayoutScope)');
+  expect(code).toContain(
+    'const __errorBoundary = __resolveErrorBoundary(routePath, __failedLayoutScope);',
+  );
+  expect(code).toContain('const __boundaryPage = __pageDefinition(__errorBoundary.module);');
+  expect(code).toContain('__renderFunctionPageAwaited(__boundaryPage, { status: 500, error })');
+  expect(code).toContain(
+    "console.error('[openElement] Error boundary failed for ' + routePath + ':', errorBoundaryFailure);",
+  );
+  expect(code).toContain(
+    'return { html: errorHtml, status: 500, errors: [renderError], componentCount: errorComponentCount, renderTimeMs };',
+  );
+  // A failure after the boundary block still reaches the built-in 500 page.
+  expect(code).toContain(
+    "console.error('[openElement] renderRoute failed for ' + routePath + ':', error);",
+  );
+  expect(code).toContain('__statusHtml("500 Internal Server Error", detail)');
 });
 
 test('renderEntry: complex scenario with all features', () => {
@@ -280,6 +307,13 @@ test('renderEntry: client script selection follows the wrapped 404 and error con
   const routes: RouteEntry[] = [
     ...basicRoutes,
     { path: '/404', filePath: '404.ts', type: 'page', varName: 'page404' },
+    {
+      path: '/_error',
+      filePath: '_error.tsx',
+      type: 'special',
+      special: 'error',
+      varName: 'Special_error_root',
+    },
   ];
   const code = renderEntry(buildEntryDescriptor(routes, {}));
 

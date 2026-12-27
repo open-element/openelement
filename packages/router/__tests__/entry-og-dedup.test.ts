@@ -118,7 +118,6 @@ ${WRAP_IN_DOCUMENT_MINIATURE}
 ${CREATE_DOCUMENT_STYLE_RESOURCES_MINIATURE}
 function __ssr(tag, props) { return '<main>' + tag + '</main>'; }
 function __pageProps(routeModule, context) { return {}; }
-function __pageErrorProps(routeModule, error, context) { return {}; }
 function __clientDocumentResources() { return { scripts: [] }; }
 function __resolvePageDocument(head, context, clientScripts) {
   const resolved = typeof head === 'function' ? head(context) : head;
@@ -208,7 +207,6 @@ ${WRAP_IN_DOCUMENT_MINIATURE}
 ${CREATE_DOCUMENT_STYLE_RESOURCES_MINIATURE}
 function __ssr(tag, props) { return '<main>' + tag + '</main>'; }
 function __pageProps(routeModule, context) { return {}; }
-function __pageErrorProps(routeModule, error, context) { return {}; }
 function __renderLayout(content) { return content; }
 function __clientDocumentResources() { return { scripts: [] }; }
 function __resolvePageDocument(head, context, clientScripts) {

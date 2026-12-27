@@ -7,7 +7,7 @@ import { normalizePageSource, validateDirectPage } from '../src/vite/internal/pa
 
 test('direct page contracts reject ambiguous actions and missing static paths', () => {
   const page = 'export default function Page() { return <main /> }';
-  expect(() => validateDirectPage(page, 'page.tsx', true)).toThrow('OE-ROUTE-005');
+  expect(() => validateDirectPage(page, 'page.tsx', true)).toThrow('OE-ROUTE-007');
   expect(() =>
     validateDirectPage("export const render = 'dynamic'; " + page, 'page.tsx', true),
   ).not.toThrow();

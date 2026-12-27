@@ -12,9 +12,10 @@
  * element receives `(request, route)` and binds `c` to the request scope.
  */
 
-import type { PageRouteDecl, RendererDecl } from '@openelement/protocol/ssg';
+import type { ErrorBoundaryDecl, PageRouteDecl, RendererDecl } from '@openelement/protocol/ssg';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import {
+  documentResolutionSetupLines,
   documentWrapOptionsLines,
   pageDefinitionExpr,
   pageRenderLines,
@@ -75,6 +76,8 @@ export interface RouteHandlerRouteOptions {
   layoutMiddlewareVars?: readonly string[];
   /** True when this page's module namespace (`route.varName`) may export `middleware`. */
   hasPageMiddleware?: boolean;
+  /** Matching `_error.tsx` boundaries for this route, deepest scope first. */
+  errorBoundaries?: readonly ErrorBoundaryDecl[];
 }
 
 interface RenderRouteHandlerOptions extends RouteHandlerRouteOptions {
@@ -92,6 +95,8 @@ export interface RouteHandlerEmitContext {
   isAction: boolean;
   route: PageRouteDecl;
   matchingRenderers: RendererDecl[];
+  /** Route-matching `_error.tsx` boundaries, deepest scope first. */
+  errorBoundaries: readonly ErrorBoundaryDecl[];
   docConfig: RouteHandlerDocConfig;
   pathLiteral: string;
   tagNameExpr: string;
@@ -185,6 +190,12 @@ function renderRouteHandlerPreamble(lines: string[], ctx: RouteHandlerEmitContex
     // hitting a TDZ error when the action block never ran.
     lines.push(`  const __actionState = { isFetch: false };`);
   }
+  if (ctx.errorBoundaries.length > 0) {
+    // Layout attribution for the nearest `_error.tsx`: the success path records
+    // which `_layout.tsx` scope is currently wrapping, so a thrown layout is
+    // handed to a boundary strictly above it (root layout -> built-in 500).
+    lines.push(`  let __failedLayoutScope;`);
+  }
   lines.push(`  try {`);
   // The WinterCG route middleware resolved the winner; the bound request
   // scope owns request/response mechanics inside the handler body.
@@ -257,8 +268,16 @@ function renderRouteContentLines(
   if (matchingRenderers.length > 0) {
     lines.push(`${indent}// Renderer tree wrapping (outer -> inner)`);
     for (const renderer of matchingRenderers) {
+      if (ctx.errorBoundaries.length > 0) {
+        lines.push(
+          `${indent}__failedLayoutScope = ${quoteGeneratedJavaScriptValue(renderer.scope)};`,
+        );
+      }
       lines.push(`${indent}__content = await ${renderer.varName}.default.wrap(__content, c)`);
     }
+  }
+  if (ctx.errorBoundaries.length > 0) {
+    lines.push(`${indent}__failedLayoutScope = "/";`);
   }
   lines.push(
     `${indent}const content = __renderLayout(__content, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
@@ -266,11 +285,89 @@ function renderRouteContentLines(
 }
 
 /**
+ * Emit the nearest `_error.tsx` boundary re-render for a non-redirect,
+ * non-notFound failure (and the native-form action failure; the fetch JSON
+ * channel keeps `__actionErrorResponse` and returns before this block).
+ *
+ * The boundary page is a compiled server function page and receives
+ * `{ status: 500, error }`. Route-matching renderers still wrap it unless the
+ * layout itself failed (then only layouts above the failing scope wrap). The
+ * response keeps the handler's document wrap, CSP nonce, no-store baseline and
+ * merged response-header channel. Any throw from the boundary or its layouts
+ * logs and falls through to the existing built-in 500 fallback.
+ */
+function renderRequestErrorBoundary(lines: string[], ctx: RouteHandlerEmitContext): void {
+  if (ctx.errorBoundaries.length === 0) return;
+  const { matchingRenderers, docConfig, pathLiteral, headExtrasExpr, routeStyleLinksSeed } = ctx;
+  lines.push(
+    `    const __errorBoundary = __resolveErrorBoundary(${pathLiteral}, __failedLayoutScope);`,
+  );
+  lines.push(`    if (__errorBoundary !== undefined) {`);
+  lines.push(`      try {`);
+  lines.push(`        const __boundaryPage = __pageDefinition(__errorBoundary.module);`);
+  lines.push(
+    `        const __errorContext = { status: 500, error: err, params: __params, request: c.req.raw, locale: __locales.length > 0 ? __localeFromPath(__locales, c.req.path, __getDefaultLocale()) : undefined, route: __routeContext, meta: __routeMetaValue };`,
+  );
+  lines.push(
+    ...documentResolutionSetupLines(
+      '__boundaryPage',
+      '__errorContext',
+      '        ',
+      routeStyleLinksSeed ? pathLiteral : undefined,
+    ),
+  );
+  lines.push(...routeHeadExtrasStatements(headExtrasExpr, '        '));
+  lines.push(
+    ...pageRenderLines({
+      indent: '        ',
+      binding: 'let',
+      name: '__errorHtml',
+      pageExpr: '__boundaryPage',
+      tagExpr: '__tag',
+      propsExpr: '{ status: 500, error: err }',
+      routeExpr: pathLiteral,
+      shape: { functionPage: true, generatedElementPage: false },
+      generatedElementPage: false,
+    }),
+  );
+  for (const renderer of matchingRenderers) {
+    lines.push(
+      `        if (__errorLayoutAllowed(${quoteGeneratedJavaScriptValue(
+        renderer.scope,
+      )}, __failedLayoutScope)) {`,
+    );
+    lines.push(`          __errorHtml = await ${renderer.varName}.default.wrap(__errorHtml, c);`);
+    lines.push(`        }`);
+  }
+  lines.push(
+    `        const errorContent = __renderLayout(__errorHtml, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
+  );
+  lines.push(`        return __documentResponse(c, errorContent, documentStreamParts({`);
+  for (const optionLine of documentWrapOptionsLines({
+    contentExpr: 'errorContent',
+    titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,
+    langExpr: `__doc.lang || ${quoteGeneratedJavaScriptValue(docConfig.lang)}`,
+    headExtrasExpr: '__routeHeadExtras',
+    allowHeadExtrasScripts: docConfig.allowHeadExtrasScripts,
+    cspNonce: true,
+  })) {
+    lines.push(`          ${optionLine}`);
+  }
+  lines.push(`        }), 500)`);
+  lines.push(`      } catch (__errorBoundaryFailure) {`);
+  lines.push(
+    `        console.error('[openElement] Error boundary failed for ' + ${pathLiteral} + ':', __errorBoundaryFailure)`,
+  );
+  lines.push(`      }`);
+  lines.push(`    }`);
+}
+
+/**
  * Emit the success path (compiled __ssr render, renderer tree, document wrap)
  * and the catch block (redirect, not-found, nearest error boundary, 500).
  */
 function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitContext): void {
-  const { isAction, matchingRenderers, docConfig, pathLiteral, headExtrasExpr } = ctx;
+  const { isAction, docConfig, pathLiteral, headExtrasExpr } = ctx;
 
   // #1326: one request-scoped context object feeds both the props projector
   // and the resolved-Document seam.
@@ -351,61 +448,10 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     lines.push(`      return __actionErrorResponse(c, ${pathLiteral}, err, import.meta.env.PROD);`);
     lines.push(`    }`);
   }
-  // POST takes the same nearest-error-boundary
-  // channel as GET — the page's error variant renders with status 500.
-  {
-    lines.push(`    if (typeof __page.error === "function") {`);
-    lines.push(`      try {`);
-    requestTimePageContextLines(lines, {
-      dataExpr: 'undefined',
-      actionDataExpr: 'undefined',
-      indent: '        ',
-      ...(ctx.routeStyleLinksSeed ? { routePathExpr: pathLiteral } : {}),
-    });
-    // Per-property og dedup on the boundary re-render too: the fresh __doc
-    // above re-resolves the route's meta, and the wrap below serializes it.
-    lines.push(...routeHeadExtrasStatements(headExtrasExpr, '        '));
-    const errorShape = pageRenderShapeOf(ctx.route);
-    lines.push(
-      ...pageRenderLines({
-        indent: '        ',
-        binding: 'let',
-        name: '__errorHtml',
-        pageExpr: '__page',
-        tagExpr: '__tag',
-        propsExpr: `__pageErrorProps(${ctx.route.varName}, err, __pageContext)`,
-        routeExpr: pathLiteral,
-        shape: errorShape,
-        generatedElementPage: errorShape.generatedElementPage,
-      }),
-    );
-    if (matchingRenderers.length > 0) {
-      for (const renderer of matchingRenderers) {
-        lines.push(`        __errorHtml = await ${renderer.varName}.default.wrap(__errorHtml, c)`);
-      }
-    }
-    lines.push(
-      `        const errorContent = __renderLayout(__errorHtml, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
-    );
-    lines.push(`        return __documentResponse(c, errorContent, documentStreamParts({`);
-    for (const optionLine of documentWrapOptionsLines({
-      contentExpr: 'errorContent',
-      titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,
-      langExpr: `__doc.lang || ${quoteGeneratedJavaScriptValue(docConfig.lang)}`,
-      headExtrasExpr: '__routeHeadExtras',
-      allowHeadExtrasScripts: docConfig.allowHeadExtrasScripts,
-      cspNonce: true,
-    })) {
-      lines.push(`          ${optionLine}`);
-    }
-    lines.push(`        }), 500)`);
-    lines.push(`      } catch (errorRenderFailure) {`);
-    lines.push(
-      `        console.error('[openElement] Route error renderer failed for ' + ${pathLiteral} + ':', errorRenderFailure)`,
-    );
-    lines.push(`      }`);
-    lines.push(`    }`);
-  }
+  // GET and native-form POST share the nearest `_error.tsx` boundary channel
+  // (status 500, layout/renderers still wrapping, built-in 500 on boundary
+  // failure). The fetch JSON action channel returned above.
+  renderRequestErrorBoundary(lines, ctx);
 
   const failureLabel = isAction ? 'Action POST failed' : 'Route render failed';
   lines.push(`    console.error('[openElement] ${failureLabel} for ' + ${pathLiteral} + ':', err)`);
@@ -437,13 +483,18 @@ export function renderRouteHandler(
     hasGlobalMiddleware = false,
     layoutMiddlewareVars = [],
     hasPageMiddleware = false,
+    errorBoundaries = [],
   }: RenderRouteHandlerOptions,
 ): void {
   const matchingRenderers = renderers.filter((r) => rendererScopeMatches(route.path, r.scope));
+  const matchingErrorBoundaries = errorBoundaries.filter((boundary) =>
+    rendererScopeMatches(route.path, boundary.scope),
+  );
   const ctx: RouteHandlerEmitContext = {
     isAction: method === 'post',
     route,
     matchingRenderers,
+    errorBoundaries: matchingErrorBoundaries,
     docConfig,
     pathLiteral: quoteGeneratedJavaScriptValue(route.path),
     // C08 (2026-11-24): the tag binding is a build fact for every page kind.

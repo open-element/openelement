@@ -84,8 +84,12 @@ export interface OpenElementI18nContextOptions {
 
 // --- Routing types ------------------------------------------------
 
-/** Special file kind the route scanner recognizes by filename: the layout/renderer wrapper. */
-export type SpecialFileType = 'renderer';
+/**
+ * Reserved special file kind the route scanner recognizes by filename:
+ * - `renderer`: the `_layout.tsx`/`_renderer.ts` wrapper;
+ * - `error`: the `_error.tsx` nearest-enclosing error boundary.
+ */
+export type SpecialFileType = 'renderer' | 'error';
 
 /** Locale-aware resolved path contract. */
 export interface LocalePath {

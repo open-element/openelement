@@ -6,6 +6,7 @@ import type {
   ApiRouteDecl,
   CorsOriginConfig,
   DocumentConfig,
+  ErrorBoundaryDecl,
   EntryDescriptor,
   MiddlewareDecl,
   PageRouteDecl,
@@ -260,6 +261,23 @@ export function buildEntryDescriptor(
     })
     .sort((a, b) => b.depth - a.depth);
 
+  // --- Special files: _error.tsx ---
+  // Error boundaries scope by the directory prefix of the route they catch;
+  // deepest-first so the nearest enclosing boundary resolves first.
+  const errorBoundaries: ErrorBoundaryDecl[] = specialRoutes
+    .filter((r) => r.special === 'error')
+    .map((r) => {
+      const scope = r.path.replace(/\/?_error$/, '') || '/';
+      const depth = scope === '/' ? 0 : scope.split('/').filter(Boolean).length;
+      return {
+        varName: `$${r.varName}`,
+        scope,
+        importPath: routeImportPath(r),
+        depth,
+      };
+    })
+    .sort((a, b) => b.depth - a.depth);
+
   const { islands, ssrAdmissionPlan, cemClassifications } = buildIslandDecls(
     pageRoutes,
     options,
@@ -297,7 +315,7 @@ export function buildEntryDescriptor(
 
   const descriptor: EntryDescriptor = {
     isSSG,
-    imports: buildEntryImports(pageRoutes, options),
+    imports: buildEntryImports(pageRoutes, options, errorBoundaries.length > 0),
     middleware,
     ...(fetchMiddleware.length > 0 ? { fetchMiddleware } : {}),
     apiRoutes,
@@ -312,6 +330,7 @@ export function buildEntryDescriptor(
     ssrAdmissionPlan,
     cemClassifications,
     renderers,
+    ...(errorBoundaries.length > 0 ? { errorBoundaries } : {}),
     document,
     layout,
     upgradeStrategy: options.upgradeStrategy || 'idle',

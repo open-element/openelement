@@ -89,8 +89,9 @@ test('GET: a rejecting await reaches the error boundary with the original reason
   expect(code).toContain('__t(await fail())');
   const run = await loadRequestTimeHandler(FUNCTION_ROUTE, file);
   const { status, html } = await run('/awaited');
-  // No error projector is declared, so the generated catch boundary answers
-  // 500 and its dev-mode body carries the original reason (never the page).
+  // No `_error.tsx` boundary is declared, so the generated catch fallback
+  // answers 500 and its dev-mode body carries the original reason (never the
+  // page).
   expect(status).toEqual(500);
   expect(html).toContain('boom-origin');
   expect(html).not.toContain('awaited-marker');

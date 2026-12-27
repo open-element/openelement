@@ -48,6 +48,7 @@ import { validateIslandModuleSpecifier } from './entry-generators.ts';
 import { renderActionRoute, renderPageRoute } from './entry-codegen.ts';
 import { renderNotFoundRoute } from './entry-not-found-codegen.ts';
 import {
+  renderErrorBoundaryRuntime,
   readRouteDocumentStyleLinks,
   renderImport,
   rendererScopeMatches,
@@ -130,6 +131,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   const { ssrIslands, generatedHostExports } = resolveGeneratedHostProducers(desc);
 
   const hasPages = desc.pageRoutes.length > 0;
+  const errorBoundaries = hasPages ? (desc.errorBoundaries ?? []) : [];
   if (hasPages) {
     lines.push(
       `import { isOpenElementRedirect as __isOpenElementRedirect, isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';`,
@@ -259,6 +261,12 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
       `import * as ${renderer.varName} from ${quoteGeneratedJavaScriptValue(renderer.importPath)}`,
     );
   }
+  for (const boundary of errorBoundaries) {
+    assertEmittableModuleImportPath(boundary.importPath, 'error boundary');
+    lines.push(
+      `import * as ${boundary.varName} from ${quoteGeneratedJavaScriptValue(boundary.importPath)}`,
+    );
+  }
   // middleware.use entries are MODULE PATHS — the entry imports each module
   // and hands its default export to the factory, which registers them
   // outermost on the Hono app, so user middleware keeps its module graph
@@ -280,6 +288,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
     );
   }
   lines.push('');
+  renderErrorBoundaryRuntime(lines, errorBoundaries, desc.renderers);
 
   // --- Serialized route-descriptor data ---
   // The admission plan, shell plan, and locale declaration are per-project
@@ -363,7 +372,6 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   if (hasPages) {
     lines.push('  ssr: __ssr,');
     lines.push('  pageProps: __pageProps,');
-    lines.push('  pageErrorProps: __pageErrorProps,');
     lines.push('  statusHtml: __statusHtml,');
     lines.push('  resolveLayout: __resolveLayout,');
     lines.push('  renderLayout: __renderLayout,');
@@ -476,6 +484,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
       hasGlobalMiddleware,
       layoutMiddlewareVars,
       hasPageMiddleware: declHasMiddleware(route),
+      errorBoundaries,
     };
   };
   for (const route of desc.pageRoutes) {

@@ -33,14 +33,18 @@ Tailwind 插件。无 `defineConfig`（D2 删除）。
 | 非下划线开头的 `.tsx` | 默认导出页面，可选 `loader`、`action` 或 `actions`、`head`、`middleware`、`render`、`staticPaths` |
 | 非下划线开头的 `.ts` | 至少一个大写 HTTP 方法导出 |
 | `_layout.tsx` | 默认导出接受 `{ children }` 的布局，缺少引用时警告并在开发期检查 |
-| `_error.tsx` | 默认导出接受 `{ status, error }` 的错误边界，就近向上捕获 |
+| `_error.tsx` | 默认导出接受 `ErrorBoundaryProps`（`{ status, error }`）的错误边界，就近向上捕获；可带 `head` |
 | 其他 `_` 文件或目录 | 私有文件，编译器忽略路由注册 |
 
 静态字面量优先于参数，参数优先于通配符；同级歧义编译期报错。相同路径的
 `.ts` 与 `.tsx` 冲突报 `OE-ROUTE-006`；页面同时导出 `action` 和 `actions`
 报 `OE-ROUTE-002`；缺少默认页面导出报 `OE-ROUTE-001`；缺少 API 方法报
-`OE-ROUTE-003`；布局/错误边界缺默认导出分别报 `OE-ROUTE-004`/`005`。
-布局自身抛错交给上一级边界，根布局失败由内置最小 HTML 页处理。
+`OE-ROUTE-003`；布局/错误边界缺默认导出或无效类型分别报 `OE-ROUTE-004`/`005`。
+缺少 `staticPaths` 报 `OE-ROUTE-007`，`staticPaths()` 返回重复参数集报 `OE-ROUTE-008`。
+布局自身抛错交给上一级边界（同目录 `_error.tsx` 不会被失败的 `_layout.tsx` 选中），
+根布局失败由内置最小 HTML 页处理；错误边界自身失败也回退内置 500 页。
+redirect/notFound/3xx Response 先于错误边界处理；fetch JSON action 通道保持
+problem+json，不回退到 HTML 错误页。
 
 历史命名拦截：`_app.tsx`、`_middleware.ts`、`_404.tsx`、`_500.tsx` 报
 `OE-MIGRATE-001` 并指路（`_app` → `index.html`；`_middleware` →

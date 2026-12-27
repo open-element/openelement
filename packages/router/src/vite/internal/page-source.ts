@@ -350,6 +350,204 @@ function collectFormEdits(file: ts.SourceFile): PageSourceEdit[] {
 const PAGE_PROPS_CARRIER_TYPE =
   '{ data: Record<string, unknown>; actionData: Record<string, unknown>; params: Record<string, string>; locale: string }';
 
+/** The runtime props carrier the `_error.tsx` transform hands the compiler. */
+const ERROR_BOUNDARY_PROPS_CARRIER_TYPE = '{ status: number; error: unknown }';
+
+/** Reserved marker binding for the lowered `_error.tsx` props parameter. */
+const ERROR_BOUNDARY_PROPS_BINDING = '__oe_direct_error_props';
+
+/** True when a module path names the reserved `_error.tsx` error boundary. */
+export function isErrorBoundaryFile(path: string): boolean {
+  const clean = path.split(/[?#]/)[0]!;
+  return /(?:^|[\\/])_error\.[jt]sx$/i.test(clean);
+}
+
+/**
+ * Validate the source-level contract of the reserved `app/routes/_error.tsx`
+ * (or nested-directory `_error.tsx`) module:
+ * a default-exported function declaration (or a local function bound to the
+ * default export) whose optional props destructuring names only `status` and
+ * `error`. Fail closed with `OE-ROUTE-005`; the compiler admission check runs
+ * after the direct-page lowering to reject non-JSX returns.
+ */
+export function validateErrorBoundary(source: string, id: string): void {
+  const cleanId = id.split(/[?#]/)[0]!;
+  const file = ts.createSourceFile(
+    cleanId,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const target = findDirectPageTarget(file);
+  if (target === undefined) {
+    throw buildError(
+      RouteAuthoringErrorCode.ERROR_BOUNDARY,
+      `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx must default-export an error-boundary ` +
+        'function that receives { status, error } and returns JSX — write ' +
+        '`export default function Error({ status, error }) { return <main>...</main>; }`.',
+    );
+  }
+  const parameter = target.fn.parameters[0];
+  if (target.fn.parameters.length > 1) {
+    throw buildError(
+      RouteAuthoringErrorCode.ERROR_BOUNDARY,
+      `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx accepts at most one props parameter — ` +
+        'write `export default function Error({ status, error }) { ... }`.',
+    );
+  }
+  if (parameter === undefined) return;
+  if (!ts.isObjectBindingPattern(parameter.name)) {
+    if (ts.isIdentifier(parameter.name)) return;
+    throw buildError(
+      RouteAuthoringErrorCode.ERROR_BOUNDARY,
+      `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx props must be a plain identifier or ` +
+        '`{ status, error }` destructuring — write `export default function Error({ status, error }) { ... }`.',
+    );
+  }
+  for (const element of parameter.name.elements) {
+    if (
+      element.dotDotDotToken ||
+      element.initializer ||
+      !ts.isIdentifier(element.name) ||
+      (element.propertyName && !ts.isIdentifier(element.propertyName))
+    ) {
+      throw buildError(
+        RouteAuthoringErrorCode.ERROR_BOUNDARY,
+        `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx props destructuring must bind simple ` +
+          '`status` and/or `error` names.',
+      );
+    }
+    const key = element.propertyName?.text ?? element.name.text;
+    if (key !== 'status' && key !== 'error') {
+      throw buildError(
+        RouteAuthoringErrorCode.ERROR_BOUNDARY,
+        `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx receives only { status, error }; ` +
+          `cannot destructure "${key}" — write \`export default function Error({ status, error }) { ... }\`.`,
+      );
+    }
+  }
+}
+
+/**
+ * Lower `_error.tsx` to the compiler's internal function-page descriptor: the
+ * default-exported component receives `{ status, error }` as its props. The
+ * parameter type is normalized to the inline carrier so the compiler admits
+ * the component regardless of whether the author used `ErrorBoundaryProps`,
+ * an inline type literal, or omitted the annotation.
+ */
+function collectErrorBoundaryEdits(
+  file: ts.SourceFile,
+  id: string,
+): { edits: PageSourceEdit[]; target: DirectPageTarget } | undefined {
+  const target = findDirectPageTarget(file);
+  if (!target) {
+    throw buildError(
+      RouteAuthoringErrorCode.ERROR_BOUNDARY,
+      `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx must default-export an error-boundary ` +
+        'function — write `export default function Error({ status, error }) { return <main>...</main>; }`.',
+    );
+  }
+  const { fn, direct, assignment } = target;
+  const body = fn.body;
+  if (!body) {
+    throw buildError(
+      RouteAuthoringErrorCode.ERROR_BOUNDARY,
+      `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx default export must have a body.`,
+    );
+  }
+  const name = fn.name?.text ?? '__oe_direct_error';
+  const edits: PageSourceEdit[] = [];
+  const replace = (node: ts.Node, value: string) =>
+    edits.push({ start: node.getStart(file), end: node.end, value });
+  if (file.getFullText().includes('__oe_direct_attachPage')) {
+    throw buildError(
+      RouteAuthoringErrorCode.ERROR_BOUNDARY,
+      `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: reserved error-boundary compiler binding __oe_direct_attachPage`,
+    );
+  }
+  if (file.getFullText().includes(ERROR_BOUNDARY_PROPS_BINDING)) {
+    throw buildError(
+      RouteAuthoringErrorCode.ERROR_BOUNDARY,
+      `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: reserved error-boundary compiler binding ${ERROR_BOUNDARY_PROPS_BINDING}`,
+    );
+  }
+  if (direct) {
+    const keyword = modifier(fn, ts.SyntaxKind.DefaultKeyword);
+    if (keyword) replace(keyword, '');
+    if (!fn.name) {
+      const token = fn
+        .getChildren(file)
+        .find((child) => child.kind === ts.SyntaxKind.FunctionKeyword);
+      if (!token) {
+        throw buildError(
+          RouteAuthoringErrorCode.ERROR_BOUNDARY,
+          `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: unsupported default error-boundary function`,
+        );
+      }
+      edits.push({ start: token.end, end: token.end, value: ` ${name}` });
+    }
+  } else if (assignment) {
+    replace(assignment, '');
+    if (!isExported(fn)) {
+      edits.push({ start: fn.getStart(file), end: fn.getStart(file), value: 'export ' });
+    }
+  }
+  const parameter = fn.parameters[0];
+  if (parameter) {
+    if (ts.isObjectBindingPattern(parameter.name)) {
+      const bindings = parameter.name.elements.map((element) => {
+        if (
+          element.dotDotDotToken ||
+          element.initializer ||
+          !ts.isIdentifier(element.name) ||
+          (element.propertyName && !ts.isIdentifier(element.propertyName))
+        ) {
+          throw buildError(
+            RouteAuthoringErrorCode.ERROR_BOUNDARY,
+            `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx props destructuring must bind simple ` +
+              '`status` and/or `error` names.',
+          );
+        }
+        const key = element.propertyName?.text ?? element.name.text;
+        if (key !== 'status' && key !== 'error') {
+          throw buildError(
+            RouteAuthoringErrorCode.ERROR_BOUNDARY,
+            `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx receives only { status, error }; ` +
+              `cannot destructure "${key}" — write \`export default function Error({ status, error }) { ... }\`.`,
+          );
+        }
+        return `const ${element.name.text} = ${ERROR_BOUNDARY_PROPS_BINDING}.${key};`;
+      });
+      replace(parameter.name, ERROR_BOUNDARY_PROPS_BINDING);
+      edits.push({
+        start: body.getStart(file) + 1,
+        end: body.getStart(file) + 1,
+        value: `\n${bindings.join('\n')}\n`,
+      });
+    }
+    if (parameter.type) {
+      replace(parameter.type, ERROR_BOUNDARY_PROPS_CARRIER_TYPE);
+    } else {
+      edits.push({
+        start: parameter.name.end,
+        end: parameter.name.end,
+        value: `: ${ERROR_BOUNDARY_PROPS_CARRIER_TYPE}`,
+      });
+    }
+  }
+  const fields = [
+    ...(file.statements.some((node) => exportsNameFromStatement(node, 'head')) ? ['head'] : []),
+    'props: ({ status, error }) => ({ status, error })',
+  ];
+  edits.push({
+    start: file.end,
+    end: file.end,
+    value: `\nimport { attachPageDescriptor as __oe_direct_attachPage } from "@openelement/router/internal/page";\nexport default __oe_direct_attachPage(${name}, { ${fields.join(', ')} });\n`,
+  });
+  return { edits, target };
+}
+
 function collectPageEdits(
   file: ts.SourceFile,
   id: string,
@@ -675,7 +873,9 @@ function runPageTransform(
   if (options?.forms !== false) edits.push(...collectFormEdits(file));
   let isDirectPage = false;
   if (options?.page !== false) {
-    const page = collectPageEdits(file, cleanId);
+    const page = isErrorBoundaryFile(cleanId)
+      ? collectErrorBoundaryEdits(file, cleanId)
+      : collectPageEdits(file, cleanId);
     if (page) {
       isDirectPage = true;
       edits.push(...page.edits);
@@ -742,7 +942,12 @@ function routesRelativePath(path: string, root: string, routesDir: string): stri
 
 export function isDirectPageFile(path: string, root: string, routesDir: string): boolean {
   const local = routesRelativePath(path, root, routesDir);
-  return local !== undefined && !local.split(/[\\/]/).at(-1)?.startsWith('_');
+  if (local === undefined) return false;
+  const base = local.split(/[\\/]/).at(-1) ?? '';
+  // `_error.tsx` is the one `_`-prefixed file that is also a function-page
+  // module (the direct-page transform lowers its default component). Every
+  // other `_`-prefixed file stays a private/ignored module.
+  return !base.startsWith('_') || /^_error\.[jt]sx$/i.test(base);
 }
 
 /**

@@ -226,7 +226,7 @@ alone. Native component applications also install Element and Compiler.
 ## Authoring API
 
 ```tsx
-import type { PageProps } from '@openelement/router';
+import type { ErrorBoundaryProps, PageProps } from '@openelement/router';
 ```
 
 - Direct pages: default-export the page function and use named exports — `head`
@@ -235,6 +235,15 @@ import type { PageProps } from '@openelement/router';
   `middleware`. There is no public page-definition factory and no render-scope
   data hooks; the component reads `data`, `actionData`, `params` and `locale`
   from its `PageProps`.
+- Error boundaries: `app/routes/**/_error.tsx` default-exports a function
+  receiving `ErrorBoundaryProps` (`{ status, error }`). The nearest enclosing
+  boundary catches loader, action, and render failures at status 500; app
+  `redirect()`, `notFound()`, and the fetch JSON action channel pass through
+  first. A throwing subdirectory `_layout.tsx` goes to the parent boundary, and
+  a throwing root layout or boundary falls back to the built-in 500 page.
+  Missing/invalid `_error.tsx` default exports report `OE-ROUTE-005`; missing
+  `staticPaths` reports `OE-ROUTE-007`, and duplicate `staticPaths` params
+  report `OE-ROUTE-008`.
 - `export const openElement = { tag?, root?, properties?, ssr?, dsd?, hydrate? }`
   is the plain sidecar object declaring the component's element facts for
   compiler admission and adapter scanning: the custom-element tag, its root,

@@ -1,5 +1,5 @@
 /** Shared route-entry expressions and document option emission. */
-import type { ImportDecl, RendererDecl } from '@openelement/protocol/ssg';
+import type { ErrorBoundaryDecl, ImportDecl, RendererDecl } from '@openelement/protocol/ssg';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import { pageKindOf } from './page-classification.ts';
 
@@ -109,6 +109,88 @@ export function renderMatchingRenderersFn(lines: string[], renderers: RendererDe
   }
   lines.push('  return renderers;');
   lines.push('}');
+}
+
+/**
+ * Emit the runtime helpers the generated entry uses to resolve and render
+ * `_error.tsx` boundaries. Emitted only when the descriptor declares at least
+ * one error boundary, so a project without `_error.tsx` keeps every generated
+ * byte unchanged.
+ *
+ * - `__resolveErrorBoundary(routePath, failedLayoutScope)` resolves the
+ *   nearest enclosing boundary (`boundaries` is already deepest-first). A
+ *   page/loader/action failure passes `failedLayoutScope === undefined`; a
+ *   `_layout.tsx` failure passes that layout's scope, so only a boundary in a
+ *   STRICT ancestor scope may catch it (the failing layout is never re-applied;
+ *   the root layout has no strict ancestor and falls through to the built-in
+ *   500).
+ * - `__errorLayoutAllowed(layoutScope, failedLayoutScope)` applies every
+ *   route-matching layout/renderer around an error boundary page on a page
+ *   failure, and only layouts strictly above the failing scope on a layout
+ *   failure.
+ * - `__matchingRendererScopes(routePath)` is the scoped counterpart of the
+ *   SSG `__matchingRenderers` helper: its success path tracks which layout is
+ *   currently wrapping so a thrown layout can be attributed.
+ */
+export function renderErrorBoundaryRuntime(
+  lines: string[],
+  boundaries: readonly ErrorBoundaryDecl[],
+  renderers: readonly RendererDecl[],
+): void {
+  if (boundaries.length === 0) return;
+  lines.push('// Error boundaries (app/routes/**/_error.tsx), deepest scope first');
+  lines.push('const __errorBoundaries = [');
+  for (const boundary of boundaries) {
+    lines.push(
+      `  { scope: ${quoteGeneratedJavaScriptValue(boundary.scope)}, module: ${boundary.varName} },`,
+    );
+  }
+  lines.push('];');
+  lines.push('function __errorBoundaryScopeMatches(routePath, scope) {');
+  lines.push('  return scope === "/" || routePath === scope || routePath.startsWith(scope + "/");');
+  lines.push('}');
+  lines.push('function __resolveErrorBoundary(routePath, failedLayoutScope) {');
+  lines.push('  for (const boundary of __errorBoundaries) {');
+  lines.push('    if (!__errorBoundaryScopeMatches(routePath, boundary.scope)) continue;');
+  lines.push('    if (failedLayoutScope !== undefined) {');
+  lines.push(
+    '      if (failedLayoutScope === "/" || boundary.scope === failedLayoutScope) continue;',
+  );
+  lines.push(
+    '      if (!(boundary.scope === "/" || failedLayoutScope.startsWith(boundary.scope + "/"))) continue;',
+  );
+  lines.push('    }');
+  lines.push('    return boundary;');
+  lines.push('  }');
+  lines.push('  return undefined;');
+  lines.push('}');
+  lines.push('function __errorLayoutAllowed(layoutScope, failedLayoutScope) {');
+  lines.push('  if (failedLayoutScope === undefined) return true;');
+  lines.push('  if (layoutScope === failedLayoutScope) return false;');
+  lines.push(
+    '  return layoutScope === "/" ? failedLayoutScope !== "/" : failedLayoutScope.startsWith(layoutScope + "/");',
+  );
+  lines.push('}');
+  lines.push('function __matchingRendererScopes(routePath) {');
+  lines.push('  const renderers = [];');
+  for (const renderer of renderers) {
+    if (renderer.scope === '/') {
+      lines.push(`  renderers.push({ scope: "/", renderer: ${renderer.varName}.default });`);
+    } else {
+      lines.push(
+        `  if (routePath === ${quoteGeneratedJavaScriptValue(
+          renderer.scope,
+        )} || routePath.startsWith(${quoteGeneratedJavaScriptValue(
+          renderer.scope + '/',
+        )})) renderers.push({ scope: ${quoteGeneratedJavaScriptValue(
+          renderer.scope,
+        )}, renderer: ${renderer.varName}.default });`,
+      );
+    }
+  }
+  lines.push('  return renderers;');
+  lines.push('}');
+  lines.push('');
 }
 
 /**

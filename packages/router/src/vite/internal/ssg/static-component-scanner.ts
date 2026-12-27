@@ -296,7 +296,7 @@ export async function scanStaticComponents(
   const routeRoot = resolve(root, options.routesDir);
   const islandRoot = resolve(root, options.islandsDir);
   const seeds = options.routes
-    .filter((route) => route.type === 'page' && !route.special)
+    .filter((route) => (route.type === 'page' && !route.special) || route.special === 'error')
     .map((route) => resolve(routeRoot, route.filePath));
   const walk = await walkModuleGraph(options.resolve, seeds, {
     maxModules: options.maxModules,
@@ -342,7 +342,7 @@ export async function scanStaticComponents(
   const reachableFiles = [...new Set([...walk.files, ...pageComponentFiles])];
   const routeFiles = new Set(
     options.routes
-      .filter((route) => route.type === 'page' && !route.special)
+      .filter((route) => (route.type === 'page' && !route.special) || route.special === 'error')
       .map((route) => resolve(routeRoot, route.filePath)),
   );
   const pageComponentDependencies = new Set(

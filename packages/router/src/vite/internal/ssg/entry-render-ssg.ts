@@ -53,6 +53,7 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   // byte-identical.
   const routeDocumentStyleLinks = readRouteDocumentStyleLinks(desc);
   const hasRouteDocumentStyles = Object.keys(routeDocumentStyleLinks).length > 0;
+  const hasErrorBoundaries = (desc.errorBoundaries?.length ?? 0) > 0;
 
   lines.push('');
   lines.push('// - DSD-first rendering API -');
@@ -136,6 +137,11 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('    route: { path: routePath, filePath: info.filePath },');
   lines.push('  };');
   lines.push('  const startTime = typeof performance !== "undefined" ? performance.now() : 0;');
+  if (hasErrorBoundaries) {
+    // Which `_layout.tsx` scope was wrapping when a render threw; a layout
+    // failure resolves to an `_error.tsx` boundary strictly above it.
+    lines.push('  let __failedLayoutScope;');
+  }
   lines.push(
     '  const headExtrasValue = headExtras !== undefined ? headExtras : (typeof __headExtras !== "undefined" ? __headExtras : "");',
   );
@@ -219,9 +225,23 @@ export function renderSsgSection(desc: EntryDescriptor): string {
       }),
     );
   }
-  lines.push('    for (const renderer of __matchingRenderers(routePath)) {');
-  lines.push('      content = await renderer.wrap(content, __rendererContext(routePath, params));');
-  lines.push('    }');
+  if (hasErrorBoundaries) {
+    lines.push(
+      '    for (const { scope: __layoutScope, renderer } of __matchingRendererScopes(routePath)) {',
+    );
+    lines.push('      __failedLayoutScope = __layoutScope;');
+    lines.push(
+      '      content = await renderer.wrap(content, __rendererContext(routePath, params));',
+    );
+    lines.push('    }');
+    lines.push('    __failedLayoutScope = "/";');
+  } else {
+    lines.push('    for (const renderer of __matchingRenderers(routePath)) {');
+    lines.push(
+      '      content = await renderer.wrap(content, __rendererContext(routePath, params));',
+    );
+    lines.push('    }');
+  }
   lines.push(
     '    content = __renderLayout(content, routePath, { locale, routeMeta, documentStyles: __documentStyles });',
   );
@@ -301,87 +321,83 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push(
     '    const renderTimeMs = typeof performance !== "undefined" ? performance.now() - startTime : 0;',
   );
-  // Error-boundary parity with the dev/server route handler
-  // (renderRouteHandler): a page declaring an error projector renders its
-  // compiled error variant through the descriptor seam; the failure still
-  // surfaces as a 500 result carrying the caught RenderError.
-  lines.push('    if (typeof page.error === "function") {');
-  lines.push('      try {');
-  lines.push(
-    '        const __errorPageContext = { data: undefined, actionData: undefined, params, request: options.request, locale, route: loadContext.route, meta: routeMeta };',
-  );
-  // The resolved document is set up BEFORE the boundary re-render: the
-  // render reports its light-root stylesheets into `__documentStyles`
-  // (alpha15 S lane, S-C1.2), and the wrap below reads both. Same context
-  // object, same order as the success path.
-  lines.push(
-    ...documentResolutionSetupLines(
-      'page',
-      '__errorPageContext',
-      '        ',
-      hasRouteDocumentStyles ? 'routePath' : undefined,
-    ),
-  );
-  lines.push(...routeHeadExtrasStatements('headExtrasValue', '        '));
-  // Same fork on the boundary re-render: the alpha15 server function page
-  // takes the typed seam — the error channel re-renders through the compiled
-  // component function with the error-projected props. Armed exactly when the
-  // success path is (hasFunctionPages above), so the seam import cannot be
-  // referenced unbound.
-  if (hasFunctionPages) {
+  // Error-boundary parity with the request-time route handler: render the
+  // nearest enclosing `_error.tsx` boundary at status 500 inside the same
+  // renderer/layout/document wraps, then report the caught failure as a
+  // RenderError. A throwing boundary falls back to the built-in 500 page.
+  if (hasErrorBoundaries) {
+    lines.push(
+      '    const __errorBoundary = __resolveErrorBoundary(routePath, __failedLayoutScope);',
+    );
+    lines.push('    if (__errorBoundary !== undefined) {');
+    lines.push('      try {');
+    lines.push('        const __boundaryPage = __pageDefinition(__errorBoundary.module);');
+    lines.push(
+      '        const __errorContext = { data: undefined, actionData: undefined, params, request: options.request, locale, route: loadContext.route, meta: routeMeta };',
+    );
+    // The resolved document is set up BEFORE the boundary re-render: the
+    // render reports its light-root stylesheets into `__documentStyles`
+    // (alpha15 S lane, S-C1.2), and the wrap below reads both. Same context
+    // object, same order as the success path.
+    lines.push(
+      ...documentResolutionSetupLines(
+        '__boundaryPage',
+        '__errorContext',
+        '        ',
+        hasRouteDocumentStyles ? 'routePath' : undefined,
+      ),
+    );
+    lines.push(...routeHeadExtrasStatements('headExtrasValue', '        '));
     lines.push(
       ...pageRenderLines({
         indent: '        ',
-        binding: 'assign',
-        name: '__errorPageHtml',
-        pageExpr: 'page',
+        binding: 'let',
+        name: '__errorHtml',
+        pageExpr: '__boundaryPage',
         tagExpr: 'info.tagName',
-        propsExpr: '__pageErrorProps(info.module, error, __errorPageContext)',
+        propsExpr: '{ status: 500, error }',
         routeExpr: 'routePath',
-        generatedElementPage: generatedPageRootChannel,
-        runtimePageKindExpr: 'info.pageKind',
+        shape: { functionPage: true, generatedElementPage: false },
+        generatedElementPage: false,
       }),
     );
-  } else {
     lines.push(
-      ...pageRenderLines({
-        indent: '        ',
-        binding: 'const',
-        name: '__errorPageHtml',
-        pageExpr: 'page',
-        tagExpr: 'info.tagName',
-        propsExpr: '__pageErrorProps(info.module, error, __errorPageContext)',
-        routeExpr: 'routePath',
-        generatedElementPage: generatedPageRootChannel,
-      }),
+      '        for (const { scope: __layoutScope, renderer } of __matchingRendererScopes(routePath)) {',
     );
+    lines.push(
+      '          if (!__errorLayoutAllowed(__layoutScope, __failedLayoutScope)) continue;',
+    );
+    lines.push(
+      '          __errorHtml = await renderer.wrap(__errorHtml, __rendererContext(routePath, params));',
+    );
+    lines.push('        }');
+    lines.push(
+      '        const errorContent = __renderLayout(__errorHtml, routePath, { locale, routeMeta, documentStyles: __documentStyles });',
+    );
+    lines.push(
+      '        const errorComponentCount = (errorContent.match(/<template shadowrootmode="open"/g) || []).length;',
+    );
+    lines.push('        const errorHtml = wrapInDocument(errorContent, {');
+    for (const optionLine of documentWrapOptionsLines({
+      contentExpr: 'errorContent',
+      titleExpr: `title || __doc.title || ${quoteGeneratedJavaScriptValue(desc.document.title)}`,
+      langExpr: `lang || __doc.lang || ${quoteGeneratedJavaScriptValue(desc.document.lang)}`,
+      headExtrasExpr: '__routeHeadExtras',
+      allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
+    })) {
+      lines.push(`          ${optionLine}`);
+    }
+    lines.push('        });');
+    lines.push(
+      '        return { html: errorHtml, status: 500, errors: [renderError], componentCount: errorComponentCount, renderTimeMs };',
+    );
+    lines.push('      } catch (errorBoundaryFailure) {');
+    lines.push(
+      "        console.error('[openElement] Error boundary failed for ' + routePath + ':', errorBoundaryFailure);",
+    );
+    lines.push('      }');
+    lines.push('    }');
   }
-  lines.push(
-    '        const errorContent = __renderLayout(__errorPageHtml, routePath, { locale, routeMeta, documentStyles: __documentStyles });',
-  );
-  lines.push(
-    '        const errorComponentCount = (errorContent.match(/<template shadowrootmode="open"/g) || []).length;',
-  );
-  lines.push('        const errorHtml = wrapInDocument(errorContent, {');
-  for (const optionLine of documentWrapOptionsLines({
-    contentExpr: 'errorContent',
-    titleExpr: `title || __doc.title || ${quoteGeneratedJavaScriptValue(desc.document.title)}`,
-    langExpr: `lang || __doc.lang || ${quoteGeneratedJavaScriptValue(desc.document.lang)}`,
-    headExtrasExpr: '__routeHeadExtras',
-    allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
-  })) {
-    lines.push(`          ${optionLine}`);
-  }
-  lines.push('        });');
-  lines.push(
-    '        return { html: errorHtml, status: 500, errors: [renderError], componentCount: errorComponentCount, renderTimeMs };',
-  );
-  lines.push('      } catch (errorRenderFailure) {');
-  lines.push(
-    "        console.error('[openElement] Route error renderer failed for ' + routePath + ':', errorRenderFailure);",
-  );
-  lines.push('      }');
-  lines.push('    }');
   lines.push(
     "    console.error('[openElement] renderRoute failed for ' + routePath + ':', error);",
   );

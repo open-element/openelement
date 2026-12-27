@@ -54,10 +54,14 @@ export const RouteAuthoringErrorCode = {
   MISSING_API_METHOD: 'OE-ROUTE-003',
   /** A form targets a named action the route does not declare. */
   ACTION_UNKNOWN: 'OE-ROUTE-004',
-  /** A static dynamic route does not export `staticPaths`. */
-  STATIC_PATHS_REQUIRED: 'OE-ROUTE-005',
+  /** `_error.tsx` is missing its default export or is not a valid error-boundary function. */
+  ERROR_BOUNDARY: 'OE-ROUTE-005',
   /** A `.tsx` page and a `.ts` API module claim the same route path. */
   FILE_CONFLICT: 'OE-ROUTE-006',
+  /** A static dynamic route does not export `staticPaths`. */
+  STATIC_PATHS_REQUIRED: 'OE-ROUTE-007',
+  /** A dynamic route's `staticPaths()` returns duplicate parameter sets. */
+  STATIC_PATHS_DUPLICATE: 'OE-ROUTE-008',
   /** Historical `_app`/`_middleware`/`_404`/`_500` file; migrate to the Beta 3 shape. */
   MIGRATE_FILES: 'OE-MIGRATE-001',
   /** Historical `app/islands/` directory; move components to `app/components/`. */

@@ -253,6 +253,20 @@ export interface RendererDecl {
   depth: number;
 }
 
+/**
+ * One `_error.tsx` error-boundary module registration. `scope` is the
+ * directory prefix the boundary covers (`/` for the root boundary, `/posts`
+ * for `posts/_error.tsx`); `depth` is the scope's segment count. The emitted
+ * entry sorts declarations deepest-first so the nearest enclosing boundary
+ * wins.
+ */
+export interface ErrorBoundaryDecl {
+  varName: string;
+  scope: string;
+  importPath: string;
+  depth: number;
+}
+
 /** The document-level facts a build bakes into the generated entry. */
 export interface DocumentConfig {
   lang: string;
@@ -320,6 +334,11 @@ export interface EntryDescriptor {
   ssrAdmissionPlan: SsrAdmissionPlan;
   cemClassifications?: CompatibilityClassification[];
   renderers: RendererDecl[];
+  /**
+   * `_error.tsx` error boundaries, deepest scope first. Absent for a project
+   * with no error boundary, keeping the generated entry byte-identical.
+   */
+  errorBoundaries?: ErrorBoundaryDecl[];
   document: DocumentConfig;
   layout: LayoutPlan;
   upgradeStrategy?: HydrationStrategy;

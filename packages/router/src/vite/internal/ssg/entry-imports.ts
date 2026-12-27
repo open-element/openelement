@@ -15,6 +15,7 @@ import { nativePageImports, nativeServerImport } from './renderer-adapter.ts';
 export function buildEntryImports(
   pageRoutes: readonly PageRouteDecl[],
   options: EntryDescriptorOptions,
+  hasErrorBoundaries = false,
 ): ImportDecl[] {
   // --- Imports ---
   const imports: ImportDecl[] = [];
@@ -50,7 +51,7 @@ export function buildEntryImports(
       names: ['composeRouteMiddleware'],
       alias: '__composeRouteMiddleware',
     });
-    if (pageRoutes.some(isFunctionPage)) {
+    if (hasErrorBoundaries || pageRoutes.some(isFunctionPage)) {
       imports.push({
         from: '@openelement/router/internal/server-runtime',
         names: ['renderFunctionPageAwaited'],

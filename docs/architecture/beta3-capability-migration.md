@@ -57,7 +57,7 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 阶段（markdownlint + `check-seams.ts`）；`release` 描述符 `boundaries`
 阶段同样跑 seams 与快照检查。快照
 `docs/release/public-interface-snapshot.json` 已只含三包
-（element/router/create），当前 285,570 B。作者公开入口已按 ADR-0205 及
+（element/router/create），当前 285,042 B。作者公开入口已按 ADR-0205 及
 明确例外收口：element 7 个（`.`、`./html`、`./vite`、`./package`、
 `./jsx-runtime`、`./jsx-dev-runtime`、types-only `./css-modules`）、
 router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、

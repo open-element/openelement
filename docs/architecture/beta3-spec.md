@@ -120,7 +120,7 @@ my-app/
 | `app/routes/**/[^_]*.tsx` | 页面路由：必须 `export default`；可选 `loader`、`action`、`actions`、`head`、`middleware`、`render`、`staticPaths` | `OE-ROUTE-001`（缺默认导出或近似拼写）；同时导出 `action` 与 `actions` 报 `OE-ROUTE-002` |
 | `app/routes/**/[^_]*.ts` | API 路由：必须导出至少一个大写 HTTP 方法（`GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`） | `OE-ROUTE-003`（提示改 `_xxx.ts` 或移出 `routes/`；小写 `get`/`post` 直接提示大写） |
 | `app/routes/**/_layout.tsx` | 嵌套布局：必须 `export default` 接收 `{ children }` | `OE-ROUTE-004`（缺默认导出）；未发现 `children` 引用发可解释警告 + Dev 运行时检查（不强行做编译期控制流证明） |
-| `app/routes/**/_error.tsx` | 错误边界：必须 `export default` 接收 `{ status, error }` | `OE-ROUTE-005` |
+| `app/routes/**/_error.tsx` | 错误边界：必须 `export default` 接收 `ErrorBoundaryProps`（`{ status, error }`）；可带 `head` | `OE-ROUTE-005`（缺失或无效默认导出/参数形态） |
 | 同路径 `.tsx` 与 `.ts` 共存 | 禁止（如 `posts.tsx` 与 `posts.ts`） | `OE-ROUTE-006`（页面表单提交请用 `.tsx` 的 `loader` + `action`） |
 | `routes/**/_app.tsx`、`_middleware.ts`、`_404.tsx`、`_500.tsx` | 历史/Fresh 命名拦截 | `OE-MIGRATE-001`（`_app` → `index.html`；`_middleware` → `app/middleware.ts` 或 `export const middleware`；`_404`/`_500` → `_error.tsx`） |
 | `app/islands/**` | 旧目录拦截 | `OE-MIGRATE-002`（提示移入 `app/components/`） |
@@ -129,8 +129,8 @@ my-app/
 ### 3. 路由运行时刚性契约
 
 1. **匹配优先级**：`静态字面量 > 动态参数 [id] > 通配符 [...slug]`；同级歧义编译期报错。
-2. **错误捕获范围**：`_error.tsx` 就近向上捕获；子目录 `_layout.tsx` 自身抛错交由上一级 `_error.tsx`，根 `_layout.tsx` 崩溃由框架内置最小 HTML 错误页兜底。
-3. **SSG 动态参数**：默认 `render = 'static'` 的动态路由必须导出 `staticPaths(): Promise<Record<string, string>[]>`，缺失则编译报错并提示补齐或切 `render = 'dynamic'`。
+2. **错误捕获范围**：`_error.tsx` 就近向上捕获页面/loader/action/render 失败，状态 500 并继续套用该路由匹配的 layouts/renderers；子目录 `_layout.tsx` 自身抛错交由严格祖先的 `_error.tsx`（同目录 `_error.tsx` 跳过），根 `_layout.tsx` 崩溃或 `_error.tsx` 自身失败由框架内置最小 HTML 500 页兜底；redirect、notFound、3xx Response 与 fetch JSON action 通道优先，不进入 HTML 错误边界。
+3. **SSG 动态参数**：默认 `render = 'static'` 的动态路由必须导出 `staticPaths(): Promise<Record<string, string>[]>`，缺失则报 `OE-ROUTE-007` 并提示补齐或切 `render = 'dynamic'`；`staticPaths()` 返回重复参数集报 `OE-ROUTE-008`。
 4. **静态 GET + 动态 POST**：允许 `render = 'static'` 路由同时导出 `action`（GET 静态、POST 服务端执行）；纯静态托管目标遇到带 `action` 的路由时编译报错。
 5. **多动作表单**：`?/actionName` 仅解析查询串首个空值键；`<Form action="?/remove">` 为静态字面量时编译期校验 `actions.remove` 存在，动态表达式降级为运行时校验并返回 `400/404`。
 6. **原生 HTTP 语义**：`HEAD` 自动复用 `GET` 并剥离响应体；`OPTIONS` 返回 `Allow`；未实现方法返回 `405 Method Not Allowed` + `Allow`。
