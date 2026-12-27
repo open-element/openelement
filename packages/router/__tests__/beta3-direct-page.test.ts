@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { build, createServer } from 'vite';
+import { build, createLogger, createServer } from 'vite';
 import { expect, test } from 'vitest';
 import { openElement } from '../src/vite/index.ts';
 import { normalizePageSource, validateDirectPage } from '../src/vite/internal/page-source.ts';
@@ -34,10 +34,11 @@ test('direct page normalization leaves descriptor modules and ordinary helpers a
 });
 
 test('direct page exports render in dev and static builds', async () => {
-  const parent = join(process.cwd(), 'www', '.openElement');
+  const parent = join(import.meta.dirname, '../../../www/.openElement');
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, 'beta3-page-'));
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
+  const originalConsoleError = console.error;
   try {
     await mkdir(join(root, 'app/routes'), { recursive: true });
     await writeFile(join(root, 'package.json'), '{"type":"module","private":true}');
@@ -54,10 +55,22 @@ test('direct page exports render in dev and static builds', async () => {
       }
     `,
     );
+    const logs: string[] = [];
+    console.error = (...args: unknown[]) => {
+      logs.push(args.map((arg) => String((arg as Error)?.stack ?? arg)).join(' '));
+      originalConsoleError(...args);
+    };
+    const logger = createLogger('error');
+    const originalError = logger.error.bind(logger);
+    logger.error = (msg, options) => {
+      logs.push(String(msg));
+      originalError(msg, options);
+    };
     const config = () => ({
       configFile: false as const,
       root,
-      logLevel: 'silent' as const,
+      logLevel: 'error' as const,
+      customLogger: logger,
       plugins: [openElement({ layout: false, tailwind: false })],
     });
     server = await createServer({ ...config(), server: { port: 0, host: '127.0.0.1' } });
@@ -66,7 +79,9 @@ test('direct page exports render in dev and static builds', async () => {
     if (!address || typeof address === 'string') throw Error('Missing address');
     const response = await fetch('http://127.0.0.1:' + address.port + '/');
     const html = await response.text();
-    expect(response.status, html.slice(0, 800)).toBe(200);
+    expect(response.status, html.slice(0, 800) + '\nLOGS:\n' + logs.join('\n').slice(0, 2000)).toBe(
+      200,
+    );
     expect(html).toContain('Hello direct page');
     expect(html).toContain('<title>Direct page</title>');
     expect(html).toContain('<form method=');
@@ -77,13 +92,14 @@ test('direct page exports render in dev and static builds', async () => {
       'Hello direct page',
     );
   } finally {
+    console.error = originalConsoleError;
     await server?.close();
     await rm(root, { recursive: true, force: true });
   }
 }, 120_000);
 
 test('nested children layouts wrap pages in dev and static builds', async () => {
-  const parent = join(process.cwd(), 'www', '.openElement');
+  const parent = join(import.meta.dirname, '../../../www/.openElement');
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, 'beta3-layout-'));
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
