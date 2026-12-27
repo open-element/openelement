@@ -50,7 +50,10 @@
  */
 
 import { resolveModulePath } from 'exsolve';
-import { normalizeSeparators, transformIslandSource } from '@openelement/element/build-utils';
+import {
+  normalizeSeparators,
+  transformIslandSource,
+} from '@openelement/element/internal/build-utils';
 import { stableModuleId, type GeneratedElementSite } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import { islandStyleDeclarationFor } from './internal/island-style-declarations.ts';

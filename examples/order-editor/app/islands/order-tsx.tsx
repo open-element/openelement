@@ -1,4 +1,4 @@
-import { useContext } from '@openelement/element/lifecycle';
+import { useContext } from '@openelement/element';
 import { currency } from '../../order-context.js';
 import { signal } from '@openelement/element';
 import { total } from '../../pricing.js';

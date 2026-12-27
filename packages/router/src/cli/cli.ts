@@ -3,10 +3,10 @@ import { isMainModule } from './is-main-module.ts';
 /**
  * @openelement/router - the `openelement` lifecycle CLI.
  *
- * One entry, two bin names, four subcommands (plus version/help). `build` and
- * `start` are also packaged subpath entries (`./cli/build`, `./cli/start`);
- * `dev` is bin-only (no app imports a dev server) but rides the same
- * dispatcher. Each subcommand body is exactly the module it dispatches to:
+ * One entry, two bin names, four subcommands (plus version/help). `dev`,
+ * `build`, and `start` are bin-only (no app imports the lifecycle CLI) and ride
+ * the same dispatcher. Each subcommand body is exactly the module it dispatches
+ * to:
  *
  *   openelement dev              -> ./dev.ts (Vite dev server: SSR + HMR)
  *   openelement build            -> ./build.ts (buildApp: SSG + client phases)
@@ -24,16 +24,14 @@ import { isMainModule } from './is-main-module.ts';
  * (the long, unambiguous spelling) and `oe` (the short alias) - and both
  * entries name the same module, so the alias is zero-behavior-difference by
  * construction: the invoked argv differs only in how the program was
- * reached, never in what it runs. The direct subpath entries (`./cli/build`,
- * `./cli/start`) keep working unchanged for callers that import or run them
- * explicitly.
+ * reached, never in what it runs. Callers invoke the lifecycle commands
+ * through the manifest's bin (Oros resolves that declared target).
  *
  * The dispatcher body runs only as the process's main module, so importing
  * this file (should a caller ever do that) has no effect. Each subcommand is
  * loaded lazily: `dev` and `build` pull the Vite tooling graph, `start` does
  * not, so the serve command keeps resolving without a Vite install in the
- * consumer's tree (the same resolution the `./cli/start` subpath entry has),
- * and the version/usage paths load none of them.
+ * consumer's tree, and the version/usage paths load none of them.
  */
 
 import process from 'node:process';

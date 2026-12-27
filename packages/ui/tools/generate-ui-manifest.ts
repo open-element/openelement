@@ -24,7 +24,7 @@ import type {
   OpenElementPackageManifest,
 } from '@openelement/element';
 import ts from 'typescript';
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 import { parseTypeScript } from '../../../tools/lib/typescript-ast.ts';
 import {
   formatGeneratedElementRefusals,

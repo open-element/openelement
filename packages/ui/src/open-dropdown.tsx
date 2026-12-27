@@ -19,7 +19,7 @@
  *
  * @status experimental
  */
-import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
+import { onConnect, onDispose, onPropertyChange } from '@openelement/element';
 
 import { defineComponentConfig } from './component-config.ts';
 import { resetHostState } from './host-state.ts';

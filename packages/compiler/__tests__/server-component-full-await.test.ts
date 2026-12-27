@@ -23,7 +23,7 @@ import type { ServerComponentCompileOptions } from '../src/internal/compiler/sem
 const FILE = '/proj/app/server/page.tsx';
 
 /** The repository root — the scratch modules below live inside it so the
- * emitted `@openelement/element/server` specifier resolves through the
+ * emitted `@openelement/element/internal/server` specifier resolves through the
  * workspace's own package exports (no machine-path rewriting). */
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 
@@ -283,7 +283,7 @@ describe('full-await emission stays inside the admitted grammar', () => {
     // text; this one closes the loop): the parent's await settles BEFORE the
     // child is invoked, and the child's own body renders the value. The
     // modules are emitted into a scratch directory inside the repository so
-    // the emitted `@openelement/element/server` specifier resolves through the
+    // the emitted `@openelement/element/internal/server` specifier resolves through the
     // workspace's own exports — the real server helpers, not a stub.
     const childSource =
       'export function Child(props: { value: string }) { return <span>{props.value}</span>; }';
@@ -328,7 +328,9 @@ describe('full-await emission stays inside the admitted grammar', () => {
     const runtimeImports = result!.code
       .split('\n')
       .filter((line) => line.startsWith('import ') && !line.startsWith('import type '));
-    expect(runtimeImports).toEqual(["import { __h, __t } from '@openelement/element/server';"]);
+    expect(runtimeImports).toEqual([
+      "import { __h, __t } from '@openelement/element/internal/server';",
+    ]);
   });
 });
 

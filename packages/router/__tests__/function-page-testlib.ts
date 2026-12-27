@@ -153,7 +153,7 @@ export const PENDING_PAGE = [
 
 // Use the shipped await and props runtime with minimal document wrappers.
 const HARNESS_RUNTIME = `
-import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta } from '@openelement/router/server-runtime';
+import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta } from '@openelement/router/internal/server-runtime';
 const __propsRuntime = createPagePropsRuntime({ dangerousKeys: new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__', 'hasOwnProperty']) });
 const __pageProps = __propsRuntime.pageProps;
 const __pageErrorProps = __propsRuntime.pageErrorProps;
@@ -182,7 +182,7 @@ function __resolvePageDocument(head, context) {
 `;
 
 const REQUEST_SCOPE = `
-import { createRequestScope as __requestScope } from '@openelement/router/server-runtime';
+import { createRequestScope as __requestScope } from '@openelement/router/internal/server-runtime';
 import { documentStreamParts } from '@openelement/element';
 function __mergeChannelHeaders(promise) { return promise; }
 `;

@@ -6,7 +6,7 @@
  * so the snapshot depends only on the checked-out sources — never on whatever
  * `node_modules/@openelement/*` layout the generating machine happens to have.
  */
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 import ts from 'typescript';
 import { resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';

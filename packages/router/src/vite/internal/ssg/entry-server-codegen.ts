@@ -98,7 +98,7 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
             ? basePolicy.replace(/script-src\s+([^;]*)/i, "script-src 'nonce-NONCE_PLACEHOLDER' $1")
             : basePolicy + "; script-src 'nonce-NONCE_PLACEHOLDER'";
           lines.push(`// CSP with auto-nonce: nonce creation and policy instantiation come from`);
-          lines.push(`// @openelement/router/server-runtime; the template below`);
+          lines.push(`// @openelement/router/internal/server-runtime; the template below`);
           lines.push(`// is generated data derived from middleware.csp.`);
           lines.push(`// The prerender passes bind no nonce: static bytes cannot be`);
           lines.push(`// per-request, so the prerendered output serializes nonce-free and`);

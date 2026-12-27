@@ -116,11 +116,13 @@ test.each([
   'cli/start',
   'cli/dev',
   'cli/build',
-  'document',
+  'internal/document',
+  'internal/nitro-mount',
   'vite/http',
 ])('router %s loads without Native packages', (key) => {
-  // Dev is a bin command only.
-  const file = key === 'cli/dev' ? 'src/cli/dev.ts' : OPENELEMENT_EXPORT_FILES.router![key]!;
+  // The lifecycle CLI modules are bin-only (not package exports); their
+  // sources still belong to the kernel-free graph.
+  const file = key.startsWith('cli/') ? `src/${key}.ts` : OPENELEMENT_EXPORT_FILES.router![key]!;
   const { seen } = walkModuleGraph([resolve(REPO_ROOT, 'packages/router', file)]);
   expect([...seen].filter((path) => /packages\/(element|compiler)\//.test(path))).toEqual([]);
 });

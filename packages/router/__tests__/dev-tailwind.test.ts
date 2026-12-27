@@ -156,7 +156,7 @@ function writeFixtureAt(dir: string, cardUtility: string): void {
     'utf8',
   );
   // The generated entry imports `@openelement/router/http` and
-  // `@openelement/router/server-runtime` by package name; the fixture sits
+  // `@openelement/router/internal/server-runtime` by package name; the fixture sits
   // inside the router package, so it needs its own resolution edge to it
   // (every fixture under tests/fixtures/ carries the same symlink).
   symlinkSync('../../../..', join(dir, 'node_modules/@openelement/router'), 'dir');

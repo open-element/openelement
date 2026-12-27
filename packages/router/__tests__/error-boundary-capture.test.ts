@@ -54,9 +54,8 @@ const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/boundary-ca
  * The DOM-LISTENER capture island: its `#boom` handler throws and the island's
  * own `onError` flips the fallback branch.
  *
- * `onError` is the root-entry export deliberately (the side-effect-free
- * `lifecycle` subpath does not re-export it), so this fixture imports it from
- * the package root exactly as an author would.
+ * `onError` is a root-entry export, so this fixture imports it from the
+ * package root exactly as an author would.
  */
 const BOOM_ISLAND = `import { onError, signal } from '@openelement/element';
 

@@ -11,11 +11,18 @@
 | Mode | Subpaths | What it gives you |
 | --- | --- | --- |
 | **Framework Mode** | `@openelement/router`, `./vite`, `oe` / `openelement` CLI (`dev`, `build`, `start`) | File-based routes, loaders, actions, per-page island hydration, Vite 8 `buildApp` SSG/SSR |
-| **Explicit HTTP Mode** | `./http`, `./vite/http`, `./hono`, `./document`, `./nitro-mount` | Standard WinterCG `(request, env?, platform?) => Response` handlers; Hono is a replaceable internal default |
+| **Explicit HTTP Mode** | `./http`, `./vite/http`, `./hono` | Standard WinterCG `(request, env?, platform?) => Response` handlers; Hono is a replaceable internal default |
 | **Route Mode (host-free)** | `./client`, `./http`, `./middleware` | Zero Hono/Vite/Nitro/Element/Node imports in the runtime module graph |
 | **Lit T2 DSD SSR** | `./lit`, `./lit/hydrate` | Server-render Lit & Web Awesome components into Declarative Shadow DOM with optional external CSS (strict CSP); `lit` is an optional peer |
 
-> **Boundary**: Element and Compiler are optional peers — Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite`, `./cli/build`, `./cli/start`) runs on Node.js 22.12+ with `vite@>=8.1.7`; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using `./nitro-mount`.
+> **Boundary**: Element and Compiler are optional peers — Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite` and the `openelement` / `oe` bin) runs on Node.js 22.12+ with `vite@>=8.1.7`; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using the internal Nitro mount.
+
+The generated runtime ABI is intentionally **internal**, not author API:
+`@openelement/router/internal/server-runtime`,
+`@openelement/router/internal/document`, and
+`@openelement/router/internal/nitro-mount` serve generated entries,
+deployment hosts, and tooling. Applications import only the author entries
+listed above.
 
 Author pages and islands as JSX or TSX function components. A server function
 page exports its component and passes it to `definePage()` in the route
@@ -108,9 +115,10 @@ handlers can be passed directly to `createHonoAdapter`.
 ## Lifecycle CLI
 
 Generated applications build and serve through the `openelement` bin this
-package ships (`build` and `start` subcommands), or through the equivalent
-tooling subpaths `@openelement/router/cli/build` and
-`@openelement/router/cli/start`:
+package ships (`build` and `start` subcommands). The lifecycle commands are
+bin-only; they are not exported library subpaths. Tools that drive Router
+resolve the executable from this package's manifest `bin` map and run it as
+a Node subprocess, as Oros does for a Router application build or preview:
 
 ```bash
 openelement build          # production build (SSG + client)
@@ -143,16 +151,16 @@ Phase 3: SSR bundle, static prerender over the app dispatch, HTML post-processin
 Nitro is the first-party production deployment target; the supported runtimes
 and Nitro presets are the ones the release qualification matrix covers (the
 Node and Workers fixtures), not every runtime that can load ESM. Import the
-mount from the explicit subpath:
+mount from the internal ABI subpath (not author API):
 
 ```ts
-import { createOpenElementNitroHandler } from '@openelement/router/nitro-mount';
+import { createOpenElementNitroHandler } from '@openelement/router/internal/nitro-mount';
 ```
 
-## Server runtime subpath (internal/transitional)
+## Internal runtime ABI subpaths
 
 The generated server entries import their request-time runtime from
-`@openelement/router/server-runtime`: the generated-app factory
+`@openelement/router/internal/server-runtime`: the generated-app factory
 (`createGeneratedApp` — the WinterCG facade over Hono, the request-scope
 accessor, the composed handler exports, and the page-render bindings), the
 Hono-backed built-in middleware (request-id, logger, CORS, secure headers),
@@ -166,9 +174,12 @@ the standard WinterCG fetch handler `(request, env?, platform?) => Response`,
 the same public boundary as an explicit HTTP entry. Its Nitro route forwards
 the request, host env and platform: `serve(event.req, env, event.platform)`.
 
-Applications never import this subpath directly — the entries the Vite
-pipeline generates do. It is exported for type-aware tooling and for hosts
-that assemble the same server seams by hand.
+Applications never import these internal subpaths directly — the entries the
+Vite pipeline generates do. They are exported for type-aware tooling and for
+hosts that assemble the same seams by hand. The full internal ABI is
+`@openelement/router/internal/server-runtime`,
+`@openelement/router/internal/document`, and
+`@openelement/router/internal/nitro-mount`; none is an author public entry.
 
 ## Route Mode subpaths
 
@@ -251,9 +262,8 @@ surface lives in `@openelement/element`; application authors start from this pac
 
 Build configuration is owned by this package's tooling subpaths; generated
 projects import the `openElement()` facade from `@openelement/router/vite` and
-run builds through the `openelement` bin (or the equivalent
-`@openelement/router/cli/build` subpath), so the runtime import
-surface stays free of host dependencies.
+run builds through the `openelement` bin (`openelement build` / `oe build`),
+so the runtime import surface stays free of host dependencies.
 
 ## Install
 
@@ -289,8 +299,8 @@ To roll back, restore the old HTML, server and matching stable files together.
 Test a cold visit, a cached revisit and an interaction in a tab opened
 before the switch. Verify the form still submits with scripts disabled.
 
-Note that the `./vite` and `./cli/*` tooling subpaths are **build-time**
-modules — run builds through the Node-hosted `openelement` bin
+Note that the `./vite` subpath and the `openelement` / `oe` bin are
+**build-time** surfaces — run builds through the Node-hosted `openelement` bin
 (`openelement build`) or the Vite CLI.
 For qualified request-time deployment targets, see [Nitro deploy mount](#nitro-deploy-mount).
 
@@ -374,7 +384,7 @@ Environment and platform follow the host: development forwards `process.env`;
 `context.platform`:
 
 ```ts
-import { createOpenElementNitroHandler } from '@openelement/router/nitro-mount';
+import { createOpenElementNitroHandler } from '@openelement/router/internal/nitro-mount';
 import serve from '../../dist/server/index.js';
 
 export default createOpenElementNitroHandler({
@@ -389,7 +399,7 @@ serving call it as `serve(request, env, platform)`.
 ### HTML pages and forms
 
 For managed page rendering, pass a `definePage` function to
-`createPageHandler` from `@openelement/router/document`. It returns the
+`createPageHandler` from `@openelement/router/internal/document`. It returns the
 framework-neutral `HttpHandler` `(request, route) => Response`: register it on
 a plain WinterCG host (for example with `createRouteMiddleware`), or wrap it
 with `toHonoHandler` for a Hono route. The loader can return data or a complete
@@ -397,14 +407,14 @@ with `toHonoHandler` for a Hono route. The loader can return data or a complete
 the final view, resolved document and request context and returns the HTML
 body.
 
-`@openelement/router/document` is an internal/transitional seam in Beta 3
+`@openelement/router/internal/document` is an internal/transitional seam in Beta 3
 rather than an author-facing entry point; it remains exported for the HTTP
 page runtime and hosts that assemble the same seams.
 
 ```ts
 import { Hono } from 'hono';
 import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { createPageHandler } from '@openelement/router/internal/document';
 import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
 import editUrl from './edit.ts?url';
 import { renderDocument } from './document.ts';
@@ -516,7 +526,7 @@ Vite provides TypeScript declarations for `?url` in `vite/client`.
 
 ```ts
 import { Hono } from 'hono';
-import { createPageHandler } from '@openelement/router/document';
+import { createPageHandler } from '@openelement/router/internal/document';
 import { toHonoHandler } from '@openelement/router/hono';
 import editUrl from './edit.ts?url';
 
@@ -607,7 +617,7 @@ The installed `./agent-docs.json` index links to this task for the exact package
 ## Offline task — Stream HTML from an HTTP page
 
 - Environment: `Fetch`
-- Entry: `@openelement/router/document`
+- Entry: `@openelement/router/internal/document`
 - Symbols: `createPageHandler`, `ReadableStream`
 
 Run this module with Node.js 22.12+ and Router installed. It needs no Vite
@@ -616,7 +626,7 @@ the optional thin WinterCG route middleware hosts it.
 
 ```js
 import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { createPageHandler } from '@openelement/router/internal/document';
 import { createRouteMiddleware } from '@openelement/router/http';
 const page = definePage(() => '<main><h1>Quotes</h1>', {});
 const get = createPageHandler(page, {

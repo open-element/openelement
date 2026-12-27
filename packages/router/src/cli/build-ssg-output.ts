@@ -12,7 +12,7 @@ import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { join } from 'pathe';
-import { SsrRenderError } from '@openelement/element/build-utils';
+import { SsrRenderError } from '@openelement/element/internal/build-utils';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('build-ssg');

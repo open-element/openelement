@@ -6,7 +6,7 @@ import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { fsPathToModuleSpecifier } from '../src/vite/internal/ssg/module-specifier.ts';
 import { validateIslandModuleSpecifier } from '../src/vite/internal/ssg/entry-generators.ts';
 import { scanIslands } from '../src/vite/internal/ssg/island-scanner.ts';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 
 // #460: published starter builds rejected Windows island paths. These tests
 // pin the path -> specifier conversion for both POSIX and Win32 input forms

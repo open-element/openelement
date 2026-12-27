@@ -20,7 +20,7 @@ function compile(source: string) {
 }
 
 test('useHost lowers to one host-record field read, never a binding lookup', () => {
-  const front = compile(`import { useHost } from '@openelement/element/lifecycle';
+  const front = compile(`import { useHost } from '@openelement/element';
 function Panel(props) {
   const host = useHost();
   return <div>{host.tagName}</div>;
@@ -42,7 +42,7 @@ test('the server producer cannot resolve useHost: it stays fail-closed', () => {
   // The server has no bindings channel and no element (ADR-0181), so a component
   // whose rendered output depends on the host element is not server-renderable.
   // That must be a loud, named failure — never a silently empty slot.
-  const front = compile(`import { useHost } from '@openelement/element/lifecycle';
+  const front = compile(`import { useHost } from '@openelement/element';
 function Panel(props) {
   const host = useHost();
   return <div>{host.tagName}</div>;
@@ -55,7 +55,7 @@ function Panel(props) {
 });
 
 test('the root setup host literal forwards the element field when the module reads it', () => {
-  const front = compile(`import { useHost } from '@openelement/element/lifecycle';
+  const front = compile(`import { useHost } from '@openelement/element';
 function Panel(props) {
   const host = useHost();
   return <div>{host.tagName}</div>;
@@ -76,17 +76,17 @@ test('a module that never calls useHost keeps its pre-slice bytes (no forwarding
 });
 
 test('useHost refuses arguments, type arguments and a reassignable binding', () => {
-  const withArgument = compile(`import { useHost } from '@openelement/element/lifecycle';
+  const withArgument = compile(`import { useHost } from '@openelement/element';
 function Panel(props) { const host = useHost('x'); return <div>{host.tagName}</div>; }
 `);
   expect(withArgument.diagnostics.length).toBeGreaterThan(0);
 
-  const typed = compile(`import { useHost } from '@openelement/element/lifecycle';
+  const typed = compile(`import { useHost } from '@openelement/element';
 function Panel(props) { const host = useHost<HTMLElement>(); return <div>{host.tagName}</div>; }
 `);
   expect(typed.diagnostics.length).toBeGreaterThan(0);
 
-  const reassignable = compile(`import { useHost } from '@openelement/element/lifecycle';
+  const reassignable = compile(`import { useHost } from '@openelement/element';
 function Panel(props) { let host = useHost(); return <div>{host.tagName}</div>; }
 `);
   expect(reassignable.diagnostics.length).toBeGreaterThan(0);
@@ -104,7 +104,7 @@ function Panel(props) { const value = useHost(); return <div>{value}</div>; }
 });
 
 test('a host used only in a click handler is not a server dependency', () => {
-  const front = compile(`import { useHost } from '@openelement/element/lifecycle';
+  const front = compile(`import { useHost } from '@openelement/element';
 function Quantity(props) {
   const host = useHost();
   return <button onClick={() => { host.quantity++; }}>{props.quantity}</button>;

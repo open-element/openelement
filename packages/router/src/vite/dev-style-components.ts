@@ -359,7 +359,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
           state.entryDescriptor?.ssrAdmissionPlan.renderableTags,
         );
         const ssrAdmissionLines = [
-          "import { __setSsrRenderableTags } from '@openelement/element/server';",
+          "import { __setSsrRenderableTags } from '@openelement/element/internal/server';",
           // Always write the current set, including []: the setter replaces the
           // process-global list, and an HMR rescan that removes every reachable
           // static tag must clear the previous descriptor's admission.

@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — the page SSR renderer seam.
+ * @openelement/router/internal/server-runtime — the page SSR renderer seam.
  *
  * `__ssr` renders one registered page/island host to HTML through Element's
  * compiled serializer (`renderToString`, which fails closed for unregistered

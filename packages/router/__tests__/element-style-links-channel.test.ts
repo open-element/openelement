@@ -76,7 +76,9 @@ test('one generated module applies document URLs, island URLs and renderable tag
   expect(module).toContain(
     '__setRequestTimeStyleSheetUrls(["/client/assets/doc.css"], [["open-a-shadow",["/client/assets/a.css"]],["open-b-shadow",["/client/assets/b.css"]]]);',
   );
-  expect(module).toContain("import { __setSsrRenderableTags } from '@openelement/element/server';");
+  expect(module).toContain(
+    "import { __setSsrRenderableTags } from '@openelement/element/internal/server';",
+  );
   expect(module).toContain('__setSsrRenderableTags(["open-a-shadow","open-b-shadow"]);');
 });
 

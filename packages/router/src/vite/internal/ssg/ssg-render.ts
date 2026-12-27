@@ -50,7 +50,7 @@ import { pruneSsgOutput, writeSsgOutputManifest } from './output-manifest.ts';
 import { classifyPageArtifact, dispatchPageRender, pageArtifactPath } from './page-artifact.ts';
 import { localePagePath, ownsPageUrl, type SsgRouteLookup } from './page-url-forms.ts';
 import { resetIslandManifests, routeFromRelativePath } from './island-manifest.ts';
-import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
+import { formatJson, normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { SSG_PRERENDER_ENV_KEY } from '../server-runtime/response-channel.ts';
 import { DEFAULT_OUT_DIR } from './../paths.ts';

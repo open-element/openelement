@@ -57,16 +57,16 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 阶段（markdownlint + `check-seams.ts`）；`release` 描述符 `boundaries`
 阶段同样跑 seams 与快照检查。快照
 `docs/release/public-interface-snapshot.json` 已只含三包
-（element/router/create），当前 294,717 B。作者公开入口已按 ADR-0205 及
+（element/router/create），当前 292,904 B。作者公开入口已按 ADR-0205 及
 明确例外收口：element 7 个（`.`、`./html`、`./vite`、`./package`、
 `./jsx-runtime`、`./jsx-dev-runtime`、types-only `./css-modules`）、
 router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、
 `./lit/hydrate`、`./vite/http`、显式 opt-in `./hono`）、create 仅 `bin`
-（零库 exports）。包清单仍保留生成代码/内部 ABI 与过渡入口
-（element 6 个：`./server`、`./document-services`、`./internal/compiled/*`、
-`./build-utils`、`./lifecycle`；router 5 个：`./server-runtime`、`./document`、
-`./nitro-mount`、`./cli/build`、`./cli/start`），它们不是作者 API，
-在快照中与作者面分账前仍会计入字节数。
+（零库 exports）。包清单仍保留生成代码/内部 ABI 入口
+（element 5 个：`./internal/server`、`./internal/document-services`、
+`./internal/build-utils`、`./internal/compiled/*`；router 3 个：
+`./internal/server-runtime`、`./internal/document`、`./internal/nitro-mount`），
+它们不是作者 API，在快照中与作者面分账前仍会计入字节数。
 
 差距：快照检查器只做逐字节比对（漂移即报错、`--write` 重新生成），
 不输出「新增/删除符号」语义 Diff、不查禁用名

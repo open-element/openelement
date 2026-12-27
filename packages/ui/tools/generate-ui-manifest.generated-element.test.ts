@@ -8,7 +8,7 @@ import {
 } from './generate-ui-manifest.ts';
 import { buildCustomElementsManifest, validateCustomElementsManifest } from './generate-cem.ts';
 import { compileGeneratedElementIfAdmitted } from '../../compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 import { expect, test, vi } from 'vitest';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';

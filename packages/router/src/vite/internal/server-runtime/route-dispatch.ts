@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — route dispatch.
+ * @openelement/router/internal/server-runtime — route dispatch.
  *
  * The generated entry's dispatch-table assembly: the per-path page handler
  * table, and the 405 responder the WinterCG route middleware invokes for

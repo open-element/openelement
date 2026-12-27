@@ -1,6 +1,6 @@
 /** Declarative Element lookup island for /reference*, /errors — zero manual DOM creation. */
 import { signal } from '@openelement/element';
-import { onConnect } from '@openelement/element/lifecycle';
+import { onConnect } from '@openelement/element';
 import { contentLocale, type SiteLocale } from '../site-ui/i18n.ts';
 import { siteHref } from '../site-ui/site-url.ts';
 import {

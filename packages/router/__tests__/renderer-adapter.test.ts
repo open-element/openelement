@@ -27,7 +27,7 @@ test.each([false, true])('page imports follow the emitted handlers (ssg=%s)', (s
   for (const input of [[], [api], [middleware], [api, middleware]]) {
     const code = renderEntry(buildEntryDescriptor(input, { ssg }));
     expect(code).not.toContain("from '@openelement/element'");
-    expect(code).not.toContain("from '@openelement/router/document'");
+    expect(code).not.toContain("from '@openelement/router/internal/document'");
     expect(code).not.toContain('__actionFetchHeader');
     expect(code).not.toContain('__isOpenElementRedirect');
     expect(code).not.toContain('__pageHandlers');
@@ -36,7 +36,7 @@ test.each([false, true])('page imports follow the emitted handlers (ssg=%s)', (s
   }
   const mixed = renderEntry(buildEntryDescriptor([api, ...routes], { ssg }));
   expect(mixed).toContain("from '@openelement/element'");
-  expect(mixed).toContain("from '@openelement/router/document'");
+  expect(mixed).toContain("from '@openelement/router/internal/document'");
   expect(mixed).toContain('__pageHandlers["/"].GET');
   expect(mixed).toContain('__apiRouteRecords.push(');
 });

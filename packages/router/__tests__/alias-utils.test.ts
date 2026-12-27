@@ -17,7 +17,7 @@ test('normalizeViteAliases still resolves relative replacements against root', (
   expect(aliases.find((alias) => alias.find === '@app')?.replacement).toEqual('/repo/src/app.ts');
 });
 
-test('normalizeViteAliases expands retained Element public subpaths', () => {
+test('normalizeViteAliases expands Element author and internal ABI subpaths', () => {
   const aliases =
     normalizeViteAliases(
       {
@@ -33,8 +33,16 @@ test('normalizeViteAliases expands retained Element public subpaths', () => {
     aliases.find((alias) => alias.find === '@openelement/element/jsx-dev-runtime')?.replacement,
   ).toEqual('/repo/packages/element/src/jsx-dev-runtime.ts');
   expect(
-    aliases.find((alias) => alias.find === '@openelement/element/build-utils')?.replacement,
+    aliases.find((alias) => alias.find === '@openelement/element/internal/build-utils')
+      ?.replacement,
   ).toEqual('/repo/packages/element/src/build-utils.ts');
+  expect(
+    aliases.find((alias) => alias.find === '@openelement/element/internal/server')?.replacement,
+  ).toEqual('/repo/packages/element/src/server.ts');
+  expect(
+    aliases.find((alias) => alias.find === '@openelement/element/internal/document-services')
+      ?.replacement,
+  ).toEqual('/repo/packages/element/src/document-services.ts');
   expect(aliases.find((alias) => alias.find === '@openelement/element/vite')?.replacement).toEqual(
     '/repo/packages/element/src/vite.ts',
   );
@@ -103,7 +111,7 @@ test('normalizeViteAliases drops subpaths removed from the package manifest expo
   expect(finds.includes('@openelement/element/open-element-hydration')).toEqual(false);
 });
 
-test('normalizeViteAliases expands Router subpaths from the generated export map', () => {
+test('normalizeViteAliases expands Router author and internal ABI subpaths', () => {
   const aliases =
     normalizeViteAliases(
       {
@@ -112,14 +120,24 @@ test('normalizeViteAliases expands Router subpaths from the generated export map
       '/repo',
     ) ?? [];
 
-  for (const subpath of ['http', 'document', 'lit', 'middleware']) {
+  for (const [subpath, target] of [
+    ['client', 'src/router-client.ts'],
+    ['http', 'src/http.ts'],
+    ['middleware', 'src/middleware.ts'],
+    ['lit', 'src/lit.ts'],
+    ['lit/hydrate', 'src/lit-hydrate.ts'],
+    ['vite', 'src/vite/index.ts'],
+    ['vite/http', 'src/vite/http.ts'],
+    ['hono', 'src/hono-adapter.ts'],
+    ['internal/server-runtime', 'src/vite/internal/server-runtime/mod.ts'],
+    ['internal/document', 'src/document.ts'],
+    ['internal/nitro-mount', 'src/nitro-mount.ts'],
+  ] as const) {
     expect(
       aliases.find((alias) => alias.find === `@openelement/router/${subpath}`)?.replacement,
-    ).toEqual(`/repo/packages/router/src/${subpath}.ts`);
+      subpath,
+    ).toEqual(`/repo/packages/router/${target}`);
   }
-  expect(aliases.find((alias) => alias.find === '@openelement/router/client')?.replacement).toEqual(
-    '/repo/packages/router/src/router-client.ts',
-  );
 });
 
 test('normalizeViteAliases preserves nested export subpaths', () => {
@@ -132,8 +150,15 @@ test('normalizeViteAliases preserves nested export subpaths', () => {
     ) ?? [];
 
   expect(
-    aliases.find((alias) => alias.find === '@openelement/router/cli/start')?.replacement,
-  ).toEqual('/repo/packages/router/src/cli/start.ts');
+    aliases.find((alias) => alias.find === '@openelement/router/internal/server-runtime')
+      ?.replacement,
+  ).toEqual('/repo/packages/router/src/vite/internal/server-runtime/mod.ts');
+  expect(
+    aliases.find((alias) => alias.find === '@openelement/router/internal/document')?.replacement,
+  ).toEqual('/repo/packages/router/src/document.ts');
+  expect(
+    aliases.find((alias) => alias.find === '@openelement/router/internal/nitro-mount')?.replacement,
+  ).toEqual('/repo/packages/router/src/nitro-mount.ts');
 });
 
 // #709: the client build previously carried a second inline copy of this

@@ -348,7 +348,7 @@ test('wrapInDocument: a valid CSP nonce also reaches the structured data tag', (
 test('wrapInDocument: non-JSON structured data entries fail closed', () => {
   // Values JSON itself cannot represent (a function- or undefined-valued
   // property is silently DROPPED by JSON.stringify) are rejected a layer up,
-  // by the structured-data channel in @openelement/router/document; this
+  // by the structured-data channel in @openelement/router/internal/document; this
   // serializer throws for every input it cannot faithfully serialize.
   //
   // #1386 item 3: the rejection is an OpenElementError carrying

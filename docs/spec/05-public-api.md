@@ -6,7 +6,7 @@
 
 ## Element
 
-目标入口为 `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime`，以及 types-only 的 `./css-modules`。根入口提供信号、生命周期、Context、`defineElement`、`trustedHtml` 和错误遥测。`html` 提供服务端 HTML 工具。生成代码需要的运行时解析路径（如 `./server`、`./document-services`、`./internal/compiled/*`）须纳入打包/ABI 验证，不视为作者公开 API；`./lifecycle`、`./build-utils` 等过渡入口在后续轮次收口。
+目标入口为 `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime`，以及 types-only 的 `./css-modules`。根入口提供信号、生命周期、Context、`defineElement`、`trustedHtml` 和错误遥测。`html` 提供服务端 HTML 工具。生成代码需要的运行时解析路径统一放在 `./internal/*`（`./internal/server`、`./internal/document-services`、`./internal/build-utils`、`./internal/compiled/*`）并纳入打包/ABI 验证，不视为作者公开 API。
 
 ```ts
 export type RootMode = 'light' | 'open' | 'closed';
@@ -48,7 +48,7 @@ export function attachContextProvider<T>(host: HTMLElement, context: Context<T>,
 
 ## Router
 
-目标入口为 `.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、`./lit/hydrate`、`./vite/http`（compiler-free 的显式 HTTP 应用入口），以及显式 opt-in 的 `./hono` adapter。根入口提供 Form、redirect、fail、notFound、json 和页面类型（`definePage` 在 CP3 前保留为迁移遗留）。客户端入口提供匹配与导航，HTTP 入口提供标准 Request/Response 路由，中间件入口提供组合和安全头。生成入口使用的 `./server-runtime`、`./document` 等属于内部 ABI，不作为作者公开入口。
+目标入口为 `.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、`./lit/hydrate`、`./vite/http`（compiler-free 的显式 HTTP 应用入口），以及显式 opt-in 的 `./hono` adapter。根入口提供 Form、redirect、fail、notFound、json 和页面类型（`definePage` 在 CP3 前保留为迁移遗留）。客户端入口提供匹配与导航，HTTP 入口提供标准 Request/Response 路由，中间件入口提供组合和安全头。生成入口使用的 `./internal/server-runtime`、`./internal/document`、`./internal/nitro-mount` 属于内部 ABI，不作为作者公开入口。
 
 `PageProps` 的数据类型从 loader、单 action 或具名 actions 推导。以下类型需要用类型消费者覆盖返回值联合、Response 与 ActionFailure。
 

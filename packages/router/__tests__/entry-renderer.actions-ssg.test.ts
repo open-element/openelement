@@ -33,7 +33,7 @@ test('renderEntry: definePage descriptor feeds load and metadata wiring', () => 
   );
   expect(code).toContain('const __doc = __resolvePageDocument(__page.head, __pageContext);');
   expect(code).toContain(
-    "import { resolvePageDocument as __resolvePageDocument } from '@openelement/router/document'",
+    "import { resolvePageDocument as __resolvePageDocument } from '@openelement/router/internal/document'",
   );
   expect(code).toContain('__ssr(__tag, __pageProps($pageIndex, __pageContext)');
   expect(code.includes('__openElementData')).toBeFalsy();
@@ -42,7 +42,7 @@ test('renderEntry: definePage descriptor feeds load and metadata wiring', () => 
   // for the routeMeta.layout the layout resolver reads. The extractor is
   // imported runtime (ADR-0160 rule a); the entry pins the import binding.
   expect(code).toContain(
-    "import { routeMeta as __routeMeta } from '@openelement/router/server-runtime'",
+    "import { routeMeta as __routeMeta } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain('title: __doc.title || "openElement"');
   expect(code).toContain('meta: { description: __doc.description, tags: __doc.meta },');
@@ -52,7 +52,7 @@ test('renderEntry: definePage descriptor feeds load and metadata wiring', () => 
   // The page-definition extractor is imported runtime (ADR-0160 rule a):
   // the entry pins the binding, not a local function body.
   expect(code).toContain(
-    "import { pageDefinition as __pageDefinition } from '@openelement/router/server-runtime'",
+    "import { pageDefinition as __pageDefinition } from '@openelement/router/internal/server-runtime'",
   );
   // The lifecycle guards stay the authoring imports; the action protocol
   // constants and classifier moved into the server-runtime action module
@@ -168,7 +168,7 @@ test('renderEntry: action POST wiring follows the ADR-0120 protocol', () => {
 
   // The protocol runner is the imported runtime module, bound once.
   expect(code).toContain(
-    "import { runActionProtocol as __runActionProtocol } from '@openelement/router/server-runtime'",
+    "import { runActionProtocol as __runActionProtocol } from '@openelement/router/internal/server-runtime'",
   );
   expect(code.includes('async function __runActionProtocol')).toBeFalsy();
 
@@ -194,7 +194,7 @@ test('renderEntry: action POST wiring follows the ADR-0120 protocol', () => {
   // The Vary negotiation header rides the shared wire constant, never a
   // literal (#743).
   expect(code).toContain(
-    "import { ACTION_FETCH_HEADER as __actionFetchHeader } from '@openelement/router/server-runtime'",
+    "import { ACTION_FETCH_HEADER as __actionFetchHeader } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain("c.header('Vary', __actionFetchHeader);");
   // The 422 re-render renders at the author's fail() status.
@@ -240,10 +240,10 @@ test('renderEntry: the action error/redirect channels are imported runtime calls
   // argument stays emitted at the call site so the bundler define keeps
   // owning the production flag.
   expect(code).toContain(
-    "import { actionRedirectResponse as __actionRedirectResponse } from '@openelement/router/server-runtime'",
+    "import { actionRedirectResponse as __actionRedirectResponse } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain(
-    "import { actionErrorResponse as __actionErrorResponse } from '@openelement/router/server-runtime'",
+    "import { actionErrorResponse as __actionErrorResponse } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain(
     'return __actionRedirectResponse(c, err.location, __actionState.isFetch);',

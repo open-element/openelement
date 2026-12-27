@@ -2,7 +2,7 @@ import { streamQuotes } from './stream.js';
 import { unitPrice } from './price.js';
 import { Hono } from 'hono';
 import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { createPageHandler } from '@openelement/router/internal/document';
 import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
 import nativeUrl from './native.js?url';
 import streamUrl from './stream-client.js?url';

@@ -1,4 +1,4 @@
-import { useContext } from '@openelement/element/lifecycle';
+import { useContext } from '@openelement/element';
 import { ITEM_LABEL } from '../capability-context.ts';
 
 export const openElement = ({

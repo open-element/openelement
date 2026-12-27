@@ -60,7 +60,7 @@ export type StructuredDataEntry = { readonly [key: string]: JsonValue };
  * canonical/alternates in #1326; structured data via the typed JSON-LD
  * channel). Either a static object or — via PageHeadResolver — resolved per
  * render from the request-scoped context by resolvePageDocument
- * (@openelement/router/document) before the serializer runs.
+ * (@openelement/router/internal/document) before the serializer runs.
  */
 export interface PageHead {
   /** BCP 47 document language for a page without configured i18n. */

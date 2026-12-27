@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   const stdout = baselineSource;
   const baselineCode = stdout
     .replace(
-      '@openelement/element/build-utils',
+      '@openelement/element/internal/build-utils',
       new URL('../src/internal/router/route-pattern.ts', import.meta.url).href,
     )
     // The baseline's retired 'urlpattern-polyfill' fallback import: the

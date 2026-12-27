@@ -16,7 +16,7 @@
  * writes `host.value`, and the `value` binding re-renders the input from that
  * same property (in place — the focused node is never replaced).
  */
-import { useHost } from '@openelement/element/lifecycle';
+import { useHost } from '@openelement/element';
 
 export const openElement = {
   root: 'shadow',

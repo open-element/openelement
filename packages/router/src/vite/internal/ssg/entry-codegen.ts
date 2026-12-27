@@ -5,7 +5,7 @@
  * helpers used by entry-orchestrator.ts and entry-render-ssg.ts. Each
  * function generates a fragment of the virtual server entry. Client entry
  * emission lives in entry-client-codegen.ts. The page-render runtime is
- * imported from @openelement/router/server-runtime; the
+ * imported from @openelement/router/internal/server-runtime; the
  * descriptor data model lives in protocol/ssg.ts and is constructed by
  * entry-descriptor.ts. The per-route handlers are WinterCG route handlers
  * over the composition layer's request scope (#1560): the emitted chain

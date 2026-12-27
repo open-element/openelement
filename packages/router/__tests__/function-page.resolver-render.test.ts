@@ -263,7 +263,7 @@ test('the awaited seam uses the same synchronous boundary codes', () => {
 
 test('a function page does not put server helpers or the page function on the client entry', () => {
   const client = generateClientEntry([]);
-  expect(client).not.toContain('@openelement/element/server');
+  expect(client).not.toContain('@openelement/element/internal/server');
   expect(client).not.toContain('renderFunctionPage');
   expect(client).not.toContain('AboutPage');
   expect(client).not.toContain('__h(');

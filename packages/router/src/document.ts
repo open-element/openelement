@@ -1,5 +1,5 @@
 /**
- * @openelement/router/document - resolved Document seam (#1326).
+ * @openelement/router/internal/document - resolved Document seam (#1326).
  *
  * Page meaning is resolved exactly once per render, before the serializer
  * runs: the page descriptor's head — a static object or a resolver function —

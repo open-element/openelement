@@ -12,7 +12,7 @@
  *   - error documents (404) keep og fields but omit canonical/hreflang —
  *     they are not indexable and stay out of the sitemap.
  *
- * Resolved once per render by resolvePageDocument (@openelement/router/document)
+ * Resolved once per render by resolvePageDocument (@openelement/router/internal/document)
  * before either serializer runs; there is no post-build head rewrite anymore.
  */
 import type { PageHead } from '@openelement/router';

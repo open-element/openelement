@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — the generated-app factory.
+ * @openelement/router/internal/server-runtime — the generated-app factory.
  *
  * `createGeneratedApp` is the assembly half of the generated server entry
  * (#1470 block e): the entry's final form is imports + a
@@ -27,7 +27,7 @@
  */
 
 import { MAX_ACTION_BODY_BYTES } from '@openelement/protocol/policy';
-import { createRuntimeAdapter } from '@openelement/element/build-utils';
+import { createRuntimeAdapter } from '@openelement/element/internal/build-utils';
 import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 import type { LayoutPlan } from '@openelement/protocol/ssg';
 import type { ClientIslandAsset } from '@openelement/protocol/client-assets';

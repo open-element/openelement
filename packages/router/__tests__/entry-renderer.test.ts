@@ -49,7 +49,7 @@ test('renderEntry: CSP with nonce generates per-request nonce', () => {
   const code = renderEntry(desc);
 
   // ADR-0160 rule a: nonce creation and policy instantiation are calls into
-  // the imported @openelement/router/server-runtime module; the template is
+  // the imported @openelement/router/internal/server-runtime module; the template is
   // generated data (the nonce semantics themselves are pinned by
   // server-runtime-response-channel.test.ts). The prerender pass
   // binds no nonce — static bytes cannot be per-request — so binding is
@@ -65,7 +65,7 @@ test('renderEntry: CSP with nonce generates per-request nonce', () => {
     "__withMutableHeaders(response, (headers) => headers.set('Content-Security-Policy', policy))",
   );
   expect(code).toContain(
-    "import { withMutableHeaders as __withMutableHeaders } from '@openelement/router/server-runtime'",
+    "import { withMutableHeaders as __withMutableHeaders } from '@openelement/router/internal/server-runtime'",
   );
   // v0.3.1: NONCE_PLACEHOLDER template approach (fixes missing closing quote bug)
   expect(code).toContain('NONCE_PLACEHOLDER');

@@ -96,7 +96,7 @@ function __ssr(tag, props) { return tag + (props.context.locale ? ":" + props.co
 function __pageProps(routeModule, context) { return { context: context }; }
 function __pageErrorProps(routeModule, error, context) { return { error: error, context: context }; }
 function __clientDocumentResources() { return { scripts: [{ type: "module", src: "/client/islands/client.js" }] }; }
-// Faithful miniature of @openelement/router/document resolvePageDocument (#1326):
+// Faithful miniature of @openelement/router/internal/document resolvePageDocument (#1326):
 // resolver heads receive the same context object; lang carries the locale;
 // links default to []; the render wiring's client-script descriptors ride the
 // resolved document (#1471). Resolution policy itself is unit-tested in

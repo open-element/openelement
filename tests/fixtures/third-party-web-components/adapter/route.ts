@@ -1,6 +1,6 @@
 // Runs inside the disposable consumer. Only this placement opts into Lit SSR.
 import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { createPageHandler } from '@openelement/router/internal/document';
 
 const bytes = new TextEncoder();
 type Fault = 'missing' | 'preflight' | 'late' | 'shoelace';

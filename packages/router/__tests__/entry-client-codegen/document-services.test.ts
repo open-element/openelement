@@ -267,7 +267,7 @@ test('the specifier resolves to the wrapper, and the wrapper reaches no executor
   const wrapper = readFileSync(wrapperPath!, 'utf8');
   // The wrapper re-exports from the narrow element subpath — never the root
   // entry (which installs the hydration executor and Block builders).
-  expect(wrapper).toContain("from '@openelement/element/document-services'");
+  expect(wrapper).toContain("from '@openelement/element/internal/document-services'");
 
   // Walk the element-side closure the wrapper pulls: the leaf modules must not
   // name any of the six P1 executor entries.

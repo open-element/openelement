@@ -51,26 +51,33 @@ sidecar; raw-text `<style>`/`<script>` tags are rejected from templates.
 
 ## Subpath exports
 
-The package root is the authoring surface. The internal subpaths support
-compiler, build, and runtime integration.
+The package root is the authoring surface. The remaining subpaths split into
+author entries and the internal ABI that generated code and the Router build
+import; internal entries are not public author API.
 
-| Subpath                                | Import it for                                                                                                                                                                |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@openelement/element`                 | Runtime surface for generated components: signals, context, `StyleSheet`, HTML escaping, `trustedHtml`, and the compiler-erased lifecycle/error intrinsics (`onConnect`, `onDispose`, `onError`, `ref`, `useContext`). |
-| `@openelement/element/jsx-runtime`     | Automatic JSX runtime target (`jsxImportSource`); typecheck-only — compiled output never calls the factories, they fail closed.                                              |
-| `@openelement/element/jsx-dev-runtime` | Development JSX runtime target; same typecheck-only, fail-closed contract.                                                                                                   |
-| `@openelement/element/html`            | Pure document helpers: `escapeHtml`/`escapeAttr`, `wrapInDocument`, `trustedHtml` — no runtime kernel in the graph.                                                          |
+### Author entries
+
+| Subpath | Import it for |
+| --- | --- |
+| `@openelement/element` | Runtime surface for generated components: signals, context, `StyleSheet`, HTML escaping, `trustedHtml`, and the compiler-erased lifecycle/context/error intrinsics (`onConnect`, `onDispose`, `onPropertyChange`, `onError`, `provideContext`, `ref`, `useContext`, `useHost`). Lifecycle intrinsics are imported from this root entry; there is no separate lifecycle subpath. |
+| `@openelement/element/jsx-runtime` | Automatic JSX runtime target (`jsxImportSource`); typecheck-only — compiled output never calls the factories, they fail closed. |
+| `@openelement/element/jsx-dev-runtime` | Development JSX runtime target; same typecheck-only, fail-closed contract. |
+| `@openelement/element/html` | Pure document helpers: `escapeHtml`/`escapeAttr`, `wrapInDocument`, `trustedHtml` — no runtime kernel in the graph. |
 | `@openelement/element/vite` | Standalone Vite plugin `element(options)` for independent component packages and Vite applications. |
 | `@openelement/element/package` | Component-package build entry: `buildComponentPackage({ root, outDir })` and the `ComponentManifest` contract. |
-| `@openelement/element/build-utils`     | Internal/transitional build orchestration for adapters: JSON formatting, tag/path helpers, `SsrRenderError`, island transforms, runtime adapters.                            |
-| `@openelement/element/css-modules`     | Ambient `*.css` module type (#1558): the default export of an imported `.css` sheet is the cross-realm `StyleSheetLike`. Types-only — load it through tsconfig `types` (the vite/client pattern); it resolves no runtime module. |
-| `@openelement/element/lifecycle` | Transitional side-effect-free imports for compiler intrinsics such as `onConnect`, `onDispose`, `onPropertyChange`, `provideContext`, `ref`, `useHost`, and `useContext`. Import `onError` from the package root. |
-| `@openelement/element/document-services` | Document-level installers for fragment navigation into shadow roots and pre-upgrade event capture. |
-| `@openelement/element/server` | Internal ABI (transitional): HTML constructors called by compiled server function components. |
-| `@openelement/element/internal/compiled/leaf-runtime` | Internal ABI: runtime helpers imported by compiler-generated components, including mount, claim, and server context. |
+| `@openelement/element/css-modules` | Ambient `*.css` module type (#1558): the default export of an imported `.css` sheet is the cross-realm `StyleSheetLike`. Types-only — load it through tsconfig `types` (the vite/client pattern); it resolves no runtime module. |
+
+### Internal ABI (not author API)
+
+| Subpath | Import it for |
+| --- | --- |
+| `@openelement/element/internal/server` | HTML constructors called by compiled server function components. |
+| `@openelement/element/internal/document-services` | Document-level installers for fragment navigation into shadow roots and pre-upgrade event capture. |
+| `@openelement/element/internal/build-utils` | Build orchestration for adapters: JSON formatting, tag/path helpers, `SsrRenderError`, island transforms, runtime adapters. |
+| `@openelement/element/internal/compiled/leaf-runtime` | Runtime helpers imported by compiler-generated components, including mount, claim, and server context. |
 | `@openelement/element/internal/compiled/generated-element/shell` | The generated Native Custom Element shell (`createGeneratedElementClass`, `defineGeneratedElement`). Emitted-code import target; not author API — the compiler-private descriptor is the only contract. |
-| `@openelement/element/internal/_protocol/*` | Inlined private protocol modules (Beta 3 three-package line); Router-internal import target, not author API. |
-| `@openelement/element/internal/_compiler/*` | Inlined private compiler modules (Beta 3 three-package line); Router-internal import target, not author API. |
+| `@openelement/element/internal/_protocol/*` | Inlined private protocol modules (Beta 3 three-package line); packed Router-internal import target, not author API. |
+| `@openelement/element/internal/_compiler/*` | Inlined private compiler modules (Beta 3 three-package line); packed Router-internal import target, not author API. |
 
 The former `./authoring` and `./logger` aliases were removed from the public
 surface. Authoring guards live in the import-free `@openelement/protocol/*`
@@ -78,10 +85,11 @@ contracts (with the error class and shared helpers also on the package root),
 and the structured logger (`createLogger`, `createWarnScope`, `warnOnce`) is
 imported from `@openelement/element`.
 
-In a compiled component, call `provideContext(token, () => value)` from the
-`lifecycle` entry and read the nearest provider through the signal returned by
-`useContext(token)`. A `ref()` handle keeps its identity across reconnects and
-its `current` value is cleared on detach.
+In a compiled component, import `provideContext`, `useContext`, and the other
+lifecycle intrinsics from `@openelement/element`: call
+`provideContext(token, () => value)` and read the nearest provider through the
+signal returned by `useContext(token)`. A `ref()` handle keeps its identity
+across reconnects and its `current` value is cleared on detach.
 
 Generated elements carry their mount and claim functions. Reconnect uses
 the element's retained instance and DOM ownership record.

@@ -33,7 +33,7 @@
 import { mkdir, readFile, rm, writeFile, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 import { checkPublishOutput } from '../../../packages/router/src/vite/internal/publish-manifest.ts';
 import { extractSsrAdmissionPlan } from '../../lib/qualify-harness/admission-plan.ts';
 import type { QualifyBrowserName } from '../../lib/qualify-harness/drive-chromium.ts';

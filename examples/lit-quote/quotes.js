@@ -3,7 +3,7 @@ import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
 import { html } from 'lit';
 import { Hono } from 'hono';
 import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { createPageHandler } from '@openelement/router/internal/document';
 import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
 import printUrl from './print.js?url';
 import editorUrl from './client.js?url';

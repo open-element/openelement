@@ -21,7 +21,7 @@ import process from 'node:process';
 import { join } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
-import { normalizeSeparators, pathToTagName } from '@openelement/element/build-utils';
+import { normalizeSeparators, pathToTagName } from '@openelement/element/internal/build-utils';
 import { isSourceModulePath } from '../source-extensions.ts';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { readScannedSource } from '../scan-pass.ts';

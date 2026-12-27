@@ -3,7 +3,7 @@
  */
 
 import { join } from 'pathe';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { stableModuleId } from '@openelement/compiler';
 import type { GeneratedComponentModuleResolver } from '@openelement/compiler';
 import { projectRoot } from '../project-root.ts';

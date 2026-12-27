@@ -4,7 +4,7 @@ import { createScanPass, readScannedSource } from '../scan-pass.ts';
 import { isAbsolute, relative, resolve } from 'pathe';
 import type { RouteEntry } from '../../framework.ts';
 import type { StaticComponentDecl } from '@openelement/protocol/ssg';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import {
   readComponentDeclaration,
   sidecarSourceFile,

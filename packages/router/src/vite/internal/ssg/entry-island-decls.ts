@@ -8,7 +8,7 @@
  * and enforces the M11-2 generated-page-root admission boundaries.
  */
 
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import type { IslandDecl, SsrAdmissionPlan } from '@openelement/protocol/ssg';
 import type { CompatibilityClassification } from '../../framework.ts';
 import type { PageRouteDecl } from '@openelement/protocol/ssg';

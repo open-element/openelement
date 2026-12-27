@@ -31,7 +31,7 @@
  * @status stable
  */
 import { computed, signal } from '@openelement/element';
-import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
+import { onConnect, onDispose, onPropertyChange } from '@openelement/element';
 import { defineComponentConfig } from './component-config.ts';
 import { cancelCopyReset, scheduleCopyReset } from './copy-feedback.ts';
 import { resetHostState } from './host-state.ts';

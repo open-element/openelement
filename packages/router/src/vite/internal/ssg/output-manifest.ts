@@ -23,7 +23,7 @@
  */
 import { readFileSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'pathe';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { SPECULATION_FILES, ssgViewTransitionStyleHash } from '../paths.ts';
 import { resolveBuildOutputPath, writeBuildOutputFile } from '../build-output-path.ts';

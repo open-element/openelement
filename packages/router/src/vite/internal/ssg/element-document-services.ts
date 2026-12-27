@@ -6,4 +6,4 @@
 export {
   ensureDeepFragmentNavigation,
   ensurePreHydrationClickCapture,
-} from '@openelement/element/document-services';
+} from '@openelement/element/internal/document-services';

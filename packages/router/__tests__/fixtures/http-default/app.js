@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { createPageHandler } from '@openelement/router/internal/document';
 import { toHonoHandler } from '@openelement/router/hono';
 
 const quotePage = definePage(

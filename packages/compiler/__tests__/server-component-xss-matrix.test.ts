@@ -59,7 +59,7 @@ let serial = 0;
 let nativeTrustedHtml: ((html: string) => unknown) | undefined;
 
 beforeAll(async () => {
-  // The generated module imports '@openelement/element/server' — a bare
+  // The generated module imports '@openelement/element/internal/server' — a bare
   // specifier that only resolves inside the workspace. Node resolves bare
   // specifiers by walking up `node_modules` directories from the importing
   // file, so the scratch dir lives UNDER the repo's own node_modules (the

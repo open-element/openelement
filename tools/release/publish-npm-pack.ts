@@ -7,7 +7,7 @@ import { cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { type PackageInfo, tarballPath } from '../lib/package-graph.ts';
 import { runWithOutput } from '../lib/node-command.ts';
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 import { buildDeclarationClosure, packageRootDeclarationIo } from '../lib/declaration-closure.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
 import {

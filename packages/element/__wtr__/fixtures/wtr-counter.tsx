@@ -18,7 +18,7 @@
  * generated class owns; the property write is what converts/reflects and what
  * re-runs the text binding (the shell's props channel).
  */
-import { useHost } from '@openelement/element/lifecycle';
+import { useHost } from '@openelement/element';
 
 export const openElement = {
   root: 'light',

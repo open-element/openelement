@@ -1,22 +1,83 @@
 import { execFileSync } from 'node:child_process';
 // Router owns rendering. Oros prepares content and seals the complete static output.
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { readdir, writeFile, rename, rm, lstat } from 'node:fs/promises';
 import { resolveModulePath, resolveModuleURL } from 'exsolve';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { preloadFonts } from './preload-fonts.ts';
 import { syncModules } from './modules.ts';
 import { renderCacheHeaders } from './headers.ts';
 import { applicationSitemap } from './sitemap.ts';
 import { indexSite } from '../search.js';
 
+/**
+ * Locate the installed Router manifest. The public exports intentionally do not
+ * publish a `package.json` subpath, so a direct manifest lookup is attempted
+ * first and the package root entry is used as the portable fallback: both the
+ * workspace layout (`packages/router/src/index.ts`) and the packed layout
+ * (`node_modules/@openelement/router/src/index.js`) let the walk find the
+ * manifest that owns that entry.
+ */
+function resolveRouterManifestPath() {
+  try {
+    return fileURLToPath(resolveModuleURL('@openelement/router/package.json', { cache: false }));
+  } catch {
+    let directory = dirname(resolveModulePath('@openelement/router', { cache: false }));
+    for (;;) {
+      const candidate = join(directory, 'package.json');
+      try {
+        const manifest = JSON.parse(readFileSync(candidate, 'utf8'));
+        if (manifest.name === '@openelement/router') return candidate;
+      } catch {
+        // Not the owner manifest; walk up.
+      }
+      const parent = dirname(directory);
+      if (parent === directory) break;
+      directory = parent;
+    }
+  }
+  throw new Error('Oros: cannot locate the @openelement/router package manifest.');
+}
+
+/** The Router CLI executable declared by the installed manifest. */
+function resolveRouterCli() {
+  const manifestPath = resolveRouterManifestPath();
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const target =
+    manifest.bin?.oe ??
+    manifest.bin?.openelement ??
+    (typeof manifest.bin === 'string' ? manifest.bin : undefined);
+  if (typeof target !== 'string') {
+    throw new Error('Oros: @openelement/router declares no CLI bin.');
+  }
+  return resolve(dirname(manifestPath), target);
+}
+
+/** Arguments for running a manifest-declared Router bin under this Node. */
+function routerCliArgs(command, args = []) {
+  const cli = resolveRouterCli();
+  // The workspace manifest names the TypeScript source; the packed manifest
+  // names the emitted JavaScript. Node's type stripping is the workspace-only
+  // bridge, and is a no-op when the runtime strips by default.
+  return [
+    ...(cli.endsWith('.ts') && !process.features.typescript ? ['--experimental-strip-types'] : []),
+    cli,
+    command,
+    ...args,
+  ];
+}
+
 export async function runApplication(command, args, options) {
   const { application, output = 'dist', base = '/', search } = options;
   if (command === 'preview') {
-    const { runServeCli } = await import(
-      resolveModuleURL('@openelement/router/cli/start', { cache: false })
-    );
-    return runServeCli(['--mode=preview', ...args]);
+    // Router owns its CLI; invoke the declared bin exactly as an installed
+    // project's `oe` script would, so workspace source and packed manifests
+    // share one entry.
+    execFileSync(process.execPath, routerCliArgs('start', ['--mode=preview', ...args]), {
+      stdio: 'inherit',
+    });
+    return;
   }
   for (const stage of ['content', 'articles', 'routes', 'navigation']) {
     if (!application[stage]) continue;
@@ -32,11 +93,9 @@ export async function runApplication(command, args, options) {
     return;
   }
   // The Router CLI terminates its process after rendering.
-  execFileSync(
-    process.execPath,
-    [resolveModulePath('@openelement/router/cli/build', { cache: false }), '--publish-partial'],
-    { stdio: 'inherit' },
-  );
+  execFileSync(process.execPath, routerCliArgs('build', ['--publish-partial']), {
+    stdio: 'inherit',
+  });
   const dist = resolve(output);
   if (application.fonts) await preloadFonts(dist, application.fonts);
   const assets = [];

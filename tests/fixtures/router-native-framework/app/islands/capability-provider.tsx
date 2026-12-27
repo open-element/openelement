@@ -1,5 +1,5 @@
 import { signal } from '@openelement/element';
-import { provideContext } from '@openelement/element/lifecycle';
+import { provideContext } from '@openelement/element';
 import { ITEM_LABEL } from '../capability-context.ts';
 
 export const openElement = ({

@@ -8,7 +8,10 @@
 
 import type { Plugin } from 'vite';
 import type { IslandTransformOptions } from '@openelement/protocol/island';
-import { normalizeSeparators, transformIslandSource } from '@openelement/element/build-utils';
+import {
+  normalizeSeparators,
+  transformIslandSource,
+} from '@openelement/element/internal/build-utils';
 
 /** Layout-convention admission for {@linkcode islandTransformPlugin}. */
 export interface IslandTransformLayoutAdmission {

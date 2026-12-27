@@ -13,27 +13,18 @@ import type { FunctionModelResource } from './function-model.ts';
 import type { ComponentFunction, ResolvedModule, ScopeDiagnostic } from './scope-resolution.ts';
 
 /**
- * The module specifiers the compiler-erased intrinsics may be imported from
- * (A16-LANE-M, M10-P1/P4; `16b-REF` adds `ref` to the same table).
+ * The package root is the one canonical home of the compiler-erased intrinsics
+ * (A16-LANE-M, M10-P1/P4; `16b-REF` adds `ref` to the same table). The former
+ * lifecycle subpath was retired with the other transitional entries;
+ * the root entry is side-effect-free and exports the same fail-closed
+ * stand-ins, so the authored import keeps its tree-shaking behavior.
  *
- * Both spellings name the SAME functions: `@openelement/element/lifecycle` is a
- * side-effect-free subpath that re-exports the identical fail-closed stand-ins,
- * and exists only so an author module's import survives tree shaking — the root
- * entry is flagged in `sideEffects` (it carries the hydration and Block install
- * edges), so importing an intrinsic the compiler will ERASE from the root
- * dragged the generic executor into the client graph for a binding the emitted
- * module never references.
- *
- * Admission is otherwise IDENTICAL for both spellings: the same import form,
- * the same imported names, the same placement/arity/shape rules. A subpath
- * other than this one stays a foreign module (unchanged fall-through to the
- * pre-existing component-body grammar), and an unrelated name imported from
- * `/lifecycle` is not an intrinsic.
+ * Admission is identical for the root spelling only: the same import form, the
+ * same imported names, the same placement/arity/shape rules. Any subpath stays
+ * a foreign module (unchanged fall-through to the pre-existing component-body
+ * grammar), and an unrelated name imported from the root is not an intrinsic.
  */
-const LIFECYCLE_INTRINSIC_SPECIFIERS: ReadonlySet<string> = new Set([
-  '@openelement/element',
-  '@openelement/element/lifecycle',
-]);
+const LIFECYCLE_INTRINSIC_SPECIFIERS: ReadonlySet<string> = new Set(['@openelement/element']);
 
 /** True when `specifier` is a canonical lifecycle-intrinsic module. */
 export function isLifecycleIntrinsicSpecifier(specifier: string): boolean {
@@ -57,10 +48,9 @@ export interface LifecycleIntrinsicHost {
  *
  * A call is an intrinsic by BINDING PROVENANCE only: the callee must be a
  * value-position identifier whose resolved binding is an import of one of the
- * {@link LIFECYCLE_INTRINSIC_SPECIFIERS} — aliases followed, the two spellings
- * treated identically. A local shadow, a namespace member, a third subpath or
- * a foreign module's same-named factory is NOT an intrinsic and keeps every
- * pre-existing refusal.
+ * {@link LIFECYCLE_INTRINSIC_SPECIFIERS} — aliases followed. A local shadow, a
+ * namespace member, a subpath or a foreign module's same-named factory is NOT
+ * an intrinsic and keeps every pre-existing refusal.
  *
  * The four intrinsic families (ref / useHost / lifecycle hooks / context)
  * differ only in WHICH imported name they admit, so the rule returns the name

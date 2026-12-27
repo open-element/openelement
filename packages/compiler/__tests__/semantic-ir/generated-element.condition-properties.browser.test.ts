@@ -56,7 +56,7 @@ const MOUNT_SOURCE =
 
 const CLAIM_SOURCE =
   sidecar("open: { default: false }, title: { default: 'A' }") +
-  "import { onConnect } from '@openelement/element/lifecycle';\n" +
+  "import { onConnect } from '@openelement/element';\n" +
   'function ConditionPropsClaim(props: { open: boolean; title: string }) {\n' +
   '  onConnect(() => { globalThis.__oeConditionHooks?.push(props.open); });\n' +
   '  return (\n' +

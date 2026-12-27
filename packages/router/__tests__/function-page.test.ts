@@ -174,7 +174,7 @@ test('production transform → request handler: no HTML until the awaited value 
   const { file, code } = await writeTransformedRoute(PENDING_PAGE);
   expect(code).toContain('export async function AboutPage');
   expect(code).toContain('__t(await pending())');
-  expect(code).toContain("from '@openelement/element/server'");
+  expect(code).toContain("from '@openelement/element/internal/server'");
   expect(code).not.toContain("from '@openelement/element'");
   const run = await loadRequestTimeHandler(functionRoute, file);
   const { tracked } = await blockUntilSuspended(run('/about'));

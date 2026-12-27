@@ -1,5 +1,5 @@
 /**
- * Unit tests for @openelement/router/server-runtime action runtime
+ * Unit tests for @openelement/router/internal/server-runtime action runtime
  * (ADR-0160 rule a, #1470 block c): the request-time action POST protocol
  * the generated entries import instead of carrying emitted function bodies —
  * the same-origin CSRF floor (#611, #921, #938, #1382), named-action

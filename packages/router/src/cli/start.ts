@@ -1,6 +1,6 @@
 import { isMainModule } from './is-main-module.ts';
 /**
- * @openelement/router/cli/start - CLI: serve built output (start | preview)
+ * OpenElement CLI (`openelement start` / `oe start`): serve built output
  *
  * Modes:
  *   start (default)  - serve dist/ via the node:http fetch server

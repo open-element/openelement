@@ -1,5 +1,5 @@
 import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { createPageHandler } from '@openelement/router/internal/document';
 
 const bytes = new TextEncoder();
 

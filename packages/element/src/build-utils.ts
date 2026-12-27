@@ -6,7 +6,7 @@
  * They are NOT part of the component-authoring runtime surface: application
  * code should import from `@openelement/element` instead.
  *
- * @module @openelement/element/build-utils
+ * @module @openelement/element/internal/build-utils
  */
 
 export { normalizeSeparators, pathToTagName } from './internal/core/path-utils.ts';

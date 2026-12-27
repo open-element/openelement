@@ -276,16 +276,16 @@ describe('artifact: the three zeros', () => {
       }
     `);
     const code = result!.code;
-    expect(code).toContain("from '@openelement/element/server'");
+    expect(code).toContain("from '@openelement/element/internal/server'");
     // The client barrel installs the hydration machinery; the server
     // constructor surface must never pull it. (Type-only authored imports are
     // copied verbatim and erase at runtime — drop them before the check.)
     const runtimeImports = code
       .split('\n')
       .filter((line) => line.startsWith('import ') && !line.startsWith('import type '));
-    expect(runtimeImports.filter((line) => !line.includes('@openelement/element/server'))).toEqual(
-      [],
-    );
+    expect(
+      runtimeImports.filter((line) => !line.includes('@openelement/element/internal/server')),
+    ).toEqual([]);
     expect(code).toContain("import type { TrustedHtml } from '@openelement/element';");
   });
 });

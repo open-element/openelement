@@ -1,4 +1,4 @@
-import { provideContext } from '@openelement/element/lifecycle';
+import { provideContext } from '@openelement/element';
 import { currency } from '../../order-context.js';
 
 export const openElement = {

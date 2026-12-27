@@ -5,7 +5,7 @@
  */
 
 import type { Plugin } from 'vite';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import type { ClientBuildChunk } from '../client-asset-manifest.ts';
 import { owningPackageRoot } from '@openelement/compiler/internal/package-identity';

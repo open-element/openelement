@@ -11,7 +11,7 @@ import { isBuiltin } from 'node:module';
 import { realpathSync, copyFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolveModuleURL } from 'exsolve';
 import { runWithOutput } from './node-command.ts';
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 
 /**
  * Publish-scope walking, non-ignored git file listing, and dist-to-src package

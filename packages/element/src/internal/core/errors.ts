@@ -56,7 +56,7 @@ export { formatError } from '@openelement/protocol/errors';
 
 /**
  * Thrown by the SSG build pipeline when the SSR bundle fails to load or the
- * pipeline throws; re-exported via `@openelement/element/build-utils`. Carries
+ * pipeline throws; re-exported via `@openelement/element/internal/build-utils`. Carries
  * the failing component path plus the original error as `cause`.
  */
 export class SsrRenderError extends OpenElementError {

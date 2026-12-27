@@ -26,7 +26,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { transformIslandSource } from '@openelement/element/build-utils';
+import { transformIslandSource } from '@openelement/element/internal/build-utils';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
 import { createCompilerHooks } from '../src/vite/plugin-hmr.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';

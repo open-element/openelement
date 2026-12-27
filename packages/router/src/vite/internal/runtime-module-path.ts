@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 
 // Generated imports have no static edge in the Router build. Dev, production
 // and packaging use the same roots. Vite follows their ordinary imports.

@@ -24,32 +24,35 @@ export function buildEntryImports(
   // registry guard, and the page-render bindings — is the imported runtime;
   // the entry keeps imports + descriptor data + wiring. It replaces the
   // entry-emitted `new Hono()` and the bridge import.
-  imports.push({ from: '@openelement/router/server-runtime', names: ['createGeneratedApp'] });
+  imports.push({
+    from: '@openelement/router/internal/server-runtime',
+    names: ['createGeneratedApp'],
+  });
   if (pageRoutes.length > 0) {
     imports.push(nativeServerImport());
     imports.push({
-      from: '@openelement/router/document',
+      from: '@openelement/router/internal/document',
       names: ['resolvePageDocument'],
       alias: '__resolvePageDocument',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['ACTION_FETCH_HEADER'],
       alias: '__actionFetchHeader',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['mergeChannelHeaders'],
       alias: '__mergeChannelHeaders',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['composeRouteMiddleware'],
       alias: '__composeRouteMiddleware',
     });
     if (pageRoutes.some(isFunctionPage)) {
       imports.push({
-        from: '@openelement/router/server-runtime',
+        from: '@openelement/router/internal/server-runtime',
         names: ['renderFunctionPageAwaited'],
         alias: '__renderFunctionPageAwaited',
       });
@@ -60,17 +63,17 @@ export function buildEntryImports(
     // keeps the call sites. The default body limit is bound inside the
     // generated-app factory to the canonical policy constant (#1470 block e).
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['runActionProtocol'],
       alias: '__runActionProtocol',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['actionRedirectResponse'],
       alias: '__actionRedirectResponse',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['actionErrorResponse'],
       alias: '__actionErrorResponse',
     });
@@ -86,28 +89,28 @@ export function buildEntryImports(
   const mw = options.middleware;
   if (mw?.requestId !== false) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createRequestIdMiddleware'],
       alias: '__requestId',
     });
   }
   if (mw?.logger !== false) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createLoggerMiddleware'],
       alias: '__logger',
     });
   }
   if (mw?.cors !== false) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createCorsMiddleware'],
       alias: '__cors',
     });
   }
   if (mw?.securityHeaders !== false) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createSecureHeadersMiddleware'],
       alias: '__secureHeaders',
     });
@@ -118,7 +121,7 @@ export function buildEntryImports(
   // guard's contained 500. The policy itself stays generated data.
   if (mw?.csp) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['withMutableHeaders'],
       alias: '__withMutableHeaders',
     });
@@ -130,17 +133,17 @@ export function buildEntryImports(
   // out of static bytes (the SSG nonce contract — SSG output carries none).
   if (mw?.csp?.nonce) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['isSsgPrerenderDispatch'],
       alias: '__ssgPrerenderPass',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createCspNonce'],
       alias: '__cspCreateNonce',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['applyCspNonce'],
       alias: '__cspApplyNonce',
     });
@@ -148,12 +151,12 @@ export function buildEntryImports(
 
   if (options.globalMiddlewareModule !== undefined) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['wrapHttpRouteHandlers'],
       alias: '__wrapHttpRouteHandlers',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['wrapHttpRouteFunction'],
       alias: '__wrapHttpRouteFunction',
     });

@@ -37,7 +37,7 @@ import {
   compileGeneratedElementIfAdmitted,
   stableModuleId,
 } from '@openelement/compiler';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
 import { scanIslandMeta, scanIslands } from '../src/vite/internal/ssg/island-scanner.ts';
 import {

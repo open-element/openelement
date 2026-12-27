@@ -13,7 +13,7 @@
  * component has no `this`, so the write goes through the host element the
  * generated class owns.
  */
-import { useHost } from '@openelement/element/lifecycle';
+import { useHost } from '@openelement/element';
 
 export const openElement = {
   root: 'shadow',

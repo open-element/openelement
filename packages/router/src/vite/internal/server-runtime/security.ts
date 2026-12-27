@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — SSR registry guard.
+ * @openelement/router/internal/server-runtime — SSR registry guard.
  *
  * The request-time registration security of the generated entry (#952,
  * #965, #1339): the idempotent `customElements.define` wrapper, the

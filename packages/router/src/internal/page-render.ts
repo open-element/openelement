@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — page descriptor and props projection.
+ * @openelement/router/internal/server-runtime — page descriptor and props projection.
  *
  * The request-time page semantics of the generated Hono entry: the canonical
  * page-definition/route-meta extractors, the page props projection seams
@@ -142,7 +142,7 @@ export interface PagePropsRuntimeDeps {
  *
  * Full-await route rendering uses {@link renderFunctionPageAwaited}. Generated
  * entries import that function from this same published module
- * (`@openelement/router/server-runtime`); it is not a private binding.
+ * (`@openelement/router/internal/server-runtime`); it is not a private binding.
  * Both seams share {@link readFunctionPageRender}, so the function check,
  * the `children` refusal, and the call itself are not copied.
  */
@@ -187,7 +187,7 @@ export function renderFunctionPage(page: unknown, props: ProjectedProps): string
 
 /**
  * Full-await server function page render. Published from
- * `@openelement/router/server-runtime` because the generated normal, error,
+ * `@openelement/router/internal/server-runtime` because the generated normal, error,
  * 404, and SSG entries import it from that module. A sync render becomes a
  * fulfilled promise of the same string. A thenable is adopted: fulfillment is
  * coerced with `String` after it settles, and rejection rejects this promise

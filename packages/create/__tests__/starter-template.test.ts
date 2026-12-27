@@ -34,7 +34,7 @@ function readTemplate(path: string): string {
 test('starter exposes only product dependencies and the standard lifecycle', () => {
   const manifest = JSON.parse(readTemplate('package.json.tmpl'));
   // B5 (ADR-0161): the import map collapsed into plain npm dependencies.
-  // Subpaths (jsx-runtime, /vite, /nitro-mount, ...) resolve through the
+  // Subpaths (jsx-runtime, /vite, /html, ...) resolve through the
   // published packages' own exports maps — they are never separate pins.
   // The app declares only the two framework packages as direct runtime dependencies.
   expect(Object.keys(manifest.dependencies).sort()).toEqual([

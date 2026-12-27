@@ -296,7 +296,7 @@ test.each(['mount', 'claim'] as const)(
 test('an explicit empty table with an authored props parameter retains the generic host', () => {
   const source = `
 import { defineIslandConfig } from '@openelement/router';
-import { onConnect } from '@openelement/element/lifecycle';
+import { onConnect } from '@openelement/element';
 import { publish } from './observer.ts';
 export const openElement = defineIslandConfig({ root: 'shadow', properties: {} });
 export default function Handoff(props: {}) {
@@ -317,7 +317,7 @@ export default function WithRef() {
   return <button ref={(node) => { if (node !== null) node.tabIndex = 0; }}>a</button>;
 }`;
   const withEnv = `${sidecar}
-import { onConnect } from '@openelement/element/lifecycle';
+import { onConnect } from '@openelement/element';
 export default function WithEnv() {
   onConnect((env) => { env.states.add('ready'); });
   return <button>b</button>;

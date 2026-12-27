@@ -45,7 +45,7 @@
  *
  * @status experimental
  */
-import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
+import { onConnect, onDispose, onPropertyChange } from '@openelement/element';
 
 import { defineComponentConfig } from './component-config.ts';
 import type { JSX } from '@openelement/element/jsx-runtime';

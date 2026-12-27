@@ -541,12 +541,13 @@ describe('AUDIT-03: lifecycle-intrinsic binding provenance has ONE implementatio
 
   test('the one rule recognises canonical intrinsics by binding provenance only', () => {
     const sourceFile = parseTsxSourceFile(
-      "import { ref } from '@openelement/element';\n" +
-        "import { useHost } from '@openelement/element/lifecycle';\n" +
+      "import { ref, useHost } from '@openelement/element';\n" +
+        "import { onConnect as foreignConnect } from '@openelement/element/internal/server';\n" +
         "import { other } from 'react';\n" +
         'const a = ref();\n' +
         'const b = useHost();\n' +
         'const c = other();\n' +
+        'const d = foreignConnect();\n' +
         'function C(ref: () => void) { return ref(); }\n',
       '/app/audit-03.tsx',
     );
@@ -562,6 +563,7 @@ describe('AUDIT-03: lifecycle-intrinsic binding provenance has ONE implementatio
     expect(lifecycleIntrinsicImport(host, calls[1]!)).toBe('useHost');
     expect(lifecycleIntrinsicImport(host, calls[2]!)).toBeNull();
     expect(lifecycleIntrinsicImport(host, calls[3]!)).toBeNull();
+    expect(lifecycleIntrinsicImport(host, calls[4]!)).toBeNull();
   });
 });
 

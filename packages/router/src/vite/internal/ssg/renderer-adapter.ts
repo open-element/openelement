@@ -1,7 +1,7 @@
 import type { ImportDecl } from '@openelement/protocol/ssg';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 
-const RUNTIME_MODULE = '@openelement/router/server-runtime';
+const RUNTIME_MODULE = '@openelement/router/internal/server-runtime';
 
 /** Each generated descriptor owns its import declarations. */
 export function nativeServerImport(): ImportDecl {

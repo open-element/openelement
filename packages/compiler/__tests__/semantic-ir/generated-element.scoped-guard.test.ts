@@ -96,7 +96,7 @@ test('admits JSX inside a guarded ternary with text returns on other paths', () 
 
 test('refuses instance lifecycle registration inside a partly returning guard', () => {
   const lifecycle =
-    "import { onConnect } from '@openelement/element/lifecycle';\n" +
+    "import { onConnect } from '@openelement/element';\n" +
     source.replace('    const value', '    onConnect(() => {});\n    const value');
   expect(() =>
     compileGeneratedElementIfAdmitted(lifecycle, 'app/islands/scoped-guard-probe.tsx', {

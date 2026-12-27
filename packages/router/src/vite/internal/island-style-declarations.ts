@@ -1,7 +1,7 @@
 /** Generated island style declarations scoped to one build or dev context. */
 
 import { realpathSync } from 'node:fs';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { normalizeModuleId } from './module-id.ts';
 import { buildStyles } from './build-styles.ts';
 

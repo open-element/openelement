@@ -36,14 +36,12 @@ export const lifecycleMethods = {
    *
    * Recognition is binding provenance, exactly like the `element`/`property`
    * decorator intrinsics: the callee must be a value-position identifier whose
-   * resolved binding is a named import of '@openelement/element' or
-   * '@openelement/element/lifecycle' (aliases followed) whose imported name is
-   * `onConnect`/`onDispose`/`onPropertyChange`. The two specifiers name the
-   * same intrinsics — the subpath is the tree-shakeable spelling and admits
-   * under exactly the same rules. A local shadow, a namespace member, a third
-   * subpath or a foreign module's same-named function is NOT an intrinsic and
-   * falls through to the pre-existing component-body grammar (its
-   * `ExpressionStatement` refusal is the unchanged diagnostic).
+   * resolved binding is a named import of '@openelement/element' (aliases
+   * followed) whose imported name is `onConnect`/`onDispose`/`onPropertyChange`.
+   * The root entry is the canonical intrinsic module. A local shadow, a
+   * namespace member, a subpath or a foreign module's same-named function is
+   * NOT an intrinsic and falls through to the pre-existing component-body
+   * grammar (its `ExpressionStatement` refusal is the unchanged diagnostic).
    *
    * The callback is lowered as an ordinary authored expression in `handler`
    * mode (no tracked dependencies; type-erased). Its reads are classified by
@@ -171,8 +169,8 @@ export const lifecycleMethods = {
 
   /**
    * `16b-CTX` — the imported name when `call` invokes a canonical context
-   * intrinsic (a named import of `@openelement/element` or
-   * `@openelement/element/lifecycle`), or `null` for anything else.
+   * intrinsic (a named import of `@openelement/element`), or `null` for
+   * anything else.
    *
    * Recognition is BINDING PROVENANCE only: a local shadow, a namespace member
    * and a foreign module's same-named function are NOT the intrinsic and keep

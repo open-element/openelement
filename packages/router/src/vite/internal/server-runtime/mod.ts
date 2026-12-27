@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — the typecheckable runtime modules
+ * @openelement/router/internal/server-runtime — the typecheckable runtime modules
  * that generated entries import.
  *
  * Generated server entries are route wiring: they select routes, bind

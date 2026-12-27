@@ -28,7 +28,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { afterEach, expect, test } from 'vitest';
 import { OpenElementError } from '@openelement/element';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
 import {

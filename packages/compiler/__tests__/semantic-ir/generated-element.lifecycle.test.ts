@@ -190,54 +190,49 @@ describe('compiled lifecycle admission and emitted boundaries', () => {
     expect(module).not.toContain('@openelement/element"');
   });
 
-  test('A10b the tree-shakeable /lifecycle subpath is the SAME intrinsic', () => {
-    // A16-LANE-M (M10-P1/P4): the intrinsics are compiler-ERASED, so an authored
-    // import exists only to satisfy binding provenance. Importing them from the
-    // side-effect-free `@openelement/element/lifecycle` subpath keeps the root
-    // entry (whose `sideEffects` flag carries the hydration/Blocks installs) out
-    // of the client graph. Admission is otherwise identical.
+  test('A10b the package root is the sole intrinsic specifier; subpaths are foreign', () => {
+    // The compiler-erased intrinsics live only on the side-effect-free package
+    // root. The authored import exists only to satisfy binding provenance and
+    // is gone from the emitted import list after erasure.
     const source =
       SIDECAR +
-      "import { onConnect, onDispose } from '@openelement/element/lifecycle';\n" +
-      'function SubpathHook(props: { seed: number }) {\n' +
-      '  onConnect((env) => { globalThis.__oeSubpathHost = env.host; });\n' +
-      '  onDispose(() => { globalThis.__oeSubpathDispose = 1; });\n' +
+      "import { onConnect, onDispose } from '@openelement/element';\n" +
+      'function RootHook(props: { seed: number }) {\n' +
+      '  onConnect((env) => { globalThis.__oeRootHost = env.host; });\n' +
+      '  onDispose(() => { globalThis.__oeRootDispose = 1; });\n' +
       '  return <p>{props.seed}</p>;\n' +
       '}\n' +
-      'export default SubpathHook;\n';
-    const module = compileIsland('lifecycle-subpath', source);
+      'export default RootHook;\n';
+    const module = compileIsland('lifecycle-root', source);
     // The hook is carried into the retained factory and the intrinsic call is
-    // erased; the authored specifier is gone from the emitted module, exactly as
-    // it is for the root-entry spelling. The env form lands in its own recorded
-    // bucket (`__oe_connectEnv`), the same as the root-entry spelling does.
+    // erased. The env form lands in its own recorded bucket (`__oe_connectEnv`).
     expect(functionText(module, '__oe_rootInstance')).toContain('__oe_connectEnv.push((');
-    // The authored ROOT-ENTRY and /lifecycle specifiers are both gone from the
-    // emitted IMPORT list: the module imports only the internal leaf-runtime
-    // artifact target. (The inline source map still carries the authored text,
-    // so the assertion is scoped to the import statements.)
+    // The authored root specifier is gone from the emitted IMPORT list: the
+    // module imports only the internal leaf-runtime artifact target. (The
+    // inline source map still carries the authored text, so the assertion is
+    // scoped to the import statements.)
     const emittedImports = module
       .split('\n')
       .filter((line) => line.startsWith('import '))
       .join('\n');
-    expect(emittedImports).not.toContain('/lifecycle');
     expect(emittedImports).not.toContain('from "@openelement/element"');
     expect(emittedImports).toContain('@openelement/element/internal/compiled/leaf-runtime');
 
-    // Aliases are followed for the subpath spelling too.
+    // Aliases are followed on the root spelling too.
     const aliased =
       SIDECAR +
-      "import { onConnect as connect } from '@openelement/element/lifecycle';\n" +
-      'function SubpathAliased(props: { seed: number }) {\n' +
-      '  connect(() => { globalThis.__oeSubpathAlias = 1; });\n' +
+      "import { onConnect as connect } from '@openelement/element';\n" +
+      'function RootAliased(props: { seed: number }) {\n' +
+      '  connect(() => { globalThis.__oeRootAlias = 1; });\n' +
       '  return <p>{props.seed}</p>;\n' +
       '}\n' +
-      'export default SubpathAliased;\n';
-    const aliasedModule = compileIsland('lifecycle-subpath-alias', aliased);
+      'export default RootAliased;\n';
+    const aliasedModule = compileIsland('lifecycle-root-alias', aliased);
     expect(functionText(aliasedModule, '__oe_rootInstance')).toContain('__oe_connect.push((');
     expect(aliasedModule).not.toContain('connect(() =>');
 
-    // Every other admission rule is unchanged: a third subpath and a foreign
-    // module both fall through to the unchanged statement refusal.
+    // Subpaths and foreign modules both fall through to the unchanged statement
+    // refusal.
     const frontendCodes = (
       text: string,
       admission: { admission: 'root'; root: string },
@@ -249,8 +244,8 @@ describe('compiled lifecycle admission and emitted boundaries', () => {
     const rootAdmission = { admission: 'root', root: 'Root' } as const;
     const hook = 'onConnect(() => { globalThis.__oeX = 1; });';
     for (const specifier of [
-      '@openelement/element/lifecycle/extra',
-      '@openelement/element/server',
+      '@openelement/element/extra',
+      '@openelement/element/internal/server',
     ]) {
       expect(
         frontendCodes(
@@ -264,7 +259,7 @@ describe('compiled lifecycle admission and emitted boundaries', () => {
     // A malformed hook on the new specifier keeps the same OEC9042 form code.
     expect(
       frontendCodes(
-        "import { onConnect } from '@openelement/element/lifecycle';\n" +
+        "import { onConnect } from '@openelement/element';\n" +
           'function Root(props) {\n  onConnect();\n  return <p>{props.x}</p>;\n}\n',
         rootAdmission,
       ),

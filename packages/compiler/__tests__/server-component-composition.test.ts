@@ -366,9 +366,9 @@ export default function Host(props: { details: { name: string }; onFoo: string; 
       expect(rows).toContain('<foreign-card title="&lt;&amp;&gt;"></foreign-card>');
 
       const { __ssr } = (await importEmitted(
-        "export { __ssr } from '@openelement/element/server';",
+        "export { __ssr } from '@openelement/element/internal/server';",
         FILE,
-      )) as typeof import('@openelement/element/server');
+      )) as typeof import('@openelement/element/internal/server');
       withRegistry(entries, () => {
         const declared = __ssr(tag, { onFoo: 'rendered' });
         expect(declared).toContain('rendered');
@@ -564,7 +564,7 @@ export default function Host(props: { details: { name: string }; onFoo: string; 
       '@openelement/element': [
         join(import.meta.dirname, '..', '..', '..', 'packages/element/src/index.ts'),
       ],
-      '@openelement/element/server': [
+      '@openelement/element/internal/server': [
         join(import.meta.dirname, '..', '..', '..', 'packages/element/src/server.ts'),
       ],
     };

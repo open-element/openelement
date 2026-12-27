@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — the action POST protocol.
+ * @openelement/router/internal/server-runtime — the action POST protocol.
  *
  * The request-time action semantics of the generated entry: the
  * same-origin CSRF floor (#611, #921, #938, #1382), named-action dispatch

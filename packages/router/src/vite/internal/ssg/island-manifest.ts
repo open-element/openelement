@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
 import { join } from 'pathe';
 import type { ComponentLayer } from '../../framework.ts';
-import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
+import { formatJson, normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { isValidTagName } from '@openelement/protocol/island';
 import { stableHash } from './ssg-helpers.ts';
 import { htmlOutputFiles, readHtmlOutput, writeHtmlOutput } from '../html-files.ts';

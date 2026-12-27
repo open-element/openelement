@@ -88,7 +88,7 @@ test('warns when a setup local captures a signal or flows through a local chain'
 test('does not warn for inline reactive reads, computed, setup seeds, handlers or static locals', () => {
   const result = compile(`
     import { signal, computed } from '@openelement/element';
-    import { onConnect } from '@openelement/element/lifecycle';
+    import { onConnect } from '@openelement/element';
 
     export default function CleanComponent(props: { initial: number; error: string }) {
       const staticLabel = 'status';

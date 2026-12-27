@@ -27,7 +27,7 @@ async function compile(name) {
   const source = await readFile(join(product, 'src/renderer', file), 'utf8');
   const { code } = compileServerComponentModule(source, file);
   return (await transformWithOxc(code, name + '.ts')).code.replaceAll(
-    '@openelement/element/server',
+    '@openelement/element/internal/server',
     '@openelement/element/html',
   );
 }

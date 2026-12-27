@@ -20,7 +20,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { transformIslandSource } from '@openelement/element/build-utils';
+import { transformIslandSource } from '@openelement/element/internal/build-utils';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
 import { loadInteropCorpus } from './qualify.ts';
 

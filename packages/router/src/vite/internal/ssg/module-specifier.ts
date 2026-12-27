@@ -13,7 +13,7 @@
  * and Windows drive paths use Vite's `/@fs/` convention.
  */
 
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 
 const WINDOWS_DRIVE_PATH_RE = /^[A-Za-z]:\//;
 

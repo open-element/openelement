@@ -432,17 +432,8 @@ export interface GeneratedRecipeModuleAdmission {
   readonly cycle?: GeneratedRecipeCycleFact | null;
 }
 
-/**
- * The two specifiers that name the same factory/intrinsic symbols. The
- * tree-shakeable `/lifecycle` subpath re-exports the identical functions, so it
- * classifies identically — a consumer imported from either spelling is a real
- * signal, and the tracked-slot dependency rule must not depend on which one the
- * author happened to use.
- */
-const FACTORY_SPECIFIERS: ReadonlySet<string> = new Set([
-  '@openelement/element',
-  '@openelement/element/lifecycle',
-]);
+/** The package root is the one specifier that names the factory/intrinsic symbols. */
+const FACTORY_SPECIFIERS: ReadonlySet<string> = new Set(['@openelement/element']);
 
 export const GENERATED_ELEMENT_IMPORT_CLASSIFIER: ImportClassifier = {
   classifySymbol: (specifier, importedName) => {

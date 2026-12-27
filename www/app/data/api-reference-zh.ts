@@ -49,7 +49,7 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/element/src/internal/core/errors.ts#RenderError', '可恢复的渲染错误，携带出错组件的文件路径与标签名。'],
   ['packages/element/src/internal/core/errors.ts#reportError', '将框架错误交给遥测钩子，无钩子时写入 console.error。'],
   ['packages/element/src/internal/core/errors.ts#setErrorTelemetryHook', '安装或替换整个进程使用的错误遥测钩子。'],
-  ['packages/element/src/internal/core/errors.ts#SsrRenderError', '静态站点生成无法加载服务端包或执行失败时抛出的错误，也由 @openelement/element/build-utils 导出。'],
+  ['packages/element/src/internal/core/errors.ts#SsrRenderError', '静态站点生成无法加载服务端包或执行失败时抛出的错误，也由 @openelement/element/internal/build-utils 导出。'],
   ['packages/element/src/internal/core/html-escape.ts#createDocumentStyleResources', '为一次服务端渲染创建文档级样式表收集器。'],
   ['packages/element/src/internal/core/html-escape.ts#documentStreamParts', '使用相同的文档序列化规则生成流式响应的首尾片段，保留正文容器供流写入。'],
   ['packages/element/src/internal/core/html-escape.ts#DocumentStyleResources', '记录一次服务端渲染所发现的文档级样式表，供组件序列化与文档 head 共用。'],
