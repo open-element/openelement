@@ -263,6 +263,12 @@ test('an edited linked-package manifest restarts the server and reaches both dev
     // The admission sees the manifest's new content version and restarts the
     // dev server (a changed package plan needs a fresh Vite configuration).
     await expect.poll(() => restart.mock.calls.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    // The spy records the call before Vite's async restart settles. Wait for
+    // the returned promise before probing the restarted environments; calling
+    // transformRequest while the restart is still swapping them can hang
+    // under load.
+    const restartResult = restart.mock.results.at(-1)?.value;
+    if (restartResult instanceof Promise) await restartResult;
 
     // After the restart the recipe channel reads the SAME new bytes: the island
     // composes the newly declared entry…
