@@ -13,7 +13,7 @@
     "test": "vitest run --root .. --project www",
     "generate:content": "oros content",
     "check:content-data": "oros content --check",
-    "typecheck": "tsc -p tsconfig.json && tsc -p e2e/tsconfig.json",
+    "typecheck": "tsc -p beta3/tsconfig.json && tsc -p tsconfig.json && tsc -p e2e/tsconfig.json",
     "e2e:chromium": "playwright test --config beta3/playwright.config.ts --project=chromium",
     "e2e:browsers": "playwright test --config beta3/playwright.config.ts",
     "beta3:dev": "vite --config vite.beta3.config.ts",

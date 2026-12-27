@@ -327,7 +327,7 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
 test('no page ships inline executable scripts and every page preloads the font', () => {
   for (const page of ledger.pages) {
     const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
-    for (const match of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+    for (const match of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)) {
       expect(match[1], page.path + ' inline script').toMatch(/\bsrc=/);
       expect(match[2], page.path + ' inline script body').toBe('');
     }

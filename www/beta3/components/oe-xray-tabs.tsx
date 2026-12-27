@@ -47,12 +47,17 @@ export default function XrayTabs() {
     for (const [index, tab] of tabs.entries()) {
       tab.addEventListener('click', () => select(index));
       tab.addEventListener('keydown', (event) => {
-        let next = index;
-        if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-        else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
-        else if (event.key === 'Home') next = 0;
-        else if (event.key === 'End') next = tabs.length - 1;
-        else return;
+        const next =
+          event.key === 'ArrowRight'
+            ? (index + 1) % tabs.length
+            : event.key === 'ArrowLeft'
+              ? (index - 1 + tabs.length) % tabs.length
+              : event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? tabs.length - 1
+                  : null;
+        if (next === null) return;
         event.preventDefault();
         select(next, true);
       });

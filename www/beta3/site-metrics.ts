@@ -62,9 +62,12 @@ export async function refreshHeroMetrics(outDir: string): Promise<void> {
   }
   const enHtml = (await readOptional(join(outDir, 'index.html'))) ?? '';
   const zhHtml = (await readOptional(join(outDir, 'zh/index.html'))) ?? '';
-  metrics.hero = {
-    en: enHtml ? extractHero(enHtml) : EMPTY_HERO,
-    zh: zhHtml ? extractHero(zhHtml) : EMPTY_HERO,
+  metrics = {
+    ...metrics,
+    hero: {
+      en: enHtml ? extractHero(enHtml) : EMPTY_HERO,
+      zh: zhHtml ? extractHero(zhHtml) : EMPTY_HERO,
+    },
   };
   await writeFile(file, JSON.stringify(metrics, null, 2) + '\n');
 }

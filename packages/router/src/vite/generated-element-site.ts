@@ -192,7 +192,9 @@ export function createGeneratedElementSiteResolver(
     if (island === undefined) return null;
     const allowedFiles = readPathOwnedIslandFiles();
     if (allowedFiles !== undefined) {
-      const trimmedDir = normalizedIslandsDir.replace(/^\/+|\/+$/gu, '');
+      let trimmedDir = normalizedIslandsDir;
+      while (trimmedDir.startsWith('/')) trimmedDir = trimmedDir.slice(1);
+      while (trimmedDir.endsWith('/')) trimmedDir = trimmedDir.slice(0, -1);
       const cleanPath = normalizeSeparators(moduleId).split(/[?#]/, 1)[0]!;
       const anchoredPath = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
       const needle = `/${trimmedDir}/`;
