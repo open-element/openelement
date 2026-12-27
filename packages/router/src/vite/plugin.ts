@@ -1,9 +1,9 @@
 import { directPagePlugin } from './internal/page-source.ts';
 /**
  * This is the core build plugin implementation. It is NOT part of the
- * public API. Use `openPipeline()` from the main entry instead.
+ * public API. Use `openElement()` from the main entry instead.
  *
- * Internal only: called by openPipeline() and the @openelement/router umbrella.
+ * Internal only: called by the @openelement/router umbrella.
  *
  * This file only COMPOSES: the shared plugin state comes from
  * plugin-config.ts, each hook family lives in its own single-duty module
@@ -44,17 +44,17 @@ import { createModuleScanSources } from './internal/scan-module-sources.ts';
 export interface CreateOpenPluginInternalOptions {
   /**
    * Whether the caller supplied framework options inline. `openElement()`
-   * forwards the user object verbatim, so it can be derived; `openPipeline()`
-   * builds a full options object from its own config shape and must state it.
+   * forwards the user object verbatim, so it can be derived; internal
+   * callers that build a full options object must state it explicitly.
    */
   inlineOptionsPresent?: boolean;
 }
 
 /**
  * This is the core build plugin implementation. It is NOT part of the
- * public API. Use `openPipeline()` from @openelement/router instead.
+ * public API. Use `openElement()` from @openelement/router/vite instead.
  *
- * Internal only: called by openPipeline() and the @openelement/router umbrella.
+ * Internal only: called by the @openelement/router umbrella.
  * Jamstack: M=SSG+DSD, A=API Routes, J=Islands.
  *
  * @param options - Framework options

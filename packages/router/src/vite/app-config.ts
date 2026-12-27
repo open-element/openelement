@@ -78,7 +78,7 @@ export interface ResolveAppConfigInput {
   inlineOptions?: Record<string, unknown>;
   /**
    * Whether the caller supplied any framework option inline. Stated by the
-   * caller because default-filled options (openPipeline) are not user input.
+   * caller because default-filled options are not user input.
    */
   inlineOptionsPresent?: boolean;
 }
@@ -138,7 +138,7 @@ export async function importAppConfigModule(filePath: string): Promise<unknown> 
     throw buildError(
       'CONFIG_INVALID',
       `[openElement] ${OPEN_ELEMENT_CONFIG_FILE} must default-export a config object: ` +
-        `export default defineConfig({ ... }).`,
+        `export default { ... } satisfies OpenElementUserConfig.`,
     );
   }
   return module.default;

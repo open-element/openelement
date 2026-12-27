@@ -4,22 +4,23 @@ lede: '配置贴近它所影响的 route、build 或 package 表面。'
 order: 70
 ---
 
-## openPipeline()
+## 在 vite.config.ts 中使用 openElement()
 
-精简的 Vite 插件入口，在 `vite.config.ts` 中配置：`openPipeline({ routes: { dir }, island: { dir, upgradeStrategy }, output: { outDir }, viewTransition })`。默认值：routes 为 `app/routes`，islands 为 `app/islands`，`viewTransition` 开启。
-
-### vite.config.ts
+Vite 插件入口，可直接在 `vite.config.ts` 中配置：
+`openElement({ routesDir, islandsDir, island: { upgradeStrategy }, build: { outDir }, viewTransition })`。
+默认值：routes 为 `app/routes`，islands 为 `app/islands`，`viewTransition` 开启。
 
 ```ts
 import { defineConfig } from 'vite';
-import { openPipeline } from '@openelement/router/vite';
+import { openElement } from '@openelement/router/vite';
 
 export default defineConfig({
   plugins: [
-    openPipeline({
-      routes: { dir: 'app/routes' },
-      island: { dir: 'app/islands', upgradeStrategy: 'visible' },
-      output: { outDir: 'dist' },
+    ...openElement({
+      routesDir: 'app/routes',
+      islandsDir: 'app/islands',
+      island: { upgradeStrategy: 'visible' },
+      build: { outDir: 'dist' },
       viewTransition: true,
     }),
   ],
@@ -28,7 +29,7 @@ export default defineConfig({
 
 ## openElement() 伞入口
 
-起步项目在 `vite.config.ts` 中调用 `plugins: [...openElement()]`，把框架选项放在 `openelement.config.ts` 中。需要直接配置插件时，可以改用 `openElement(options)`，同时移除配置文件中的框架选项。两处同时配置会导致构建失败。低层入口 `openPipeline()` 有独立的参数格式。
+起步项目在 `vite.config.ts` 中调用 `plugins: [...openElement()]`，把框架选项放在 `openelement.config.ts` 中。需要直接配置插件时，可以改用 `openElement(options)`，同时移除配置文件中的框架选项。两处同时配置会导致构建失败。
 
 用 `head` 配置文档元数据、样式表和外部脚本。要预加载字体或内联首屏 CSS，可直接向 Vite 插件传入 `criticalAssets`。每个样式对象只能提供 `href` 或 `css` 其中之一。以下示例会预加载 `public/ui.woff2` 中的字体，并将 CSS 写入文档头。
 
@@ -51,7 +52,7 @@ export default defineConfig({
 
 ## openelement.config.ts
 
-从 `@openelement/router` 导入 `defineConfig`，用 `export default defineConfig({ ... })` 导出配置。文件可以省略。默认路径随 `dirs` 变化。
+默认导出一个用 `@openelement/router` 的 `OpenElementUserConfig` 类型标注的普通对象：`export default { ... } satisfies OpenElementUserConfig`。文件可以省略。默认路径随 `dirs` 变化。
 
 | 选项 | 省略时的约定 |
 | --- | --- |

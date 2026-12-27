@@ -58,8 +58,8 @@ export default defineConfig({
 `openElement()` scans routes and islands, generates virtual entries, builds
 client island chunks, runs SSG, and writes post-processed HTML. Use
 `packageIslands` in `openelement.config.ts` to list installed component
-packages explicitly. For a leaner setup, use `openPipeline()` from the same
-Vite subpath.
+packages explicitly, or pass framework options directly to `openElement()`
+(not both).
 
 When a site configures a script for every document through `head.scripts`,
 that script can add islands after the initial render. The production client

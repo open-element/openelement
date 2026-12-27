@@ -25,30 +25,31 @@ interface NewActionData {
   title?: string;
 }
 
-export function action(ctx: {
-  formData: FormData;
-  responseHeaders: Headers;
-}): OpenElementActionFailure<NewActionData> {
-  const intent = String(ctx.formData.get('intent') ?? '');
-  noteStore.recordAction(intent);
-  const title = String(ctx.formData.get('title') ?? '').trim();
-  const body = String(ctx.formData.get('body') ?? '').trim();
-  if (title.length < MIN_TITLE_LENGTH) {
-    // The 422 re-render re-runs the loader, which re-exposes the counter.
-    return fail(
-      422,
-      {
-        error: `title must be at least ${MIN_TITLE_LENGTH} characters`,
-        title,
-      } satisfies NewActionData,
-    );
-  }
-  // The redirect exit never re-runs the loader: the action itself exposes the
-  // incremented counter on the 303 response.
-  exposeActionCount(ctx.responseHeaders);
-  const note = noteStore.add(title, body);
-  throw redirect(`/notes/${note.id}?created=1`);
-}
+export const actions = {
+  default(ctx: {
+    formData: FormData;
+    responseHeaders: Headers;
+  }): OpenElementActionFailure<NewActionData> {
+    const intent = String(ctx.formData.get('intent') ?? '');
+    noteStore.recordAction(intent);
+    const title = String(ctx.formData.get('title') ?? '').trim();
+    const body = String(ctx.formData.get('body') ?? '').trim();
+    if (title.length < MIN_TITLE_LENGTH) {
+      // The 422 re-render re-runs the loader, which re-exposes the counter.
+      return fail(
+        422,
+        {
+          error: `title must be at least ${MIN_TITLE_LENGTH} characters`,
+          title,
+        } satisfies NewActionData,
+      );
+    }
+    // The redirect exit never re-runs the loader: the action itself exposes the
+    // incremented counter on the 303 response.
+    exposeActionCount(ctx.responseHeaders);
+    const note = noteStore.add(title, body);
+    throw redirect(`/notes/${note.id}?created=1`);
+  },
 
 /**
  * Named action reached through the submitter's formaction='?/feature'
@@ -57,7 +58,6 @@ export function action(ctx: {
  * The ?via=feature marker on the PRG target proves THIS action ran (the
  * default action redirects without it).
  */
-export const actions = {
   feature(ctx: { formData: FormData; responseHeaders: Headers }): never {
     const intent = String(ctx.formData.get('intent') ?? '');
     noteStore.recordAction(intent);

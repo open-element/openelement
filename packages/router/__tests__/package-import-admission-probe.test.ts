@@ -137,13 +137,13 @@ type ConfigSpelling = 'none' | 'manual' | 'explicit-ui' | 'explicit-probe-a';
 function configLine(spelling: ConfigSpelling): string {
   switch (spelling) {
     case 'none':
-      return '// Auto admission: the package is reached by an ordinary import only.\nexport default defineConfig({});';
+      return '// Auto admission: the package is reached by an ordinary import only.\nexport default {} satisfies OpenElementUserConfig;';
     case 'manual':
-      return "export default defineConfig({ packageIslands: 'manual' });";
+      return "export default { packageIslands: 'manual' } satisfies OpenElementUserConfig;";
     case 'explicit-ui':
-      return "export default defineConfig({ packageIslands: ['@openelement/ui'] });";
+      return "export default { packageIslands: ['@openelement/ui'] } satisfies OpenElementUserConfig;";
     case 'explicit-probe-a':
-      return "export default defineConfig({ packageIslands: ['@probe/a'] });";
+      return "export default { packageIslands: ['@probe/a'] } satisfies OpenElementUserConfig;";
   }
 }
 
@@ -252,7 +252,11 @@ async function writeProbeApp(
   );
   await write(
     join(appDir, 'openelement.config.ts'),
-    ["import { defineConfig } from '@openelement/router';", configLine(spelling), ''].join('\n'),
+    [
+      "import type { OpenElementUserConfig } from '@openelement/router';",
+      configLine(spelling),
+      '',
+    ].join('\n'),
   );
   await write(
     join(appDir, 'app', 'components', 'import-probe-page.tsx'),

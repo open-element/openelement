@@ -4,22 +4,23 @@ lede: 'Configuration stays close to the route, build or package surface it affec
 order: 70
 ---
 
-## openPipeline()
+## openElement() in vite.config.ts
 
-The lean Vite plugin entry, configured in `vite.config.ts`: `openPipeline({ routes: { dir }, island: { dir, upgradeStrategy }, output: { outDir }, viewTransition })`. Defaults: routes `app/routes`, islands `app/islands`, `viewTransition` on.
-
-### vite.config.ts
+The Vite plugin entry, configured directly in `vite.config.ts`:
+`openElement({ routesDir, islandsDir, island: { upgradeStrategy }, build: { outDir }, viewTransition })`.
+Defaults: routes `app/routes`, islands `app/islands`, `viewTransition` on.
 
 ```ts
 import { defineConfig } from 'vite';
-import { openPipeline } from '@openelement/router/vite';
+import { openElement } from '@openelement/router/vite';
 
 export default defineConfig({
   plugins: [
-    openPipeline({
-      routes: { dir: 'app/routes' },
-      island: { dir: 'app/islands', upgradeStrategy: 'visible' },
-      output: { outDir: 'dist' },
+    ...openElement({
+      routesDir: 'app/routes',
+      islandsDir: 'app/islands',
+      island: { upgradeStrategy: 'visible' },
+      build: { outDir: 'dist' },
       viewTransition: true,
     }),
   ],
@@ -28,7 +29,7 @@ export default defineConfig({
 
 ## openElement() umbrella
 
-The starter calls `plugins: [...openElement()]` in `vite.config.ts` and puts framework options in `openelement.config.ts`. To configure the plugin directly, use `openElement(options)` and remove the framework options from the config file. Setting options in both places fails the build. The low-level `openPipeline()` entry has its own option names.
+The starter calls `plugins: [...openElement()]` in `vite.config.ts` and puts framework options in `openelement.config.ts`. To configure the plugin directly, use `openElement(options)` and remove the framework options from the config file. Setting options in both places fails the build.
 
 Use `head` for document metadata, stylesheets and external scripts. To preload a font or inline critical CSS, pass `criticalAssets` directly to the Vite plugin. Each style object takes either `href` or `css`. This example preloads a font from `public/ui.woff2` and writes the CSS into the document head.
 
@@ -51,7 +52,7 @@ export default defineConfig({
 
 ## openelement.config.ts
 
-Import `defineConfig` from `@openelement/router` and export your settings with `export default defineConfig({ ... })`. You can omit this file. The default paths follow the `dirs` block.
+Default-export a plain object typed with `OpenElementUserConfig` from `@openelement/router`: `export default { ... } satisfies OpenElementUserConfig`. You can omit this file. The default paths follow the `dirs` block.
 
 | Option | Convention when omitted |
 | --- | --- |

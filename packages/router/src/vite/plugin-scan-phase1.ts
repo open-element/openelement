@@ -40,9 +40,31 @@ import {
   reportScanWarning,
 } from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
+import { SOURCE_MODULE_EXTENSIONS } from './internal/source-extensions.ts';
+import { safeStat } from './internal/ssg/route-scanner-fs.ts';
 import { stableModuleId } from '@openelement/compiler';
 
 const log = createLogger('router-vite');
+
+/**
+ * Resolve `app/middleware.*` (the routes directory's sibling) to the import
+ * specifier the generated entry emits: root-relative (`/app/middleware.ts`)
+ * inside the project root, absolute outside it. `undefined` when absent.
+ */
+async function discoverGlobalMiddlewareModule(
+  root: string,
+  routeRoot: string,
+): Promise<string | undefined> {
+  const appDir = dirname(routeRoot);
+  for (const extension of SOURCE_MODULE_EXTENSIONS) {
+    const candidate = join(appDir, `middleware${extension}`);
+    const stat = await safeStat(candidate);
+    if (!stat?.isFile()) continue;
+    const relativePath = relative(root, candidate);
+    return relativePath.startsWith('..') ? candidate : `/${relativePath}`;
+  }
+  return undefined;
+}
 
 /** Scan routes + static components into ctx; returns the route entries. */
 export async function scanRoutesAndStaticComponents(
@@ -60,6 +82,12 @@ export async function scanRoutesAndStaticComponents(
   const routeRoot = isAbsolute(state.resolvedOptions.routesDir!)
     ? state.resolvedOptions.routesDir!
     : join(root, state.resolvedOptions.routesDir!);
+  // Spec 01: the global middleware module is `app/middleware.ts` — the
+  // sibling of the routes directory. Discovery lives in this shared scan
+  // pass so buildStart, dev rescans and the SSG descriptor all read the
+  // same fact from ctx.phase1; without it the generated entry never imports
+  // the module and global middleware silently never runs.
+  state.ctx.phase1.globalMiddlewareModule = await discoverGlobalMiddlewareModule(root, routeRoot);
   const watchFiles = state.adapterWatchFiles;
   watchFiles.clear();
   const context: AdapterContext = {

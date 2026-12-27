@@ -78,7 +78,7 @@ test('the reference distinguishes file configuration from the Vite plugin and pl
     Object.fromEntries(
       exports.find((row) => row.anchor === anchor)!.options.map(({ name, type }) => [name, type]),
     );
-  const config = options('api-router-root-defineConfig');
+  const config = options('api-router-root-OpenElementUserConfig');
   const plugin = options('api-router-vite-openElement');
   expect(config['dirs.routes']).toBe('string');
   expect(config['criticalAssets.styles']).toBeUndefined();

@@ -121,8 +121,8 @@ export interface OpenPluginState {
   headAssets: HeadAssets;
   /**
    * Whether the caller supplied framework options inline. `openElement()`
-   * forwards the user object verbatim, so it can be derived; `openPipeline()`
-   * builds a full options object from its own config shape and must state it.
+   * forwards the user object verbatim, so it can be derived; internal
+   * callers that build a full options object must state it explicitly.
    */
   readonly inlineOptionsPresent: boolean;
   // Vite's command for this run ('build' | 'serve'). Drives the dev/production

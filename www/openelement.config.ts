@@ -1,9 +1,9 @@
-import { defineConfig } from '@openelement/router';
+import type { OpenElementUserConfig } from '@openelement/router';
 import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from './app/site-ui/i18n.ts';
 
 export const SITE_BUDGET = { islandKB: 84, totalJsKB: 408, pageKB: 400 } as const;
 
-export default defineConfig({
+export default {
   dirs: { routes: 'app/routes', islands: 'app/islands', components: 'app/components' },
   head: { scripts: [{ src: '/theme-init.js' }] },
   packageIslands: ['@openelement/ui'],
@@ -20,4 +20,4 @@ export default defineConfig({
   speculation: 'headers',
   build: { manifestBudget: SITE_BUDGET },
   i18n: { locales: [...SITE_LOCALES], defaultLocale: SITE_DEFAULT_LOCALE },
-});
+} satisfies OpenElementUserConfig;

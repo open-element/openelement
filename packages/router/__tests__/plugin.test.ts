@@ -3,7 +3,7 @@
  *
  * Focused tests for the internal plugin factory (plugin.ts):
  * Tests the raw `createOpenPlugin()` function which is NOT part of the public API —
- * consumers should use `openPipeline()` from the main entry.
+ * consumers should use `openElement()` from the main entry.
  *
  * Complements index-plugin.test.ts which tests the public API surface.
  */

@@ -69,7 +69,7 @@ const content = {
     s5Index: '03 / config options',
     s5Title: 'Where to set each option',
     s5Copy:
-      'Use defineConfig() in openelement.config.ts or openElement() in Vite. Choose one location for the project. When the accepted types differ, the table shows one row per entry point. Dots indicate nested objects.',
+      'Set options in openelement.config.ts (typed with OpenElementUserConfig) or pass them to openElement() in Vite. Choose one location for the project. When the accepted types differ, the table shows one row per entry point. Dots indicate nested objects.',
     headOption: 'Option',
     headOptionType: 'Type',
     headOptionRequired: 'Configure in',
@@ -119,7 +119,7 @@ const content = {
     s5Index: '03 / 配置选项',
     s5Title: '配置项写在哪里',
     s5Copy:
-      '项目统一在一处配置，可在 openelement.config.ts 中使用 defineConfig()，也可在 Vite 中使用 openElement()。同名选项接受的类型不同时，表中按入口分行列出。点号表示嵌套对象。',
+      '项目统一在一处配置，可在 openelement.config.ts 中用 OpenElementUserConfig 类型标注配置对象，也可在 Vite 中使用 openElement()。同名选项接受的类型不同时，表中按入口分行列出。点号表示嵌套对象。',
     headOption: '选项',
     headOptionType: '类型',
     headOptionRequired: '配置入口',

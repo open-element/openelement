@@ -92,7 +92,7 @@ export function assertValidUserConfig(value: unknown): asserts value is OpenElem
   if (!isPlainObject(value)) {
     throw configError(
       `${OPEN_ELEMENT_CONFIG_FILE} must default-export a config object ` +
-        `(use defineConfig({ ... }) from '@openelement/router'); got ${
+        `(export default { ... } satisfies OpenElementUserConfig from '@openelement/router'); got ${
           value === null ? 'null' : Array.isArray(value) ? 'an array' : typeof value
         }.`,
       'CONFIG_INVALID',

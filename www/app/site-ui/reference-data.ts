@@ -134,12 +134,12 @@ export const authoredPackageCopy: Record<string, AuthoredPackageCopy> = {
     notes: {
       en: [
         'Use `definePage` and `defineIslandConfig` for application authoring.',
-        'Use `openPipeline()`/`openElement()` from `@openelement/router/vite` or the generated build task for builds.',
+        'Use `openElement()` from `@openelement/router/vite` or the generated build task for builds.',
         'Plugin ordering, manifests and content scans are router implementation details.',
       ],
       zh: [
         '用 `definePage` 与 `defineIslandConfig` 进行应用创作。',
-        '构建使用 `@openelement/router/vite` 的 `openPipeline()`/`openElement()` 或生成的构建任务。',
+        '构建使用 `@openelement/router/vite` 的 `openElement()` 或生成的构建任务。',
         '插件顺序、manifest 与内容扫描属于 router 的实现细节。',
       ],
     },
@@ -330,9 +330,9 @@ interface GeneratedElementDetail {
 export function projectConfigOptions(requiredLabel: string, optionalLabel: string): ApiOptionRow[] {
   const router = apiReference.packages.find((pkg) => pkg.id === 'router');
   const rows = new Map<string, ApiOptionRow[]>();
-  for (const [subpath, entry] of [
-    ['.', 'defineConfig'],
-    ['./vite', 'openElement'],
+  for (const [subpath, entry, label] of [
+    ['.', 'OpenElementUserConfig', 'openelement.config.ts'],
+    ['./vite', 'openElement', 'openElement()'],
   ] as const) {
     const record = router?.subpaths
       .find((item) => item.subpath === subpath)
@@ -349,12 +349,12 @@ export function projectConfigOptions(requiredLabel: string, optionalLabel: strin
         first.required === required &&
         first.defaultValue === defaultValue
       ) {
-        first.entry += ` / ${entry}()`;
+        first.entry += ` / ${label}`;
         continue;
       }
       variants.push({
         key: `config-option-${option.name}${first ? '-vite' : ''}`,
-        entry: `${entry}()`,
+        entry: label,
         name: option.name,
         type: option.type,
         required,

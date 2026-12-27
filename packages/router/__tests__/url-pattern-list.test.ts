@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { expect, test } from 'vitest';
 import { type ListPattern, URLPatternList } from '@openelement/url-pattern-list';
 
@@ -149,9 +150,16 @@ for (const [name, Pattern] of constructors) {
             value,
           }))
           .find((entry) => entry.result);
+        // Deep equality, not JSON text: the list builds its result object in
+        // a different key order (and with a different top-level prototype)
+        // than native URLPattern.exec, and neither is part of the result
+        // contract. Spreading normalizes the top level; nested component
+        // objects compare strictly.
+        const plain = (result: URLPatternResult | null | undefined) =>
+          result ? { ...result } : null;
         return (
           actual?.value !== expected?.value ||
-          JSON.stringify(actual?.result) !== JSON.stringify(expected?.result)
+          !isDeepStrictEqual(plain(actual?.result), plain(expected?.result))
         );
       };
       // Deletion shrinking keeps the original input/seed and reduces the route

@@ -38,7 +38,7 @@ async function consumer(outDir: string, entryName: string, secondary: string | u
     'src/user-entry.ts': "console.log('authored Vite entry');",
     'vite.config.ts': `
 import { resolve } from 'node:path';
-import { openElement, openPipeline } from '@openelement/router/vite';
+import { openElement } from '@openelement/router/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -63,7 +63,7 @@ export default defineConfig({
         .join(',')}],
     },
   },
-  plugins: [${outDir === 'dist' ? 'openElement()' : `openPipeline({ output: { outDir: ${JSON.stringify(outDir)} } })`}, {
+  plugins: [${outDir === 'dist' ? 'openElement()' : `openElement({ build: { outDir: ${JSON.stringify(outDir)} } })`}, {
     name: 'authored-output',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'assets/src-emitted.js', source: 'export const userAsset = 1;' });

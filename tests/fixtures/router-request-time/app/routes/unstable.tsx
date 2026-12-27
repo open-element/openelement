@@ -13,7 +13,7 @@ import UnstablePage from '../components/page-unstable.tsx';
 
 export function loader(ctx: { request: Request }): never {
   const kind = new URL(ctx.request.url).searchParams.get('kind') ?? '404';
-  if (kind === 'redirect') redirect('/live');
+  if (kind === 'redirect') throw redirect('/live');
   notFound('unstable gone');
 }
 

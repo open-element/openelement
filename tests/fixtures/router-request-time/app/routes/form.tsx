@@ -21,15 +21,14 @@ interface FormActionData {
   message?: string;
 }
 
-export function action(ctx: { formData: FormData }): OpenElementActionFailure<FormActionData> {
-  const message = String(ctx.formData.get('message') ?? '').trim();
-  if (!message) {
-    return fail(422, { error: 'message is required', message } satisfies FormActionData);
-  }
-  throw redirect(`/form?echoed=${encodeURIComponent(message)}`);
-}
-
 export const actions = {
+  default(ctx: { formData: FormData }): OpenElementActionFailure<FormActionData> {
+    const message = String(ctx.formData.get('message') ?? '').trim();
+    if (!message) {
+      return fail(422, { error: 'message is required', message } satisfies FormActionData);
+    }
+    throw redirect(`/form?echoed=${encodeURIComponent(message)}`);
+  },
   styled(): never {
     throw redirect('/styled/42', 303);
   },

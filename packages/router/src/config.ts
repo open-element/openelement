@@ -39,8 +39,10 @@
  * being configurable — an unknown key is rejected with the accepted-key list.
  *
  * This module is part of the runtime/public surface: it imports no host APIs
- * (no Node, no Vite) so an app config file can import `defineConfig`
- * from `@openelement/router` in any host. File reading and the actual loading
+ * (no Node, no Vite) so an app config file can type its default export
+ * with `OpenElementUserConfig` from `@openelement/router` in any host
+ * (`export default { ... } satisfies OpenElementUserConfig`). File reading
+ * and the actual loading
  * live in the host-tooling loader (src/vite/app-config.ts).
  */
 
@@ -224,11 +226,6 @@ export interface OpenElementUserConfig {
     /** CORS allowlist; omitted means localhost-only reflection (production warning). */
     corsOrigin?: string | string[];
   };
-}
-
-/** `defineConfig()` — identity helper that pins the config file's shape. */
-export function defineConfig(config: OpenElementUserConfig): OpenElementUserConfig {
-  return config;
 }
 
 export {

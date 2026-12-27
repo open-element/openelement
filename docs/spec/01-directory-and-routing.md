@@ -42,7 +42,7 @@ public/
 
 全局 `app/middleware.ts` 先执行，随后按布局与页面声明的数组顺序执行，最后进入处理器。中间件使用 `(request, next) => Promise<Response>`。必须明确短路、异常和响应头的合并规则。
 
-`<Form method="post">` 支持原生提交与增强。`?/remove` 选择 `actions.remove`，字面量在编译期验证，动态值在请求期验证。未知动作返回明确的客户端错误。`fail()` 返回校验数据，`redirect()` 支持返回或抛出，`notFound()` 进入错误边界。
+`<Form method="post">` 支持原生提交与增强。`?/remove` 选择 `actions.remove`，无选择器的裸 POST 选择 `action` 或 `actions.default`（页面只能导出两者之一，见 `OE-ROUTE-002`），字面量在编译期验证，动态值在请求期验证。未知动作返回明确的客户端错误。`fail()` 返回校验数据，`redirect()` 支持返回或抛出，`notFound()` 进入错误边界。
 
 HEAD 可复用 GET 并去掉响应体，OPTIONS 返回 Allow，方法不支持时返回 405 和 Allow。显式处理器优先。
 

@@ -12,13 +12,14 @@ export function loader(): never {
   throw new Error('boom-loader');
 }
 
-export function action(): OpenElementActionFailure<{ note: string }> {
-  // Validation failure: the fail path re-runs the loader, which throws —
-  // the POST must render the error boundary, not a bare 500.
-  return fail(422, { note: 'validated' });
-}
-
+// Beta 3: a page exports `action` OR `actions` (OE-ROUTE-002); the bare
+// POST handler is `actions.default`, named actions keep their `?/name`.
 export const actions = {
+  default(): OpenElementActionFailure<{ note: string }> {
+    // Validation failure: the fail path re-runs the loader, which throws —
+    // the POST must render the error boundary, not a bare 500.
+    return fail(422, { note: 'validated' });
+  },
   explode(): never {
     // A thrown action: the exception channel (boundary / scrubbed JSON).
     throw new Error('boom-action');

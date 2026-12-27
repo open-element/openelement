@@ -26,15 +26,14 @@ interface GuestbookActionData {
   note?: string;
 }
 
-export function action(ctx: { formData: FormData }): OpenElementActionFailure<GuestbookActionData> {
-  const note = String(ctx.formData.get('note') ?? '').trim();
-  if (!note) {
-    return fail(422, { error: 'note is required', note } satisfies GuestbookActionData);
-  }
-  throw redirect(`/guestbook?posted=${encodeURIComponent(note)}`);
-}
-
 export const actions = {
+  default(ctx: { formData: FormData }): OpenElementActionFailure<GuestbookActionData> {
+    const note = String(ctx.formData.get('note') ?? '').trim();
+    if (!note) {
+      return fail(422, { error: 'note is required', note } satisfies GuestbookActionData);
+    }
+    throw redirect(`/guestbook?posted=${encodeURIComponent(note)}`);
+  },
   ghost(): never {
     notFound('this guest is gone');
   },

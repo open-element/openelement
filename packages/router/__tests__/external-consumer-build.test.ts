@@ -113,13 +113,13 @@ async function buildFixture(): Promise<Fixture> {
   await write(
     join(appDir, 'openelement.config.ts'),
     [
-      "import { defineConfig } from '@openelement/router';",
+      "import type { OpenElementUserConfig } from '@openelement/router';",
       '',
       '// Package islands come from the real workspace UI package — its manifest',
       '// declares open-button exactly as the reference site consumes it.',
-      'export default defineConfig({ packageIslands: [',
+      'export default { packageIslands: [',
       "  '@openelement/ui',",
-      '] });',
+      '] } satisfies OpenElementUserConfig;',
       '',
     ].join('\n'),
   );

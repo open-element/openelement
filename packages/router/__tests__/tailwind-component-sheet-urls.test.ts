@@ -286,9 +286,9 @@ async function buildFixture(): Promise<string> {
   await write(
     join(appDir, 'openelement.config.ts'),
     [
-      "import { defineConfig } from '@openelement/router';",
+      "import type { OpenElementUserConfig } from '@openelement/router';",
       '',
-      "export default defineConfig({ tailwind: { theme: ['app/theme.css'] } });",
+      "export default { tailwind: { theme: ['app/theme.css'] } } satisfies OpenElementUserConfig;",
       '',
     ].join('\n'),
   );

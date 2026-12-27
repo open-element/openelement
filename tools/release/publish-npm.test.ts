@@ -440,14 +440,17 @@ test('currentDistTag reads npm view name@tag and treats only E404 as absent', as
 });
 
 test('planPackedPublish requires a subset dependency to be selected or already published', async () => {
-  const protocol = '@openelement/protocol';
+  // The subset dependency is a retained package (ADR-0205 three-package
+  // line): router hard-depends on element, so publishing router alone
+  // requires that exact element version to already be on the registry.
+  const element = '@openelement/element';
   const version = '1.0.0-alpha.20';
-  const protocolCandidate: PackedCandidate = {
-    manifest: { name: protocol, version },
+  const elementCandidate: PackedCandidate = {
+    manifest: { name: element, version },
     integrity: INTEGRITY,
   };
   const routerCandidate: PackedCandidate = {
-    manifest: { name: '@openelement/router', version, dependencies: { [protocol]: version } },
+    manifest: { name: '@openelement/router', version, dependencies: { [element]: version } },
     integrity: INTEGRITY,
   };
   await expect(
@@ -457,11 +460,11 @@ test('planPackedPublish requires a subset dependency to be selected or already p
     planPackedPublish([routerCandidate], () => Promise.resolve([version])),
   ).resolves.toEqual(new Map([['@openelement/router', []]]));
   await expect(
-    planPackedPublish([routerCandidate, protocolCandidate], () => Promise.resolve([])),
+    planPackedPublish([routerCandidate, elementCandidate], () => Promise.resolve([])),
   ).resolves.toEqual(
     new Map([
-      [protocol, []],
-      ['@openelement/router', [protocol]],
+      [element, []],
+      ['@openelement/router', [element]],
     ]),
   );
 });
@@ -471,8 +474,8 @@ test('planPackedPublish ignores optional peers and rejects an invalid hard depen
     manifest: {
       name: '@openelement/router',
       version: '1.0.0-alpha.20',
-      peerDependencies: { '@openelement/compiler': '1.0.0-alpha.20' },
-      peerDependenciesMeta: { '@openelement/compiler': { optional: true } },
+      peerDependencies: { lit: '3.3.3' },
+      peerDependenciesMeta: { lit: { optional: true } },
     },
     integrity: INTEGRITY,
   };
@@ -485,12 +488,41 @@ test('planPackedPublish ignores optional peers and rejects an invalid hard depen
     manifest: {
       name: '@openelement/router',
       version: '1.0.0-alpha.20',
-      dependencies: { '@openelement/protocol': 'not a range' },
+      dependencies: { '@openelement/element': 'not a range' },
     },
     integrity: INTEGRITY,
   };
   await expect(planPackedPublish([invalid], () => Promise.resolve([]))).rejects.toThrow(
-    'invalid packed dependency @openelement/protocol@not a range',
+    'invalid packed dependency @openelement/element@not a range',
+  );
+  // ADR-0205 closure: a private workspace package in a packed manifest is
+  // rejected outright, even as an optional peer — it is inlined, never a
+  // published dependency. This is not the subset rule above: no registry
+  // state or selection can make it publishable.
+  const privateDep: PackedCandidate = {
+    manifest: {
+      name: '@openelement/router',
+      version: '1.0.0-alpha.20',
+      peerDependencies: { '@openelement/compiler': '1.0.0-alpha.20' },
+      peerDependenciesMeta: { '@openelement/compiler': { optional: true } },
+    },
+    integrity: INTEGRITY,
+  };
+  await expect(planPackedPublish([privateDep], () => Promise.resolve([]))).rejects.toThrow(
+    'must not depend on private package @openelement/compiler',
+  );
+  // The same closure through an `npm:` alias: the key is innocuous, the
+  // installed target is the private package.
+  const privateAlias: PackedCandidate = {
+    manifest: {
+      name: '@openelement/router',
+      version: '1.0.0-alpha.20',
+      dependencies: { compiler: 'npm:@openelement/compiler@1.0.0-alpha.20' },
+    },
+    integrity: INTEGRITY,
+  };
+  await expect(planPackedPublish([privateAlias], () => Promise.resolve([]))).rejects.toThrow(
+    'must not depend on private package @openelement/compiler',
   );
 });
 

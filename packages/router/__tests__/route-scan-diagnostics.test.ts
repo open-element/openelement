@@ -122,7 +122,10 @@ test('route scan: a page route with no tagName export is an info advisory, dedup
   try {
     const routesDir = join(root, 'app', 'routes');
     await mkdir(routesDir, { recursive: true });
-    await writeFile(join(routesDir, 'plain.ts'), 'export const x = 1;\n');
+    // Beta 3 file table: a non-underscore `.ts` route is an HTTP method
+    // module (OE-ROUTE-003 without one), so the no-tagName page advisory
+    // fixture is a `.tsx` page with a default export and no tagName.
+    await writeFile(join(routesDir, 'plain.tsx'), 'const x = 1;\nexport default x;\n');
 
     await scanRoutes(routesDir);
     const first = takeRouteScanDiagnostics();
@@ -131,7 +134,7 @@ test('route scan: a page route with no tagName export is an info advisory, dedup
     );
     expect(note).toEqual(expect.anything());
     expect(note?.severity).toEqual('info');
-    expect(note?.file).toEqual(join(routesDir, 'plain.ts'));
+    expect(note?.file).toEqual(join(routesDir, 'plain.tsx'));
 
     // Dedup semantics: a second scan pass (the dev watcher's different
     // routesDir spelling) does not re-report the same file.
@@ -151,7 +154,10 @@ test('route scan: the drained notes are envelope-shaped for the build pass', asy
   try {
     const routesDir = join(root, 'app', 'routes');
     await mkdir(routesDir, { recursive: true });
-    await writeFile(join(routesDir, 'plain.ts'), 'export const x = 1;\n');
+    // Beta 3 file table: a non-underscore `.ts` route is an HTTP method
+    // module (OE-ROUTE-003 without one), so the no-tagName page advisory
+    // fixture is a `.tsx` page with a default export and no tagName.
+    await writeFile(join(routesDir, 'plain.tsx'), 'const x = 1;\nexport default x;\n');
 
     resetBuildExitRecords();
     await scanRoutes(routesDir);

@@ -1,6 +1,6 @@
 /**
  * stamp-release-version.ts — mechanical release-stamp writer (P6 single source).
- * Stamps a target version into the release-state projections: six package manifests,
+ * Stamps a target version into the release-state projections: the three retained package manifests,
  * `CREATE_VERSION`, private `www`/`tools/repo`/`tools/release` manifests,
  * `sourceVersion`/`activeTarget`/`maturity`, and README en/zh preview lines. Authored
  * and generated records (CHANGELOG, registry blocks, `releases.json`, UI manifest) are

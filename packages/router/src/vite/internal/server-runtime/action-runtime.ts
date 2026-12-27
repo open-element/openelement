@@ -112,7 +112,9 @@ export function safeRedirectLocation(pathname: string, search: string): string {
 
 /**
  * Runs the action POST protocol for one request: resolve the action
- * (named `?/name` map or bare `action` export), enforce the same-origin CSRF
+ * (named `?/name` map, bare `action` export, or `actions.default` for a
+ * bare POST on a named-actions page — a page exports `action` OR `actions`,
+ * OE-ROUTE-002), enforce the same-origin CSRF
  * floor, parse the form body, classify the outcome, and answer per channel:
  *
  * - fetch callers (`ACTION_FETCH_HEADER: true`) always get JSON — the
@@ -152,7 +154,10 @@ export async function runActionProtocol(
         : undefined
       : typeof module?.action === 'function'
         ? module.action
-        : undefined;
+        : // A named-actions page names its bare-POST handler `default`
+          // (`actions = { default, shout }`); without it a bare POST is the
+          // same unknown-action 404 as before.
+          namedActions.default;
   state.isFetch = context.req.header(ACTION_FETCH_HEADER) === 'true';
 
   const env = (loadContext.env ?? {}) as Record<string, unknown>;

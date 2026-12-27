@@ -373,14 +373,14 @@ test('each export list can scroll with the document and return to the same compa
 
   await page.goto('/zh/reference/');
   const option = (name: string) => page.locator(`[id="config-option-${name}"]`);
-  await expect(option('dirs.routes')).toContainText('defineConfig()');
+  await expect(option('dirs.routes')).toContainText('openelement.config.ts');
   await expect(option('criticalAssets.styles')).toContainText('openElement()');
   await expect(option('renderer').locator('code')).toHaveText([
     '"native"',
-    'defineConfig() / openElement()',
+    'openelement.config.ts / openElement()',
   ]);
   for (const name of ['layout', 'i18n', 'speculation', 'build.manifestBudget']) {
-    await expect(option(name)).toContainText('defineConfig()');
+    await expect(option(name)).toContainText('openelement.config.ts');
     await expect(option(name + '-vite')).toContainText('openElement()');
   }
   await expect(option('speculation').locator('code').first()).toHaveText('boolean | "headers"');

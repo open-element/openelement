@@ -283,8 +283,12 @@ function middlewarePatternMatches(pattern: string, pathname: string): boolean {
 /** Match an `app.all` path pattern (`/api/hello`, `/api/:id`, `/api/:rest{.+}`, `*`) and extract params. */
 function matchMountPath(pattern: string, pathname: string): Record<string, string> | null {
   if (pattern === '*' || pattern === '/*') return {};
-  const patternParts = pattern.split('/').filter(Boolean);
-  const pathParts = pathname.split('/').filter(Boolean);
+  // Empty segments are significant: `//a` is a different path from `/a`, and
+  // `/a//b` differs from `/a/b` (the URLPattern identity the other entries
+  // keep). Splitting without filtering keeps the leading empty segment of
+  // every absolute path on both sides, so literals compare segment-for-segment.
+  const patternParts = pattern.split('/');
+  const pathParts = pathname.split('/');
   const params: Record<string, string> = {};
   let index = 0;
   for (const token of patternParts) {
@@ -298,9 +302,14 @@ function matchMountPath(pattern: string, pathname: string): Record<string, strin
       const name = token.slice(1, brace === -1 ? undefined : brace);
       const restPattern = brace !== -1 ? token.slice(brace) : '';
       if (restPattern.includes('.+') || restPattern.includes('.*')) {
-        params[name] = pathParts.slice(index).map(decodeSegment).join('/');
+        const rest = pathParts.slice(index).map(decodeSegment).join('/');
+        if (restPattern.includes('.+') && rest === '') return null;
+        params[name] = rest;
         return params;
       }
+      // A named parameter never captures an empty segment (`/:id` does not
+      // match `//`), matching URLPattern.
+      if (pathParts[index] === '') return null;
       params[name] = decodeSegment(pathParts[index]!);
     } else if (token !== pathParts[index]) {
       return null;
@@ -378,10 +387,15 @@ export function createWinterCgApp(): WinterCgApp {
       downstreamResponse.set(request, response);
       return response;
     }
-    return new Response('404 Not Found', {
+    const response = new Response('404 Not Found', {
       status: 404,
       headers: { 'Content-Type': TEXT_PLAIN },
     });
+    // Record the terminal answer like every other layer: an upstream
+    // middleware awaiting next() must receive this 404 as its downstream
+    // response, not fail with 'next() produced no response' (a 500).
+    downstreamResponse.set(request, response);
+    return response;
   });
 
   const app: WinterCgApp = {
@@ -444,6 +458,9 @@ export function createWinterCgApp(): WinterCgApp {
     async fetch(request, env = {}, platform) {
       const scope = createRequestScope(request, env, platform);
       boundScopes.set(request, scope);
+      // A Request object may be dispatched twice; a previous dispatch's
+      // recorded answer must never stand in for this one.
+      downstreamResponse.delete(request);
       try {
         const composed = await hono.fetch(request, env, platform as never);
         // Prefer the exact Response object the outermost layer returned:
@@ -453,10 +470,12 @@ export function createWinterCgApp(): WinterCgApp {
         const merged = applyChannelHeaders(response, scope.headers);
         return request.method === 'HEAD' ? disposeHeadResponse(merged) : merged;
       } catch (error) {
-        // Hono rebuilds HEAD answers and throws on opaque (status 0)
-        // responses; the exact object a layer returned still stands.
+        // Hono's response setter rebuilds answers and can throw on opaque
+        // (status 0) responses; that exact object still stands. Any other
+        // error — including a second next() call after a downstream answer
+        // was produced — is a contained 500, never the downstream answer.
         const recorded = downstreamResponse.get(request);
-        if (recorded) {
+        if (recorded && recorded.status === 0) {
           const merged = applyChannelHeaders(recorded, scope.headers);
           return request.method === 'HEAD' ? disposeHeadResponse(merged) : merged;
         }

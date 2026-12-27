@@ -144,8 +144,8 @@ describe('dry-run and write', () => {
       maturity: 'beta',
       written: [],
     });
-    expect(result.changes).toHaveLength(14);
-    expect(new Set(result.changes.map((change) => change.path)).size).toBe(13);
+    expect(result.changes).toHaveLength(11);
+    expect(new Set(result.changes.map((change) => change.path)).size).toBe(10);
     expect(await snapshot(root)).toEqual(before);
   });
 
@@ -153,7 +153,7 @@ describe('dry-run and write', () => {
     const root = await makeRoot();
     const before = await snapshot(root);
     const result = await stampReleaseVersion(root, TARGET, { write: true });
-    expect(result.written).toHaveLength(13);
+    expect(result.written).toHaveLength(10);
 
     for (const path of [...PACKAGE_MANIFEST_PATHS, ...PRIVATE_MANIFEST_PATHS]) {
       const manifest = await readJson(root, path);
@@ -306,7 +306,7 @@ describe('CLI', () => {
       encoding: 'utf8',
     });
     expect(applied.status, applied.stderr).toBe(0);
-    expect(applied.stdout).toContain('applied 14 change(s) in 13 file(s)');
+    expect(applied.stdout).toContain('applied 11 change(s) in 10 file(s)');
     expect((await readJson(root, 'www/package.json')).version).toBe(TARGET);
     expect(await readFile(join(root, 'CHANGELOG.md'), 'utf8')).toBe(before['CHANGELOG.md']);
 

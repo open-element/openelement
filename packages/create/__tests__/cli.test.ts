@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import ts from 'typescript';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createInstallCommand } from '../src/install-command.ts';
 import { detectPackageManager, devCommand } from '../src/pm.ts';
 import { inPlaceProjectName, validateProjectName } from '../src/template-builder.ts';
@@ -26,6 +26,11 @@ import {
   runCreateExpectingFailure,
   runCreateOk,
 } from './cli-fixture.ts';
+
+// Every case spawns the real CLI (and git init / tsc) as a subprocess; the
+// 5s default times out under a loaded machine even though assertions hold,
+// the same budget the router/tools projects declare in vitest.config.ts.
+vi.setConfig({ testTimeout: 60_000 });
 
 const gitAvailable = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
 
@@ -451,7 +456,8 @@ test('the template is never asked for: a bare run takes showcase even when stdio
   }
 });
 
-test.skipIf(process.platform === 'win32')(
+// Root ignores the 0o555 directory mode below, so the write cannot fail.
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'L9: CLI reports scaffolding write failures cleanly and actionably',
   async function fn() {
     const tmpRoot = mkdtempSync(join(tmpdir(), 'open-create-readonly-'));

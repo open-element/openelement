@@ -130,6 +130,19 @@ function hardDependencies(manifest: PackedManifest): [string, string][] {
   });
 }
 
+/**
+ * Workspace-private packages (ADR-0205): compiler/protocol/ui are inlined
+ * into the three retained packages and must never appear as a dependency,
+ * peer or optional dependency in a packed tarball. `@openelement/*` alone
+ * does not imply private — `@openelement/url-pattern-list` is a published
+ * external dependency — so the private set is named explicitly.
+ */
+const PRIVATE_PACKAGE_NAMES = new Set([
+  '@openelement/compiler',
+  '@openelement/protocol',
+  '@openelement/ui',
+]);
+
 export async function planPackedPublish(
   candidates: readonly PackedCandidate[],
   publishedVersions: (name: string) => Promise<readonly string[]>,
@@ -139,6 +152,23 @@ export async function planPackedPublish(
   const published = new Map<string, Promise<readonly string[]>>();
   const dependencies = new Map<string, string[]>();
   for (const { manifest } of candidates) {
+    for (const section of [
+      manifest.dependencies,
+      manifest.peerDependencies,
+      manifest.optionalDependencies,
+    ]) {
+      for (const [key, range] of Object.entries(section ?? {})) {
+        // An `npm:<name>@<range>` alias installs <name> under <key>, so the
+        // private check resolves the alias target like hardDependencies does.
+        const name = /^npm:(@[^/]+\/[^@]+|[^@]+)@(.+)$/u.exec(range)?.[1] ?? key;
+        if (PRIVATE_PACKAGE_NAMES.has(name)) {
+          throw new Error(
+            `${manifest.name}: packed manifest must not depend on private package ${name} ` +
+              '(ADR-0205: private packages are inlined, never published dependencies)',
+          );
+        }
+      }
+    }
     const before = new Set<string>();
     for (const [name, range] of hardDependencies(manifest)) {
       if (!retained.has(name)) continue;

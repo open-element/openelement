@@ -41,12 +41,20 @@ Use Node.js 22.12 or newer (`>=22.12.0`). Once published, start a project with
 
 ### Breaking removals (Step 4 cleanup)
 
-- Legacy `definePage` and `defineIslandConfig` APIs and legacy example
-  surfaces are retired per the Beta 3 capability migration table. Lit is
-  retained as an optional renderer (`./lit`, `./lit/hydrate`) alongside the
-  Element native renderer, and Hono remains the default composition engine
-  inside the WinterCG runtime, encapsulated behind the WinterCG author
-  contract.
+- `openPipeline()` and its `OpenPipelineConfig` type are removed from
+  `@openelement/router/vite` (including the default export). Use
+  `openElement()` with `routesDir` / `islandsDir` /
+  `island: { upgradeStrategy }` / `build: { outDir }` instead of the old
+  `routes.dir` / `island.dir` / `output.outDir` spellings.
+- `defineConfig()` is removed from `@openelement/router`.
+  `openelement.config.ts` now default-exports a plain object typed with
+  `OpenElementUserConfig`:
+  `export default { ... } satisfies OpenElementUserConfig`.
+- `definePage` and `defineIslandConfig` remain the application authoring
+  surface in Beta 3; they are not retired in this release. Lit is retained
+  as an optional renderer (`./lit`, `./lit/hydrate`) alongside the Element
+  native renderer, and Hono remains the default composition engine inside
+  the WinterCG runtime, encapsulated behind the WinterCG author contract.
 
 ## 1.0.0-beta.2
 

@@ -15,8 +15,8 @@ import {
 } from './check-release-consistency.ts';
 import { renderReleasesCatalog } from '../release/generate-releases-catalog.ts';
 
-const CURRENT = '1.0.0-beta.2';
-const PREVIOUS = '1.0.0-beta.1';
+const CURRENT = '1.0.0-beta.3';
+const PREVIOUS = '1.0.0-beta.2';
 
 interface ManifestFixture {
   version: string;
@@ -30,7 +30,7 @@ interface ReleaseStateFixture {
 }
 
 /**
- * A complete beta.1 fixture. `registryLatest` only proves that neither the
+ * A complete beta.3 fixture. `registryLatest` only proves that neither the
  * pre-publish nor the post-publish registry shape affects the stamp checks;
  * the catalog is always derived from the state, never hand-written.
  */
@@ -96,13 +96,13 @@ describe('releaseStage', () => {
 });
 
 describe('passing release stamps', () => {
-  test('pre-publish beta.1 passes while registry latest is the previous alpha', () => {
+  test('pre-publish beta.3 passes while registry latest is the previous beta', () => {
     const report = checkReleaseConsistency(prePublishFiles());
     expect(report.violations).toEqual([]);
     expect(report.sourceVersion).toBe(CURRENT);
   });
 
-  test('post-publish beta.1 passes when registry latest is the source version', () => {
+  test('post-publish beta.3 passes when registry latest is the source version', () => {
     const report = checkReleaseConsistency(postPublishFiles());
     expect(report.violations).toEqual([]);
     expect(report.sourceVersion).toBe(CURRENT);

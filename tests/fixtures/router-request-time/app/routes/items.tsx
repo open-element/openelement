@@ -11,12 +11,11 @@ export function loader(ctx: { request: Request }): { items: string[] } {
   return { items: (url.searchParams.get('items') ?? 'a,b').split(',') };
 }
 
-export function action(ctx: { formData: FormData }): never {
-  const items = String(ctx.formData.get('items') ?? 'a,b');
-  throw redirect(`/items?items=${encodeURIComponent('new,' + items)}`);
-}
-
 export const actions = {
+  default(ctx: { formData: FormData }): never {
+    const items = String(ctx.formData.get('items') ?? 'a,b');
+    throw redirect(`/items?items=${encodeURIComponent('new,' + items)}`);
+  },
   reverse(ctx: { formData: FormData }): never {
     const items = String(ctx.formData.get('items') ?? 'a,b').split(',');
     throw redirect(`/items?items=${encodeURIComponent(items.reverse().join(','))}`);
