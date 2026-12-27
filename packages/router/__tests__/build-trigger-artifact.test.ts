@@ -72,9 +72,9 @@ export default defineConfig({
 });
 `,
     'app/routes/index.tsx': `
-import { definePage } from '@openelement/router';
-import Home from '../components/home.tsx';
-export default definePage(Home, { renderIntent: { mode: 'static' } });
+import '../components/home.tsx';
+export const render = 'static';
+export default function ProofRoute() { return <proof-home></proof-home>; }
 `,
     'app/components/home.tsx': `
 export const openElement = ({ tag: 'proof-home', root: 'shadow', hydrate: 'none' });
@@ -276,9 +276,9 @@ export default defineConfig({
 });
 `,
     'app/routes/index.tsx': `
-import { definePage } from '@openelement/router';
-import Home from '../components/home.tsx';
-export default definePage(Home, { renderIntent: { mode: 'static' } });
+import '../components/home.tsx';
+export const render = 'static';
+export default function ProofRoute() { return <proof-home></proof-home>; }
 `,
     'app/components/home.tsx': `
 export const openElement = ({ tag: 'chrome-home', root: 'shadow', hydrate: 'none' });

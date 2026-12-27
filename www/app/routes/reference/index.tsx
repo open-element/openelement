@@ -1,5 +1,5 @@
 /** WWW API Reference overview page — links to per-package export pages + config options + UI elements. */
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import type { TrustedHtml } from '@openelement/element';
 import { siteHead } from '#site-ui/head.ts';
 import { normalizeSiteHref, siteHref } from '#site-ui/site-url.ts';
@@ -34,14 +34,14 @@ const content = {
     s1Index: '01 / interface rule',
     s1Title: 'Start with routes and components',
     s1Copy:
-      'Use definePage to give a page function its route options. Use an openElement sidecar beside a component function to set its custom element tag and when it becomes interactive.',
+      'Default-export a page function to define a route, and declare head, loader, action and render as named exports. Use an openElement sidecar beside a component function to set its custom element tag and when it becomes interactive.',
     s1Links: [
       { label: 'Build a page and custom element', href: '/guide/getting-started#build-a-page' },
       { label: 'Routing and Data', href: '/guide/routing-and-data' },
     ],
     lookupLabel: 'Find an exported symbol',
-    lookupExample: 'definePage',
-    lookupHint: 'Enter a name such as definePage, or choose a package to browse its exports.',
+    lookupExample: 'Form',
+    lookupHint: 'Enter a name such as Form, or choose a package to browse its exports.',
     lookupSubmit: 'Find',
     lookupFallback:
       'Filtering needs JavaScript. Choose any package below to browse every exported symbol without JavaScript.',
@@ -86,14 +86,14 @@ const content = {
     s1Index: '01 / 接口规则',
     s1Title: '从路由和组件开始',
     s1Copy:
-      '用 definePage 为页面函数设置路由选项。在组件函数旁用 openElement sidecar 声明自定义元素的标签名和启用交互的时机。',
+      '默认导出页面函数即可定义路由，并用命名导出声明 head、loader、action 和 render。在组件函数旁用 openElement sidecar 声明自定义元素的标签名和启用交互的时机。',
     s1Links: [
       { label: '编写页面和自定义元素', href: '/zh/guide/getting-started#写一个页面' },
       { label: '路由与数据', href: '/zh/guide/routing-and-data' },
     ],
     lookupLabel: '查找导出的符号',
-    lookupExample: 'definePage',
-    lookupHint: '输入名称（如 definePage），或选择一个包浏览其中的导出项。',
+    lookupExample: 'Form',
+    lookupHint: '输入名称（如 Form），或选择一个包浏览其中的导出项。',
     lookupSubmit: '查找',
     lookupFallback: '交互式筛选需要 JavaScript。点击下方任意包即可无脚本浏览该包全部导出项。',
     packageLabel: '包',
@@ -342,85 +342,89 @@ export function ReferencePage(props: {
   );
 }
 
-export default definePage(ReferencePage, {
-  head({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = content[resolved];
-    return siteHead({
-      route: '/reference',
-      locale: resolved,
-      title: copy.headTitle,
-      description: copy.headDescription,
-    });
-  },
-  props({ locale }) {
-    const resolved: Locale = contentLocale(locale ?? 'en');
-    const t = content[resolved];
-    const packages = projectPackages(resolved);
-    return {
-      metadata: {
-        breadcrumb: resolved === 'zh' ? '参考' : 'Reference',
-        title: t.pageTitle,
-        lede: t.lede(sourceLineStamp(resolved)),
-      },
-      railItems: [
-        { id: 'api-reference', href: '#api-reference', label: t.railPackages, depth: '2' },
-        ...packages.map((pkg) => ({
-          id: pkg.id,
-          href: `#${pkg.id}`,
-          label: pkg.name,
-          depth: '3',
-        })),
-        { id: 'config-options', href: '#config-options', label: t.railOptions, depth: '2' },
-        { id: 'element-reference', href: '#element-reference', label: t.railElements, depth: '2' },
-      ],
-      s1Index: t.s1Index,
-      s1Title: t.s1Title,
-      s1Copy: t.s1Copy,
-      s1Links: t.s1Links.map((link) => ({ ...link, href: normalizeSiteHref(link.href) })),
-      lookupLabel: t.lookupLabel,
-      lookupExample: t.lookupExample,
-      lookupHint: t.lookupHint,
-      lookupSubmit: t.lookupSubmit,
-      lookupAction: `${siteHref('/reference', resolved)}#api-reference`,
-      lookupFallback: t.lookupFallback,
-      lookupPackages: packages.map((pkg) => ({ key: pkg.id, name: pkg.name })),
-      packageLabel: t.packageLabel,
-      allPackagesLabel: t.allPackagesLabel,
-      jumpLinks: [
-        { label: t.railPackages, href: '#api-reference' },
-        { label: t.railOptions, href: '#config-options' },
-        { label: t.railElements, href: '#element-reference' },
-      ],
-      s2Index: t.s2Index,
-      s2Title: t.s2Title,
-      s2BadgeHtml: renderWaBadge(OPENELEMENT_VERSION, {
-        variant: 'brand',
-        appearance: 'filled-outlined',
-        pill: true,
-      }),
-      s2Copy: t.s2Copy,
-      exportsUnit: t.exportsUnit,
-      changelogLabel: t.changelogLabel,
-      changelogHref: siteHref('/changelog', resolved),
-      footnoteCallout: renderWaCallout(t.footnote(OPENELEMENT_VERSION), {
-        variant: 'neutral',
-        appearance: 'outlined',
-        size: 'small',
-      }),
-      packages,
-      s5Index: t.s5Index,
-      s5Title: t.s5Title,
-      s5Copy: t.s5Copy,
-      headOption: t.headOption,
-      headOptionType: t.headOptionType,
-      headOptionRequired: t.headOptionRequired,
-      configOptions: projectConfigOptions(t.requiredLabel, t.optionalLabel),
-      s4Index: t.s4Index,
-      s4Title: t.s4Title,
-      s4Copy: t.s4Copy,
-      elementEntries: projectElementEntries(t),
-      locale: resolved,
-    };
-  },
-});
+export const head = ({ locale }: PageProps) => {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = content[resolved];
+  return siteHead({
+    route: '/reference',
+    locale: resolved,
+    title: copy.headTitle,
+    description: copy.headDescription,
+  });
+};
+
+function projectReferencePageProps({ locale }: { locale: string }) {
+  const resolved: Locale = contentLocale(locale ?? 'en');
+  const t = content[resolved];
+  const packages = projectPackages(resolved);
+  return {
+    metadata: {
+      breadcrumb: resolved === 'zh' ? '参考' : 'Reference',
+      title: t.pageTitle,
+      lede: t.lede(sourceLineStamp(resolved)),
+    },
+    railItems: [
+      { id: 'api-reference', href: '#api-reference', label: t.railPackages, depth: '2' },
+      ...packages.map((pkg) => ({
+        id: pkg.id,
+        href: `#${pkg.id}`,
+        label: pkg.name,
+        depth: '3',
+      })),
+      { id: 'config-options', href: '#config-options', label: t.railOptions, depth: '2' },
+      { id: 'element-reference', href: '#element-reference', label: t.railElements, depth: '2' },
+    ],
+    s1Index: t.s1Index,
+    s1Title: t.s1Title,
+    s1Copy: t.s1Copy,
+    s1Links: t.s1Links.map((link) => ({ ...link, href: normalizeSiteHref(link.href) })),
+    lookupLabel: t.lookupLabel,
+    lookupExample: t.lookupExample,
+    lookupHint: t.lookupHint,
+    lookupSubmit: t.lookupSubmit,
+    lookupAction: `${siteHref('/reference', resolved)}#api-reference`,
+    lookupFallback: t.lookupFallback,
+    lookupPackages: packages.map((pkg) => ({ key: pkg.id, name: pkg.name })),
+    packageLabel: t.packageLabel,
+    allPackagesLabel: t.allPackagesLabel,
+    jumpLinks: [
+      { label: t.railPackages, href: '#api-reference' },
+      { label: t.railOptions, href: '#config-options' },
+      { label: t.railElements, href: '#element-reference' },
+    ],
+    s2Index: t.s2Index,
+    s2Title: t.s2Title,
+    s2BadgeHtml: renderWaBadge(OPENELEMENT_VERSION, {
+      variant: 'brand',
+      appearance: 'filled-outlined',
+      pill: true,
+    }),
+    s2Copy: t.s2Copy,
+    exportsUnit: t.exportsUnit,
+    changelogLabel: t.changelogLabel,
+    changelogHref: siteHref('/changelog', resolved),
+    footnoteCallout: renderWaCallout(t.footnote(OPENELEMENT_VERSION), {
+      variant: 'neutral',
+      appearance: 'outlined',
+      size: 'small',
+    }),
+    packages,
+    s5Index: t.s5Index,
+    s5Title: t.s5Title,
+    s5Copy: t.s5Copy,
+    headOption: t.headOption,
+    headOptionType: t.headOptionType,
+    headOptionRequired: t.headOptionRequired,
+    configOptions: projectConfigOptions(t.requiredLabel, t.optionalLabel),
+    s4Index: t.s4Index,
+    s4Title: t.s4Title,
+    s4Copy: t.s4Copy,
+    elementEntries: projectElementEntries(t),
+    locale: resolved,
+  };
+}
+
+export default function ReferencePageRoute({ locale }: PageProps) {
+  const props = projectReferencePageProps({ locale });
+  return <ReferencePage {...props} />;
+}

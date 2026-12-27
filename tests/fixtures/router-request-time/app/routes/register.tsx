@@ -1,17 +1,15 @@
 /**
  * /register — zod validation recipe (0.42.0-alpha.4): the action validates
  * with zod inside the route action; framework stays validation-agnostic.
- * v0.44: markup compiled in components/page-register.tsx.
  */
 import {
-  definePage,
   fail,
-  type OpenElementActionFailure,
-  type PagePropsContext,
   redirect,
+  type OpenElementActionFailure,
+  type PageProps,
 } from '@openelement/router';
 import { z } from 'zod';
-import RegisterPage from '../components/page-register.tsx';
+import '../components/page-register.tsx';
 
 const registerSchema = z.object({
   email: z.email({ error: 'a valid email is required' }),
@@ -20,6 +18,13 @@ const registerSchema = z.object({
 interface RegisterActionData {
   error?: string;
   email?: string;
+}
+
+export const render = 'dynamic';
+export const head = { title: 'request-time fixture — register (zod)' };
+
+export function loader(ctx: { request: Request }) {
+  return { welcome: new URL(ctx.request.url).searchParams.get('welcome') ?? '' };
 }
 
 export function action(ctx: { formData: FormData }): OpenElementActionFailure<RegisterActionData> {
@@ -33,18 +38,15 @@ export function action(ctx: { formData: FormData }): OpenElementActionFailure<Re
   throw redirect(`/register?welcome=${encodeURIComponent(parsed.data.email)}`);
 }
 
-export default definePage(RegisterPage, {
-  renderIntent: { mode: 'dynamic' },
-  head: { title: 'request-time fixture — register (zod)' },
-  props(context: PagePropsContext) {
-    const actionData = context.actionData as RegisterActionData | undefined;
-    const welcome = context.request
-      ? new URL(context.request.url).searchParams.get('welcome')
-      : undefined;
-    return {
-      email: actionData?.email ?? '',
-      welcomeText: `welcome=${welcome ?? ''}`,
-      hasError: actionData?.error ? 1 : 0,
-    };
-  },
-});
+export default function RegisterRoute({
+  data,
+  actionData,
+}: PageProps<typeof loader, typeof action>) {
+  const action = actionData as RegisterActionData | undefined;
+  const email = action?.email ?? '';
+  const welcomeText = `welcome=${data!.welcome}`;
+  const hasError = action?.error ? 1 : 0;
+  return (
+    <register-page email={email} welcomeText={welcomeText} hasError={hasError}></register-page>
+  );
+}

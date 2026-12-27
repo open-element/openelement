@@ -219,7 +219,7 @@ export function buildIslandDecls(
   );
 
   // M11-2 bounded admission (temporary boundary): ONE generated island per page
-  // route. `definePage` attaches the page descriptor to the component class
+  // route. The page definition attaches the descriptor to the component class
   // object, so two routes importing the same generated island would overwrite
   // each other's page metadata (head/props/error/renderIntent) at module
   // evaluation. Reject at build with the existing coded refusal instead of
@@ -239,7 +239,7 @@ export function buildIslandDecls(
         PageClassificationCode.GENERATED_ELEMENT_PAGE_UNSUPPORTED,
         `[openElement] generated element <${tag}> is the page component of multiple routes ` +
           `(${paths.join(', ')}). A generated page's descriptor is attached to its class by ` +
-          'definePage, so sharing one generated component across routes would make their page ' +
+          'the page definition, so sharing one generated component across routes would make their page ' +
           'metadata overwrite each other. Temporary boundary: one route one generated component — ' +
           'give each page route its own generated island (each route imports its own generated ' +
           'function component).',

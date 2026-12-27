@@ -244,9 +244,8 @@ beforeAll(async () => {
     [
       routeFile,
       [
-        "import { definePage } from '@openelement/router';",
-        "import Content from '../components/content.tsx';",
-        'export default definePage(Content);',
+        "import '../components/content.tsx';",
+        'export default function Page() { return <main><oe-proof></oe-proof></main>; }',
         '',
       ].join('\n'),
     ],
@@ -302,9 +301,11 @@ test('a pass remembers a missing source but retries a failed read', async () => 
 });
 
 test('the pass reads and analyzes each module once, however many stages run', () => {
-  // Two authored modules (the route and the component it imports).
+  // Two authored modules (the route and the component it imports); the route
+  // is analyzed once in its authored form (the walk) and once in its lowered
+  // direct-page form (the scan), so the pass sees three analysis keys.
   expect(passStats.reads).toBe(2);
-  expect(passStats.analyses).toBe(2);
+  expect(passStats.analyses).toBe(3);
   // The page-facts syntax read is the ONE TypeScript parse the pass performs.
   expect(passStats.parses).toBe(1);
   // The disk counter agrees with the memo: one read per module, not per stage.
@@ -381,7 +382,7 @@ test('the REAL buildStart stage order reads each module exactly once', async () 
   // — three distinct modules, one analysis each (DUP-06: the foreign-tag scan
   // reads the pass's facts under the module's real path instead of running its
   // own analyzer twice with a fake file name).
-  expect(pass.stats.analyses).toBe(3);
+  expect(pass.stats.analyses).toBe(4);
   // The syntax-only parses are the page-facts read AND the island sidecar read
   // (DUP-06: the sidecar AST is served by the pass's parse memo, one per
   // module), never one per calling stage.

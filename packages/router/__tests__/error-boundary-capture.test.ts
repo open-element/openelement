@@ -174,20 +174,22 @@ export default function UpdateCapturePage() {
 }
 `;
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-import BoundaryCapturePage from '../components/page-boundary-capture.tsx';
+const INDEX_ROUTE = `import '../components/page-boundary-capture.tsx';
 
-export default definePage(BoundaryCapturePage, {
-  head: { title: 'boundary capture' },
-});
+export const head = { title: 'boundary capture' };
+
+export default function BoundaryCaptureRoute() {
+  return <boundary-capture-page></boundary-capture-page>;
+}
 `;
 
-const UPDATE_ROUTE = `import { definePage } from '@openelement/router';
-import UpdateCapturePage from '../components/page-update-capture.tsx';
+const UPDATE_ROUTE = `import '../components/page-update-capture.tsx';
 
-export default definePage(UpdateCapturePage, {
-  head: { title: 'update boundary capture' },
-});
+export const head = { title: 'update boundary capture' };
+
+export default function UpdateCaptureRoute() {
+  return <update-capture-page></update-capture-page>;
+}
 `;
 
 /** Write the fixture app; idempotent so a re-run reuses the same tree. */

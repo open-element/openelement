@@ -16,7 +16,6 @@ import {
   scanStaticComponents,
   StaticScanDiagnosticCode,
 } from '../src/vite/internal/ssg/static-component-scanner.ts';
-import { buildPageModuleFacts } from '../src/vite/internal/ssg/page-module-source.ts';
 import { createScanPass } from '../src/vite/internal/scan-pass.ts';
 import { createDirectScanSources } from '../src/vite/internal/scan-module-sources.ts';
 import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.ts';
@@ -280,89 +279,6 @@ test('scanStaticComponents reports the walk bound instead of shipping a partial 
   }
 });
 
-test('generic definePage imports retain their generated host pair and nested dependencies', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'oe-page-components-'));
-  try {
-    await write(root, 'package.json', JSON.stringify({ name: 'proof', type: 'module' }));
-    const routeSource = `import { definePage } from '@openelement/router';
-import Page from '../components/page.tsx';
-interface PageData { title: string; }
-export default definePage<PageData>(Page);`;
-    await write(root, 'app/routes/index.tsx', routeSource);
-    await write(
-      root,
-      'app/components/page.tsx',
-      `import './nested.tsx';
-export const openElement = ({ tag: 'x-page', root: 'shadow' });
-export default function Page() { return <x-nested></x-nested>; }`,
-    );
-    await write(
-      root,
-      'app/components/nested.tsx',
-      `export const openElement = ({ tag: 'x-nested', root: 'shadow' });
-export default function Nested() { return <span>nested</span>; }`,
-    );
-
-    const routesWithFacts = [
-      {
-        ...ROUTES[0],
-        pageModule: buildPageModuleFacts({
-          source: routeSource,
-          filePath: 'index.tsx',
-          definePage: true,
-          compiledElement: false,
-          functionPage: undefined,
-        }),
-      },
-    ] as RouteEntry[];
-    for (const routes of [ROUTES, routesWithFacts]) {
-      const { declarations } = await scanStaticComponents({
-        root,
-        routesDir: 'app/routes',
-        islandsDir: 'app/islands',
-        routes,
-        resolve: resolverFor(root),
-      });
-
-      expect(declarations).toMatchObject([
-        {
-          tagName: 'x-nested',
-          pageComponentDependency: true,
-          generatedHostExport: expect.any(String),
-        },
-        { tagName: 'x-page', pageComponent: true, generatedHostExport: expect.any(String) },
-      ]);
-      expect(declarations[0]).not.toHaveProperty('pageComponent');
-    }
-
-    // A plain RouteEntry has no saved page argument. Change the disk copy
-    // between discovery and classification without changing this pass.
-    const base = createDirectScanSources();
-    const pass = createScanPass(base);
-    await pass.readSource(join(root, 'app/routes/index.tsx'));
-    await write(
-      root,
-      'app/routes/index.tsx',
-      routeSource.replace('definePage<PageData>(Page)', 'definePage(() => null)'),
-    );
-    const classify = async (sources: typeof pass) => {
-      const { declarations } = await scanStaticComponents({
-        root,
-        routesDir: 'app/routes',
-        islandsDir: 'app/islands',
-        routes: ROUTES,
-        resolve: resolverFor(root),
-        sources,
-      });
-      return declarations.find((row) => row.tagName === 'x-page')?.pageComponent;
-    };
-    expect(await classify(pass)).toBe(true);
-    expect(await classify(createScanPass(base))).toBeUndefined();
-  } finally {
-    await rm(root, { recursive: true });
-  }
-});
-
 test('function page route graph admits nested static tags through aliases and commented side-effect imports', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-function-page-component-graph-'));
   try {
@@ -378,10 +294,9 @@ test('function page route graph admits nested static tags through aliases and co
         },
       }),
     );
-    const routeSource = `import { definePage } from '@openelement/router';
-import '#islands/lab.tsx'; // the page's declared light-root island
+    const routeSource = `import '#islands/lab.tsx'; // the page's declared light-root island
 export function FunctionPage() { return <x-lab></x-lab>; }
-export default definePage(FunctionPage);`;
+export default FunctionPage;`;
     await write(root, 'app/routes/index.tsx', routeSource);
     await write(
       root,
@@ -404,23 +319,11 @@ export default function Layout() { return <x-nested></x-nested>; }`,
 export default function Nested() { return <span>nested</span>; }`,
     );
 
-    const routesWithFacts = [
-      {
-        ...ROUTES[0],
-        pageModule: buildPageModuleFacts({
-          source: routeSource,
-          filePath: 'index.tsx',
-          definePage: true,
-          compiledElement: false,
-          functionPage: 'FunctionPage',
-        }),
-      },
-    ] as RouteEntry[];
     const { declarations } = await scanStaticComponents({
       root,
       routesDir: 'app/routes',
       islandsDir: 'app/islands',
-      routes: routesWithFacts,
+      routes: ROUTES,
       resolve: resolverFor(root),
     });
 

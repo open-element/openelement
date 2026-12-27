@@ -389,10 +389,7 @@ test('matrix · scan: two derived owners claiming one tag report the conflict an
   });
 });
 
-const ROUTE_MODULE = `import { definePage } from '@openelement/router';
-export default definePage({
-  render() { return null; },
-});
+const ROUTE_MODULE = `export default function Page() { return <main></main>; }
 `;
 
 test('matrix · scan: a buildStart scan failure is reported through the wrapper, with its cause', async () => {
@@ -688,17 +685,28 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
     appDir,
     'app/routes/index.tsx',
     [
-      "import { definePage } from '@openelement/router';",
-      "import MatrixPage from '../components/matrix-page.tsx';",
+      "import '../components/matrix-page.tsx';",
       '',
-      'export default definePage(MatrixPage, { head: { title: "matrix" } });',
+      'export const head = { title: "matrix" };',
+      '',
+      'export default function MatrixRoute() {',
+      '  return <matrix-page></matrix-page>;',
+      '}',
       '',
     ].join('\n'),
   );
 
   // Two equivalent files both define /about.
-  await write(appDir, 'app/routes/about.tsx', "export { default } from './index.tsx';");
-  await write(appDir, 'app/routes/about/index.tsx', "export { default } from '../index.tsx';");
+  await write(
+    appDir,
+    'app/routes/about.tsx',
+    'export default function About() { return <main>about</main>; }',
+  );
+  await write(
+    appDir,
+    'app/routes/about/index.tsx',
+    'export default function AboutIndex() { return <main>about index</main>; }',
+  );
 
   const build = await fixtureNode(
     appDir,

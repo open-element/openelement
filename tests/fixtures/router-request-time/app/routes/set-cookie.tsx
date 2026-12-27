@@ -1,11 +1,11 @@
 /**
- * /set-cookie — edge-case probe: an action that returns a raw `Response`
- * (bypassing the ADR-0121 channel contract) with a Set-Cookie header on the
- * request-time entry. Documents the framework's actual behavior on the
- * generated entry. v0.44: markup compiled in components/page-set-cookie.tsx.
+ * /set-cookie — edge-case probe: an action that returns a raw `Response` with a
+ * Set-Cookie header on the request-time entry.
  */
-import { definePage } from '@openelement/router';
-import SetCookiePage from '../components/page-set-cookie.tsx';
+import '../components/page-set-cookie.tsx';
+
+export const render = 'dynamic';
+export const head = { title: 'request-time fixture — set-cookie' };
 
 export function action(): Response {
   return new Response(null, {
@@ -17,7 +17,6 @@ export function action(): Response {
   });
 }
 
-export default definePage(SetCookiePage, {
-  renderIntent: { mode: 'dynamic' },
-  head: { title: 'request-time fixture — set-cookie' },
-});
+export default function SetCookieRoute() {
+  return <set-cookie></set-cookie>;
+}

@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import '../../site-ui/open-reading-shell.tsx';
 import '../../site-ui/open-section-frame.tsx';
 import '../../islands/open-page-rail.ts';
@@ -14,7 +14,12 @@ export function ReferenceProtocolPage(props: PackageReferencePageProps) {
   return <PackageReferencePage {...props} />;
 }
 
-export default definePage(ReferenceProtocolPage, {
-  head: ({ locale }) => packageReferenceHead('protocol', locale),
-  props: ({ locale }) => projectPackageReferenceProps('protocol', locale),
-});
+export const head = ({ locale }: PageProps) => packageReferenceHead('protocol', locale);
+
+const projectReferenceProtocolPageProps = ({ locale }: { locale: string }) =>
+  projectPackageReferenceProps('protocol', locale);
+
+export default function ReferenceProtocolPageRoute({ locale }: PageProps) {
+  const props = projectReferenceProtocolPageProps({ locale });
+  return <ReferenceProtocolPage {...props} />;
+}

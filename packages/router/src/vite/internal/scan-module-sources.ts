@@ -21,8 +21,8 @@ export interface ModuleScanSources {
   /**
    * The PASS-scoped syntax-only parse memo, when the caller owns a scan pass
    * (DUP-02): ONE TypeScript AST per (file, source, script kind) per pass for
-   * readers that cannot use the compiler semantics (the `definePage(...)`
-   * argument). Absent means "parse for yourself".
+   * readers that cannot use the compiler semantics (the page-definition
+   * argument read). Absent means "parse for yourself".
    */
   sourceFile?(file: string, source: string, kind?: ts.ScriptKind): ts.SourceFile;
 }

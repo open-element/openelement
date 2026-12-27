@@ -235,13 +235,12 @@ test('router bins: dev boots the framework dev server and serves the app', async
     await writeFile(
       join(dir, 'app', 'routes', 'index.tsx'),
       [
-        'import { definePage } from "@openelement/router";',
         '',
         'export function Page() {',
         '  return <main>oe dev fixture page</main>;',
         '}',
         '',
-        'export default definePage(Page);',
+        'export default Page;',
         '',
       ].join('\n'),
     );

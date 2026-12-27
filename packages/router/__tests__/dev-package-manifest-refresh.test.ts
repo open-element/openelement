@@ -45,13 +45,12 @@ function elementVersion(): string {
 }
 
 function routeSource(): string {
-  return `import { definePage } from '@openelement/router';
-
+  return `
 export function HomePage() {
   return <main id="manifest-refresh">package manifest refresh probe</main>;
 }
 
-export default definePage(HomePage);
+export default HomePage;
 `;
 }
 

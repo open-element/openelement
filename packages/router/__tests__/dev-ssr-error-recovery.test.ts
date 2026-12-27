@@ -161,10 +161,13 @@ export default function ProbeCard(props: { label: string }) {
 }
 `;
 
-const ROUTE_TSX = `import { definePage } from '@openelement/router';
-import HomePage from '../components/page-home.tsx';
+const ROUTE_TSX = `import '../components/page-home.tsx';
 
-export default definePage(HomePage, { renderIntent: { mode: 'dynamic' } });
+export const render = 'dynamic';
+
+export default function HomeRoute() {
+  return <home-page></home-page>;
+}
 `;
 
 function writeFixture(): void {

@@ -89,14 +89,14 @@ async function createServerOnlyFixture(authoredSheet: boolean): Promise<string> 
   await write(
     join(projectDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
       "import '../components/server-only-page.tsx';",
       '',
       'export function StyleOnlyPage() {',
       '  return <server-only-page></server-only-page>;',
       '}',
       '',
-      "export default definePage(StyleOnlyPage, { head: { title: 'Style-only build proof' } });",
+      `export const head = { title: 'Style-only build proof' };
+export default StyleOnlyPage;`,
       '',
     ].join('\n'),
   );

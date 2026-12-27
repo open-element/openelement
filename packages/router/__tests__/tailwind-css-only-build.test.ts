@@ -100,7 +100,6 @@ export default function AliasCard() {
   await write(
     join(appDirPath, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
       "import '../components/css-only-card.tsx';",
       "import '#components/alias-card.tsx';",
       '',
@@ -113,7 +112,8 @@ export default function AliasCard() {
       '  );',
       '}',
       '',
-      "export default definePage(CssOnlyPage, { head: { title: 'CSS-only Tailwind proof' } });",
+      `export const head = { title: 'CSS-only Tailwind proof' };
+export default CssOnlyPage;`,
       '',
     ].join('\n'),
   );

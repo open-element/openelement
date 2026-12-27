@@ -1,21 +1,18 @@
 /**
- * M11-2 generated page error consumer: the loader always throws and the page
- * declares an `error` projector, so the 500 boundary re-renders the generated
- * page host through the same root pair channel with error-projected props.
+ * M11-2 generated page error consumer: the loader always throws, so the runtime
+ * answers the 500 failure channel.
  */
-import { definePage } from '@openelement/router';
-import GeneratedPageBoomCard from '../islands/generated-page-boom.tsx';
+import '../islands/generated-page-boom.tsx';
+
+export const render = 'dynamic';
+export const head = { title: 'request-time fixture — generated boom' };
 
 export function loader(): never {
   throw new Error('generated-page-boom');
 }
 
-export default definePage(GeneratedPageBoomCard, {
-  renderIntent: { mode: 'dynamic' },
-  head: { title: 'request-time fixture — generated boom' },
-  props: () => ({ title: 'generated normal', note: 'not rendered' }),
-  error: () => ({
-    title: 'Generated page — error boundary',
-    note: 'error projector rendered',
-  }),
-});
+export default function GeneratedBoomRoute() {
+  return (
+    <generated-page-boom title="generated normal" note="not rendered"></generated-page-boom>
+  );
+}

@@ -120,29 +120,26 @@ function collectRoutes(): ArticleRoute[] {
 
 export function renderRouteModule(route: ArticleRoute): string {
   const source = `www/content/docs/${route.collection}/${route.slug}.md`;
-  // The server page compiler resolves an exported function declared in this module.
+  // The direct page: default-exported server function whose props are the
+  // request data (locale), with `head` as a named export.
   const pageComponentName = `${componentPrefix[route.collection]}${pascalCase(route.slug)}Page`;
   return `${generatedHeader} from ${source} - do not edit.
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import '../../site-ui/open-reading-shell.tsx';
 import '../../islands/open-page-rail.ts';
 import {
-  type ArticleViewProps,
   articlePageHead,
   projectArticleView,
 } from '../../site-ui/article-page-model.ts';
 import { ArticleRouteView } from '../../site-ui/article-route-view.tsx';
 
-export function ${pageComponentName}(props: ArticleViewProps) {
-  return <ArticleRouteView {...props} />;
-}
+export const head = ({ locale }: PageProps) =>
+  articlePageHead('${route.collection}', '${route.slug}', locale);
 
-export default definePage(${pageComponentName}, {
-  head: ({ locale }) => articlePageHead('${route.collection}', '${route.slug}', locale),
-  props({ locale }) {
-    return projectArticleView('${route.collection}', '${route.slug}', locale);
-  },
-});
+export default function ${pageComponentName}({ locale }: PageProps) {
+  const view = projectArticleView('${route.collection}', '${route.slug}', locale);
+  return <ArticleRouteView {...view} />;
+}
 `;
 }
 

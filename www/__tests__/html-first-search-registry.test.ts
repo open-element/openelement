@@ -8,7 +8,7 @@ import {
 
 test('the lookup query parameter is read from a GET location search', () => {
   expect(REGISTRY_QUERY_PARAM).toBe('q');
-  expect(registryQueryFromSearch('?q=definePage')).toBe('definePage');
+  expect(registryQueryFromSearch('?q=Form')).toBe('Form');
   expect(registryQueryFromSearch('?q=%20OEC9000%20&x=1')).toBe('OEC9000');
   expect(registryQueryFromSearch('?x=1')).toBe('');
   expect(registryQueryFromSearch('')).toBe('');

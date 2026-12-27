@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
 import { siteHref } from '#site-ui/site-url.ts';
@@ -513,58 +513,62 @@ export function PageDocs(props: {
   );
 }
 
-export default definePage(PageDocs, {
-  head({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = content[resolved];
-    return siteHead({
-      route: '/docs',
-      locale: resolved,
-      title: copy.headTitle,
-      description: copy.headDescription,
-    });
-  },
-  props({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const {
-      headTitle: title,
-      headDescription: _headDescription,
-      examples,
-      paths,
-      ...text
-    } = content[resolved];
-    const productSections = navSections.slice(1);
-    const taskPaths = paths.map((path, index) => {
-      const section = productSections[index];
-      return {
-        ...path,
-        id: pathIds[index],
-        title: resolved === 'zh' ? (section.sectionZh ?? section.section) : section.section,
-        href: siteHref(path.href, resolved),
-      };
-    });
+export const head = ({ locale }: PageProps) => {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = content[resolved];
+  return siteHead({
+    route: '/docs',
+    locale: resolved,
+    title: copy.headTitle,
+    description: copy.headDescription,
+  });
+};
+
+function projectPageDocsProps({ locale }: { locale: string }) {
+  const resolved = contentLocale(locale ?? 'en');
+  const {
+    headTitle: title,
+    headDescription: _headDescription,
+    examples,
+    paths,
+    ...text
+  } = content[resolved];
+  const productSections = navSections.slice(1);
+  const taskPaths = paths.map((path, index) => {
+    const section = productSections[index];
     return {
-      ...text,
-      title,
-      // Derived from release-state truth: "repository baseline" until the
-      // source line ships to @alpha, then the plain version (data/version.ts).
-      version: sourceLineStamp(resolved),
-      statusHref: siteHref('/changelog', resolved),
-      paths: taskPaths,
-      jumpLinks: taskPaths.map(({ id, title }) => ({ href: `#${id}`, title })),
-      startSteps: text.startSteps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
-      goals: text.goals.map((goal) => ({ ...goal, href: siteHref(goal.href, resolved) })),
-      // The Examples cards keep their repository links absolute (they leave the
-      // site) and localize only the related in-site doc route.
-      examples: examples.map((example) => ({
-        ...example,
-        docHref: siteHref(example.docHref, resolved),
-        // Keep localized labels on the row so the mapper needs no outer props.
-        fieldSource: text.fieldSource,
-        fieldRun: example.run.startsWith('npm create ') ? text.fieldRunStarter : text.fieldRun,
-        fieldDoc: text.fieldDoc,
-        fieldLimits: text.fieldLimits,
-      })),
+      ...path,
+      id: pathIds[index],
+      title: resolved === 'zh' ? (section.sectionZh ?? section.section) : section.section,
+      href: siteHref(path.href, resolved),
     };
-  },
-});
+  });
+  return {
+    ...text,
+    title,
+    // Derived from release-state truth: "repository baseline" until the
+    // source line ships to @alpha, then the plain version (data/version.ts).
+    version: sourceLineStamp(resolved),
+    statusHref: siteHref('/changelog', resolved),
+    paths: taskPaths,
+    jumpLinks: taskPaths.map(({ id, title }) => ({ href: `#${id}`, title })),
+    startSteps: text.startSteps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
+    goals: text.goals.map((goal) => ({ ...goal, href: siteHref(goal.href, resolved) })),
+    // The Examples cards keep their repository links absolute (they leave the
+    // site) and localize only the related in-site doc route.
+    examples: examples.map((example) => ({
+      ...example,
+      docHref: siteHref(example.docHref, resolved),
+      // Keep localized labels on the row so the mapper needs no outer props.
+      fieldSource: text.fieldSource,
+      fieldRun: example.run.startsWith('npm create ') ? text.fieldRunStarter : text.fieldRun,
+      fieldDoc: text.fieldDoc,
+      fieldLimits: text.fieldLimits,
+    })),
+  };
+}
+
+export default function PageDocsRoute({ locale }: PageProps) {
+  const props = projectPageDocsProps({ locale });
+  return <PageDocs {...props} />;
+}

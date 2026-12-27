@@ -138,11 +138,10 @@ export default function DevCssLightCard(props: { label: string }) {
 
 // Only the two islands own sheets.
 const INDEX_ROUTE = `import '../server.ts';
-import { definePage } from '@openelement/router';
 import '../islands/dev-css-card.tsx';
 import '../islands/dev-css-light-card.tsx';
 
-export const DevCssPage = () => {
+export default function DevCssPage() {
   const padding = 'p-6';
   return (
     <main id='dev-css-page' class={padding}>
@@ -154,7 +153,7 @@ export const DevCssPage = () => {
   );
 }
 
-export default definePage(DevCssPage, { head: { title: 'dev authored css fixture' } });
+export const head = { title: 'dev authored css fixture' };
 `;
 
 function writeFixture(): void {

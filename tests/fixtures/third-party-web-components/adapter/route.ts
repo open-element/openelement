@@ -1,5 +1,5 @@
 // Runs inside the disposable consumer. Only this placement opts into Lit SSR.
-import { definePage } from '@openelement/router';
+import { attachPageDescriptor } from '@openelement/router/internal/page';
 import { createPageHandler } from '@openelement/router/internal/document';
 
 const bytes = new TextEncoder();
@@ -54,7 +54,7 @@ export async function respond(
     return { response: new Response('Received ' + count), reason: null };
   }
   let reason: string | null = null;
-  const page = definePage(async (data: { count: number }) => {
+  const page = attachPageDescriptor(async (data: { count: number }) => {
     const result = await prepare(data.count, version, fault);
     reason = result.reason;
     // The isolated probe also exercises focus inside DSD before upgrade.

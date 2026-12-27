@@ -2,7 +2,7 @@
  * Server-side Web Awesome T2 DSD SSR helpers powered by `@openelement/router/lit`.
  *
  * Preloads the exact tree-shaken Web Awesome element definitions once at SSR
- * startup so synchronous `definePage({ props() })` functions can emit
+ * startup so synchronous page/props functions can emit
  * Declarative Shadow DOM with zero FOUC / CLS and selective client hydration
  * via `www/app/islands/wa-*.ts`.
  */

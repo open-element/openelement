@@ -94,7 +94,10 @@ test('openElement() head config reaches the generated entry document', async () 
   // The document title/lang are only rendered once at least one route exists.
   const code = await renderUmbrellaEntry({ head: { title: 'Test', lang: 'ja' } }, (tmp) => {
     mkdirSync(join(tmp, 'app', 'routes'), { recursive: true });
-    writeFileSync(join(tmp, 'app', 'routes', 'index.ts'), 'export default () => "<h1>Hello</h1>"');
+    writeFileSync(
+      join(tmp, 'app', 'routes', 'index.tsx'),
+      'export default function Page() { return <h1>Hello</h1>; }',
+    );
   });
   expect(code).toContain('"Test"');
   expect(code).toContain('"ja"');

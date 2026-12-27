@@ -102,10 +102,13 @@ async function buildFixture(): Promise<string> {
   await write(
     join(app, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofPage from '../components/proof-page.tsx';",
+      "import '../components/proof-page.tsx';",
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
+      "export const render = 'static';",
+      '',
+      'export default function ProofRoute() {',
+      '  return <proof-page></proof-page>;',
+      '}',
       '',
     ].join('\n'),
   );

@@ -51,7 +51,7 @@ summary: Locked 1.0.0-beta.3 specification; D1-D8 govern spec drafts, migration 
 | 编号 | 裁决项 | 最终锁定口径 |
 |---|---|---|
 | **D1** | 语法边界与“去方言” | **诚实划界**：纯工具函数、模块级函数与无状态逻辑不设限；组件体内涉及响应式状态的控制流受可验证子集硬约束（`OE-GRAMMAR-*`），绝不宣称“任意命令式 React 代码照单全收”。 |
-| **D2** | 逃生舱 API | **零兼容债，唯一 `defineElement`**：最终 Beta 3 彻底删除 `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline`，全仓第二层逃生舱唯一收口为 `defineElement(Comp, options)`。当前候选已删除 `defineIslandConfig`（纯对象 `export const openElement = { ... }` sidecar 取代）以及 `defineConfig`/`openPipeline`；`definePage` 因 generated-element page 尚无替代而保留到 Checkpoint 3。 |
+| **D2** | 逃生舱 API | **零兼容债，唯一 `defineElement`**：最终 Beta 3 彻底删除 `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline`，全仓第二层逃生舱唯一收口为 `defineElement(Comp, options)`。当前候选已删除全部四项：`defineIslandConfig` 由纯对象 `export const openElement = { ... }` sidecar 取代；`definePage` 作者 API 已删除，页面唯一作者形态是 direct function page（`export default function Page` + 命名 `head`/`render`/`loader`/`action`/`actions`/`staticPaths`/`middleware`），内部 transform 使用非作者的 `@openelement/router/internal/page` descriptor helper。 |
 | **D3** | 中间件位置 | **彻底删除嵌套 `routes/_middleware.ts`**：全仓统一为单一全局 `app/middleware.ts` + 路由文件显式导出 `export const middleware = [...]`。 |
 | **D4** | 静态页与中间件安全护栏 | **编译期拦截 + 响应头分离**：`render = 'static'` 路由若显式挂了 `middleware` 直接编译报错（提示切 `render = 'dynamic'`）；静态页安全头/CSP 在构建期分离输出为平台 `_headers` 或静态服务统一响应头，禁止安全基线静默失效。 |
 | **D5** | 表单渐进增强入口 | **`<Form>` 为唯一公开 API**：文档、类型与多动作编译校验全部围绕 `<Form>`；`data-open-enhance` 降级为内部渲染的 wire 属性。 |

@@ -115,7 +115,7 @@ type LayoutsConfig = Record<string, LayoutConfig | undefined>;
 /**
  * One route admitted by the scanner: URL `path`, source `filePath`, the
  * route `type`, the generated variable name (`varName`) the entry binds it to,
- * and the optional registration tag. {@link RouteEntry.definePage} and
+ * and the optional registration tag. {@link RouteEntry.pageDefinition} and
  * {@link RouteEntry.hasEnhancedForms} carry the two source-derived admission
  * facts the generated entries branch on.
  */
@@ -126,16 +126,15 @@ export interface RouteEntry {
   varName: string;
   tagName?: string;
   /**
-   * True when the route module's default export is a definePage() definition
-   * (#960 — registration decoupling). The generated entry
-   * registers the page class under the path-derived fallback tag and IGNORES
-   * the tagName export for registration: on a definePage route the export
-   * only names a content element. Plain element routes keep tagName as their
-   * registration tag.
+   * True when the route module's default export is the compiled direct-page
+   * definition (the transform lowered `export default function Page` to the
+   * internal page descriptor). The generated entry renders the page through
+   * its compiled function; a route `tagName` export never drives page
+   * registration.
    */
-  definePage?: boolean;
+  pageDefinition?: boolean;
   /**
-   * The server function component passed to `definePage(Component)`. The scanner
+   * The server function component the page definition names. The scanner
    * records a plain identifier only when this module declares and exports that
    * component. The generated entry renders it through the descriptor's compiled
    * render function without registering a custom element.

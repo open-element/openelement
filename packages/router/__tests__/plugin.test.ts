@@ -175,7 +175,10 @@ async function renderVirtualEntry(
 
 function writeRouteIndex(dir: string): void {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'index.ts'), 'export default () => "<h1>Hello</h1>"');
+  writeFileSync(
+    join(dir, 'index.tsx'),
+    'export default function Page() { return <h1>Hello</h1>; }',
+  );
 }
 
 function writeIsland(dir: string): void {
@@ -185,7 +188,7 @@ function writeIsland(dir: string): void {
 
 test('openPlugin: defaults routesDir to app/routes', async () => {
   const code = await renderVirtualEntry({}, (tmp) => writeRouteIndex(join(tmp, 'app', 'routes')));
-  expect(code).toContain('/app/routes/index.ts');
+  expect(code).toContain('/app/routes/index.tsx');
 });
 
 test('openPlugin: defaults islandsDir to app/islands', async () => {
@@ -197,7 +200,7 @@ test('openPlugin: respects custom routesDir', async () => {
   const code = await renderVirtualEntry({ routesDir: 'src/pages' }, (tmp) =>
     writeRouteIndex(join(tmp, 'src', 'pages')),
   );
-  expect(code).toContain('/src/pages/index.ts');
+  expect(code).toContain('/src/pages/index.tsx');
 });
 
 test('openPlugin: respects custom islandsDir', async () => {

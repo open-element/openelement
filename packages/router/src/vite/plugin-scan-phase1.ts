@@ -101,6 +101,8 @@ export async function scanRoutesAndStaticComponents(
   const identities = new Set(
     routes.filter((r) => !r.special).map((r) => r.path.replace(/:[a-zA-Z0-9_]+/g, ':param')),
   );
+  const adapterPageModuleIds = new Set<string>();
+  const adapterRouteModuleIds = new Set<string>();
   for (const adapter of adapters) {
     for (const declaration of (await adapter.virtualRoutes?.(context)) ?? []) {
       const path = declaration.path;
@@ -128,6 +130,12 @@ export async function scanRoutesAndStaticComponents(
       }
       const file = resolved.id;
       context.addWatchFile(file);
+      adapterRouteModuleIds.add(declaration.moduleId);
+      adapterRouteModuleIds.add(resolved.id);
+      if ((declaration.type ?? 'page') === 'page') {
+        adapterPageModuleIds.add(declaration.moduleId);
+        adapterPageModuleIds.add(resolved.id);
+      }
       const scanned = await scanRoutes(dirname(file), '', {
         onlyFile: basename(file),
         diagnostics: state.routeScanDiagnostics,
@@ -153,6 +161,12 @@ export async function scanRoutesAndStaticComponents(
       } as typeof source);
     }
   }
+  // Adapter virtual `type: 'page'` modules live outside `routesDir` (or behind
+  // `virtual:` ids), so `directPagePlugin` needs their ids to run the same
+  // direct-page/Form lowering as filesystem route modules in dev, SSG and
+  // client inline builds.
+  state.ctx.phase1.adapterPageModuleIds = [...adapterPageModuleIds];
+  state.ctx.phase1.adapterRouteModuleIds = [...adapterRouteModuleIds];
   // The route scan's Tier-2 degradation notes surface through the envelope
   // channel (#1612): reported, never silent, never fatal. Warnings print on
   // the build log; the advisory class (the normal no-tagName-export note)
@@ -186,6 +200,10 @@ export async function scanRoutesAndStaticComponents(
     islandsDir: state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
     routes,
     resolve,
+    ...(state.compilerProject === undefined
+      ? {}
+      : { projectCompiler: state.compilerProject.compileGeneratedElement }),
+    ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
     sources,
   });
   state.ctx.phase1.staticComponents = staticScan.declarations;

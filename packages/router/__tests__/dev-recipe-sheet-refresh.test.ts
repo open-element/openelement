@@ -74,7 +74,6 @@ const COMPONENT_MANIFEST = {
 
 /** The route page: only its JSX reference to the light island creates the link. */
 const INDEX_ROUTE = `/** @jsxImportSource @openelement/element */
-import { definePage } from '@openelement/router';
 
 export function IndexPage() {
   return (
@@ -84,7 +83,7 @@ export function IndexPage() {
   );
 }
 
-export default definePage(IndexPage);
+export default IndexPage;
 `;
 
 /** The composing LIGHT island: its only sheet comes from the recipe child. */

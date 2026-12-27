@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import type { TrustedHtml } from '@openelement/element';
 import '../islands/wa-button.ts';
 import { renderWaBadge, renderWaButton } from '../site-ui/web-awesome-ssr.ts';
@@ -490,108 +490,112 @@ export function RoadmapPage(props: {
   );
 }
 
-export default definePage(RoadmapPage, {
-  head({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = content[resolved];
-    return siteHead({
-      route: '/roadmap',
-      locale: resolved,
-      title: copy.headTitle,
-      description: copy.headDescription,
-    });
-  },
-  props({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const t = content[resolved];
-    const rows = entries[resolved].map((phase) => ({ ...phase, key: phase.theme }));
-    const listItems = (items: string[]): RoadmapListItem[] =>
-      items.map((value) => ({
-        key: value,
-        value,
-      }));
+export const head = ({ locale }: PageProps) => {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = content[resolved];
+  return siteHead({
+    route: '/roadmap',
+    locale: resolved,
+    title: copy.headTitle,
+    description: copy.headDescription,
+  });
+};
 
-    return {
-      metadata: {
-        breadcrumb: resolved === 'zh' ? '项目' : 'Project',
-        title: t.pageTitle,
-        lede: t.heroLede,
-      },
-      railItems: (JSON.parse(t.railItems) as Array<{ id: string; label: string }>).map((item) => ({
-        id: item.id,
-        href: `#${item.id}`,
-        label: item.label,
-        depth: '2',
-      })),
-      releaseLineIndex: t.releaseLineIndex,
-      releaseLineTitle: t.releaseLineTitle,
-      releaseLineCopy: t.releaseLineCopy,
-      freezeBadgeHtml: renderWaBadge(t.freezeBadge, {
-        variant: 'brand',
-        appearance: 'filled-outlined',
-        pill: true,
-      }),
-      nowTitle: t.nowTitle,
-      nowCopy: t.nowCopy,
-      registryLabel: t.registryLabel,
-      registryNote: Object.entries(PUBLISHED_LATEST)
-        .map(([name, version]) => `${name.replace('@openelement/', '')} ${version}`)
-        .join(' · '),
-      timelineAria: t.timelineAria,
-      rows,
-      designRuleTitle: t.designRuleTitle,
-      designRuleText: t.designRuleText,
-      boundaryIndex: t.boundaryIndex,
-      boundaryTitle: t.boundaryTitle,
-      boundaryCopy: t.boundaryCopy,
-      inProductTitle: t.inProductTitle,
-      inProductItems: listItems(t.inProductItems),
-      outScopeTitle: t.outScopeTitle,
-      outScopeItems: listItems(t.outScopeItems),
-      siteRuleTitle: t.siteRuleTitle,
-      siteRuleText: t.siteRuleText,
-      matrixIndex: t.matrixIndex,
-      matrixTitle: t.matrixTitle,
-      matrixCopy: t.matrixCopy,
-      shipLabel: t.shipLabel,
-      shipCopy: t.shipCopy,
-      proveLabel: t.proveLabel,
-      proveCopy: t.proveCopy,
-      freezeLabel: t.freezeLabel,
-      freezeCopy: t.freezeCopy,
-      visualIndex: t.visualIndex,
-      visualTitle: t.visualTitle,
-      visualCopy: t.visualCopy,
-      packageMatrixLabel: t.packageMatrixLabel,
-      packageGraphLabel: t.packageGraphLabel,
-      productBoundaryMeta: t.productBoundaryMeta,
-      releaseDisciplineLabel: t.releaseDisciplineLabel,
-      v10PostureMeta: t.v10PostureMeta,
-      noDriftLabel: t.noDriftLabel,
-      noDriftCopy: t.noDriftCopy,
-      noGhostsLabel: t.noGhostsLabel,
-      noGhostsCopy: t.noGhostsCopy,
-      noFogLabel: t.noFogLabel,
-      noFogCopy: t.noFogCopy,
-      architectureButtonHtml: renderWaButton(t.architecture, {
-        href: siteHref('/architecture', resolved),
-        variant: 'neutral',
-        appearance: 'outlined',
-        size: 'small',
-      }),
-      changelogButtonHtml: renderWaButton(t.changelog, {
-        href: siteHref('/changelog', resolved),
-        variant: 'neutral',
-        appearance: 'outlined',
-        size: 'small',
-      }),
-      deploymentButtonHtml: renderWaButton(t.deployment, {
-        href: siteHref('/guide/deployment', resolved),
-        variant: 'neutral',
-        appearance: 'outlined',
-        size: 'small',
-      }),
-      locale: resolved,
-    };
-  },
-});
+function projectRoadmapPageProps({ locale }: { locale: string }) {
+  const resolved = contentLocale(locale ?? 'en');
+  const t = content[resolved];
+  const rows = entries[resolved].map((phase) => ({ ...phase, key: phase.theme }));
+  const listItems = (items: string[]): RoadmapListItem[] =>
+    items.map((value) => ({
+      key: value,
+      value,
+    }));
+
+  return {
+    metadata: {
+      breadcrumb: resolved === 'zh' ? '项目' : 'Project',
+      title: t.pageTitle,
+      lede: t.heroLede,
+    },
+    railItems: (JSON.parse(t.railItems) as Array<{ id: string; label: string }>).map((item) => ({
+      id: item.id,
+      href: `#${item.id}`,
+      label: item.label,
+      depth: '2',
+    })),
+    releaseLineIndex: t.releaseLineIndex,
+    releaseLineTitle: t.releaseLineTitle,
+    releaseLineCopy: t.releaseLineCopy,
+    freezeBadgeHtml: renderWaBadge(t.freezeBadge, {
+      variant: 'brand',
+      appearance: 'filled-outlined',
+      pill: true,
+    }),
+    nowTitle: t.nowTitle,
+    nowCopy: t.nowCopy,
+    registryLabel: t.registryLabel,
+    registryNote: Object.entries(PUBLISHED_LATEST)
+      .map(([name, version]) => `${name.replace('@openelement/', '')} ${version}`)
+      .join(' · '),
+    timelineAria: t.timelineAria,
+    rows,
+    designRuleTitle: t.designRuleTitle,
+    designRuleText: t.designRuleText,
+    boundaryIndex: t.boundaryIndex,
+    boundaryTitle: t.boundaryTitle,
+    boundaryCopy: t.boundaryCopy,
+    inProductTitle: t.inProductTitle,
+    inProductItems: listItems(t.inProductItems),
+    outScopeTitle: t.outScopeTitle,
+    outScopeItems: listItems(t.outScopeItems),
+    siteRuleTitle: t.siteRuleTitle,
+    siteRuleText: t.siteRuleText,
+    matrixIndex: t.matrixIndex,
+    matrixTitle: t.matrixTitle,
+    matrixCopy: t.matrixCopy,
+    shipLabel: t.shipLabel,
+    shipCopy: t.shipCopy,
+    proveLabel: t.proveLabel,
+    proveCopy: t.proveCopy,
+    freezeLabel: t.freezeLabel,
+    freezeCopy: t.freezeCopy,
+    visualIndex: t.visualIndex,
+    visualTitle: t.visualTitle,
+    visualCopy: t.visualCopy,
+    packageMatrixLabel: t.packageMatrixLabel,
+    packageGraphLabel: t.packageGraphLabel,
+    productBoundaryMeta: t.productBoundaryMeta,
+    releaseDisciplineLabel: t.releaseDisciplineLabel,
+    v10PostureMeta: t.v10PostureMeta,
+    noDriftLabel: t.noDriftLabel,
+    noDriftCopy: t.noDriftCopy,
+    noGhostsLabel: t.noGhostsLabel,
+    noGhostsCopy: t.noGhostsCopy,
+    noFogLabel: t.noFogLabel,
+    noFogCopy: t.noFogCopy,
+    architectureButtonHtml: renderWaButton(t.architecture, {
+      href: siteHref('/architecture', resolved),
+      variant: 'neutral',
+      appearance: 'outlined',
+      size: 'small',
+    }),
+    changelogButtonHtml: renderWaButton(t.changelog, {
+      href: siteHref('/changelog', resolved),
+      variant: 'neutral',
+      appearance: 'outlined',
+      size: 'small',
+    }),
+    deploymentButtonHtml: renderWaButton(t.deployment, {
+      href: siteHref('/guide/deployment', resolved),
+      variant: 'neutral',
+      appearance: 'outlined',
+      size: 'small',
+    }),
+    locale: resolved,
+  };
+}
+
+export default function RoadmapPageRoute({ locale }: PageProps) {
+  const props = projectRoadmapPageProps({ locale });
+  return <RoadmapPage {...props} />;
+}

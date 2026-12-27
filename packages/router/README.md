@@ -24,32 +24,32 @@ The generated runtime ABI is intentionally **internal**, not author API:
 deployment hosts, and tooling. Applications import only the author entries
 listed above.
 
-Author pages and islands as JSX or TSX function components. A server function
-page exports its component and passes it to `definePage()` in the route
-module. Use the exported name as the first argument. An inline function
-inside `definePage(...)` has no generated server renderer. Router prerenders
-this page by default.
+Author pages and islands as JSX or TSX function components. A route module
+default-exports its page function and declares optional named exports
+(`head`, `render`, `loader`, `action`, `actions`, `staticPaths`, `middleware`).
+Router prerenders the page by default; set `export const render = 'dynamic'`
+for a per-request page. There is no public page-definition factory — the build
+lowers direct pages internally.
 
 ```tsx
 // app/routes/index.tsx
-import { definePage } from '@openelement/router';
+export const head = { title: 'Home' };
 
-export function HomePage() {
+export default function HomePage() {
   return (
     <main>
       <h1>Hello OpenElement</h1>
     </main>
   );
 }
-
-export default definePage(HomePage, { head: { title: 'Home' } });
 ```
 
-For an interactive island, default-export its function and declare the tag,
-root and behavior in a plain `openElement` sidecar object. An interactive page
-root can also use a compiled shadow component imported from outside the route
-module. See [Routing and data](https://openelement.org/guide/routing-and-data/)
-for both page forms.
+The page function receives `PageProps` (`data`, `actionData`, `params`,
+`locale`). For an interactive island, default-export its function and declare
+the tag, root and behavior in a plain `openElement` sidecar object. A direct
+page composes that island by its registered tag. See
+[Routing and data](https://openelement.org/guide/routing-and-data/) for both
+forms.
 
 Use the Vite facade from `@openelement/router/vite` in `vite.config.ts`:
 
@@ -226,15 +226,15 @@ alone. Native component applications also install Element and Compiler.
 ## Authoring API
 
 ```tsx
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 ```
 
-- `definePage(PageComponent, { route?, head?, renderIntent?, props?, error? })`
-  attaches the page descriptor to a page component (a default-exported function
-  component beside its `openElement` sidecar, or a server function page's
-  own component). The component owns the render program; the descriptor carries
-  metadata plus the optional `props`/`error` projectors (pure context → props
-  mappings) — there is no render function field and no render-scope data hooks.
+- Direct pages: default-export the page function and use named exports — `head`
+  (a `PageHead` object or `({ locale }) => PageHead`), `render` (`'static'` |
+  `'dynamic'`), `loader`, `action` or `actions`, `staticPaths`, and
+  `middleware`. There is no public page-definition factory and no render-scope
+  data hooks; the component reads `data`, `actionData`, `params` and `locale`
+  from its `PageProps`.
 - `export const openElement = { tag?, root?, properties?, ssr?, dsd?, hydrate? }`
   is the plain sidecar object declaring the component's element facts for
   compiler admission and adapter scanning: the custom-element tag, its root,
@@ -398,8 +398,9 @@ serving call it as `serve(request, env, platform)`.
 
 ### HTML pages and forms
 
-For managed page rendering, pass a `definePage` function to
-`createPageHandler` from `@openelement/router/internal/document`. It returns the
+For managed page rendering, pass a page function with the internal page
+descriptor from `@openelement/router/internal/page` to `createPageHandler`
+from `@openelement/router/internal/document`. It returns the
 framework-neutral `HttpHandler` `(request, route) => Response`: register it on
 a plain WinterCG host (for example with `createRouteMiddleware`), or wrap it
 with `toHonoHandler` for a Hono route. The loader can return data or a complete
@@ -413,15 +414,16 @@ page runtime and hosts that assemble the same seams.
 
 ```ts
 import { Hono } from 'hono';
-import { definePage } from '@openelement/router';
+import { attachPageDescriptor } from '@openelement/router/internal/page';
 import { createPageHandler } from '@openelement/router/internal/document';
 import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
 import editUrl from './edit.ts?url';
 import { renderDocument } from './document.ts';
 
-const editPage = definePage((props: { quantity: number }) => String(props.quantity), {
-  head: { title: 'Edit quote' },
-});
+const editPage = attachPageDescriptor(
+  (props: { quantity: number }) => String(props.quantity),
+  { head: { title: 'Edit quote' } },
+);
 
 const edit = createPageHandler(editPage, {
   client: editUrl,
@@ -625,10 +627,10 @@ plugin, Hono app or Native renderer: the page handler is framework-neutral and
 the optional thin WinterCG route middleware hosts it.
 
 ```js
-import { definePage } from '@openelement/router';
+import { attachPageDescriptor } from '@openelement/router/internal/page';
 import { createPageHandler } from '@openelement/router/internal/document';
 import { createRouteMiddleware } from '@openelement/router/http';
-const page = definePage(() => '<main><h1>Quotes</h1>', {});
+const page = attachPageDescriptor(() => '<main><h1>Quotes</h1>');
 const get = createPageHandler(page, {
   render(first) {
     const bytes = new TextEncoder();
@@ -669,7 +671,7 @@ The build's `prerender` list alone does not schedule regeneration.
 
 - Environment: `Browser`
 - Entry: `@openelement/router`
-- Symbols: `fail`, `definePage`, `data-open-region`
+- Symbols: `fail`, `data-open-region`
 
 Give each repeated shadow host a unique, stable id. Put the form and its
 error message inside the same named region in that shadow tree. Use

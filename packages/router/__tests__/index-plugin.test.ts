@@ -48,11 +48,14 @@ test('openElement forwards custom route and island directories to the SSR entry'
   );
   mkdirSync(join(root, 'pages'));
   mkdirSync(join(root, 'widgets'));
-  writeFileSync(join(root, 'pages/index.ts'), 'export default () => "<h1>Hello</h1>"');
+  writeFileSync(
+    join(root, 'pages/index.tsx'),
+    'export default function Page() { return <h1>Hello</h1>; }',
+  );
   writeFileSync(join(root, 'widgets/open-counter.ts'), 'export const tagName = "open-counter"');
   await scan();
   const code = load();
-  expect(code).toContain('/pages/index.ts');
+  expect(code).toContain('/pages/index.tsx');
   expect(code).toContain('/widgets/open-counter.ts');
 });
 
@@ -66,7 +69,10 @@ test('the SSR entry escapes stylesheet and script URLs from structured injection
     }),
   );
   mkdirSync(join(root, 'app/routes'), { recursive: true });
-  writeFileSync(join(root, 'app/routes/index.ts'), 'export default () => "<h1>Hello</h1>"');
+  writeFileSync(
+    join(root, 'app/routes/index.tsx'),
+    'export default function Page() { return <h1>Hello</h1>; }',
+  );
   await scan();
   const code = load();
   expect(code).toContain('/app.css?v=1&amp;x&lt;&quot;test&quot;&gt;');

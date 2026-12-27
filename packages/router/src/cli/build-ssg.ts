@@ -1,4 +1,4 @@
-import { directPagePlugin } from '../vite/internal/page-source.ts';
+import { adapterPageMatcher, directPagePlugin } from '../vite/internal/page-source.ts';
 /**
  * @openelement/router - CLI: SSG Build
  *
@@ -234,6 +234,11 @@ async function buildSSG(
         directPagePlugin(
           () => root,
           () => ctx.phase3.routesDir,
+          {
+            // Adapter virtual page modules live outside routesDir: lower them
+            // with the same direct-page transform the phase-1 scan applied.
+            isAdapterPage: adapterPageMatcher(ctx.phase1.adapterPageModuleIds),
+          },
         ),
         // The component stylesheet URLs (alpha15 S lane): the generated entry
         // imports this module, which hands the emitted asset addresses to the

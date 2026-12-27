@@ -12,7 +12,7 @@ import { resetWarnOnceForTests } from '../../element/src/internal/core/logger.ts
 import type { RouteEntry } from '@openelement/protocol/framework';
 import { basicRoutes, withSpecialRoutes } from './entry-renderer-testlib.ts';
 
-test('renderEntry: definePage descriptor feeds load and metadata wiring', () => {
+test('renderEntry: internal page descriptor feeds load and metadata wiring', () => {
   const desc = buildEntryDescriptor(basicRoutes, { ssg: true });
   const code = renderEntry(desc);
 

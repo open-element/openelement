@@ -67,8 +67,7 @@ export async function linkRouterPackages(root: string): Promise<void> {
   }
 }
 
-export const PAGE_SOURCE = `import { definePage } from '@openelement/router';
-
+export const PAGE_SOURCE = `
 export function ProbeHome() {
   return (
     <main>
@@ -78,7 +77,8 @@ export function ProbeHome() {
   );
 }
 
-export default definePage(ProbeHome, { head: { title: 'module graph probe' } });
+export const head = { title: 'module graph probe' };
+export default ProbeHome;
 `;
 
 export const ISLAND_HELPER = `import { renderToString } from '@openelement/element';

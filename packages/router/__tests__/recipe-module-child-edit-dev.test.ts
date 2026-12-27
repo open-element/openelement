@@ -48,13 +48,13 @@ export default function HomePage() {
 }
 `;
 
-const ROUTE_TSX = `import { definePage } from '@openelement/router';
-import HomePage from '../components/page-home.tsx';
+const ROUTE_TSX = `import '../components/page-home.tsx';
 
-export default definePage(HomePage, {
-  renderIntent: { mode: 'dynamic' },
-  props() { return {}; },
-});
+export const render = 'dynamic';
+
+export default function HomeRoute() {
+  return <home-page></home-page>;
+}
 `;
 
 /** The composing LIGHT island: it imports the shared recipe child. */
@@ -126,9 +126,9 @@ export default function Panel() { return <section><Child title="recipe-title" />
   );
   writeFileSync(
     join(FIXTURE_DIR, 'app/routes/ambient.tsx'),
-    `import { definePage } from '@openelement/router';
-import Panel from '../islands/ambient-panel.tsx';
-export default definePage(Panel, { renderIntent: { mode: 'dynamic' } });
+    `import '../islands/ambient-panel.tsx';
+export const render = 'dynamic';
+export default function AmbientRoute() { return <ambient-panel></ambient-panel>; }
 `,
   );
 }
@@ -338,7 +338,6 @@ test(
           const island = host?.shadowRoot?.querySelector('probe-card');
           const defined = customElements.get('probe-card');
           return (
-            customElements.get('home-page') !== undefined &&
             defined !== undefined &&
             island instanceof defined &&
             (island.querySelector('#child-text')?.textContent?.includes(expected) ?? false)

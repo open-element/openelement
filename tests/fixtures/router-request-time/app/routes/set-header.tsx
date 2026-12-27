@@ -1,23 +1,23 @@
 /**
  * /set-header — ADR-0129 response-header channel: the loader and the action
  * append to context.responseHeaders and the generated entry merges the
- * channel into every response of the request (render, redirect, re-render),
- * with protocol headers winning on conflict. v0.44: markup compiled in
- * components/page-set-header.tsx.
+ * channel into every response of the request.
  */
 import {
-  definePage,
   fail,
-  type OpenElementActionFailure,
-  type PagePropsContext,
   redirect,
+  type OpenElementActionFailure,
+  type PageProps,
 } from '@openelement/router';
 import { parse as parseCookie } from 'hono/utils/cookie';
-import SetHeaderPage from '../components/page-set-header.tsx';
+import '../components/page-set-header.tsx';
 
 interface ChannelActionData {
   error?: string;
 }
+
+export const render = 'dynamic';
+export const head = { title: 'request-time fixture — set-header' };
 
 export function action(ctx: {
   formData: FormData;
@@ -42,20 +42,19 @@ export function loader(ctx: {
   ctx.responseHeaders.append('x-oe-channel', 'loader-render');
   // Protocol headers always win: this must NOT override no-store.
   ctx.responseHeaders.append('cache-control', 'public, max-age=3600');
+  const done = new URL(ctx.request.url).searchParams.get('done') ?? '';
   const token = ctx.env?.REQUEST_TIME_PROOF_TOKEN;
   if (token && ctx.request.headers.get('authorization') === `Bearer ${token}`) {
-    return { identity: 'bearer' };
+    return { identity: 'bearer', done };
   }
   const session = parseCookie(ctx.request.headers.get('cookie') ?? '').oe_session;
-  return { identity: session === 'stub-ok' ? 'session' : 'anonymous' };
+  return { identity: session === 'stub-ok' ? 'session' : 'anonymous', done };
 }
 
-export default definePage(SetHeaderPage, {
-  renderIntent: { mode: 'dynamic' },
-  props(context: PagePropsContext<{ identity: string }>) {
-    const done = context.request
-      ? new URL(context.request.url).searchParams.get('done')
-      : undefined;
-    return { doneText: `done=${done ?? ''}`, identity: context.data?.identity ?? 'anonymous' };
-  },
-});
+export default function SetHeaderRoute({ data }: PageProps<typeof loader, typeof action>) {
+  const doneText = `done=${data!.done}`;
+  const identity = data!.identity;
+  return (
+    <set-header doneText={doneText} identity={identity}></set-header>
+  );
+}

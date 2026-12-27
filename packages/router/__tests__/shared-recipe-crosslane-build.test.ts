@@ -16,19 +16,12 @@ const { createApp, cleanup } = createBuildFixture('oe-crosslane-shared-proof');
 afterAll(cleanup, 30_000);
 
 /** A server-function page that still uses an unsupported server-lane shape. */
-const SERVER_SPREAD_ROUTE = `import { definePage } from '@openelement/router';
+const SERVER_SPREAD_ROUTE = `export const render = 'dynamic';
 
-export function SpreadPage() {
+export default function SpreadPage() {
   const frameAttrs = { id: 'spread-frame', 'data-kind': 'page' };
   return <div {...frameAttrs}>server-function page</div>;
 }
-
-export default definePage(SpreadPage, {
-  renderIntent: { mode: 'dynamic' },
-  props() {
-    return {};
-  },
-});
 `;
 
 test('an unbounded generic server route reports its authored Phase 2 diagnostic once', async () => {
@@ -63,11 +56,15 @@ test('a missing project declaration rejects the cross-file typed recipe spread',
   const report = result.output.split('\n').find((line) => line.startsWith('{"format":'));
   expect(report, result.output).toBeDefined();
   const diagnostics = JSON.parse(report!).diagnostics as Array<{ code: string }>;
-  expect(
-    diagnostics.filter(({ code }) => code === 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED'),
-  ).toEqual([
-    expect.objectContaining({ file: 'app/islands/probe-recipe.tsx', line: 5, column: 19 }),
-  ]);
+  expect(diagnostics).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        code: 'OEC9032',
+        file: 'app/components/crosslane-typed/child.tsx',
+        message: expect.stringContaining('cannot resolve the props type "ChildProps"'),
+      }),
+    ]),
+  );
   expect(result.output).not.toContain('[3/3]');
 });
 
@@ -106,17 +103,14 @@ test('a block arrow and a composed server quote typecheck and render without a c
   const authored = join(root, 'app/routes/index.tsx');
   await write(
     authored,
-    `import { definePage } from '@openelement/router';
-export const Page = (props: { visible: boolean; text: boolean; model: { title: string; body: string } }) => {
-  const model = props.model;
+    `export default function Page() {
+  const visible = true;
+  const text = false;
+  const model = { title: ' <quote> ', body: '<order>' };
   const label = model.title.trim();
-  if (props.text) return label;
-  return props.visible ? <main title={label}>{model.body}</main> : label;
-};
-export default definePage(Page, {
-  renderIntent: { mode: 'static' },
-  props: () => ({ visible: true, text: false, model: { title: ' <quote> ', body: '<order>' } }),
-});
+  if (text) return label;
+  return visible ? <main title={label}>{model.body}</main> : label;
+}
 `,
   );
   const terms = join(root, 'app/components/terms.tsx');
@@ -142,17 +136,16 @@ export function calculate(price: number, quantity: number): number {
   await write(
     route,
     `
-import { definePage } from '@openelement/router';
 import Terms from '../components/terms.tsx';
 import { calculate, unitPrice } from '../quote.ts';
 
 export function loader() { return { product: 'Notebook', price: unitPrice, quantity: 1 }; }
-export function Page(props: { product: string; price: number; quantity: number }) {
+export default function Page() {
+  const props = { product: 'Notebook', price: unitPrice, quantity: 1 };
   if (props.quantity < 1) return <main><h1>Invalid quote</h1></main>;
   const total = calculate(props.price, props.quantity);
-  return <main><h1>Read-only quote</h1><p>{props.product}</p><p>Total: {total}</p><Terms product={props.product} /></main>;
+  return <main><h1>Read-only quote</h1><p>{props.product}</p><p>Total: {total}</p><Terms product="Notebook" /></main>;
 }
-export default definePage(Page);
 `,
   );
   const program = ts.createProgram([authored, terms, quote, route], {

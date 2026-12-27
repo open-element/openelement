@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import '../../islands/open-counter.tsx';
 import '../../islands/open-copy-button.ts';
@@ -486,63 +486,67 @@ export function PageHome(props: {
   );
 }
 
-export default definePage(PageHome, {
-  head({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = homeContent[resolved];
-    return siteHead({
-      route: '/',
+export const head = ({ locale }: PageProps) => {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = homeContent[resolved];
+  return siteHead({
+    route: '/',
+    locale: resolved,
+    title: copy.headTitle,
+    description: copy.headDescription,
+  });
+};
+
+function projectPageHomeProps({ locale }: { locale: string }) {
+  const resolved = contentLocale(locale ?? 'en');
+  const { headTitle: _headTitle, steps, ...copy } = homeContent[resolved];
+  const hydrationValue = homeKilobytes(HOME_COUNTER_FIGURE.rawBytes);
+  const sourceLineCount = (homeHeroCodeHtml.match(/class="line"/g) ?? []).length;
+  const homeMetrics = perfBaseline.routes['/'];
+  const labValue = `${(homeMetrics.lcpMs / 1000).toFixed(2)}s · ${homeMetrics.inpMs}ms`;
+  return {
+    copy,
+    steps: steps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
+    code: trustedHtml(homeHeroCodeHtml),
+    waBadgeHtml: renderWaBadge(copy.showcaseWaBadge, {
+      variant: 'brand',
+      appearance: 'filled-outlined',
+      pill: true,
+    }),
+    waCalloutHtml: renderWaCallout(copy.showcaseWaCallout, {
+      variant: 'brand',
+      appearance: 'outlined',
+      size: 'small',
+    }),
+    meta: {
+      brand: BRAND,
+      origin: SITE_ORIGIN,
+      homeUrl: SITE_ORIGIN + siteHref('/', resolved),
       locale: resolved,
-      title: copy.headTitle,
-      description: copy.headDescription,
-    });
-  },
-  props({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const { headTitle: _headTitle, steps, ...copy } = homeContent[resolved];
-    const hydrationValue = homeKilobytes(HOME_COUNTER_FIGURE.rawBytes);
-    const sourceLineCount = (homeHeroCodeHtml.match(/class="line"/g) ?? []).length;
-    const homeMetrics = perfBaseline.routes['/'];
-    const labValue = `${(homeMetrics.lcpMs / 1000).toFixed(2)}s · ${homeMetrics.inpMs}ms`;
-    return {
-      copy,
-      steps: steps.map((step) => ({ ...step, href: siteHref(step.href, resolved) })),
-      code: trustedHtml(homeHeroCodeHtml),
-      waBadgeHtml: renderWaBadge(copy.showcaseWaBadge, {
-        variant: 'brand',
-        appearance: 'filled-outlined',
-        pill: true,
-      }),
-      waCalloutHtml: renderWaCallout(copy.showcaseWaCallout, {
-        variant: 'brand',
-        appearance: 'outlined',
-        size: 'small',
-      }),
-      meta: {
-        brand: BRAND,
-        origin: SITE_ORIGIN,
-        homeUrl: SITE_ORIGIN + siteHref('/', resolved),
-        locale: resolved,
-        version: OPENELEMENT_VERSION,
-        command: installCommand,
-        hydrationValue,
-        hydrationNote: `${homeKilobytes(HOME_COUNTER_FIGURE.gzipBytes)} (${DOC_FIGURE_GZIP_COMMAND}) ${copy.evidenceHydrationNote}`,
-        labValue,
-        sourceCue: `${copy.sourceView} · ${sourceLineCount} ${resolved === 'zh' ? '行' : 'lines'}`,
-      },
-      hrefs: {
-        glossIsland: siteHref('/guide/islands-and-ssr', resolved),
-        glossDsd: siteHref('/architecture/dsd', resolved),
-        glossHydration: siteHref('/guide/islands-and-ssr', resolved),
-        comparison: siteHref('/architecture', resolved),
-        litInterop: siteHref('/guide/lit-and-interop', resolved),
-        start: siteHref('/guide/getting-started', resolved),
-        docs: siteHref('/docs', resolved),
-        reference: siteHref('/reference', resolved),
-        deployment: siteHref('/guide/deployment', resolved),
-        changelog: siteHref('/changelog', resolved),
-        releaseNotes: `${REPOSITORY_URL}/releases`,
-      },
-    };
-  },
-});
+      version: OPENELEMENT_VERSION,
+      command: installCommand,
+      hydrationValue,
+      hydrationNote: `${homeKilobytes(HOME_COUNTER_FIGURE.gzipBytes)} (${DOC_FIGURE_GZIP_COMMAND}) ${copy.evidenceHydrationNote}`,
+      labValue,
+      sourceCue: `${copy.sourceView} · ${sourceLineCount} ${resolved === 'zh' ? '行' : 'lines'}`,
+    },
+    hrefs: {
+      glossIsland: siteHref('/guide/islands-and-ssr', resolved),
+      glossDsd: siteHref('/architecture/dsd', resolved),
+      glossHydration: siteHref('/guide/islands-and-ssr', resolved),
+      comparison: siteHref('/architecture', resolved),
+      litInterop: siteHref('/guide/lit-and-interop', resolved),
+      start: siteHref('/guide/getting-started', resolved),
+      docs: siteHref('/docs', resolved),
+      reference: siteHref('/reference', resolved),
+      deployment: siteHref('/guide/deployment', resolved),
+      changelog: siteHref('/changelog', resolved),
+      releaseNotes: `${REPOSITORY_URL}/releases`,
+    },
+  };
+}
+
+export default function PageHomeRoute({ locale }: PageProps) {
+  const props = projectPageHomeProps({ locale });
+  return <PageHome {...props} />;
+}

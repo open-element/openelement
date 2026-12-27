@@ -70,13 +70,13 @@ export default defineConfig({
 });
 `,
     'app/routes/index.tsx': `
-import { definePage } from '@openelement/router';
 
 export function HomePage() {
   return <main><h1 id="home">publish record fixture</h1></main>;
 }
 
-export default definePage(HomePage, { head: { title: 'publish record fixture' } });
+export const head = { title: 'publish record fixture' };
+export default HomePage;
 `,
   };
   for (const [name, bytes] of Object.entries(files)) {
@@ -92,15 +92,13 @@ async function breakPage(root: string): Promise<void> {
   await writeFile(
     join(root, 'app/routes/index.tsx'),
     `
-import { definePage } from '@openelement/router';
 
 export function HomePage() {
   return <main>broken</main>;
 }
 
-export default definePage(HomePage, {
-  head: () => { throw new Error('audit S5-01 render failure'); },
-});
+export const head = () => { throw new Error('audit S5-01 render failure'); };
+export default HomePage;
 `,
   );
 }
@@ -109,13 +107,13 @@ async function restorePage(root: string): Promise<void> {
   await writeFile(
     join(root, 'app/routes/index.tsx'),
     `
-import { definePage } from '@openelement/router';
 
 export function HomePage() {
   return <main><h1 id="home">publish record fixture</h1></main>;
 }
 
-export default definePage(HomePage, { head: { title: 'publish record fixture' } });
+export const head = { title: 'publish record fixture' };
+export default HomePage;
 `,
   );
 }

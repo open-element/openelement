@@ -5,6 +5,8 @@ import { isAbsolute, relative, resolve } from 'pathe';
 import type { RouteEntry } from '../../framework.ts';
 import type { StaticComponentDecl } from '@openelement/protocol/ssg';
 import { normalizeSeparators } from '@openelement/element/internal/build-utils';
+import { stableModuleId } from '@openelement/compiler';
+import type { CompilerProject } from '../compiler-project.ts';
 import {
   readComponentDeclaration,
   sidecarSourceFile,
@@ -58,6 +60,10 @@ export interface ScanStaticComponentsOptions {
    */
   maxModules?: number;
   sources?: ModuleScanSources;
+  /** Compiler project for imported-props-type resolution (the generated-element lane's TS host). */
+  projectCompiler?: CompilerProject['compileGeneratedElement'];
+  /** Workspace anchor for the stable module id the declared-tag scan keys by. */
+  workspaceRoot?: string;
 }
 
 /** What one static-component scan produced, including what it could not. */
@@ -99,10 +105,23 @@ export interface StaticComponentScanResult {
  * discovery for the whole app, and the transform remains the authoritative
  * reporter of the authored diagnostic.
  */
-function generatedHostExportFor(source: string, file: string, tagName: string): string | undefined {
+function generatedHostExportFor(
+  source: string,
+  file: string,
+  tagName: string,
+  options: {
+    readonly root: string;
+    readonly workspaceRoot?: string;
+    readonly projectCompiler?: CompilerProject['compileGeneratedElement'];
+  },
+): string | undefined {
   const identity = resolveGeneratedElementHost({
     source,
-    moduleId: file,
+    project:
+      options.projectCompiler === undefined
+        ? undefined
+        : { file, compile: options.projectCompiler },
+    moduleId: stableModuleId(file, options.root, options.workspaceRoot),
     filePath: file,
     root: undefined,
     site: { tag: tagName },
@@ -202,8 +221,9 @@ function pageModuleStyleDeclaration(
 }
 
 /**
- * The component specifier one page route names in its `definePage(...)` call, or
- * undefined when the route's page definition does not name a local module.
+ * The component specifier one page route names in its internal page-definition
+ * call, or undefined when the route's page definition does not name a local
+ * module (direct pages always name the local function they declare).
  *
  * Deliberately minimal: this asks for the FIRST argument's import specifier and
  * nothing else. Whether the module is a generated component is decided later by
@@ -215,7 +235,7 @@ async function readPageComponentSpecifier(
   routeFile: string,
   sources: ModuleScanSources,
 ): Promise<{ readonly specifier: string } | undefined> {
-  // The route scan already parsed the exact `definePage<Data>(Page)` argument
+  // The route scan already parsed the exact page-definition first argument
   // and carries its import binding here. Reuse that fact so this reachability
   // walk cannot disagree with the page classifier about generic calls or the
   // imported module path.
@@ -226,7 +246,7 @@ async function readPageComponentSpecifier(
     // RouteEntry. Keep that input working through the same TypeScript parser
     // that owns the route-scan fact; do not maintain a second call-shape regex.
     const source = await readScannedSource(sources, routeFile).catch(() => undefined);
-    if (source === undefined || !sources.analyzeRouterModule(source, routeFile).definePage)
+    if (source === undefined || !sources.analyzeRouterModule(source, routeFile).pageDefinition)
       return undefined;
     argument = readPageArgument(
       source,
@@ -270,9 +290,10 @@ export async function scanStaticComponents(
   const byTag = new Map<string, StaticComponentDecl>();
   const styleDeclarations: IslandStyleDeclaration[] = [];
 
-  // The PAGE COMPONENTS themselves are components too (P-4): a route that imports
-  // its page component passes it to `definePage`, so the module is neither a JSX
-  // reference nor an island. Keep the explicit root identity for that case; all
+  // The PAGE COMPONENTS themselves are components too (P-4): a route that
+  // imports its page component passes it to the internal page definition, so
+  // the module is neither a JSX reference nor an island. Keep the explicit
+  // root identity for that case; all
   // of its reachable children, including children of a route-local function page,
   // come from the resolver walk below.
   const pageComponentFiles = new Set<string>();
@@ -357,7 +378,11 @@ export async function scanStaticComponents(
       // a migrated nested component rendered as an EMPTY host.
       const generatedHostExport =
         semantics.defaultCompiledTag === undefined
-          ? generatedHostExportFor(source, file, tagName)
+          ? generatedHostExportFor(source, file, tagName, {
+              root,
+              workspaceRoot: options.workspaceRoot,
+              projectCompiler: options.projectCompiler,
+            })
           : undefined;
       byTag.set(tagName, {
         tagName,

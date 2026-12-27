@@ -1,11 +1,12 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import Terms from '../components/terms.tsx';
 import { calculate, unitPrice } from '../quote.ts';
 
 export function loader() {
   return { product: 'Notebook', price: unitPrice, quantity: 1 };
 }
-export function Page(props: { product: string; price: number; quantity: number }) {
+export default function Page({ data }: PageProps<typeof loader>) {
+  const props = data!;
   if (props.quantity < 1)
     return (
       <main>
@@ -22,4 +23,3 @@ export function Page(props: { product: string; price: number; quantity: number }
     </main>
   );
 }
-export default definePage(Page);

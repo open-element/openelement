@@ -1,29 +1,27 @@
 /**
- * /guestbook — HYBRID page (ADR-0120 amendment, 2026-09-16): no renderIntent,
- * so the GET is prerendered at build time and served from the static
- * artifact, while the action POST is dispatched to dist/server at request
- * time. Contrast with /form (renderIntent 'dynamic'), whose GET also runs
- * per request.
- * - empty submission -> fail(422, data) -> 422 re-render with the echo;
- * - valid submission -> redirect (PRG) with the value in the URL;
- * - named action 'ghost' via formaction='?/ghost' -> notFound from an action.
- * v0.44: markup is the compiled Part Program in components/page-guestbook.tsx;
- * the props projector maps action data + the ?posted= param onto the page's
- * compiled properties.
+ * /guestbook — HYBRID page (ADR-0120 amendment): no render export, so the GET
+ * is prerendered at build time while the action POST is dispatched at request
+ * time. - empty submission -> fail(422) re-render; valid -> PRG redirect;
+ * named action 'ghost' -> notFound from an action.
  */
 import {
-  definePage,
   fail,
   notFound,
-  type OpenElementActionFailure,
-  type PagePropsContext,
   redirect,
+  type OpenElementActionFailure,
+  type PageProps,
 } from '@openelement/router';
-import GuestbookPage from '../components/page-guestbook.tsx';
+import '../components/page-guestbook.tsx';
 
 interface GuestbookActionData {
   error?: string;
   note?: string;
+}
+
+export const head = { title: 'request-time fixture — guestbook (hybrid)' };
+
+export function loader(ctx: { request: Request }) {
+  return { posted: new URL(ctx.request.url).searchParams.get('posted') ?? '' };
 }
 
 export const actions = {
@@ -39,19 +37,15 @@ export const actions = {
   },
 };
 
-function projectGuestbookProps(context: PagePropsContext): Record<string, unknown> {
-  const actionData = context.actionData as GuestbookActionData | undefined;
-  const posted = context.request
-    ? new URL(context.request.url).searchParams.get('posted')
-    : undefined;
-  return {
-    noteText: actionData?.note ?? '',
-    echoText: `echo=${posted ?? ''}`,
-    hasError: actionData?.error ? 1 : 0,
-  };
+export default function GuestbookRoute({
+  data,
+  actionData,
+}: PageProps<typeof loader, typeof actions>) {
+  const action = actionData as GuestbookActionData | undefined;
+  const noteText = action?.note ?? '';
+  const echoText = `echo=${data!.posted}`;
+  const hasError = action?.error ? 1 : 0;
+  return (
+    <guestbook-page noteText={noteText} echoText={echoText} hasError={hasError}></guestbook-page>
+  );
 }
-
-export default definePage(GuestbookPage, {
-  head: { title: 'request-time fixture — guestbook (hybrid)' },
-  props: projectGuestbookProps,
-});

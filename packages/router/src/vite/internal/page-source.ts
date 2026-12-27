@@ -1,4 +1,5 @@
 import ts from '@openelement/compiler/internal/typescript';
+import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { buildError, RouteAuthoringErrorCode } from '../../internal/error-codes.ts';
@@ -200,6 +201,50 @@ function findLocalFunction(file: ts.SourceFile, name: string): ts.FunctionDeclar
   );
 }
 
+/**
+ * The retired `definePage(...)` default-export form, if this module still
+ * carries it. Only used to emit a migration diagnostic: the public factory is
+ * gone, so an author module naming it must fail with the direct-page lesson
+ * instead of a generic missing-render error.
+ */
+function legacyDefinePageDefaultCall(file: ts.SourceFile): ts.CallExpression | undefined {
+  const bindings = new Set<string>();
+  for (const statement of file.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== '@openelement/router' ||
+      statement.importClause?.isTypeOnly
+    ) {
+      continue;
+    }
+    const named = statement.importClause?.namedBindings;
+    if (!named || !ts.isNamedImports(named)) continue;
+    for (const element of named.elements) {
+      if (element.isTypeOnly) continue;
+      if ((element.propertyName ?? element.name).text === 'definePage') {
+        bindings.add(element.name.text);
+      }
+    }
+  }
+  // A default export calling an unresolvable bare `definePage` is the same
+  // legacy shape; recognize both the imported binding and the canonical name.
+  bindings.add('definePage');
+  for (const statement of file.statements) {
+    if (!ts.isExportAssignment(statement) || statement.isExportEquals) continue;
+    const expression = unwrapExpression(statement.expression);
+    if (
+      expression !== undefined &&
+      ts.isCallExpression(expression) &&
+      ts.isIdentifier(expression.expression) &&
+      bindings.has(expression.expression.text)
+    ) {
+      return expression;
+    }
+  }
+  return undefined;
+}
+
 interface DirectPageTarget {
   readonly fn: ts.FunctionDeclaration;
   readonly direct: boolean;
@@ -318,10 +363,10 @@ function collectPageEdits(
   const edits: PageSourceEdit[] = [];
   const replace = (node: ts.Node, value: string) =>
     edits.push({ start: node.getStart(file), end: node.end, value });
-  if (file.getFullText().includes('__oe_direct_definePage')) {
+  if (file.getFullText().includes('__oe_direct_attachPage')) {
     throw buildError(
       RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
-      `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: reserved page compiler binding __oe_direct_definePage`,
+      `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: reserved page compiler binding __oe_direct_attachPage`,
     );
   }
   if (direct) {
@@ -395,7 +440,7 @@ function collectPageEdits(
   edits.push({
     start: file.end,
     end: file.end,
-    value: `\nimport { definePage as __oe_direct_definePage } from "@openelement/router";\nexport default __oe_direct_definePage(${name}, { ${fields.join(', ')} });\n`,
+    value: `\nimport { attachPageDescriptor as __oe_direct_attachPage } from "@openelement/router/internal/page";\nexport default __oe_direct_attachPage(${name}, { ${fields.join(', ')} });\n`,
   });
   return { edits, target };
 }
@@ -517,15 +562,32 @@ export function validateDirectPage(source: string, id: string, dynamic: boolean)
     ts.ScriptKind.TSX,
   );
   const { bindings, names } = collectExports(file);
-  // OE-ROUTE-002 applies to every page (direct function pages AND definePage descriptor pages).
+  const direct = findDirectPageTarget(file);
+  const legacyDefinePage = legacyDefinePageDefaultCall(file);
+  if (legacyDefinePage !== undefined) {
+    throw buildError(
+      RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
+      `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: definePage() was retired in Beta 3 — ` +
+        'default-export the page function directly (`export default function Page(...) { ... }`) ' +
+        'and declare head, render, loader, action, actions, staticPaths and middleware as named exports.',
+    );
+  }
+  if (direct === undefined) {
+    throw buildError(
+      RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
+      `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: page route module must ` +
+        'default-export a function declaration (`export default function Page(...)` or ' +
+        '`export default localFunction`).',
+    );
+  }
+  // OE-ROUTE-002 applies to every page.
   if (names.has('action') && names.has('actions')) {
     throw buildError(
       RouteAuthoringErrorCode.ACTIONS_CONFLICT,
       `${RouteAuthoringErrorCode.ACTIONS_CONFLICT} ${id}: export action or actions, one per page`,
     );
   }
-  const direct = findDirectPageTarget(file);
-  if (direct) {
+  {
     const render = unwrapExpression(bindings.get('render') as ts.Expression | undefined);
     const isDynamic = render && ts.isStringLiteralLike(render) && render.text === 'dynamic';
     if (dynamic && !isDynamic && !names.has('staticPaths')) {
@@ -650,12 +712,37 @@ export function normalizePageSource(source: string, id: string): string | undefi
   return result.isDirectPage ? result.code : undefined;
 }
 
+function safeRealpath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * The routesDir-relative path of one absolute module id, resolving the
+ * symlinked-root mismatch macOS temp directories create (Vite/Node resolve
+ * `/var/folders` to `/private/var/folders` while a test or config root keeps
+ * the symlink spelling). Returns undefined for files outside the routes tree.
+ */
+function routesRelativePath(path: string, root: string, routesDir: string): string | undefined {
+  if (!isAbsolute(path)) return undefined;
+  const realPath = safeRealpath(path);
+  const baseRoots = new Set([root, safeRealpath(root)]);
+  for (const baseRoot of baseRoots) {
+    const base = resolve(baseRoot, routesDir);
+    for (const candidate of [path, realPath]) {
+      const local = relative(base, candidate);
+      if (!local.startsWith('..') && !isAbsolute(local)) return local;
+    }
+  }
+  return undefined;
+}
+
 export function isDirectPageFile(path: string, root: string, routesDir: string): boolean {
-  if (!isAbsolute(path)) return false;
-  const local = relative(resolve(root, routesDir), path);
-  return (
-    !local.startsWith('..') && !isAbsolute(local) && !local.split(/[\\/]/).at(-1)?.startsWith('_')
-  );
+  const local = routesRelativePath(path, root, routesDir);
+  return local !== undefined && !local.split(/[\\/]/).at(-1)?.startsWith('_');
 }
 
 /**
@@ -708,8 +795,7 @@ export function directPagePlugin(
       // lowering; only asset/raw imports (`?raw`, `?url`) bypass it.
       if (/[?&](?:raw|url)(?:=|&|$)/.test(id)) return;
       if (isAbsolute(path) && /(?:^|[/\\])_layout\.[jt]sx$/.test(path)) {
-        const local = relative(resolve(root(), routesDir()), path);
-        if (!local.startsWith('..') && !isAbsolute(local)) {
+        if (routesRelativePath(path, root(), routesDir()) !== undefined) {
           const layout = transformLayoutSource(source, path);
           if (!layout.usesChildren) this.warn(`_layout does not reference children: ${path}`);
           return { code: layout.source, map: layout.map };

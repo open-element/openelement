@@ -126,9 +126,7 @@ await writeFile(
 );
 await writeFile(
   join(full, 'app/routes/index.tsx'),
-  "import { definePage } from '@openelement/router';\n" +
-    'export function Page() { return <main><h1>Beta 3 probe</h1></main>; }\n' +
-    'export default definePage(Page);\n',
+  'export default function Page() { return <main><h1>Beta 3 probe</h1></main>; }\n',
 );
 execFileSync(join(app, 'node_modules/.bin/oe'), ['build'], { cwd: full, stdio: 'inherit' });
 assert.match(await readFile(join(full, 'dist/index.html'), 'utf8'), /Beta 3 probe/);

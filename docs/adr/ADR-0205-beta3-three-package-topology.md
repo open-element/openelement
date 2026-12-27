@@ -51,12 +51,16 @@ hatch is exactly one API (D2): `defineElement(Comp, options)`.
 are deleted outright, with no compatibility debt. Supporting TSX is
 not React compatibility: hooks and VDOM are not supported, and the
 compiler reports diagnostics pointing to signals instead.
-Implementation status in the Beta 3 candidate: `defineIslandConfig`,
-`defineConfig` and `openPipeline` are removed and `export const openElement = { ... }`
-is the pure-object island sidecar; `definePage` remains only as a migration
-bridge because generated-element pages (`definePage(ImportedComponent)`) have
-no replacement yet. `definePage` is not part of the final Beta 3 public
-contract and is removed at Checkpoint 3 with that replacement.
+Implementation status in the Beta 3 candidate: `definePage`,
+`defineIslandConfig`, `defineConfig` and `openPipeline` are all removed from the
+author-facing surface. Direct function pages (`export default function Page`
+plus named `head`/`render`/`loader`/`action`/`actions`/`staticPaths`/
+`middleware` exports) are the only page authoring form; the direct-page
+transform uses the internal `@openelement/router/internal/page` descriptor
+helper, which is not an author export. `export const openElement = { ... }` is
+the pure-object island sidecar. The old `definePage` class/generated-element
+page descriptors and `props`/`error`/`route` projectors are retired with no
+compatibility API; error boundaries belong to the `_error.tsx` contract.
 
 ## Decision — three public packages
 

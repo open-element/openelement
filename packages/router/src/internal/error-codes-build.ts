@@ -345,8 +345,8 @@ export const ScanSurfaceErrorCode = {
   ROUTE_MODULE_UNREADABLE: 'OE_SCAN_ROUTE_MODULE_UNREADABLE',
   /**
    * A page route module carries no tagName export. An advisory, not a
-   * defect: not every page route defines one (definePage pages resolve
-   * their tag from the compiled Part Program).
+   * defect: direct pages render through their compiled page function and
+   * never require a registration tag.
    */
   ROUTE_TAG_NAME_MISSING: 'OE_SCAN_ROUTE_TAG_NAME_MISSING',
 } as const;
@@ -380,7 +380,7 @@ export const WorkspaceAnchorErrorCode = {
  * routes tree whose file grammar would generate a broken or shadowed entry.
  */
 export const RouteScanErrorCode = {
-  /** A content element's tag equals its definePage route's fallback tag (#971). */
+  /** A content element's tag equals its page route's fallback tag (#971). */
   TAG_SHADOW: 'OE_ROUTE_SCAN_TAG_SHADOW',
   /** Two route files fold to the same bracket-grammar shape (#1029). */
   EQUIVALENT_FILES: 'OE_ROUTE_SCAN_EQUIVALENT_FILES',

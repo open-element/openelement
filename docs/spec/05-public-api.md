@@ -2,7 +2,7 @@
 
 本页是[锁稿](../architecture/beta3-spec.md)（Single Source of Truth）第七节的拆分规范，签名以锁稿终稿为准；冲突时以锁稿 D1–D8 为准。实现与候选验收按 D8 检查点推进，签名锁定不等于已发布。
 
-三包收口：`@openelement/element`、`@openelement/router`、`@openelement/create`（仅 `bin`）。第二层逃生舱最终唯一为 `defineElement`（D2）：最终 Beta 3 删除 `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline`；当前候选已删除 `defineIslandConfig` 函数（纯对象 `export const openElement = { ... }` 为 sidecar 形态），`definePage` 作为迁移遗留保留到 Checkpoint 3 的 generated-element page 替代落地后删除。`<Form>` 是表单渐进增强唯一公开 API，`data-open-enhance` 仅内部 wire 属性（D5）。Hono 默认面仅内部封装、零类型泄漏；`@openelement/router/hono` 作为应用自有 Hono app 的显式 opt-in adapter 保留，默认入口与默认模板不依赖 Hono（D6）。活组件用自主 Custom Element 标签，弃 `<oe-c is="...">`（D7）。
+三包收口：`@openelement/element`、`@openelement/router`、`@openelement/create`（仅 `bin`）。第二层逃生舱最终唯一为 `defineElement`（D2）：`definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` 均已从作者面删除。`defineIslandConfig` 由纯对象 `export const openElement = { ... }` sidecar 取代；页面唯一作者形态是 direct function page（`export default function Page` + 命名 `head`/`render`/`loader`/`action`/`actions`/`staticPaths`/`middleware`），内部 `@openelement/router/internal/page` descriptor helper 不是作者导出。`<Form>` 是表单渐进增强唯一公开 API，`data-open-enhance` 仅内部 wire 属性（D5）。Hono 默认面仅内部封装、零类型泄漏；`@openelement/router/hono` 作为应用自有 Hono app 的显式 opt-in adapter 保留，默认入口与默认模板不依赖 Hono（D6）。活组件用自主 Custom Element 标签，弃 `<oe-c is="...">`（D7）。
 
 ## Element
 
@@ -48,7 +48,7 @@ export function attachContextProvider<T>(host: HTMLElement, context: Context<T>,
 
 ## Router
 
-目标入口为 `.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、`./lit/hydrate`、`./vite/http`（compiler-free 的显式 HTTP 应用入口），以及显式 opt-in 的 `./hono` adapter。根入口提供 Form、redirect、fail、notFound、json 和页面类型（`definePage` 在 CP3 前保留为迁移遗留）。客户端入口提供匹配与导航，HTTP 入口提供标准 Request/Response 路由，中间件入口提供组合和安全头。生成入口使用的 `./internal/server-runtime`、`./internal/document`、`./internal/nitro-mount` 属于内部 ABI，不作为作者公开入口。
+目标入口为 `.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、`./lit/hydrate`、`./vite/http`（compiler-free 的显式 HTTP 应用入口），以及显式 opt-in 的 `./hono` adapter。根入口提供 Form、redirect、fail、notFound、json 和页面类型。客户端入口提供匹配与导航，HTTP 入口提供标准 Request/Response 路由，中间件入口提供组合和安全头。生成入口使用的 `./internal/server-runtime`、`./internal/document`、`./internal/nitro-mount`、`./internal/page` 属于内部 ABI，不作为作者公开入口。
 
 `PageProps` 的数据类型从 loader、单 action 或具名 actions 推导。以下类型需要用类型消费者覆盖返回值联合、Response 与 ActionFailure。
 

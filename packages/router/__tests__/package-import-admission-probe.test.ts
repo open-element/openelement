@@ -273,10 +273,13 @@ async function writeProbeApp(
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ImportProbePage from '../components/import-probe-page.tsx';",
+      "import '../components/import-probe-page.tsx';",
       '',
-      "export default definePage(ImportProbePage, { head: { title: 'package import probe' } });",
+      "export const head = { title: 'package import probe' };",
+      '',
+      'export default function ImportProbeRoute() {',
+      '  return <import-probe-page></import-probe-page>;',
+      '}',
       '',
     ].join('\n'),
   );

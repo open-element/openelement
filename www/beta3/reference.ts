@@ -173,8 +173,8 @@ export function siteReference(): OpenElementAdapter {
             })
             .join('');
           const source = [
-            "import { definePage } from '@openelement/router';",
-            'export function ReferencePage() { return <div class="site-shell"><header><a href="' +
+            'export const head = ' + JSON.stringify({ title, lang }) + ';',
+            'export default function ReferencePage() { return <div class="site-shell"><header><a href="' +
               (prefix || '/') +
               '">OpenElement</a><a href={' +
               JSON.stringify(alternate) +
@@ -187,9 +187,6 @@ export function siteReference(): OpenElementAdapter {
               '}</h1>' +
               content +
               '</main></div></div>; }',
-            'export default definePage(ReferencePage, { head: ' +
-              JSON.stringify({ title, lang }) +
-              ' });',
           ].join('\n');
           const file = join(dir, lang + '-' + name + '.tsx');
           if ((await readFile(file, 'utf8').catch(() => '')) !== source)
@@ -201,8 +198,8 @@ export function siteReference(): OpenElementAdapter {
         }
         const errorFile = join(dir, lang + '-errors.tsx');
         const errorSource = [
-          "import { definePage } from '@openelement/router';",
-          'export function Errors() { return <main class="home" data-pagefind-body=""><h1>{' +
+          'export const head = ' + JSON.stringify({ title: 'Error codes', lang }) + ';',
+          'export default function Errors() { return <main class="home" data-pagefind-body=""><h1>{' +
             JSON.stringify(lang === 'zh' ? '错误代码' : 'Error codes') +
             '}</h1><ul>' +
             [...new Set([...elementErrors, ...routerErrors])]
@@ -210,9 +207,6 @@ export function siteReference(): OpenElementAdapter {
               .map((code) => '<li><code>{' + JSON.stringify(code) + '}</code></li>')
               .join('') +
             '</ul></main>; }',
-          'export default definePage(Errors, { head: ' +
-            JSON.stringify({ title: 'Error codes', lang }) +
-            ' });',
         ].join('\n');
         if ((await readFile(errorFile, 'utf8').catch(() => '')) !== errorSource)
           await writeFile(errorFile, errorSource);

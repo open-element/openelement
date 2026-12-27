@@ -1,7 +1,7 @@
 /** The diagnostics registry projects the generated compiler and runtime code lists. */
+import type { PageProps } from '@openelement/router';
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import { renderDiagnostics } from '@openelement/oros/reference';
-import { definePage } from '@openelement/router';
 import { recoveryFor, recoveryGuides } from '#site-ui/error-recovery.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
@@ -232,43 +232,47 @@ export function PageErrors(props: {
   );
 }
 
-export default definePage(PageErrors, {
-  head({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = content[resolved];
-    return siteHead({
-      route: '/errors',
-      locale: resolved,
+export const head = ({ locale }: PageProps) => {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = content[resolved];
+  return siteHead({
+    route: '/errors',
+    locale: resolved,
+    title: copy.title,
+    description: copy.headDescription,
+  });
+};
+
+function projectPageErrorsProps({ locale }: { locale: string }) {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = content[resolved];
+  return {
+    ...copy,
+    lookupExample: `[${errorCodes.diagnostics[0]?.code ?? ''}]`,
+    lookupAction: `${siteHref('/errors', resolved)}#error-codes`,
+    metadata: {
+      breadcrumb: copy.breadcrumb,
       title: copy.title,
-      description: copy.headDescription,
-    });
-  },
-  props({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = content[resolved];
-    return {
-      ...copy,
-      lookupExample: `[${errorCodes.diagnostics[0]?.code ?? ''}]`,
-      lookupAction: `${siteHref('/errors', resolved)}#error-codes`,
-      metadata: {
-        breadcrumb: copy.breadcrumb,
-        title: copy.title,
-        lede: copy.lede(sourceLineStamp(resolved)),
+      lede: copy.lede(sourceLineStamp(resolved)),
+    },
+    railItems: [
+      { id: 'error-codes', href: '#error-codes', label: copy.compilerTitle, depth: '3' },
+      { id: 'runtime-codes', href: '#runtime-codes', label: copy.runtimeTitle, depth: '3' },
+      {
+        id: 'internal-diagnostics',
+        href: '#internal-diagnostics',
+        label: copy.internalTitle,
+        depth: '3',
       },
-      railItems: [
-        { id: 'error-codes', href: '#error-codes', label: copy.compilerTitle, depth: '3' },
-        { id: 'runtime-codes', href: '#runtime-codes', label: copy.runtimeTitle, depth: '3' },
-        {
-          id: 'internal-diagnostics',
-          href: '#internal-diagnostics',
-          label: copy.internalTitle,
-          depth: '3',
-        },
-      ],
-      ...diagnosticSections(resolved),
-      handlingHref: siteHref(recoveryGuides.envelope[resolved].href, resolved),
-      handlingLink: recoveryGuides.envelope[resolved].label,
-      locale: resolved,
-    };
-  },
-});
+    ],
+    ...diagnosticSections(resolved),
+    handlingHref: siteHref(recoveryGuides.envelope[resolved].href, resolved),
+    handlingLink: recoveryGuides.envelope[resolved].label,
+    locale: resolved,
+  };
+}
+
+export default function PageErrorsRoute({ locale }: PageProps) {
+  const props = projectPageErrorsProps({ locale });
+  return <PageErrors {...props} />;
+}

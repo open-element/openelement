@@ -1,7 +1,7 @@
 import { streamQuotes } from './stream.js';
 import { unitPrice } from './price.js';
 import { Hono } from 'hono';
-import { definePage } from '@openelement/router';
+import { attachPageDescriptor } from '@openelement/router/internal/page';
 import { createPageHandler } from '@openelement/router/internal/document';
 import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
 import nativeUrl from './native.js?url';
@@ -45,12 +45,15 @@ async function mixed(quantity) {
 }
 
 function quote(client, body) {
-  const page = definePage(
-    async ({ quantity, failed }) => (failed ? null : { quantity, ...(await body(quantity)) }),
-    {
-      head: { title: 'Notebook quote' },
-      error: () => ({ failed: true }),
+  const page = attachPageDescriptor(
+    async ({ quantity }) => {
+      try {
+        return { quantity, ...(await body(quantity)) };
+      } catch {
+        return null;
+      }
     },
+    { head: { title: 'Notebook quote' } },
   );
   return createPageHandler(page, {
     client,

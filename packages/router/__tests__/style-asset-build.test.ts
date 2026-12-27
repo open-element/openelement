@@ -219,25 +219,24 @@ async function buildFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofPage from '../components/proof-page.tsx';",
+      "import '../components/proof-page.tsx';",
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
+      'export default function ProofRoute() {',
+      '  return <oe-style-page></oe-style-page>;',
+      '}',
       '',
     ].join('\n'),
   );
   await write(
     join(appDir, 'app', 'routes', 'proof-live.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofLivePage from '../components/proof-live-page.tsx';",
+      "import '../components/proof-live-page.tsx';",
       '',
-      'export default definePage(ProofLivePage, {',
-      "  renderIntent: { mode: 'dynamic' },",
-      '  props() {',
-      '    return {};',
-      '  },',
-      '});',
+      "export const render = 'dynamic';",
+      '',
+      'export default function ProofLiveRoute() {',
+      '  return <oe-style-live-page></oe-style-live-page>;',
+      '}',
       '',
     ].join('\n'),
   );
@@ -382,9 +381,7 @@ test('the client asset module records the emitted styles, including the unrefere
     await readFile(join(appDir, '.openElement', 'build-artifacts.json'), 'utf8'),
   );
   expect(buildEvidence.manifest.islands).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ tagName: 'oe-style-page', source: 'nested' }),
-    ]),
+    expect.arrayContaining([expect.objectContaining({ tagName: 'oe-style-a', source: 'local' })]),
   );
 });
 

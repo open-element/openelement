@@ -122,25 +122,24 @@ async function createFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofPage from '../components/proof-page.tsx';",
+      "import '../components/proof-page.tsx';",
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
+      'export default function ProofRoute() {',
+      '  return <gen-style-page></gen-style-page>;',
+      '}',
       '',
     ].join('\n'),
   );
   await write(
     join(appDir, 'app', 'routes', 'live.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofLivePage from '../components/proof-live-page.tsx';",
+      "import '../components/proof-live-page.tsx';",
       '',
-      'export default definePage(ProofLivePage, {',
-      "  renderIntent: { mode: 'dynamic' },",
-      '  props() {',
-      '    return {};',
-      '  },',
-      '});',
+      "export const render = 'dynamic';",
+      '',
+      'export default function ProofLiveRoute() {',
+      '  return <gen-style-live-page></gen-style-live-page>;',
+      '}',
       '',
     ].join('\n'),
   );

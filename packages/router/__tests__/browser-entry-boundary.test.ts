@@ -153,10 +153,13 @@ async function makeFixture(name: string, options: FixtureOptions = {}): Promise<
     join(root, 'app', 'routes', 'index.tsx'),
     options.routeSource ??
       [
-        "import { definePage } from '@openelement/router';",
-        "import ProbeHome from '../components/probe-home.tsx';",
+        "import '../components/probe-home.tsx';",
         '',
-        "export default definePage(ProbeHome, { head: { title: 'boundary probe' } });",
+        "export const head = { title: 'boundary probe' };",
+        '',
+        'export default function BoundaryProbeRoute() {',
+        '  return <probe-home></probe-home>;',
+        '}',
         '',
       ].join('\n'),
   );
@@ -215,14 +218,17 @@ beforeAll(async () => {
     routeSource: [
       SERVER_ONLY_IMPORT,
       "import { readFile } from 'node:fs/promises';",
-      "import { definePage } from '@openelement/router';",
-      "import ProbeHome from '../components/probe-home.tsx';",
+      "import '../components/probe-home.tsx';",
       '',
       'export const loader = async () => ({',
       '  size: (await readFile(new URL(import.meta.url))).length,',
       '});',
       '',
-      "export default definePage(ProbeHome, { head: { title: 'loader probe' } });",
+      "export const head = { title: 'loader probe' };",
+      '',
+      'export default function LoaderBoundaryRoute() {',
+      '  return <probe-home></probe-home>;',
+      '}',
       '',
     ].join('\n'),
   });

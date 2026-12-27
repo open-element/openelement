@@ -1,6 +1,5 @@
 export {
   classifyActionResult,
-  definePage,
   fail,
   isActionFailure,
   isOpenElementNotFound,
@@ -9,26 +8,16 @@ export {
   OpenElementActionFailure,
   OpenElementNotFound,
   OpenElementRedirect,
-  projectPageProps,
   redirect,
 } from './authoring.ts';
 export type {
   ActionFailure,
   ActionOutcome,
-  FunctionPageComponent,
   IslandConfig,
   IslandDeliveryStrategy,
   IslandPropertyConfig,
   JsonValue,
-  OpenElementFunctionPageDescriptor,
-  OpenElementPageDescriptor,
-  PageComponentConstructor,
-  PageErrorProjector,
   PageHead,
-  PageHeadResolver,
-  PagePropsContext,
-  PagePropsProjector,
-  ServerPageComponent,
   StructuredDataEntry,
 } from './authoring.ts';
 

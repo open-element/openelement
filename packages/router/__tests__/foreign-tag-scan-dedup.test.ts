@@ -48,10 +48,7 @@ const ISLAND_SOURCE = [
 ].join('\n');
 
 const PAGE_SOURCE = [
-  "import { definePage } from '@openelement/router';",
-  'export default definePage({',
-  '  render() { return <main><md-switch /></main>; },',
-  '});',
+  'export default function Page() { return <main><md-switch /></main>; }',
   '',
 ].join('\n');
 

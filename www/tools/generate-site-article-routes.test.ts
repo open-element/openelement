@@ -46,7 +46,7 @@ test('article routes: a slug maps to its route file and exported page function',
   // route file is index.tsx — the one place the file name is not the slug.
   const [overview] = routeSetFor('architecture', [entry('architecture', 10)]);
   expect(overview.routeFile).toEqual('index.tsx');
-  expect(renderRouteModule(overview)).toContain('export function ArchitecturePage(');
+  expect(renderRouteModule(overview)).toContain('export default function ArchitecturePage(');
 });
 
 test('article routes: a zh locale suffix folds into the English route', () => {
@@ -88,7 +88,7 @@ test('article routes: content that cannot become a route module fails closed', (
   }
   // A digit-only or hyphen-joined slug is still a legal module name.
   expect(renderRouteModule(routeSetFor('guide', [entry('a-2', 1)])[0])).toContain(
-    'export function GuideA2Page(',
+    'export default function GuideA2Page(',
   );
   // A route with no navigation order cannot be placed in the sidebar.
   assertThrowsIncludes(
@@ -162,13 +162,13 @@ test('article routes: the emitted modules name their content source', () => {
   expect(routeModule).toContain('www/content/docs/architecture/dsd.md');
   expect(routeModule).toContain(`projectArticleView('architecture', 'dsd', locale)`);
   expect(routeModule).toContain(`articlePageHead('architecture', 'dsd', locale)`);
-  expect(routeModule).toContain('export default definePage(DsdPage, {');
-  // The page component is an EXPORTED server function declared in the module
-  // (the page lane only records `pageComponentName` for that shape) and delegates
-  // presentation to the shared ArticleRouteView server component.
-  expect(routeModule).toContain('export function DsdPage(props: ArticleViewProps)');
+  // The page component is a default-exported server function declared in the
+  // module and delegates presentation to the shared ArticleRouteView server
+  // component; the head is a named export read by the build.
+  expect(routeModule).toContain('export const head = ({ locale }: PageProps) =>');
+  expect(routeModule).toContain('export default function DsdPage({ locale }: PageProps)');
   expect(routeModule).toContain('<ArticleRouteView');
-  expect(routeModule).toContain('<ArticleRouteView {...props} />');
+  expect(routeModule).toContain('<ArticleRouteView {...view} />');
   expect(routeModule).not.toContain('open-article-view');
   expect(routeModule).not.toContain('@element(');
   expect(routeModule).not.toContain('extends OpenElement');

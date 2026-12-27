@@ -18,7 +18,7 @@
  *     ignores `value` on textarea and takes the initial value from child text —
  *     so `#body` renders EMPTY, while `#title` still pre-fills from its SSR
  *     `value` attribute. The no-JS textarea pre-fill is REMOVED.
- *   - JavaScript ON: the route is admitted (the bare `definePage(...)` call
+ *   - JavaScript ON: the route is admitted (the direct page definition
  *     matches the page-component scanner) and the page root is claimed. The
  *     property-only rows now cross SSR→claim on the JSON `data-oe-prop-seed`
  *     channel (ADR-0181 A5 amendment, 2026-11-23), so the claim rehydrates

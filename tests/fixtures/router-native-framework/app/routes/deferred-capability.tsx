@@ -1,6 +1,4 @@
-import { definePage } from '@openelement/router';
-
-export function DeferredCapability() {
+export default function DeferredCapability() {
   return (
     <main>
       <h1>Deferred capability</h1>
@@ -9,5 +7,3 @@ export function DeferredCapability() {
     </main>
   );
 }
-
-export default definePage(DeferredCapability);

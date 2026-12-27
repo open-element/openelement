@@ -21,13 +21,13 @@ import {
   routeMeta,
 } from './internal/page-render.ts';
 import type { HttpHandler, HttpRouteContext } from './http.ts';
-import type { FunctionPageComponent } from './authoring-page.ts';
 import type {
+  FunctionPageComponent,
   PageHead,
   PageHeadResolver,
   PagePropsContext,
   StructuredDataEntry,
-} from './authoring.ts';
+} from './internal/page.ts';
 import {
   type ClientScriptDescriptor,
   normalizeClientScriptDescriptors,
@@ -371,8 +371,8 @@ export interface PageHandlerOptions<Data> {
 }
 
 /**
- * Bind a definePage function to a framework-neutral request handler without
- * stringifying its template. The returned value is an ordinary
+ * Bind a direct page function (with its internal page descriptor) to a
+ * framework-neutral request handler without stringifying its template. The returned value is an ordinary
  * `(request, route) => Response` function: register it on a plain WinterCG
  * route or middleware host, or adapt it with `toHonoHandler` when the host
  * is Hono. Routing, middleware, `notFound` and cache headers remain the
@@ -392,7 +392,7 @@ export function createPageHandler<Data = unknown>(
   const scripts = client === undefined ? undefined : [{ type: 'module', src: client }];
   const module = { default: page };
   const projection = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS });
-  const layouts = descriptor.route?.layout === false ? [] : (options.layouts ?? []).toReversed();
+  const layouts = (options.layouts ?? []).toReversed();
   return async (request, route) => {
     const context: PagePropsContext<Data> & Record<string, unknown> = {
       request,
@@ -402,21 +402,13 @@ export function createPageHandler<Data = unknown>(
       route: { path: route.url.pathname },
       meta: routeMeta(module),
     };
-    let view: unknown;
-    let status = 200;
-    try {
-      const data = await options.load?.(request, route);
-      if (data instanceof Response) return data;
-      context.data = data;
-      view = await readFunctionPageRender(descriptor, projection.pageProps(module, context));
-    } catch (error) {
-      if (!descriptor.error || request.signal.aborted) throw error;
-      status = 500;
-      view = await readFunctionPageRender(
-        descriptor,
-        projection.pageErrorProps(module, error, context),
-      );
-    }
+    const data = await options.load?.(request, route);
+    if (data instanceof Response) return data;
+    context.data = data;
+    let view: unknown = await readFunctionPageRender(
+      descriptor,
+      projection.pageProps(module, context),
+    );
     if (view instanceof Response) return view;
     for (const layout of layouts) {
       view = await layout(view, context);
@@ -425,7 +417,7 @@ export function createPageHandler<Data = unknown>(
     const head = typeof descriptor.head === 'function' ? descriptor.head(context) : descriptor.head;
     const document = resolvePageDocument(head, context, scripts);
     return new Response(await options.render(view, document, context), {
-      status,
+      status: 200,
       headers: { 'content-type': 'text/html; charset=utf-8' },
     });
   };

@@ -26,7 +26,8 @@
     "./hono": "./src/hono-adapter.ts",
     "./internal/server-runtime": "./src/vite/internal/server-runtime/mod.ts",
     "./internal/document": "./src/document.ts",
-    "./internal/nitro-mount": "./src/nitro-mount.ts"
+    "./internal/nitro-mount": "./src/nitro-mount.ts",
+    "./internal/page": "./src/internal/page.ts"
   },
   "bin": {
     "openelement": "./src/cli/cli.ts",

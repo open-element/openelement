@@ -355,7 +355,7 @@ function legacyMigrationMessage(
   if (stem === '_500') {
     return (
       `${code} ${fullPath}: _500 is replaced by route error boundaries — export ` +
-      `error on the page / definePage(..., { error }) or use _error.tsx.`
+      `error boundary for the route (_error.tsx).`
     );
   }
   return undefined;
@@ -480,11 +480,12 @@ export async function scanRoutes(
           : undefined;
         let tagName: string | undefined;
         let source: string | undefined;
-        let isDefinePage = false;
-        // alpha15 server lane: a server function page — the module
-        // default-exports definePage(Component) over an exported function
-        // whose body is a single JSX return (the module facts' mirrored
-        // admission rule). The compiler lowers the function into HTML
+        let isPageDefinition = false;
+        // alpha15 server lane: a direct function page — the direct-page
+        // transform lowers `export default function Page` to the internal page
+        // descriptor over an exported function whose body is a single JSX
+        // return (the module facts' mirrored admission rule). The compiler
+        // lowers the function into HTML
         // constructors; no element class exists to register, so the
         // registration-coupled notes and gates below stay off it. The fact is
         // recorded only for a plain identifier resolving to a component THIS
@@ -516,8 +517,7 @@ export async function scanRoutes(
               throw buildError(
                 RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
                 `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${fullPath}: page route module ` +
-                  `must have a default export (export default function Page(...) or ` +
-                  `export default definePage(...)).`,
+                  `must have a default export (export default function Page(...)).`,
               );
             }
             validateDirectPage(source, fullPath, Boolean(params?.length));
@@ -531,27 +531,27 @@ export async function scanRoutes(
                   })
                 : options.sources.analyzeRouterModule(source, fullPath);
             tagName = semantics.exportedTagName;
-            isDefinePage = semantics.definePage;
+            isPageDefinition = semantics.pageDefinition;
             functionPageName = semantics.pageComponentName;
             // M11-1: the build-only page facts. The classification itself runs
             // in the entry descriptor, where the local island identities (the
             // generated-element lane's owner evidence) are already scanned.
             pageModule = buildPageModuleFacts({
               source,
-              // DUP-02: the pass already parsed this route once (page facts are
-              // a syntax-only read; the compiler analysis above does not expose
-              // its AST), so the page-facts read reuses that ONE parse per pass.
-              ...(normalized !== undefined || options.sources?.sourceFile === undefined
+              // DUP-02: the page-facts read is syntax-only and reuses the pass's
+              // ONE parse memo per (file, source, kind). A direct page's
+              // normalized source is the text the facts describe.
+              ...(options.sources?.sourceFile === undefined
                 ? {}
                 : {
                     sourceFile: options.sources.sourceFile(fullPath, source, ts.ScriptKind.TSX),
                   }),
               filePath: normalizeSeparators(relativePath),
-              definePage: semantics.definePage,
+              pageDefinition: semantics.pageDefinition,
               compiledElement: semantics.compiledElementDecorator,
               functionPage: semantics.pageComponentName,
             });
-            if (tagName === undefined && !isDefinePage) {
+            if (tagName === undefined && !isPageDefinition) {
               // tagName not found is normal — not all page routes define one
               // (an advisory, severity 'info'; the human channel keeps it at
               // debug). Dedupe by resolved path: multiple scan passes spell
@@ -563,25 +563,20 @@ export async function scanRoutes(
                 `No tagName export found in route module.`,
               );
             }
-            // A definePage tagName may name a content element, but the build
-            // supplies the page registration tag. Report an unused export once.
-            if (
-              isDefinePage &&
-              functionPageName === undefined &&
-              tagName !== undefined &&
-              !semantics.usesExportedTagName
-            ) {
+            // A page route's tagName export may name a content element, but a
+            // direct page renders through its function; report an unused export once.
+            if (isPageDefinition && tagName !== undefined && !semantics.usesExportedTagName) {
               const resolvedPath = resolve(fullPath);
               if (diagnostics.firstIgnoredTagName(resolvedPath)) {
                 log.info(
                   `Route module ${resolvedPath} exports tagName '${tagName}' but never uses it; ` +
-                    `the export is ignored for registration on definePage routes (#960).`,
+                    `the export is ignored for registration on direct page routes (#960).`,
                 );
               }
             }
             // #971 (0.43, hard failure): a content element whose tag EQUALS
             // the path-derived fallback tag shadows the page class (the #952
-            // ownership rule protects self-registrations), so the definePage
+            // ownership rule protects self-registrations), so the page
             // render is bypassed — request/actionData context never reaches
             // the page. This shape has never worked correctly; fail the build
             // with the rename guidance instead of letting it ship silently.
@@ -589,7 +584,7 @@ export async function scanRoutes(
             // all, so there is nothing to shadow — the check stays scoped to
             // routes that put a class under the fallback tag.
             if (
-              isDefinePage &&
+              isPageDefinition &&
               functionPageName === undefined &&
               tagName !== undefined &&
               tagName === fileToTagName(relativePath) &&
@@ -599,7 +594,7 @@ export async function scanRoutes(
                 RouteScanErrorCode.TAG_SHADOW,
                 `Route module ${resolve(fullPath)} self-registers content element '${tagName}', ` +
                   `which equals the route's fallback registration tag — the content element ` +
-                  `would shadow the page class (#952 rule) and the definePage render would be ` +
+                  `would shadow the page class (#952 rule) and the page render would be ` +
                   `bypassed (request/actionData context would not reach the page). ` +
                   `Rename the content element to a distinct tag (e.g. '${tagName}-view').`,
               );
@@ -632,7 +627,7 @@ export async function scanRoutes(
           type: routeType,
           varName: pathToVarName(routePath),
           tagName,
-          ...(isDefinePage ? { definePage: true } : {}),
+          ...(isPageDefinition ? { pageDefinition: true } : {}),
           ...(hasPageMiddleware ? { hasPageMiddleware: true } : {}),
           ...(functionPageName === undefined ? {} : { functionPage: functionPageName }),
           // #569: page sources carrying data-open-enhance require the client
@@ -758,8 +753,7 @@ export async function buildAdapterRouteEntry(
       throw buildError(
         RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
         `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: adapter page route module ` +
-          `must have a default export (export default function Page(...) or ` +
-          `export default definePage(...)).`,
+          `must have a default export (export default function Page(...)).`,
       );
     }
     const staticPaths = input.staticPaths;
@@ -777,7 +771,7 @@ export async function buildAdapterRouteEntry(
   }
 
   let tagName: string | undefined;
-  let isDefinePage = false;
+  let isPageDefinition = false;
   let functionPageName: string | undefined;
   let pageModule: PageModuleFacts | undefined;
   let hasPageMiddleware = false;
@@ -793,17 +787,17 @@ export async function buildAdapterRouteEntry(
         ? analyzeModuleSemantics(finalSource, id, { vocabulary: ROUTER_MODULE_VOCABULARY })
         : input.sources.analyzeRouterModule(finalSource, id);
     tagName = semantics.exportedTagName;
-    isDefinePage = semantics.definePage;
+    isPageDefinition = semantics.pageDefinition;
     functionPageName = semantics.pageComponentName;
     pageModule = buildPageModuleFacts({
       source: finalSource,
       filePath: normalizeSeparators(input.filePath),
-      definePage: semantics.definePage,
+      pageDefinition: semantics.pageDefinition,
       compiledElement: semantics.compiledElementDecorator,
       functionPage: semantics.pageComponentName,
     });
     if (
-      isDefinePage &&
+      isPageDefinition &&
       functionPageName === undefined &&
       tagName !== undefined &&
       tagName === fileToTagName(input.filePath) &&
@@ -826,7 +820,7 @@ export async function buildAdapterRouteEntry(
     type: input.routeType,
     varName: input.varName,
     tagName,
-    ...(isDefinePage ? { definePage: true } : {}),
+    ...(isPageDefinition ? { pageDefinition: true } : {}),
     ...(hasPageMiddleware ? { hasPageMiddleware: true } : {}),
     ...(functionPageName === undefined ? {} : { functionPage: functionPageName }),
     ...((await sourceTreeHasEnhancedForms(id, finalSource, 0, new Set(), input.sources))

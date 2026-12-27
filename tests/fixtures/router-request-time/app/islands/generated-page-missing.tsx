@@ -3,7 +3,7 @@
  *
  * A plain function component compiled through the generated Native Custom
  * Element lane (`root: 'shadow'`, compiler-emitted `<Name>__ssrHost`). The route
- * module imports it and passes it to `definePage` exactly like a compiled page
+ * module renders it by tag inside the direct page
  * class — the public authoring API does not change. Declared primitive props
  * (`title`, `note`) are attribute-backed so the SSR/client seed parity of the
  * page host is observable.

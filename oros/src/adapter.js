@@ -237,9 +237,8 @@ export function oros(options) {
             '</main></div></div>';
         }
         const source = [
-          "import { definePage } from '@openelement/router';",
-          'export function DocumentPage() { return ' + content + '; }',
-          'export default definePage(DocumentPage, { head: ' + JSON.stringify(head) + ' });',
+          'export const head = ' + JSON.stringify(head) + ';',
+          'export default function DocumentPage() { return ' + content + '; }',
           '',
         ].join('\n');
         const previous = await readFile(moduleId, 'utf8').catch(() => undefined);

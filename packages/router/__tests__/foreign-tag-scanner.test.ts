@@ -53,18 +53,15 @@ export const openElement = ({ ssr: true, dsd: true });
 `;
 
 const PAGE_SOURCE = `
-import { definePage } from '@openelement/router';
 
-export default definePage({
-  render() {
-    return (
-      <main>
-        <my-island></my-island>
-        <demo-native-badge>Badge</demo-native-badge>
-      </main>
-    );
-  },
-});
+export default function Page() {
+  return (
+    <main>
+      <my-island></my-island>
+      <demo-native-badge>Badge</demo-native-badge>
+    </main>
+  );
+}
 `;
 
 test('foreign-tag scan: collects JSX custom-element usage, not plain tags', () => {

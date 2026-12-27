@@ -121,8 +121,7 @@ function corePluginOf(plugins: unknown[]): Hooked {
   return (plugins as Hooked[]).find((plugin) => plugin.name === 'open:core')!;
 }
 
-const PROBE_ROUTE = `import { definePage } from '@openelement/router';
-export default definePage({ render() { return null; } });
+const PROBE_ROUTE = `export default function Page() { return <main></main>; }
 `;
 
 /**

@@ -317,7 +317,7 @@ function identityFor(kind: GeneratedElementHostIdentity['kind']): GeneratedEleme
 }
 
 const PAGE_FACTS: PageModuleFacts = {
-  definePage: true,
+  pageDefinition: true,
   mdx: false,
   compiledElement: false,
   functionPage: undefined,

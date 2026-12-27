@@ -1,4 +1,4 @@
-import { directPagePlugin } from './internal/page-source.ts';
+import { adapterPageMatcher, directPagePlugin } from './internal/page-source.ts';
 // Server-only URLPattern polyfill boundary: the dev server matches error
 // pages with the global URLPattern, which Node 22 does not ship.
 import '../internal/router/url-pattern-init.ts';
@@ -112,6 +112,13 @@ export function createOpenPlugin(
     directPagePlugin(
       () => state.viteRoot ?? process.cwd(),
       () => state.resolvedOptions.routesDir || 'app/routes',
+      {
+        // Adapter virtual page modules are scanned and lowered in memory by
+        // phase 1; the Vite transform must lower the same modules (outside
+        // routesDir / behind `virtual:` ids) for dev, SSG and inline builds.
+        isAdapterPage: (id, cleanPath) =>
+          adapterPageMatcher(state.ctx.phase1.adapterPageModuleIds)(id, cleanPath),
+      },
     ),
     corePlugin,
     // the dev half of the island style asset protocol — the

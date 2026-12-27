@@ -1,5 +1,5 @@
+import type { PageProps } from '@openelement/router';
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
-import { definePage } from '@openelement/router';
 import { blogCopy, blogPath, formatBlogDate, siteUpdate } from '../../data/blog.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
@@ -58,27 +58,31 @@ export function BlogSiteUpdatePage(props: {
   );
 }
 
-export default definePage(BlogSiteUpdatePage, {
-  head: ({ locale }) => {
-    const article = siteUpdate[contentLocale(locale ?? 'en')];
-    return siteHead({
-      route: siteUpdate.path,
-      locale,
-      title: article.title,
-      description: article.summary,
-    });
-  },
-  props({ locale }) {
-    const language = contentLocale(locale ?? 'en');
-    return {
-      title: siteUpdate[language].title,
-      summary: siteUpdate[language].summary,
-      body: trustedHtml(siteUpdate[language].html),
-      blogLabel: blogCopy[language].title,
-      backToBlog: language === 'zh' ? '返回博客' : 'Back to Blog',
-      blogHref: siteHref(blogPath, language),
-      published: siteUpdate.published,
-      publishedLabel: formatBlogDate(siteUpdate.published, language),
-    };
-  },
-});
+export const head = ({ locale }: PageProps) => {
+  const article = siteUpdate[contentLocale(locale ?? 'en')];
+  return siteHead({
+    route: siteUpdate.path,
+    locale,
+    title: article.title,
+    description: article.summary,
+  });
+};
+
+function projectBlogSiteUpdatePageProps({ locale }: { locale: string }) {
+  const language = contentLocale(locale ?? 'en');
+  return {
+    title: siteUpdate[language].title,
+    summary: siteUpdate[language].summary,
+    body: trustedHtml(siteUpdate[language].html),
+    blogLabel: blogCopy[language].title,
+    backToBlog: language === 'zh' ? '返回博客' : 'Back to Blog',
+    blogHref: siteHref(blogPath, language),
+    published: siteUpdate.published,
+    publishedLabel: formatBlogDate(siteUpdate.published, language),
+  };
+}
+
+export default function BlogSiteUpdatePageRoute({ locale }: PageProps) {
+  const props = projectBlogSiteUpdatePageProps({ locale });
+  return <BlogSiteUpdatePage {...props} />;
+}

@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import { blogCopy, blogPath, formatBlogDate, siteUpdate } from '../../data/blog.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
@@ -63,22 +63,26 @@ export function BlogIndexPage(props: {
   );
 }
 
-export default definePage(BlogIndexPage, {
-  head: ({ locale }) => {
-    const copy = blogCopy[contentLocale(locale ?? 'en')];
-    return siteHead({ route: blogPath, locale, title: copy.title, description: copy.description });
-  },
-  props({ locale }) {
-    const language = contentLocale(locale ?? 'en');
-    const article = siteUpdate[language];
-    return {
-      ...blogCopy[language],
-      articleTitle: article.title,
-      articleSummary: article.summary,
-      articleHref: siteHref(siteUpdate.path, language),
-      published: siteUpdate.published,
-      publishedLabel: formatBlogDate(siteUpdate.published, language),
-      releaseNotesHref: siteHref('/changelog', language),
-    };
-  },
-});
+export const head = ({ locale }: PageProps) => {
+  const copy = blogCopy[contentLocale(locale ?? 'en')];
+  return siteHead({ route: blogPath, locale, title: copy.title, description: copy.description });
+};
+
+function projectBlogIndexPageProps({ locale }: { locale: string }) {
+  const language = contentLocale(locale ?? 'en');
+  const article = siteUpdate[language];
+  return {
+    ...blogCopy[language],
+    articleTitle: article.title,
+    articleSummary: article.summary,
+    articleHref: siteHref(siteUpdate.path, language),
+    published: siteUpdate.published,
+    publishedLabel: formatBlogDate(siteUpdate.published, language),
+    releaseNotesHref: siteHref('/changelog', language),
+  };
+}
+
+export default function BlogIndexPageRoute({ locale }: PageProps) {
+  const props = projectBlogIndexPageProps({ locale });
+  return <BlogIndexPage {...props} />;
+}

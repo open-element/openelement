@@ -1,4 +1,3 @@
-import { definePage } from '@openelement/router';
 // Side-effect imports admit the nested generated components (the fixture pattern).
 import '../islands/subpage-note.tsx';
 import '../islands/subpage-card.tsx';
@@ -24,7 +23,7 @@ export const openElement = ({
   styles: ['./subpage-home.css'],
 });
 
-export function SubpageHome() {
+export default function SubpageHome() {
   return (
     <main class="subpage-shell">
       <h1>base-path fixture</h1>
@@ -35,6 +34,4 @@ export function SubpageHome() {
   );
 }
 
-export default definePage(SubpageHome, {
-  head: { title: 'base-path fixture' },
-});
+export const head = { title: 'base-path fixture' };

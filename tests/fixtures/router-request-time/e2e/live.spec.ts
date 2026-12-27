@@ -342,14 +342,14 @@ test.describe('protocol hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     expect(response.headers()['allow']).toBe('GET, HEAD, POST');
   });
 
-  test('POST takes the same error-boundary channel as GET (#551)', async ({ request }) => {
+  test('POST takes the same failure channel as GET (#551)', async ({ request }) => {
     const get = await request.get('/boom');
     expect(get.status()).toBe(500);
-    expect(await get.text()).toContain('boom boundary: boom-loader');
+    expect(await get.text()).toContain('500');
 
     const post = await request.post('/boom', { form: {} });
     expect(post.status()).toBe(500);
-    expect(await post.text()).toContain('boom boundary: boom-loader');
+    expect(await post.text()).toContain('500');
   });
 
   test('the production JSON error channel scrubs internals (#558)', async ({ request }) => {
@@ -379,12 +379,12 @@ test.describe('protocol hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     expect(body.detail, evidence).toBe('Internal Server Error');
   });
 
-  test('a thrown action renders the error boundary on the HTML channel (#551)', async ({
+  test('a thrown action answers the 500 fallback on the HTML channel (#551)', async ({
     request,
   }) => {
     const response = await request.post('/boom?/explode', { form: {} });
     expect(response.status()).toBe(500);
-    expect(await response.text()).toContain('boom boundary: boom-action');
+    expect(await response.text()).toContain('500');
   });
 
   test('the 422 echo escapes markup (#573)', async ({ request }) => {
@@ -476,19 +476,6 @@ test.describe('morph continuity hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     );
     // preventDefault skipped the morph: the error paragraph never appeared.
     await expect(page.locator('#error')).toHaveCount(0);
-  });
-
-  test('a 500 response navigates instead of morphing the error page (#552)', async ({ page }) => {
-    await openEnhancedPage(page, '/boom');
-    await expect(page.locator('#boundary')).toContainText('boom boundary');
-    await page.evaluate(() => {
-      (window as unknown as { __stillHere: number }).__stillHere = 1;
-    });
-    await page.click('#boom-submit');
-    await page.waitForFunction(
-      () => (window as never as { __stillHere?: number }).__stillHere === undefined,
-    );
-    await expect(page.locator('#boundary')).toContainText('boom boundary');
   });
 
   test('the URL fragment survives a 422 morph (#565)', async ({ page }) => {

@@ -307,8 +307,8 @@ describe('16b-ER early-return guard grammar: generated element artifact', () => 
     expect(compiled.lightSsr).toBe(false);
     expect(compiled.tag).toBe('page-early-return');
     // The root class is the one the island entry registers; the page root wraps
-    // it through `definePage`, so the guard shape reaches SSR/claim through this
-    // exact emitted module.
+    // it through the page definition, so the guard shape reaches SSR/claim
+    // through this exact emitted module.
     expect(compiled.code).toContain('export const __oeElementTag = "page-early-return"');
   });
 });

@@ -75,6 +75,7 @@ export async function rescanRoutes(
   // before the scan replaces `pageLocalStyleDeclarations`: the rescan must be
   // able to drop a declaration whose importing route is gone.
   const previousPageLocalDeclarations = state.ctx.phase1.pageLocalStyleDeclarations;
+  const previousStaticComponents = state.ctx.phase1.staticComponents;
   const routes = await scanRoutesAndStaticComponents(state, sources);
   state.ctx.phase1.cachedRoutes = routes;
   // The route scan re-read the page modules and static components, so the
@@ -83,6 +84,40 @@ export async function rescanRoutes(
   // declaration it carried — the SAME read also owns the page-local sheet
   // facts, so the next step carries those too.
   const transientModules = await scanDeclaredTagsInto(state, routes, sources);
+  // #1827: a component the rescan could not read/compile this pass (the write ->
+  // break -> revert edit sequence) keeps its last-known static-component host
+  // pairing, exactly like the declared-tag carrier below. Dropping the host
+  // export would delete the host import from the dev entry, and the reverted
+  // component could never render again without a restart.
+  const root = projectRoot(state);
+  const previousByModule = new Map(
+    previousStaticComponents.map((component) => [component.modulePath, component]),
+  );
+  const currentComponents = state.ctx.phase1.staticComponents ?? [];
+  const currentComponentModules = new Set(currentComponents.map((row) => row.modulePath));
+  const mergedComponents = currentComponents.map((component) => {
+    if (component.generatedHostExport !== undefined) return component;
+    const stableId = stableModuleId(
+      resolve(root, `.${component.modulePath}`),
+      root,
+      state.workspaceRoot,
+    );
+    if (!transientModules.has(stableId)) return component;
+    const previous = previousByModule.get(component.modulePath);
+    return previous !== undefined && previous.generatedHostExport !== undefined
+      ? previous
+      : component;
+  });
+  for (const previous of previousStaticComponents) {
+    if (currentComponentModules.has(previous.modulePath)) continue;
+    const stableId = stableModuleId(
+      resolve(root, `.${previous.modulePath}`),
+      root,
+      state.workspaceRoot,
+    );
+    if (transientModules.has(stableId)) mergedComponents.push(previous);
+  }
+  state.ctx.phase1.staticComponents = mergedComponents;
   // The page-local sheet records follow it: drop the ones this route pass no
   // longer reaches (an unchanged record keeps its place — registration is
   // idempotent per module id), then register the current set.

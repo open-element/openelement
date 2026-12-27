@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import type { TrustedHtml } from '@openelement/element';
 import '../islands/wa-button.ts';
 import { renderWaButton } from '../site-ui/web-awesome-ssr.ts';
@@ -176,42 +176,46 @@ export function PageChangelog(props: {
   );
 }
 
-export default definePage(PageChangelog, {
-  head({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    return siteHead({ route: '/changelog', locale: resolved, ...content[resolved] });
-  },
-  props({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = content[resolved];
-    const { historyDate, observedLabel, packages } = releaseStatus(resolved);
-    return {
-      ...copy,
-      historyDate,
-      observedLabel,
-      packages: packages.map((pkg) => ({
-        name: pkg.name,
-        href: pkg.href,
-        observedTags: `${copy.observedColumn} · latest ${pkg.latest} · alpha ${pkg.alpha}`,
-        historicalTags: `${copy.snapshotColumn} · latest ${pkg.historicLatest} · alpha ${pkg.historicAlpha}`,
-      })),
-      sourceVersion: OPENELEMENT_VERSION,
-      stateHref: registryStateUrl,
-      historyHref: releaseNotesUrl,
-      changesHref: 'https://github.com/open-element/openelement/blob/main/CHANGELOG.md',
-      guideButtonHtml: renderWaButton(copy.guide, {
-        href: siteHref('/guide/getting-started', resolved),
-        variant: 'neutral',
-        appearance: 'outlined',
-        size: 'small',
-      }),
-      roadmapButtonHtml: renderWaButton(copy.roadmap, {
-        href: siteHref('/roadmap', resolved),
-        variant: 'neutral',
-        appearance: 'outlined',
-        size: 'small',
-      }),
-      locale: resolved,
-    };
-  },
-});
+export const head = ({ locale }: PageProps) => {
+  const resolved = contentLocale(locale ?? 'en');
+  return siteHead({ route: '/changelog', locale: resolved, ...content[resolved] });
+};
+
+function projectPageChangelogProps({ locale }: { locale: string }) {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = content[resolved];
+  const { historyDate, observedLabel, packages } = releaseStatus(resolved);
+  return {
+    ...copy,
+    historyDate,
+    observedLabel,
+    packages: packages.map((pkg) => ({
+      name: pkg.name,
+      href: pkg.href,
+      observedTags: `${copy.observedColumn} · latest ${pkg.latest} · alpha ${pkg.alpha}`,
+      historicalTags: `${copy.snapshotColumn} · latest ${pkg.historicLatest} · alpha ${pkg.historicAlpha}`,
+    })),
+    sourceVersion: OPENELEMENT_VERSION,
+    stateHref: registryStateUrl,
+    historyHref: releaseNotesUrl,
+    changesHref: 'https://github.com/open-element/openelement/blob/main/CHANGELOG.md',
+    guideButtonHtml: renderWaButton(copy.guide, {
+      href: siteHref('/guide/getting-started', resolved),
+      variant: 'neutral',
+      appearance: 'outlined',
+      size: 'small',
+    }),
+    roadmapButtonHtml: renderWaButton(copy.roadmap, {
+      href: siteHref('/roadmap', resolved),
+      variant: 'neutral',
+      appearance: 'outlined',
+      size: 'small',
+    }),
+    locale: resolved,
+  };
+}
+
+export default function PageChangelogRoute({ locale }: PageProps) {
+  const props = projectPageChangelogProps({ locale });
+  return <PageChangelog {...props} />;
+}

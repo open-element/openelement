@@ -162,8 +162,8 @@ export interface PageRouteDecl {
   paramNames?: string[];
   /**
    * The server function page fact (alpha15 server lane): the exported server
-   * function component the route's `export default definePage(Component)`
-   * named — compiled into the module by the server component lane. No element
+   * function component the route's direct page default export names —
+   * compiled into the module by the server component lane. No element
    * class exists to register; both render channels render through the
    * descriptor's render function (the compiled constructor) and feed the same
    * renderer/layout/document wraps.
@@ -217,10 +217,10 @@ export interface StaticComponentDecl {
    */
   root?: 'light' | 'shadow' | 'closed';
   /**
-   * True when this record is a PAGE COMPONENT (the module a route passes to
-   * `definePage`), not a nested component. A page root is rendered by the route
-   * handler, so the entry must register its host pair even though no JSX
-   * reference to the tag exists anywhere.
+   * True when this record is a page-local component reached through an
+   * explicit page-definition import, not a nested JSX component. Historical
+   * generated-element page fact retained for the island/static-component
+   * pipeline; direct pages compose components by tag or nested call.
    */
   pageComponent?: boolean;
   /** A generated host reached through a page component’s side-effect imports. */

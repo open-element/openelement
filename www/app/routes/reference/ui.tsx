@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import '../../site-ui/open-reading-shell.tsx';
 import '../../site-ui/open-section-frame.tsx';
 import '../../islands/open-page-rail.ts';
@@ -14,7 +14,12 @@ export function ReferenceUiPage(props: PackageReferencePageProps) {
   return <PackageReferencePage {...props} />;
 }
 
-export default definePage(ReferenceUiPage, {
-  head: ({ locale }) => packageReferenceHead('ui', locale),
-  props: ({ locale }) => projectPackageReferenceProps('ui', locale),
-});
+export const head = ({ locale }: PageProps) => packageReferenceHead('ui', locale);
+
+const projectReferenceUiPageProps = ({ locale }: { locale: string }) =>
+  projectPackageReferenceProps('ui', locale);
+
+export default function ReferenceUiPageRoute({ locale }: PageProps) {
+  const props = projectReferenceUiPageProps({ locale });
+  return <ReferenceUiPage {...props} />;
+}

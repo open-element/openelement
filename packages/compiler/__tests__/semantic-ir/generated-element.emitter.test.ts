@@ -266,9 +266,9 @@ export default function () {
     }
   });
 
-  test('a default-exported expression (a page call) passes through', () => {
+  test('a default-exported expression (a page definition call) passes through', () => {
     const source = `${SIDECAR}
-export default definePage({ render: () => <p>hello</p> });
+export default pageFactory({ render: () => <p>hello</p> });
 `;
     expect(compileGeneratedElementIfAdmitted(source, FILE, { site: SITE })).toBeNull();
   });

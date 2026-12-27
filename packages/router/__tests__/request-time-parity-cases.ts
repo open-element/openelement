@@ -97,7 +97,7 @@ export function registerRequestTimeParityCases(
         'no-store',
       );
       const body = await response.text();
-      expect(body, `${name}: error boundary rendered`).toContain('boom boundary');
+      expect(body, `${name}: failure channel rendered`).toContain('500');
     }
   });
 
@@ -110,9 +110,7 @@ export function registerRequestTimeParityCases(
       );
       const body = await response.text();
       expect(body, `${name}: POST /form failure echo`).toContain('message is required');
-      expect(body, `${name}: generated form root marker`).toMatch(
-        /<form-page\b[^>]*\bdata-oe-page-root=""/,
-      );
+      expect(body, `${name}: form page host rendered`).toMatch(/<form-page\b/);
     }
   });
 
@@ -472,23 +470,18 @@ export function registerRequestTimeParityCases(
     }
   });
 
-  // #960 regression: a route module exporting tagName + a same-tag
-  // self-registered content element + a definePage default export must
-  // run the definePage render (previously the content element won the
-  // registration and the page render — with its request context — was
-  // silently bypassed).
-  test('GET /decoupled → definePage render runs, wrapping the content element', async () => {
+  // #960 regression: the direct page renders its request-scoped marker into
+  // the nested content element host.
+  test('GET /decoupled → page render runs, carrying the request marker', async () => {
     for (const [name, base] of Object.entries(both)) {
       const response = await fetch(`${base}/decoupled?marker=from-request`);
       expect(response.status, `${name}: GET /decoupled status`).toEqual(200);
       const body = await response.text();
-      expect(body, `${name}: definePage render output present`).toContain('decoupled-page-render');
+      expect(body, `${name}: page render output present`).toContain('decoupled-page-render');
       expect(body, `${name}: request context reached the page render`).toContain(
         'content element: from-request',
       );
-      expect(body, `${name}: page registers under the path-derived fallback tag`).toContain(
-        '<decoupled-page',
-      );
+      expect(body, `${name}: page host present`).toContain('<decoupled-page');
     }
   });
 

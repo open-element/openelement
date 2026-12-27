@@ -140,35 +140,31 @@ async function waitForLoopbackServer(server: Server): Promise<ServerHandle> {
 
 export const I18N = { locales: ['en', 'zh'], defaultLocale: 'en' };
 
-const HOME_ROUTE = `import { definePage } from '@openelement/router';
+const HOME_ROUTE = `export const head = { title: 'url parity home' };
 
-export function HomePage() {
+export default function HomePage() {
   return <main id='probe-home'>home</main>;
 }
-
-export default definePage(HomePage, { head: { title: 'url parity home' } });
 `;
 
-const DOCS_ROUTE = `import { definePage, fail } from '@openelement/router';
+const DOCS_ROUTE = `import { fail } from '@openelement/router';
 
-export function DocsPage() {
+export const head = { title: 'url parity docs' };
+
+export default function DocsPage() {
   return <main id='probe-docs'>docs</main>;
 }
 
 export function action() {
   return fail(422, { message: 'probe-docs-action' });
 }
-
-export default definePage(DocsPage, { head: { title: 'url parity docs' } });
 `;
 
-const NOT_FOUND_ROUTE = `import { definePage } from '@openelement/router';
+const NOT_FOUND_ROUTE = `export const head = { title: 'url parity 404' };
 
-export function NotFoundPage() {
+export default function NotFoundPage() {
   return <main id='probe-404'>not found</main>;
 }
-
-export default definePage(NotFoundPage, { head: { title: 'url parity 404' } });
 `;
 
 const LAYOUT = `

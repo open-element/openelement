@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import '@openelement/ui/open-code-block';
 import '@openelement/ui/open-button';
@@ -171,7 +171,7 @@ export function PageContributing(props: {
   maintainerTitle: string;
   releaseLinkLabel: string;
   beforePrLabel: string;
-  checklist: Array<{ id: string; text: string }>;
+  checklist: ReadonlyArray<{ id: string; text: string }>;
   layeringCopy: string;
   helpLabel: string;
   helpRows: Array<{ id: string; title: string; copy: string; linkLabel: string; href: string }>;
@@ -350,34 +350,38 @@ export function PageContributing(props: {
   );
 }
 
-export default definePage(PageContributing, {
-  head({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = content[resolved];
-    return siteHead({
-      route: '/contributing',
-      locale: resolved,
-      title: copy.headTitle,
-      description: copy.headDescription,
-    });
-  },
-  props({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const text = content[resolved];
-    return {
-      ...text,
-      locale: resolved,
-      helpRows: text.helpRows.map((item) => ({
-        ...item,
-        href: siteHref(item.href, resolved),
-      })),
-      // The setup code block is pre-highlighted by the shared site highlighter
-      // (lib/markdown.ts via generate:content) — never a JSX copy.
-      setupCodeHtml: trustedHtml(contributingSetupCodeHtml),
-      discussionsHref: 'https://github.com/open-element/openelement/discussions',
-      issuesHref: 'https://github.com/open-element/openelement/issues',
-      changelogHref: siteHref('/changelog', resolved),
-      roadmapHref: siteHref('/roadmap', resolved),
-    };
-  },
-});
+export const head = ({ locale }: PageProps) => {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = content[resolved];
+  return siteHead({
+    route: '/contributing',
+    locale: resolved,
+    title: copy.headTitle,
+    description: copy.headDescription,
+  });
+};
+
+function projectPageContributingProps({ locale }: { locale: string }) {
+  const resolved = contentLocale(locale ?? 'en');
+  const text = content[resolved];
+  return {
+    ...text,
+    locale: resolved,
+    helpRows: text.helpRows.map((item) => ({
+      ...item,
+      href: siteHref(item.href, resolved),
+    })),
+    // The setup code block is pre-highlighted by the shared site highlighter
+    // (lib/markdown.ts via generate:content) — never a JSX copy.
+    setupCodeHtml: trustedHtml(contributingSetupCodeHtml),
+    discussionsHref: 'https://github.com/open-element/openelement/discussions',
+    issuesHref: 'https://github.com/open-element/openelement/issues',
+    changelogHref: siteHref('/changelog', resolved),
+    roadmapHref: siteHref('/roadmap', resolved),
+  };
+}
+
+export default function PageContributingRoute({ locale }: PageProps) {
+  const props = projectPageContributingProps({ locale });
+  return <PageContributing {...props} />;
+}

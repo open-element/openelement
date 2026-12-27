@@ -44,9 +44,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({ plugins: [openElement()] });
 `;
 const route = `
-import { definePage } from '@openelement/router';
-import ProofPage from '../components/proof-page.tsx';
-export default definePage(ProofPage, { renderIntent: { mode: 'static' } });
+import '../components/proof-page.tsx';
+export default function ProofRoute() { return <proof-page></proof-page>; }
 `;
 const page = `
 export const openElement = ({ tag: 'proof-page', root: 'shadow' });
@@ -111,15 +110,12 @@ test('a real route style failure resolves the reported codes in both locales', a
   });
 }, 120_000);
 
-test('the CLI route-scan wrapper and its catalogued classification cause are discoverable', async () => {
+test('the CLI route-scan wrapper and its catalogued direct-page cause are discoverable', async () => {
   const root = await fixture({
     'vite.config.ts': config,
     'app/routes/index.tsx': `
-import { element, OpenElement } from '@openelement/element';
 import { definePage } from '@openelement/router';
 export function AboutPage(props: { title: string }) { return <main>{props.title}</main>; }
-@element('about-page', { root: 'light' })
-class AboutElement extends OpenElement {}
 export default definePage(AboutPage);
 `,
   });
@@ -127,16 +123,12 @@ export default definePage(AboutPage);
   expect(failed.status, failed.stderr).toBe(1);
   const report = parseDiagnosticReport(await readFile(join(root, 'report.json'), 'utf8'));
   expect(report.ok).toBe(false);
-  expect(report.diagnostics).toContainEqual(
-    expect.objectContaining({
-      code: 'ROUTE_SCAN_ERROR',
-      message: expect.stringContaining('more than one page-owning lane'),
-    }),
-  );
-  await expectReference([
-    ...report.diagnostics.map(({ code }) => code),
-    'OE_ROUTE_SCAN_AMBIGUOUS_PAGE_MODULE',
-  ]);
+  expect(
+    report.diagnostics.some(({ message }) =>
+      String(message).includes('definePage() was retired in Beta 3'),
+    ),
+  ).toBe(true);
+  await expectReference(['OE-ROUTE-001']);
 }, 120_000);
 
 test('the public component package build failure has an exact error-reference anchor', async () => {

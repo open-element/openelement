@@ -35,7 +35,7 @@ const routes: RouteEntry[] = [
     filePath: 'drift.tsx',
     type: 'page',
     varName: 'pageDrift',
-    definePage: true,
+    pageDefinition: true,
   },
 ];
 

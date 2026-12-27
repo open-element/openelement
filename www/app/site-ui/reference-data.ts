@@ -133,12 +133,12 @@ export const authoredPackageCopy: Record<string, AuthoredPackageCopy> = {
     },
     notes: {
       en: [
-        'Use `definePage` and the `openElement` sidecar for application authoring.',
+        'Author a page as a direct route module, and use the `openElement` sidecar beside a component function.',
         'Use `openElement()` from `@openelement/router/vite` or the generated build task for builds.',
         'Plugin ordering, manifests and content scans are router implementation details.',
       ],
       zh: [
-        '用 `definePage` 与 `openElement` sidecar 进行应用创作。',
+        '页面写作 direct route 模块，组件函数旁使用 `openElement` sidecar。',
         '构建使用 `@openelement/router/vite` 的 `openElement()` 或生成的构建任务。',
         '插件顺序、manifest 与内容扫描属于 router 的实现细节。',
       ],
@@ -259,13 +259,6 @@ export function renderPackageExportsHtml(
             .filter(Boolean)
             .map((tag) => (zh ? (exportTags[tag] ?? tag) : tag))
             .join(' · '),
-          link:
-            item.anchor === 'api-router-root-definePage'
-              ? {
-                  href: `https://github.com/open-element/openelement/blob/main/${item.source.path}#L${item.source.line}`,
-                  label: zh ? '查看重载声明' : 'View overload declarations',
-                }
-              : undefined,
         })),
       })),
     },

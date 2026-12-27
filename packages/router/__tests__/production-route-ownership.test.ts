@@ -67,9 +67,7 @@ async function write(path: string, content: string) {
 }
 
 function page(name: string, content: string): string {
-  return `import { definePage } from '@openelement/router';
-export function ${name}() { return <main>${content}</main>; }
-export default definePage(${name});`;
+  return `export default function ${name}() { return <main>${content}</main>; }`;
 }
 
 beforeAll(async () => {
@@ -114,10 +112,8 @@ export default {
   );
   await write(
     'app/routes/news/[slug].tsx',
-    `import { definePage } from '@openelement/router';
-export const getStaticPaths = () => [{ slug: 'pinned' }, { slug: 'other' }];
-export function News() { return <main>Generated news</main>; }
-export default definePage(News);`,
+    `export const staticPaths = () => [{ slug: 'pinned' }, { slug: 'other' }];
+export default function News() { return <main>Generated news</main>; }`,
   );
   await write(
     'app/routes/api/context.ts',

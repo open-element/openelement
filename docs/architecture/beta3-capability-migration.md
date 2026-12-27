@@ -27,7 +27,7 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | Lit 渲染器 | `router/lit`、`router/lit/hydrate` | 可选保留、非默认开、可选 peer；与 Element native 并列收编 | peer 有/无双验收 |
 | 表单与渐进增强 | `router` 的 `<Form>` | 唯一公开 API；`data-open-enhance` 仅内部 wire 属性（D5） | 无 JS + 增强双路径 |
 | `defineElement(Comp, options)` | `element` 根入口 | 第二层唯一逃生舱（D2） | 快照 Diff |
-| `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` | 无 | 彻底删除，零兼容债（D2）。当前候选已删 `defineIslandConfig`（纯对象 `export const openElement = { ... }` sidecar 取代）与 `defineConfig`/`openPipeline`；`definePage` 因 generated-element page 替代未落地保留至 CP3 | CP3；全仓旧词清零；候选快照不得含 `defineIslandConfig` 导出 |
+| `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` | 无 | 彻底删除，零兼容债（D2）。当前候选四项均已从作者面删除：`defineIslandConfig` → 纯对象 `export const openElement = { ... }` sidecar；`definePage` → direct function page（内部 `@openelement/router/internal/page` helper 非作者导出）；`defineConfig`/`openPipeline` 已删 | 候选快照不得含四项导出；旧词仅保留迁移指南/Changelog/历史 ADR |
 | 嵌套 `routes/_middleware.ts`、`app/islands/`、`_app`/`_404`/`_500` | 无 | 删除并由 `OE-MIGRATE-001/002` 拦截指路（D3） | 路由诊断测试 |
 | `<oe-c is="...">` 统一宿主 | 无 | 放弃；活组件用自主 Custom Element 标签（D7） | CP2 原型① |
 | Tailwind / 样式扫描 | 应用侧官方 `@tailwindcss/vite`；Light DOM 显式 CSS import | 编译器零 PostCSS/候选扫描；DSD 共享样式 URL 方案待 CP2 定案 | CP2 原型③ |
@@ -42,7 +42,7 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | 裁决 | 本表落点 |
 | --- | --- |
 | D1 诚实划界 | 编译器行 + [spec/02](../spec/02-compiler-grammar.md)：纯函数放开，响应式控制流受 `OE-GRAMMAR-*` 约束，不宣称任意 React 代码照单全收 |
-| D2 唯一 `defineElement` | 上表删除行；`definePage`/`defineIslandConfig`/`defineConfig`/`openPipeline` 最终全删；候选先删 `defineIslandConfig`/`defineConfig`/`openPipeline`，`definePage` 留 CP3 |
+| D2 唯一 `defineElement` | 上表删除行；`definePage`/`defineIslandConfig`/`defineConfig`/`openPipeline` 候选均已全删，作者页面统一为 direct function page |
 | D3 删嵌套中间件 | 仅 `app/middleware.ts` + 路由 `export const middleware` |
 | D4 静态页护栏 | `render='static'` 挂 `middleware` 编译报错；安全头/CSP 构建期分离 `_headers` |
 | D5 `<Form>` 唯一 API | `data-open-enhance` 降内部 wire 属性 |
@@ -57,15 +57,16 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 阶段（markdownlint + `check-seams.ts`）；`release` 描述符 `boundaries`
 阶段同样跑 seams 与快照检查。快照
 `docs/release/public-interface-snapshot.json` 已只含三包
-（element/router/create），当前 292,904 B。作者公开入口已按 ADR-0205 及
+（element/router/create），当前 285,570 B。作者公开入口已按 ADR-0205 及
 明确例外收口：element 7 个（`.`、`./html`、`./vite`、`./package`、
 `./jsx-runtime`、`./jsx-dev-runtime`、types-only `./css-modules`）、
 router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、
 `./lit/hydrate`、`./vite/http`、显式 opt-in `./hono`）、create 仅 `bin`
 （零库 exports）。包清单仍保留生成代码/内部 ABI 入口
 （element 5 个：`./internal/server`、`./internal/document-services`、
-`./internal/build-utils`、`./internal/compiled/*`；router 3 个：
-`./internal/server-runtime`、`./internal/document`、`./internal/nitro-mount`），
+`./internal/build-utils`、`./internal/compiled/*`；router 4 个：
+`./internal/server-runtime`、`./internal/document`、`./internal/nitro-mount`、
+`./internal/page`），
 它们不是作者 API，在快照中与作者面分账前仍会计入字节数。
 
 差距：快照检查器只做逐字节比对（漂移即报错、`--write` 重新生成），

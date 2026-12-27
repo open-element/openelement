@@ -92,7 +92,13 @@ const KERNEL = [
 ];
 
 const pageRoutes: RouteEntry[] = [
-  { path: '/notes', filePath: 'notes.ts', type: 'page', varName: 'pageNotes', definePage: true },
+  {
+    path: '/notes',
+    filePath: 'notes.ts',
+    type: 'page',
+    varName: 'pageNotes',
+    pageDefinition: true,
+  },
 ];
 
 /** Files a module specifiers' map directly to repo files (generated entries import bare specifiers). */

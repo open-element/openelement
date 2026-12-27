@@ -1,4 +1,4 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import '@openelement/ui/open-button';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
@@ -126,54 +126,58 @@ export function Page404(props: {
   );
 }
 
-export default definePage(Page404, {
-  // Error document: og fields plus the siteHead robots noindex, and
-  // deliberately no canonical/hreflang — the page is not indexable and stays
-  // out of the sitemap.
-  head({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const copy = content[resolved];
-    return siteHead({
-      route: '/404',
-      locale: resolved,
-      title: copy.headTitle,
-      description: copy.headDescription,
-      error: true,
-    });
-  },
-  props({ locale }) {
-    const resolved = contentLocale(locale ?? 'en');
-    const text = content[resolved];
-    const popular = text.popular.map(([label, href]) => ({
-      label,
-      href: siteHref(href, resolved),
-    }));
-    const suggestions = [
-      ...headerNav.map(({ href, label, labelZh }) => ({ path: href, label, labelZh })),
-      ...navSections.flatMap(({ items }) => items),
-    ].flatMap(({ path, label, labelZh }) =>
-      path?.startsWith('/') && !path.startsWith('//')
-        ? [
-            {
-              href: siteHref(path, resolved),
-              label: resolved === 'zh' ? (labelZh ?? label) : label,
-            },
-          ]
-        : [],
-    );
-    return {
-      title: text.title,
-      lede: text.lede,
-      backHome: text.backHome,
-      readDocs: text.readDocs,
-      search: text.search,
-      suggestion: text.suggestion,
-      suggestionEnd: text.suggestionEnd,
-      suggestions,
-      popularLabel: text.popularLabel,
-      popular,
-      homeHref: siteHref('/', resolved),
-      docsHref: siteHref('/docs', resolved),
-    };
-  },
-});
+// Error document: og fields plus the siteHead robots noindex, and
+// deliberately no canonical/hreflang — the page is not indexable and stays
+// out of the sitemap.
+export const head = ({ locale }: PageProps) => {
+  const resolved = contentLocale(locale ?? 'en');
+  const copy = content[resolved];
+  return siteHead({
+    route: '/404',
+    locale: resolved,
+    title: copy.headTitle,
+    description: copy.headDescription,
+    error: true,
+  });
+};
+
+function projectPage404Props({ locale }: { locale: string }) {
+  const resolved = contentLocale(locale ?? 'en');
+  const text = content[resolved];
+  const popular = text.popular.map(([label, href]) => ({
+    label,
+    href: siteHref(href, resolved),
+  }));
+  const suggestions = [
+    ...headerNav.map(({ href, label, labelZh }) => ({ path: href, label, labelZh })),
+    ...navSections.flatMap(({ items }) => items),
+  ].flatMap(({ path, label, labelZh }) =>
+    path?.startsWith('/') && !path.startsWith('//')
+      ? [
+          {
+            href: siteHref(path, resolved),
+            label: resolved === 'zh' ? (labelZh ?? label) : label,
+          },
+        ]
+      : [],
+  );
+  return {
+    title: text.title,
+    lede: text.lede,
+    backHome: text.backHome,
+    readDocs: text.readDocs,
+    search: text.search,
+    suggestion: text.suggestion,
+    suggestionEnd: text.suggestionEnd,
+    suggestions,
+    popularLabel: text.popularLabel,
+    popular,
+    homeHref: siteHref('/', resolved),
+    docsHref: siteHref('/docs', resolved),
+  };
+}
+
+export default function Page404Route({ locale }: PageProps) {
+  const props = projectPage404Props({ locale });
+  return <Page404 {...props} />;
+}

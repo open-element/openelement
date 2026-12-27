@@ -58,6 +58,7 @@ export const OPENELEMENT_EXPORT_FILES: Record<string, Record<string, string>> = 
     http: 'src/http.ts',
     'internal/document': 'src/document.ts',
     'internal/nitro-mount': 'src/nitro-mount.ts',
+    'internal/page': 'src/internal/page.ts',
     'internal/server-runtime': 'src/vite/internal/server-runtime/mod.ts',
     lit: 'src/lit.ts',
     'lit/hydrate': 'src/lit-hydrate.ts',

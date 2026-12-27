@@ -53,13 +53,13 @@ export default function ProofPage() {
 }
 `;
 
-const ROUTE = `import { definePage } from '@openelement/router';
-import ProofPage from '../components/proof-page.tsx';
+const ROUTE = `import '../components/proof-page.tsx';
 
-export default definePage(ProofPage, {
-  renderIntent: { mode: 'dynamic' },
-  props() { return {}; },
-});
+export const render = 'dynamic';
+
+export default function ProofRoute() {
+  return <proof-page></proof-page>;
+}
 `;
 
 const CHILD = `/** @jsxImportSource @openelement/element */
@@ -196,11 +196,10 @@ export default function PlainCard() {
   );
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
-    `import { definePage } from '@openelement/router';
-export function ProofPage() {
+    `export const render = 'dynamic';
+export default function ProofPage() {
   return <main><proof-card></proof-card><plain-card></plain-card></main>;
 }
-export default definePage(ProofPage, { renderIntent: { mode: 'dynamic' } });
 `,
   );
   await write(join(appDir, 'app/components/value-child.tsx'), CHILD);
@@ -212,9 +211,8 @@ export default definePage(ProofPage, { renderIntent: { mode: 'dynamic' } });
   );
   await write(
     join(appDir, 'app/routes/value.tsx'),
-    `import { definePage } from '@openelement/router';
-export function ValuePage() { return <main><value-card></value-card></main>; }
-export default definePage(ValuePage, { renderIntent: { mode: 'dynamic' } });`,
+    `export const render = 'dynamic';
+export default function ValuePage() { return <main><value-card></value-card></main>; }`,
   );
   await writeCrossLaneRecipeRoutes(appDir);
   await buildBindingMatrix(appDir);
@@ -615,7 +613,9 @@ import { readOrder } from '${componentImport}after.ts';
     );
     await write(
       join(project, 'app/routes', `${fixture.slug}.tsx`),
-      ROUTE.replace('../components/', `../components/${fixture.slug}/`),
+      ROUTE.replace('../components/proof-page.tsx', `../components/${fixture.slug}/proof-page.tsx`)
+        .replaceAll('<proof-page>', `<${pageTag}>`)
+        .replaceAll('</proof-page>', `</${pageTag}>`),
     );
   }
   return {

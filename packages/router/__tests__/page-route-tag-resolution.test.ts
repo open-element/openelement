@@ -1,10 +1,10 @@
 /**
- * #1276 (B1.3-F1), re-anchored on C08 (2026-11-24): definePage route tag
+ * #1276 (B1.3-F1), re-anchored on C08 (2026-11-24): page route tag
  * binding.
  *
  * The route→element tag binding follows the element's declared identity. When
  * the class lane existed, that identity arrived at RUNTIME through the
- * compiled Part Program (`default.__partProgram.tag`) because a definePage
+ * compiled Part Program (`default.__partProgram.tag`) because a page
  * route module default-exported a compiled class; the entry called
  * `__resolvePageTag(module, pathTag)` and the program tag won.
  *
@@ -28,36 +28,36 @@ import { buildEntryDescriptor, renderEntry } from '../src/vite/internal/ssg/inde
 import * as serverRuntime from '../src/vite/internal/server-runtime/mod.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
 
-const definePageRoutes: RouteEntry[] = [
+const pageRoutes: RouteEntry[] = [
   {
     path: '/workspace-records',
     filePath: 'workspace-records.tsx',
     type: 'page',
     varName: 'pageWorkspaceRecords',
-    definePage: true,
+    pageDefinition: true,
   },
 ];
 
 /** The C08 build fact the emitted consumers read: a literal, never a resolver call. */
 const TAG_LITERAL = '"workspace-records"';
 
-test('renderEntry: definePage route registration carries the tag literal (C08)', () => {
-  const code = renderEntry(buildEntryDescriptor(definePageRoutes));
+test('renderEntry: page route registration carries the tag literal (C08)', () => {
+  const code = renderEntry(buildEntryDescriptor(pageRoutes));
 
   expect(code).toContain(`__registerSsrComponent(${TAG_LITERAL}, $pageWorkspaceRecords.default)`);
   // The runtime program read is gone: no emitted consumer calls a resolver.
   expect(code).not.toContain('__resolvePageTag');
 });
 
-test('renderEntry: definePage route handler renders the tag literal (C08)', () => {
-  const code = renderEntry(buildEntryDescriptor(definePageRoutes));
+test('renderEntry: page route handler renders the tag literal (C08)', () => {
+  const code = renderEntry(buildEntryDescriptor(pageRoutes));
 
   expect(code).toContain(`let __tag = ${TAG_LITERAL}`);
   expect(code).not.toContain('__resolvePageTag');
 });
 
 test('renderEntry: SSG routeInfo carries the tag literal (C08)', () => {
-  const code = renderEntry(buildEntryDescriptor(definePageRoutes, { ssg: true }));
+  const code = renderEntry(buildEntryDescriptor(pageRoutes, { ssg: true }));
 
   expect(code).toContain(`tagName: ${TAG_LITERAL},`);
   expect(code).not.toContain('__resolvePageTag');
@@ -65,13 +65,13 @@ test('renderEntry: SSG routeInfo carries the tag literal (C08)', () => {
 
 test('renderEntry: styled 404 route renders the tag literal (C08)', () => {
   const routes: RouteEntry[] = [
-    ...definePageRoutes,
+    ...pageRoutes,
     {
       path: '/404',
       filePath: '404.tsx',
       type: 'page',
       varName: 'pageNotFound',
-      definePage: true,
+      pageDefinition: true,
     },
   ];
   const code = renderEntry(buildEntryDescriptor(routes));
@@ -94,7 +94,7 @@ test('the renderer adapter imports no program-tag resolver (C08 negative)', () =
 });
 
 test('the emitted entry declares no stream machinery (C09/C10 negative)', () => {
-  const code = renderEntry(buildEntryDescriptor(definePageRoutes));
+  const code = renderEntry(buildEntryDescriptor(pageRoutes));
 
   for (const binding of [
     '__assertStreamRoute',

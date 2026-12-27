@@ -162,7 +162,6 @@ test('one HTTP template: shared files plus server.ts and package.json selected b
     expect(files['AGENTS.md']).toContain('framework-neutral');
     expect(files['README.md']).not.toContain('around a Hono app');
     expect(files['README.md']).not.toContain('toHonoHandler(createPageHandler');
-    expect(files['README.md']).not.toContain('definePage');
     expect(files['AGENTS.md']).not.toContain('`wintercg` and `hono` entries import Hono');
 
     const manifest = json<TemplateManifest>(files['package.json']!);

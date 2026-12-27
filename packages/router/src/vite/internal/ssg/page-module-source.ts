@@ -1,12 +1,13 @@
 /**
- * `definePage(...)` source parsing for the build-only page facts (extracted
- * from page-classification.ts).
+ * Page-definition argument source parsing for the build-only page facts
+ * (extracted from page-classification.ts).
  *
  * The compiler semantic core reports the admitted server function page but not
- * the `definePage` argument's binding shape, so the route scan parses the
- * default export once, syntax-only: no execution, no type-checking, no
- * resolution. `buildPageModuleFacts` folds that parse (plus the `.mdx` rule)
- * into the recorded `PageModuleFacts`.
+ * the page-definition call's argument binding shape, so the route scan parses
+ * the default export once, syntax-only: no execution, no type-checking, no
+ * resolution. `buildPageModuleFacts` folds that parse into the recorded
+ * `PageModuleFacts`. The call is the internal transform helper emitted by the
+ * direct-page lowering (`attachPageDescriptor(Page, …)`), never an author call.
  */
 
 import ts from '@openelement/compiler/internal/typescript';
@@ -23,13 +24,13 @@ export interface PageModuleSourceFacts {
   /**
    * The route module's ALREADY-PARSED TypeScript AST, when the scan owns a
    * pass-scoped parse (DUP-02). `readPageArgument` reads only the
-   * `definePage(...)` argument; asking the pass for the AST keeps that read
-   * from parsing the same route source a second time in one scan pass.
+   * page-definition call's first argument; asking the pass for the AST keeps
+   * that read from parsing the same route source a second time in one scan pass.
    */
   readonly sourceFile?: ts.SourceFile;
   /** The route's routes-dir-relative file path (POSIX). */
   readonly filePath: string;
-  readonly definePage: boolean;
+  readonly pageDefinition: boolean;
   readonly compiledElement: boolean;
   readonly functionPage: string | undefined;
 }
@@ -85,9 +86,9 @@ function resolvePageArgumentIdentifier(name: string, sourceFile: ts.SourceFile):
 }
 
 /**
- * Read the `definePage(…)` first-argument shape out of one route module.
+ * Read the page-definition call's first-argument shape out of one route module.
  *
- * Called only when the semantic core already answered `definePage: true`
+ * Called only when the semantic core already answered `pageDefinition: true`
  * (the page-definition binding authority stays the semantic core); this parse
  * adds the argument binding the `ModuleSemanticFacts` do not carry. It is a
  * bounded, syntax-only parse: no execution, no type-checking, no resolution.
@@ -116,10 +117,10 @@ export function readPageArgument(
 /** Build the build-only page facts for one scanned page route. */
 export function buildPageModuleFacts(facts: PageModuleSourceFacts): PageModuleFacts {
   return {
-    definePage: facts.definePage,
+    pageDefinition: facts.pageDefinition,
     compiledElement: facts.compiledElement,
     functionPage: facts.functionPage,
-    pageArgument: facts.definePage
+    pageArgument: facts.pageDefinition
       ? readPageArgument(facts.source, facts.filePath, facts.sourceFile)
       : undefined,
   };

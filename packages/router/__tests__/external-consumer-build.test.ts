@@ -249,9 +249,7 @@ export { readProofLabel as proofText } from './proof-copy.ts';
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      '',
-      'export function ProofPage() {',
+      'export default function ProofPage() {',
       '  return (',
       "    <div class='proof'>",
       '      <oe-proof-counter></oe-proof-counter>',
@@ -261,30 +259,20 @@ export { readProofLabel as proofText } from './proof-copy.ts';
       '  );',
       '}',
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
-      '',
     ].join('\n'),
   );
   // A dynamic route forces the request-time SSR bundle (dist/server) so the
   // import-condition target of the exports map is exercised for real.
-  // The dynamic route gets its OWN page class: definePage attaches the
-  // descriptor to the class itself, so a shared class would carry whichever
-  // descriptor evaluated last.
+  // The dynamic route keeps its own compiled page function on the
+  // request-time channel.
   await write(
     join(appDir, 'app', 'routes', 'proof-live.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
+      "export const render = 'dynamic';",
       '',
-      'export function ProofLivePage() {',
+      'export default function ProofLivePage() {',
       "  return <div class='proof-live'>request-time proof</div>;",
       '}',
-      '',
-      'export default definePage(ProofLivePage, {',
-      "  renderIntent: { mode: 'dynamic' },",
-      '  props() {',
-      '    return {};',
-      '  },',
-      '});',
       '',
     ].join('\n'),
   );
@@ -297,13 +285,9 @@ export { readProofLabel as proofText } from './proof-copy.ts';
   await write(
     join(appDir, 'app', 'routes', 'proof-static.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      '',
-      'export function ProofStaticPage() {',
+      'export default function ProofStaticPage() {',
       "  return <div class='proof-static'>zero-island proof</div>;",
       '}',
-      '',
-      "export default definePage(ProofStaticPage, { renderIntent: { mode: 'static' } });",
       '',
     ].join('\n'),
   );
@@ -393,16 +377,13 @@ try {
   );
   await write(
     join(appDir, 'app/routes/proof-jsx.jsx'),
-    `import { definePage } from '@openelement/router';
-import { JsxHeading as Heading } from '../components/jsx-heading';
+    `import { JsxHeading as Heading } from '../components/jsx-heading';
 import { ExactHeading } from '../components/jsx-heading.tsx';
 import '../components/jsx-aside.jsx';
 
-export function JsxPage() {
+export default function JsxPage() {
   return <main><Heading /><ExactHeading /><oe-jsx-list heading="JSX list"></oe-jsx-list><oe-jsx-aside></oe-jsx-aside><a href="/">Consumer proof home</a></main>;
 }
-
-export default definePage(JsxPage, { renderIntent: { mode: 'static' } });
 `,
   );
 
@@ -767,11 +748,9 @@ export default { plugins: [openElement({ packageIslands: ['@acme/foreign'], layo
   await write(
     join(appDir, 'app/routes/index.tsx'),
     `
-import { definePage } from '@openelement/router';
-export function Page() {
+export default function Page() {
   return <main><foreign-button></foreign-button><foreign-badge></foreign-badge></main>;
 }
-export default definePage(Page);
 `,
   );
   await write(

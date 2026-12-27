@@ -58,9 +58,9 @@ beforeAll(async () => {
   await file(
     'routes/index.tsx',
     `
-    import { definePage } from '@openelement/router';
-    import Example from '../components/example.tsx';
-    export default definePage(Example,{renderIntent:{mode:'static'}});`,
+        import '../components/example.tsx';
+    export const render = 'static';
+export default function ExampleRoute() { return <example-page></example-page>; }`,
   );
   const { code, output } = await runBuild(root);
   expect(code, output).toBe(0);

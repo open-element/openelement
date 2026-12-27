@@ -1,17 +1,14 @@
 /**
- * /subscribe — valibot validation recipe (0.42.0-alpha.4): same contract as
- * the zod recipe, different library, to prove the loop is library-agnostic.
- * v0.44: markup compiled in components/page-subscribe.tsx.
+ * /subscribe — valibot validation recipe (0.42.0-alpha.4).
  */
 import {
-  definePage,
   fail,
-  type OpenElementActionFailure,
-  type PagePropsContext,
   redirect,
+  type OpenElementActionFailure,
+  type PageProps,
 } from '@openelement/router';
 import * as v from 'valibot';
-import SubscribePage from '../components/page-subscribe.tsx';
+import '../components/page-subscribe.tsx';
 
 const subscribeSchema = v.object({
   email: v.pipe(v.string(), v.email('a valid email is required')),
@@ -20,6 +17,13 @@ const subscribeSchema = v.object({
 interface SubscribeActionData {
   error?: string;
   email?: string;
+}
+
+export const render = 'dynamic';
+export const head = { title: 'request-time fixture — subscribe (valibot)' };
+
+export function loader(ctx: { request: Request }) {
+  return { welcome: new URL(ctx.request.url).searchParams.get('welcome') ?? '' };
 }
 
 export function action(ctx: { formData: FormData }): OpenElementActionFailure<SubscribeActionData> {
@@ -34,18 +38,15 @@ export function action(ctx: { formData: FormData }): OpenElementActionFailure<Su
   throw redirect(`/subscribe?welcome=${encodeURIComponent(parsed.output.email)}`);
 }
 
-export default definePage(SubscribePage, {
-  renderIntent: { mode: 'dynamic' },
-  head: { title: 'request-time fixture — subscribe (valibot)' },
-  props(context: PagePropsContext) {
-    const actionData = context.actionData as SubscribeActionData | undefined;
-    const welcome = context.request
-      ? new URL(context.request.url).searchParams.get('welcome')
-      : undefined;
-    return {
-      email: actionData?.email ?? '',
-      welcomeText: `welcome=${welcome ?? ''}`,
-      hasError: actionData?.error ? 1 : 0,
-    };
-  },
-});
+export default function SubscribeRoute({
+  data,
+  actionData,
+}: PageProps<typeof loader, typeof action>) {
+  const action = actionData as SubscribeActionData | undefined;
+  const email = action?.email ?? '';
+  const welcomeText = `welcome=${data!.welcome}`;
+  const hasError = action?.error ? 1 : 0;
+  return (
+    <subscribe-page email={email} welcomeText={welcomeText} hasError={hasError}></subscribe-page>
+  );
+}

@@ -52,10 +52,7 @@ function fixtureResolver(root: string): ModuleWalkResolver {
   };
 }
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-export default definePage({
-  render() { return null; },
-});
+const INDEX_ROUTE = `export default function Page() { return <main></main>; }
 `;
 
 const ISLAND = `/** @jsxImportSource @openelement/element */

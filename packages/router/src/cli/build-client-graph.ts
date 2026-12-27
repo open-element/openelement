@@ -309,7 +309,7 @@ export async function findReachableIslandTags(
   }
 
   // A generated page route imports its island component as a VALUE
-  // (`definePage(ImportedCard)`): the route source carries no tag string and the
+  // (an imported page component): the route source carries no tag string and the
   // island module registers no element, so the source walk above cannot see the
   // tag. The page-classification context (ONE builder, shared with the entry
   // descriptor) resolves that import edge to the local island, and the tag joins

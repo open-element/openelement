@@ -1,7 +1,8 @@
 /** /form — static page qualifying open-input/open-button form participation (#1226). */
-import { definePage } from '@openelement/router';
-import FormPage from '../components/page-form.tsx';
+import '../components/page-form.tsx';
 
-export default definePage(FormPage, {
-  head: { title: 'ui dogfood fixture — form' },
-});
+export const head = { title: 'ui dogfood fixture — form' };
+
+export default function FormRoutePage() {
+  return <form-page></form-page>;
+}

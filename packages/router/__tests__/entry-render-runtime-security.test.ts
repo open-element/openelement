@@ -22,7 +22,7 @@ const HOSTILE_JSON =
   '{"__proto__": {"polluted": true}, "constructor": {"evil": true}, "prototype": {"evil": true}, "title": "legit"}';
 
 const basicRoutes = [
-  { path: '/', filePath: 'index.tsx', type: 'page', varName: 'pageIndex', definePage: true },
+  { path: '/', filePath: 'index.tsx', type: 'page', varName: 'pageIndex', pageDefinition: true },
 ] as const;
 
 test('the security module binds the canonical security.ts set, and generated entries carry no copy', () => {

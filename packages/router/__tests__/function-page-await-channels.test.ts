@@ -28,7 +28,7 @@ const FUNCTION_ROUTE: RouteEntry = {
   filePath: 'awaited.tsx',
   type: 'page',
   varName: 'pageAwaited',
-  definePage: true,
+  pageDefinition: true,
   functionPage: 'AwaitedPage',
 };
 
@@ -37,66 +37,38 @@ const NOT_FOUND_ROUTE: RouteEntry = {
   filePath: '404.tsx',
   type: 'page',
   varName: 'page404',
-  definePage: true,
+  pageDefinition: true,
   functionPage: 'NotFoundPage',
 };
 
 // ─── Sources ────────────────────────────────────────────────────────────────
 
 const SETTLED_PAGE = [
-  "import { definePage } from '@openelement/router';",
   'export function settled() { return Promise.resolve("settled-value"); }',
-  'export async function AwaitedPage() {',
+  'export default async function AwaitedPage() {',
   '  return <p id="awaited-marker">{await settled()}</p>;',
   '}',
-  'export default definePage(AwaitedPage);',
 ].join('\n');
 
 const REJECTING_PAGE = [
-  "import { definePage } from '@openelement/router';",
   'export function fail() { return Promise.reject(new Error("boom-origin")); }',
-  'export async function AwaitedPage() {',
+  'export default async function AwaitedPage() {',
   '  return <p id="awaited-marker">{await fail()}</p>;',
   '}',
-  'export default definePage(AwaitedPage);',
 ].join('\n');
 
 const SETTLED_NOT_FOUND_PAGE = [
-  "import { definePage } from '@openelement/router';",
   'export function settled() { return Promise.resolve("not-found-settled"); }',
-  'export async function NotFoundPage() {',
+  'export default async function NotFoundPage() {',
   '  return <p id="not-found-marker">{await settled()}</p>;',
   '}',
-  'export default definePage(NotFoundPage);',
 ].join('\n');
 
 const REJECTING_NOT_FOUND_PAGE = [
-  "import { definePage } from '@openelement/router';",
   'export function fail() { return Promise.reject(new Error("boom-404")); }',
-  'export async function NotFoundPage() {',
+  'export default async function NotFoundPage() {',
   '  return <p id="not-found-marker">{await fail()}</p>;',
   '}',
-  'export default definePage(NotFoundPage);',
-].join('\n');
-
-const ERROR_BOUNDARY_PAGE = [
-  "import { definePage } from '@openelement/router';",
-  'export function settled() { return Promise.resolve("recovered-value"); }',
-  "export const loader = async () => { throw new Error('loader-exploded'); };",
-  'export async function AwaitedPage() {',
-  '  return <h1>{await settled()}</h1>;',
-  '}',
-  'export default definePage(AwaitedPage, { error: () => ({}) });',
-].join('\n');
-
-const REJECTING_BOUNDARY_PAGE = [
-  "import { definePage } from '@openelement/router';",
-  'export function fail() { return Promise.reject(new Error("boom-boundary")); }',
-  "export const loader = async () => { throw new Error('loader-exploded'); };",
-  'export async function AwaitedPage() {',
-  '  return <h1>{await fail()}</h1>;',
-  '}',
-  'export default definePage(AwaitedPage, { error: () => ({}) });',
 ].join('\n');
 
 // ─── 1. Request-time GET ────────────────────────────────────────────────────
@@ -177,27 +149,4 @@ test('SSG: a rejecting await reports OPEN_ELEMENT_RENDER_RENDER_FAILED', async (
   expect(result.errors[0].recoverable).toEqual(false);
   expect(result.html).toContain('500 Internal Server Error');
   expect(result.html).not.toContain('[object Promise]');
-});
-
-// ─── 4. GET error boundary (loader rejection → awaited re-render) ──────────
-
-test('error channel: a throwing loader re-renders the awaited page with status 500', async () => {
-  const { file } = await writeTransformedRoute(ERROR_BOUNDARY_PAGE);
-  const run = await loadRequestTimeHandler(FUNCTION_ROUTE, file);
-  const { status, html } = await run('/awaited');
-  expect(status).toEqual(500);
-  expect(html).toContain('<h1>recovered-value</h1>');
-  expect(html).not.toContain('[object Promise]');
-});
-
-test('error channel: a rejecting boundary re-render keeps the loader reason and 500', async () => {
-  const { file } = await writeTransformedRoute(REJECTING_BOUNDARY_PAGE);
-  const run = await loadRequestTimeHandler(FUNCTION_ROUTE, file);
-  const { status, html } = await run('/awaited');
-  // The boundary's own awaited re-render rejects too: the inner catch drops
-  // to the outer 500 fallback, which keeps the ORIGINAL loader reason.
-  expect(status).toEqual(500);
-  expect(html).toContain('loader-exploded');
-  expect(html).not.toContain('boom-boundary');
-  expect(html).not.toContain('[object Promise]');
 });

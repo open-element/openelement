@@ -17,12 +17,12 @@ type SemanticCase = {
 /**
  * The router vocabulary a host injects, mirrored here because element tests
  * cannot import the router package. Matches
- * router/src/vite/internal/protocol/module-vocabulary.ts.
+ * protocol/src/module-vocabulary.ts.
  */
 const ROUTER_VOCABULARY: readonly ModuleVocabularyDescriptor[] = [
   {
-    moduleSpecifier: '@openelement/router',
-    exportName: 'definePage',
+    moduleSpecifier: '@openelement/router/internal/page',
+    exportName: 'attachPageDescriptor',
     kind: 'page-definition',
   },
   {
@@ -36,7 +36,7 @@ function emptyFacts(): ModuleSemanticFacts {
   return {
     relativeImports: [],
     compiledElementDecorator: false,
-    definePage: false,
+    pageDefinition: false,
     serverFunctionComponents: [],
     usesExportedTagName: false,
     enhancedForm: false,
@@ -73,37 +73,37 @@ const semanticCases: SemanticCase[] = [
     expected: { exportedTagName: 'oe-template-page' },
   },
   {
-    name: 'recognizes directly imported definePage',
+    name: 'recognizes the directly imported internal page descriptor binding',
     vocabulary: ROUTER_VOCABULARY,
     source: `
-      import { definePage } from '@openelement/router';
-      export default definePage({ render() { return <main />; } });
+      import { attachPageDescriptor } from '@openelement/router/internal/page';
+      export default attachPageDescriptor(Page);
     `,
-    expected: { definePage: true },
+    expected: { pageDefinition: true },
   },
   {
-    name: 'recognizes aliased definePage from the app package',
+    name: 'recognizes an aliased internal page descriptor binding',
     vocabulary: ROUTER_VOCABULARY,
     source: `
-      import { definePage as makePage } from '@openelement/router';
-      export default makePage({ render() { return <main />; } });
+      import { attachPageDescriptor as makePage } from '@openelement/router/internal/page';
+      export default makePage(Page);
     `,
-    expected: { definePage: true },
+    expected: { pageDefinition: true },
   },
   {
-    name: 'default scan does not know the router page factory (fail closed)',
+    name: 'default scan does not know the router page-descriptor helper (fail closed)',
     source: `
-      import { definePage } from '@openelement/router';
-      export default definePage({ render() { return <main />; } });
+      import { attachPageDescriptor } from '@openelement/router/internal/page';
+      export default attachPageDescriptor(Page);
     `,
     expected: {},
   },
   {
-    name: 'does not treat strings or comments mentioning definePage as a page export',
+    name: 'does not treat strings or comments mentioning the helper as a page export',
     source: `
-      const prose = 'definePage';
-      // export default definePage({});
-      /* definePage({ render() { return <main />; } }); */
+      const prose = 'attachPageDescriptor';
+      // export default attachPageDescriptor({});
+      /* attachPageDescriptor({ render() { return <main />; } }); */
       export default function Page() {
         return <p>{prose}</p>;
       }
@@ -130,14 +130,18 @@ const semanticCases: SemanticCase[] = [
     expected: { hasGeneratedElementSidecar: true },
   },
   {
-    name: 'reports a definePage route and its server function independently',
+    name: 'reports a page definition and its server function independently',
     vocabulary: ROUTER_VOCABULARY,
     source: `
-      import { definePage } from '@openelement/router';
+      import { attachPageDescriptor } from '@openelement/router/internal/page';
       export function Page() { return <main />; }
-      export default definePage(Page);
+      export default attachPageDescriptor(Page);
     `,
-    expected: { definePage: true, pageComponentName: 'Page', serverFunctionComponents: ['Page'] },
+    expected: {
+      pageDefinition: true,
+      pageComponentName: 'Page',
+      serverFunctionComponents: ['Page'],
+    },
   },
   {
     name: 'recognizes a valid compiled @element application',

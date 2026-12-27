@@ -356,12 +356,12 @@ export const runtimeSpecific: Readonly<Record<string, Recovery>> = {
   OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION: {
     guide: 'routes',
     en: [
-      'The function passed to definePage has no generated server renderer.',
-      'In the route module, export a named function that returns JSX, such as export function Page() { return <main />; }. Pass the name to export default definePage(Page) and rebuild.',
+      'The page route has no generated server renderer.',
+      'Default-export the page function directly, such as export default function Page() { return <main />; }, then rebuild.',
     ],
     zh: [
-      '传给 definePage 的函数没有生成服务端渲染器。',
-      '在路由模块中导出返回 JSX 的具名函数，例如 export function Page() { return <main />; }。用 export default definePage(Page) 传入函数名，再重新构建。',
+      '该页面路由没有生成服务端渲染器。',
+      '直接默认导出页面函数，例如 export default function Page() { return <main />; }，然后重新构建。',
     ],
   },
   OE_ROUTE_STYLE_UNRESOLVED_IMPORT: {

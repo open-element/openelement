@@ -27,7 +27,7 @@
  *    question;
  *  - {@linkcode ScanPass.sourceFile} — ONE TypeScript parse per (file, source,
  *    script kind) per pass for the syntax-only readers that cannot use the
- *    compiler's semantics (the `definePage(...)` argument read).
+ *    compiler's semantics (the page-definition argument read).
  *
  * LIFETIME (the failing mode this module exists to avoid): a pass memo is only
  * valid inside the pass that created it. It must never outlive the pass — a
@@ -51,7 +51,7 @@
  * Page style declarations reuse the walk's bytes. The server-component
  * resolver reads in `server-component-host.ts` remain separate from
  * {@linkcode ScanPassStats}. Use `readScannedSource` if another stage needs
- * the same source. The `definePage(...)` argument and recipe re-export
+ * the same source. The page-definition argument and recipe re-export
  * parses already reuse the `sourceFile` and `analyzeRouterModule` memos,
  * so they require no additional disk reads.
  */

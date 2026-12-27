@@ -34,11 +34,8 @@ vi.mock('../src/vite/plugin-rescans.ts', async (importOriginal) => {
 
 const { createOpenPlugin } = await import('../src/vite/plugin.ts');
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-export const tagName = 'test-index-page';
-export default definePage({
-  render() { return null; },
-});
+const INDEX_ROUTE = `export const tagName = 'test-index-page';
+export default function Page() { return <main></main>; }
 `;
 
 type Hooked = {

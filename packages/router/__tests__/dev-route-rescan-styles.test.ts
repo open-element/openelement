@@ -53,11 +53,8 @@ import { createOpenPlugin } from '../src/vite/plugin.ts';
 import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 import { configureTestWatcher, waitFor, type TestFileWatcher } from './test-watcher.ts';
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-export const tagName = 'test-index-page';
-export default definePage({
-  render() { return null; },
-});
+const INDEX_ROUTE = `export const tagName = 'test-index-page';
+export default function Page() { return <main></main>; }
 `;
 
 /**
@@ -100,12 +97,9 @@ export default function ProbeCard() {
  * of the route → document style fact. Rewriting it to {@link PLAIN_ROUTE} drops
  * that reference without touching the island source (RK-05 route-only pass).
  */
-const STYLED_ISLAND_ROUTE = `import { definePage } from '@openelement/router';
-import ProbeCard from '../islands/probe-card.tsx';
+const STYLED_ISLAND_ROUTE = `import '../islands/probe-card.tsx';
 
-export default definePage(ProbePage);
-
-export function ProbePage() {
+export default function ProbePage() {
   return (
     <main>
       <probe-card></probe-card>
@@ -115,11 +109,7 @@ export function ProbePage() {
 `;
 
 /** The same route after the styled-island reference was removed. */
-const PLAIN_ROUTE = `import { definePage } from '@openelement/router';
-
-export default definePage({
-  render() { return null; },
-});
+const PLAIN_ROUTE = `export default function Page() { return <main></main>; }
 `;
 
 /** A page-local GENERATED component with its own sidecar tag and sheet (P-2). */
@@ -144,19 +134,12 @@ const COMPONENT_CSS = `.probe-tagged { color: rgb(4 5 6); }
  * the rescan's descriptor rebuild cannot be what makes this row pass.
  */
 const COMPONENT_ROUTE = `import '../components/probe-tagged.tsx';
-import { definePage } from '@openelement/router';
 
-export default definePage({
-  render() { return null; },
-});
+export default function Page() { return <main></main>; }
 `;
 
 /** The same route after the component import was removed. */
-const COMPONENT_REMOVED_ROUTE = `import { definePage } from '@openelement/router';
-
-export default definePage({
-  render() { return null; },
-});
+const COMPONENT_REMOVED_ROUTE = `export default function Page() { return <main></main>; }
 `;
 
 /**
@@ -287,12 +270,9 @@ test('route added during dev refreshes the route → document stylesheet links (
     // A route that references the styled light island appears while dev runs.
     await writeFile(
       join(routesDir, 'probe.tsx'),
-      `import { definePage } from '@openelement/router';
-import ProbeCard from '../islands/probe-card.tsx';
+      `import '../islands/probe-card.tsx';
 
-export default definePage(ProbePage);
-
-export function ProbePage() {
+export default function ProbePage() {
   return (
     <main>
       <probe-card></probe-card>

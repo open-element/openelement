@@ -13,6 +13,7 @@ import { renderSsgSection } from '../src/vite/internal/ssg/entry-render-ssg.ts';
 import { renderNotFoundRoute } from '../src/vite/internal/ssg/entry-not-found-codegen.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
 import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
+import { normalizePageSource } from '../src/vite/internal/page-source.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
 
 export function codeOf(fn: () => unknown): string {
@@ -41,15 +42,18 @@ export function makeCompiledPageClass(tag: string): CustomElementConstructor {
 export const FACTS_FILE = '/proj/app/routes/about.tsx';
 
 export const FUNCTION_ROUTE_SOURCE = [
-  "import { definePage } from '@openelement/router';",
-  '',
   'export const loader = async () => ({ title: "About" });',
+  'export const head = { title: "About" };',
   '',
-  'export function AboutPage(props: { title: string }) {',
-  '  return <main class="about-page"><h1>{props.title}</h1></main>;',
+  'export default function AboutPage(props: {',
+  '  data: { title: string };',
+  '  actionData: unknown;',
+  '  params: Record<string, string>;',
+  '  locale: string;',
+  '}) {',
+  '  const title = props.data.title;',
+  '  return <main class="about-page"><h1>{title}</h1></main>;',
   '}',
-  '',
-  'export default definePage(AboutPage, { head: { title: "About" } });',
 ].join('\n');
 
 export async function scanOneRoute(fileName: string, source: string) {
@@ -66,22 +70,25 @@ export const functionRoute: RouteEntry = {
   filePath: 'about.tsx',
   type: 'page',
   varName: 'pageAbout',
-  definePage: true,
+  pageDefinition: true,
   functionPage: 'AboutPage',
 };
 
 export const ROUTE_FILE = '/proj/app/routes/about.tsx';
 
 export const XSS_ROUTE = [
-  "import { definePage } from '@openelement/router';",
-  '',
   "export const loader = async () => ({ bio: '<script>alert(1)</script>' });",
+  'export const head = { title: "Bio" };',
   '',
-  'export function BioPage(props: { bio: string }) {',
-  '  return <article class="bio"><p>{props.bio}</p></article>;',
+  'export default function BioPage(props: {',
+  '  data: { bio: string };',
+  '  actionData: unknown;',
+  '  params: Record<string, string>;',
+  '  locale: string;',
+  '}) {',
+  '  const bio = props.data.bio;',
+  '  return <article class="bio"><p>{bio}</p></article>;',
   '}',
-  '',
-  'export default definePage(BioPage, { head: { title: "Bio" } });',
 ].join('\n');
 
 export function productionTransform(
@@ -96,6 +103,7 @@ export function productionTransform(
   if (typeof transform !== 'function') {
     throw new Error('compiledElementPlugin transform is not a function');
   }
+  const normalized = normalizePageSource(source, id) ?? source;
   return Promise.resolve(
     transform.call(
       {
@@ -103,7 +111,7 @@ export function productionTransform(
           throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
         },
       } as never,
-      source,
+      normalized,
       id,
     ),
   ).then((result) => {
@@ -137,7 +145,6 @@ export async function blockUntilSuspended<T>(work: Promise<T>): Promise<{ tracke
 }
 
 export const PENDING_PAGE = [
-  "import { definePage } from '@openelement/router';",
   'export const gate: { resolve?: (value: string) => void } = {};',
   'export function pending() {',
   '  return new Promise<string>((resolve) => {',
@@ -145,10 +152,10 @@ export const PENDING_PAGE = [
   '  });',
   '}',
   'export const loader = async () => ({});',
-  'export async function AboutPage() {',
+  'export const head = { title: "About" };',
+  'export default async function AboutPage() {',
   '  return <p>{await pending()}</p>;',
   '}',
-  'export default definePage(AboutPage, { head: { title: "About" } });',
 ].join('\n');
 
 // Use the shipped await and props runtime with minimal document wrappers.

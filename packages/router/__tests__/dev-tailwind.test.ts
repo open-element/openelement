@@ -50,8 +50,7 @@ const HOME_CSS = `:host { display: block; }
 // declared by the sidecar on the ROUTE module — the page owns no host element,
 // so the sheet is delivered unscoped to the head. The nested shadow card and the
 // counter island provide the component-sheet half this suite measures.
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-import '../islands/oe-dev-card.tsx';
+const INDEX_ROUTE = `import '../islands/oe-dev-card.tsx';
 import '../islands/dev-counter.tsx';
 
 export const openElement = ({
@@ -71,7 +70,8 @@ export function HomePage() {
   );
 }
 
-export default definePage(HomePage, { head: { title: 'dev tailwind fixture' } });
+export const head = { title: 'dev tailwind fixture' };
+export default HomePage;
 `;
 
 // The class's `@property({ reflect: false }) label = 'counter'` becomes a

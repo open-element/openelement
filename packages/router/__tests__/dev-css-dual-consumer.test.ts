@@ -58,14 +58,13 @@ const PLAIN_CONSUMER_SOURCE = `import '../islands/shared.css';
 export const plainConsumer = 'plain';
 `;
 
-const ROUTE_SOURCE = `import { definePage } from '@openelement/router';
-import '../islands/${ISLAND_FILE_NAME}';
+const ROUTE_SOURCE = `import '../islands/${ISLAND_FILE_NAME}';
 
 export function HmrDualPage() {
   return <main id="hmr-dual-page"><${ISLAND_TAG} label="one"></${ISLAND_TAG}></main>;
 }
 
-export default definePage(HmrDualPage);
+export default HmrDualPage;
 `;
 
 const SHEET_SOURCE = `.card {

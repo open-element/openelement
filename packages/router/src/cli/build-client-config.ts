@@ -1,4 +1,8 @@
-import { directPagePlugin, isDirectPageFile } from '../vite/internal/page-source.ts';
+import {
+  adapterPageMatcher,
+  directPagePlugin,
+  isDirectPageFile,
+} from '../vite/internal/page-source.ts';
 /**
  * @openelement/router - CLI: Client Island Build — inline Vite configuration
  *
@@ -338,6 +342,11 @@ export function createClientBuildConfig(
       directPagePlugin(
         () => root,
         () => ctx.phase3.routesDir,
+        {
+          // Adapter virtual page modules live outside routesDir: lower them
+          // with the same direct-page transform the phase-1 scan applied.
+          isAdapterPage: adapterPageMatcher(ctx.phase1.adapterPageModuleIds),
+        },
       ),
       // The engine's graph half (stage 2B): the document entry module and the
       // official peer that compiles it, both inert until the entry is reached.

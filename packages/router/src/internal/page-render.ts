@@ -21,7 +21,7 @@
 
 import { PageErrorCode, serveError } from './error-codes.ts';
 
-/** The page descriptor a definePage route module carries on its default export. */
+/** The internal page descriptor a direct page route module carries on its default export. */
 export type PageDefinition = Record<string, unknown>;
 
 /** A route module namespace as the generated entry imports it (`import * as $route`). */
@@ -152,7 +152,7 @@ export function readFunctionPageRender(page: unknown, props: ProjectedProps): un
     throw serveError(
       PageErrorCode.FUNCTION_RENDER,
       '[openElement] the server function page render is not a function — the route module must ' +
-        'default-export definePage(Component), and the compiler must have compiled the ' +
+        'default-export its page function, and the compiler must have compiled that ' +
         'component function into the route module.',
     );
   }

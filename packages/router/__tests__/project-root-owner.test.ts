@@ -29,11 +29,10 @@ import {
   scanForeignTagsInto,
 } from '../src/vite/plugin-scan-surface.ts';
 
-const PAGE = `import { definePage } from '@openelement/router';
-export function ProbePage() {
+const PAGE = `export function ProbePage() {
   return <main>probe</main>;
 }
-export default definePage(ProbePage);
+export default ProbePage;
 `;
 
 const created: string[] = [];

@@ -220,8 +220,8 @@ test('reference lookup pages through package matches and finds exports in a scro
   await expect(firstLink).not.toHaveAttribute('href', firstHref!);
   await search.getByRole('button', { name: 'Previous results' }).click();
   await expect(firstLink).toHaveAttribute('href', firstHref!);
-  await lookup.fill('definePage @openelement/router');
-  await expect(firstLink).toHaveText(/definePage · @openelement\/router/);
+  await lookup.fill('Form @openelement/router');
+  await expect(firstLink).toHaveText(/Form · @openelement\/router/);
   await expect(search.getByRole('button', { name: 'Next results' })).toBeHidden();
 
   await page.goto('/reference/protocol/');
@@ -357,17 +357,17 @@ test('each export list can scroll with the document and return to the same compa
   await expect(action.locator('.ref-detail .ref-summary')).toHaveAttribute('lang', 'en');
 
   await page.goto('/zh/reference/router/');
-  const localized = page.locator('#api-router-root-definePage > .ref-summary');
+  const localized = page.locator('#api-router-root-Form > .ref-summary');
   await expect(localized).toContainText('服务端页面函数');
   const pageSource = apiReference.packages
     .find((pkg) => pkg.id === 'router')!
     .subpaths.find((path) => path.subpath === '.')!
-    .exports.find((item) => item.name === 'definePage')!.source;
+    .exports.find((item) => item.name === 'Form')!.source;
   await expect(localized.getByRole('link', { name: '查看重载声明' })).toHaveAttribute(
     'href',
     `https://github.com/open-element/openelement/blob/main/${pageSource.path}#L${pageSource.line}`,
   );
-  const signature = page.locator('#api-router-root-definePage .ref-sig');
+  const signature = page.locator('#api-router-root-Form .ref-sig');
   await expect(signature).toContainText('CustomElementConstructor');
   await expect(signature).toContainText('ServerPageComponent');
 
@@ -580,16 +580,16 @@ test.describe('registry lookup — HTML-first GET fallback', () => {
     {
       path: '/reference/router/',
       name: 'Find an exported symbol',
-      query: 'definePage',
-      row: '#api-router-root-definePage',
+      query: 'Form',
+      row: '#api-router-root-Form',
       fallback: /Filtering needs JavaScript\. Every export in this package is listed below/u,
       hash: '#api-reference',
     },
     {
       path: '/zh/reference/router/',
       name: '查找导出的符号',
-      query: 'definePage',
-      row: '#api-router-root-definePage',
+      query: 'Form',
+      row: '#api-router-root-Form',
       fallback: /交互式筛选需要 JavaScript。下方已列出本包全部导出项/u,
       hash: '#api-reference',
     },
@@ -642,13 +642,13 @@ test.describe('registry lookup — HTML-first GET fallback', () => {
   }
 
   test('the enhanced lookup seeds from ?q= and hides the no-JS hint', async ({ page }) => {
-    await page.goto('/reference/?q=definePage');
+    await page.goto('/reference/?q=Form');
     const form = page.locator('open-registry-lookup form');
     await expect(form).toBeVisible();
     await expect(form).not.toHaveAttribute('hidden', '');
     const lookup = page.getByRole('searchbox', { name: 'Find an exported symbol' });
-    await expect(lookup).toHaveValue('definePage');
-    await expect(form.getByRole('link', { name: /definePage/u }).first()).toBeVisible();
+    await expect(lookup).toHaveValue('Form');
+    await expect(form.getByRole('link', { name: /Form/u }).first()).toBeVisible();
     await expect(page.locator('.registry-fallback-hint')).toBeHidden();
   });
 

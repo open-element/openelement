@@ -31,9 +31,9 @@ beforeAll(async () => {
   );
   const routes = {
     // A dynamic page makes the CLI retain the request-time server artifact.
-    'index.tsx': `import { definePage } from '@openelement/router';
-      export function Home() { return <p>Fixture</p>; }
-      export default definePage(Home, { renderIntent: { mode: "dynamic" } });`,
+    'index.tsx': `      export function Home() { return <p>Fixture</p>; }
+      export const render = 'dynamic';
+export default Home;`,
     'api/new.ts': `const response = ${response}; export default { GET: () => response('static') };`,
     'api/[id].ts': `const response = ${response}; export default ({ request, params }) =>
       response(params.id === 'new' ? 'dynamic' : request.method + ':' + params.id + ':' + new URL(request.url).searchParams.get('q'));`,

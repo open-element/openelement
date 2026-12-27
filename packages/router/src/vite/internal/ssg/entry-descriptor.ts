@@ -219,14 +219,12 @@ export function buildEntryDescriptor(
         defaultTagName: pageTag ?? fallbackTagName,
         ...(r.hasPageMiddleware === true ? { hasMiddleware: true } : {}),
         // #960 (registration decoupling, Option 2) + #1276 (B1.3-F1): a
-        // definePage route's tagName export only names a content element and
-        // never drives registration. For every page route the generated entry
-        // resolves the SSR tag from the route module's compiled Part Program
-        // at evaluation time (__resolvePageTag); the tag here is the
-        // resolver's path-derived fallback, used only when the class carries
-        // no compiled program.
+        // direct page route's tagName export only names a content element and
+        // never drives registration. For a legacy class page the tagName stays
+        // the registration tag; generated-entry rendering for direct pages
+        // goes through the compiled function, not a host tag.
         tagName:
-          pageTag ?? (r.definePage === true ? fallbackTagName : r.tagName || fallbackTagName),
+          pageTag ?? (r.pageDefinition === true ? fallbackTagName : r.tagName || fallbackTagName),
         importPath: routeImportPath(r),
         isDynamic,
         paramNames,

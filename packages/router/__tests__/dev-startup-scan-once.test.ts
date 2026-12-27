@@ -27,9 +27,8 @@ test.each([
       await mkdir(join(root, 'app/islands'));
       await writeFile(
         join(root, 'app/routes/index.tsx'),
-        `import { definePage } from '@openelement/router';
-export const tagName = 'index-page';
-export default definePage({ render() { return null; } });`,
+        `export const tagName = 'index-page';
+export default function Page() { return <main></main>; }`,
       );
       await writeFile(
         join(root, 'app/islands/my-island.tsx'),

@@ -1,6 +1,4 @@
-import { definePage } from '@openelement/router';
-
-export function OptionalCapabilities() {
+export default function OptionalCapabilities() {
   return (
     <main>
       <h1>Optional component capabilities</h1>
@@ -10,5 +8,3 @@ export function OptionalCapabilities() {
     </main>
   );
 }
-
-export default definePage(OptionalCapabilities);

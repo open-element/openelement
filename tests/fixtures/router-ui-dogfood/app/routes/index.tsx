@@ -1,7 +1,8 @@
 /** Static home page (default renderIntent mode 'static') — prerendered at build time. */
-import { definePage } from '@openelement/router';
-import HomePage from '../components/page-home.tsx';
+import '../components/page-home.tsx';
 
-export default definePage(HomePage, {
-  head: { title: 'ui dogfood fixture — home' },
-});
+export const head = { title: 'ui dogfood fixture — home' };
+
+export default function HomeRoutePage() {
+  return <index-page></index-page>;
+}

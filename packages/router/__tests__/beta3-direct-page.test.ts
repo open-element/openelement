@@ -28,9 +28,14 @@ test('direct page contracts reject ambiguous actions and missing static paths', 
   ).toThrow('OE-ROUTE-004');
 });
 
-test('direct page normalization leaves descriptor modules and ordinary helpers alone', () => {
-  expect(normalizePageSource('export default definePage(Page)', 'index.tsx')).toBeUndefined();
+test('direct page normalization lowers functions and leaves ordinary helpers alone', () => {
+  expect(
+    normalizePageSource('export default function Page() { return <main />; }', 'index.tsx'),
+  ).toContain('attachPageDescriptor');
   expect(normalizePageSource('export default function handler() {}', 'api.ts')).toBeUndefined();
+  expect(() => validateDirectPage('export default definePage(Page)', 'page.tsx', false)).toThrow(
+    'definePage() was retired in Beta 3',
+  );
 });
 
 test('direct page exports render in dev and static builds', async () => {

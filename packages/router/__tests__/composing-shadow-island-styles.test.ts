@@ -83,8 +83,7 @@ export default function ProfileCard(props: { label: string }) {
   );
 }
 `,
-    'app/routes/index.tsx': `import { definePage } from '@openelement/router';
-import '../islands/profile-card.tsx';
+    'app/routes/index.tsx': `import '../islands/profile-card.tsx';
 
 export function HomePage() {
   return (
@@ -94,7 +93,8 @@ export function HomePage() {
   );
 }
 
-export default definePage(HomePage, { head: { title: 'Composing Shadow' } });
+export const head = { title: 'Composing Shadow' };
+export default HomePage;
 `,
   });
 
@@ -138,14 +138,14 @@ export default function BrokenCard() {
   return <section class="card-shell"><MissingChild /></section>;
 }
 `,
-    'app/routes/index.tsx': `import { definePage } from '@openelement/router';
-import '../islands/broken-card.tsx';
+    'app/routes/index.tsx': `import '../islands/broken-card.tsx';
 
 export function HomePage() {
   return <main><broken-card></broken-card></main>;
 }
 
-export default definePage(HomePage, { head: { title: 'Broken Shadow' } });
+export const head = { title: 'Broken Shadow' };
+export default HomePage;
 `,
   });
 

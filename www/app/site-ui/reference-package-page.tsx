@@ -20,7 +20,7 @@ const copy = {
     breadcrumb: 'API Reference',
     allPackages: 'All packages',
     lookupLabel: 'Find an exported symbol',
-    lookupExample: 'definePage',
+    lookupExample: 'Form',
     lookupHint: 'Filter symbols exported by this package.',
     lookupSubmit: 'Find',
     lookupFallback:
@@ -41,7 +41,7 @@ const copy = {
     breadcrumb: 'API 参考',
     allPackages: '全部包总览',
     lookupLabel: '查找导出的符号',
-    lookupExample: 'definePage',
+    lookupExample: 'Form',
     lookupHint: '在当前包的导出符号中筛选。',
     lookupSubmit: '查找',
     lookupFallback:

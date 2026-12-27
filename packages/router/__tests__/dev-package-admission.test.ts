@@ -10,13 +10,12 @@ const TAG = 'probe-route-only';
 const ENTRY = '/.openElement/tailwind.css';
 
 function route(importPackage: boolean): string {
-  return `import { definePage } from '@openelement/router';
-import '../components/package-edge.ts';
+  return `import '../components/package-edge.ts';
 ${importPackage ? `import '${PACKAGE}/widget';` : ''}
 export function HomePage() {
   return <main><${TAG}></${TAG}></main>;
 }
-export default definePage(HomePage);
+export default HomePage;
 `;
 }
 
