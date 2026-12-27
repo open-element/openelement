@@ -40,9 +40,9 @@ function island(
   entries = 'items: { attribute: false, default: [] }',
 ): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
+    '\n' +
     "import { signal } from '@openelement/element';\n" +
-    `export const openElement = defineIslandConfig({ tag: '${tag}', hydrate: 'load', root: 'shadow', properties: { ${entries} } });\n` +
+    `export const openElement = ({ tag: '${tag}', hydrate: 'load', root: 'shadow', properties: { ${entries} } });\n` +
     'function Rows(props: { items: Array<{ id: string; label: string; stamp?: string }> }) {\n' +
     body +
     '\n}\nexport default Rows;\n'

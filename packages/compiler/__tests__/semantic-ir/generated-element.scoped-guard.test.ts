@@ -40,9 +40,13 @@ export default Probe;
 `;
 
 test('emits an SSR producer and claim for scoped nested guards and a text return', () => {
-  const artifact = compileGeneratedElementIfAdmitted(source, 'app/islands/scoped-guard-probe.tsx', {
-    site: { tag: TAG },
-  });
+  const artifact = compileGeneratedElementIfAdmitted(
+    source,
+    'app/components/scoped-guard-probe.tsx',
+    {
+      site: { tag: TAG },
+    },
+  );
   expect(artifact?.lightSsr).toBe(true);
   expect(artifact?.code).toContain('export function Probe__ssr');
   expect(artifact?.code).toContain('Probe__claim');
@@ -53,15 +57,19 @@ test('a guard directly returns concatenated text', () => {
     "else if (props.c) return 'prefix-' + value;",
     "else if (props.c) return 'prefix-' + props.label;",
   );
-  const artifact = compileGeneratedElementIfAdmitted(mode, 'app/islands/scoped-guard-probe.tsx', {
-    site: { tag: TAG },
-  });
+  const artifact = compileGeneratedElementIfAdmitted(
+    mode,
+    'app/components/scoped-guard-probe.tsx',
+    {
+      site: { tag: TAG },
+    },
+  );
   expect(artifact?.lightSsr).toBe(true);
   expect(artifact?.code).toMatch(/'prefix-'\s*\+\s*props\s*\.\s*label/);
 
   const invalid = mode.replace("'prefix-' + props.label", "'prefix-' + <p/>");
   expect(() =>
-    compileGeneratedElementIfAdmitted(invalid, 'app/islands/scoped-guard-probe.tsx', {
+    compileGeneratedElementIfAdmitted(invalid, 'app/components/scoped-guard-probe.tsx', {
       site: { tag: TAG },
     }),
   ).toThrow(/scoped-guard-probe\.tsx:\d+:\d+ - error OEC9042/);
@@ -72,7 +80,7 @@ test.each(['tag`prefix-${props.label}`', '`prefix-${<p/>}`'])(
   (expression) => {
     const invalid = source.replace("'prefix-' + value", expression);
     expect(() =>
-      compileGeneratedElementIfAdmitted(invalid, 'app/islands/scoped-guard-probe.tsx', {
+      compileGeneratedElementIfAdmitted(invalid, 'app/components/scoped-guard-probe.tsx', {
         site: { tag: TAG },
       }),
     ).toThrow(/scoped-guard-probe\.tsx:\d+:\d+ - error OEC9042/);
@@ -88,7 +96,7 @@ test('admits JSX inside a guarded ternary with text returns on other paths', () 
     .replace('return <p id="fallback">{value}</p>;', 'return value;');
   const artifact = compileGeneratedElementIfAdmitted(
     conditional,
-    'app/islands/scoped-guard-probe.tsx',
+    'app/components/scoped-guard-probe.tsx',
     { site: { tag: TAG } },
   );
   expect(artifact?.lightSsr).toBe(true);
@@ -99,7 +107,7 @@ test('refuses instance lifecycle registration inside a partly returning guard', 
     "import { onConnect } from '@openelement/element';\n" +
     source.replace('    const value', '    onConnect(() => {});\n    const value');
   expect(() =>
-    compileGeneratedElementIfAdmitted(lifecycle, 'app/islands/scoped-guard-probe.tsx', {
+    compileGeneratedElementIfAdmitted(lifecycle, 'app/components/scoped-guard-probe.tsx', {
       site: { tag: TAG },
     }),
   ).toThrow(/OEC9041: statement 'ExpressionStatement' is outside the admitted component grammar/);
@@ -109,7 +117,7 @@ const shadowLet = source.replace('const value = props.trace.run', 'let value = p
 
 test('keeps a source-located refusal for a scoped let even when its shadowed name typechecks', () => {
   expect(() =>
-    compileGeneratedElementIfAdmitted(shadowLet, 'app/islands/scoped-guard-probe.tsx', {
+    compileGeneratedElementIfAdmitted(shadowLet, 'app/components/scoped-guard-probe.tsx', {
       site: { tag: TAG },
     }),
   ).toThrow(
@@ -147,7 +155,7 @@ export const openElement = ({
 test.each(mixedSources)(
   'emits a mixed JSX/text conditional in a straight-line $kind body',
   ({ tag, authored }) => {
-    const artifact = compileGeneratedElementIfAdmitted(authored, `app/islands/${tag}.tsx`, {
+    const artifact = compileGeneratedElementIfAdmitted(authored, `app/components/${tag}.tsx`, {
       site: { tag },
     });
     expect(artifact?.lightSsr).toBe(true);
@@ -220,7 +228,7 @@ beforeAll(async () => {
   await writeFile(join(scratch, 'generated.ts'), artifact!.code);
   const mixedImports = await Promise.all(
     mixedSources.map(async ({ kind, tag, authored }) => {
-      const result = compileGeneratedElementIfAdmitted(authored, `app/islands/${tag}.tsx`, {
+      const result = compileGeneratedElementIfAdmitted(authored, `app/components/${tag}.tsx`, {
         site: { tag },
       });
       expect(result?.lightSsr).toBe(true);

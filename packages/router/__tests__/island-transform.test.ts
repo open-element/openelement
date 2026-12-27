@@ -8,7 +8,7 @@ import { generateClientEntry } from '../src/vite/internal/ssg/index.ts';
 type TransformFn = (code: string, id: string) => string | null;
 
 describe('island-transform - islandTransformPlugin', () => {
-  const plugin = islandTransformPlugin('app/islands');
+  const plugin = islandTransformPlugin('app/components');
 
   test('returns a Vite plugin', () => {
     expect(plugin.name).toEqual('open:island-transform');
@@ -23,10 +23,10 @@ describe('island-transform - islandTransformPlugin', () => {
     // (S-C1.3 dev authored-CSS resource).
     const transform = plugin.transform as unknown as TransformFn;
     for (const id of [
-      '/project/app/islands/card.css',
-      '/project/app/islands/card.css?inline',
-      '/project/app/islands/card.png',
-      '/project/app/islands/data.json',
+      '/project/app/components/card.css',
+      '/project/app/components/card.css?inline',
+      '/project/app/components/card.png',
+      '/project/app/components/data.json',
     ]) {
       expect(transform('.card { color: red }', id), id).toEqual(null);
     }
@@ -36,7 +36,7 @@ describe('island-transform - islandTransformPlugin', () => {
     const transform = plugin.transform as unknown as TransformFn;
     const result = transform(
       'export default class MyCounter extends LitElement {}',
-      '/project/app/islands/my-counter.ts',
+      '/project/app/components/my-counter.ts',
     );
     expect(result!.includes('export const __island = true')).toEqual(true);
     expect(result!.includes("export const __tagName = 'my-counter'")).toEqual(true);
@@ -46,7 +46,7 @@ describe('island-transform - islandTransformPlugin', () => {
     const transform = plugin.transform as unknown as TransformFn;
     const result = transform(
       'export default class MyCounter extends LitElement {}',
-      '/project/app/islands/my-counter.ts',
+      '/project/app/components/my-counter.ts',
     );
     // Should NOT contain the old CJS patterns
     expect(result!.includes('exports.default')).toEqual(false);
@@ -57,7 +57,7 @@ describe('island-transform - islandTransformPlugin', () => {
     const transform = plugin.transform as unknown as TransformFn;
     const result = transform(
       'export default class Header extends LitElement {}',
-      '/project/app/components/header.ts',
+      '/project/app/routes/header.ts',
     );
     expect(result).toEqual(null);
   });
@@ -66,7 +66,7 @@ describe('island-transform - islandTransformPlugin', () => {
     const transform = plugin.transform as unknown as TransformFn;
     const result = transform(
       'export default class Counter extends LitElement {}',
-      '/project/app/islands/counter.ts',
+      '/project/app/components/counter.ts',
     );
     expect(result!.includes("export const __tagName = 'counter-page'")).toEqual(true);
   });
@@ -77,17 +77,17 @@ describe('island-transform - islandTransformPlugin', () => {
     // it to a valid custom element name instead of erroring.
     const result = transform(
       'export default class MyMod extends LitElement {}',
-      '/project/app/islands/my-mod!.ts',
+      '/project/app/components/my-mod!.ts',
     );
     expect(result!.includes("export const __tagName = 'my-mod'")).toEqual(true);
   });
 
   test('handles Windows-style paths', () => {
-    const winPlugin = islandTransformPlugin('app\\islands');
+    const winPlugin = islandTransformPlugin('app\\components');
     const transform = winPlugin.transform as unknown as TransformFn;
     const result = transform(
       'export default class MyCounter extends LitElement {}',
-      'C:\\project\\app\\islands\\my-counter.ts',
+      'C:\\project\\app\\components\\my-counter.ts',
     );
     expect(result!.includes('export const __island = true')).toEqual(true);
   });
@@ -97,7 +97,7 @@ describe('island-transform - layout-convention admission (router-convention <-> 
   const SHELL = 'export default class Layout extends OpenElement {}';
 
   test('admits the resolved layout module outside islandsDir with its resolved tag', () => {
-    const plugin = islandTransformPlugin('app/islands', {
+    const plugin = islandTransformPlugin('app/components', {
       path: 'app/layout.tsx',
       tagName: 'app-layout',
     });
@@ -108,23 +108,23 @@ describe('island-transform - layout-convention admission (router-convention <-> 
   });
 
   test('no basename guessing: same-named files elsewhere stay out', () => {
-    const plugin = islandTransformPlugin('app/islands', {
+    const plugin = islandTransformPlugin('app/components', {
       path: 'app/layout.tsx',
       tagName: 'app-layout',
     });
     const transform = plugin.transform as unknown as TransformFn;
-    expect(transform(SHELL, '/project/app/components/layout-helper.tsx')).toEqual(null);
+    expect(transform(SHELL, '/project/app/site-ui/layout-helper.tsx')).toEqual(null);
     expect(transform(SHELL, '/project/other-app/layout.tsx')).toEqual(null);
   });
 
   test('without admission the layout file passes through (layout: false / deleted convention)', () => {
-    const plugin = islandTransformPlugin('app/islands');
+    const plugin = islandTransformPlugin('app/components');
     const transform = plugin.transform as unknown as TransformFn;
     expect(transform(SHELL, '/project/app/layout.tsx')).toEqual(null);
   });
 
   test('custom project-relative layout admits with its own tag', () => {
-    const plugin = islandTransformPlugin('app/islands', {
+    const plugin = islandTransformPlugin('app/components', {
       path: 'app/shell.tsx',
       tagName: 'open-layout',
     });
@@ -155,7 +155,7 @@ describe('entry-generators - generateClientEntry (v0.5.0 CE upgrade)', () => {
     const islands = [
       {
         tagName: 'my-counter',
-        modulePath: '/app/islands/my-counter.ts',
+        modulePath: '/app/components/my-counter.ts',
         strategy: 'idle' as const,
       },
       {
@@ -167,7 +167,7 @@ describe('entry-generators - generateClientEntry (v0.5.0 CE upgrade)', () => {
     ];
     const code = generateClientEntry(islands);
     // All islands (local + package) use dynamic import() - they self-register
-    expect(code.includes('import("/app/islands/my-counter.ts")')).toEqual(true);
+    expect(code.includes('import("/app/components/my-counter.ts")')).toEqual(true);
     expect(code.includes('import("@acme/components/open-theme-toggle")')).toEqual(true);
     // No explicit customElements.define() in generated entry
     expect(code.includes("customElements.define('my-counter'")).toEqual(false);
@@ -177,7 +177,7 @@ describe('entry-generators - generateClientEntry (v0.5.0 CE upgrade)', () => {
     const islands = [
       {
         tagName: 'my-counter',
-        modulePath: '/app/islands/my-counter.ts',
+        modulePath: '/app/components/my-counter.ts',
         strategy: 'idle' as const,
       },
     ];
@@ -192,7 +192,7 @@ describe('entry-generators - generateClientEntry (v0.5.0 CE upgrade)', () => {
     const islands = [
       {
         tagName: 'my-counter',
-        modulePath: '/app/islands/my-counter.ts',
+        modulePath: '/app/components/my-counter.ts',
         strategy: 'idle' as const,
       },
     ];

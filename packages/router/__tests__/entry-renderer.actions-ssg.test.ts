@@ -120,7 +120,7 @@ test('renderEntry: complex scenario with all features', () => {
   const code = renderEntry(
     buildEntryDescriptor(withSpecialRoutes, {
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       middleware: {
         corsOrigin: 'https://example.com',
         csp: { policy: "default-src 'self'", nonce: true },
@@ -152,7 +152,6 @@ test('renderEntry: complex scenario with all features', () => {
   expect(code).toContain('__cspCreateNonce()');
   expect(code).toContain('"https://example.com"');
   expect(code).toContain('_renderer');
-  expect(code).toContain('_middleware');
   expect(code).toContain('open-layout');
   expect(code).toContain('lang: "zh-CN"');
   expect(code).toContain('openElement');

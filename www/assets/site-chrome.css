@@ -35,7 +35,7 @@
  *
  * The theme-token gate (tools/repo/check-site-theme-tokens.ts) scans every
  * partial of this linked layer under the SAME rules it applies to the
- * CSS-in-TS sheets under www/app/site-ui and www/app/islands — hex/font/
+ * CSS-in-TS sheets under www/app/site-ui and www/app/components — hex/font/
  * breakpoint rules plus the bare-palette rule. The one theme-invariant ink
  * this layer needs by name (the dialog scrim's dark) is a site alias in
  * www/site-css.css (--scrim-ink), the site's sanctioned token-definition

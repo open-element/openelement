@@ -80,8 +80,8 @@ generated fetch handler, including any configured middleware.
 
 The generated server entry composes on Hono, a regular dependency of Router,
 behind a thin WinterCG facade. Generated code keeps the dialect-free author
-contract (`_middleware.ts` and `middleware.use` use `(request, next) =>
-Promise<Response>`) and the request scope, 404/405 method policy and route
+contract (`middleware.use`, `app/middleware.ts` and route `export const middleware`
+use `(request, next) => Promise<Response>`) and the request scope, 404/405 method policy and route
 records; the built-in HTTP middleware (`cors`, `secureHeaders`, `requestId`,
 `logger`, CSP) use upstream Hono implementations while keeping their names and
 request-time semantics. Hono is an internal engine here, not part of the

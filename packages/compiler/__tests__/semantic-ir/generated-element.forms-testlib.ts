@@ -13,8 +13,8 @@ const FILE = '/proj/src/islands/form-card.tsx';
 
 export const SITE: GeneratedElementSite = { tag: 'x-form-card' };
 
-const ISLAND_SOURCE = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+const ISLAND_SOURCE = `
+export const openElement = ({
   hydrate: 'idle',
   root: 'shadow',
   formAssociated: true,
@@ -36,8 +36,8 @@ const BUTTON_FILE = '/proj/src/islands/form-button.tsx';
 
 export const BUTTON_SITE: GeneratedElementSite = { tag: 'x-form-button' };
 
-const BUTTON_ISLAND_SOURCE = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+const BUTTON_ISLAND_SOURCE = `
+export const openElement = ({
   hydrate: 'idle',
   root: 'shadow',
   formAssociated: true,

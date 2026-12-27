@@ -24,8 +24,8 @@
  * resolves the conventions as `src/styles/tokens.css` and
  * `src/layout.tsx` (and, for a site that keeps one, `src/data/...`).
  * A partial override that leaves the three roots without a shared leading
- * segment (`dirs: { routes: 'src/pages' }` against the default `app/islands`
- * and `app/components`) moves only the overridden root and leaves the
+ * segment (`dirs: { routes: 'src/pages' }` against the default `app/components`
+ * roots) moves only the overridden root and leaves the
  * conventions at their defaults — the shared base is then `app`, exactly as
  * when `dirs` is omitted. `dirs` never changes the Vite root: the project root
  * stays the process cwd, and every path stays project-root relative.
@@ -56,8 +56,8 @@ export { OPEN_ELEMENT_CONFIG_FILE } from './config-schema.ts';
 /** Default route directory (`app/routes`), the `dirs.routes` default. */
 export const CONVENTION_ROUTES_DIR = 'app/routes';
 
-/** Default island directory (`app/islands`), the `dirs.islands` default. */
-export const CONVENTION_ISLANDS_DIR = 'app/islands';
+/** Default island/component directory (`app/components`), the `dirs.islands` default. */
+export const CONVENTION_ISLANDS_DIR = 'app/components';
 
 /** Default component directory (`app/components`), the `dirs.components` default. */
 export const CONVENTION_COMPONENTS_DIR = 'app/components';
@@ -139,7 +139,7 @@ export interface OpenElementI18nConfig {
 export interface OpenElementDirsConfig {
   /** Route directory. Defaults to `app/routes`. */
   routes?: string;
-  /** Island directory. Defaults to `app/islands`. */
+  /** Island directory. Defaults to `app/components`. */
   islands?: string;
   /** Component directory. Defaults to `app/components`. */
   components?: string;

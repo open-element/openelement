@@ -9,7 +9,7 @@
  *     mount: Child__mount,
  *     claim: __oe_recipeClaim_Child,   // explicit cursor contract
  *     ssr: Child__ssr,
- *     source: "app/islands/child.tsx#Child",
+ *     source: "app/components/child.tsx#Child",
  *   });
  *
  * There is no shell import, no descriptor, no default export and no

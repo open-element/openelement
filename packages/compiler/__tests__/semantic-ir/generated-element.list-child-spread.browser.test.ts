@@ -13,8 +13,8 @@ function author(tag: string, keyed: boolean, spread: boolean): string {
   const inputs = spread
     ? 'label="earlier" {...row}'
     : 'id={row.id} label={row.label} kind={row.kind}';
-  return `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+  return `
+export const openElement = ({
   tag: '${tag}', root: 'shadow', hydrate: 'load',
   properties: { rows: { attribute: false, default: [] } },
 });

@@ -194,7 +194,7 @@ export { readProofLabel as proofText } from './proof-copy.ts';
   // — it is what makes the bundler inject the preload helper into the ISLAND
   // chunk rather than leaving it to the entry, and therefore what makes the
   // entry acquire a static island edge (and the runtime with it) unless the
-  // helper is given its own eager chunk. Deliberately NOT under `app/islands/`
+  // helper is given its own eager chunk. Deliberately NOT under `app/components/`
   // so the island-directory grouping rule does not claim it: the point is a
   // nested dynamic edge, not a new island.
   await write(
@@ -202,7 +202,7 @@ export { readProofLabel as proofText } from './proof-copy.ts';
     "export const lazyGadgetMarker = 'proof-lazy-gadget-target';\n",
   );
   await write(
-    join(appDir, 'app', 'islands', 'oe-proof-counter.tsx'),
+    join(appDir, 'app', 'components', 'oe-proof-counter.tsx'),
     [
       '/** Local island of the external-consumer proof fixture. */',
       "import { onConnect, signal } from '@openelement/element';",
@@ -317,7 +317,7 @@ export default function Aside() {
 `,
   );
   await write(
-    join(appDir, 'app/islands/oe-jsx-list.jsx'),
+    join(appDir, 'app/components/oe-jsx-list.jsx'),
     `import { computed, onConnect, signal } from '@openelement/element';
 import { itemLabels, labelFor } from '../shared/proof-authoring-barrel.js';
 import { startProofWorker } from '../shared/proof-worker-client.js';
@@ -530,7 +530,7 @@ test('external consumer in a path with spaces: dev serves both JSX SSR and the i
       });
       const code = await entry.text();
       expect(entry.status, code).toBe(200);
-      expect(code).toContain('/app/islands/oe-proof-counter.tsx');
+      expect(code).toContain('/app/components/oe-proof-counter.tsx');
     } finally {
       try {
         if (server.listening) {

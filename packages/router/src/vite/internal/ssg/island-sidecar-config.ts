@@ -1,7 +1,7 @@
 /**
  * Read `export const openElement = { ... }` without executing the island
- * module. The legacy `defineIslandConfig({ ... })` call remains readable for
- * compatibility; the pure object is the canonical authored form.
+ * module. The pure object is the only accepted sidecar spelling; the removed
+ * legacy call is refused with migration guidance.
  */
 import ts from '@openelement/compiler/internal/typescript';
 import { isValidTagName } from '@openelement/element';
@@ -207,9 +207,9 @@ function parseStaticIslandConfig(
  * The scanner intentionally does not execute island modules. It locates the
  * sidecar initializer through the TypeScript compiler front-end — the same
  * parser the compiler and sibling scanners use — and accepts a static object
- * literal (runtime-identity TypeScript wrappers included) or the legacy
- * `defineIslandConfig({ ... })` call. Dynamic metadata is rejected instead of
- * guessed so the server admission plan and client manifest cannot disagree.
+ * literal (runtime-identity TypeScript wrappers included). Dynamic metadata
+ * and the removed legacy call are rejected instead of guessed so the server
+ * admission plan and client manifest cannot disagree.
  */
 export function readIslandConfig(
   source: string,

@@ -118,20 +118,20 @@ describe('every converged consumer sees .mts and .mjs source modules', () => {
   test('the page-component probe matches an .mts/.mjs island file', () => {
     const context: PageClassificationContext = {
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       islands: [
         { filePath: 'panel.mts', tagName: 'panel', generatedLaneKind: undefined },
         { filePath: 'group/index.mjs', tagName: 'group-panel', generatedLaneKind: undefined },
       ],
       declaredComponents: new Map(),
     };
-    expect(resolveLocalIsland('../islands/panel', 'index.tsx', context)?.filePath).toBe(
+    expect(resolveLocalIsland('../components/panel', 'index.tsx', context)?.filePath).toBe(
       'panel.mts',
     );
-    expect(resolveLocalIsland('../islands/group', 'index.tsx', context)?.filePath).toBe(
+    expect(resolveLocalIsland('../components/group', 'index.tsx', context)?.filePath).toBe(
       'group/index.mjs',
     );
-    expect(resolveLocalIsland('../islands/missing', 'index.tsx', context)).toBeUndefined();
+    expect(resolveLocalIsland('../components/missing', 'index.tsx', context)).toBeUndefined();
   });
 
   test('the resolver-driven module walk follows .mts and .mjs edges', async () => {

@@ -118,7 +118,7 @@ export function serverRenderedStyleEdgesPlugin(
   scanSources?: ModuleScanSources,
   /**
    * Optional site resolver for convention-derived island tags (e.g. an island
-   * under `app/islands/` whose sidecar omits an explicit `tag` and `styles`,
+   * under `app/components/` whose sidecar omits an explicit `tag` and `styles`,
    * yet still uses shadow-root utility classes that belong in the component
    * stylesheet).
    */

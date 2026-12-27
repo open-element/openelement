@@ -52,7 +52,7 @@ function write(relative: string, content: string): void {
 function reachabilityContext(): OpenElementBuildContext {
   const ctx = new OpenElementBuildContext({});
   ctx.phase3.routesDir = 'app/routes';
-  ctx.phase3.islandsDir = 'app/islands';
+  ctx.phase3.islandsDir = 'app/components';
   ctx.phase1.islandTagNames = [
     'oe-used',
     'oe-imports',
@@ -154,7 +154,7 @@ beforeAll(async () => {
     [
       "import Relative from '../components/relative.tsx';",
       "import Content from '#site-ui/content.tsx';",
-      "import Imported from '@app/islands/imported.tsx';",
+      "import Imported from '@app/components/imported.tsx';",
       "import Panel from '@probe/ui/panel';",
       'export default Content;',
       'void Relative;',
@@ -184,7 +184,7 @@ beforeAll(async () => {
   // A generated-island capability: no tag string anywhere, only the ISLAND
   // MODULE identity (imported through the alias) makes its declared tag
   // reachable.
-  write('app/islands/imported.tsx', 'export default function Imported() { return <span />; }\n');
+  write('app/components/imported.tsx', 'export default function Imported() { return <span />; }\n');
   // The configured layout shell (alias specifier), rendering its island tag.
   write('app/layouts/shell.tsx', 'export default function Shell() { return <oe-shell />; }\n');
   for (const [file, tag] of [
@@ -197,7 +197,7 @@ beforeAll(async () => {
     ['unused.tsx', 'oe-unused'],
   ] as const) {
     write(
-      `app/islands/${file}`,
+      `app/components/${file}`,
       `export default function Island() { return <span>${tag}</span>; }\n`,
     );
   }
@@ -252,7 +252,7 @@ test('the walk records the aliased modules it reached', () => {
   const files = [...resolved.sourceFiles];
   expect(files).toContain(join(FIXTURE, 'app', 'site-ui', 'content.tsx'));
   expect(files).toContain(join(FIXTURE, 'app', 'widgets', 'widget.tsx'));
-  expect(files).toContain(join(FIXTURE, 'app', 'islands', 'imported.tsx'));
+  expect(files).toContain(join(FIXTURE, 'app', 'components', 'imported.tsx'));
   expect(files).toContain(join(FIXTURE, 'app', 'layouts', 'shell.tsx'));
   expect(files).toContain(join(FIXTURE, 'packages', 'probe-ui', 'dist', 'panel.tsx'));
 });

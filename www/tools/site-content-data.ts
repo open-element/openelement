@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
 
 /** The home example shows the actual island the home page renders. */
-const homeCounterSource = await readFile(join(siteRoot, 'app/islands/open-counter.tsx'), 'utf8');
+const homeCounterSource = await readFile(join(siteRoot, 'app/components/open-counter.tsx'), 'utf8');
 
 /**
  * The homepage sample is a marked excerpt of the real island, not a second

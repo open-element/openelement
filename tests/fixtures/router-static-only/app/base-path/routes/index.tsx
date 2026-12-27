@@ -1,6 +1,6 @@
 // Side-effect imports admit the nested generated components (the fixture pattern).
-import '../islands/subpage-note.tsx';
-import '../islands/subpage-card.tsx';
+import '../components/subpage-note.tsx';
+import '../components/subpage-card.tsx';
 
 /**
  * The base-path fixture's static page — a SERVER FUNCTION PAGE that DECLARES its

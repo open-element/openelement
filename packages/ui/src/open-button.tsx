@@ -42,7 +42,6 @@
  */
 import type { JSX } from '@openelement/element/jsx-runtime';
 import { activateButton, type ButtonHost } from './button-machine.ts';
-import { defineComponentConfig } from './component-config.ts';
 
 /**
  * Platform facts for the generated element: shadow root with delegated focus,
@@ -64,7 +63,7 @@ export const openElement: {
     target: { default: string; reflect: true };
     type: { default: string; reflect: true };
   };
-} = /* @__PURE__ */ defineComponentConfig({
+} = {
   root: 'shadow',
   delegatesFocus: true,
   formAssociated: true,
@@ -77,7 +76,7 @@ export const openElement: {
     target: { default: '', reflect: true },
     type: { default: 'button', reflect: true },
   },
-});
+};
 
 /** Button or link control with variant/size surfaces and form participation. */
 function OpenButton(props: {

@@ -8,7 +8,7 @@
  * the spec asserts the nested panel sits inside THIS page host's DSD template,
  * and a light root would serialise it into the document instead.
  */
-import '../islands/probe-panel.tsx';
+import '../components/probe-panel.tsx';
 
 export const openElement = ({ tag: 'panel-static-page', root: 'shadow' });
 

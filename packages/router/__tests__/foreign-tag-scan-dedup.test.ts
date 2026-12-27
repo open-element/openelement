@@ -34,13 +34,13 @@ import {
 } from '../src/vite/internal/component-declaration.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'oe-dup06-'));
-const islandsRoot = join(root, 'app/islands');
+const islandsRoot = join(root, 'app/components');
 const routesDir = join(root, 'app/routes');
 const islandFile = join(islandsRoot, 'my-island.tsx');
 const routeFile = join(routesDir, 'index.tsx');
 
 const ISLAND_SOURCE = [
-  'export const openElement = ({ tag: "my-island", root: "shadow" });',
+  'export const openElement = ({ tag: "my-island", root: "shadow", hydrate: "idle" });',
   'export default function MyIsland() {',
   '  return <div><sl-button /></div>;',
   '}',

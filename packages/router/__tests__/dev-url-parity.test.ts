@@ -210,19 +210,10 @@ export default {
 };
 `;
 
-/** `api/_middleware.ts`: the nested scope middleware — it tags every answer under `/api`. */
-const API_MIDDLEWARE = `export default async (request, next) => {
-  const response = await next();
-  response.headers.set('x-scope', 'api');
-  return response;
-};
-`;
-
 const bootDev = useLocalizedDevApp('dev-url-parity', {
   'probe.ts': API_ROUTE,
   'post-only.ts': POST_ONLY_ROUTE,
   'stream.ts': STREAM_ROUTE,
-  '_middleware.ts': API_MIDDLEWARE,
 });
 
 interface Probe {
@@ -255,7 +246,6 @@ test('dev resolves the same page URL set the build emits', async () => {
     handle = await bootDev();
     const home = await fetch(handle.base);
     expect(home.status).toBe(200);
-    expect(home.headers.get('x-scope')).toBeNull();
     await home.text();
   } finally {
     consoleInfo.mockRestore();
@@ -347,7 +337,6 @@ test('dev keeps API methods and page actions on their exact paths', async () => 
   ]) {
     const exact = await fetch(`${origin}/api/probe`, { method, headers: { origin } });
     expect(exact.status, `${method} /api/probe`).toEqual(200);
-    expect(exact.headers.get('x-scope')).toBe('api');
     expect(await exact.text()).toEqual(body);
     for (const path of ['/api/probe/', '/zh/api/probe', '/zh/api/probe/']) {
       const response = await fetch(`${origin}${path}`, { method, headers: { origin } });

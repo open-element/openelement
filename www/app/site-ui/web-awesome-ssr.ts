@@ -4,7 +4,7 @@
  * Preloads the exact tree-shaken Web Awesome element definitions once at SSR
  * startup so synchronous page/props functions can emit
  * Declarative Shadow DOM with zero FOUC / CLS and selective client hydration
- * via `www/app/islands/wa-*.ts`.
+ * via `www/app/components/wa-*.ts`.
  */
 import { trustedHtml, type TrustedHtml } from '@openelement/element/html';
 import type { OrosIslandDefinition } from '@openelement/oros/islands';

@@ -21,7 +21,7 @@
 import { describe, expect, test } from 'vitest';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
 
-const ISLANDS_DIR = 'app/islands';
+const ISLANDS_DIR = 'app/components';
 
 describe('generated element site resolver source order', () => {
   test('a declared tag admits a module no convention owns', () => {
@@ -55,11 +55,11 @@ describe('generated element site resolver source order', () => {
       // that disagrees with the derived one, so in a real build the two agree;
       // the resolver's order is what this row pins, and the shape proves which
       // source answered.
-      new Map([['app/islands/profile-card.tsx', 'profile-card']]),
+      new Map([['app/components/profile-card.tsx', 'profile-card']]),
     );
-    expect(resolver('app/islands/profile-card.tsx')).toStrictEqual({ tag: 'profile-card' });
+    expect(resolver('app/components/profile-card.tsx')).toStrictEqual({ tag: 'profile-card' });
     // With no declaration the path convention still answers, unchanged.
-    expect(resolver('app/islands/nested/open-card.tsx')).toStrictEqual({
+    expect(resolver('app/components/nested/open-card.tsx')).toStrictEqual({
       tag: 'nested-open-card',
     });
   });
@@ -67,14 +67,14 @@ describe('generated element site resolver source order', () => {
   test('the path convention still answers when the declared map is empty', () => {
     const resolver = createGeneratedElementSiteResolver(ISLANDS_DIR, undefined, new Map());
     for (const [moduleId, tag] of [
-      ['app/islands/profile-card.tsx', 'profile-card'],
-      ['app/islands/nested/open-card.tsx', 'nested-open-card'],
-      ['/srv/app/app/islands/profile-card.tsx', 'profile-card'],
+      ['app/components/profile-card.tsx', 'profile-card'],
+      ['app/components/nested/open-card.tsx', 'nested-open-card'],
+      ['/srv/app/app/components/profile-card.tsx', 'profile-card'],
     ] as const) {
       expect(resolver(moduleId), moduleId).toStrictEqual({ tag });
     }
     expect(resolver('app/site-ui/open-artifact-panel.tsx')).toBeNull();
-    expect(resolver('app/islands/profile-card.css')).toBeNull();
+    expect(resolver('app/components/profile-card.css')).toBeNull();
     expect(resolver('app/layout.tsx')).toBeNull();
   });
 
@@ -85,11 +85,11 @@ describe('generated element site resolver source order', () => {
     const before = createGeneratedElementSiteResolver(ISLANDS_DIR);
     const after = createGeneratedElementSiteResolver(ISLANDS_DIR, undefined, undefined);
     for (const moduleId of [
-      'app/islands/profile-card.tsx',
-      'app/islands/single.tsx',
+      'app/components/profile-card.tsx',
+      'app/components/single.tsx',
       'app/site-ui/open-artifact-panel.tsx',
       'app/layout.tsx',
-      'app/islands/profile-card.css',
+      'app/components/profile-card.css',
       'packages/ui/src/open-button.tsx',
     ]) {
       expect(after(moduleId), moduleId).toStrictEqual(before(moduleId));

@@ -5,8 +5,8 @@ import { contentLocale, type SiteLocale } from './i18n.ts';
 import { siteHref } from './site-url.ts';
 import './open-reading-shell.tsx';
 import './open-section-frame.tsx';
-import '../islands/open-page-rail.ts';
-import '../islands/open-registry-lookup.tsx';
+import '../components/open-page-rail.ts';
+import '../components/open-registry-lookup.tsx';
 import { PageRailOutline } from './open-page-rail-outline.tsx';
 import { sourceLineStamp } from '../data/version.ts';
 import {

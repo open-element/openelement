@@ -229,10 +229,10 @@ test('a pure object openElement sidecar stays a closed island source', () => {
       </main>;
     }
   `;
-  expect(closedIslandSource(source, 'app/islands/parent.tsx')).toEqual(['future-counter']);
+  expect(closedIslandSource(source, 'app/components/parent.tsx')).toEqual(['future-counter']);
 });
 
-test('a legacy defineIslandConfig sidecar keeps the closed island source admission', () => {
+test('a legacy defineIslandConfig sidecar is not admitted as a closed island source', () => {
   const source = `
     import { defineIslandConfig } from '@openelement/router';
     import { signal as state } from '@openelement/element';
@@ -241,12 +241,12 @@ test('a legacy defineIslandConfig sidecar keeps the closed island source admissi
       return <main><future-counter /></main>;
     }
   `;
-  expect(closedIslandSource(source, 'app/islands/parent.tsx')).toEqual(['future-counter']);
+  expect(closedIslandSource(source, 'app/components/parent.tsx')).toBeUndefined();
 });
 
 test('the activation manifest reuses syntax and semantic facts only for unchanged island text', () => {
   const pass = createScanPass(createDirectScanSources());
-  const file = '/app/islands/parent.tsx';
+  const file = '/app/components/parent.tsx';
   const source = 'export default function Parent() { return <future-counter />; }';
   expect(closedIslandSource(source, file, pass)).toEqual(['future-counter']);
   expect(pass.stats).toMatchObject({ parses: 1, analyses: 1 });

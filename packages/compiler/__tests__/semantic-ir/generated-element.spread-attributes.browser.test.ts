@@ -11,9 +11,9 @@ import {
 const TAG = 'oe-spread-fields';
 const SOURCE = `
 import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+
+export const openElement = ({
   tag: '${TAG}',
   hydrate: 'load',
   root: 'shadow',
@@ -59,7 +59,7 @@ const withPage = useGeneratedElementBrowser();
 let bundle: string;
 
 beforeAll(async () => {
-  const compiled = compileGeneratedElementIfAdmitted(SOURCE, '/proj/app/islands/spread.tsx', {
+  const compiled = compileGeneratedElementIfAdmitted(SOURCE, '/proj/app/components/spread.tsx', {
     site: { tag: TAG, root: 'shadow' },
   });
   expect(compiled).not.toBeNull();

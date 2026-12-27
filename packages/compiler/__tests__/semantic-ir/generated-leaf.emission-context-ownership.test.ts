@@ -37,7 +37,7 @@ function sourceFiles(directory: URL, prefix = ''): string[] {
 const MODULE_LEVEL_REGISTRY =
   /^(?:export\s+)?(?:const|let|var)\s+\w+\s*(?::[^=]+)?=\s*new\s+(?:WeakMap|WeakSet)\b/m;
 
-const SIDECAR = `const openElement = defineIslandConfig({ tag: 'x-leaf', root: 'shadow', hydrate: 'none', ssr: true });
+const SIDECAR = `const openElement = ({ tag: 'x-leaf', root: 'shadow', hydrate: 'none', ssr: true });
 `;
 
 function parentModel() {

@@ -17,7 +17,7 @@ import type { CompatibilityClassification } from '@openelement/protocol/framewor
 // Local island with openElement.ssr = false
 const localSsrFalse: IslandDecl = {
   tagName: 'local-ssr-false',
-  modulePath: '/app/islands/local-island-ssr-false.ts',
+  modulePath: '/app/components/local-island-ssr-false.ts',
   source: 'local',
   ssr: false,
   dsd: false,
@@ -39,7 +39,7 @@ const packageSsrFalse: IslandDecl = {
 // Local island with ssr: true (renderable)
 const localSsrTrue: IslandDecl = {
   tagName: 'local-ssr-true',
-  modulePath: '/app/islands/local-island-ssr-true.ts',
+  modulePath: '/app/components/local-island-ssr-true.ts',
   source: 'local',
   ssr: true,
   dsd: true,
@@ -59,7 +59,7 @@ const packageSsrTrue: IslandDecl = {
 // Parent component that outputs client-only child tag
 const parentWithClientChild: IslandDecl = {
   tagName: 'parent-with-client-child',
-  modulePath: '/app/islands/parent-with-client-child.ts',
+  modulePath: '/app/components/parent-with-client-child.ts',
   source: 'local',
   ssr: true,
   dsd: true,

@@ -16,13 +16,13 @@ import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/s
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-const ISLANDS_DIR = 'app/islands';
+const ISLANDS_DIR = 'app/components';
 const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
 
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'light',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'

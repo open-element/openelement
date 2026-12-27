@@ -53,8 +53,8 @@ async function withTree(fn: (tree: TempTree) => void): Promise<void> {
 test('build root: a pnpm workspace marker anchors nested modules', async () => {
   await withTree((tree) => {
     tree.write('pnpm-workspace.yaml', 'packages:\n  - packages/*\n');
-    tree.write('www/app/islands/island.tsx', 'export default () => {};\n');
-    expect(findBuildWorkspaceRoot(tree.path('www/app/islands'))).toEqual({
+    tree.write('www/app/components/island.tsx', 'export default () => {};\n');
+    expect(findBuildWorkspaceRoot(tree.path('www/app/components'))).toEqual({
       status: 'found',
       root: tree.root,
     });
@@ -67,8 +67,8 @@ test('build root: no pnpm-workspace.yaml marker means absent — the legal silen
   await withTree((tree) => {
     // Only the pnpm marker anchors a build, even in a package workspace.
     tree.write('package.json', JSON.stringify({ workspaces: ['./packages/element'] }));
-    tree.write('app/islands/island.tsx', 'export default () => {};\n');
-    expect(findBuildWorkspaceRoot(tree.path('app/islands'))).toEqual({ status: 'absent' });
+    tree.write('app/components/island.tsx', 'export default () => {};\n');
+    expect(findBuildWorkspaceRoot(tree.path('app/components'))).toEqual({ status: 'absent' });
     expect(findBuildWorkspaceRoot(tree.root)).toEqual({ status: 'absent' });
     expect(findBuildWorkspaceRootOrUndefined(tree.root)).toEqual(undefined);
   });

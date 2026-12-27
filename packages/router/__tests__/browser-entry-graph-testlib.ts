@@ -129,14 +129,14 @@ export async function makeRouterFixture(): Promise<string> {
       '',
     ].join('\n'),
   );
-  await writeFixtureFile(join(root, 'app', 'islands', 'probe-helper.ts'), ISLAND_HELPER);
+  await writeFixtureFile(join(root, 'app', 'components', 'probe-helper.ts'), ISLAND_HELPER);
   await writeFixtureFile(
     join(root, 'app', 'utils', 'probe-lazy.ts'),
     'export function run() { console.info("probe"); }',
   );
-  await writeFixtureFile(join(root, 'app', 'islands', 'probe-counter.tsx'), ISLAND_CLASS);
+  await writeFixtureFile(join(root, 'app', 'components', 'probe-counter.tsx'), ISLAND_CLASS);
   await writeFixtureFile(
-    join(root, 'app', 'islands', 'probe-counter.css'),
+    join(root, 'app', 'components', 'probe-counter.css'),
     ':host { display: inline-block; }\n',
   );
   await writeFixtureFile(join(root, 'app', 'routes', 'index.tsx'), PAGE_SOURCE);

@@ -111,16 +111,6 @@ const semanticCases: SemanticCase[] = [
     expected: { serverFunctionComponents: ['Page'] },
   },
   {
-    name: 'keeps a generated element default with its legacy sidecar call',
-    vocabulary: ROUTER_VOCABULARY,
-    source: `
-      import { defineIslandConfig } from '@openelement/router';
-      export const openElement = defineIslandConfig({ tag: 'oe-generated-panel' });
-      export default function Panel() { return <main />; }
-    `,
-    expected: { hasGeneratedElementSidecar: true },
-  },
-  {
     name: 'recognizes a pure object openElement sidecar',
     vocabulary: ROUTER_VOCABULARY,
     source: `

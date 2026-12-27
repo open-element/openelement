@@ -64,12 +64,12 @@ describe('generated SSR nested light-host slot groups', () => {
   ): Promise<readonly { code: string | undefined; message: string }[]> {
     const parentCompiled = compileGeneratedElementIfAdmitted(
       parentSource,
-      `/proj/app/islands/${parentTag}.tsx`,
+      `/proj/app/components/${parentTag}.tsx`,
       { site: { tag: parentTag } },
     );
     const childCompiled = compileGeneratedElementIfAdmitted(
       childSource,
-      `/proj/app/islands/${childTag}.tsx`,
+      `/proj/app/components/${childTag}.tsx`,
       { site: { tag: childTag } },
     );
     if (parentCompiled === null || childCompiled === null)

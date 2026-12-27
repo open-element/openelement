@@ -126,7 +126,7 @@ export function renderRouteModule(route: ArticleRoute): string {
   return `${generatedHeader} from ${source} - do not edit.
 import type { PageProps } from '@openelement/router';
 import '../../site-ui/open-reading-shell.tsx';
-import '../../islands/open-page-rail.ts';
+import '../../components/open-page-rail.ts';
 import {
   articlePageHead,
   projectArticleView,

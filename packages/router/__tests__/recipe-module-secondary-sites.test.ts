@@ -49,14 +49,14 @@ import {
 } from '@openelement/compiler';
 import type { RecipeModuleGraphScan } from '../src/vite/internal/recipe-module-graph.ts';
 
-const CHILD_MODULE_ID = 'app/islands/child.tsx';
+const CHILD_MODULE_ID = 'app/components/child.tsx';
 
 /**
  * The compiler identity the composing island has in the recipe graph:
  * `stableModuleId(absolutePath, root)`. The graph resolver's table is keyed by
  * it (`recipe-module-graph.ts`), and every transform normalizes before it asks.
  */
-const IMPORTER_MODULE_ID = 'app/islands/card.tsx';
+const IMPORTER_MODULE_ID = 'app/components/card.tsx';
 
 /** A shadow island whose ONLY styling is a static utility, and which composes. */
 const COMPOSING_ISLAND = `import { Child } from './child.tsx';
@@ -110,8 +110,8 @@ let root = '';
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'oe-b5-secondary-'));
-  mkdirSync(join(root, 'app', 'islands'), { recursive: true });
-  writeFileSync(join(root, 'app', 'islands', 'card.tsx'), COMPOSING_ISLAND);
+  mkdirSync(join(root, 'app', 'components'), { recursive: true });
+  writeFileSync(join(root, 'app', 'components', 'card.tsx'), COMPOSING_ISLAND);
 });
 
 afterEach(() => {
@@ -123,7 +123,7 @@ afterEach(() => {
 async function devStyleLinksModule(
   recipe: GeneratedComponentModuleResolver | null,
 ): Promise<{ state: ReturnType<typeof createOpenPluginState>; code: string }> {
-  const state = createOpenPluginState({ islandsDir: 'app/islands' });
+  const state = createOpenPluginState({ islandsDir: 'app/components' });
   state.ctx.phase1.islandFiles = ['card.tsx'];
   state.ctx.phase1.islandTagNames = ['card'];
   // The host records the resolved Vite root in `configResolved`; it is the anchor
@@ -169,7 +169,7 @@ describe('metadata path: the composing island is recorded, never omitted', () =>
   test('the scan records an explicit lane-refused identity with the compiler diagnostic', () => {
     const identity = resolveGeneratedElementHost({
       source: COMPOSING_ISLAND,
-      moduleId: 'app/islands/card.tsx',
+      moduleId: 'app/components/card.tsx',
       filePath: 'card.tsx',
       root: 'shadow',
       site: { tag: 'card' },
@@ -193,7 +193,7 @@ describe('metadata path: the composing island is recorded, never omitted', () =>
     const { compileGeneratedElementCrossModuleIfAdmitted } = await import('@openelement/compiler');
     const compiled = compileGeneratedElementCrossModuleIfAdmitted(
       COMPOSING_ISLAND,
-      'app/islands/card.tsx',
+      'app/components/card.tsx',
       { site: { tag: 'card' }, componentModules },
     );
     expect(compiled).not.toBeNull();
@@ -214,13 +214,13 @@ describe('client build server-rendered style discovery under a composing island'
   async function discover(
     recipe: GeneratedComponentModuleResolver | null,
   ): Promise<ReturnType<typeof createClassCandidateRegistry>> {
-    const islandFile = join(root, 'app', 'islands', 'card.tsx');
+    const islandFile = join(root, 'app', 'components', 'card.tsx');
     registerIslandStyleDeclaration(styleContext, {
       tagName: 'card',
       root: 'shadow',
       moduleId: islandFile,
       filePath: 'card.tsx',
-      islandsDir: join(root, 'app', 'islands'),
+      islandsDir: join(root, 'app', 'components'),
       specifiers: [],
     });
     const candidates = createClassCandidateRegistry();
@@ -248,7 +248,7 @@ describe('client build server-rendered style discovery under a composing island'
 
   test('the composing island class tokens reach the component sheet when facts are supplied', async () => {
     const candidates = await discover(componentModules);
-    const moduleId = stableModuleId(join(root, 'app', 'islands', 'card.tsx'), root);
+    const moduleId = stableModuleId(join(root, 'app', 'components', 'card.tsx'), root);
     // The scan-only declaration plus the cross-module compile: the island's
     // static utility is a SHADOW candidate, exactly as the transform's
     // registration would have made it.
@@ -258,7 +258,7 @@ describe('client build server-rendered style discovery under a composing island'
 
   test('without facts the discovery keeps the pre-slice skip (documented fallback)', async () => {
     const candidates = await discover(null);
-    const moduleId = stableModuleId(join(root, 'app', 'islands', 'card.tsx'), root);
+    const moduleId = stableModuleId(join(root, 'app', 'components', 'card.tsx'), root);
     // The single-module compile refuses the imported tag; the discovery's catch
     // skips the module (the authoritative transform reports the diagnostic).
     expect(candidates.forModule(moduleId)).toEqual([]);

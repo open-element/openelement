@@ -32,7 +32,7 @@ export default function DocsPage() {
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
   mkdirSync(join(FIXTURE_DIR, 'app/routes/docs'), { recursive: true });
-  mkdirSync(join(FIXTURE_DIR, 'app/islands'), { recursive: true });
+  mkdirSync(join(FIXTURE_DIR, 'app/components'), { recursive: true });
   mkdirSync(join(FIXTURE_DIR, 'node_modules/@openelement'), { recursive: true });
   writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
   writeFileSync(
@@ -65,7 +65,7 @@ async function bootDev(): Promise<DevHandle> {
     server: { host: '127.0.0.1', port: 0, ws: false },
     plugins: openElement({
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       layout: false,
     }),
   });

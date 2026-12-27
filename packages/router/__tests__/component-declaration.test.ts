@@ -35,16 +35,16 @@ test('the prefilter admits a pure object sidecar and the reader resolves it', ()
   expect(reading.declaration.root).toBe('shadow');
 });
 
-test('the legacy defineIslandConfig call sidecar stays readable', () => {
+test('the removed legacy config call is reported as an invalid declaration', () => {
   const reading = readComponentDeclaration(
     `import { defineIslandConfig } from '@openelement/router';
 export const openElement = defineIslandConfig({ tag: 'x-legacy', root: 'light' });
 `,
   );
-  expect(reading.kind).toBe('declared');
-  if (reading.kind !== 'declared') return;
-  expect(reading.declaration.tag).toBe('x-legacy');
-  expect(reading.declaration.root).toBe('light');
+  expect(reading.kind).toBe('invalid');
+  if (reading.kind !== 'invalid') return;
+  expect(reading.reason).toContain('defineIslandConfig() is removed');
+  expect(reading.reason).toContain('export const openElement = { ... }');
 });
 
 test('a sidecar with a pinned tag declares that tag and its root', () => {

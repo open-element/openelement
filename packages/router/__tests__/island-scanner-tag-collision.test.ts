@@ -178,7 +178,6 @@ test('scanIslandMeta: the collision message names paths and the tag, never the m
       expect(message).not.toContain(sentinelA);
       expect(message).not.toContain(sentinelB);
       // No sidecar syntax either — the message carries paths and the tag only.
-      expect(message).not.toContain('defineIslandConfig');
       expect(message).not.toContain('export const');
       // Both paths are islandsDir-relative, so no absolute temp path leaks in.
       expect(message).not.toContain(islandsDir);

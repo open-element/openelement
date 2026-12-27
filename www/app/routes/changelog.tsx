@@ -1,6 +1,6 @@
 import type { PageProps } from '@openelement/router';
 import type { TrustedHtml } from '@openelement/element';
-import '../islands/wa-button.ts';
+import '../components/wa-button.ts';
 import { renderWaButton } from '../site-ui/web-awesome-ssr.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';

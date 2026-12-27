@@ -18,8 +18,8 @@ function parse(source: string): ts.SourceFile {
 
 function island(stylesEntry: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ root: 'shadow', ${stylesEntry} });\n` +
+    '\n' +
+    `export const openElement = ({ root: 'shadow', ${stylesEntry} });\n` +
     'function LiveTimer() {\n' +
     '  return <div class="row"><span id="elapsed">0.0</span></div>;\n' +
     '}\n' +

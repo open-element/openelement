@@ -238,7 +238,7 @@ export function useLocalizedDevApp(name: string, api: Record<string, string>) {
         configFile: false,
         oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
         server: { middlewareMode: true, ws: false },
-        plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', i18n: I18N }),
+        plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/components', i18n: I18N }),
       });
       handle = await listenDevServer(server);
       return handle;

@@ -350,7 +350,7 @@ test('app config: explicit overrides beat the conventions', async () => {
       root: app.root,
       configFile: configFileIn(app.root),
       importedConfig: {
-        layout: { import: './app/islands/other-shell.tsx', props: { siteName: 'Custom' } },
+        layout: { import: './app/components/other-shell.tsx', props: { siteName: 'Custom' } },
         head: { title: 'Custom title', favicon: '/favicon.svg' },
         styles: { tokens: 'app/styles/brand.css' },
         middleware: { corsOrigin: ['https://example.com'] },
@@ -358,7 +358,7 @@ test('app config: explicit overrides beat the conventions', async () => {
     });
     expect(resolved.options.layout).toEqual({
       tagName: 'other-shell',
-      import: './app/islands/other-shell.tsx',
+      import: './app/components/other-shell.tsx',
       props: { siteName: 'Custom' },
     });
     expect(resolved.options.html?.title).toEqual('Custom title');
@@ -475,9 +475,9 @@ test('config: tagNameFromModule derives shell tags from module basenames', () =>
   // is only for custom imports, and hyphenless basenames derive hyphenless
   // tags (callers must point at a valid custom-element name).
   expect(tagNameFromModule('./app/layout.tsx')).toEqual('layout');
-  expect(tagNameFromModule('./app/islands/open-layout.tsx')).toEqual('open-layout');
-  expect(tagNameFromModule('app/islands/siteLayout.ts')).toEqual('site-layout');
-  expect(tagNameFromModule('app/islands/open_layout.tsx')).toEqual('open-layout');
+  expect(tagNameFromModule('./app/components/open-layout.tsx')).toEqual('open-layout');
+  expect(tagNameFromModule('app/components/siteLayout.ts')).toEqual('site-layout');
+  expect(tagNameFromModule('app/components/open_layout.tsx')).toEqual('open-layout');
 });
 
 // ─── alpha.4: `dirs` moves the conventions with the roots ───
@@ -485,7 +485,7 @@ test('config: tagNameFromModule derives shell tags from module basenames', () =>
 test('config: resolveDirs shares a base so the conventions follow the move', () => {
   expect(resolveDirs(undefined)).toEqual({
     routes: 'app/routes',
-    islands: 'app/islands',
+    islands: 'app/components',
     components: 'app/components',
     base: 'app',
   });
@@ -501,7 +501,7 @@ test('config: resolveDirs shares a base so the conventions follow the move', () 
   // segment moves only the overridden root; the conventions stay at `app`.
   expect(resolveDirs({ routes: 'src/pages' })).toEqual({
     routes: 'src/pages',
-    islands: 'app/islands',
+    islands: 'app/components',
     components: 'app/components',
     base: 'app',
   });
@@ -562,7 +562,7 @@ test('app config: a partial dirs override leaves the conventions at their defaul
     expect(resolved.options.routesDir).toEqual('src/pages');
     // A `dirs` block states all three roots; the two the author omitted take
     // the documented defaults, and the conventions follow the shared base.
-    expect(resolved.options.islandsDir).toEqual('app/islands');
+    expect(resolved.options.islandsDir).toEqual('app/components');
     expect(resolved.options.layout).toEqual({
       tagName: 'app-layout',
       import: './app/layout.tsx',
@@ -736,8 +736,7 @@ test('starter template: openelement.config.ts validates against the accepted sch
   }
   expect(readTemplate('app/styles/theme.css')).toContain('--color-brand');
   for (const name of ['my-counter', 'live-timer']) {
-    const island = readTemplate(`app/islands/${name}.tsx.tmpl`);
+    const island = readTemplate(`app/components/${name}.tsx.tmpl`);
     expect(island).toContain('export const openElement = {');
-    expect(island).not.toContain('defineIslandConfig');
   }
 });

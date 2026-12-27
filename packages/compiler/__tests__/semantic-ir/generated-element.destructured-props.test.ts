@@ -13,13 +13,13 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { compileGeneratedRecipeModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 
-const FILE = '/proj/app/islands/page-destructured.tsx';
+const FILE = '/proj/app/components/page-destructured.tsx';
 const RECIPE_FILE = '/proj/app/components/text-field.tsx';
 
 function sidecar(tag: string, properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +
@@ -281,8 +281,8 @@ describe('destructured props parameter — source-located refusals', () => {
 
   test('an island root without a declared table still refuses as undeclared props', () => {
     const source =
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-      "export const openElement = defineIslandConfig({ tag: 'page-destructured-bare', root: 'shadow' });\n" +
+      '\n' +
+      "export const openElement = ({ tag: 'page-destructured-bare', root: 'shadow' });\n" +
       'function BarePage({ label }: { label: string }) {\n' +
       '  return <p>{label}</p>;\n' +
       '}\n' +

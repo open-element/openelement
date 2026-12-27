@@ -4,7 +4,7 @@
  */
 import { fail, type OpenElementActionFailure } from '@openelement/router';
 import type { PageProps } from '@openelement/router';
-import '../islands/generated-page-live.tsx';
+import '../components/generated-page-live.tsx';
 
 interface GeneratedActionData {
   notice?: string;

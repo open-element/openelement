@@ -271,8 +271,8 @@ test('error codes: manifest entry cardinality and tag ownership report build-pha
         root: '/proj',
         base: '/',
         islands: [
-          { entry: islandEntry(), sourceFile: '/proj/app/islands/counter.ts' },
-          { entry: islandEntry(), sourceFile: '/proj/app/islands/counter.ts' },
+          { entry: islandEntry(), sourceFile: '/proj/app/components/counter.ts' },
+          { entry: islandEntry(), sourceFile: '/proj/app/components/counter.ts' },
         ],
         viteManifest: {
           'virtual:open-client-entry': { file: 'islands/client.js', isEntry: true },
@@ -339,7 +339,7 @@ test('error codes: the client island build reports build-phase codes', async () 
           },
           {
             fileName: 'islands/island-open-search-BRyKVKhp.js',
-            facadeModuleId: '/site/app/islands/open-search.tsx',
+            facadeModuleId: '/site/app/components/open-search.tsx',
             modules: {},
             imports: ['islands/element-runtime-Bh4sh.js'],
           },
@@ -411,7 +411,7 @@ test('error codes: the client island build reports build-phase codes', async () 
 
 /** The minimal delivery entry the raiser proofs above need. */
 function islandEntry(): ClientIslandDeliveryEntry {
-  return { tagName: 'open-counter', modulePath: '/app/islands/counter.ts', strategy: 'idle' };
+  return { tagName: 'open-counter', modulePath: '/app/components/counter.ts', strategy: 'idle' };
 }
 
 test('error codes: the dispatch guards and the renderer seam report ssr-phase codes', () => {

@@ -21,7 +21,7 @@ const ROOT = '/proj';
 const MANIFEST = '/proj/dist/client/.vite/manifest.json';
 const ENTRY_ID = 'virtual:open-client-entry';
 const ENTRY = 'islands/client.js';
-const COUNTER = 'app/islands/counter.ts';
+const COUNTER = 'app/components/counter.ts';
 
 function joinAssets(overrides: Partial<BuildInputs>) {
   return buildClientAssetManifest({
@@ -131,7 +131,7 @@ test('a required client entry rejects lookalikes, absence and ambiguity in eithe
 
 test('the asset join preserves delivery identity, strategy and distinct resource groups', () => {
   const pair = 'islands/pair-Xy34zw.js';
-  const theme = 'app/islands/theme.ts';
+  const theme = 'app/components/theme.ts';
   const helper = 'islands/first.js';
   const nested = 'islands/nested.js';
   const asset = 'assets/app.css';
@@ -215,13 +215,13 @@ test('delivery tags have one owner, even across aliases or identical records', (
     {
       islands: [
         aliasOwner,
-        localIsland('open-panel', 'app/islands/panel.ts', { strategy: 'visible' }),
+        localIsland('open-panel', 'app/components/panel.ts', { strategy: 'visible' }),
       ],
     },
     ClientAssetErrorCode.ISLAND_TAG_DUPLICATE,
     'open-panel',
     COUNTER,
-    'app/islands/panel.ts',
+    'app/components/panel.ts',
   );
 });
 
@@ -267,7 +267,7 @@ test('package chunk grouping follows the same extension-insensitive module ident
   expect(
     packageIslandChunkName('/proj/node_modules/@oe/ui/other/widget.js', [first]),
   ).toBeUndefined();
-  expect(packageIslandChunkName('/proj/app/islands/counter.ts', [first])).toBeUndefined();
+  expect(packageIslandChunkName('/proj/app/components/counter.ts', [first])).toBeUndefined();
   expect(packageIslandChunkName(source, [first, { tagName: 'open-panel', identity }])).toBe(
     'island-open-widget',
   );

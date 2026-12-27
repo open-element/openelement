@@ -73,12 +73,15 @@ async function createFixture(): Promise<string> {
       '',
     ].join('\n'),
   );
-  await write(join(appDir, 'app', 'islands', 'gen-style-card.css'), SHEET);
+  await write(join(appDir, 'app', 'components', 'gen-style-card.css'), SHEET);
   await write(
-    join(appDir, 'app', 'islands', `${STYLED_TAG}.tsx`),
+    join(appDir, 'app', 'components', `${STYLED_TAG}.tsx`),
     generatedIslandSource(STYLED_TAG, { styles: true }),
   );
-  await write(join(appDir, 'app', 'islands', `${PLAIN_TAG}.tsx`), generatedIslandSource(PLAIN_TAG));
+  await write(
+    join(appDir, 'app', 'components', `${PLAIN_TAG}.tsx`),
+    generatedIslandSource(PLAIN_TAG),
+  );
   // The page is a generated SHADOW page root: classification requires the
   // compiler-emitted DSD host producer, which a light root does not have. Its
   // tag is declared because `app/components/` is outside the islands directory,
@@ -232,7 +235,7 @@ beforeAll(async () => {
   // unstyled sibling's module is byte-identical source and must stay
   // byte-identical output.
   await write(
-    join(appDir, 'app', 'islands', `${STYLED_TAG}.tsx`),
+    join(appDir, 'app', 'components', `${STYLED_TAG}.tsx`),
     generatedIslandSource(STYLED_TAG),
   );
   plainBuild = await runBuild(appDir);

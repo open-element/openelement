@@ -15,13 +15,13 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 
-export const ISLANDS_DIR = 'app/islands';
+export const ISLANDS_DIR = 'app/components';
 
 export const ISLAND_ID = `${ISLANDS_DIR}/seed-card.tsx`;
 
 export const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({\n' +
+  '\n' +
+  'export const openElement = ({\n' +
   "  root: 'light',\n" +
   '  properties: {\n' +
   '    seed: { default: 0 },\n' +
@@ -30,8 +30,8 @@ export const SIDECAR =
   '});\n';
 
 export const SIDECAR_SHOW =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({\n' +
+  '\n' +
+  'export const openElement = ({\n' +
   "  root: 'light',\n" +
   '  properties: {\n' +
   '    seed: { default: 0 },\n' +

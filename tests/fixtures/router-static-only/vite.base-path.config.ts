@@ -18,7 +18,7 @@ export default defineConfig({
   plugins: [
     ...openElement({
       routesDir: 'app/base-path/routes',
-      islandsDir: 'app/base-path/islands',
+      islandsDir: 'app/base-path/components',
       layout: false,
       head: {
         title: 'base-path fixture',

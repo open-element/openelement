@@ -5,7 +5,7 @@
  *
  * GENERATED lane (F16: class → function). `root: 'shadow'` reproduces the class
  * lane's `shadow-open`, and the tag is authored because this module sits outside
- * `app/islands/`: the path convention that names generated islands only covers
+ * `app/components/`: the path convention that names generated islands only covers
  * that directory, so `el-404` has no derivable source and a page the build
  * cannot resolve registers nothing. The spelling is the class lane's, so the
  * unmatched-path response keeps the host its suite reads.

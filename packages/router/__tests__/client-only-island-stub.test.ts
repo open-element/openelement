@@ -12,10 +12,10 @@ test('the client-only island stub declares a pure object sidecar', () => {
   const source = clientOnlyIslandStubSource('client-only-widget');
   expect(source).toContain('export const tagName = "client-only-widget";');
   expect(source).toContain('export const openElement = { ssr: false };');
-  expect(source).not.toContain('defineIslandConfig');
   expect(source).not.toContain('@openelement/router');
   expect(readIslandConfig(source)).toEqual({ ssr: false });
   expect(
-    analyzeModuleSemantics(source, 'app/islands/client-only-widget.tsx').hasGeneratedElementSidecar,
+    analyzeModuleSemantics(source, 'app/components/client-only-widget.tsx')
+      .hasGeneratedElementSidecar,
   ).toBe(true);
 });

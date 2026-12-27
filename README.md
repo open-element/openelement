@@ -83,7 +83,7 @@ export const head = { title: 'Scoreboard' };
 
 Open `/score` on the dev server and click **+** under Home — Away stays at `0`. Disable JavaScript and reload: both initial scores are still rendered in HTML.
 
-Each [`<my-counter>`](./packages/create/templates/app/islands/my-counter.tsx.tmpl) owns an isolated `signal(0)` and hydrates lazily (`hydrate: "idle"`), while the headings ship zero client code. Compare with the starter's [About page](./packages/create/templates/app/routes/about.tsx.tmpl), which ships no client JavaScript at all.
+Each [`<my-counter>`](./packages/create/templates/app/components/my-counter.tsx.tmpl) owns an isolated `signal(0)` and hydrates lazily (`hydrate: "idle"`), while the headings ship zero client code. Compare with the starter's [About page](./packages/create/templates/app/routes/about.tsx.tmpl), which ships no client JavaScript at all.
 
 ## Packages
 

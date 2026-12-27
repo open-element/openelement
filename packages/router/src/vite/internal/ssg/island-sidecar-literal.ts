@@ -144,71 +144,33 @@ export function parseStaticStringRecord(
 }
 
 /**
- * Locate the legacy `defineIslandConfig()` call the openElement export
- * initializes to. Kept as a compatibility reader: the canonical sidecar is a
- * pure `export const openElement = { ... }` object literal.
- */
-export function locateDefineIslandConfigCall(initializer: ts.Expression): ts.CallExpression {
-  let node = unwrapStaticExpression(initializer);
-  let wrapped = false;
-  for (;;) {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'defineIslandConfig'
-    ) {
-      if (wrapped) {
-        throw staticOpenElementError(
-          'defineIslandConfig() argument must be one static object literal; migrate to ' +
-            'export const openElement = { ... }',
-        );
-      }
-      return node;
-    }
-    if (
-      !ts.isPropertyAccessExpression(node) &&
-      !ts.isElementAccessExpression(node) &&
-      !ts.isCallExpression(node)
-    ) {
-      throw staticOpenElementError(
-        'openElement export must be a static object literal (or call the legacy ' +
-          'defineIslandConfig(...))',
-      );
-    }
-    node = unwrapStaticExpression(node.expression);
-    wrapped = true;
-  }
-}
-
-/**
  * Locate the static object literal the openElement export initializes to.
  *
- * The canonical spelling is a pure object literal (`({ ... })`,
- * `{ ... } as const`, `{ ... } satisfies IslandConfig`, ...). The legacy
- * `defineIslandConfig({ ... })` call stays readable for compatibility; its
- * argument must be one static object literal.
+ * The one authored spelling is a pure object literal (`({ ... })`,
+ * `{ ... } as const`, `{ ... } satisfies IslandConfig`, ...). The removed
+ * legacy config-helper call is refused with explicit migration guidance; no
+ * call grammar is accepted.
  */
 export function locateOpenElementConfigObject(
   initializer: ts.Expression,
 ): ts.ObjectLiteralExpression {
   const direct = unwrapStaticExpression(initializer);
   if (ts.isObjectLiteralExpression(direct)) return direct;
-  const call = locateDefineIslandConfigCall(initializer);
-  const argument =
-    call.arguments.length > 0 ? unwrapStaticExpression(call.arguments[0]!) : undefined;
-  if (argument === undefined || !ts.isObjectLiteralExpression(argument)) {
+  if (
+    (ts.isCallExpression(direct) &&
+      ts.isIdentifier(direct.expression) &&
+      direct.expression.text === 'defineIslandConfig') ||
+    initializer.getText().includes('defineIslandConfig')
+  ) {
     throw staticOpenElementError(
-      'defineIslandConfig() argument must be a static object literal; migrate to ' +
-        'export const openElement = { ... }',
+      'defineIslandConfig() is removed — replace the legacy call with a pure static object ' +
+        'sidecar: export const openElement = { ... }',
     );
   }
-  if (call.arguments.length > 1) {
-    throw staticOpenElementError(
-      'defineIslandConfig() argument must be one static object literal; migrate to ' +
-        'export const openElement = { ... }',
-    );
-  }
-  return argument;
+  throw staticOpenElementError(
+    'openElement export must be a static object literal; write ' +
+      'export const openElement = { ... } (TypeScript identity wrappers are allowed)',
+  );
 }
 
 /** A boolean literal, or a coded static-metadata refusal. */

@@ -24,12 +24,8 @@ const FILE = '/proj/src/islands/card.tsx';
 // reads the root from the authored island sidecar.
 const SITE: GeneratedElementSite = { tag: 'x-card' };
 
-const SHADOW_SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });\n";
-const LIGHT_SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'light', hydrate: 'idle' });\n";
+const SHADOW_SIDECAR = '\n' + "export const openElement = ({ root: 'shadow', hydrate: 'idle' });\n";
+const LIGHT_SIDECAR = '\n' + "export const openElement = ({ root: 'light', hydrate: 'idle' });\n";
 
 /** A shadow-root island whose leaf emits both `<Card>__ssr` and the host wrapper. */
 const SHADOW_ISLAND = `${SHADOW_SIDECAR}
@@ -56,8 +52,8 @@ export default Card;
 // property-channel field, because that channel kept the component mount-only and
 // therefore producerless; F16 admits the channel, so the fixture states the real
 // reason instead — `ssr: false` means there is no server render at all.
-const SHADOW_WITHOUT_SSR_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', ssr: false, hydrate: 'only' });
+const SHADOW_WITHOUT_SSR_ISLAND = `
+export const openElement = ({ root: 'shadow', ssr: false, hydrate: 'only' });
 function Field() {
   return <input value="x" />;
 }

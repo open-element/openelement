@@ -45,7 +45,7 @@ import { installSsrRegistryGuard } from '../src/vite/internal/server-runtime/sec
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ISLAND_FILE =
-  'tests/fixtures/web-component-interop/app/islands/interop-generated-ssr-card.tsx';
+  'tests/fixtures/web-component-interop/app/components/interop-generated-ssr-card.tsx';
 const PAGE_FILE = 'tests/fixtures/web-component-interop/app/components/page-interop-home.tsx';
 const PAGE_TAG = 'index-page';
 const HOST_TAG = 'interop-generated-ssr-card';
@@ -296,7 +296,7 @@ export default function DefaultSeedCard(props: { title: string }) {
 `;
   const { producer } = await loadGeneratedHost({
     source: ISLAND_SOURCE,
-    moduleId: 'app/islands/default-seed-card.tsx',
+    moduleId: 'app/components/default-seed-card.tsx',
     tag: ISLAND_TAG,
   });
   const html = producer({ title: undefined }, undefined, undefined);

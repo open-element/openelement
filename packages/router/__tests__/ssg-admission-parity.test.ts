@@ -61,7 +61,7 @@ const cemClassifications: CompatibilityClassification[] = [
 function buildDevDescriptor() {
   return buildEntryDescriptor(routes, {
     routesDir: 'app/routes',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: [],
     islandFiles: [],
     islandMeta: {},
@@ -79,7 +79,7 @@ function buildSsgDescriptor(ctx: OpenElementBuildContext) {
     {
       routes,
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       islandTagNames: [],
       islandFiles: [],
       islandMeta: {},

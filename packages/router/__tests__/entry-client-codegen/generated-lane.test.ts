@@ -40,7 +40,7 @@ function generatedEntries(
 ): ClientIslandDeliveryEntry[] {
   return buildClientIslandEntries({
     root: '/proj',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: ['gen-page'],
     islandFiles: ['gen-page.tsx'],
     islandMeta: islandMeta({ kind, component: 'GenPage' }),
@@ -52,7 +52,7 @@ function generatedEntries(
 function classEntries(): ClientIslandDeliveryEntry[] {
   return buildClientIslandEntries({
     root: '/proj',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: ['class-card'],
     islandFiles: ['class-card.tsx'],
     islandMeta: islandMeta(),
@@ -196,20 +196,20 @@ test('Vite ships the registered default and named constructors without generated
 test('native and generated islands use the same constructor activation path', () => {
   const island: ClientIslandDeliveryEntry = {
     tagName: 'native-card',
-    modulePath: '/abs/app/islands/native-card.js',
+    modulePath: '/abs/app/components/native-card.js',
     strategy: 'load',
   };
   const generated = generatedEntries()[0]!;
   const code = generateClientEntry([island, generated]);
   expect(code).not.toContain('__loadElementRuntime');
-  expect(code).toContain('return import("/abs/app/islands/native-card.js")');
+  expect(code).toContain('return import("/abs/app/components/native-card.js")');
   expect(code).toContain(`return import(${JSON.stringify(generated.modulePath)})`);
 });
 
 test('a generated island with hydrate:none stays zero-client-JS', () => {
   const entries = buildClientIslandEntries({
     root: '/proj',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: ['gen-page'],
     islandFiles: ['gen-page.tsx'],
     islandMeta: islandMeta({ kind: 'producer', component: 'GenPage' }),
@@ -387,7 +387,7 @@ test('M-4a: both consumers resolve every identity kind exactly as the ONE verdic
     // Consumer 1 (local branch): the client entry's lane fact.
     const [local] = buildClientIslandEntries({
       root: '/proj',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       islandTagNames: ['gen-page'],
       islandFiles: ['gen-page.tsx'],
       islandMeta: {
@@ -401,7 +401,7 @@ test('M-4a: both consumers resolve every identity kind exactly as the ONE verdic
     // Consumer 1 (package branch): the SAME verdict on the SAME predicate.
     const [packaged] = buildClientIslandEntries({
       root: '/proj',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       islandTagNames: [],
       islandFiles: [],
       islandMeta: {},

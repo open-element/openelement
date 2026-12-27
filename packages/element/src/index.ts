@@ -176,7 +176,6 @@ export type {
   LayoutDecl,
   LayoutPlan,
   MiddlewareDecl,
-  MiddlewareScopeDecl,
   PageRouteDecl,
   RendererDecl,
   ResolvedLayout,

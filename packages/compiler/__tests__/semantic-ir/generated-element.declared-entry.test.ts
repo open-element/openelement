@@ -3,9 +3,9 @@
 import { expect, test } from 'vitest';
 import { compileGeneratedElementCrossModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 
-const file = 'app/islands/declared-entry.tsx';
-const sidecar = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', ssr: true });
+const file = 'app/components/declared-entry.tsx';
+const sidecar = `
+export const openElement = ({ root: 'shadow', ssr: true });
 `;
 const component = `import { Leaf } from '@acme/leaf-kit/leaf';
 export default function Root() {

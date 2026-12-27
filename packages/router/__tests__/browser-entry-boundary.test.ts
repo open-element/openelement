@@ -133,18 +133,18 @@ async function makeFixture(name: string, options: FixtureOptions = {}): Promise<
       ? "import { helperReadsNode } from './probe-helper.ts';\n"
       : '');
   await write(
-    join(root, 'app', 'islands', 'probe-counter.tsx'),
+    join(root, 'app', 'components', 'probe-counter.tsx'),
     islandSource(islandImport, options.islandUse ?? ''),
   );
   if (options.helperImportsNode === true) {
     await write(
-      join(root, 'app', 'islands', 'probe-helper.ts'),
+      join(root, 'app', 'components', 'probe-helper.ts'),
       "import { readFileSync } from 'node:fs';\n\nexport const helperReadsNode = (): number => readFileSync('.').length;\n",
     );
   }
   if (options.helperImportsServerMarker === true) {
     await write(
-      join(root, 'app', 'islands', 'probe-helper.ts'),
+      join(root, 'app', 'components', 'probe-helper.ts'),
       `${SERVER_ONLY_IMPORT}\nexport const ordinaryMarker = () => 'server-authored marker';\n` +
         'export type MarkerShape = { label: string };\n',
     );
@@ -268,28 +268,28 @@ test('the guard matches the node: scheme only', () => {
   const resolveId = plugin.resolveId as (source: string, importer?: string) => unknown;
   let thrown: unknown;
   try {
-    resolveId('node:fs', '/app/islands/x.tsx');
+    resolveId('node:fs', '/app/components/x.tsx');
   } catch (error) {
     thrown = error;
   }
   expect((thrown as { code?: string }).code).toEqual(CODE);
   expect((thrown as Error).message).toContain('node:fs');
-  expect((thrown as Error).message).toContain('/app/islands/x.tsx');
-  expect(resolveId('fs', '/app/islands/x.tsx')).toEqual(null);
-  expect(resolveId('./local.ts', '/app/islands/x.tsx')).toEqual(null);
+  expect((thrown as Error).message).toContain('/app/components/x.tsx');
+  expect(resolveId('fs', '/app/components/x.tsx')).toEqual(null);
+  expect(resolveId('./local.ts', '/app/components/x.tsx')).toEqual(null);
 });
 
 test('an island importing node:* fails the build with the coded diagnostic', () => {
   expect(direct.code, direct.output).not.toEqual(0);
   expect(direct.output).toContain(CODE);
   expect(direct.output).toContain('"node:fs"');
-  expect(direct.output).toContain('app/islands/probe-counter.tsx');
+  expect(direct.output).toContain('app/components/probe-counter.tsx');
 });
 
 test('a transitive node:* import fails the build too (the whole client graph)', () => {
   expect(transitive.code, transitive.output).not.toEqual(0);
   expect(transitive.output).toContain(CODE);
-  expect(transitive.output).toContain('app/islands/probe-helper.ts');
+  expect(transitive.output).toContain('app/components/probe-helper.ts');
 });
 
 test('a route loader importing node:* still builds: the server graph is not the browser graph', async () => {
@@ -302,8 +302,8 @@ test('a route loader importing node:* still builds: the server graph is not the 
 
 test('authored server-only markers reject direct side-effect and transitive imports', () => {
   for (const [result, file] of [
-    [markedDirect, 'app/islands/probe-counter.tsx'],
-    [markedTransitive, 'app/islands/probe-helper.ts'],
+    [markedDirect, 'app/components/probe-counter.tsx'],
+    [markedTransitive, 'app/components/probe-helper.ts'],
   ] as const) {
     expect(result.code, result.output).not.toEqual(0);
     expect(result.output).toContain(SERVER_ONLY_CODE);
@@ -346,12 +346,12 @@ test('development prebundling refuses a dependency that imports the marker', asy
 
 test('development checks browser imports and admits the server loader', async () => {
   for (const { root, file, code, helper } of [
-    { root: direct.root, file: 'app/islands/probe-counter.tsx', code: CODE },
-    { root: transitive.root, file: 'app/islands/probe-helper.ts', code: CODE, helper: true },
-    { root: markedDirect.root, file: 'app/islands/probe-counter.tsx', code: SERVER_ONLY_CODE },
+    { root: direct.root, file: 'app/components/probe-counter.tsx', code: CODE },
+    { root: transitive.root, file: 'app/components/probe-helper.ts', code: CODE, helper: true },
+    { root: markedDirect.root, file: 'app/components/probe-counter.tsx', code: SERVER_ONLY_CODE },
     {
       root: markedTransitive.root,
-      file: 'app/islands/probe-helper.ts',
+      file: 'app/components/probe-helper.ts',
       code: SERVER_ONLY_CODE,
       helper: true,
     },
@@ -368,7 +368,7 @@ test('development checks browser imports and admits the server loader', async ()
         expect(typeof resolved.loader).toBe('function');
       } else {
         if (helper) {
-          const island = await dev.transformRequest('/app/islands/probe-counter.tsx');
+          const island = await dev.transformRequest('/app/components/probe-counter.tsx');
           expect(island?.code).toContain('probe-helper.ts');
         }
         await expect(dev.transformRequest('/' + file)).rejects.toThrow(code!);

@@ -137,7 +137,7 @@ function createFixture(options: FixtureOptions = {}): Fixture {
     join(root, 'package.json'),
     JSON.stringify({ name: 'app', private: true, type: 'module' }),
   );
-  const islandFile = join(root, 'app/islands/root.tsx');
+  const islandFile = join(root, 'app/components/root.tsx');
   writeFile(islandFile, ISLAND_SOURCE);
 
   const packageRoot = join(root, 'node_modules', PACKAGE_NAME);
@@ -275,7 +275,7 @@ describe('package component discovery', () => {
     expect(result.packageConsumerKinds.get(fact!.moduleId)).toEqual(['light']);
 
     // The compiler's synchronous capability: identity + components + DECLARED entries.
-    const islandStable = 'app/islands/root.tsx';
+    const islandStable = 'app/components/root.tsx';
     expect(result.resolve(`${PACKAGE_NAME}/leaf`, islandStable)).toEqual({
       moduleId: fact!.moduleId,
       components: ['Leaf'],
@@ -298,7 +298,7 @@ describe('package component discovery', () => {
     const root = mkdtempSync(join(tmpdir(), 'oe-pkg-alias-'));
     fixtures.push(root);
     writeFile(join(root, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
-    const islandFile = join(root, 'app/islands/root.tsx');
+    const islandFile = join(root, 'app/components/root.tsx');
     writeFile(
       islandFile,
       `import { Leaf } from 'leaf-alias';
@@ -345,7 +345,7 @@ export default Root;
     const fact = [...result.packageComponents.values()][0]!;
     expect(fact.moduleSpecifier).toEqual(`${PACKAGE_NAME}/leaf`);
     expect(result.packageConsumerKinds.get(fact.moduleId)).toEqual(['shadow']);
-    expect(result.resolve('leaf-alias', 'app/islands/root.tsx')).toMatchObject({
+    expect(result.resolve('leaf-alias', 'app/components/root.tsx')).toMatchObject({
       components: ['Leaf'],
     });
   });
@@ -390,7 +390,7 @@ export default Root;
     // The scan answers no fact; the compiler's authored refusal owns this case.
     const result = await scan(fixture);
     expect(result.packageComponents.size).toEqual(0);
-    expect(result.resolve('@acme/util', 'app/islands/root.tsx')).toBeNull();
+    expect(result.resolve('@acme/util', 'app/components/root.tsx')).toBeNull();
   });
 
   test('a package module with compiled entries but no manifest row fails closed', async () => {
@@ -567,8 +567,8 @@ describe('package facts in the dev invalidation key', () => {
     expect(registry.forModule(fact.moduleId)).toEqual(['leaf']);
     expect(registry.allLight()).toContain('leaf');
     // A local module keeps its authoritative write untouched.
-    guarded.register('/app/islands/root.tsx', ['root'], { shadow: false });
-    expect(registry.forModule('/app/islands/root.tsx')).toEqual(['root']);
+    guarded.register('/app/components/root.tsx', ['root'], { shadow: false });
+    expect(registry.forModule('/app/components/root.tsx')).toEqual(['root']);
     registerPackageComponentCandidates(registry, scanResult, fact);
     expect(registry.forModule(fact.moduleId)).toEqual(['leaf']);
   });
@@ -581,11 +581,11 @@ describe('package sheet attribution', () => {
     const fixture = createFixture();
     const result = await scan(fixture);
     const fact = [...result.packageComponents.values()][0]!;
-    expect([...result.packageSheetsByIsland.keys()]).toEqual(['app/islands/root.tsx']);
+    expect([...result.packageSheetsByIsland.keys()]).toEqual(['app/components/root.tsx']);
     expect(
-      result.packageSheetsByIsland.get('app/islands/root.tsx')!.map((sheet) => sheet.specifier),
+      result.packageSheetsByIsland.get('app/components/root.tsx')!.map((sheet) => sheet.specifier),
     ).toEqual(['./styles/leaf.css']);
-    expect(result.packageSheetsByIsland.get('app/islands/root.tsx')![0]!.file).toEqual(
+    expect(result.packageSheetsByIsland.get('app/components/root.tsx')![0]!.file).toEqual(
       fact.sheets[0]!.file,
     );
   });
@@ -594,7 +594,7 @@ describe('package sheet attribution', () => {
     const root = mkdtempSync(join(tmpdir(), 'oe-pkg-attribution-'));
     fixtures.push(root);
     writeFile(join(root, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
-    const islandFile = join(root, 'app/islands/root.tsx');
+    const islandFile = join(root, 'app/components/root.tsx');
     const cardFile = join(root, 'app/components/card.tsx');
     writeFile(
       islandFile,
@@ -645,10 +645,10 @@ export function Card() { return <Leaf label="x" />; }
     // One fact, attributed to the ISLAND that reaches it — not to the local
     // recipe module that authored the import: the island root kind decides the
     // sheet scope (ADR-0185 D-5).
-    expect([...result.packageSheetsByIsland.keys()]).toEqual(['app/islands/root.tsx']);
-    expect(result.packageSheetsByIsland.get('app/islands/root.tsx')!.map((s) => s.file)).toEqual([
-      join(packageRoot, 'styles/leaf.css'),
-    ]);
+    expect([...result.packageSheetsByIsland.keys()]).toEqual(['app/components/root.tsx']);
+    expect(result.packageSheetsByIsland.get('app/components/root.tsx')!.map((s) => s.file)).toEqual(
+      [join(packageRoot, 'styles/leaf.css')],
+    );
     expect([...result.packageConsumerKinds.values()]).toEqual([['shadow']]);
   });
 

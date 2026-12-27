@@ -23,30 +23,17 @@ function literal(node: ts.Node): boolean {
   );
 }
 
-function staticSidecar(initializer: ts.Expression, islandPolicy: string | undefined): boolean {
+function staticSidecar(initializer: ts.Expression): boolean {
   const node = unwrapStaticExpression(initializer);
-  let object: ts.ObjectLiteralExpression | undefined;
-  if (ts.isObjectLiteralExpression(node)) {
-    object = node;
-  } else if (
-    ts.isCallExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    node.expression.text === islandPolicy &&
-    node.arguments.length === 1
-  ) {
-    const argument = unwrapStaticExpression(node.arguments[0]!);
-    if (ts.isObjectLiteralExpression(argument)) object = argument;
-  }
-  return (
-    object !== undefined &&
-    object.properties.every(
-      (property) =>
-        ts.isPropertyAssignment(property) &&
-        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-        (literal(property.initializer) ||
-          (ts.isArrayLiteralExpression(property.initializer) &&
-            property.initializer.elements.every(literal))),
-    )
+  if (!ts.isObjectLiteralExpression(node)) return false;
+  const object = node;
+  return object.properties.every(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      (literal(property.initializer) ||
+        (ts.isArrayLiteralExpression(property.initializer) &&
+          property.initializer.elements.every(literal))),
   );
 }
 
@@ -62,7 +49,6 @@ export function closedIslandSource(
 ): readonly string[] | undefined {
   const ast = sidecarSourceFile(source, file, sources);
   let signal: string | undefined;
-  let islandPolicy: string | undefined;
   let component: ts.FunctionDeclaration | undefined;
   let defaultComponent: string | undefined;
 
@@ -79,12 +65,6 @@ export function closedIslandSource(
         const specifier = statement.moduleSpecifier.text;
         if (specifier === '@openelement/element' && imported === 'signal' && !signal) {
           signal = binding.name.text;
-        } else if (
-          specifier === '@openelement/router' &&
-          imported === 'defineIslandConfig' &&
-          !islandPolicy
-        ) {
-          islandPolicy = binding.name.text;
         } else {
           return undefined;
         }
@@ -113,7 +93,7 @@ export function closedIslandSource(
         ts.isIdentifier(declaration.name) &&
         declaration.name.text === 'openElement' &&
         policy &&
-        staticSidecar(policy, islandPolicy)
+        staticSidecar(policy)
       )
         continue;
     }
@@ -147,7 +127,6 @@ export function closedIslandSource(
         !ts.isIdentifier(declaration.name) ||
         locals.has(declaration.name.text) ||
         declaration.name.text === signal ||
-        declaration.name.text === islandPolicy ||
         !init ||
         !ts.isCallExpression(init) ||
         !ts.isIdentifier(init.expression) ||

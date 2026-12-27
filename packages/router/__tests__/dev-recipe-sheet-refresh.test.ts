@@ -136,7 +136,7 @@ function createFixture(): Fixture {
     JSON.stringify({ name: 'dev-recipe-sheet-refresh-fixture', private: true, type: 'module' }),
   );
   writeFile(join(root, 'app/routes/index.tsx'), INDEX_ROUTE);
-  writeFile(join(root, 'app/islands/probe-card.tsx'), ISLAND_TSX);
+  writeFile(join(root, 'app/components/probe-card.tsx'), ISLAND_TSX);
   const fieldsPath = join(root, 'app/components/fields.tsx');
   writeFile(fieldsPath, FIELDS_WITH_PACKAGE);
 
@@ -212,9 +212,12 @@ interface Harness {
 }
 
 async function bootHarness(dir: string): Promise<Harness> {
-  const ctx = new OpenElementBuildContext({ routesDir: 'app/routes', islandsDir: 'app/islands' });
+  const ctx = new OpenElementBuildContext({
+    routesDir: 'app/routes',
+    islandsDir: 'app/components',
+  });
   const plugins = createOpenPlugin(
-    { routesDir: 'app/routes', islandsDir: 'app/islands' },
+    { routesDir: 'app/routes', islandsDir: 'app/components' },
     ctx,
   ) as unknown as ReadonlyArray<Hooked & { name?: string }>;
   const byName = (name: string): Hooked => plugins.find((plugin) => plugin.name === name) as Hooked;

@@ -59,7 +59,7 @@ function islandSource(label: string): string {
   return `import { Leaf } from '${PACKAGE}/leaf';
 import '${PACKAGE}/widget';
 
-export const openElement = ({ tag: 'root-page', root: 'shadow' });
+export const openElement = ({ tag: 'root-page', root: 'shadow', hydrate: 'idle' });
 
 export default function Root() {
   return <div class="root" data-label="${label}"><Leaf label="hello" /></div>;
@@ -144,7 +144,7 @@ async function createFixture(): Promise<Fixture> {
   const packageDir = join(root, 'packages/manifest-refresh');
   const linkDir = join(root, 'node_modules/@probe');
   await mkdir(join(root, 'app/routes'), { recursive: true });
-  await mkdir(join(root, 'app/islands'), { recursive: true });
+  await mkdir(join(root, 'app/components'), { recursive: true });
   await mkdir(join(root, 'node_modules/@openelement'), { recursive: true });
   await mkdir(join(packageDir, 'dist'), { recursive: true });
   await mkdir(join(packageDir, 'styles'), { recursive: true });
@@ -156,7 +156,7 @@ async function createFixture(): Promise<Fixture> {
     JSON.stringify({ name: 'dev-manifest-refresh-app', private: true, type: 'module' }),
   );
   await writeFile(join(root, 'app/routes/index.tsx'), routeSource());
-  const islandFile = join(root, 'app/islands/root.tsx');
+  const islandFile = join(root, 'app/components/root.tsx');
   await writeFile(islandFile, islandSource('one'));
   const manifestFile = join(packageDir, 'manifest.js');
   const leafFile = join(packageDir, 'dist/leaf.js');
@@ -220,7 +220,11 @@ test('an edited linked-package manifest restarts the server and reaches both dev
       logLevel: 'silent',
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
       server: { host: '127.0.0.1', port: 0, ws: false },
-      plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+      plugins: openElement({
+        routesDir: 'app/routes',
+        islandsDir: 'app/components',
+        layout: false,
+      }),
     });
     await server.listen();
     const running = server;

@@ -195,11 +195,11 @@ export default function UpdateCaptureRoute() {
 /** Write the fixture app; idempotent so a re-run reuses the same tree. */
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
-  const dirs = ['app/routes', 'app/components', 'app/islands', 'node_modules/@openelement'];
+  const dirs = ['app/routes', 'app/components', 'app/components', 'node_modules/@openelement'];
   for (const dir of dirs) mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/boom-island.tsx'), BOOM_ISLAND, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/boom-island.tsx'), BOOM_ISLAND, 'utf8');
   writeFileSync(
-    join(FIXTURE_DIR, 'app/islands/update-boom-island.tsx'),
+    join(FIXTURE_DIR, 'app/components/update-boom-island.tsx'),
     UPDATE_BOOM_ISLAND,
     'utf8',
   );
@@ -291,7 +291,7 @@ async function bootDev(plugins: Plugin[]): Promise<DevHandle> {
 
 const OPTIONS = {
   routesDir: 'app/routes',
-  islandsDir: 'app/islands',
+  islandsDir: 'app/components',
   layout: false as const,
 };
 

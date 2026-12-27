@@ -186,7 +186,7 @@ export interface ReachableIslandScanOptions {
 /**
  * Select only admitted island tags that are observable in the rendered site
  * or in a request-time page source. This keeps a declaration from becoming a
- * client-bundle tax merely because it exists in app/islands/.
+ * client-bundle tax merely because it exists in app/components/.
  *
  * The traversal is the resolver-driven `walkModuleGraph` (S-C1.4, #1609): the
  * previous hand walk followed `.`-relative specifiers only and probed

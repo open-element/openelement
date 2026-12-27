@@ -14,8 +14,8 @@ interface Row {
 const TAG = 'oe-claimable-nested-list-in-cond-entry';
 
 const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({\n' +
+  '\n' +
+  'export const openElement = ({\n' +
   `  tag: '${TAG}',\n` +
   "  hydrate: 'load',\n" +
   "  root: 'shadow',\n" +

@@ -5,8 +5,8 @@
  * on by default and encapsulated behind this facade. Authors and generated
  * wiring only see the WinterCG `Request` → `Response` contract; no Hono
  * `Context`, middleware type, or app object crosses this boundary:
- * - `_middleware.ts`, `middleware.use` and the generated CSP middleware speak the
- *   `(request, next) => Promise<Response>` shape natively.
+ * - `middleware.use`, route `export const middleware`, `app/middleware.ts` and the
+ *   generated CSP middleware speak the `(request, next) => Promise<Response>` shape natively.
  * - Layers (`.use`, `.all`, the `.route` layer) execute in registration order, and
  *   built-in middleware (`cors`, `secureHeaders`, `requestId`, `logger`) are plain
  *   WinterCG middleware mounted via `.use`.

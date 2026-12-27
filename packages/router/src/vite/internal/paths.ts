@@ -46,4 +46,4 @@ export const CHUNK_SIZE_WARNING_LIMIT_KB = 1500;
 
 /** Default app directory names, filled in when options omit them (#847). */
 export const DEFAULT_ROUTES_DIR = 'app/routes';
-export const DEFAULT_ISLANDS_DIR = 'app/islands';
+export const DEFAULT_ISLANDS_DIR = 'app/components';

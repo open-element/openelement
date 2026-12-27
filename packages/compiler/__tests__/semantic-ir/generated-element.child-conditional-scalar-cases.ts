@@ -29,8 +29,8 @@ interface ScalarScenario extends LabelScenario {
 const PROBE_TYPE = '{ other: string; on: boolean; off: boolean }';
 
 function islandSource(body: string, probe?: string): string {
-  return `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+  return `
+export const openElement = ({
   tag: '${TAG}', root: 'shadow', hydrate: 'load',
   properties: { label: { default: '' }${probe === undefined ? '' : ', probe: { attribute: false, default: {} }'} },
 });

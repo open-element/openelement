@@ -7,9 +7,9 @@ const FILE = '/proj/src/islands/computed-probe.tsx';
 const SITE = { tag: 'x-computed-probe' };
 
 const SOURCE =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
+  '\n' +
   "import { computed } from '@openelement/element';\n" +
-  "export const openElement = defineIslandConfig({ properties: { count: { reflect: true, default: 0 } }, hydrate: 'idle' });\n" +
+  "export const openElement = ({ properties: { count: { reflect: true, default: 0 } }, hydrate: 'idle' });\n" +
   'function Probe(props: { count: number }) {\n' +
   '  const doubled = computed(() => props.count * 2);\n' +
   '  return <p>{doubled.value}</p>;\n' +

@@ -280,10 +280,10 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
     'README.md',
     'app/head.tsx',
     'app/layout.tsx',
-    'app/islands/live-timer.css',
-    'app/islands/live-timer.tsx',
-    'app/islands/my-counter.css',
-    'app/islands/my-counter.tsx',
+    'app/components/live-timer.css',
+    'app/components/live-timer.tsx',
+    'app/components/my-counter.css',
+    'app/components/my-counter.tsx',
     'app/routes/404.tsx',
     'app/routes/about.tsx',
     'app/routes/api/ping.ts',
@@ -363,11 +363,10 @@ test('each starter page declares its own server function and projects one headin
 });
 
 test('the starter counter hydrates on idle and the timer runs while connected', () => {
-  const counter = readTemplate('app/islands/my-counter.tsx');
-  const timer = readTemplate('app/islands/live-timer.tsx');
+  const counter = readTemplate('app/components/my-counter.tsx');
+  const timer = readTemplate('app/components/live-timer.tsx');
   for (const island of [counter, timer]) {
     expect(island).toContain('export const openElement = {');
-    expect(island).not.toContain('defineIslandConfig');
     expect(island).toContain('root: "shadow"');
     expect(island).not.toMatch(/@element\(|extends OpenElement|static override styles|data-signal/);
   }
@@ -431,7 +430,7 @@ test('the document and counter use utilities from the starter theme', () => {
     expect(tokens).toContain(entry);
   expect(readTemplate('vite.config.ts')).not.toContain('headFragments');
 
-  const markup = ['app/layout.tsx', ...Object.keys(starterPages), 'app/islands/my-counter.tsx']
+  const markup = ['app/layout.tsx', ...Object.keys(starterPages), 'app/components/my-counter.tsx']
     .map(readTemplate)
     .join('\n');
   for (const utility of [
@@ -448,7 +447,7 @@ test('the document and counter use utilities from the starter theme', () => {
 
 test('the client-only clock styles its display in its own shadow stylesheet (#1582)', () => {
   const sheet = (name: string) =>
-    readTemplate(`app/islands/${name}.css`)
+    readTemplate(`app/components/${name}.css`)
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .trim();
   expect(sheet('my-counter')).toMatch(
@@ -457,7 +456,7 @@ test('the client-only clock styles its display in its own shadow stylesheet (#15
   const timer = sheet('live-timer');
   // No DSD link delivers utility classes into this client-created shadow root.
   expect(timer).toMatch(/^:host\s*\{[^{}]*\}\s*#elapsed\s*\{[^{}]*\}$/);
-  expect(readTemplate('app/islands/live-timer.tsx')).toContain('id="elapsed"');
+  expect(readTemplate('app/components/live-timer.tsx')).toContain('id="elapsed"');
   const clock = timer.slice(timer.indexOf('#elapsed'));
   expect(clock).toContain('color: var(--color-brand)');
   expect(clock).toContain('font-variant-numeric: tabular-nums');
@@ -479,8 +478,8 @@ test('TypeScript starter sources are pack-safe template payloads', () => {
     'vite.config.ts',
     'app/head.tsx',
     'app/layout.tsx',
-    'app/islands/my-counter.tsx',
-    'app/islands/live-timer.tsx',
+    'app/components/my-counter.tsx',
+    'app/components/live-timer.tsx',
     'app/routes/index.tsx',
     'app/routes/about.tsx',
     'app/routes/404.tsx',

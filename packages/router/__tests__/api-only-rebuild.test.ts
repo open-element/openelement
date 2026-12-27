@@ -50,7 +50,7 @@ test('an API-only build retires its previous client output with emptyOutDir disa
   await writeFixtureFile(join(dist, privateNote), 'private note');
   await writeFixtureFile(join(root, 'public', publicFile), 'public note');
   await rm(join(root, 'app', 'routes', 'index.tsx'));
-  await rm(join(root, 'app', 'islands'), { recursive: true });
+  await rm(join(root, 'app', 'components'), { recursive: true });
   await writeFixtureFile(
     join(root, 'app', 'routes', 'api', 'probe.ts'),
     "export default { GET: () => new Response('api only') };",
@@ -100,7 +100,7 @@ test('an API-only rebuild retains public and working client files when a dormant
   const evidence = join(root, '.openElement', 'build-artifacts.json');
   const clientBudget = /^.*build manifest: phase 3 .*?\| (JS .*?\)) \|/m;
   await writeFixtureFile(
-    join(root, 'app/islands/probe-counter.tsx'),
+    join(root, 'app/components/probe-counter.tsx'),
     islandSource('idle', true, true),
   );
 
@@ -198,7 +198,7 @@ test('current public and Vite entry HTML can each reach an island without page r
     "export default { GET: () => new Response('api only') };",
   );
   await writeFixtureFile(
-    join(root, 'app/islands/vite-counter.tsx'),
+    join(root, 'app/components/vite-counter.tsx'),
     ISLAND_CLASS.replace("tag: 'probe-counter'", "tag: 'vite-counter'"),
   );
   for (const [path, tag] of [

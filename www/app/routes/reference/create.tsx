@@ -1,8 +1,8 @@
 import type { PageProps } from '@openelement/router';
 import '../../site-ui/open-reading-shell.tsx';
 import '../../site-ui/open-section-frame.tsx';
-import '../../islands/open-page-rail.ts';
-import '../../islands/open-registry-lookup.tsx';
+import '../../components/open-page-rail.ts';
+import '../../components/open-registry-lookup.tsx';
 import {
   PackageReferencePage,
   packageReferenceHead,

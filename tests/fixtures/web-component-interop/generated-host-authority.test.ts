@@ -4,7 +4,7 @@
  * The generated host must be a real product-lane artifact, not fixture
  * hand-writing. This test therefore:
  *
- * - reads the REAL authored island (`app/islands/interop-generated-host.tsx`);
+ * - reads the REAL authored island (`app/components/interop-generated-host.tsx`);
  * - derives the delivered tag with `transformIslandSource`, the same island
  *   path admission and `pathToTagName` the router's generated-element site
  *   resolver calls (one tag authority, not a basename guess);
@@ -27,8 +27,8 @@ import { loadInteropCorpus } from './qualify.ts';
 const fixtureRoot = new URL('./', import.meta.url);
 
 /** The build's default islands directory (`packages/router/src/vite/internal/paths.ts`). */
-const islandsDir = 'app/islands';
-const islandFile = 'app/islands/interop-generated-host.tsx';
+const islandsDir = 'app/components';
+const islandFile = 'app/components/interop-generated-host.tsx';
 
 function readFixtureFile(relativePath: string): Promise<string> {
   return readFile(fileURLToPath(new URL(relativePath, fixtureRoot)), 'utf8');

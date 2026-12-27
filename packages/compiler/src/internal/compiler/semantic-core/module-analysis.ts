@@ -209,7 +209,7 @@ export function isExportedServerComponentDeclaration(statement: ts.Statement): b
     if (
       statement.name === undefined ||
       (isDefaultServerFunction(statement) &&
-        islandPolicyObjectLiteral(statement.getSourceFile(), true) !== null) ||
+        islandPolicyObjectLiteral(statement.getSourceFile()) !== null) ||
       statement.body === undefined ||
       !ts.isBlock(statement.body)
     ) {

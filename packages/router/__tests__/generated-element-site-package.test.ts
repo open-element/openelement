@@ -41,7 +41,7 @@ const THEME: Decl = {
 };
 const LOCAL_ISLAND: Decl = {
   tagName: 'profile-card',
-  modulePath: 'app/islands/profile-card.tsx',
+  modulePath: 'app/components/profile-card.tsx',
   source: 'local',
 };
 const MISSING: Decl = {
@@ -72,22 +72,22 @@ describe('package island site facts', () => {
 
   test('the resolver admits the mapped package module and keeps local admission', () => {
     const resolver = createGeneratedElementSiteResolver(
-      'app/islands',
+      'app/components',
       collectPackageIslandModuleSites([BUTTON], { root: APP_ROOT, workspaceRoot: REPO_ROOT }),
     );
     expect(resolver('packages/ui/src/open-button.tsx')).toEqual({ tag: 'open-button' });
     // An unmapped module of the same package is still not an island.
     expect(resolver('packages/ui/src/index.ts')).toBeNull();
     // The local path derivation is unchanged for modules under islandsDir.
-    expect(resolver('app/islands/profile-card.tsx')).toEqual({ tag: 'profile-card' });
+    expect(resolver('app/components/profile-card.tsx')).toEqual({ tag: 'profile-card' });
     // A local file that merely shares a package island's basename is not the
     // package module: identity is the stable module id, not the file name.
-    expect(resolver('www/app/components/open-button.tsx')).toBeNull();
+    expect(resolver('www/app/site-ui/open-button.tsx')).toBeNull();
   });
 
   test('the lazy provider form is re-read by the resolver (dev host)', () => {
     let sites: ReadonlyMap<string, string> = new Map();
-    const resolver = createGeneratedElementSiteResolver('app/islands', () => sites);
+    const resolver = createGeneratedElementSiteResolver('app/components', () => sites);
     expect(resolver('packages/ui/src/open-button.tsx')).toBeNull();
     // The dev host re-reads the scan's declaration list, so a module resolved
     // after the first transform is admitted on the next call.

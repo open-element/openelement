@@ -15,6 +15,7 @@ export const openElement = ({
   // identity source — without it the page renders an unknown element.
   tag: 'subpage-note',
   root: 'light',
+  hydrate: 'idle',
   styles: ['./subpage-note.css'],
 });
 

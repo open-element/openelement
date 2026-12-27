@@ -4,14 +4,16 @@ import { createScanPass, readScannedSource } from '../scan-pass.ts';
 import { isAbsolute, relative, resolve } from 'pathe';
 import type { RouteEntry } from '../../framework.ts';
 import type { StaticComponentDecl } from '@openelement/protocol/ssg';
-import { normalizeSeparators } from '@openelement/element/internal/build-utils';
+import { normalizeSeparators, pathToTagName } from '@openelement/element/internal/build-utils';
 import { stableModuleId } from '@openelement/compiler';
 import type { CompilerProject } from '../compiler-project.ts';
 import {
+  isPathOwnedIslandConfig,
   readComponentDeclaration,
   sidecarSourceFile,
   type ComponentDeclaration,
 } from '../component-declaration.ts';
+import { readIslandConfig } from './island-sidecar-config.ts';
 import type { IslandStyleDeclaration } from '../island-style-declarations.ts';
 import { readPageModuleFacts } from './page-classification.ts';
 import { readPageArgument } from './page-module-source.ts';
@@ -37,6 +39,33 @@ export const StaticScanDiagnosticCode = {
 function inside(root: string, candidate: string): boolean {
   const path = relative(root, candidate);
   return path === '' || (!path.startsWith('..') && !isAbsolute(path));
+}
+
+/**
+ * Whether a reachable module is a path-addressed island under the unified
+ * `app/components/` directory. An island's sidecar omits `tag` (the file path
+ * owns the tag) or repeats the derived tag; a sidecar pinning a different tag
+ * is an authored component identity and belongs to the static-component lane.
+ */
+function isPathOwnedIsland(
+  source: string,
+  file: string,
+  islandRoot: string,
+  sources: ModuleScanSources | undefined,
+): boolean {
+  if (!inside(islandRoot, file)) return false;
+  let config;
+  try {
+    config = readIslandConfig(source, sidecarSourceFile(source, file, sources));
+  } catch {
+    // A malformed sidecar is the transform's authored diagnostic; the island
+    // scan reports it at scan time. This classification only avoids claiming
+    // the module as a static component by mistake.
+    return false;
+  }
+  if (config === null) return false;
+  const derived = pathToTagName(normalizeSeparators(relative(islandRoot, file)));
+  return isPathOwnedIslandConfig(config, derived);
 }
 
 export interface ScanStaticComponentsOptions {
@@ -339,13 +368,14 @@ export async function scanStaticComponents(
     // declaration and the sheet reached no document. The declaration rides the
     // same carrier keyed by the PAGE's own tag; the route link fact resolves it
     // (see `deriveRouteDocumentStyleLinks`).
-    if (inside(routeRoot, file) && !inside(islandRoot, file)) {
+    const pathOwnedIsland = isPathOwnedIsland(source, file, islandRoot, sources);
+    if (inside(routeRoot, file) && !pathOwnedIsland) {
       const pageDeclaration = pageModuleStyleDeclaration(source, file, root, sources);
       if (pageDeclaration !== undefined) styleDeclarations.push(pageDeclaration);
       continue;
     }
     const semantics = sources.analyzeRouterModule(source, file);
-    const collect = !inside(routeRoot, file) && !inside(islandRoot, file);
+    const collect = !inside(routeRoot, file) && !pathOwnedIsland;
     // A CLASS static component carries its tag in the `@element` decorator
     // (`defaultCompiledTag`); a GENERATED-lane page-local component carries it in
     // its sidecar. ONE reader answers both the tag and the rest of the

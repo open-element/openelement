@@ -15,7 +15,7 @@ test('the lookup query parameter is read from a GET location search', () => {
 });
 
 test('open-registry-lookup stays on the generated-element lane', async () => {
-  const url = new URL('../app/islands/open-registry-lookup.tsx', import.meta.url);
+  const url = new URL('../app/components/open-registry-lookup.tsx', import.meta.url);
   const source = await readFile(url, 'utf8');
   const compiled = compileGeneratedElementIfAdmitted(source, url.pathname, {
     site: { tag: 'open-registry-lookup' },

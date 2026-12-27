@@ -140,7 +140,7 @@ test('open-standards-visual is a generated component and its computed stays a de
 });
 
 test('open-search keeps its view compiler-owned and its browser state external', async () => {
-  const url = new URL('../app/islands/open-search.tsx', import.meta.url);
+  const url = new URL('../app/components/open-search.tsx', import.meta.url);
   const source = await readFile(url, 'utf8');
   expect(source).toContain("root: 'light'");
   expect(source).toContain('ssr: true');
@@ -206,7 +206,7 @@ test('open-search keeps its view compiler-owned and its browser state external',
 
 test('open-page-rail enhances server-rendered outline markup as a Lit T0 island', async () => {
   const islandSource = await readFile(
-    new URL('../app/islands/open-page-rail.ts', import.meta.url),
+    new URL('../app/components/open-page-rail.ts', import.meta.url),
     'utf8',
   );
   expect(islandSource).toContain("from 'lit'");

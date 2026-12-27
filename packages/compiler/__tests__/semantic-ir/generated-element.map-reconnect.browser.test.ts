@@ -16,9 +16,9 @@ for (const engine of engines()) {
       'client-only %s island re-arms a reusable list after removal',
       async (root) => {
         const tag = 'oe-reconnect-recipe-list';
-        const source = `import { defineIslandConfig } from '@openelement/router';
+        const source = `
 import { signal } from '@openelement/element';
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: '${tag}', root: '${root}', ssr: false, hydrate: 'only',
   properties: { rows: { attribute: false, default: [] } },
 });

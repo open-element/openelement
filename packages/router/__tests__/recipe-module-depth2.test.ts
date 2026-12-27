@@ -76,7 +76,7 @@ const stable = (relative: string): string =>
 beforeAll(async () => {
   const created = await realpath(await mkdtemp(join(tmpdir(), 'oe-recipe-depth2-')));
   fixtureRoot = created;
-  islandFile = await write(fixtureRoot, 'app/islands/root.tsx', ISLAND_ROOT);
+  islandFile = await write(fixtureRoot, 'app/components/root.tsx', ISLAND_ROOT);
   await write(fixtureRoot, 'app/components/mid.tsx', MID);
   await write(fixtureRoot, 'app/components/grand.tsx', GRAND);
   scan = await scanRecipeModuleGraph({
@@ -110,7 +110,7 @@ test('the parent-side resolver answers the child module’s own import', () => {
   });
   // The same specifier from the island is NOT what it resolves to: resolution is
   // per importer, never global.
-  expect(scan.resolve('./grand.tsx', stable('app/islands/root.tsx'))).toBeNull();
+  expect(scan.resolve('./grand.tsx', stable('app/components/root.tsx'))).toBeNull();
 });
 
 test('the fact describes the ADMITTED exports only', () => {
@@ -133,7 +133,7 @@ test('a children-projecting export that the graph references carries the fact', 
   try {
     const frameIsland = await write(
       frameRoot,
-      'app/islands/root.tsx',
+      'app/components/root.tsx',
       `/** @jsxImportSource @openelement/element */\nimport { Mid } from '../components/mid.tsx';\nexport default function Root() { return <div><Mid label="x"><b>kid</b></Mid></div>; }\n`,
     );
     await write(
@@ -185,7 +185,7 @@ test('a depth-2 cycle is refused with each module’s authored import', async ()
   try {
     const cycleIsland = await write(
       cycleRoot,
-      'app/islands/loop.tsx',
+      'app/components/loop.tsx',
       `/** @jsxImportSource @openelement/element */\nimport { A } from '../components/a.tsx';\nexport default function Loop() { return <div><A /></div>; }\n`,
     );
     await write(
@@ -234,12 +234,12 @@ test('a recipe module that is also an island stays out of the recipe set (role f
   try {
     const roleIsland = await write(
       roleRoot,
-      'app/islands/root.tsx',
+      'app/components/root.tsx',
       `/** @jsxImportSource @openelement/element */\nimport { Other } from './other.tsx';\nexport default function Root() { return <div><Other /></div>; }\n`,
     );
     const otherIsland = await write(
       roleRoot,
-      'app/islands/other.tsx',
+      'app/components/other.tsx',
       `/** @jsxImportSource @openelement/element */\nexport function Other() { return <span />; }\nexport default function OtherRoot() { return <div />; }\n`,
     );
     const role = await scanRecipeModuleGraph({

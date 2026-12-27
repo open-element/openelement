@@ -2,7 +2,7 @@ import type { PageProps } from '@openelement/router';
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import '@openelement/ui/open-code-block';
 import '@openelement/ui/open-button';
-import '../islands/open-copy-button.ts';
+import '../components/open-copy-button.ts';
 import '#site-ui/open-reading-shell.tsx';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';

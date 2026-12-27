@@ -84,8 +84,8 @@ test('a real route style failure resolves the reported codes in both locales', a
     'vite.config.ts': config,
     'app/routes/index.tsx': "import '../components/missing-leaf.ts';" + route,
     'app/components/proof-page.tsx': page,
-    'app/islands/proof-card.tsx': styledIsland,
-    'app/islands/proof-card.css': 'article { color: teal; }',
+    'app/components/proof-card.tsx': styledIsland,
+    'app/components/proof-card.css': 'article { color: teal; }',
   });
   const failed = build(root);
   expect(failed.status, failed.stderr).toBe(1);

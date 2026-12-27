@@ -1,11 +1,9 @@
 /**
  * The island/component policy sidecar locator — ONE definition for every reader.
  *
- * A generated element declares its platform facts in the sidecar statement
- *
- *   `export const openElement = { ... }`                        (canonical)
- *   `export const openElement = defineIslandConfig({ ... })`    (legacy)
- *   `export const openElement = defineComponentConfig({ ... })` (ui components)
+ * A generated element declares its platform facts in the pure-object sidecar
+ * statement `export const openElement = { ... }` (optional TypeScript
+ * identity wrappers included). Call-shaped policy helpers are not admitted.
  *
  * Two independent readers need this shape: the generated-element lane (which
  * validates and reads the config) and the module-semantics fact
@@ -26,15 +24,14 @@ const SIDECAR_NAME = 'openElement';
 
 /**
  * Locate the sidecar's config object literal, or `null` when the module has
- * none. Exactly one `export const openElement = { ... }` or legacy policy
- * helper call statement is recognized: extra modifiers, a multi-declaration
- * list, a non-identifier name, a non-object initializer or argument all mean
- * "not the sidecar". Direct const objects (with optional parentheses or erased
- * TypeScript wrappers) are admitted.
+ * none. Exactly one `export const openElement = { ... }` statement is
+ * recognized: extra modifiers, a multi-declaration list, a non-identifier
+ * name, a non-const declaration or a non-object initializer all mean "not the
+ * sidecar". Direct const objects (with optional parentheses or erased
+ * TypeScript wrappers) are admitted; call-shaped initializers are not.
  */
 export function islandPolicyObjectLiteral(
   sourceFile: ts.SourceFile,
-  allowDirectObject = true,
 ): ts.ObjectLiteralExpression | null {
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
@@ -44,17 +41,11 @@ export function islandPolicyObjectLiteral(
     if (declarations.length !== 1) continue;
     const declaration = declarations[0]!;
     if (!ts.isIdentifier(declaration.name) || declaration.name.text !== SIDECAR_NAME) continue;
+    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
     const initializer = declaration.initializer;
     if (initializer === undefined) continue;
-    if (allowDirectObject && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0) {
-      const object = unwrapExpression(initializer);
-      if (ts.isObjectLiteralExpression(object)) return object;
-    }
-    const call = unwrapExpression(initializer);
-    if (!ts.isCallExpression(call)) continue;
-    if (call.arguments.length !== 1) continue;
-    const descriptor = unwrapExpression(call.arguments[0]!);
-    if (ts.isObjectLiteralExpression(descriptor)) return descriptor;
+    const object = unwrapExpression(initializer);
+    if (ts.isObjectLiteralExpression(object)) return object;
   }
   return null;
 }

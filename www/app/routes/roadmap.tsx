@@ -1,12 +1,12 @@
 import type { PageProps } from '@openelement/router';
 import type { TrustedHtml } from '@openelement/element';
-import '../islands/wa-button.ts';
+import '../components/wa-button.ts';
 import { renderWaBadge, renderWaButton } from '../site-ui/web-awesome-ssr.ts';
 import '../site-ui/open-standards-visual.tsx';
 import '#site-ui/open-artifact-panel.tsx';
 import '#site-ui/open-section-frame.tsx';
 import '#site-ui/open-reading-shell.tsx';
-import '../islands/open-page-rail.ts';
+import '../components/open-page-rail.ts';
 import { PageRailOutline } from '../site-ui/open-page-rail-outline.tsx';
 import { HISTORICAL_REGISTRY_DATE } from '../data/_generated-release-line.ts';
 import { OPENELEMENT_VERSION, PUBLISHED_LATEST, sourceLineNote } from '../data/version.ts';

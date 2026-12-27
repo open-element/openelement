@@ -18,14 +18,14 @@ import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-const ISLANDS_DIR = 'app/islands';
+const ISLANDS_DIR = 'app/components';
 const FILE = `${ISLANDS_DIR}/artifact.tsx`;
 const SITE = createGeneratedElementSiteResolver(ISLANDS_DIR)(FILE)!;
 
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'light',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'
@@ -425,7 +425,7 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     // boundaries before advancing the cursor and drops one temporary.
     expect(module).not.toContain('assertSafeUrlAttribute');
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '1cd505e25a6514ee14a230a78526b38711df8872f9c72c07c75ee9e3468a07e4',
+      '34809f517c4d5b3326887a3a0d5033e18cfe46d2c07fbaead611a128f32d0f6c',
     );
     // A reachable root reference keeps the existing mount-cycle refusal, and the
     // marker adds no diagnostic: with and without the root marker the refusal is
@@ -450,7 +450,7 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(module).not.toContain('generatedElementLedger');
     expect(module).not.toContain('assertSafeUrlAttribute');
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '868d6f4118bb8c274b598c379628c249f120993f4df783a52e9044e653bc79d6',
+      '6d4fb6bbb21e5cc3df01506f1d9a52ffd24182f8e34d61feb5423bd5d257c205',
     );
     // Hostless leaf (direct leaf tests) stays byte-identical to the pre-change
     // hostless emission too: no marker, no factory, no alias.

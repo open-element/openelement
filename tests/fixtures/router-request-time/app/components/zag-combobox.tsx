@@ -86,7 +86,7 @@ export default function ZagCombobox(_props: {
     // region is the rendered tree and before the strict claim validates the
     // static attribute set (the static-attribute claim contract); this callback both queries
     // that region and lets Zag write attributes, so it defers one macrotask —
-    // the same deferral www/app/islands/open-dialog.tsx uses for its
+    // the same deferral www/app/components/open-dialog.tsx uses for its
     // post-DOM sync. The connect handle's abort clears a pending start so a
     // disconnect cannot start a machine against a dead connection.
     const timer = globalThis.setTimeout(() => startZagComboboxForRoot(host, 'shadow'), 0);

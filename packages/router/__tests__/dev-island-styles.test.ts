@@ -36,9 +36,9 @@ describe('dev generated-island declared styles', () => {
     registerIslandStyleDeclaration(styleContext, {
       tagName: 'open-styled',
       root: 'shadow',
-      moduleId: '/app/app/islands/open-styled.tsx',
+      moduleId: '/app/app/components/open-styled.tsx',
       filePath: 'open-styled.tsx',
-      islandsDir: '/app/app/islands',
+      islandsDir: '/app/app/components',
       specifiers: ['./open-styled.css', './open-styled-extra.css'],
     });
     const declaration = islandStyleDeclarations(styleContext)[0]!;
@@ -61,7 +61,7 @@ describe('dev generated-island declared styles', () => {
           scopeTag: null,
           moduleId: '/app/app/routes/page.tsx',
           filePath: 'page.tsx',
-          islandsDir: '/app/app/islands',
+          islandsDir: '/app/app/components',
           specifiers: ['./page.css'],
         },
         scopeTag: undefined,
@@ -70,9 +70,9 @@ describe('dev generated-island declared styles', () => {
         declaration: {
           tagName: 'closed-card',
           root: 'closed' as const,
-          moduleId: '/app/app/islands/closed-card.tsx',
+          moduleId: '/app/app/components/closed-card.tsx',
           filePath: 'closed-card.tsx',
-          islandsDir: '/app/app/islands',
+          islandsDir: '/app/app/components',
           specifiers: ['./closed-card.css'],
         },
         scopeTag: undefined,
@@ -81,9 +81,9 @@ describe('dev generated-island declared styles', () => {
         declaration: {
           tagName: 'light-card',
           root: 'light' as const,
-          moduleId: '/app/app/islands/light-card.tsx',
+          moduleId: '/app/app/components/light-card.tsx',
           filePath: 'light-card.tsx',
-          islandsDir: '/app/app/islands',
+          islandsDir: '/app/app/components',
           specifiers: ['./light-card.css'],
         },
         scopeTag: 'light-card',

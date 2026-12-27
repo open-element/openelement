@@ -143,9 +143,9 @@ test('checks globals in the server producer as well as mount and claim', async (
   );
 });
 
-const canonicalEventSource = `import { defineIslandConfig } from '@openelement/router';
+const canonicalEventSource = `
 import { onError, signal as makeSignal } from '@openelement/element';
-export const openElement = defineIslandConfig({root: 'shadow', ssr: true});
+export const openElement = ({root: 'shadow', ssr: true});
 let clicks = 0;
 export default function Counter() {
   const count = makeSignal(1);
@@ -194,8 +194,8 @@ test('a canonical event keeps the existing generated binding collision refusal',
   await expect(transform(source)).rejects.toThrow(/OEIR_GENERATED_ELEMENT_UNBOUND_BINDING/);
 });
 
-const compositionMarker = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({root: 'shadow', ssr: true});`;
+const compositionMarker = `
+export const openElement = ({root: 'shadow', ssr: true});`;
 const composedListener = 'async function handle() { await globalThis.Promise.resolve(); }';
 
 function compileComposition(afterMarker: string, content: string, setup = '') {

@@ -201,7 +201,7 @@ describe('explicit standalone sidecar', () => {
   test.each([
     ['(dynamicPolicy satisfies object)', 'const'],
     [`(${policy} as const)`, 'let'],
-    [`defineIslandConfig(${policy}, dynamicPolicy)`, 'const'],
+    [`(${policy}, dynamicPolicy)`, 'const'],
   ])('keeps rejecting unsupported sidecar shapes: %s (%s)', (initializer, declaration) => {
     const source = sourceWith(initializer, declaration);
     expect(analyzeModuleSemantics(source, FILE).hasGeneratedElementSidecar).toBe(false);
@@ -211,8 +211,8 @@ describe('explicit standalone sidecar', () => {
   });
 
   test.each([
-    [`defineIslandConfig((${policy}))`, 'const'],
-    [`(defineIslandConfig(${policy}))`, 'const'],
+    [`((${policy}))`, 'const'],
+    [`((${policy}))`, 'const'],
   ])(
     'reads a policy helper call through runtime-identity wrappers: %s (%s)',
     (initializer, declaration) => {
@@ -222,9 +222,8 @@ describe('explicit standalone sidecar', () => {
   );
 
   test('keeps recognizing the existing policy helper for automatic discovery', () => {
-    expect(
-      analyzeModuleSemantics(sourceWith(`defineIslandConfig(${policy})`), FILE)
-        .hasGeneratedElementSidecar,
-    ).toBe(true);
+    expect(analyzeModuleSemantics(sourceWith(`(${policy})`), FILE).hasGeneratedElementSidecar).toBe(
+      true,
+    );
   });
 });

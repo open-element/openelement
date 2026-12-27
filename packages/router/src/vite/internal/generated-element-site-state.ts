@@ -51,6 +51,10 @@ export function createStateGeneratedElementSiteResolver(
     // call keeps the dev transform on the current facts.
     () => state.ctx.phase1.declaredElementTags,
     state.ctx,
+    // Only modules the Phase-1 scan recorded as path-owned islands get the
+    // path-convention identity; plain components under `app/components/` and
+    // page-local generated components stay unclaimed here.
+    () => (state.ctx.phase1.islandsScanned ? new Set(state.ctx.phase1.islandFiles) : undefined),
   );
   // A18-04 I3: a client-only SHADOW island's composed package sheets ride the
   // site fact as the module-graph specifiers the compiler emits and the shell

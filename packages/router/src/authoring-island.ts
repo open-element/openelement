@@ -3,9 +3,9 @@
  * authored `export const openElement = { ... }` sidecar is checked against.
  *
  * The sidecar is a plain object literal; the static island scan and compiler
- * read it directly without executing the module. The former runtime
- * `defineIslandConfig()` normalizer is gone — its shape and value rules are
- * enforced by the build scan and compiler lane.
+ * read it directly without executing the module. The former runtime config
+ * helper is gone — its shape and value rules are enforced by the build scan
+ * and compiler lane.
  */
 import type { IslandDeliveryStrategy } from '@openelement/protocol/ssg';
 

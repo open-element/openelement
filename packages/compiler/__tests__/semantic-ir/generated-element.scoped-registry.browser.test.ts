@@ -23,7 +23,7 @@ test('mount uses the projection registry through hostless children and later ins
         {show.value && <x-sample />}</section>;
     }
   `,
-    '/proj/app/islands/gallery.tsx',
+    '/proj/app/components/gallery.tsx',
     { site: { tag, root: 'shadow' } },
   );
   expect(compiled).not.toBeNull();
@@ -69,7 +69,7 @@ for (const [name, run] of [
     const compiled = compileGeneratedElementIfAdmitted(
       `export const openElement = {root:'shadow'};
        export default function Panel(){return <div><input/><x-sample>Readable</x-sample></div>}`,
-      '/proj/app/islands/panel.tsx',
+      '/proj/app/components/panel.tsx',
       { site: { tag, root: 'shadow' } },
     );
     const { result, pageErrors } = await run(await bundleTestIsland(compiled!), async (page) => {

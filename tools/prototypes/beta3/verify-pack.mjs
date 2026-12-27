@@ -117,7 +117,7 @@ for (const file of ['counter.tsx', 'register.js']) {
 execFileSync(join(app, 'node_modules/.bin/vite'), ['build'], { cwd: app, stdio: 'inherit' });
 const full = join(app, 'fullstack');
 await mkdir(join(full, 'app/routes'), { recursive: true });
-await mkdir(join(full, 'app/islands'), { recursive: true });
+await mkdir(join(full, 'app/components'), { recursive: true });
 await writeFile(join(full, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
 await writeFile(
   join(full, 'vite.config.js'),

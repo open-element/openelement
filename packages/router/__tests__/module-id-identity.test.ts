@@ -31,11 +31,11 @@ afterEach(() => {
 });
 
 test('the shared rule strips queries and normalizes separators, and nothing else', () => {
-  expect(normalizeModuleId('/proj/app/islands/card.tsx?v=123')).toEqual(
-    '/proj/app/islands/card.tsx',
+  expect(normalizeModuleId('/proj/app/components/card.tsx?v=123')).toEqual(
+    '/proj/app/components/card.tsx',
   );
-  expect(normalizeModuleId('C:\\proj\\app\\islands\\card.tsx')).toEqual(
-    'C:/proj/app/islands/card.tsx',
+  expect(normalizeModuleId('C:\\proj\\app\\components\\card.tsx')).toEqual(
+    'C:/proj/app/components/card.tsx',
   );
   // Duplicate separators collapse (the shared normalizeSeparators contract).
   expect(normalizeModuleId('//proj//app//card.tsx?raw')).toEqual('/proj/app/card.tsx');
@@ -72,16 +72,16 @@ test('island style declarations: registration and lookup agree across spellings'
   registerIslandStyleDeclaration(styleContext, {
     tagName: 'open-card',
     root: 'light',
-    moduleId: '\\proj\\app\\islands\\card.tsx?v=9',
-    filePath: 'islands/card.tsx',
+    moduleId: '\\proj\\app\\components\\card.tsx?v=9',
+    filePath: 'components/card.tsx',
     islandsDir: '/proj/app',
     specifiers: ['./card.css'],
   });
   // Same file, forward slashes, no query.
-  const found = islandStyleDeclarationFor(styleContext, '/proj/app/islands/card.tsx');
+  const found = islandStyleDeclarationFor(styleContext, '/proj/app/components/card.tsx');
   expect(found?.tagName).toEqual('open-card');
   // The stored record keeps the canonical module-id spelling.
-  expect(found?.moduleId).toEqual('/proj/app/islands/card.tsx');
+  expect(found?.moduleId).toEqual('/proj/app/components/card.tsx');
 });
 
 test('no fourth private module-id normalizer exists in the Router sources', async () => {

@@ -2,7 +2,7 @@
  * Generated-entry module import quoting (alpha15 security lane S3).
  *
  * The generated entry embeds one `import * as $var from '<module path>'` per
- * route, renderer and middleware scope. Those paths derive from project
+ * route and renderer. Those paths derive from project
  * filenames, which the project controls: an apostrophe or backslash must be a
  * character INSIDE the emitted string, never a quote that ends the specifier
  * (which would inject code into the build/SSG entry the build then imports),
@@ -53,7 +53,7 @@ test('a route filename that looks like code cannot terminate the specifier', () 
   expect(code).not.toContain("from '/app/routes/quote'");
 });
 
-test('renderer and middleware module paths use the same quoted emission', () => {
+test('renderer module paths use the same quoted emission', () => {
   const descriptor = buildEntryDescriptor([
     { path: '/', filePath: 'index.ts', type: 'page', varName: 'pageIndex' },
   ]);
@@ -63,15 +63,9 @@ test('renderer and middleware module paths use the same quoted emission', () => 
     importPath: `/app/renderers/it's-renderer.ts`,
     depth: 1,
   });
-  descriptor.middlewareScopes.push({
-    varName: '__middleware_scope_0',
-    scope: '/',
-    importPath: `/app/middleware/it's-middleware.ts`,
-  });
   const code = renderEntry(descriptor);
   expect(parseSync('output.js', code).errors).toEqual([]);
   expect(code).toContain(`from "/app/renderers/it's-renderer.ts"`);
-  expect(code).toContain(`from "/app/middleware/it's-middleware.ts"`);
 });
 
 test('a module import path that cannot be emitted fails the build with a stable code', () => {

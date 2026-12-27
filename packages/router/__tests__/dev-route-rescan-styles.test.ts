@@ -97,7 +97,7 @@ export default function ProbeCard() {
  * of the route → document style fact. Rewriting it to {@link PLAIN_ROUTE} drops
  * that reference without touching the island source (RK-05 route-only pass).
  */
-const STYLED_ISLAND_ROUTE = `import '../islands/probe-card.tsx';
+const STYLED_ISLAND_ROUTE = `import '../components/probe-card.tsx';
 
 export default function ProbePage() {
   return (
@@ -270,7 +270,7 @@ test('route added during dev refreshes the route → document stylesheet links (
     // A route that references the styled light island appears while dev runs.
     await writeFile(
       join(routesDir, 'probe.tsx'),
-      `import '../islands/probe-card.tsx';
+      `import '../components/probe-card.tsx';
 
 export default function ProbePage() {
   return (

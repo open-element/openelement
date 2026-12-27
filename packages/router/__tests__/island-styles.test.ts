@@ -188,7 +188,7 @@ async function scanProject(files: Record<string, string>): Promise<{
   scan: () => Promise<Awaited<ReturnType<typeof scanIslandMeta>>>;
 }> {
   const root = await project(files);
-  const islandsRoot = join(root, 'app', 'islands');
+  const islandsRoot = join(root, 'app', 'components');
   process.chdir(root);
   const scan = async (): Promise<Awaited<ReturnType<typeof scanIslandMeta>>> => {
     const islandFiles = await scanIslands(islandsRoot);
@@ -252,7 +252,7 @@ for (const [label, source, fragment] of MALFORMED_STATIC_STYLES) {
 
 test('scan: a light-root generated island carries and registers its styles', async () => {
   const { root, islandsRoot, scan } = await scanProject({
-    'app/islands/profile-card.tsx': LIGHT_GENERATED,
+    'app/components/profile-card.tsx': LIGHT_GENERATED,
   });
   const meta = await scan();
   expect(meta['profile-card']!.styles).toEqual(['./profile-card.css', '../shared/theme.css']);
@@ -265,7 +265,7 @@ test('scan: a light-root generated island carries and registers its styles', asy
   expect(declaration.specifiers).toEqual(['./profile-card.css', '../shared/theme.css']);
   // The carrier is looked up by the module id the bundler will process, and the
   // absolute module path is the one the scan resolved.
-  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'islands', 'profile-card.tsx'));
+  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'components', 'profile-card.tsx'));
   expect(islandStyleDeclarationFor(styleContext, absoluteModuleId)).toBe(declaration);
   // A query suffix (dev cache busting) answers the same declaration.
   expect(islandStyleDeclarationFor(styleContext, `${absoluteModuleId}?t=1`)).toBe(declaration);
@@ -273,7 +273,7 @@ test('scan: a light-root generated island carries and registers its styles', asy
 
 test('scan: an island without styles registers no declaration (authoritative reset)', async () => {
   const clean = await scanProject({
-    'app/islands/plain-card.tsx': LIGHT_GENERATED.replace(
+    'app/components/plain-card.tsx': LIGHT_GENERATED.replace(
       "styles: ['./profile-card.css', '../shared/theme.css'],\n",
       '',
     ),
@@ -285,11 +285,11 @@ test('scan: an island without styles registers no declaration (authoritative res
 
   // A later scan without styles must clear the earlier declaration, not keep a
   // stale record for the client build's style plan.
-  const styled = await scanProject({ 'app/islands/temp-card.tsx': LIGHT_GENERATED });
+  const styled = await scanProject({ 'app/components/temp-card.tsx': LIGHT_GENERATED });
   await styled.scan();
   expect(islandStyleDeclarations(styleContext)).toHaveLength(1);
   const plain = await scanProject({
-    'app/islands/temp-card.tsx': LIGHT_GENERATED.replace(
+    'app/components/temp-card.tsx': LIGHT_GENERATED.replace(
       "styles: ['./profile-card.css', '../shared/theme.css'],\n",
       '',
     ),
@@ -300,7 +300,7 @@ test('scan: an island without styles registers no declaration (authoritative res
 
 test('scan: a shadow-root generated island with a producer carries root shadow', async () => {
   const { root, scan } = await scanProject({
-    'app/islands/profile-card.tsx': SHADOW_GENERATED,
+    'app/components/profile-card.tsx': SHADOW_GENERATED,
   });
   const meta = await scan();
   expect(meta['profile-card']!.styles).toEqual(['./profile-card.css']);
@@ -310,10 +310,10 @@ test('scan: a shadow-root generated island with a producer carries root shadow',
   expect(declaration.tagName).toBe('profile-card');
   expect(declaration.root).toBe('shadow');
   expect(declaration.specifiers).toEqual(['./profile-card.css']);
-  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'islands', 'profile-card.tsx'));
+  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'components', 'profile-card.tsx'));
   expect(islandStyleDeclarationFor(styleContext, absoluteModuleId)).toBe(declaration);
   // The light-root record is distinguishable by the same field.
-  const light = await scanProject({ 'app/islands/light-card.tsx': LIGHT_GENERATED });
+  const light = await scanProject({ 'app/components/light-card.tsx': LIGHT_GENERATED });
   await light.scan();
   expect(islandStyleDeclarations(styleContext)[0]!.root).toBe('light');
 });
@@ -384,7 +384,7 @@ function Field() {
 export default Field;
 `;
   await expectScanRefusal(
-    { 'app/islands/profile-card.tsx': missingProducer },
+    { 'app/components/profile-card.tsx': missingProducer },
     'OE_ISLAND_STYLE_SHADOW_UNWIRED',
     ['emitted no compiled DSD host producer', 'GH issue #1800'],
   );
@@ -411,7 +411,7 @@ function Field(props: { value: string }) {
 export default Field;
 `;
   const { root, scan } = await scanProject({
-    'app/islands/profile-card.tsx': missingProducerClientOnly,
+    'app/components/profile-card.tsx': missingProducerClientOnly,
   });
   const meta = await scan();
   expect(meta['profile-card']!.styles).toEqual(['./profile-card.css']);
@@ -420,13 +420,13 @@ export default Field;
   // Authored bytes, no `@scope`: a shadow edge is isolated by its boundary.
   expect(declarations[0]!.root).toBe('shadow');
   expect(declarations[0]!.specifiers).toEqual(['./profile-card.css']);
-  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'islands', 'profile-card.tsx'));
+  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'components', 'profile-card.tsx'));
   expect(islandStyleDeclarationFor(styleContext, absoluteModuleId)).toBe(declarations[0]);
 });
 
 test('scan: a class island with styles fails closed — static styles is its channel', async () => {
   await expectScanRefusal(
-    { 'app/islands/light-class.tsx': LIGHT_CLASS },
+    { 'app/components/light-class.tsx': LIGHT_CLASS },
     'OE_ISLAND_STYLE_LANE_UNSUPPORTED',
     ['did not admit it as a generated-element island', 'static styles', '#1800'],
   );
@@ -434,14 +434,14 @@ test('scan: a class island with styles fails closed — static styles is its cha
 
 test('scan: a non-TSX island with styles fails closed (the lane never admitted it)', async () => {
   await expectScanRefusal(
-    { 'app/islands/widget-island.ts': NON_TSX_WITH_STYLES },
+    { 'app/components/widget-island.ts': NON_TSX_WITH_STYLES },
     'OE_ISLAND_STYLE_LANE_UNSUPPORTED',
     ['did not admit it as a generated-element island', 'non-tsx'],
   );
 });
 
 test('scan: a compiler-refused island with styles records no declaration and raises no second error', async () => {
-  const { scan } = await scanProject({ 'app/islands/refused-card.tsx': REFUSED_WITH_STYLES });
+  const { scan } = await scanProject({ 'app/components/refused-card.tsx': REFUSED_WITH_STYLES });
   // The transform is the authoritative reporter of the compiler refusal; the
   // scan must not mask it with a style error, and must not register an edge for
   // a module that cannot compile. The refusal here is a shape refusal
@@ -455,7 +455,7 @@ test('scan: a compiler-refused island with styles records no declaration and rai
 
 test('scan: a COMPOSING light island carries its declared sheet (#1847)', async () => {
   const { root, scan } = await scanProject({
-    'app/islands/profile-card.tsx': composingIslandSource({ root: 'light', ssr: true }),
+    'app/components/profile-card.tsx': composingIslandSource({ root: 'light', ssr: true }),
     'app/components/child.tsx': 'export function Child(props: { label: string }) {}',
   });
   const meta = await scan();
@@ -468,7 +468,7 @@ test('scan: a COMPOSING light island carries its declared sheet (#1847)', async 
   expect(declarations).toHaveLength(1);
   expect(declarations[0]!.root).toBe('light');
   expect(declarations[0]!.specifiers).toEqual(['./profile-card.css']);
-  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'islands', 'profile-card.tsx'));
+  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'components', 'profile-card.tsx'));
   expect(islandStyleDeclarationFor(styleContext, absoluteModuleId)).toBe(declarations[0]);
 });
 
@@ -477,7 +477,7 @@ test('scan: a COMPOSING client-only shadow island is admitted, a server-rendered
   // import + shell adoption is the complete delivery, exactly like the
   // non-composing `missing-producer` client-only case.
   const clientOnly = await scanProject({
-    'app/islands/profile-card.tsx': composingIslandSource({ root: 'shadow', ssr: false }),
+    'app/components/profile-card.tsx': composingIslandSource({ root: 'shadow', ssr: false }),
     'app/components/child.tsx': 'export function Child(props: { label: string }) {}',
   });
   const meta = await clientOnly.scan();
@@ -490,7 +490,7 @@ test('scan: a COMPOSING client-only shadow island is admitted, a server-rendered
   // producer — the build fails closed instead of dropping the sheet.
   await expectScanRefusal(
     {
-      'app/islands/profile-card.tsx': composingIslandSource({ root: 'shadow', ssr: true }),
+      'app/components/profile-card.tsx': composingIslandSource({ root: 'shadow', ssr: true }),
       'app/components/child.tsx': 'export function Child(props: { label: string }) {}',
     },
     'OE_ISLAND_STYLE_SHADOW_UNWIRED',
@@ -503,8 +503,8 @@ test('the compiler derives the style-link fact from the sidecar, not scan order'
   // resolve its host identity BEFORE its style declaration is registered. The
   // fact must come from the authored sidecar (the lane's one metadata read), so
   // a compile taken before the scan and one taken after it are byte-identical.
-  await scanProject({ 'app/islands/profile-card.tsx': SHADOW_GENERATED });
-  const projectRoot = 'app/islands';
+  await scanProject({ 'app/components/profile-card.tsx': SHADOW_GENERATED });
+  const projectRoot = 'app/components';
   const site = createGeneratedElementSiteResolver(projectRoot)(`${projectRoot}/profile-card.tsx`);
   expect(site).toEqual({ tag: 'profile-card' });
   expect(islandStyleDeclarations(styleContext)).toHaveLength(0); // scan has not run yet
@@ -520,7 +520,7 @@ test('the compiler derives the style-link fact from the sidecar, not scan order'
     'export function ProfileCard__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
   );
 
-  await scanProject({ 'app/islands/profile-card.tsx': SHADOW_GENERATED }).then(({ scan }) =>
+  await scanProject({ 'app/components/profile-card.tsx': SHADOW_GENERATED }).then(({ scan }) =>
     scan(),
   );
   expect(islandStyleDeclarations(styleContext)).toHaveLength(1);

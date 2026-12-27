@@ -21,7 +21,6 @@
  */
 import { onConnect, onDispose, onPropertyChange } from '@openelement/element';
 
-import { defineComponentConfig } from './component-config.ts';
 import { resetHostState } from './host-state.ts';
 import {
   activateDropdown,
@@ -43,11 +42,11 @@ export const openElement: {
   root: 'shadow';
   styles: string[];
   properties: { anchorName: { default: string; attribute: false } };
-} = /* @__PURE__ */ defineComponentConfig({
+} = {
   root: 'shadow',
   styles: ['./overlay-recipe.css', './open-dropdown.css'],
   properties: { anchorName: { default: '', attribute: false } },
-});
+};
 
 /** Popover-API dropdown with CSS Anchor Positioning placement. */
 // The declared `anchorName` row rides the change channel and the template

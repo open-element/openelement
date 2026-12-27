@@ -111,7 +111,7 @@ export function TypedRecipeChild(props: ChildProps) { return <span {...props}>ch
     );
   }
   await write(
-    join(recipeApp, 'app/islands/probe-recipe.tsx'),
+    join(recipeApp, 'app/components/probe-recipe.tsx'),
     `
 import { TypedRecipeChild } from '../components/crosslane-typed/child.tsx';
 export const openElement = ({tag: 'probe-recipe', root: 'shadow', hydrate: 'load'});
@@ -122,7 +122,7 @@ export default function Panel() {
   );
   await write(
     join(recipeApp, `app/routes${TYPED_RECIPE_PATH}.tsx`),
-    `import '../islands/probe-recipe.tsx';
+    `import '../components/probe-recipe.tsx';
 export const render = 'dynamic';
 export default function ProbeRecipeRoute() { return <probe-recipe></probe-recipe>; }
 `,
@@ -131,7 +131,7 @@ export default function ProbeRecipeRoute() { return <probe-recipe></probe-recipe
 
 async function writeRecipeRoute(app: string, route: string, child: string): Promise<void> {
   await write(join(app, 'app/components/probe-shared.tsx'), child);
-  await write(join(app, 'app/islands/probe-live.tsx'), ISLAND);
+  await write(join(app, 'app/components/probe-live.tsx'), ISLAND);
   await write(join(app, `app/routes/${route}.tsx`), ROUTE);
 }
 

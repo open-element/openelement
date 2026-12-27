@@ -1,33 +1,20 @@
 /**
  * The Router scans pure TypeScript wrappers as the same static island config.
- * The pure object sidecar is canonical; the legacy `defineIslandConfig({...})`
- * call spellings stay readable for compatibility.
+ * The pure object sidecar is the only accepted spelling; the removed legacy
+ * config-helper call is refused with explicit migration guidance.
  */
-import ts from 'typescript';
-import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { OpenElementError } from '@openelement/element';
 import { readIslandConfig } from '../src/vite/internal/ssg/island-scanner.ts';
 
-const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-
 /** The authored prologue every probe module carries (imports are inert to the scan). */
-const PROLOGUE =
-  `import { defineIslandConfig } from '@openelement/router';\n` +
-  `import type { IslandConfig } from '@openelement/router';\n`;
+const PROLOGUE = `import type { IslandConfig } from '@openelement/router';\n`;
 
-function moduleOf(call: string): string {
-  return `${PROLOGUE}export const openElement = ${call};\n`;
+function moduleOf(initializer: string): string {
+  return `${PROLOGUE}export const openElement = ${initializer};\n`;
 }
 
-/** A pure-object sidecar module: no runtime import is needed for the sidecar. */
-const OBJECT_PROLOGUE = `import type { IslandConfig } from '@openelement/router';\n`;
-
-function objectModuleOf(initializer: string): string {
-  return `${OBJECT_PROLOGUE}export const openElement = ${initializer};\n`;
-}
-
-// Canonical pure object sidecar spellings: no helper call, only wrappers.
+// Canonical pure object sidecar spellings: no helper call is involved.
 const OBJECT_SPELLINGS: ReadonlyArray<readonly [label: string, initializer: string]> = [
   ['bare object', `{ root: 'shadow' }`],
   ['parentheses around the object', `({ root: 'shadow' })`],
@@ -42,7 +29,7 @@ const OBJECT_SPELLINGS: ReadonlyArray<readonly [label: string, initializer: stri
 
 test('pure object sidecar wrappers read as the same island config', () => {
   for (const [label, initializer] of OBJECT_SPELLINGS) {
-    expect(readIslandConfig(objectModuleOf(initializer)), label).toEqual({ root: 'shadow' });
+    expect(readIslandConfig(moduleOf(initializer)), label).toEqual({ root: 'shadow' });
   }
 });
 
@@ -74,13 +61,13 @@ test('pure object sidecar wrappers preserve every config field', () => {
     },
   };
   for (const initializer of initializers) {
-    expect(readIslandConfig(objectModuleOf(initializer)), initializer).toEqual(expected);
+    expect(readIslandConfig(moduleOf(initializer)), initializer).toEqual(expected);
   }
 });
 
-// Each spelling has the same runtime value and must typecheck.
-const CONFIG_SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = [
-  ['bare defineIslandConfig({ root })', `defineIslandConfig({ root: 'shadow' })`],
+/** The legacy call forms the removed compatibility layer used to accept. */
+const LEGACY_CALL_SPELLINGS: ReadonlyArray<readonly [label: string, initializer: string]> = [
+  ['bare call', `defineIslandConfig({ root: 'shadow' })`],
   ['parentheses around the whole call', `(defineIslandConfig({ root: 'shadow' }))`],
   ['parentheses around the object argument', `defineIslandConfig(({ root: 'shadow' }))`],
   ['as const on the object argument', `defineIslandConfig({ root: 'shadow' } as const)`],
@@ -106,65 +93,30 @@ const CONFIG_SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = 
   ],
 ];
 
-test('pure TypeScript wrappers read as the same island config', () => {
-  for (const [label, call] of CONFIG_SPELLINGS) {
-    expect(readIslandConfig(moduleOf(call)), label).toEqual({ root: 'shadow' });
+test('every removed legacy call spelling is refused with migration guidance', () => {
+  for (const [label, initializer] of LEGACY_CALL_SPELLINGS) {
+    let caught: unknown;
+    try {
+      readIslandConfig(moduleOf(initializer));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught, label).toBeInstanceOf(OpenElementError);
+    const error = caught as OpenElementError;
+    expect(error.code, label).toBe('ISLAND_METADATA_ERROR');
+    expect(error.message, label).toContain('defineIslandConfig() is removed');
+    expect(error.message, label).toContain('export const openElement = { ... }');
   }
 });
 
-test('pure TypeScript wrappers preserve every config field', () => {
-  const body =
-    `{ root: 'shadow', ssr: false, dsd: true, hydrate: 'idle', delegatesFocus: true, ` +
-    `formAssociated: true, tag: 'open-wrapper-probe', styles: ['./probe.css'], ` +
-    `properties: { count: { reflect: true, attribute: 'count', default: 0 } } }`;
-  const calls = [
-    `defineIslandConfig(${body})`,
-    `(defineIslandConfig(${body}))`,
-    `defineIslandConfig((${body}))`,
-    `defineIslandConfig(${body} as const)`,
-    `defineIslandConfig(${body} satisfies IslandConfig)`,
-    // The field-level `as const` replaces the bare `root` value inside the body.
-    `defineIslandConfig(${body.replace(`root: 'shadow'`, `root: 'shadow' as const`)})`,
-    `defineIslandConfig(${body}) satisfies IslandConfig`,
-    `defineIslandConfig(${body})!`,
-    `defineIslandConfig(${body}!)`,
-    `defineIslandConfig(${body.replace("root: 'shadow'", "root: 'shadow'!")})`,
-  ];
-  const expected = {
-    root: 'shadow',
-    ssr: false,
-    dsd: true,
-    hydrate: 'idle',
-    delegatesFocus: true,
-    formAssociated: true,
-    tag: 'open-wrapper-probe',
-    styles: ['./probe.css'],
-    properties: {
-      count: { attribute: 'count', attributeExplicit: true, reflect: true, default: 0 },
-    },
-  };
-  for (const call of calls) {
-    expect(readIslandConfig(moduleOf(call)), call).toEqual(expected);
-  }
-});
-
-/** The pure-syntactic wrappers the reader is allowed to strip, as call builders. */
+/** The pure-syntactic wrappers the reader is allowed to strip. */
 const WRAPPER_POSITIONS: ReadonlyArray<readonly [label: string, wrap: (inner: string) => string]> =
   [
     ['bare', (inner) => inner],
-    ['call in parentheses', (inner) => `(${inner})`],
-    [
-      'argument in parentheses',
-      (inner) => inner.replace('defineIslandConfig(', 'defineIslandConfig((').replace(/\)$/, '))'),
-    ],
-    ['argument as const', (inner) => inner.replace(/\)$/, ' as const)')],
-    [
-      'argument satisfies IslandConfig',
-      (inner) => inner.replace(/\)$/, ' satisfies IslandConfig)'),
-    ],
-    ['call satisfies IslandConfig', (inner) => `${inner} satisfies IslandConfig`],
-    ['call non-null assertion', (inner) => `${inner}!`],
-    ['argument non-null assertion', (inner) => inner.replace(/\)$/, '!)')],
+    ['object in parentheses', (inner) => `(${inner})`],
+    ['as const on the object', (inner) => `(${inner} as const)`],
+    ['satisfies IslandConfig on the object', (inner) => `(${inner} satisfies IslandConfig)`],
+    ['non-null assertion on the object', (inner) => `(${inner})!`],
   ];
 
 /** Run `readIslandConfig` and return the refusal, or null when it was accepted. */
@@ -178,50 +130,48 @@ function refusalOf(source: string): OpenElementError | null {
   }
 }
 
-// ── Negative control 1: a dynamic call (callee is not a bare identifier) ──────
+// ── Negative control 1: a dynamic call ───────────────────────────────────────
 
-test('a dynamic call keeps its refusal through every pure wrapper', () => {
-  const dynamicCallees = [
+test('a dynamic non-object initializer keeps its refusal through every pure wrapper', () => {
+  const dynamic = [
     `makeIslandConfig({ root: 'shadow' })`,
-    `factory.defineIslandConfig({ root: 'shadow' })`,
-    `(defineIslandConfig as Helper)({ root: 'shadow' })`,
+    `factory.makeIslandConfig({ root: 'shadow' })`,
+    `makeConfig({ root: 'shadow' })`,
   ];
-  for (const dynamic of dynamicCallees) {
+  for (const value of dynamic) {
     for (const [label, wrap] of WRAPPER_POSITIONS) {
-      const error = refusalOf(moduleOf(wrap(dynamic)));
-      expect(error, `${dynamic} — ${label}`).not.toBeNull();
-      expect(error!.code, `${dynamic} — ${label}`).toBe('ISLAND_METADATA_ERROR');
-      expect(error!.message, `${dynamic} — ${label}`).toContain(
-        'openElement export must be a static object literal (or call the legacy defineIslandConfig(...))',
+      const error = refusalOf(moduleOf(wrap(value)));
+      expect(error, `${value} — ${label}`).not.toBeNull();
+      expect(error!.code, `${value} — ${label}`).toBe('ISLAND_METADATA_ERROR');
+      expect(error!.message, `${value} — ${label}`).toContain(
+        'openElement export must be a static object literal',
       );
     }
   }
 });
 
-// ── Negative control 2: a chained operation on the call result ───────────────
+// ── Negative control 2: a chained operation on the object result ─────────────
 
-test('a chained operation on the call result keeps its refusal', () => {
+test('a chained operation on an object wrapper keeps its refusal', () => {
   const chained = [
-    `defineIslandConfig({ root: 'shadow' }).root`,
-    `defineIslandConfig({ root: 'shadow' })['root']`,
-    `(defineIslandConfig({ root: 'shadow' }) as const).root`,
-    `defineIslandConfig({ root: 'shadow' }).tags`,
-    `defineIslandConfig({ root: 'shadow' })!.root`,
+    `({ root: 'shadow' }).root`,
+    `({ root: 'shadow' })['root']`,
+    `(({ root: 'shadow' }) as const).root`,
+    `({ root: 'shadow' }).tags`,
+    `({ root: 'shadow' })!.root`,
   ];
-  for (const call of chained) {
-    const error = refusalOf(moduleOf(call));
-    expect(error, call).not.toBeNull();
-    expect(error!.code, call).toBe('ISLAND_METADATA_ERROR');
-    expect(error!.message, call).toContain(
-      'defineIslandConfig() argument must be one static object literal',
-    );
+  for (const value of chained) {
+    const error = refusalOf(moduleOf(value));
+    expect(error, value).not.toBeNull();
+    expect(error!.code, value).toBe('ISLAND_METADATA_ERROR');
+    expect(error!.message, value).toContain('openElement export must be a static object literal');
   }
 });
 
 // ── Negative control 3: a duplicate key in the config object ─────────────────
 
 test('a duplicate config key keeps its refusal through every pure wrapper', () => {
-  const duplicated = `defineIslandConfig({ root: 'shadow', root: 'light' })`;
+  const duplicated = `{ root: 'shadow', root: 'light' }`;
   for (const [label, wrap] of WRAPPER_POSITIONS) {
     const error = refusalOf(moduleOf(wrap(duplicated)));
     expect(error, label).not.toBeNull();
@@ -230,99 +180,31 @@ test('a duplicate config key keeps its refusal through every pure wrapper', () =
   }
 });
 
-// ── Negative control 4: an illegal value for a field ─────────────────────────
+// ── Negative control 4: genuinely non-static metadata behind pure wrappers ───
 
-test('an illegal field value keeps its refusal through every pure wrapper', () => {
-  const illegal = `defineIslandConfig({ root: 'shadow-closed' })`;
-  for (const [label, wrap] of WRAPPER_POSITIONS) {
-    const error = refusalOf(moduleOf(wrap(illegal)));
-    expect(error, label).not.toBeNull();
-    expect(error!.code, label).toBe('ISLAND_METADATA_ERROR');
-    // The refusal quotes the offending authored value, so it points at the source.
-    expect(error!.message, label).toContain(
-      'openElement.root has unsupported value "shadow-closed"',
-    );
-  }
-  const fieldAssertion = refusalOf(moduleOf(`defineIslandConfig({ root: 'shadow-closed'! })`));
-  expect(fieldAssertion?.code).toBe('ISLAND_METADATA_ERROR');
-  expect(fieldAssertion?.message).toContain(
-    'openElement.root has unsupported value "shadow-closed"',
-  );
-});
-
-test('a dynamic field value keeps its refusal and quotes the authored expression', () => {
-  const cases: ReadonlyArray<readonly [source: string, authored: string]> = [
-    [moduleOf(`defineIslandConfig({ root: configuredRoot })`), 'configuredRoot'],
-    [moduleOf(`defineIslandConfig({ root: getRoot() as const })`), 'getRoot()'],
-    [moduleOf(`defineIslandConfig({ root: configuredRoot! })`), 'configuredRoot'],
-    [moduleOf(`defineIslandConfig({ root: getRoot()! })`), 'getRoot()'],
-    [moduleOf(`defineIslandConfig({ root: (configuredRoot) })`), 'configuredRoot'],
-    [
-      moduleOf(`defineIslandConfig({ root: configuredRoot } satisfies IslandConfig)`),
-      'configuredRoot',
-    ],
+test('a variable, a call and a computed key stay refused behind pure wrappers', () => {
+  const cases: ReadonlyArray<readonly [string, string]> = [
+    [`const config = { root: 'shadow' };`, `config`],
+    [`const config = { root: 'shadow' };`, `config as IslandConfig`],
+    [`const config = { root: 'shadow' };`, `(config)`],
+    [`const root = 'shadow';`, `{ root }`],
+    [`const root = 'shadow';`, `({ root: root } satisfies IslandConfig)`],
+    [`const root = 'shadow';`, `({ root: getRoot() as const })`],
+    [`const key = 'root';`, `({ [key]: 'shadow' } as const)`],
+    [`const base = { root: 'shadow' };`, `({ ...base } as const)`],
   ];
-  for (const [source, authored] of cases) {
+  for (const [declaration, initializer] of cases) {
+    const source = `${declaration}\n${PROLOGUE}export const openElement = ${initializer};\n`;
     const error = refusalOf(source);
-    expect(error, source).not.toBeNull();
-    expect(error!.code, source).toBe('ISLAND_METADATA_ERROR');
-    expect(error!.message, source).toContain('openElement.root must be a static literal');
-    expect(error!.message, source).toContain(`got dynamic value "${authored}"`);
+    expect(error, initializer).not.toBeNull();
+    expect(error!.code, initializer).toBe('ISLAND_METADATA_ERROR');
   }
 });
 
-test('a non-literal argument keeps its refusal through every pure wrapper', () => {
-  const nonLiteral = `defineIslandConfig(config)`;
-  for (const [label, wrap] of WRAPPER_POSITIONS) {
-    const error = refusalOf(moduleOf(wrap(nonLiteral)));
-    expect(error, label).not.toBeNull();
-    expect(error!.code, label).toBe('ISLAND_METADATA_ERROR');
-    expect(error!.message, label).toContain(
-      'defineIslandConfig() argument must be a static object literal',
-    );
+test('a non-object initializer is refused with the pure object guidance', () => {
+  for (const value of [`1`, `'shadow'`, `null`, `undefined`, `true`]) {
+    const error = refusalOf(moduleOf(value));
+    expect(error, value).not.toBeNull();
+    expect(error!.message, value).toContain('openElement export must be a static object literal');
   }
-});
-
-/**
- * The spellings must pass a strict typecheck against the Router
- * `defineIslandConfig` / `IslandConfig` declarations, in a virtual probe module
- * that never touches the filesystem.
- */
-function strictTypecheck(probeSource: string): string[] {
-  const probePath = join(REPO_ROOT, 'packages', 'router', '__tests__', 'wrapper-probe.tsx');
-  const options: ts.CompilerOptions = {
-    strict: true,
-    noEmit: true,
-    skipLibCheck: true,
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    allowImportingTsExtensions: true,
-    jsx: ts.JsxEmit.ReactJSX,
-    jsxImportSource: '@openelement/element',
-    types: ['node'],
-  };
-  const base = ts.createCompilerHost(options, true);
-  const host: ts.CompilerHost = {
-    ...base,
-    fileExists: (fileName) => fileName === probePath || base.fileExists(fileName),
-    readFile: (fileName) => (fileName === probePath ? probeSource : base.readFile(fileName)),
-    getSourceFile: (fileName, languageVersion, onError, shouldCreateNewSourceFile) =>
-      fileName === probePath
-        ? ts.createSourceFile(fileName, probeSource, languageVersion, true, ts.ScriptKind.TSX)
-        : base.getSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile),
-  };
-  const program = ts.createProgram([probePath], options, host);
-  return ts
-    .getPreEmitDiagnostics(program)
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
-}
-
-test('pure object spellings pass a strict TypeScript check against IslandConfig', () => {
-  const declarations = `import type { IslandConfig } from '../src/authoring.ts';\n`;
-  const probes = OBJECT_SPELLINGS.map(
-    ([label, initializer], index) =>
-      `export const openElement${index} = ${initializer}; // ${label}\n`,
-  );
-  expect(strictTypecheck(declarations + probes.join(''))).toEqual([]);
 });

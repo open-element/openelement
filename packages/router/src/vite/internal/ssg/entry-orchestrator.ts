@@ -259,12 +259,6 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
       `import * as ${renderer.varName} from ${quoteGeneratedJavaScriptValue(renderer.importPath)}`,
     );
   }
-  for (const mwScope of desc.middlewareScopes) {
-    assertEmittableModuleImportPath(mwScope.importPath, 'middleware');
-    lines.push(
-      `import * as ${mwScope.varName} from ${quoteGeneratedJavaScriptValue(mwScope.importPath)}`,
-    );
-  }
   // middleware.use entries are MODULE PATHS — the entry imports each module
   // and hands its default export to the factory, which registers them
   // outermost on the Hono app, so user middleware keeps its module graph
@@ -430,19 +424,6 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   // --- App middleware ---
   for (const mw of desc.middleware) {
     renderMiddleware(lines, mw);
-  }
-
-  // --- Middleware scopes: _middleware.ts files ---
-  // Authors export the dialect-free WinterCG shape (request, next) =>
-  // Promise<Response>; the facade adapts it into Hono middleware.
-  for (const mwScope of desc.middlewareScopes) {
-    lines.push(`// Middleware scope: ${mwScope.scope} (${mwScope.importPath})`);
-    lines.push(
-      `app.use(${quoteGeneratedJavaScriptValue(
-        mwScope.scope === '/' ? '/*' : `${mwScope.scope}/*`,
-      )}, ${mwScope.varName}.default)`,
-    );
-    lines.push('');
   }
 
   // --- API routes ---

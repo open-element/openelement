@@ -18,8 +18,8 @@ const SITE: GeneratedElementSite = { tag: 'x-form-card' };
 
 function island(options: string, propsType = '{ value: string }', body = '<div>x</div>') {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${options} });\n` +
+    '\n' +
+    `export const openElement = ({ ${options} });\n` +
     `function Field(props: ${propsType}) {\n` +
     `  return ${body};\n` +
     '}\n' +
@@ -169,8 +169,8 @@ describe('bounded formAssociated admission', () => {
 
   test('the minimal button shape needs no property table at all', () => {
     const compiled = compileGeneratedElementIfAdmitted(
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-        'export const openElement = defineIslandConfig({ formAssociated: true });\n' +
+      '\n' +
+        'export const openElement = ({ formAssociated: true });\n' +
         'function Field() { return <div>x</div>; }\n' +
         'export default Field;\n',
       FILE,

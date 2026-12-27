@@ -16,8 +16,8 @@ import { GENERATED_ELEMENT_DIAGNOSTIC } from '../../src/internal/compiler/semant
 import { createClassCandidateRegistry } from '../../src/internal/compiler/tailwind-candidates.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', ssr: true });
+const SIDECAR = `
+export const openElement = ({ root: 'shadow', ssr: true });
 `;
 
 const PARENT_SOURCE = `${SIDECAR}import { Child } from '../components/child.tsx';
@@ -31,7 +31,7 @@ const CHILD_SOURCE = `export function Child(props) {
 }
 `;
 
-const PARENT_ID = '/proj/app/islands/root.tsx';
+const PARENT_ID = '/proj/app/components/root.tsx';
 const CHILD_ID = '/proj/app/components/child.tsx';
 
 const LEAF_RUNTIME_ENTRY = join(
@@ -48,11 +48,11 @@ function hostFacts(): CompiledElementPluginOptions {
   return {
     workspaceRoot: '/proj',
     generatedElementSite: (moduleId) =>
-      moduleId === 'app/islands/root.tsx' ? { tag: 'x-root' } : null,
+      moduleId === 'app/components/root.tsx' ? { tag: 'x-root' } : null,
     generatedRecipeModule: (moduleId) =>
       moduleId === 'app/components/child.tsx' ? { components: ['Child'] } : null,
     generatedComponentModule: (specifier, importer) =>
-      specifier === '../components/child.tsx' && importer === 'app/islands/root.tsx'
+      specifier === '../components/child.tsx' && importer === 'app/components/root.tsx'
         ? { moduleId: 'app/components/child.tsx', components: ['Child'] }
         : null,
   };
@@ -162,7 +162,7 @@ describe('B2c plugin wiring: recipe lane before the server function lane', () =>
     const hook = transformHook({
       workspaceRoot: '/proj',
       generatedElementSite: (moduleId) =>
-        moduleId === 'app/islands/root.tsx' ? { tag: 'x-root' } : null,
+        moduleId === 'app/components/root.tsx' ? { tag: 'x-root' } : null,
     });
     const reported = await refuses(hook, PARENT_SOURCE, PARENT_ID);
     expect(reported.message).toContain('OEIR_LEAF_UNKNOWN_COMPONENT');
@@ -190,11 +190,11 @@ describe('Windows module identity: the generated lane admits a win32 Vite id', (
 
   const WINDOWS_ISLAND_SOURCE = `import { Leaf } from '@acme/leaf-kit/leaf';
 
-function defineIslandConfig<T>(config: T): T {
-  return config;
-}
 
-export const openElement = defineIslandConfig({ root: 'light', ssr: true });
+
+
+
+export const openElement = ({ root: 'light', ssr: true });
 
 export default function Root() {
   return (
@@ -261,12 +261,12 @@ function writeFixture(): { root: string; entry: string } {
   // ids must anchor on the same root or no id is project-relative.
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-b2c-cross-module-')));
   fixtureRoots.push(root);
-  mkdirSync(join(root, 'app/islands'), { recursive: true });
   mkdirSync(join(root, 'app/components'), { recursive: true });
-  writeFileSync(join(root, 'app/islands/root.tsx'), PARENT_SOURCE);
+  mkdirSync(join(root, 'app/components'), { recursive: true });
+  writeFileSync(join(root, 'app/components/root.tsx'), PARENT_SOURCE);
   writeFileSync(join(root, 'app/components/child.tsx'), CHILD_SOURCE);
   const entry = join(root, 'entry.ts');
-  writeFileSync(entry, "import Root from './app/islands/root.tsx';\nexport default Root;\n");
+  writeFileSync(entry, "import Root from './app/components/root.tsx';\nexport default Root;\n");
   return { root, entry };
 }
 
@@ -287,11 +287,11 @@ function fixtureOptions(): CompiledElementPluginOptions {
     // A temp project outside every checkout: the project root anchors the
     // stable module ids the host facts are keyed by.
     generatedElementSite: (moduleId) =>
-      moduleId === 'app/islands/root.tsx' ? { tag: 'x-root' } : null,
+      moduleId === 'app/components/root.tsx' ? { tag: 'x-root' } : null,
     generatedRecipeModule: (moduleId) =>
       moduleId === 'app/components/child.tsx' ? { components: ['Child'] } : null,
     generatedComponentModule: (specifier, importer) =>
-      specifier === '../components/child.tsx' && importer === 'app/islands/root.tsx'
+      specifier === '../components/child.tsx' && importer === 'app/components/root.tsx'
         ? { moduleId: 'app/components/child.tsx', components: ['Child'] }
         : null,
   };
@@ -353,7 +353,7 @@ test('a declared recipe uses the project types for an authored JSX spread', asyn
   writeFileSync(child, IMPORTED_RECIPE_SOURCE);
   writeFileSync(declaration, 'export interface ChildProps { title: string }');
   writeFileSync(
-    join(root, 'app/islands/root.tsx'),
+    join(root, 'app/components/root.tsx'),
     PARENT_SOURCE.replace('label="hello"', 'title="recipe-title"'),
   );
 
@@ -389,7 +389,7 @@ test('a declared recipe uses the project types for an authored JSX spread', asyn
 describe('B2c end-to-end build: the real plugin path compiles the child recipe module', () => {
   test('SSR and client builds resolve the child recipe module and the island import', async () => {
     const { root, entry } = writeFixture();
-    const parentFile = join(root, 'app/islands/root.tsx');
+    const parentFile = join(root, 'app/components/root.tsx');
     const childFile = join(root, 'app/components/child.tsx');
 
     // SSR output: the parent island's descriptor/SSR producer plus the child
@@ -526,7 +526,7 @@ export function Frame(props) {
 }
 `;
 
-  const ROOT_ID = 'app/islands/deep-root.tsx';
+  const ROOT_ID = 'app/components/deep-root.tsx';
   const FRAME_ID = 'app/components/frame.tsx';
   const LEAF_ID = 'app/components/leaf.tsx';
 
@@ -592,15 +592,15 @@ export function Frame(props) {
   test('the recipe child resolves its own imported grandchild and the children wrapper', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-a18-06-deep-')));
     fixtureRoots.push(root);
-    mkdirSync(join(root, 'app/islands'), { recursive: true });
     mkdirSync(join(root, 'app/components'), { recursive: true });
-    writeFileSync(join(root, 'app/islands/deep-root.tsx'), DEEP_ROOT);
+    mkdirSync(join(root, 'app/components'), { recursive: true });
+    writeFileSync(join(root, 'app/components/deep-root.tsx'), DEEP_ROOT);
     writeFileSync(join(root, 'app/components/frame.tsx'), FRAME);
     writeFileSync(join(root, 'app/components/leaf.tsx'), LEAF);
     const entry = join(root, 'entry.ts');
     writeFileSync(
       entry,
-      "import DeepRoot from './app/islands/deep-root.tsx';\nexport default DeepRoot;\n",
+      "import DeepRoot from './app/components/deep-root.tsx';\nexport default DeepRoot;\n",
     );
 
     const ssr = await buildDeep(root, entry, true);
@@ -608,7 +608,7 @@ export function Frame(props) {
     expect(ssr.chunks.length).toBeGreaterThan(0);
     expect(client.chunks.length).toBeGreaterThan(0);
     // Every module compiled through the lane pipeline (no half-compiled module).
-    const rootModule = ssr.captured.get(join(root, 'app/islands/deep-root.tsx'))!;
+    const rootModule = ssr.captured.get(join(root, 'app/components/deep-root.tsx'))!;
     const frameModule = ssr.captured.get(join(root, 'app/components/frame.tsx'))!;
     const leafModule = ssr.captured.get(join(root, 'app/components/leaf.tsx'))!;
     expect(rootModule).toBeDefined();

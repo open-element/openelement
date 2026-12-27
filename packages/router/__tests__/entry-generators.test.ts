@@ -397,12 +397,12 @@ test('the error-copy workspace anchor is the caller’s resolved root, never a c
   // `process.cwd()` at module load. The anchor now comes ONLY from the caller's
   // resolved root: no option -> the id stays as given (no cwd fallback), option
   // -> the id is project-relative.
-  const absoluteIsland = join(process.cwd(), 'app/islands/probe.ts');
+  const absoluteIsland = join(process.cwd(), 'app/components/probe.ts');
   const islands = [{ tagName: 'x-probe', modulePath: absoluteIsland, strategy: 'load' as const }];
 
   const unanchored = generateClientEntry(islands);
   expect(unanchored).toContain(`Capability module ${absoluteIsland} did not export`);
 
   const anchored = generateClientEntry(islands, { workspaceRoot: process.cwd() });
-  expect(anchored).toContain('Capability module app/islands/probe.ts did not export');
+  expect(anchored).toContain('Capability module app/components/probe.ts did not export');
 });

@@ -16,7 +16,7 @@ import type { RouteEntry } from './framework.ts';
 import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';
 import type { ErrorPayload, Plugin, ViteDevServer } from 'vite';
 import { createLogger } from '@openelement/element';
-import { isAbsolute, relative, resolve } from 'pathe';
+import { basename, isAbsolute, relative, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { beginServeDiagnosticsScope, reportRecoveryFailure } from './internal/build-diagnostics.ts';
 import { DEV_STYLE_LINKS_MODULE_ID } from './dev-style-components.ts';
@@ -158,6 +158,13 @@ export function createConfigureServerHook(
       const absoluteRoutesDir = realPathKey(
         resolve(projectRootPath, state.resolvedOptions.routesDir!),
       );
+      const configuredIslandsDir = normalizeModuleId(
+        state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
+      );
+      // The unified `app/components/` directory holds plain and page-local
+      // components beside islands; a custom islands directory keeps the
+      // directory-wide island meaning.
+      const unifiedComponentsDir = basename(configuredIslandsDir) === 'components';
       const absoluteIslandsDir = realPathKey(
         resolve(projectRootPath, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR),
       );
@@ -493,7 +500,17 @@ export function createConfigureServerHook(
 
         const source = isSourceModulePath(file);
         const route = source && inside(absoluteRoutesDir, key);
-        const island = source && inside(absoluteIslandsDir, key);
+        const islandRelative = normalizeModuleId(relative(absoluteIslandsDir, key));
+        const knownIslandFile = (state.ctx.phase1.islandFiles ?? []).includes(islandRelative);
+        // `app/components/` is the unified component directory. A CHANGE is an
+        // island event only for a module the Phase-1 island scan recorded as a
+        // path-owned island; plain and page-local components under the same
+        // directory keep their ordinary module/recipe HMR. add/unlink events
+        // still rescan so a new or removed island is discovered immediately.
+        const island =
+          source &&
+          inside(absoluteIslandsDir, key) &&
+          (!unifiedComponentsDir || event !== 'change' || knownIslandFile);
         // A new source may satisfy an unresolved import outside the previous closure.
         const recipe =
           event === 'add'

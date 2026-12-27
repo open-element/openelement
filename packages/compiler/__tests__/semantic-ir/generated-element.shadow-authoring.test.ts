@@ -18,12 +18,8 @@ import { generateElementModule } from '../../src/internal/compiler/semantic-ir/g
 const FILE = '/proj/src/islands/profile-card.tsx';
 const SITE: GeneratedElementSite = { tag: 'profile-card' };
 
-const SIDECAR_LIGHT =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'light' });\n";
-const SIDECAR_SHADOW =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'shadow' });\n";
+const SIDECAR_LIGHT = '\n' + "export const openElement = ({ root: 'light' });\n";
+const SIDECAR_SHADOW = '\n' + "export const openElement = ({ root: 'shadow' });\n";
 const BODY = `
 function Profile() {
   return <p id="profile">hello</p>;
@@ -162,8 +158,8 @@ describe('M09-2a generated shadow host producer', () => {
     // The fact is read from the SAME authored sidecar the lane already reads for
     // root/focus/props, so no host boolean and no scan-order dependence exists.
     const styledSource = SHADOW.replace(
-      "export const openElement = defineIslandConfig({ root: 'shadow' });",
-      "export const openElement = defineIslandConfig({ root: 'shadow', styles: ['./profile-card.css'] });",
+      "export const openElement = ({ root: 'shadow' });",
+      "export const openElement = ({ root: 'shadow', styles: ['./profile-card.css'] });",
     );
     const styled = compileGeneratedElementIfAdmitted(styledSource, FILE, { site: SITE })!;
     expect(styled.code).toContain(
@@ -218,8 +214,8 @@ describe('M09-2a generated shadow host producer', () => {
     // bytes even when the sidecar declares styles (the next row owns the
     // byte-identity half).
     const styledLight = LIGHT.replace(
-      "export const openElement = defineIslandConfig({ root: 'light' });",
-      "export const openElement = defineIslandConfig({ root: 'light', styles: ['./profile-card.css'] });",
+      "export const openElement = ({ root: 'light' });",
+      "export const openElement = ({ root: 'light', styles: ['./profile-card.css'] });",
     );
     const light = compileGeneratedElementIfAdmitted(styledLight, FILE, { site: SITE })!;
     expect(light.code).not.toContain('data-oe-static-styles');
@@ -235,8 +231,8 @@ describe('M09-2a generated shadow host producer', () => {
 
   test('a light root keeps its bytes even when the sidecar declares styles', () => {
     const styledLight = LIGHT.replace(
-      "export const openElement = defineIslandConfig({ root: 'light' });",
-      "export const openElement = defineIslandConfig({ root: 'light', styles: ['./profile-card.css'] });",
+      "export const openElement = ({ root: 'light' });",
+      "export const openElement = ({ root: 'light', styles: ['./profile-card.css'] });",
     );
     const light = compileGeneratedElementIfAdmitted(styledLight, FILE, { site: SITE })!;
     // Light roots have no DSD template: the declared sheet keeps the document
@@ -248,8 +244,8 @@ describe('M09-2a generated shadow host producer', () => {
 
   test('attribute rows project canonical host attrs from the seeded record (M11-2)', () => {
     const propsSidecar =
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-      "export const openElement = defineIslandConfig({ root: 'shadow', " +
+      '\n' +
+      "export const openElement = ({ root: 'shadow', " +
       "properties: { title: { attribute: 'data-title', default: '' }, count: { default: 0 } } });\n";
     const propsBody = `
 function Profile(props: { title: string; count: number }) {
@@ -276,8 +272,8 @@ export default Profile;
     // Without this gate the emitted wrapper called the seeder and IGNORED the
     // pair set, so the seed never reached the tag and the claim kept the default.
     const sidecar =
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-      "export const openElement = defineIslandConfig({ root: 'shadow', " +
+      '\n' +
+      "export const openElement = ({ root: 'shadow', " +
       "properties: { inner: { attribute: false, default: 'prop-only' } } });\n";
     const body = `
 function Profile(props: { inner: string }) {

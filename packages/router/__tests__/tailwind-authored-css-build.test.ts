@@ -58,7 +58,7 @@ async function buildFixture(): Promise<string> {
   // without importing (and duplicating) the whole document stylesheet into
   // every shadow root.
   await write(
-    join(app, 'app', 'islands', 'styled-card.css'),
+    join(app, 'app', 'components', 'styled-card.css'),
     [
       "@reference 'tailwindcss';",
       ':host { display: block; }',
@@ -70,7 +70,7 @@ async function buildFixture(): Promise<string> {
     ].join('\n'),
   );
   await write(
-    join(app, 'app', 'islands', 'styled-card.tsx'),
+    join(app, 'app', 'components', 'styled-card.tsx'),
     [
       '',
       'export const openElement = ({',

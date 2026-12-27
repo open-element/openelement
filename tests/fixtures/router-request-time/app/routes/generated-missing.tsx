@@ -3,7 +3,7 @@
  * 404 status page without rendering the page host.
  */
 import { notFound } from '@openelement/router';
-import '../islands/generated-page-missing.tsx';
+import '../components/generated-page-missing.tsx';
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — generated missing' };

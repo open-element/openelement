@@ -308,8 +308,8 @@ describe('A1 — the compiled children channel', () => {
     async (root) => {
       const tag = 'oe-property-seed';
       const host = await generatedHost(
-        `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+        `
+export const openElement = ({
   tag: '${tag}',
   root: '${root}',
   properties: {

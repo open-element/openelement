@@ -10,13 +10,13 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { compileGeneratedRecipeModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 
-const FILE = '/proj/app/islands/page-spread.tsx';
+const FILE = '/proj/app/components/page-spread.tsx';
 const RECIPE_FILE = '/proj/app/components/text-field.tsx';
 
 function sidecar(tag: string, properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +

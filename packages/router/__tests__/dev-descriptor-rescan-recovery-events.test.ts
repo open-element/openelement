@@ -110,7 +110,7 @@ function writeFixture(): void {
   for (const dir of [
     'app/routes/notes',
     'app/components',
-    'app/islands',
+    'app/components',
     'app/types',
     'node_modules/@openelement',
   ]) {
@@ -172,7 +172,7 @@ async function bootDev(): Promise<DevHandle> {
       server: { host: '127.0.0.1', port: 0 },
       plugins: openElement({
         routesDir: 'app/routes',
-        islandsDir: 'app/islands',
+        islandsDir: 'app/components',
         layout: false,
       }),
     });

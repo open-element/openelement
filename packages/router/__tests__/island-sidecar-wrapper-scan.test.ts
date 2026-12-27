@@ -36,19 +36,16 @@ const SIDECAR_BODY = `{ root: 'light', hydrate: 'idle', ssr: false, styles: ['./
 
 /** The bare spelling plus the pure type wrappers that evaluate identically. */
 const SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = [
-  ['bare', `defineIslandConfig(${SIDECAR_BODY})`],
-  ['non-null assertion on the whole call', `defineIslandConfig(${SIDECAR_BODY})!`],
-  ['non-null assertion on the object argument', `defineIslandConfig(${SIDECAR_BODY}!)`],
+  ['bare', `(${SIDECAR_BODY})`],
+  ['non-null assertion on the whole call', `(${SIDECAR_BODY})!`],
+  ['non-null assertion on the object argument', `(${SIDECAR_BODY}!)`],
   [
     'non-null assertion on a field inside the object',
-    `defineIslandConfig(${SIDECAR_BODY.replace(`root: 'light'`, `root: 'light'!`)})`,
+    `(${SIDECAR_BODY.replace(`root: 'light'`, `root: 'light'!`)})`,
   ],
-  ['parentheses around the whole call', `(defineIslandConfig(${SIDECAR_BODY}))`],
-  ['as const on the object argument', `defineIslandConfig(${SIDECAR_BODY} as const)`],
-  [
-    'satisfies IslandConfig on the whole call',
-    `defineIslandConfig(${SIDECAR_BODY}) satisfies IslandConfig`,
-  ],
+  ['parentheses around the whole call', `((${SIDECAR_BODY}))`],
+  ['as const on the object argument', `(${SIDECAR_BODY} as const)`],
+  ['satisfies IslandConfig on the whole call', `(${SIDECAR_BODY}) satisfies IslandConfig`],
 ];
 
 /** Pure object sidecar spellings (canonical): no helper call is involved. */
@@ -62,7 +59,7 @@ const OBJECT_SPELLINGS: ReadonlyArray<readonly [label: string, initializer: stri
 ];
 
 function islandSource(call: string): string {
-  return `import { defineIslandConfig } from '@openelement/router';
+  return `
 import type { IslandConfig } from '@openelement/router';
 
 export const openElement = ${call};
@@ -99,7 +96,7 @@ async function scanProject(source: string): Promise<{
 }> {
   const root = realpathSync(await mkdtemp(join(tmpdir(), 'oe-island-wrapper-scan-')));
   cleanupDirs.push(root);
-  const islandsRoot = join(root, 'app', 'islands');
+  const islandsRoot = join(root, 'app', 'components');
   await mkdir(islandsRoot, { recursive: true });
   await writeFile(join(islandsRoot, 'profile-card.tsx'), source, 'utf8');
   process.chdir(root);
@@ -142,7 +139,10 @@ test('control: the bare spelling scans and registers its style declaration', asy
   expect(declarations).toHaveLength(1);
   expect(declarations[0]!.specifiers).toEqual(['./profile-card.css']);
   expect(declarations[0]!.root).toBe('light');
-  const absoluteModuleId = join(root, 'app', 'islands', 'profile-card.tsx').replaceAll('\\', '/');
+  const absoluteModuleId = join(root, 'app', 'components', 'profile-card.tsx').replaceAll(
+    '\\',
+    '/',
+  );
   expect(islandStyleDeclarationFor(styleContext, absoluteModuleId)).toBe(declarations[0]);
 });
 
@@ -166,7 +166,10 @@ test('every pure type wrapper registers the same build-time style declaration', 
     expect(declaration.filePath, label).toBe('profile-card.tsx');
     expect(declaration.specifiers, label).toEqual(['./profile-card.css']);
     expect(declaration.root, label).toBe('light');
-    const absoluteModuleId = join(root, 'app', 'islands', 'profile-card.tsx').replaceAll('\\', '/');
+    const absoluteModuleId = join(root, 'app', 'components', 'profile-card.tsx').replaceAll(
+      '\\',
+      '/',
+    );
     expect(islandStyleDeclarationFor(styleContext, absoluteModuleId), label).toBe(declaration);
   }
 });
@@ -193,7 +196,10 @@ test('every pure object sidecar wrapper registers the same build-time style decl
     expect(declaration.filePath, label).toBe('profile-card.tsx');
     expect(declaration.specifiers, label).toEqual(['./profile-card.css']);
     expect(declaration.root, label).toBe('light');
-    const absoluteModuleId = join(root, 'app', 'islands', 'profile-card.tsx').replaceAll('\\', '/');
+    const absoluteModuleId = join(root, 'app', 'components', 'profile-card.tsx').replaceAll(
+      '\\',
+      '/',
+    );
     expect(islandStyleDeclarationFor(styleContext, absoluteModuleId), label).toBe(declaration);
   }
 });
@@ -201,11 +207,11 @@ test('every pure object sidecar wrapper registers the same build-time style decl
 test('one wrapped sidecar must not blind the scan to the other islands', async () => {
   const root = realpathSync(await mkdtemp(join(tmpdir(), 'oe-island-wrapper-scan-')));
   cleanupDirs.push(root);
-  const islandsRoot = join(root, 'app', 'islands');
+  const islandsRoot = join(root, 'app', 'components');
   await mkdir(islandsRoot, { recursive: true });
   await writeFile(
     join(islandsRoot, 'profile-card.tsx'),
-    islandSource(`defineIslandConfig(${SIDECAR_BODY})!`),
+    islandSource(`(${SIDECAR_BODY})!`),
     'utf8',
   );
   await writeFile(

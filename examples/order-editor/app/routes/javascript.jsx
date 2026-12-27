@@ -1,7 +1,7 @@
 import { initialOrder } from '../../order.ts';
-import '../islands/order-scope.tsx';
-import '../islands/order-jsx.jsx';
-import '../islands/order-tsx.tsx';
+import '../components/order-scope.tsx';
+import '../components/order-jsx.jsx';
+import '../components/order-tsx.tsx';
 
 export function loader() {
   return initialOrder;

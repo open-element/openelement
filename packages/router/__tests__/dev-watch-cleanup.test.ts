@@ -94,6 +94,10 @@ async function createHarness(dir: string) {
   const routesDir = join(dir, 'routes');
   await mkdir(routesDir, { recursive: true });
   await mkdir(join(dir, 'islands'));
+  await writeFile(
+    join(dir, 'islands', 'card.tsx'),
+    'export const openElement = { hydrate: "idle" };\nexport default function Card() { return null; }\n',
+  );
   await writeFile(join(routesDir, 'index.tsx'), INDEX_ROUTE);
   const plugins = createOpenPlugin({ routesDir, islandsDir: join(dir, 'islands') }) as Hooked[];
   const core = plugins.find((plugin) => (plugin as { name?: string }).name === 'open:core')!;

@@ -58,9 +58,9 @@ test('the SSR entry uses the scanned path of a nested island', () => {
   const descriptor = buildEntryDescriptor(sampleRoutes, {
     islandTagNames: ['posts-index'],
     islandFiles: ['posts/index.ts'],
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
   });
-  expect(descriptor.islands[0]?.modulePath).toBe('/app/islands/posts/index.ts');
+  expect(descriptor.islands[0]?.modulePath).toBe('/app/components/posts/index.ts');
 });
 
 /** Execute the emitted request-time page-context + document-wrap lines. */

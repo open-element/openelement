@@ -151,13 +151,16 @@ beforeAll(async () => {
   previousCwd = process.cwd();
   fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'oe-recipe-invalidation-')));
   await write(fixtureRoot, 'package.json', JSON.stringify({ name: 'x', private: true }));
-  islandFile = await write(fixtureRoot, 'app/islands/root.tsx', ISLAND);
+  islandFile = await write(fixtureRoot, 'app/components/root.tsx', ISLAND);
   childFile = await write(fixtureRoot, 'app/components/card.tsx', CHILD);
   await write(fixtureRoot, 'app/routes/index.tsx', INDEX_ROUTE);
   process.chdir(fixtureRoot);
-  const ctx = new OpenElementBuildContext({ routesDir: 'app/routes', islandsDir: 'app/islands' });
+  const ctx = new OpenElementBuildContext({
+    routesDir: 'app/routes',
+    islandsDir: 'app/components',
+  });
   plugins = createOpenPlugin(
-    { routesDir: 'app/routes', islandsDir: 'app/islands' },
+    { routesDir: 'app/routes', islandsDir: 'app/components' },
     ctx,
   ) as unknown as Hooked[];
   const core = plugins.find((plugin) => (plugin as { name?: string }).name === 'open:core')!;

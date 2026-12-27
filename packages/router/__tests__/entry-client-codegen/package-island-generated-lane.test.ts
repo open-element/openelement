@@ -25,7 +25,7 @@ function packageEntries(carrier?: Carrier): ClientIslandDeliveryEntry[] {
   } as unknown as IslandDecl;
   return buildClientIslandEntries({
     root: '/proj',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: [],
     islandFiles: [],
     islandMeta: {},

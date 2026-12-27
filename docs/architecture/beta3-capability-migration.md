@@ -28,7 +28,7 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | 表单与渐进增强 | `router` 的 `<Form>` | 唯一公开 API；`data-open-enhance` 仅内部 wire 属性（D5） | 无 JS + 增强双路径 |
 | `defineElement(Comp, options)` | `element` 根入口 | 第二层唯一逃生舱（D2） | 快照 Diff |
 | `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` | 无 | 彻底删除，零兼容债（D2）。当前候选四项均已从作者面删除：`defineIslandConfig` → 纯对象 `export const openElement = { ... }` sidecar；`definePage` → direct function page（内部 `@openelement/router/internal/page` helper 非作者导出）；`defineConfig`/`openPipeline` 已删 | 候选快照不得含四项导出；旧词仅保留迁移指南/Changelog/历史 ADR |
-| 嵌套 `routes/_middleware.ts`、`app/islands/`、`_app`/`_404`/`_500` | 无 | 删除并由 `OE-MIGRATE-001/002` 拦截指路（D3） | 路由诊断测试 |
+| 嵌套 `routes/_middleware.ts`、`app/islands/`、`_app`/`_404`/`_500` | 无 | 删除并由 `OE-MIGRATE-001/002` 拦截指路（D3）。当前候选：默认岛屿目录已切到 `app/components/`，`app/islands/` 默认报 `OE-MIGRATE-002`；嵌套/根 `_middleware.ts` 统一报 `OE-MIGRATE-001`，只保留 `app/middleware.ts` + 路由/布局 `export const middleware` | 路由诊断测试；`directory-contract.test.ts`；全仓目录迁移 |
 | `<oe-c is="...">` 统一宿主 | 无 | 放弃；活组件用自主 Custom Element 标签（D7） | CP2 原型① |
 | Tailwind / 样式扫描 | 应用侧官方 `@tailwindcss/vite`；Light DOM 显式 CSS import | 编译器零 PostCSS/候选扫描；DSD 共享样式 URL 方案待 CP2 定案 | CP2 原型③ |
 | `@openelement/compiler`、`@openelement/protocol` | workspace 私有包 | 停发、内嵌打包 | CP2 闭包 |

@@ -4,7 +4,7 @@ import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from './app/site-ui/i18n.ts';
 export const SITE_BUDGET = { islandKB: 84, totalJsKB: 408, pageKB: 400 } as const;
 
 export default {
-  dirs: { routes: 'app/routes', islands: 'app/islands', components: 'app/components' },
+  dirs: { routes: 'app/routes', islands: 'app/components', components: 'app/components' },
   head: { scripts: [{ src: '/theme-init.js' }] },
   packageIslands: ['@openelement/ui'],
   viewTransition: true,

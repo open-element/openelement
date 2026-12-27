@@ -32,7 +32,6 @@
  */
 import { computed, signal } from '@openelement/element';
 import { onConnect, onDispose, onPropertyChange } from '@openelement/element';
-import { defineComponentConfig } from './component-config.ts';
 import { cancelCopyReset, scheduleCopyReset } from './copy-feedback.ts';
 import { resetHostState } from './host-state.ts';
 import type { JSX } from '@openelement/element/jsx-runtime';
@@ -47,11 +46,11 @@ export const openElement: {
   root: 'shadow';
   styles: string[];
   properties: { copyLabel: { default: string; attribute: false } };
-} = /* @__PURE__ */ defineComponentConfig({
+} = {
   root: 'shadow',
   styles: ['./open-code-block.css'],
   properties: { copyLabel: { default: 'Copy', attribute: false } },
-});
+};
 
 /** The generated element's declared property the copy flow writes. */
 type CopyHost = HTMLElement & { copyLabel: string };

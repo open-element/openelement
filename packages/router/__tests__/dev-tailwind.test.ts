@@ -50,8 +50,8 @@ const HOME_CSS = `:host { display: block; }
 // declared by the sidecar on the ROUTE module — the page owns no host element,
 // so the sheet is delivered unscoped to the head. The nested shadow card and the
 // counter island provide the component-sheet half this suite measures.
-const INDEX_ROUTE = `import '../islands/oe-dev-card.tsx';
-import '../islands/dev-counter.tsx';
+const INDEX_ROUTE = `import '../components/oe-dev-card.tsx';
+import '../components/dev-counter.tsx';
 
 export const openElement = ({
   tag: 'index-page',
@@ -125,7 +125,7 @@ function writeFixtureAt(dir: string, cardUtility: string): void {
     'app/routes/api',
     'app/components',
     'app/styles',
-    'app/islands',
+    'app/components',
     'node_modules/@openelement',
   ];
   for (const nested of dirs) mkdirSync(join(dir, nested), { recursive: true });
@@ -139,11 +139,11 @@ function writeFixtureAt(dir: string, cardUtility: string): void {
   // facts only reach the served DSD when the module is in the islands directory
   // (the tag is then path-derived, `oe-dev-card`).
   writeFileSync(
-    join(dir, 'app/islands/oe-dev-card.tsx'),
+    join(dir, 'app/components/oe-dev-card.tsx'),
     DEV_CARD_TSX.replaceAll('p-8', cardUtility),
     'utf8',
   );
-  writeFileSync(join(dir, 'app/islands/dev-counter.tsx'), DEV_COUNTER_TSX, 'utf8');
+  writeFileSync(join(dir, 'app/components/dev-counter.tsx'), DEV_COUNTER_TSX, 'utf8');
   writeFileSync(join(dir, 'app/routes/index.tsx'), INDEX_ROUTE, 'utf8');
   writeFileSync(
     join(dir, 'app/routes/api/ping.ts'),
@@ -231,7 +231,7 @@ async function bootDev(plugins: Plugin[], root = FIXTURE_DIR): Promise<DevHandle
 
 const BASE_OPTIONS = {
   routesDir: 'app/routes',
-  islandsDir: 'app/islands',
+  islandsDir: 'app/components',
   layout: false as const,
 };
 
@@ -592,7 +592,7 @@ describe('root Tailwind delivery', () => {
   });
 
   test('the component sheet follows class edits, an empty declaration and module deletion', async () => {
-    const cardPath = join(FIXTURE_DIR, 'app/islands/oe-dev-card.tsx');
+    const cardPath = join(FIXTURE_DIR, 'app/components/oe-dev-card.tsx');
     const href = await declaredComponentSheetHref(handle);
     expect(await fetchEntryCss(handle, '', href)).toMatch(/\.p-8\s*\{/);
 
@@ -810,7 +810,7 @@ export default function Layout() {
     const handle = await bootDev(
       openElement({
         routesDir: 'app/routes',
-        islandsDir: 'app/islands',
+        islandsDir: 'app/components',
         tailwind: { theme: ['app/styles/theme.css'] },
       }),
       coldStartFixture,

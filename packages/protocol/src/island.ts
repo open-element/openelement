@@ -91,7 +91,7 @@ export function resolveIslandPropertyAttribute(
 
 /** Options for the build-time island source transform. */
 export interface IslandTransformOptions {
-  /** Directory containing island files (e.g. "app/islands") */
+  /** Directory containing island/component files (e.g. "app/components") */
   islandsDir: string;
   /** Absolute or relative file path of the source being processed */
   filePath: string;

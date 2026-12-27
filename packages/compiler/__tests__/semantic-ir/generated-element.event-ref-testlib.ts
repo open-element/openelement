@@ -31,9 +31,7 @@ export const SITE: GeneratedElementSite = { tag: 'event-ref-card' };
 
 export const FAILURE_SITE: GeneratedElementSite = { tag: 'failure-card' };
 
-export const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'idle', root: 'shadow' });\n";
+export const SIDECAR = '\n' + "export const openElement = ({ hydrate: 'idle', root: 'shadow' });\n";
 
 export const ISLAND_SOURCE = `${SIDECAR}
 function EventRefCard() {
@@ -114,8 +112,8 @@ export default EventFailureCard;
 `;
 
 export const CONDITIONAL_SOURCE =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'idle', root: 'shadow', " +
+  '\n' +
+  "export const openElement = ({ hydrate: 'idle', root: 'shadow', " +
   'properties: { flag: { attribute: false, default: false } } });\n' +
   `
 function ConditionalCard(props: { flag: boolean }) {
@@ -143,8 +141,8 @@ export default ConditionalCard;
 `;
 
 export const UPDATE_SOURCE =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'idle', root: 'shadow', " +
+  '\n' +
+  "export const openElement = ({ hydrate: 'idle', root: 'shadow', " +
   "properties: { label: { attribute: false, default: 'seed' }, tick: { attribute: false, default: 0 } } });\n" +
   `
 function UpdateCard(props: { label: string; tick: number }) {
@@ -165,8 +163,8 @@ export default UpdateCard;
 `;
 
 export const PRUNE_SOURCE =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'idle', root: 'shadow', " +
+  '\n' +
+  "export const openElement = ({ hydrate: 'idle', root: 'shadow', " +
   "properties: { label: { attribute: false, default: 'seed' } } });\n" +
   `
 function PruneCard(props: { label: string }) {

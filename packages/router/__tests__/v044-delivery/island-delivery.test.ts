@@ -94,7 +94,7 @@ test('v0.44 compiler behavior metadata controls exact client output', () => {
 
   const entries = buildClientIslandEntries({
     root: '/project',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: [],
     islandFiles: [],
     islandMeta: {},
@@ -186,7 +186,7 @@ test('v0.44 one capability module registers many native element constructors onc
 
 test('v0.44 island metadata remains static and carries delivery aliases', () => {
   const meta = readIslandConfig(`
-    export const openElement = defineIslandConfig({
+    export const openElement = ({
       hydrate: 'media',
       media: '(min-width: 40rem)',
       tags: ['oe-clock', 'oe-calendar'],
@@ -201,7 +201,7 @@ test('v0.44 island metadata remains static and carries delivery aliases', () => 
   });
 
   const escapedMedia = readIslandConfig(String.raw`
-    export const openElement = defineIslandConfig({
+    export const openElement = ({
       hydrate: 'media',
       media: '(min-width: 40\u0072em)',
     });
@@ -209,32 +209,27 @@ test('v0.44 island metadata remains static and carries delivery aliases', () => 
   expect(escapedMedia?.media).toEqual('(min-width: 40rem)');
 
   assertThrowsIncludes(
-    () => readIslandConfig('export const openElement = defineIslandConfig({ tags: dynamicTags });'),
+    () => readIslandConfig('export const openElement = ({ tags: dynamicTags });'),
     Error,
     'openElement.tags must be an array of string literals',
   );
   assertThrowsIncludes(
-    () =>
-      readIslandConfig(
-        "export const openElement = defineIslandConfig(makeConfig({ hydrate: 'load' }));",
-      ),
+    () => readIslandConfig("export const openElement = (makeConfig({ hydrate: 'load' }));"),
     Error,
     'static object literal',
   );
   assertThrowsIncludes(
-    () =>
-      readIslandConfig("export const openElement = defineIslandConfig({ hydrate: 'load' }).value;"),
+    () => readIslandConfig("export const openElement = ({ hydrate: 'load' }).value;"),
     Error,
-    'one static object literal',
+    'openElement export must be a static object literal',
   );
 });
 
 test('export membership is deferred until the delivery tags are known', () => {
   const exportNames = { 'oe-clock': 'Clock' };
   expect(
-    readIslandConfig(
-      `export const openElement = defineIslandConfig({ exportNames: { 'oe-clock': 'Clock' } });`,
-    )?.exportNames,
+    readIslandConfig(`export const openElement = ({ exportNames: { 'oe-clock': 'Clock' } });`)
+      ?.exportNames,
   ).toEqual(exportNames);
   expect(() => validateIslandDeliveryExportNames(exportNames, ['oe-other'], 'fixture')).toThrow(
     'Invalid island export name for fixture: oe-clock',
@@ -394,7 +389,7 @@ test('client delivery keeps an explicitly imported generated island capability',
   try {
     const routesDir = join(root, 'app', 'routes');
     const componentsDir = join(root, 'app', 'components');
-    const islandsDir = join(root, 'app', 'islands');
+    const islandsDir = join(root, 'app', 'components');
     await mkdir(routesDir, { recursive: true });
     await mkdir(componentsDir, { recursive: true });
     await mkdir(islandsDir, { recursive: true });
@@ -408,16 +403,16 @@ test('client delivery keeps an explicitly imported generated island capability',
         'export default function Content() { return <opaque-third-party />; }',
     );
     const islandSource =
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-      "export const openElement = defineIslandConfig({ hydrate: 'load', ssr: false });\n" +
+      '\n' +
+      "export const openElement = ({ hydrate: 'load', ssr: false });\n" +
       'export default function Child() { return <span />; }';
     await writeFile(join(islandsDir, 'late-child.tsx'), islandSource);
     await writeFile(join(islandsDir, 'unreferenced.tsx'), islandSource);
-    await symlink('../islands/late-child.tsx', join(componentsDir, 'linked-child.tsx'), 'file');
+    await symlink('../components/late-child.tsx', join(componentsDir, 'linked-child.tsx'), 'file');
 
     const ctx = new OpenElementBuildContext({});
     ctx.phase3.routesDir = 'app/routes';
-    ctx.phase3.islandsDir = 'app/islands';
+    ctx.phase3.islandsDir = 'app/components';
     ctx.phase1.islandTagNames = ['oe-late-child', 'oe-unreferenced'];
     ctx.phase1.islandFiles = ['late-child.tsx', 'unreferenced.tsx'];
     ctx.phase1.cachedRoutes = [

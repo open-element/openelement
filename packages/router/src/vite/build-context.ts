@@ -69,6 +69,9 @@ class Phase1Meta {
   /** Relative file paths for local islands */
   islandFiles: string[] = [];
 
+  /** True after a Phase-1 island scan populated `islandFiles`/`islandTagNames`. */
+  islandsScanned = false;
+
   /**
    * The tags the app's modules declare EXPLICITLY in their island sidecar
    * (`openElement.tag`), keyed by the same stable module id the compiler

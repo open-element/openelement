@@ -134,7 +134,7 @@ async function createFixture(): Promise<string> {
   );
   await write(join(appDir, 'app', 'components', 'proof-page.tsx'), PAGE);
   await write(join(appDir, 'app', 'components', 'child.tsx'), CHILD);
-  await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('compose'));
+  await write(join(appDir, 'app', 'components', 'proof-card.tsx'), islandSource('compose'));
   await write(join(appDir, 'app', 'routes', 'index.tsx'), ROUTE);
   // pnpm-style symlinks to the workspace packages (the layout a consumer has).
   await mkdir(join(appDir, 'node_modules', '@openelement'), { recursive: true });
@@ -177,7 +177,7 @@ let appDir: string;
 
 beforeAll(async () => {
   appDir = await createFixture();
-  const islandsDir = join(appDir, 'app', 'islands');
+  const islandsDir = join(appDir, 'app', 'components');
   await write(join(islandsDir, 'proof-card.css'), '.proof-card { color: #0b1621; }');
   await write(
     join(islandsDir, 'proof-card.tsx'),
@@ -305,7 +305,7 @@ test('cycle: refused with the coded diagnostic at the authored import', async ()
     "export { CyclA as ThroughBarrel } from './cycl-a.tsx';",
   );
 
-  await write(join(cycleApp, 'app', 'islands', 'proof-card.tsx'), islandSource('cycle'));
+  await write(join(cycleApp, 'app', 'components', 'proof-card.tsx'), islandSource('cycle'));
   const build = await runBuild(cycleApp);
   expect(build.code).not.toBe(0);
   expect(build.output).toContain('OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE');
@@ -462,7 +462,7 @@ async function writeBinding(
   const downstream = join(componentDir, 'downstream.tsx');
   const sideEffects = join(componentDir, 'order.ts');
   const tag = fixture.rawValueUse ? 'proof-card' : `proof-${fixture.slug}`;
-  const island = join(project, 'app/islands', `${tag}.tsx`);
+  const island = join(project, 'app/components', `${tag}.tsx`);
   await write(
     component,
     anonymous
@@ -706,7 +706,7 @@ test.each(BINDING_FIXTURES.filter(({ rawValueUse }) => !rawValueUse))(
   120_000,
 );
 
-const PROBE_ISLAND = 'app/islands/proof-card.tsx';
+const PROBE_ISLAND = 'app/components/proof-card.tsx';
 
 /** Real resolver and graph admission for source-located failures. A representative
  * of each refusal also runs through the stock CLI to check build publication. */
@@ -790,7 +790,7 @@ export * from './${filename}';`,
     );
     await write(join(project, PROBE_ISLAND), island);
     const diagnostic =
-      /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/;
+      /app\/components\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/;
     await expectUnresolvedComponent(project, island, diagnostic, alias);
     if (alias) {
       const config = join(project, 'vite.config.ts');
@@ -860,8 +860,8 @@ test.each([
       project,
       island,
       otherConsumer
-        ? /app\/islands\/proof-card\.tsx:9:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/
-        : /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
+        ? /app\/components\/proof-card\.tsx:9:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/
+        : /app\/components\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
       alias,
     );
   },

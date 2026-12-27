@@ -63,8 +63,8 @@ test('source CLI generates the showcase starter with git init and the boxed hand
     // and no retired surface.
     expect(existsSync(join(appDir, 'app', 'routes', 'about.tsx'))).toBeTruthy();
     expect(existsSync(join(appDir, 'app', 'routes', 'api', 'ping.ts'))).toBeTruthy();
-    expect(existsSync(join(appDir, 'app', 'islands', 'live-timer.tsx'))).toBeTruthy();
-    expect(existsSync(join(appDir, 'app', 'islands', 'my-counter.tsx'))).toBeTruthy();
+    expect(existsSync(join(appDir, 'app', 'components', 'live-timer.tsx'))).toBeTruthy();
+    expect(existsSync(join(appDir, 'app', 'components', 'my-counter.tsx'))).toBeTruthy();
     expect(existsSync(join(appDir, 'app', 'routes', 'blog'))).toBeFalsy();
     expect(existsSync(join(appDir, 'app', 'routes', 'contact.tsx'))).toBeFalsy();
     expect(existsSync(join(appDir, 'app', 'styles', 'theme.css'))).toBeTruthy();

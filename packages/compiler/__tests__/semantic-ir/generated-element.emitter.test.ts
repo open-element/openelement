@@ -33,9 +33,7 @@ const FILE = '/proj/src/islands/profile.tsx';
 // D-root-source (2026-11-13): the host fact carries the tag only; the root is
 // read by the lane from the authored sidecar (see generated-element.root-source.test.ts).
 const SITE: GeneratedElementSite = { tag: 'x-profile' };
-const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'light' });\n";
+const SIDECAR = '\n' + "export const openElement = ({ root: 'light' });\n";
 
 const PROFILE = `${SIDECAR}
 function Profile() {

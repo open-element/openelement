@@ -25,8 +25,8 @@ import {
 } from './testlib/cross-module-browser.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-const LIGHT_SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', ssr: true, properties: { label: { default: '' } } });
+const LIGHT_SIDECAR = `
+export const openElement = ({ root: 'light', ssr: true, properties: { label: { default: '' } } });
 `;
 
 const OBSERVABILITY_ENTRY = join(
@@ -36,7 +36,7 @@ const OBSERVABILITY_ENTRY = join(
 
 const CHILD_FILE = '/proj/app/components/counter.tsx';
 const CHILD_MODULE_ID = 'app/components/counter.tsx';
-const PARENT_FILE = '/proj/app/islands/root.tsx';
+const PARENT_FILE = '/proj/app/components/root.tsx';
 
 /**
  * The own-state child: a signal (2), its derivation, a setup snapshot of a prop,

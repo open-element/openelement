@@ -83,7 +83,7 @@ export const head = { title: 'Scoreboard' };
 
 打开开发服务器的 `/score`，点击主队（Home）下的 **+**，客队（Away）依然保持 `0`；禁用 JavaScript 后刷新页面，两队的初始分数依然完整呈现在 HTML 中。
 
-每个 [`<my-counter>`](./packages/create/templates/app/islands/my-counter.tsx.tmpl) 都用独立的 `signal(0)` 维护状态并通过 `hydrate: "idle"` 空闲水合，标题部分不发送任何客户端代码。可对照起步模板中的[关于页](./packages/create/templates/app/routes/about.tsx.tmpl)，整页不含任何交互岛与客户端脚本。
+每个 [`<my-counter>`](./packages/create/templates/app/components/my-counter.tsx.tmpl) 都用独立的 `signal(0)` 维护状态并通过 `hydrate: "idle"` 空闲水合，标题部分不发送任何客户端代码。可对照起步模板中的[关于页](./packages/create/templates/app/routes/about.tsx.tmpl)，整页不含任何交互岛与客户端脚本。
 
 ## 产品与包矩阵
 

@@ -9,14 +9,14 @@ import { compileGeneratedElementCrossModuleIfAdmitted } from '../../src/internal
 import { compileGeneratedRecipeModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 
-const CHILD_FILE = '/proj/app/islands/child.tsx';
-const CHILD_MODULE_ID = 'app/islands/child.tsx';
-const MID_FILE = '/proj/app/islands/mid.tsx';
-const GRAND_MODULE_ID = 'app/islands/grand.tsx';
-const PARENT_FILE = '/proj/app/islands/root.tsx';
+const CHILD_FILE = '/proj/app/components/child.tsx';
+const CHILD_MODULE_ID = 'app/components/child.tsx';
+const MID_FILE = '/proj/app/components/mid.tsx';
+const GRAND_MODULE_ID = 'app/components/grand.tsx';
+const PARENT_FILE = '/proj/app/components/root.tsx';
 
-const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', ssr: true, properties: { label: { default: '' } } });
+const SIDECAR = `
+export const openElement = ({ root: 'light', ssr: true, properties: { label: { default: '' } } });
 `;
 
 /** The slice's canonical children-projecting child. */

@@ -8,8 +8,8 @@ import { analyzeGeneratedComponentModule } from '../../src/internal/compiler/sem
 const file = 'registry.tsx';
 const tag = 'oe-registry';
 const moduleStart = `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({root: 'shadow', ssr: true, properties: {kind: {}, label: {}}});
+
+export const openElement = ({root: 'shadow', ssr: true, properties: {kind: {}, label: {}}});
 `;
 const localComponents = `
 function Basic(props: {label: string}) { return <p>{props.label}</p>; }

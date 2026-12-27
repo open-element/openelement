@@ -81,8 +81,8 @@ test('the helper is imported only when the module uses it', () => {
  * own shadow pages had always expanded, which is the proof it is required.
  * ------------------------------------------------------------------------- */
 
-const SHADOW_PAGE = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'p6-page', root: 'shadow' });
+const SHADOW_PAGE = `
+export const openElement = ({ tag: 'p6-page', root: 'shadow' });
 export default function P6Page() {
   return <main><x-inner label='a'><b>hi</b></x-inner></main>;
 }
@@ -106,8 +106,8 @@ test('P-6: the shadow host producer RECEIVES the nested-host expander', () => {
 
 test('P-6: a shadow module without nested dash tags still gains no call site', () => {
   const compiled = compileGeneratedElementIfAdmitted(
-    `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'p6-plain', root: 'shadow' });
+    `
+export const openElement = ({ tag: 'p6-plain', root: 'shadow' });
 export default function P6Plain() {
   return <main><p>no dash tags</p></main>;
 }

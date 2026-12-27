@@ -167,19 +167,19 @@ async function buildFixture(): Promise<string> {
   );
   // Two islands importing the IDENTICAL sheet bytes (multi-island reuse; the
   // shared sheet is its own .css file both import) and one with its own.
-  await write(join(appDir, 'app', 'islands', 'shared-sheet.css'), SHARED_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-a.css'), SHARED_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-b.css'), SHARED_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-c.css'), C_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-a.tsx'), islandSource('oe-style-a'));
-  await write(join(appDir, 'app', 'islands', 'oe-style-b.tsx'), islandSource('oe-style-b'));
-  await write(join(appDir, 'app', 'islands', 'oe-style-c.tsx'), islandSource('oe-style-c'));
+  await write(join(appDir, 'app', 'components', 'shared-sheet.css'), SHARED_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-a.css'), SHARED_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-b.css'), SHARED_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-c.css'), C_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-a.tsx'), islandSource('oe-style-a'));
+  await write(join(appDir, 'app', 'components', 'oe-style-b.tsx'), islandSource('oe-style-b'));
+  await write(join(appDir, 'app', 'components', 'oe-style-c.tsx'), islandSource('oe-style-c'));
   // The client-only island reuses C_SHEET's bytes, so the content-addressed
   // asset set is unchanged: one asset per distinct sheet, not per island.
-  await write(join(appDir, 'app', 'islands', 'oe-style-e.css'), C_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-e.tsx'), clientOnlyIslandSource());
-  await write(join(appDir, 'app', 'islands', 'oe-style-d.css'), UNREFERENCED_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-d.tsx'), unreferencedIslandSource());
+  await write(join(appDir, 'app', 'components', 'oe-style-e.css'), C_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-e.tsx'), clientOnlyIslandSource());
+  await write(join(appDir, 'app', 'components', 'oe-style-d.css'), UNREFERENCED_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-d.tsx'), unreferencedIslandSource());
   // The page is a generated SHADOW page root: classification requires the
   // compiler-emitted DSD host producer, which a light root does not have. Its
   // tag is declared because `app/components/` is outside the islands directory.

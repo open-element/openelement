@@ -56,15 +56,15 @@ test('a composing SSR shadow island with a proven DSD producer emits its stylesh
     'package.json': JSON.stringify({ name: 'composing-shadow-app', private: true, type: 'module' }),
     'vite.config.js': `import { openElement } from '@openelement/router/vite';
 export default {
-  plugins: [...openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false })],
+  plugins: [...openElement({ routesDir: 'app/routes', islandsDir: 'app/components', layout: false })],
 };
 `,
     'app/components/child-badge.tsx': `export function ChildBadge(props: { label: string }) {
   return <span class="badge-text">{props.label}</span>;
 }
 `,
-    'app/islands/profile-card.css': `.card-shell { color: rgb(12, 34, 56); }\n`,
-    'app/islands/profile-card.tsx': `import { ChildBadge } from '../components/child-badge.tsx';
+    'app/components/profile-card.css': `.card-shell { color: rgb(12, 34, 56); }\n`,
+    'app/components/profile-card.tsx': `import { ChildBadge } from '../components/child-badge.tsx';
 
 export const openElement = ({
   root: 'shadow',
@@ -83,7 +83,7 @@ export default function ProfileCard(props: { label: string }) {
   );
 }
 `,
-    'app/routes/index.tsx': `import '../islands/profile-card.tsx';
+    'app/routes/index.tsx': `import '../components/profile-card.tsx';
 
 export function HomePage() {
   return (
@@ -121,11 +121,11 @@ test('a composing SSR shadow island without a resolvable DSD producer still fail
     'package.json': JSON.stringify({ name: 'unwired-shadow-app', private: true, type: 'module' }),
     'vite.config.js': `import { openElement } from '@openelement/router/vite';
 export default {
-  plugins: [...openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false })],
+  plugins: [...openElement({ routesDir: 'app/routes', islandsDir: 'app/components', layout: false })],
 };
 `,
-    'app/islands/broken-card.css': `.card-shell { color: red; }\n`,
-    'app/islands/broken-card.tsx': `
+    'app/components/broken-card.css': `.card-shell { color: red; }\n`,
+    'app/components/broken-card.tsx': `
 export const openElement = ({
   root: 'shadow',
   ssr: true,
@@ -138,7 +138,7 @@ export default function BrokenCard() {
   return <section class="card-shell"><MissingChild /></section>;
 }
 `,
-    'app/routes/index.tsx': `import '../islands/broken-card.tsx';
+    'app/routes/index.tsx': `import '../components/broken-card.tsx';
 
 export function HomePage() {
   return <main><broken-card></broken-card></main>;

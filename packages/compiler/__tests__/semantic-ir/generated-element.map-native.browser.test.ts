@@ -8,8 +8,8 @@ const tag = 'oe-native-map';
 const file = '/project/NativeMap.tsx';
 
 function source(nested: boolean): string {
-  return `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+  return `
+export const openElement = ({
   tag: '${tag}', root: 'shadow', hydrate: 'load',
   properties: { rows: { attribute: false, default: [] } },
 });

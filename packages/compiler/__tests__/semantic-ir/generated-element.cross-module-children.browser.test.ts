@@ -23,8 +23,8 @@ import {
   type SsrProducer,
 } from './testlib/cross-module-browser.ts';
 
-const LIGHT_SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', ssr: true });
+const LIGHT_SIDECAR = `
+export const openElement = ({ root: 'light', ssr: true });
 `;
 
 interface BrowserApi extends RecipeBrowserApi {
@@ -84,7 +84,7 @@ interface ChildrenFixture {
 async function buildChildrenFixture(): Promise<ChildrenFixture> {
   const child = compileGeneratedRecipeModuleIfAdmitted(
     CHILDREN_CHILD_SOURCE,
-    '/proj/app/islands/child.tsx',
+    '/proj/app/components/child.tsx',
     {
       recipeModule: { components: ['Frame'], children: ['Frame'] },
       crossModuleChildren: true,
@@ -93,32 +93,32 @@ async function buildChildrenFixture(): Promise<ChildrenFixture> {
   if (child === null) throw new Error('the recipe lane refused the children child fixture');
   const grand = compileGeneratedRecipeModuleIfAdmitted(
     GRANDCHILD_SOURCE,
-    '/proj/app/islands/grand.tsx',
+    '/proj/app/components/grand.tsx',
     { recipeModule: { components: ['Leaf'] }, crossModuleChildren: true },
   );
   if (grand === null) throw new Error('the recipe lane refused the grandchild fixture');
   const mid = compileGeneratedRecipeModuleIfAdmitted(
     DEPTH2_MID_SOURCE,
-    '/proj/app/islands/mid.tsx',
+    '/proj/app/components/mid.tsx',
     {
       recipeModule: { components: ['Mid'] },
       crossModuleChildren: true,
       componentModules: (specifier: string) =>
         specifier === './grand.tsx'
-          ? { moduleId: 'app/islands/grand.tsx', components: ['Leaf'] }
+          ? { moduleId: 'app/components/grand.tsx', components: ['Leaf'] }
           : null,
     },
   );
   if (mid === null) throw new Error('the recipe lane refused the depth-2 mid fixture');
   const childrenRoot = compileGeneratedElementCrossModuleIfAdmitted(
     CHILDREN_ROOT_SOURCE,
-    '/proj/app/islands/root-children.tsx',
+    '/proj/app/components/root-children.tsx',
     {
       site: { tag: 'x-children-root', root: 'light' },
       componentModules: (specifier: string) =>
         specifier === './child.tsx'
           ? {
-              moduleId: 'app/islands/child.tsx',
+              moduleId: 'app/components/child.tsx',
               components: ['Frame'],
               children: ['Frame'],
             }
@@ -128,11 +128,13 @@ async function buildChildrenFixture(): Promise<ChildrenFixture> {
   if (childrenRoot === null) throw new Error('the island lane refused the children root');
   const depth2Root = compileGeneratedElementCrossModuleIfAdmitted(
     DEPTH2_ROOT_SOURCE,
-    '/proj/app/islands/root-depth2.tsx',
+    '/proj/app/components/root-depth2.tsx',
     {
       site: { tag: 'x-depth2-root', root: 'light' },
       componentModules: (specifier: string) =>
-        specifier === './mid.tsx' ? { moduleId: 'app/islands/mid.tsx', components: ['Mid'] } : null,
+        specifier === './mid.tsx'
+          ? { moduleId: 'app/components/mid.tsx', components: ['Mid'] }
+          : null,
     },
   );
   if (depth2Root === null) throw new Error('the island lane refused the depth-2 root');

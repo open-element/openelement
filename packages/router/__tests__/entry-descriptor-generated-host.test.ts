@@ -81,7 +81,7 @@ test('buildEntryDescriptor: every scan identity kind is carried verbatim, never 
         {
           code: 'OEC1001',
           message: 'authored shadow descriptor is invalid',
-          file: 'app/islands/profile-card.tsx',
+          file: 'app/components/profile-card.tsx',
           line: 4,
           character: 3,
           start: 24,
@@ -154,9 +154,11 @@ test('buildEntryDescriptor: an ssr-admitted producer island emits the static hos
   // The compiler-returned name is the static named import; the namespace import
   // stays because the class registration still needs the module's default.
   expect(code).toContain(
-    'import { ProfileCard__ssrHost as __ssrhost_profile_card } from "/app/islands/profile-card.tsx"',
+    'import { ProfileCard__ssrHost as __ssrhost_profile_card } from "/app/components/profile-card.tsx"',
   );
-  expect(code).toContain('import * as __island_profile_card from "/app/islands/profile-card.tsx"');
+  expect(code).toContain(
+    'import * as __island_profile_card from "/app/components/profile-card.tsx"',
+  );
   // One owner: the pairing call replaces the class-only register call, and every
   // emitted host import is referenced by that call (no import-only residue).
   expect(code).toContain('  registerSsrIsland: __registerSsrIsland,');
@@ -203,7 +205,7 @@ test('buildEntryDescriptor: no-producer identities keep the existing class-only 
         {
           code: 'OEC1001',
           message: 'x',
-          file: 'app/islands/profile-card.tsx',
+          file: 'app/components/profile-card.tsx',
           line: 1,
           character: 1,
           start: 0,

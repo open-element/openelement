@@ -167,7 +167,7 @@ builds the starter against the checkout’s packages.
     The styled 404 renders at request time.
   - `app/routes/api/ping.ts` — a request-time server route returning
     `Response.json`
-  - `app/islands/` — the two authored client components (`my-counter` hydrating
+  - `app/components/` — the two authored client components (`my-counter` hydrating
     on idle, `live-timer` client-only)
   - `app/layout.tsx` — the shared layout used to render the starter's pages
   - `app/styles/theme.css` — the @theme role sheet, Tailwind-ON single-default

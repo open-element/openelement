@@ -9,7 +9,7 @@
  *   - zero Part Program: the generated module constructs no Part Program
  *     (no `__partProgram`, no program JSON, no Part/Block vocabulary);
  *   - zero registration: it never touches the SSR registry or the island
- *     config surface (no `customElements.define`, no `defineIslandConfig`);
+ *     config surface (no `customElements.define`, no sidecar helper call);
  *   - zero client: its import set carries no client-graph entry (the element
  *     root barrel, client-only) — the module imports the server helpers only.
  *
@@ -264,7 +264,6 @@ describe('artifact: the three zeros', () => {
     const code = result!.code;
     expect(code).not.toContain('customElements');
     expect(code).not.toContain('.define(');
-    expect(code).not.toContain('defineIslandConfig');
     expect(code).not.toContain('@element');
   });
 
@@ -329,7 +328,7 @@ describe('discovery: analyzeModuleSemantics recognizes server function component
   });
 
   test.each([
-    "export const openElement = defineIslandConfig({ root: 'shadow' });",
+    "export const openElement = ({ root: 'shadow' });",
     "export const openElement = { root: 'shadow' };",
   ])('keeps generated element defaults in their site lane (%s)', (policy) => {
     const source = `${policy}\nexport default function Native() { return <aside/>; }`;

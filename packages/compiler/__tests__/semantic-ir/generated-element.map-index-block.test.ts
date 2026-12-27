@@ -32,8 +32,8 @@ const C: Row = { id: 'c', label: 'C' };
 /** The island sidecar: one property-only array row, no attribute channel. */
 function sidecar(tag: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +

@@ -253,13 +253,6 @@ export interface RendererDecl {
   depth: number;
 }
 
-/** The scope one middleware applies to (all routes or a named route set). */
-export interface MiddlewareScopeDecl {
-  varName: string;
-  scope: string;
-  importPath: string;
-}
-
 /** The document-level facts a build bakes into the generated entry. */
 export interface DocumentConfig {
   lang: string;
@@ -327,7 +320,6 @@ export interface EntryDescriptor {
   ssrAdmissionPlan: SsrAdmissionPlan;
   cemClassifications?: CompatibilityClassification[];
   renderers: RendererDecl[];
-  middlewareScopes: MiddlewareScopeDecl[];
   document: DocumentConfig;
   layout: LayoutPlan;
   upgradeStrategy?: HydrationStrategy;

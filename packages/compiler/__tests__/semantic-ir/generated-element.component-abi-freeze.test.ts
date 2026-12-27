@@ -19,7 +19,7 @@ import {
   type CompiledGeneratedRecipeModule,
 } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 
-const FILE = '/proj/app/islands/leaf.tsx';
+const FILE = '/proj/app/components/leaf.tsx';
 const MODULE = '@acme/leaf-kit/leaf';
 const PACKAGE = '@acme/leaf-kit';
 const PACKAGE_VERSION = '1.0.0';

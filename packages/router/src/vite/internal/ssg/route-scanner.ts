@@ -8,17 +8,15 @@ import {
  * Scans the routes directory and generates a route map.
  * Produces the virtual:routes module.
  *
- * Phase 1 enhancement: support for _renderer.ts (layout) and
- * _middleware.ts (fetch middleware) special files.
+ * Phase 1 enhancement: support for _renderer.ts / _layout.tsx special files.
  *
  * Phase 2 enhancement: support for package islands auto-detection.
  * Packages can export an `islands` array in their main entry.
  *
  * Convention (minimal augmentation):
- * - _renderer.ts: exports a server wrapper around rendered route HTML
- * - _middleware.ts: exports a dialect-free WinterCG fetch middleware
- *   `(request, next) => Promise<Response>` applied before the route
+ * - _renderer.ts / _layout.tsx: exports a server wrapper around rendered route HTML
  * - Files starting with _ are not route handlers but are loaded by the framework
+ *   (nested `_middleware.ts` is removed in Beta 3 and rejected with OE-MIGRATE-001)
  *
  * ─── SSR import discovery ─────────────────────────────────────
  *
@@ -52,7 +50,7 @@ import ts from '@openelement/compiler/internal/typescript';
 import type { RouteEntry, SpecialFileType } from '../../framework.ts';
 import { createLogger } from '@openelement/element';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/internal/build-utils';
-import { dirname, join, resolve } from 'pathe';
+import { basename, dirname, join, resolve } from 'pathe';
 import {
   buildError,
   RouteAuthoringErrorCode,
@@ -243,19 +241,11 @@ function pathToVarName(path: string): string {
 
 /**
  * Identify special file types by name.
- * _renderer.ts -> renderer, _middleware.ts -> middleware
+ * _renderer.ts / _layout.tsx -> renderer
  */
-// inline lookup replaces 2-case switch
 function getSpecialFileType(fileName: string): SpecialFileType | null {
   const baseName = fileName.replace(/\.[^.]+$/, '');
-  return (
-    (
-      { _renderer: 'renderer', _layout: 'renderer', _middleware: 'middleware' } as Record<
-        string,
-        SpecialFileType
-      >
-    )[baseName] ?? null
-  );
+  return baseName === '_renderer' || baseName === '_layout' ? 'renderer' : null;
 }
 
 /**
@@ -268,7 +258,7 @@ function isIgnoredFile(fileName: string): boolean {
 
 /**
  * Recursively scan a directory for route files.
- * Also collects _renderer.ts and _middleware.ts special files.
+ * Also collects _renderer.ts / _layout.tsx special files.
  */
 interface ScanRoutesOptions {
   /** Scan one adapter-owned source file without traversing its siblings. */
@@ -293,13 +283,6 @@ interface ScanRoutesOptions {
    * `analyzeModuleSemantics` path used by one-shot callers and tests.
    */
   sources?: ModuleScanSources;
-  /**
-   * When provided on a top-level scan, fail with OE-MIGRATE-002 if this legacy
-   * `app/islands/` directory exists. Opt-in while the Beta 2 default islandsDir
-   * remains `app/islands`; standalone callers can also invoke
-   * `assertNoLegacyIslandsDir` directly.
-   */
-  islandsDirToCheck?: string;
   /** Force route type (adapter virtual routes declaring `page` or `api`). */
   routeTypeOverride?: 'page' | 'api';
   /** Skip legacy special-file / islands-directory migration checks. */
@@ -308,8 +291,8 @@ interface ScanRoutesOptions {
 
 /**
  * OE-MIGRATE-002: `app/islands/` is not part of the Beta 3 directory contract
- * (islands live in `app/components/` or colocated route modules). Fails with a
- * coded error naming the directory and the migration target when present.
+ * (components and islands live in `app/components/`). Fails with a coded error
+ * naming the directory and the migration target when present.
  */
 export async function assertNoLegacyIslandsDir(dir: string): Promise<void> {
   const stat = await safeStat(dir);
@@ -319,10 +302,25 @@ export async function assertNoLegacyIslandsDir(dir: string): Promise<void> {
     throw buildError(
       RouteAuthoringErrorCode.ISLANDS_DIR,
       `${RouteAuthoringErrorCode.ISLANDS_DIR} ${dir}: legacy app/islands/ directory found — ` +
-        `move islands to app/components/ (or colocated component modules) and configure ` +
-        `islandsDir accordingly.`,
+        `move its components to app/components/ (the single Beta 3 component and island ` +
+        `directory) and configure dirs.islands / islandsDir to app/components if set.`,
     );
   }
+}
+
+/**
+ * Resolve the project root whose legacy `app/islands/` directory a top-level
+ * scan checks. When the caller supplied `root`, that is authoritative; a
+ * direct scan of `<project>/app/routes` derives the project root so standalone
+ * callers keep the same default check without passing options.
+ */
+function legacyIslandsProjectRoot(routesDir: string, root: string | undefined): string {
+  if (root !== undefined) return resolve(root);
+  const absolute = resolve(routesDir);
+  const parent = dirname(absolute);
+  return basename(absolute) === 'routes' && basename(parent) === 'app'
+    ? dirname(parent)
+    : process.cwd();
 }
 
 /** OE-MIGRATE-001: legacy Beta 2 special files with explicit migration guidance. */
@@ -333,11 +331,11 @@ function legacyMigrationMessage(
 ): string | undefined {
   const stem = file.replace(/\.[^.]+$/, '');
   const code = RouteAuthoringErrorCode.MIGRATE_FILES;
-  if (stem === '_middleware' && baseDir === '') {
+  if (stem === '_middleware') {
     return (
-      `${code} ${fullPath}: root _middleware file is replaced by global app/middleware.ts — ` +
-      `move it to app/middleware.ts with default export Middleware | Middleware[] ` +
-      `(or export middleware on _layout / pages for scoped middleware).`
+      `${code} ${fullPath}: nested routes/_middleware.ts is removed in Beta 3 — ` +
+      `move global middleware to app/middleware.ts (default export) and scoped middleware ` +
+      `to export const middleware = [...] on the route page or its _layout.tsx.`
     );
   }
   if (stem === '_app') {
@@ -363,7 +361,7 @@ function legacyMigrationMessage(
 
 /**
  * Recursively scan a directory for route files.
- * Also collects _renderer.ts and _middleware.ts special files.
+ * Also collects _renderer.ts / _layout.tsx special files.
  */
 export async function scanRoutes(
   routesDir: string,
@@ -375,12 +373,10 @@ export async function scanRoutes(
   // (recursion passes the absolute path down) keeps every fs read, diagnostic
   // path and dedupe key on one spelling.
   const diagnostics = options.diagnostics ?? standaloneDiagnostics;
-  if (
-    baseDir === '' &&
-    options.islandsDirToCheck !== undefined &&
-    options.skipMigrationChecks !== true
-  ) {
-    await assertNoLegacyIslandsDir(options.islandsDirToCheck);
+  if (baseDir === '' && options.skipMigrationChecks !== true) {
+    await assertNoLegacyIslandsDir(
+      resolve(legacyIslandsProjectRoot(routesDir, options.root), 'app', 'islands'),
+    );
   }
   const scanDir = options.root === undefined ? routesDir : resolve(options.root, routesDir);
   const entries: ScannedRouteEntry[] = [];
@@ -644,7 +640,7 @@ export async function scanRoutes(
           params,
         });
       }
-      // Other _-prefixed files (not _renderer/_middleware) are silently skipped
+      // Other _-prefixed files (not _renderer/_layout) are silently skipped
     }
   }
 

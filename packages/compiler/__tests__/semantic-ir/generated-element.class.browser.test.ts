@@ -27,9 +27,7 @@ import { REPO_ROOT } from './testlib/element-classifier.ts';
 import { legacyGeneratedElementOutput } from './testlib/generated-element-baseline.ts';
 
 const FILE = '/proj/src/islands/profile.tsx';
-const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'light' });\n";
+const SIDECAR = '\n' + "export const openElement = ({ root: 'light' });\n";
 const SOURCE = `${SIDECAR}
 function Profile() {
   return <p id="profile">hello</p>;
@@ -43,9 +41,7 @@ export default Profile;
  * the shadow evidence declares it where an author would: `root: 'shadow'`
  * (the DSD default) maps to the descriptor's `shadow-open`.
  */
-const SHADOW_SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'shadow' });\n";
+const SHADOW_SIDECAR = '\n' + "export const openElement = ({ root: 'shadow' });\n";
 const SHADOW_SOURCE = `${SHADOW_SIDECAR}
 function Profile() {
   return <p id="profile">hello</p>;

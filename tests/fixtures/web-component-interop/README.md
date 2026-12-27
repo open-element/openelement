@@ -71,9 +71,9 @@ exercise application activation separately.
 ## Generated host slice (M09-3)
 
 Besides the two canonical placements, the corpus is hosted a third time by a
-**real generated Native Custom Element**: `app/islands/interop-generated-host.tsx`
-is a function-component island (`defineIslandConfig({ hydrate: 'load',
-ssr: false, root: 'shadow' })`) that the build's generated-element lane
+**real generated Native Custom Element**: `app/components/interop-generated-host.tsx`
+is a function-component island (`export const openElement = { hydrate: 'load',
+ssr: false, root: 'shadow' }`) that the build's generated-element lane
 compiles — the fixture never hand-writes generated Custom Element code. The
 page authors the four canonical foreign probe tags as that host's **light
 children**, so the host's authored `<slot>` / `part` / `onClick` surfaces

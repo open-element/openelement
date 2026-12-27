@@ -20,7 +20,7 @@ import {
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 
-const FILE = '/project/app/islands/snapshot-probe.tsx';
+const FILE = '/project/app/components/snapshot-probe.tsx';
 
 function compile(source: string) {
   return compileFunctionModule(source, FILE, {

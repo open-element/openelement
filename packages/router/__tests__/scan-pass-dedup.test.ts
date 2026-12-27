@@ -48,7 +48,7 @@ import {
 } from '../src/vite/internal/scan-module-sources.ts';
 import { createScanPass, readScannedSource } from '../src/vite/internal/scan-pass.ts';
 import { walkModuleGraph } from '../src/vite/internal/module-graph-walk.ts';
-import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
+import { fileToTagName, scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
 import { scanIslandMeta, scanIslands } from '../src/vite/internal/ssg/island-scanner.ts';
 import { scanForeignTags } from '../src/vite/internal/ssg/foreign-tag-scanner.ts';
 import { serverRenderedStyleEdgesPlugin } from '../src/vite/internal/style-assets-server-edges.ts';
@@ -208,8 +208,19 @@ async function runRealBuildStartComposition(makeSources: () => ModuleScanSources
   const pass = 'stats' in sources ? (sources as ReturnType<typeof createScanPass>) : undefined;
   const resolver = relativeResolver();
   const routes = await scanRoutes(routesDir, '', { root, sources });
-  const islandFiles = await scanIslands(islandsRoot);
-  await scanIslandMeta(islandsRoot, islandFiles, root, undefined, sources);
+  const candidateIslandFiles = await scanIslands(islandsRoot);
+  const islandMeta = await scanIslandMeta(
+    islandsRoot,
+    candidateIslandFiles,
+    root,
+    undefined,
+    sources,
+  );
+  // Match the production island set: `app/components/` also holds plain and
+  // page-local components, which the metadata read does not record as islands.
+  const islandFiles = candidateIslandFiles.filter(
+    (file) => islandMeta[fileToTagName(file)] !== undefined,
+  );
   const walk = await walkModuleGraph(resolver, [routeFile], { sources });
   const foreign = await scanForeignTags({
     routesDir,
@@ -236,7 +247,7 @@ beforeAll(async () => {
   routesDir = join(root, 'app', 'routes');
   routeFile = join(routesDir, 'index.tsx');
   contentFile = join(root, 'app', 'components', 'content.tsx');
-  islandsRoot = join(root, 'app', 'islands');
+  islandsRoot = join(root, 'app', 'components');
   islandFile = join(islandsRoot, 'my-island.tsx');
   styleEntry = join(root, 'app', 'style-graph', 'entry.tsx');
   styleChild = join(root, 'app', 'style-graph', 'child.ts');

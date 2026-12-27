@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 
 const SITE = { tag: 'async-event-proof' };
-const FILE = 'app/islands/async-event-proof.tsx';
+const FILE = 'app/components/async-event-proof.tsx';
 const SIDECAR = `import { onError } from '@openelement/element';
 export const openElement = { root: 'shadow' };`;
 
@@ -61,13 +61,13 @@ async function named() { await Promise.resolve(); }
   ).toBe('Listener__ssrHost');
 });
 
-test('a legacy defineIslandConfig sidecar keeps async listener hoisting', () => {
-  const legacySidecar = `import { defineIslandConfig } from '@openelement/router';
+test('a parenthesized openElement sidecar keeps async listener hoisting', () => {
+  const parenthesizedSidecar = `
 import { onError } from '@openelement/element';
-export const openElement = defineIslandConfig({ root: 'shadow' });`;
+export const openElement = ({ root: 'shadow' });`;
   expect(
     compileWith(
-      legacySidecar,
+      parenthesizedSidecar,
       `
 return <button onClick={named}>hold</button>;
 async function named() { await Promise.resolve(); }

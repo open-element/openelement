@@ -183,7 +183,10 @@ function writeRouteIndex(dir: string): void {
 
 function writeIsland(dir: string): void {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'my-counter.ts'), 'export const tagName = "my-counter"');
+  writeFileSync(
+    join(dir, 'my-counter.ts'),
+    'export const openElement = {};\nexport const tagName = "my-counter";',
+  );
 }
 
 test('openPlugin: defaults routesDir to app/routes', async () => {
@@ -191,9 +194,9 @@ test('openPlugin: defaults routesDir to app/routes', async () => {
   expect(code).toContain('/app/routes/index.tsx');
 });
 
-test('openPlugin: defaults islandsDir to app/islands', async () => {
-  const code = await renderVirtualEntry({}, (tmp) => writeIsland(join(tmp, 'app', 'islands')));
-  expect(code).toContain('/app/islands/my-counter.ts');
+test('openPlugin: defaults islandsDir to app/components', async () => {
+  const code = await renderVirtualEntry({}, (tmp) => writeIsland(join(tmp, 'app', 'components')));
+  expect(code).toContain('/app/components/my-counter.ts');
 });
 
 test('openPlugin: respects custom routesDir', async () => {
@@ -213,7 +216,7 @@ test('openPlugin: respects custom islandsDir', async () => {
 // ─── Upgrade Strategy ─────────────────────────────────────────
 
 test('openPlugin: island.upgradeStrategy flows into the SSR admission plan', async () => {
-  const setup = (tmp: string) => writeIsland(join(tmp, 'app', 'islands'));
+  const setup = (tmp: string) => writeIsland(join(tmp, 'app', 'components'));
 
   // Default ('idle'): local islands are SSR-admitted and imported by the entry.
   const defaultCode = await renderVirtualEntry({}, setup);

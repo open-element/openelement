@@ -29,7 +29,6 @@
  * @status stable
  */
 import { onConnect, onDispose, onPropertyChange } from '@openelement/element';
-import { defineComponentConfig } from './component-config.ts';
 import { log } from './component-recipes.ts';
 import { resetHostState } from './host-state.ts';
 import { themeState } from './theme-state.ts';
@@ -52,12 +51,12 @@ export const openElement: {
   delegatesFocus: true;
   styles: string[];
   properties: { theme: { default: string } };
-} = /* @__PURE__ */ defineComponentConfig({
+} = {
   root: 'shadow',
   delegatesFocus: true,
   styles: ['./open-theme-toggle.css'],
   properties: { theme: { default: 'dark' } },
-});
+};
 
 /**
  * Theme toggle button for dark/light mode: reads and flips the document's

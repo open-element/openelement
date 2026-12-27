@@ -297,7 +297,7 @@ async function buildFixture(): Promise<string> {
   await write(join(appDir, 'app', 'media', 'proof-large.png'), LARGE_ASSET);
   await write(join(appDir, 'app', 'fonts', 'proof-ignored.woff2'), IGNORED_FONT);
   await write(
-    join(appDir, 'app', 'islands', 'proof-island.tsx'),
+    join(appDir, 'app', 'components', 'proof-island.tsx'),
     [
       '',
       // The tag is declared EXPLICITLY: the style-edge discovery pass reads a

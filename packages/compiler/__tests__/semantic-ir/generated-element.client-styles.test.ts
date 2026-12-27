@@ -27,8 +27,8 @@ function parse(source: string): ts.SourceFile {
 /** One plain producer-capable island with the given sidecar entry list. */
 function island(entries: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${entries} });\n` +
+    '\n' +
+    `export const openElement = ({ ${entries} });\n` +
     'function LiveTimer() {\n' +
     '  return <div class="row"><span id="elapsed">0.0</span></div>;\n' +
     '}\n' +
@@ -194,8 +194,8 @@ describe('client-only sheet imports (the module-graph edge the gap lacked)', () 
 // ---- deletion prerequisite P-1: static class candidates ----------------
 
 test('P-1: the compiled module carries its admitted STATIC class tokens', () => {
-  const source = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', styles: [] });
+  const source = `
+export const openElement = ({ root: 'shadow', styles: [] });
 function Card() {
   return <article class="card inline-flex gap-2"><span class="marker">x</span></article>;
 }
@@ -222,9 +222,9 @@ export default Card;
 });
 
 test('P-1: a dynamic class channel contributes NO candidate (an expression is not a token)', () => {
-  const source = `import { defineIslandConfig } from '@openelement/router';
+  const source = `
 import { compute } from './compute.ts';
-export const openElement = defineIslandConfig({ root: 'shadow' });
+export const openElement = ({ root: 'shadow' });
 function Card() {
   return <article class="static-token" data-x={compute()}>x</article>;
 }

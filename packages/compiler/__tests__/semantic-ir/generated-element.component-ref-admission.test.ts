@@ -15,8 +15,8 @@ import {
 import { compileGeneratedRecipeModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import type { GeneratedComponentModuleResolver } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 
-const FILE = '/proj/app/islands/root.tsx';
-const CHILD_MODULE_ID = 'app/islands/child.tsx';
+const FILE = '/proj/app/components/root.tsx';
+const CHILD_MODULE_ID = 'app/components/child.tsx';
 
 /** The children-prop refusal, verbatim (the tag is the referenced component). */
 const CHILDREN_PROP =
@@ -35,8 +35,8 @@ const REUSABLE_JSX_VALUE =
   "export 'Root' is outside the B2 cross-module component slice: it declares a reusable JSX value; " +
   'recipe definitions inside a composed child are outside the B2 slice';
 
-const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', ssr: true, properties: { label: { default: '' } } });
+const SIDECAR = `
+export const openElement = ({ root: 'light', ssr: true, properties: { label: { default: '' } } });
 `;
 
 /** A same-module child that does NOT project `props.children`. */

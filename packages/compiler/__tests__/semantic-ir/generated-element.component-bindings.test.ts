@@ -3,14 +3,16 @@ import { compileGeneratedElementIfAdmitted } from '../../src/compiler.ts';
 import { compileGeneratedElementCrossModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 
-const file = 'app/islands/component-binding.tsx';
-const sidecar = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', ssr: true });
+const file = 'app/components/component-binding.tsx';
+const sidecar = `
+export const openElement = ({ root: 'shadow', ssr: true });
 `;
 
 /** The host resolver the cross-module rows pass (ADR-0185 D-1). */
 const childModule = (specifier: string) =>
-  specifier === './child.tsx' ? { moduleId: 'app/islands/child.tsx', components: ['Child'] } : null;
+  specifier === './child.tsx'
+    ? { moduleId: 'app/components/child.tsx', components: ['Child'] }
+    : null;
 
 test.each([
   {
@@ -55,7 +57,7 @@ export default function Root() { return <Child label="test" />; }`,
     line: 4,
     componentModules: (specifier: string) =>
       specifier === './child.tsx'
-        ? { moduleId: 'app/islands/child.tsx', components: ['Other'] }
+        ? { moduleId: 'app/components/child.tsx', components: ['Other'] }
         : null,
   },
   {
@@ -142,7 +144,7 @@ export default function Root() { return <div class="root"><Child label="test" />
 
 test('a client-only shadow island consumes host-declared package sheets as imports', () => {
   const code = compileWithSiteStyles(
-    `import { defineIslandConfig } from '@openelement/router';\nexport const openElement = defineIslandConfig({ root: 'shadow', ssr: false });\n`,
+    `export const openElement = ({ root: 'shadow', ssr: false });\n`,
     { tag: 'component-binding', root: 'shadow', styles: [PACKAGE_SHEET] },
   );
   // The declared sheet is a real module-graph import whose adapter the shell
@@ -155,22 +157,16 @@ test('every island shape with an existing sheet carrier ignores the site styles 
   // A client-only LIGHT island delivers through the document link; a
   // server-rendered SHADOW island through its DSD marked link. Emitting the
   // import there would be a second delivery of one resource.
-  const light = compileWithSiteStyles(
-    `import { defineIslandConfig } from '@openelement/router';\nexport const openElement = defineIslandConfig({ ssr: false });\n`,
-    {
-      tag: 'component-binding',
-      root: 'light',
-      styles: [PACKAGE_SHEET],
-    },
-  );
+  const light = compileWithSiteStyles(`export const openElement = ({ ssr: false });\n`, {
+    tag: 'component-binding',
+    root: 'light',
+    styles: [PACKAGE_SHEET],
+  });
   expect(light).not.toContain(PACKAGE_SHEET);
-  const shadow = compileWithSiteStyles(
-    `import { defineIslandConfig } from '@openelement/router';\nexport const openElement = defineIslandConfig({ root: 'shadow' });\n`,
-    {
-      tag: 'component-binding',
-      root: 'shadow',
-      styles: [PACKAGE_SHEET],
-    },
-  );
+  const shadow = compileWithSiteStyles(`export const openElement = ({ root: 'shadow' });\n`, {
+    tag: 'component-binding',
+    root: 'shadow',
+    styles: [PACKAGE_SHEET],
+  });
   expect(shadow).not.toContain(PACKAGE_SHEET);
 });

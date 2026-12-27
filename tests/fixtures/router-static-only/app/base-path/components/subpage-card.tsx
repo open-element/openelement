@@ -13,6 +13,7 @@ export const openElement = ({
   // convention, so the sidecar is the identity source.
   tag: 'subpage-card',
   root: 'shadow',
+  hydrate: 'idle',
   styles: ['./subpage-card.css'],
 });
 

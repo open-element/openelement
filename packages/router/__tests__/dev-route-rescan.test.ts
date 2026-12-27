@@ -72,7 +72,7 @@ test('route and island additions and removals update both dev environments', asy
     await writeFile(join(routesDir, 'index.tsx'), INDEX_ROUTE);
     await writeFile(
       join(islandsDir, 'first-island.ts'),
-      'export default class FirstIsland extends HTMLElement {}',
+      'export const openElement = { hydrate: "idle" };\nexport default class FirstIsland extends HTMLElement {}',
     );
 
     const options = { routesDir: 'routes', islandsDir: 'islands' };
@@ -113,7 +113,10 @@ test('route and island additions and removals update both dev environments', asy
     invalidated.length = 0;
     ssrInvalidated.length = 0;
 
-    await writeFile(counterIsland, 'export default class MyCounter extends HTMLElement {}');
+    await writeFile(
+      counterIsland,
+      'export const openElement = { hydrate: "idle" };\nexport default class MyCounter extends HTMLElement {}',
+    );
     watcher.emit('add', counterIsland);
     await waitFor(() => sent.length === 3, 'full-reload after island addition');
     expect(sent[2]).toEqual({ type: 'full-reload' });

@@ -38,8 +38,8 @@ function parse(source: string): ts.SourceFile {
 /** One island module: sidecar entries plus the component body, verbatim. */
 function island(entries: string, component: string, extra = ''): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${entries === '' ? '' : `${entries}, `}hydrate: 'idle' });\n` +
+    '\n' +
+    `export const openElement = ({ ${entries === '' ? '' : `${entries}, `}hydrate: 'idle' });\n` +
     extra +
     component
   );

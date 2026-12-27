@@ -24,12 +24,12 @@ import {
 } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { analyzeGeneratedComponentModule } from '../../src/internal/compiler/semantic-ir/generated-element/component-modules.ts';
 
-const CHILD_FILE = '/proj/app/islands/child.tsx';
-const PARENT_FILE = '/proj/app/islands/root.tsx';
-const CHILD_MODULE_ID = 'app/islands/child.tsx';
+const CHILD_FILE = '/proj/app/components/child.tsx';
+const PARENT_FILE = '/proj/app/components/root.tsx';
+const CHILD_MODULE_ID = 'app/components/child.tsx';
 const SITE: GeneratedElementSite = { tag: 'x-root' };
-const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', ssr: true });
+const SIDECAR = `
+export const openElement = ({ root: 'shadow', ssr: true });
 `;
 
 const CHILD_SOURCE = `export function Child(props) {
@@ -489,7 +489,7 @@ export default function Page() { return <div><Body /></div>; }
       `import { Card } from '../components/card.tsx';
 export default function Root() { return <div><Card label="x" /></div>; }
 `,
-      'app/islands/root.tsx',
+      'app/components/root.tsx',
     );
     expect(analysis!.components).toEqual(['default']);
     expect(analysis!.imports).toEqual([

@@ -100,7 +100,7 @@ test('page styles use the same route snapshot as the walk until the next scan', 
       const result = await scanStaticComponents({
         root,
         routesDir: 'app/routes',
-        islandsDir: 'app/islands',
+        islandsDir: 'app/components',
         routes: ROUTES,
         resolve: resolverFor(root),
         sources,
@@ -125,7 +125,7 @@ test('scanStaticComponents follows the local route graph deterministically', asy
     await write(
       root,
       'app/routes/index.tsx',
-      `import { OpenElement } from '@openelement/element';\nimport '../components/article.tsx';\nimport '../islands/counter.tsx';\nexport default class Route extends OpenElement {}`,
+      `import { OpenElement } from '@openelement/element';\nimport '../components/article.tsx';\nimport '../components/counter.tsx';\nexport default class Route extends OpenElement {}`,
     );
     await write(
       root,
@@ -139,14 +139,14 @@ test('scanStaticComponents follows the local route graph deterministically', asy
     );
     await write(
       root,
-      'app/islands/counter.tsx',
+      'app/components/counter.tsx',
       `import { element, OpenElement } from '@openelement/element';\n@element('open-counter')\nexport default class Counter extends OpenElement {}`,
     );
 
     const staticScan = await scanStaticComponents({
       root,
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       routes: ROUTES,
       resolve: resolverFor(root),
     });
@@ -154,6 +154,11 @@ test('scanStaticComponents follows the local route graph deterministically', asy
       {
         tagName: 'open-article-view',
         modulePath: '/app/components/article.tsx',
+        compilerInteractionEvents: [],
+      },
+      {
+        tagName: 'open-counter',
+        modulePath: '/app/components/counter.tsx',
         compilerInteractionEvents: [],
       },
       {
@@ -198,7 +203,7 @@ test('scanStaticComponents reaches a component through the imports map (defect B
     const { declarations: decls } = await scanStaticComponents({
       root,
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       routes: ROUTES,
       resolve: resolverFor(root),
     });
@@ -231,7 +236,7 @@ test('scanStaticComponents fails closed on duplicate reachable tags', async () =
         scanStaticComponents({
           root,
           routesDir: 'app/routes',
-          islandsDir: 'app/islands',
+          islandsDir: 'app/components',
           routes: ROUTES,
           resolve: resolverFor(root),
         }),
@@ -264,7 +269,7 @@ test('scanStaticComponents reports the walk bound instead of shipping a partial 
     const { declarations, notes } = await scanStaticComponents({
       root,
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       routes: ROUTES,
       resolve: resolverFor(root),
       maxModules: 1,
@@ -289,7 +294,7 @@ test('function page route graph admits nested static tags through aliases and co
         name: 'proof',
         type: 'module',
         imports: {
-          '#islands/*': './app/islands/*',
+          '#islands/*': './app/components/*',
           '#components/*': './app/components/*',
         },
       }),
@@ -300,7 +305,7 @@ export default FunctionPage;`;
     await write(root, 'app/routes/index.tsx', routeSource);
     await write(
       root,
-      'app/islands/lab.tsx',
+      'app/components/lab.tsx',
       `import '#components/layout.tsx'; // the island's static shadow child
 export const openElement = ({ tag: 'x-lab', root: 'light', hydrate: 'load', ssr: true });
 export default function Lab() { return <x-layout></x-layout>; }`,
@@ -322,12 +327,16 @@ export default function Nested() { return <span>nested</span>; }`,
     const { declarations } = await scanStaticComponents({
       root,
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       routes: ROUTES,
       resolve: resolverFor(root),
     });
 
     expect(declarations).toMatchObject([
+      {
+        tagName: 'x-lab',
+        pageComponentDependency: true,
+      },
       {
         tagName: 'x-layout',
         pageComponentDependency: true,
@@ -338,7 +347,7 @@ export default function Nested() { return <span>nested</span>; }`,
         pageComponentDependency: true,
       },
     ]);
-    expect(declarations[1]).not.toHaveProperty('generatedHostExport');
+    expect(declarations[2]).not.toHaveProperty('generatedHostExport');
   } finally {
     await rm(root, { recursive: true });
   }

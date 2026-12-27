@@ -47,7 +47,6 @@
  */
 import { onConnect, onDispose, onPropertyChange } from '@openelement/element';
 
-import { defineComponentConfig } from './component-config.ts';
 import type { JSX } from '@openelement/element/jsx-runtime';
 import {
   handleDialogCancel,
@@ -72,7 +71,7 @@ export const openElement: {
     label: { default: string };
     closeLabel: { default: string; attribute: string };
   };
-} = /* @__PURE__ */ defineComponentConfig({
+} = {
   root: 'shadow',
   delegatesFocus: true,
   styles: ['./overlay-recipe.css', './open-dialog.css'],
@@ -81,7 +80,7 @@ export const openElement: {
     label: { default: '' },
     closeLabel: { default: 'Close', attribute: 'close-label' },
   },
-});
+};
 
 /** Dialog component using native <dialog> element + popover API. */
 function OpenDialog(props: { open: boolean; label: string; closeLabel: string }): JSX.Element {

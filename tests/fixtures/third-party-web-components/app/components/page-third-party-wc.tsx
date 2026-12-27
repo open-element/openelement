@@ -16,14 +16,14 @@
 // imports every capability explicitly to keep it reachable from the generated
 // client delivery graph. They are the late-host corpus: none of them has a
 // host in the SSR markup.
-import '../islands/wc-open-child.tsx';
-import '../islands/wc-open-fast.tsx';
-import '../islands/wc-open-stencil.tsx';
-import '../islands/wc-open-native.tsx';
-import '../islands/wc-open-light.tsx';
-import '../islands/wc-open-nested.tsx';
-import '../islands/wc-open-closed.tsx';
-import '../islands/wc-unused-late.tsx';
+import '../components/wc-open-child.tsx';
+import '../components/wc-open-fast.tsx';
+import '../components/wc-open-stencil.tsx';
+import '../components/wc-open-native.tsx';
+import '../components/wc-open-light.tsx';
+import '../components/wc-open-nested.tsx';
+import '../components/wc-open-closed.tsx';
+import '../components/wc-unused-late.tsx';
 
 export const openElement = ({
   tag: 'third-party-wc',

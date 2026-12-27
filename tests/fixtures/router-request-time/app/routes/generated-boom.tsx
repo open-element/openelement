@@ -2,7 +2,7 @@
  * M11-2 generated page error consumer: the loader always throws, so the runtime
  * answers the 500 failure channel.
  */
-import '../islands/generated-page-boom.tsx';
+import '../components/generated-page-boom.tsx';
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — generated boom' };

@@ -14,16 +14,12 @@ import { describe, expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 
-const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({\n' +
-  "  root: 'shadow',\n" +
-  '});\n';
+const SIDECAR = '\n' + 'export const openElement = ({\n' + "  root: 'shadow',\n" + '});\n';
 
-const siteFor = createGeneratedElementSiteResolver('app/islands');
+const siteFor = createGeneratedElementSiteResolver('app/components');
 
 function compile(source: string): string {
-  const file = 'app/islands/import-probe.tsx';
+  const file = 'app/components/import-probe.tsx';
   const site = siteFor(file);
   if (site === null) throw new Error('the probe file must be admitted by the site resolver');
   return compileGeneratedElementIfAdmitted(source, file, { site }).code;
@@ -52,7 +48,6 @@ describe('generated-element static imports', () => {
     // The erased intrinsic and the sidecar helper are never emitted.
     expect(module).not.toContain('@openelement/element"');
     expect(module).not.toContain("from '@openelement/element'");
-    expect(module).not.toContain('defineIslandConfig');
   });
 
   test('keeps the alias, default and namespace spellings', () => {
@@ -90,7 +85,7 @@ describe('generated-element static imports', () => {
   });
 
   test('a reactive resource is created by the retained root factory (ADR-0183 D-4)', () => {
-    const file = 'app/islands/import-probe.tsx';
+    const file = 'app/components/import-probe.tsx';
     const source =
       SIDECAR +
       "import { onConnect, signal } from '@openelement/element';\n" +

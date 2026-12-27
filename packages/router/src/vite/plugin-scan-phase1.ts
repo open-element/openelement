@@ -439,12 +439,10 @@ export async function scanIslandsIntoCtx(
     state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
   );
   const islandFiles = await scanIslands(islandsRoot);
-  state.ctx.phase1.islandTagNames = islandFiles.map((f) => fileToTagName(f));
-  state.ctx.phase1.islandFiles = islandFiles;
   // The compiler identity anchor is the actual Vite root (configResolved's
   // `cfg.root`), not an assumption that the process cwd is the project root;
   // the cwd fallback only serves hosts that never resolved a Vite config.
-  state.ctx.phase1.islandMeta = await scanIslandMeta(
+  const islandMeta = await scanIslandMeta(
     islandsRoot,
     islandFiles,
     projectRoot(state),
@@ -453,6 +451,17 @@ export async function scanIslandsIntoCtx(
     state.ctx,
     { deferComposingShadowStyles: state.resolveModule !== undefined },
   );
+  // `app/components/` is the single component directory: modules whose
+  // sidecar pins an authored (non-path) tag are generated components, not
+  // path-addressed islands. Only modules the scan actually recorded as islands
+  // enter the island file/tag lists (keeping the two arrays index-aligned).
+  const activeIslandFiles = islandFiles.filter(
+    (file) => islandMeta[fileToTagName(file)] !== undefined,
+  );
+  state.ctx.phase1.islandTagNames = activeIslandFiles.map((f) => fileToTagName(f));
+  state.ctx.phase1.islandFiles = activeIslandFiles;
+  state.ctx.phase1.islandMeta = islandMeta;
+  state.ctx.phase1.islandsScanned = true;
   // The island scan reset the style declaration carrier; re-register the
   // PAGE-LOCAL generated components' declared sheets (P-2) here: they have no
   // islands-dir entry for the scan to rediscover, so the reset above would

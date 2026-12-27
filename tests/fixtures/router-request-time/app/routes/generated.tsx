@@ -3,7 +3,7 @@
  * function island host; the default render mode is `static`.
  */
 import type { PageProps } from '@openelement/router';
-import '../islands/generated-page-card.tsx';
+import '../components/generated-page-card.tsx';
 
 export const head = { title: 'request-time fixture — generated page' };
 

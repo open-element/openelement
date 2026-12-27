@@ -3,7 +3,7 @@ import type { PageProps } from '@openelement/router';
 // Server-only LIGHT page (S-C1.4, #1609): nothing but this route imports it, so
 // every sheet below must be discovered from the SERVER-rendered module graph. The
 // nested badge is reached through the package.json `imports` alias `#app/*`.
-import '#app/islands/styled-badge.tsx';
+import '#app/components/styled-badge.tsx';
 
 /**
  * A SERVER FUNCTION PAGE that DECLARES its own sheet (F16).

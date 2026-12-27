@@ -35,7 +35,7 @@ export default defineConfig({
   plugins: [
     openElement({
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       // No layout: the fixture isolates the ui primitives.
       layout: false,
       packageIslands: ['@openelement/ui'],

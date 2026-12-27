@@ -84,8 +84,8 @@ export interface OpenElementI18nContextOptions {
 
 // --- Routing types ------------------------------------------------
 
-/** Special file kinds the route scanner recognizes by filename: `renderer` and `middleware`. */
-export type SpecialFileType = 'renderer' | 'middleware';
+/** Special file kind the route scanner recognizes by filename: the layout/renderer wrapper. */
+export type SpecialFileType = 'renderer';
 
 /** Locale-aware resolved path contract. */
 export interface LocalePath {
@@ -190,7 +190,7 @@ export interface FrameworkOptions {
   renderer?: 'native';
   /** Directory the route scanner walks, relative to the Vite root. Defaults to `app/routes`. */
   routesDir?: string;
-  /** Directory island modules are discovered in. Defaults to `app/islands`. */
+  /** Directory island/component modules are discovered in. Defaults to `app/components`. */
   islandsDir?: string;
   /**
    * How the build admits component packages whose modules the application

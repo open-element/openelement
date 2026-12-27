@@ -120,7 +120,7 @@ export type PackageIslandSiteFacts =
  *
  * `moduleId` is the host's stable module id — the same id the compiler plugin
  * derives with `stableModuleId` — so a project-relative path like
- * `app/islands/profile-card.tsx` answers `{ tag: 'profile-card' }`. An absolute
+ * `app/components/profile-card.tsx` answers `{ tag: 'profile-card' }`. An absolute
  * id is admitted only when it still carries the `islandsDir` segment, exactly
  * as the island transform would admit it. A workspace/installed package module
  * is admitted through `packageSites` (see `collectPackageIslandModuleSites`),
@@ -154,11 +154,26 @@ export function createGeneratedElementSiteResolver(
   packageSites?: PackageIslandSiteFacts,
   declaredSites?: PackageIslandSiteFacts,
   styleContext: object = {},
+  /**
+   * The island files the Phase-1 scan actually recorded as path-owned islands
+   * (relative to `islandsDir`). `app/components/` is the unified component
+   * directory: plain components and authored-tag generated components live
+   * there too, so production hosts restrict the path convention to real
+   * islands. Absent (direct resolver callers / the island scan itself) keeps
+   * the pure path-convention behavior.
+   */
+  pathOwnedIslandFiles?: ReadonlySet<string> | (() => ReadonlySet<string> | undefined),
 ): GeneratedElementSiteResolver {
   const normalizedIslandsDir = normalizeSeparators(islandsDir);
   const readPackageSites = typeof packageSites === 'function' ? packageSites : () => packageSites;
   const readDeclaredSites =
     typeof declaredSites === 'function' ? declaredSites : () => declaredSites;
+  const readPathOwnedIslandFiles = () => {
+    if (pathOwnedIslandFiles === undefined) return undefined;
+    return typeof pathOwnedIslandFiles === 'function'
+      ? pathOwnedIslandFiles()
+      : pathOwnedIslandFiles;
+  };
   return (moduleId: string) => {
     const packageTag = readPackageSites()?.get(moduleId);
     if (packageTag !== undefined) return { tag: packageTag };
@@ -175,6 +190,16 @@ export function createGeneratedElementSiteResolver(
     });
     const island = islands[0];
     if (island === undefined) return null;
+    const allowedFiles = readPathOwnedIslandFiles();
+    if (allowedFiles !== undefined) {
+      const trimmedDir = normalizedIslandsDir.replace(/^\/+|\/+$/gu, '');
+      const cleanPath = normalizeSeparators(moduleId).split(/[?#]/, 1)[0]!;
+      const anchoredPath = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
+      const needle = `/${trimmedDir}/`;
+      const anchor = anchoredPath.lastIndexOf(needle);
+      const relativePath = anchor === -1 ? undefined : anchoredPath.slice(anchor + needle.length);
+      if (relativePath === undefined || !allowedFiles.has(relativePath)) return null;
+    }
     // The ROOT comes from the island's own style declaration (the same fact the
     // DSD link list reads). Only a shadow declaration is stated here: absent
     // keeps the pre-P-1 light assumption, so a module with no declaration is

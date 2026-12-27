@@ -37,8 +37,6 @@
  */
 import type { JSX } from '@openelement/element/jsx-runtime';
 
-import { defineComponentConfig } from './component-config.ts';
-
 type InputHost = HTMLElement & { value: string };
 
 /**
@@ -66,7 +64,7 @@ export const openElement: {
     autocomplete: { default: string };
     error: { default: string };
   };
-} = /* @__PURE__ */ defineComponentConfig({
+} = {
   root: 'shadow',
   delegatesFocus: true,
   formAssociated: true,
@@ -82,7 +80,7 @@ export const openElement: {
     autocomplete: { default: '' },
     error: { default: '' },
   },
-});
+};
 
 /** Form-associated text input with a label, an error slot and native validity. */
 function OpenInput(props: {

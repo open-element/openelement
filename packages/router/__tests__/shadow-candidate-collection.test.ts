@@ -47,7 +47,7 @@ test('a module the collector cannot read is skipped, not fatal (a deleted file)'
   const contributed = await collectShadowClassCandidates({
     root,
     candidates,
-    modules: [{ path: 'app/islands/gone.tsx' }],
+    modules: [{ path: 'app/components/gone.tsx' }],
   });
   expect(contributed).toBe(0);
   expect(candidates.all()).toEqual([]);
@@ -57,13 +57,13 @@ test('a module with no compiled-element grammar registers absence, clearing stal
   // The watcher reports a `.tsx` that turned into a plain helper (or one that
   // never was a component). Its registration is "no candidates", which is how a
   // class removed from the app stops riding the sheet.
-  const root = await scratchRoot({ 'app/islands/helper.tsx': 'export const helper = 1;\n' });
+  const root = await scratchRoot({ 'app/components/helper.tsx': 'export const helper = 1;\n' });
   const candidates = createClassCandidateRegistry();
-  candidates.register(join(root, 'app/islands/helper.tsx'), ['p-9'], { shadow: true });
+  candidates.register(join(root, 'app/components/helper.tsx'), ['p-9'], { shadow: true });
   const contributed = await collectShadowClassCandidates({
     root,
     candidates,
-    modules: [{ path: 'app/islands/helper.tsx' }],
+    modules: [{ path: 'app/components/helper.tsx' }],
   });
   expect(contributed).toBe(0);
   expect(candidates.all()).toEqual([]);
@@ -135,7 +135,7 @@ test('a specifier that does not resolve is skipped, not fatal', async () => {
 
 test('serverRenderedStyleEdgesPlugin collects shadow utilities for a styleless convention island without explicit tag', async () => {
   const root = await scratchRoot({
-    'app/islands/open-counter.tsx': `
+    'app/components/open-counter.tsx': `
 export const openElement = ({
   root: 'shadow',
   hydrate: 'visible',
@@ -147,7 +147,7 @@ export default function OpenCounter() {
 }
 `,
   });
-  const islandFile = join(root, 'app', 'islands', 'open-counter.tsx');
+  const islandFile = join(root, 'app', 'components', 'open-counter.tsx');
   const candidates = createClassCandidateRegistry();
   const plugin = serverRenderedStyleEdgesPlugin(
     {},
@@ -161,7 +161,7 @@ export default function OpenCounter() {
     () => null,
     undefined,
     undefined,
-    createGeneratedElementSiteResolver('app/islands'),
+    createGeneratedElementSiteResolver('app/components'),
   );
   (plugin.configResolved as unknown as (config: unknown) => void)({
     root,

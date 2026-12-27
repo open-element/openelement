@@ -185,7 +185,7 @@ function normalizeBundleFileName(fileName: string): string {
 /**
  * The declared island specifier in a machine-independent spelling: an
  * absolute (or Vite `/@fs/`) path inside the app root becomes app-root
- * relative (`./app/islands/x.tsx`); a bare package specifier is kept verbatim;
+ * relative (`./app/components/x.tsx`); a bare package specifier is kept verbatim;
  * anything else falls back to the artifact's normalized module-id spelling
  * (never an absolute path).
  */

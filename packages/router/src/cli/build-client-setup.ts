@@ -401,6 +401,7 @@ export async function prepareClientBuild(
     // islands-directory convention.
     ctx.phase1.declaredElementTags,
     ctx,
+    new Set(ctx.phase1.islandFiles),
   );
   // The islands' scan seeds + (A18-04 I3) their package-sheet delivery
   // identities: one derivation, so scan and delivery cannot disagree.

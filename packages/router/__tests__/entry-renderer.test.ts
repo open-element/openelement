@@ -3,7 +3,7 @@
  *
  * Snapshot tests for renderEntry output covering:
  * - CSP middleware (with/without nonce)
- * - _renderer.ts / _middleware.ts special routes
+ * - _renderer.ts / _layout.tsx special routes
  * - Island upgrade strategies (load/idle/visible/only)
 // Package islands
 // Code structure validation

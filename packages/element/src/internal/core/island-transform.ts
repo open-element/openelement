@@ -46,7 +46,7 @@ export function transformIslandSource(
     normalizedIslandsDir = normalizedIslandsDir.slice(0, -1);
 
   // Only transform files in the islands directory. The needle is
-  // segment-anchored on both sides (`app/islands-backup` never matches) and
+  // segment-anchored on both sides (`app/components-backup` never matches) and
   // anchored on its LAST occurrence: an outer same-named directory (nested
   // checkouts, fixtures) must not hijack the admission or the tag derivation
   // — the innermost islands root wins.

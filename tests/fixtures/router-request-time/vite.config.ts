@@ -32,7 +32,7 @@ export default defineConfig({
     },
     ...openElement({
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       // No layout: the fixture stays minimal and does not pull @acme/components.
       layout: false,
       head: {

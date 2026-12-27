@@ -136,6 +136,7 @@ async function buildSSG(
       // half compiled, so the source order is shared.
       ctx.phase1.declaredElementTags,
       ctx,
+      new Set(ctx.phase1.islandFiles),
     );
     const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
       islandTagNames.map((tagName, index) => {

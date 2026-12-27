@@ -36,7 +36,7 @@ beforeAll(async () => {
     }`,
     );
     await file(
-      'islands/owner-' + name + '.tsx',
+      'components/owner-' + name + '.tsx',
       `
             import { Card as Local } from '../${name}.ts';
       export const openElement = ({root:'shadow',hydrate:'load',ssr:true,scopedElements:{'x-card':Local}});
@@ -44,7 +44,7 @@ beforeAll(async () => {
     );
   }
   await file(
-    'islands/x-card.tsx',
+    'components/x-card.tsx',
     `
         export const openElement=({root:'shadow',hydrate:'load',ssr:true});
     export default function Card(){return <p>Global</p>}`,

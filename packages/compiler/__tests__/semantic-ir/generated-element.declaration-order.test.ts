@@ -18,10 +18,10 @@ const SITE = { tag: 'x-order-probe' };
 
 const SOURCE = `
 import { computed } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
+
 import { readingChromeStrings } from './chrome-strings.ts';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'x-order-probe',
   properties: { locale: { default: 'en' } },
 });

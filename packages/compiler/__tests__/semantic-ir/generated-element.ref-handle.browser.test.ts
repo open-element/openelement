@@ -13,7 +13,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 
-const ISLANDS_DIR = 'app/islands';
+const ISLANDS_DIR = 'app/components';
 const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
 
 /**
@@ -24,8 +24,8 @@ const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
  */
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'shadow',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'

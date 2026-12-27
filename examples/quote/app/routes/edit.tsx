@@ -1,7 +1,7 @@
 import { redirect, type PageProps } from '@openelement/router';
 import Terms from '../components/terms.tsx';
 import { calculate, unitPrice } from '../quote.ts';
-import '../islands/quote-editor.tsx';
+import '../components/quote-editor.tsx';
 export const render = 'dynamic';
 export function loader(ctx: { request: Request }) {
   const url = new URL(ctx.request.url);

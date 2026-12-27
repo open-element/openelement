@@ -9,7 +9,7 @@ import {
 import { generateClientEntry } from '../../packages/router/src/vite/internal/ssg/entry-client-codegen.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const SITE_ISLANDS_DIR = join(REPO_ROOT, 'www', 'app', 'islands');
+const SITE_ISLANDS_DIR = join(REPO_ROOT, 'www', 'app', 'components');
 
 const REQUIRED_LOCAL_ISLANDS = {
   'open-counter': { hydrate: 'visible', ssr: true },
@@ -27,7 +27,7 @@ test('site local islands expose explicit island metadata', async () => {
   const scannedTags = new Set(islandFiles.map(fileToTagName));
 
   for (const [tagName, expected] of Object.entries(REQUIRED_LOCAL_ISLANDS)) {
-    expect(scannedTags.has(tagName), `${tagName} must exist under www/app/islands`).toBeTruthy();
+    expect(scannedTags.has(tagName), `${tagName} must exist under www/app/components`).toBeTruthy();
     const actual = meta[tagName];
     expect(actual, `${tagName} must export openElement sidecar metadata`).toEqual(
       expect.anything(),
@@ -39,7 +39,7 @@ test('site local islands expose explicit island metadata', async () => {
   const missingMetadata = [...scannedTags].filter((tagName) => meta[tagName] === undefined);
   expect(
     missingMetadata,
-    `All www/app/islands files must declare an openElement sidecar: ${missingMetadata.join(', ')}`,
+    `All www/app/components files must declare an openElement sidecar: ${missingMetadata.join(', ')}`,
   ).toEqual([]);
 });
 
@@ -49,7 +49,7 @@ test('site search island metadata schedules immediate client hydration', async (
     const tagName = fileToTagName(filePath);
     return {
       tagName,
-      modulePath: `/app/islands/${filePath}`,
+      modulePath: `/app/components/${filePath}`,
       strategy: meta[tagName]?.hydrate ?? 'idle',
     };
   });

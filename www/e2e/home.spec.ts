@@ -67,7 +67,7 @@ for (const locale of locales) {
         `${locale.hrefPrefix}/guide/getting-started/`,
       );
       const source = await readFile(
-        new URL('../app/islands/open-counter.tsx', import.meta.url),
+        new URL('../app/components/open-counter.tsx', import.meta.url),
         'utf8',
       );
       // The hero prints the marked component-body excerpt, not the whole

@@ -24,15 +24,15 @@ test.each([
     vi.clearAllMocks();
     try {
       await mkdir(join(root, 'app/routes'), { recursive: true });
-      await mkdir(join(root, 'app/islands'));
+      await mkdir(join(root, 'app/components'));
       await writeFile(
         join(root, 'app/routes/index.tsx'),
         `export const tagName = 'index-page';
 export default function Page() { return <main></main>; }`,
       );
       await writeFile(
-        join(root, 'app/islands/my-island.tsx'),
-        'export default function MyIsland() { return null; }',
+        join(root, 'app/components/my-island.tsx'),
+        'export const openElement = { hydrate: "idle" };\nexport default function MyIsland() { return null; }',
       );
       const ctx = new OpenElementBuildContext({ packageIslands, layout: false });
       const configured = vi.fn(() => {

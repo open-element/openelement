@@ -18,7 +18,7 @@ import { createGeneratedElementSiteResolver } from '../../../router/src/vite/gen
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 import { legacyGeneratedElementOutput } from './testlib/generated-element-baseline.ts';
 
-const ISLANDS_DIR = 'app/islands';
+const ISLANDS_DIR = 'app/components';
 const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
 
 /**
@@ -28,8 +28,8 @@ const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
  */
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'light',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'

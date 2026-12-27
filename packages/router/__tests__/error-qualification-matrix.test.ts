@@ -242,7 +242,7 @@ test('matrix · scan: a manifest import that fails in transport classifies and s
       resolve: resolverFor(root),
       routes: ROUTES,
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       islandFiles: [],
     });
   } catch (error) {
@@ -353,7 +353,7 @@ function deriveInput(root: string): Parameters<typeof deriveAdmittedPackages>[0]
     resolve: resolverFor(root),
     routes: ROUTES,
     routesDir: 'app/routes',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandFiles: [],
   };
 }

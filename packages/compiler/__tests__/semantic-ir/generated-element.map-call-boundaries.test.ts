@@ -13,8 +13,8 @@ test.each([
 ])('reports an authored diagnostic for %s', (_form, expression, near) => {
   const file = '/app/Rows.tsx';
   const tag = 'oe-map-call-boundary';
-  const source = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+  const source = `
+export const openElement = ({
   tag: '${tag}', root: 'shadow', hydrate: 'load',
   properties: { rows: { attribute: false, default: [] } },
 });

@@ -242,7 +242,7 @@ export function buildEntryDescriptor(
       return pageDecl;
     });
 
-  // --- Special files: _renderer.ts / _middleware.ts ---
+  // --- Special files: _renderer.ts / _layout.tsx ---
   const specialRoutes = routes.filter((r) => r.type === 'special');
 
   const renderers: RendererDecl[] = specialRoutes
@@ -259,14 +259,6 @@ export function buildEntryDescriptor(
       };
     })
     .sort((a, b) => b.depth - a.depth);
-
-  const middlewareScopes = specialRoutes
-    .filter((r) => r.special === 'middleware')
-    .map((r) => ({
-      varName: `$${r.varName}`,
-      scope: r.path.replace(/\/?_middleware$/, '') || '/',
-      importPath: `/${routesDir}/${r.filePath}`,
-    }));
 
   const { islands, ssrAdmissionPlan, cemClassifications } = buildIslandDecls(
     pageRoutes,
@@ -320,7 +312,6 @@ export function buildEntryDescriptor(
     ssrAdmissionPlan,
     cemClassifications,
     renderers,
-    middlewareScopes,
     document,
     layout,
     upgradeStrategy: options.upgradeStrategy || 'idle',

@@ -189,11 +189,13 @@ async function checkCustomRootOwnership(foreignDist: string): Promise<void> {
   const root = join(app, 'site');
   await mkdir(root);
   await rename(join(app, 'app'), join(root, 'app'));
-  const islands = join(root, 'app/islands');
+  const islands = join(root, 'app/components');
   await mkdir(islands);
   await writeFile(
     join(islands, 'live-counter.tsx'),
-    await readFile(join(repo, 'tests/fixtures/router-request-time/app/islands/live-counter.tsx')),
+    await readFile(
+      join(repo, 'tests/fixtures/router-request-time/app/components/live-counter.tsx'),
+    ),
   );
   const page = join(root, 'app/routes/index.tsx');
   const source = await readFile(page, 'utf8');

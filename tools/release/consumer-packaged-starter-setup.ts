@@ -270,10 +270,10 @@ export async function stageShowcaseStarter(
     'app/routes/404.tsx',
     'app/layout.tsx',
     'app/styles/theme.css',
-    'app/islands/my-counter.tsx',
-    'app/islands/my-counter.css',
-    'app/islands/live-timer.tsx',
-    'app/islands/live-timer.css',
+    'app/components/my-counter.tsx',
+    'app/components/my-counter.css',
+    'app/components/live-timer.tsx',
+    'app/components/live-timer.css',
     'tests/ping.test.ts',
   ])
     assert.ok(existsSync(join(starter, path)), 'Missing starter file ' + path);

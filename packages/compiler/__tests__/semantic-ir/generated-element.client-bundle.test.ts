@@ -15,8 +15,7 @@ import { typescriptParser } from '../../src/internal/compiler/semantic-core/pars
 
 describe('clientBundle dead-branch (__ssr) elimination', () => {
   const shadowSource = [
-    "import { defineIslandConfig } from '@openelement/router';",
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  tag: 'search-panel',",
     "  root: 'shadow',",
     "  styles: ['./panel.css'],",
@@ -33,8 +32,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   ].join('\n');
 
   const lightSource = [
-    "import { defineIslandConfig } from '@openelement/router';",
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  tag: 'light-banner',",
     "  root: 'light',",
     "  properties: { title: { default: 'Hello' } },",
@@ -53,12 +51,12 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   test('default (false/omitted) keeps 100% byte-identical output', () => {
     const omitted = compileGeneratedElementCrossModuleIfAdmitted(
       shadowSource,
-      'app/islands/search-panel.tsx',
+      'app/components/search-panel.tsx',
       { site: { tag: 'search-panel', root: 'shadow' }, componentModules: null },
     );
     const explicitFalse = compileGeneratedElementCrossModuleIfAdmitted(
       shadowSource,
-      'app/islands/search-panel.tsx',
+      'app/components/search-panel.tsx',
       {
         site: { tag: 'search-panel', root: 'shadow' },
         componentModules: null,
@@ -75,7 +73,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   test('clientBundle: true omits __ssr, __ssrHost, and SSR-only runtime imports on shadow islands', () => {
     const client = compileGeneratedElementCrossModuleIfAdmitted(
       shadowSource,
-      'app/islands/search-panel.tsx',
+      'app/components/search-panel.tsx',
       {
         site: { tag: 'search-panel', root: 'shadow' },
         componentModules: null,
@@ -105,12 +103,12 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   test('clientBundle: true omits ssrProducer and __ssr on light-root islands', () => {
     const ssrEnabled = compileGeneratedElementCrossModuleIfAdmitted(
       lightSource,
-      'app/islands/light-banner.tsx',
+      'app/components/light-banner.tsx',
       { site: { tag: 'light-banner', root: 'light' }, componentModules: null },
     );
     const client = compileGeneratedElementCrossModuleIfAdmitted(
       lightSource,
-      'app/islands/light-banner.tsx',
+      'app/components/light-banner.tsx',
       {
         site: { tag: 'light-banner', root: 'light' },
         componentModules: null,
@@ -136,7 +134,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   test('clientBundle uses the light factory for the default root', () => {
     const client = compileGeneratedElementCrossModuleIfAdmitted(
       lightSource.replace("  root: 'light',", ''),
-      'app/islands/light-banner.tsx',
+      'app/components/light-banner.tsx',
       { site: { tag: 'light-banner' }, componentModules: null, clientBundle: true },
     );
     expect(client!.code).toContain(
@@ -287,9 +285,8 @@ describe('cross-phase AST & component analysis cache', () => {
 describe('compact leaf claim codegen', () => {
   test('emits __oe_claimEl, __oe_loc, and __oe_empty once for multi-element components while keeping 1-element leaves direct', () => {
     const multiSource = [
-      "import { defineIslandConfig } from '@openelement/router';",
       "import { signal } from '@openelement/element';",
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'open-search',",
       "  root: 'shadow',",
       "  properties: { placeholder: { default: 'Search docs...' } },",
@@ -331,10 +328,10 @@ describe('compact leaf claim codegen', () => {
 
     const compiled = compileGeneratedElementCrossModuleIfAdmitted(
       multiSource,
-      'app/islands/open-search.tsx',
+      'app/components/open-search.tsx',
       { site: { tag: 'open-search', root: 'shadow' }, componentModules: null, clientBundle: true },
     )!;
-    expect(compiled.code).toContain('const __oe_file = "app/islands/open-search.tsx";');
+    expect(compiled.code).toContain('const __oe_file = "app/components/open-search.tsx";');
     expect(compiled.code).toContain('const __oe_loc = (line, column) =>');
     expect(compiled.code).toContain('const __oe_empty = [];');
     expect(compiled.code).toContain(
@@ -343,7 +340,7 @@ describe('compact leaf claim codegen', () => {
     expect(compiled.code.match(/__oe_claimEl\(/g)?.length).toBeGreaterThanOrEqual(13);
     expect(compiled.code.match(/__oe_loc\(/g)?.length).toBeGreaterThanOrEqual(10);
     expect(compiled.code).not.toContain('OEIR_LEAF_EVENT_HANDLER_INVALID');
-    expect(compiled.code).not.toContain('{ file: "app/islands/open-search.tsx"');
+    expect(compiled.code).not.toContain('{ file: "app/components/open-search.tsx"');
   });
 
   test('server-component OEC9000 flattens chained TypeScript DiagnosticMessageChain objects instead of [object Object]', () => {

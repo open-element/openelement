@@ -1,10 +1,10 @@
 import type { PageProps } from '@openelement/router';
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
-import '../../islands/open-counter.tsx';
-import '../../islands/open-copy-button.ts';
-import '../../islands/open-source-toggle.ts';
-import '../../islands/open-layer-strip.ts';
-import '../../islands/open-quote-preview.ts';
+import '../../components/open-counter.tsx';
+import '../../components/open-copy-button.ts';
+import '../../components/open-source-toggle.ts';
+import '../../components/open-layer-strip.ts';
+import '../../components/open-quote-preview.ts';
 import { BRAND, SITE_ORIGIN, siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/i18n.ts';
 import { REPOSITORY_URL } from '#site-ui/open-layout-navigation.ts';

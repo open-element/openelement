@@ -22,8 +22,7 @@
  * test exists to catch; it is never waved through.
  *
  * The corpus uses the canonical pure object form (`export const openElement =
- * { ... }`). The legacy `defineIslandConfig({...})` call is covered by the
- * wrapper-equivalence suites as compatibility spelling.
+ * { ... }`).
  */
 
 import { expect, test } from 'vitest';
@@ -31,7 +30,7 @@ import { readIslandConfig } from '../src/vite/internal/ssg/route-scanner.ts';
 import { typescriptParser } from '../../compiler/src/internal/compiler/semantic-core/parse-module.ts';
 import { readIslandMetadata } from '../../compiler/src/internal/compiler/semantic-ir/generated-element/site.ts';
 
-const FILE = '/proj/app/islands/profile-card.tsx';
+const FILE = '/proj/app/components/profile-card.tsx';
 
 /** One sidecar property entry in the vocabulary both readers agree on. */
 interface PropertyFacts {

@@ -52,7 +52,10 @@ test('openElement forwards custom route and island directories to the SSR entry'
     join(root, 'pages/index.tsx'),
     'export default function Page() { return <h1>Hello</h1>; }',
   );
-  writeFileSync(join(root, 'widgets/open-counter.ts'), 'export const tagName = "open-counter"');
+  writeFileSync(
+    join(root, 'widgets/open-counter.ts'),
+    'export const openElement = {};\nexport const tagName = "open-counter";',
+  );
   await scan();
   const code = load();
   expect(code).toContain('/pages/index.tsx');
