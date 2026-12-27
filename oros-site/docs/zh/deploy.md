@@ -21,7 +21,7 @@ export default {
 };
 ```
 
-`origin` 只写协议和域名，路径写在 `base` 里。部署到根目录时用 `/`。如果加了样式表，也要写出它的公开路径，例如 `/library/theme.css`。
+`origin` 只写协议和域名，路径写在 `base` 里。部署到根目录时用 `/`。如果声明了 `theme`，Oros 会把它构建为输出目录里的 `oros-theme.css`，公开地址就是 `/library/oros-theme.css`。`stylesheet` 会按原样加载，请直接写出它的公开路径，例如 `/library/site.css`。
 
 ## 构建并上传
 
@@ -36,7 +36,7 @@ npx oros preview
 | --- | --- |
 | 构建命令 | `npm run build` |
 | 发布目录 | `dist` |
-| 构建环境 | Node.js 24.2 或更高版本 |
+| 构建环境 | Node.js 22.12 或更高版本 |
 
 已有项目可以使用 `npx oros build` 和 `output` 指定的目录。把目录里的内容上传到公开路径。在这个例子中，`dist/index.html` 应当能通过 `/library/index.html` 访问。
 

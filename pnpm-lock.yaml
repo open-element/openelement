@@ -350,18 +350,18 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: 5.3.0
         version: 5.3.0
-      '@openelement/compiler':
-        specifier: '>=1.0.0-alpha.20'
-        version: 1.0.0-alpha.20(vite@8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
-      '@openelement/element':
-        specifier: '>=1.0.0-alpha.20'
-        version: 1.0.0-alpha.20
       '@openelement/oros':
-        specifier: 0.1.3
-        version: 0.1.3(@doc-kit/core@1.4.1)(@types/node@26.5.0)(@types/react@19.3.4)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)
-      '@openelement/ui':
         specifier: workspace:*
-        version: link:../packages/ui
+        version: link:../oros
+      '@tailwindcss/vite':
+        specifier: 4.3.3
+        version: 4.3.3(vite@8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
+      basecoat-css:
+        specifier: 1.5.2
+        version: 1.5.2
+      tailwindcss:
+        specifier: 4.3.3
+        version: 4.3.3
       vite:
         specifier: 8.1.7
         version: 8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
@@ -765,6 +765,9 @@ importers:
       '@types/semver':
         specifier: 7.8.0
         version: 7.8.0
+      basecoat-css:
+        specifier: 1.5.2
+        version: 1.5.2
       semver:
         specifier: 7.8.6
         version: 7.8.6
@@ -1071,30 +1074,6 @@ packages:
   '@nodelib/fs.walk@1.2.8':
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
-
-  '@openelement/compiler@1.0.0-alpha.20':
-    resolution: {integrity: sha512-/RVl7fUdGnA/Z/WfPcDwMGs2wf0fHu6afPG0aPHrldJa3pcxQOXYMqoPWCgaZ8qyFe4kW8IyH0fkXJ7t8+Wevw==}
-    engines: {node: '>=24.2'}
-    peerDependencies:
-      vite: '>=8.0.0'
-    peerDependenciesMeta:
-      vite:
-        optional: true
-
-  '@openelement/element@1.0.0-alpha.20':
-    resolution: {integrity: sha512-Xvjc1PN8LHW+JmzIrs5fQpy4fRb2z92dSvmyb0wtLobpQwz8PxsoZDzH32y8yxt4D2Ej7FvKJNh0/z7qhx9t/w==}
-    engines: {node: '>=24.2'}
-
-  '@openelement/oros@0.1.3':
-    resolution: {integrity: sha512-LFAMjel9VcmfHmQ2plcb3ZK0cCxizhQ2cPYiaofq8Gc/9k7GOuLSz1LRSm3hAZ9MUzTA47lu3ifnK35bFzJbwA==}
-    engines: {node: '>=24.2'}
-    hasBin: true
-    peerDependencies:
-      '@doc-kit/core': '>=1.4.1'
-
-  '@openelement/protocol@1.0.0-alpha.20':
-    resolution: {integrity: sha512-Q5Tm3qnHfkFVj3Pnh2slEafsjDWsNdJkX4dyrAEL8olJJpwi1z6JQiCxqXNTCFJOySQdlXcd6t5fdN/4zmdAlw==}
-    engines: {node: '>=24.2'}
 
   '@openelement/url-pattern-list@0.6.7':
     resolution: {integrity: sha512-VGJjcNi/mfj3/5iruQ5mig91lMBpXHxQWMzvkgZUtMt5bPCfaE9eBYggPxJvzBBPXDk/w3nbKTkGrIrDsvqNUg==}
@@ -1796,10 +1775,6 @@ packages:
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
 
-  '@typescript/typescript6@6.0.2':
-    resolution: {integrity: sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w==}
-    hasBin: true
-
   '@typescript/vfs@1.6.6':
     resolution: {integrity: sha512-gXw0+tpchiQUjTcbnNIPnyLFIhbwJ7M1VaxLQ1vXhjQxtTBK3sdDLY1ih0jxCu1I5K3V0dDxq8CkVZtIMspC3A==}
     peerDependencies:
@@ -2149,6 +2124,9 @@ packages:
 
   bail@2.0.2:
     resolution: {integrity: sha512-0xO6mYd7JB2YesxDKplafRpsiOzPt9V02ddPCLbY1xYGPOX24NTyN50qnUxgCPcSoYMhKpAuBTjQoRZCAkUDRw==}
+
+  basecoat-css@1.5.2:
+    resolution: {integrity: sha512-zjiFnRRMd+H5n9wX0k7eoIVT7Z1cUIKSCTimCealL71Po03Fp5crbo2bpxSqGcDhit+lPv2JtIIS6Q2DGiwtnQ==}
 
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
@@ -3796,67 +3774,6 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
 
-  '@openelement/compiler@1.0.0-alpha.20(vite@8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))':
-    dependencies:
-      '@csstools/css-tokenizer': 4.0.3
-      '@jridgewell/sourcemap-codec': 1.6.0
-      '@openelement/protocol': 1.0.0-alpha.20
-      typescript: '@typescript/typescript6@6.0.2'
-    optionalDependencies:
-      vite: 8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
-
-  '@openelement/element@1.0.0-alpha.20':
-    dependencies:
-      '@openelement/protocol': 1.0.0-alpha.20
-      '@preact/signals-core': 1.14.4
-
-  '@openelement/oros@0.1.3(@doc-kit/core@1.4.1)(@types/node@26.5.0)(@types/react@19.3.4)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)':
-    dependencies:
-      '@doc-kit/core': 1.4.1
-      '@markdoc/markdoc': 0.7.0(@types/react@19.3.4)(react@19.3.1)
-      '@mdx-js/mdx': 3.1.1
-      '@openelement/element': 1.0.0-alpha.20
-      '@tailwindcss/vite': 4.3.3(vite@8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
-      exsolve: 1.1.3
-      hast-util-from-html: 2.1.0
-      hast-util-sanitize: 5.0.2
-      hast-util-to-html: 9.0.7
-      hast-util-to-mdast: 10.1.4
-      i18next: 27.2.13(typescript@6.0.3)
-      mdast-util-gfm: 3.1.0
-      mdast-util-to-hast: 13.2.1
-      mdast-util-to-markdown: 2.2.6
-      mdast-util-to-string: 4.0.0
-      pagefind: 1.6.0
-      remark-gfm: 4.0.1
-      semver: 7.8.6
-      shiki: 4.6.1
-      tailwindcss: 4.3.3
-      unist-util-visit: 5.2.0
-      vite: 8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
-    optionalDependencies:
-      '@mdx-js/react': 3.1.1(@types/react@19.3.4)(react@19.3.1)
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-    transitivePeerDependencies:
-      - '@types/node'
-      - '@types/react'
-      - '@vitejs/devtools'
-      - esbuild
-      - jiti
-      - less
-      - sass
-      - sass-embedded
-      - stylus
-      - sugarss
-      - supports-color
-      - terser
-      - tsx
-      - typescript
-      - yaml
-
-  '@openelement/protocol@1.0.0-alpha.20': {}
-
   '@openelement/url-pattern-list@0.6.7': {}
 
   '@oxc-project/runtime@0.157.0': {}
@@ -4349,10 +4266,6 @@ snapshots:
 
   '@types/unist@3.0.3': {}
 
-  '@typescript/typescript6@6.0.2':
-    dependencies:
-      '@typescript/old': typescript@6.0.3
-
   '@typescript/vfs@1.6.6(typescript@5.9.3)':
     dependencies:
       debug: 4.4.3
@@ -4684,6 +4597,8 @@ snapshots:
   axe-core@4.13.0: {}
 
   bail@2.0.2: {}
+
+  basecoat-css@1.5.2: {}
 
   boolbase@1.0.0: {}
 

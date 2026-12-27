@@ -30,19 +30,27 @@ Oros 用 Pagefind 在本地生成索引。上线时，记得把整个 `pagefind/
 
 在 `docs/index.md` 顶部的两行 `---` 之间加上 `layout: home`。首页会隐藏侧栏、页内目录和前后翻页链接。在正文中写 `[阅读指南](./guide.md)`，让读者能进入教程。多语言站点可以在每种语言的 `index.md` 中分别设置。
 
-## 定制默认主题
+## 使用自定义主题
 
-Oros 已经包含 Vite 和 Tailwind CSS。在 `oros.config.mjs` 旁新建 `theme.css`，引用默认主题的颜色和间距。下面的样式会让正文链接的下划线加粗，并与文字拉开距离。
+Oros 不再内置默认 CSS。在 `oros.config.mjs` 旁新建 `theme.css`，并在配置里声明它。Oros 会用 Vite 和 Tailwind CSS 编译这个入口，生成 `dist/oros-theme.css`，并在每个页面中链接它。不设置 `theme` 时输出的是没有样式的语义化 HTML；已有可直接加载的样式表时，用 `stylesheet` 指定它的 URL。
+
+主题入口就是普通的 CSS：可以引入 Tailwind，以及 Basecoat 这类纯 CSS 组件库，再设置语义 token 或为页面外壳的类名（`oros-layout`、`oros-pages`、`oros-outline`、`sample` 等）编写样式。代码里 import 的包需要先安装到项目中。
 
 ```css
-@reference "oros-theme";
+@import "tailwindcss";
+@import "basecoat-css/sera";
 
-main a {
-  @apply decoration-2 underline-offset-4;
+:root {
+  --primary: #3844cc;
+}
+
+.oros-pages a[aria-current] {
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 ```
 
-在配置中指定主题文件，并按页面语言显示站点名。
+在配置中指定主题文件，设置站点名，并让页头函数返回 HTML。
 
 ```js
 export default {
@@ -53,6 +61,6 @@ export default {
 };
 ```
 
-重启开发服务器，修改 `theme.css` 并保存，查看链接的变化。构建时，Vite 会把样式编译到 `dist/oros.css`。已有可直接加载的样式表时，用 `stylesheet` 指定它的 URL。页头函数返回 HTML，插入外部数据前请先转义。
+修改配置后需要重启开发服务器。修改 `theme.css` 并保存，就能看到编译后的样式变化。已有可直接加载的样式表时，用 `stylesheet` 指定它的 URL。页头函数返回 HTML，插入外部数据前请先转义。
 
-想看本站如何加载字体和自定义页头，可以打开[本站配置](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js)。接下来就可以[部署站点](./deploy.md)了。
+想看本站如何加载本地字体、自定义页头以及 Tailwind 与 Basecoat 主题，可以打开[本站配置](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js)。接下来就可以[部署站点](./deploy.md)了。

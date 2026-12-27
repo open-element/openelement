@@ -48,6 +48,7 @@
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "26.5.0",
     "@types/semver": "7.8.0",
+    "basecoat-css": "1.5.2",
     "semver": "7.8.6",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3"

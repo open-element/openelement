@@ -1,0 +1,269 @@
+/**
+ * The site documentation adapter.
+ *
+ * Oros remains the content engine: `buildArticles` reads the Markdown
+ * collections, sanitizes them, builds the bilingual outline/metadata and
+ * `indexSite` writes the Pagefind index. The adapter owns only the site's
+ * template: each article becomes a direct page module rendered through the
+ * shared `DocPage` shell, so header/footer/navigation, the exact language
+ * alternate and the active sidebar row are authored once in TSX rather than
+ * inherited from Oros's fixed standalone shell.
+ */
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { OpenElementAdapter } from '@openelement/router/vite';
+import { buildArticles, indexSite, type Article } from '@openelement/oros/generator';
+import { isZhLang, SECTIONS, sectionHref, type NavItem, type PagerLink } from './navigation.ts';
+import { renderDocShell } from './site-html.ts';
+import { classifySitePath, historicalText, mapSitePath, siteNavigation } from './site.ts';
+
+const root = fileURLToPath(new URL('./', import.meta.url));
+const ORIGIN = 'https://openelement.org';
+const HTML_PAGE = join(root, 'components/html-page.tsx');
+
+interface NavGroup {
+  readonly group: string;
+  readonly items: readonly NavItem[];
+}
+
+function moduleSpecifier(fromFile: string, toFile: string): string {
+  const path = relative(dirname(fromFile), toFile).split(sep).join('/');
+  return path.startsWith('.') ? path : './' + path;
+}
+
+function navGroups(lang: string): NavGroup[] {
+  const groups = new Map<string, NavItem[]>();
+  for (const item of siteNavigation()[lang] ?? []) {
+    const list = groups.get(item.group) ?? [];
+    list.push({ group: item.group, label: item.label, href: item.href });
+    groups.set(item.group, list);
+  }
+  return [...groups].map(([group, items]) => ({ group, items }));
+}
+
+function pagerFor(
+  groups: readonly NavGroup[],
+  path: string,
+): { prev?: PagerLink; next?: PagerLink } {
+  for (const group of groups) {
+    const index = group.items.findIndex((item) => item.href === path);
+    if (index === -1) continue;
+    const prev = group.items[index - 1];
+    const next = group.items[index + 1];
+    return {
+      ...(prev ? { prev: { href: prev.href, label: prev.label } } : {}),
+      ...(next ? { next: { href: next.href, label: next.label } } : {}),
+    };
+  }
+  return {};
+}
+
+/** Reuse the Oros adapter's path mapping for links inside article HTML. */
+function hrefRewriter(
+  article: Article,
+  paths: ReadonlyMap<string, string>,
+): (href: string) => string {
+  return (href) => {
+    if (/^(?:https?:|mailto:|#|\?)/i.test(href)) return href;
+    const url = new URL(href, 'https://oros.invalid' + article.path + '.html');
+    if (url.origin !== 'https://oros.invalid') return href;
+    let key = decodeURIComponent(url.pathname)
+      .replace(/\.(?:html|md)$/, '')
+      .replace(/\/$/, '');
+    let lang = article.lang;
+    if (key.startsWith('/zh/')) {
+      lang = 'zh';
+      key = key.slice(3);
+    }
+    if (key.endsWith('.zh')) {
+      lang = 'zh';
+      key = key.slice(0, -3);
+    }
+    const target = paths.get(key + '|' + lang);
+    if (target) return target + url.search + url.hash;
+    // Links inside archived Beta 2 guides that pointed at the retired site's
+    // index routes; keep them useful instead of dead.
+    const aliases: Record<string, string> = {
+      '/docs': '/start/getting-started',
+      '/errors': '/reference/errors',
+      '/changelog': '/guides/updates/a-clearer-open-element-site',
+      '/architecture': '/guides/migration/beta2/architecture/architecture',
+    };
+    const alias = aliases[key];
+    if (alias) return (lang === 'zh' ? '/zh' : '') + alias + url.search + url.hash;
+    return href;
+  };
+}
+
+function escapeAttribute(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+}
+
+function decodeAttribute(value: string): string {
+  return value
+    .replaceAll('&quot;', '"')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+}
+
+/** Rewrite authored Markdown links to the site's mapped article paths. */
+function rewriteArticleHtml(article: Article, paths: ReadonlyMap<string, string>): string {
+  const rewrite = hrefRewriter(article, paths);
+  return article.html.replace(/href="([^"]*)"/g, (match, raw: string) => {
+    const href = decodeAttribute(raw);
+    const next = rewrite(href);
+    return next === href ? match : `href="${escapeAttribute(next)}"`;
+  });
+}
+
+function noticeFor(article: Article): string | undefined {
+  if (!classifySitePath(article.path).archived) return undefined;
+  return isZhLang(article.lang)
+    ? 'Beta 2 历史文档。请先阅读 /zh/guides/migration。'
+    : 'Archived Beta 2 documentation. See /guides/migration before using these examples.';
+}
+
+export function siteDocs(): OpenElementAdapter {
+  let articles: Article[] = [];
+  return {
+    name: 'site-docs',
+    vitePlugins() {
+      return [
+        {
+          name: 'site-docs:development-search',
+          configureServer(server) {
+            server.middlewares.use((request, response, next) => {
+              const url = new URL(request.url ?? '/', 'http://localhost');
+              if (url.pathname !== '/__oros/search') return next();
+              if (request.method !== 'GET') {
+                response.writeHead(405, { Allow: 'GET' }).end();
+                return;
+              }
+              const query = (url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 200);
+              const lang = url.searchParams.get('lang');
+              const results = query
+                ? articles
+                    .filter((article) => !lang || article.lang === lang)
+                    .map((article) => {
+                      const title = article.title;
+                      return {
+                        title,
+                        url: mapSitePath(article.path, article.lang),
+                        score:
+                          (title.toLowerCase().includes(query) ? 10 : 0) +
+                          (article.html.toLowerCase().includes(query) ? 1 : 0),
+                      };
+                    })
+                    .filter((item) => item.score > 0)
+                    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+                    .slice(0, 12)
+                : [];
+              response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+              response.end(JSON.stringify(results));
+            });
+          },
+        },
+      ];
+    },
+    async virtualRoutes(ctx) {
+      const inputs = [
+        join(root, 'content/**/*.md'),
+        join(root, '../content/docs/**/*.md'),
+        join(root, '../content/blog/**/*.md'),
+      ].map((pattern) => (isAbsolute(pattern) ? pattern : resolve(ctx.root, pattern)));
+      for (const pattern of inputs) {
+        const prefix = pattern.split(/[*?{[]/, 1)[0]!;
+        ctx.addWatchFile(prefix.endsWith('/') ? prefix : dirname(prefix));
+      }
+      articles = await buildArticles(inputs, {
+        mdx: true,
+        reservedIds: ['page-outline'],
+        language: (path) => (path.endsWith('.zh') ? 'zh' : 'en'),
+        transformText: historicalText,
+        highlight: (_code, _language, escaped) => escaped,
+        sectionAnchor: (lang, heading) =>
+          lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`,
+      });
+
+      const paths = new Map<string, string>();
+      for (const article of articles) {
+        const path = mapSitePath(article.path, article.lang);
+        paths.set(article.path.replace(/\.zh$/, '') + '|' + article.lang, path);
+      }
+
+      const folder = join(root, '.openElement', 'site-docs', 'routes');
+      await mkdir(folder, { recursive: true });
+      const routes = [];
+      for (const article of articles) {
+        const path = mapSitePath(article.path, article.lang);
+        const other = article.lang === 'zh' ? 'en' : 'zh';
+        const alternate = paths.get(article.path.replace(/\.zh$/, '') + '|' + other);
+        const name = createHash('sha256').update(article.path).digest('hex').slice(0, 20);
+        const moduleId = join(folder, name + '.tsx');
+        const groups = navGroups(article.lang);
+        const { group, archived } = classifySitePath(article.path);
+        const sectionKey = archived ? 'guides' : group.toLowerCase();
+        const section = SECTIONS.find((item) => item.key === sectionKey) ?? SECTIONS[0];
+        const pager = pagerFor(groups, path);
+        const data = {
+          lang: article.lang,
+          path,
+          alternate: alternate ?? (article.lang === 'zh' ? '/' : '/zh'),
+          title: article.title,
+          sectionLabel: archived
+            ? isZhLang(article.lang)
+              ? '指南'
+              : 'Guides'
+            : section.label[article.lang === 'zh' ? 'zh' : 'en'],
+          sectionHref: sectionHref(section.href, article.lang),
+          html: rewriteArticleHtml(article, paths),
+          ...(noticeFor(article) ? { notice: noticeFor(article) } : {}),
+          ...(pager.prev ? { prev: pager.prev } : {}),
+          ...(pager.next ? { next: pager.next } : {}),
+        };
+        const head = {
+          title: article.title,
+          lang: article.lang,
+          ...(article.description ? { description: article.description } : {}),
+          canonical: ORIGIN + path,
+          alternates: alternate
+            ? [{ href: ORIGIN + alternate, hreflang: other === 'zh' ? 'zh-CN' : 'en' }]
+            : [],
+        };
+        const body = renderDocShell({
+          lang: article.lang,
+          path,
+          alternate: data.alternate,
+          title: article.title,
+          sectionLabel: data.sectionLabel,
+          sectionHref: data.sectionHref,
+          navGroups: groups,
+          html: data.html,
+          ...(data.notice ? { notice: data.notice } : {}),
+          ...(data.prev ? { prev: data.prev } : {}),
+          ...(data.next ? { next: data.next } : {}),
+        });
+        const source = [
+          "import { trustedHtml } from '@openelement/element';",
+          'import HtmlPage from ' + JSON.stringify(moduleSpecifier(moduleId, HTML_PAGE)) + ';',
+          'export const head = ' + JSON.stringify(head) + ';',
+          'export default function DocumentPage() {',
+          '  const props = { body: trustedHtml(' + JSON.stringify(body) + ') };',
+          '  return <HtmlPage {...props} />;',
+          '}',
+          '',
+        ].join('\n');
+        const previous = await readFile(moduleId, 'utf8').catch(() => undefined);
+        if (previous !== source) await writeFile(moduleId, source);
+        routes.push({ path, moduleId });
+      }
+      return routes;
+    },
+    async onBuildComplete(_ledger, outDir) {
+      await indexSite(outDir);
+    },
+  };
+}

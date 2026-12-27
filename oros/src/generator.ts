@@ -68,7 +68,7 @@ export type SiteOptions = ArticleOptions & {
   assets?: string;
   /** Additional public filenames mapped to local package assets, such as font files and licenses. */
   assetFiles?: Record<string, URL>;
-  /** Local CSS entry compiled with the default theme by Vite and Tailwind. */
+  /** Local CSS entry compiled by Vite and Tailwind into `oros-theme.css`. Omit it for unstyled HTML. */
   theme?: string;
   /** Additional stylesheet URL linked as-is. */
   stylesheet?: string;

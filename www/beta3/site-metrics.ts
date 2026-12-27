@@ -1,0 +1,231 @@
+/**
+ * Build-time measurement of the homepage's real artifacts.
+ *
+ * Runs in the `site-ledger` adapter after SSG/client output are on disk and
+ * records: the adjudicated ledger's homepage numbers, each island's emitted
+ * chunk and static import closure bytes, the two lane closures, and the real
+ * host / DSD markup extracted from the emitted pages. The second build renders
+ * these values; `build.mjs` asserts the two passes agree.
+ */
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import type { BuildLedger } from '@openelement/router/vite';
+import {
+  EMPTY_LANE,
+  EMPTY_SITE_METRICS,
+  type HeroSnippet,
+  type IslandMetric,
+  type LaneMetric,
+  type SiteMetrics,
+} from './site-metrics-format.ts';
+
+interface ViteManifestEntry {
+  readonly file?: string;
+  readonly imports?: readonly string[];
+  readonly dynamicImports?: readonly string[];
+  readonly src?: string;
+}
+
+interface IslandManifestEntry {
+  readonly tagName: string;
+  readonly chunkUrl: string;
+  readonly strategy: string;
+}
+
+interface PageManifest {
+  readonly route: string;
+  readonly islands: readonly IslandManifestEntry[];
+}
+
+const EMPTY_HERO: HeroSnippet = { hostHtml: '', dsdHtml: '' };
+
+function extractHero(html: string): HeroSnippet {
+  const hostHtml = /<oe-hero-island\b[^>]*>/.exec(html)?.[0] ?? '';
+  let dsdHtml = '';
+  const start = html.indexOf('<template shadowrootmode="open">');
+  if (start !== -1) {
+    const end = html.indexOf('</template>', start);
+    if (end !== -1) dsdHtml = html.slice(start, end + '</template>'.length);
+  }
+  return { hostHtml, dsdHtml };
+}
+
+async function readOptional(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+async function readManifests(outDir: string): Promise<PageManifest[]> {
+  let files: string[];
+  try {
+    files = await readdir(join(outDir, 'island-manifests'));
+  } catch {
+    return [];
+  }
+  const manifests: PageManifest[] = [];
+  for (const file of files.filter((name) => name.endsWith('.json')).sort()) {
+    const text = await readOptional(join(outDir, 'island-manifests', file));
+    if (!text) continue;
+    try {
+      manifests.push(JSON.parse(text) as PageManifest);
+    } catch {
+      // A malformed manifest is reported by the island post-process; metrics
+      // simply record no islands for it.
+    }
+  }
+  return manifests;
+}
+
+export async function measureSite(
+  outDir: string,
+  ledger: Pick<BuildLedger, 'pages'> & {
+    homepage?: { pages: number; javascriptBytes: number; gzipBytes: number };
+  },
+): Promise<SiteMetrics> {
+  const clientDir = join(outDir, 'client');
+  const manifestText = await readOptional(join(clientDir, '.vite/manifest.json'));
+  const viteManifest: Record<string, ViteManifestEntry> = manifestText
+    ? JSON.parse(manifestText)
+    : {};
+  const byFile = new Map<string, ViteManifestEntry>();
+  for (const entry of Object.values(viteManifest)) {
+    if (entry.file) byFile.set(entry.file, entry);
+  }
+  const resolveImport = (specifier: string): string | undefined => {
+    if (byFile.has(specifier)) return specifier;
+    const entry = viteManifest[specifier];
+    return entry?.file;
+  };
+
+  const fileCache = new Map<string, { raw: number; gzip: number }>();
+  const fileBytes = async (file: string): Promise<{ raw: number; gzip: number } | undefined> => {
+    const cached = fileCache.get(file);
+    if (cached) return cached;
+    try {
+      const source = await readFile(join(clientDir, file));
+      const measured = { raw: source.byteLength, gzip: gzipSync(source, { level: 9 }).length };
+      fileCache.set(file, measured);
+      return measured;
+    } catch {
+      return undefined;
+    }
+  };
+  const closureOf = (file: string): string[] => {
+    const seen = new Set<string>();
+    const queue = [file];
+    while (queue.length > 0) {
+      const current = queue.pop()!;
+      if (seen.has(current)) continue;
+      seen.add(current);
+      const entry = byFile.get(current);
+      for (const dep of entry?.imports ?? []) {
+        const target = resolveImport(dep);
+        if (target && !seen.has(target)) queue.push(target);
+      }
+    }
+    return [...seen].sort();
+  };
+
+  const manifests = await readManifests(outDir);
+  const homeManifest = manifests.find((manifest) => manifest.route === '/');
+  const islandMetrics: IslandMetric[] = [];
+  for (const island of [...(homeManifest?.islands ?? [])].sort((a, b) =>
+    a.tagName.localeCompare(b.tagName),
+  )) {
+    const chunkFile = island.chunkUrl.replace(/^\/client\//, '').replace(/^\//, '');
+    const bytes = await fileBytes(chunkFile);
+    if (!bytes) {
+      throw new Error(
+        `site-metrics: island ${island.tagName} points at a missing chunk ${chunkFile}`,
+      );
+    }
+    const closureFiles = closureOf(chunkFile);
+    let closureRawBytes = 0;
+    let closureGzipBytes = 0;
+    for (const file of closureFiles) {
+      const measured = await fileBytes(file);
+      if (!measured) continue;
+      closureRawBytes += measured.raw;
+      closureGzipBytes += measured.gzip;
+    }
+    islandMetrics.push({
+      tag: island.tagName,
+      chunkUrl: island.chunkUrl,
+      chunkFile,
+      rawBytes: bytes.raw,
+      gzipBytes: bytes.gzip,
+      closureFiles,
+      closureRawBytes,
+      closureGzipBytes,
+      strategy: island.strategy,
+    });
+  }
+
+  const laneFor = (tag: string): LaneMetric => {
+    const island = islandMetrics.find((item) => item.tag === tag);
+    if (!island) return EMPTY_LANE;
+    return {
+      tag: island.tag,
+      chunkFile: island.chunkFile,
+      rawBytes: island.rawBytes,
+      gzipBytes: island.gzipBytes,
+      closureFiles: island.closureFiles,
+      closureRawBytes: island.closureRawBytes,
+      closureGzipBytes: island.closureGzipBytes,
+      strategy: island.strategy,
+    };
+  };
+
+  const enHtml = (await readOptional(join(outDir, 'index.html'))) ?? '';
+  const zhHtml = (await readOptional(join(outDir, 'zh/index.html'))) ?? '';
+  const zhPage = ledger.pages.find((page) => page.path === '/zh');
+  const home = ledger.homepage ?? {
+    pages: ledger.pages.length,
+    javascriptBytes: 0,
+    gzipBytes: 0,
+  };
+
+  return {
+    homepage: {
+      pages: home.pages,
+      javascriptBytes: home.javascriptBytes,
+      gzipBytes: home.gzipBytes,
+    },
+    homepageZh: {
+      javascriptBytes: zhPage?.javascriptBytes ?? 0,
+      gzipBytes: zhPage?.javascriptGzipBytes ?? 0,
+    },
+    islands: islandMetrics,
+    lanes: { element: laneFor('oe-quote-lane'), lit: laneFor('oe-lit-quote') },
+    hero: {
+      en: enHtml ? extractHero(enHtml) : EMPTY_HERO,
+      zh: zhHtml ? extractHero(zhHtml) : EMPTY_HERO,
+    },
+  };
+}
+
+/** The generated TS module the home routes import (git-ignored). */
+export function ledgerModuleSource(metrics: SiteMetrics): string {
+  const homepageMetrics = {
+    pages: metrics.homepage.pages,
+    javascriptBytes: metrics.homepage.javascriptBytes,
+    gzipBytes: metrics.homepage.gzipBytes,
+  };
+  return (
+    '// generated by www/beta3/build.mjs from the real production build — do not edit\n' +
+    'export const homepageMetrics = ' +
+    JSON.stringify(homepageMetrics) +
+    ';\n' +
+    'export const siteMetrics = ' +
+    JSON.stringify(metrics) +
+    ';\n'
+  );
+}
+
+export function emptyMetricsJson(): string {
+  return JSON.stringify(EMPTY_SITE_METRICS);
+}

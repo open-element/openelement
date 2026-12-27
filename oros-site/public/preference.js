@@ -10,6 +10,9 @@
   const apply = () => {
     const dark = preference === 'dark' || (preference !== 'light' && system.matches);
     root.dataset.theme = dark ? 'dark' : 'light';
+    // Basecoat's dark variant keys off `html.dark`; keep it in sync with the
+    // data attribute and CSS `color-scheme` so tokens and components agree.
+    root.classList.toggle('dark', dark);
     const toggle = document.querySelector('[data-theme-toggle]');
     if (!toggle) return;
     toggle.title = root.lang.startsWith('zh')

@@ -1,0 +1,90 @@
+/* Oros × Basecoat (Sera): one semantic palette for the shell, prose and Pagefind. */
+
+@font-face {
+  font-family: "Inter Variable";
+  src: url("/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  src: url("/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+/* Basecoat's semantic tokens carry the Oros palette. `light-dark()` keeps
+   system preference working without JavaScript; `.dark` and `data-theme`
+   lock an explicit reader choice. */
+:root {
+  color-scheme: light dark;
+  --font-sans: "Inter Variable", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+
+  --radius: 0px;
+  --background: light-dark(#ffffff, #111219);
+  --foreground: light-dark(#191b24, #f7f8fc);
+  --card: light-dark(#ffffff, #181a23);
+  --card-foreground: light-dark(#191b24, #f7f8fc);
+  --popover: light-dark(#ffffff, #191b25);
+  --popover-foreground: light-dark(#191b24, #f7f8fc);
+  --primary: light-dark(#404fe2, #a8b2ff);
+  --primary-foreground: light-dark(#ffffff, #121631);
+  --secondary: light-dark(#edf0f7, #222533);
+  --secondary-foreground: light-dark(#191b24, #f7f8fc);
+  --muted: light-dark(#f6f7fb, #191b25);
+  --muted-foreground: light-dark(#585e70, #aeb3c5);
+  --accent: light-dark(#eef0ff, #252a48);
+  --accent-foreground: light-dark(#3845cf, #a8b2ff);
+  --destructive: light-dark(#c62828, #ff8a8a);
+  --border: light-dark(#e1e4ed, #303340);
+  --input: light-dark(#cbd0df, #454a5e);
+  --ring: light-dark(#3845cf, #a8b2ff);
+  --sidebar: light-dark(#f6f7fb, #15161e);
+  --sidebar-foreground: light-dark(#343743, #d9dbe6);
+  --sidebar-primary: light-dark(#404fe2, #a8b2ff);
+  --sidebar-primary-foreground: light-dark(#ffffff, #121631);
+  --sidebar-accent: light-dark(#eef0ff, #252a48);
+  --sidebar-accent-foreground: light-dark(#3845cf, #a8b2ff);
+  --sidebar-border: light-dark(#e1e4ed, #303340);
+  --sidebar-ring: light-dark(#3845cf, #a8b2ff);
+
+  /* Reading shell dimensions and contracts used by the Oros markup. */
+  --rail: clamp(15rem, 21vw, 19rem);
+  --gutter: clamp(1.25rem, 3.2vw, 3.25rem);
+  --header-height: 4rem;
+  --anchor-offset: 6rem;
+  --reading-width: 53rem;
+  --surface-code: var(--card);
+  --surface-code-foreground: var(--foreground);
+  --scrim: light-dark(rgb(10 14 38 / 43%), rgb(0 0 0 / 55%));
+  --shadow-color: light-dark(rgb(10 15 43 / 12%), rgb(0 0 0 / 45%));
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"],
+html.dark {
+  color-scheme: dark;
+}
+
+/* Chinese copy reads better with a little more line height and no Latin
+   display tracking. Code stays untouched. */
+:root:lang(zh) {
+  --font-sans: "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+:lang(zh) main {
+  line-height: 1.82;
+}
+
+:lang(zh) main :is(h1, h2, h3) {
+  letter-spacing: -0.01em;
+}
+
+:lang(zh) .oros-home > h1 {
+  letter-spacing: -0.04em;
+}

@@ -1,0 +1,877 @@
+/*
+ * The www entry stylesheet — Tailwind v4 + Basecoat (CSS only, style "nova").
+ *
+ * The Router's official Tailwind integration compiles this file through
+ * @tailwindcss/vite; Vite emits one content-hashed document stylesheet and the
+ * build links it into every page. Basecoat's JavaScript is never imported:
+ * interactive behaviour is authored as OpenElement islands in `components/`.
+ */
+@import "tailwindcss";
+@import "basecoat-css/nova";
+@import "./docs-prose.css";
+@import "./oe-tokens.css";
+
+/* Self-hosted Inter Variable, kept in public/assets (preloaded in <head>). */
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/inter.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 100 900;
+  font-style: normal;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+    background: var(--background);
+    color: var(--foreground);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 22%, transparent);
+    color: var(--foreground);
+  }
+
+  .skip-link {
+    position: fixed;
+    inset-inline-start: 1rem;
+    top: 0.75rem;
+    z-index: 60;
+    transform: translateY(-200%);
+    border-radius: var(--radius);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    padding: 0.55rem 0.9rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .skip-link:focus {
+    transform: translateY(0);
+  }
+}
+
+/* ── Site chrome ─────────────────────────────────────────────────────────── */
+
+.oe-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--background) 86%, transparent);
+  backdrop-filter: saturate(140%) blur(12px);
+}
+
+.oe-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--foreground);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.oe-brand-mark {
+  display: inline-flex;
+  width: 1.65rem;
+  height: 1.65rem;
+  color: var(--primary);
+}
+
+.oe-nav-link {
+  display: inline-flex;
+  align-items: center;
+  border-radius: calc(var(--radius) - 2px);
+  padding: 0.4rem 0.65rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.oe-nav-link:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.oe-nav-link[aria-current="page"] {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.oe-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.oe-icon-button:hover {
+  background: var(--muted);
+}
+
+.oe-icon-button .oe-sun {
+  display: none;
+}
+
+html.dark .oe-icon-button .oe-sun {
+  display: block;
+}
+
+html.dark .oe-icon-button .oe-moon {
+  display: none;
+}
+
+.oe-footer {
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.oe-footer a {
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+
+.oe-footer a:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── Homepage: hero + X-Ray ──────────────────────────────────────────────── */
+
+.oe-hero {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background:
+    radial-gradient(52rem 26rem at 12% -10%, color-mix(in oklab, var(--primary) 16%, transparent), transparent 70%),
+    radial-gradient(38rem 22rem at 92% 6%, color-mix(in oklab, var(--primary) 10%, transparent), transparent 72%),
+    var(--background);
+}
+
+.oe-hero-grid {
+  display: grid;
+  gap: 2.25rem;
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .oe-hero-grid {
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    gap: 2.75rem;
+  }
+}
+
+.oe-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--card) 80%, transparent);
+  padding: 0.3rem 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.oe-live-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 18%, transparent);
+}
+
+.oe-hero-title {
+  font-size: clamp(2.15rem, 4.4vw, 3.6rem);
+  line-height: 1.06;
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.oe-hero-title em {
+  font-style: normal;
+  color: var(--primary);
+}
+
+.oe-hero-lede {
+  max-width: 36rem;
+  color: var(--muted-foreground);
+  font-size: clamp(1rem, 1.2vw, 1.125rem);
+  line-height: 1.65;
+}
+
+.oe-cta-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  padding: 0 1.25rem;
+  font-size: 0.925rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.oe-cta-primary:hover {
+  background: color-mix(in oklab, var(--primary) 88%, var(--foreground));
+}
+
+.oe-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--card) 70%, transparent);
+  color: var(--foreground);
+  padding: 0 1.2rem;
+  font-size: 0.925rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.oe-cta-secondary:hover {
+  background: var(--muted);
+}
+
+.oe-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.4rem;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.oe-metrics strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.oe-panel {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 0.25rem);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow:
+    0 1px 0 color-mix(in oklab, var(--foreground) 4%, transparent),
+    0 18px 50px -30px color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+
+.oe-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.85rem 1.1rem;
+}
+
+.oe-panel-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.oe-window-dots {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.oe-window-dots i {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.oe-code {
+  overflow: auto;
+  margin: 0;
+  background: var(--oe-code-bg);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  tab-size: 2;
+}
+
+.oe-code code {
+  font-family: inherit;
+}
+
+.oe-code-scroll {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 1.1rem 1.2rem;
+}
+
+.oe-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px dashed var(--border);
+  font-size: 0.85rem;
+}
+
+.oe-metric-row:last-child {
+  border-bottom: 0;
+}
+
+.oe-metric-row code {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--muted-foreground);
+}
+
+.oe-metric-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/*
+ * X-Ray progressive enhancement: the static snapshot is what readers see with
+ * no JavaScript (or before the light-DOM island upgrades). Once the element is
+ * defined, the Basecoat tabs take over and the snapshot is available through
+ * the No-JS Snapshot switch.
+ */
+oe-xray-tabs:not(:defined) .xray-toolbar,
+oe-xray-tabs:not(:defined) .xray-tabs {
+  display: none;
+}
+
+oe-xray-tabs:defined .xray-snapshot,
+oe-xray-tabs[data-snapshot="true"] .xray-snapshot {
+  display: none;
+}
+
+oe-xray-tabs[data-snapshot="true"] .xray-snapshot {
+  display: block;
+}
+
+oe-xray-tabs[data-snapshot="true"] .xray-tabs {
+  display: none;
+}
+
+oe-xray-tabs:not([data-snapshot="true"]) .xray-snapshot {
+  display: none;
+}
+
+oe-xray-tabs:not(:defined) .xray-snapshot {
+  display: block;
+}
+
+.xray-root {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.xray-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.xray-tabs {
+  gap: 0.85rem;
+}
+
+.xray-tablist {
+  width: 100%;
+  justify-content: flex-start !important;
+  overflow-x: auto;
+}
+
+.xray-tablist > [role="tab"] {
+  flex: 0 0 auto;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.xray-panel {
+  padding-top: 0.2rem;
+}
+
+.xray-panel[hidden] {
+  display: none !important;
+}
+
+.xray-snapshot {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.oe-snapshot-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+/* ── Homepage: Two Lanes, One DOM ────────────────────────────────────────── */
+
+.oe-section {
+  padding-block: clamp(3.5rem, 8vw, 6.5rem);
+  border-bottom: 1px solid var(--border);
+}
+
+.oe-section-lead {
+  max-width: 44rem;
+  color: var(--muted-foreground);
+  font-size: 1.02rem;
+  line-height: 1.7;
+}
+
+.oe-lanes {
+  display: grid;
+  gap: 1.25rem;
+}
+
+@media (min-width: 64rem) {
+  .oe-lanes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.oe-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 0.25rem);
+  background: var(--card);
+  padding: 1.15rem;
+}
+
+.oe-lane-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  padding: 0.2rem 0.6rem;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.oe-lane h3 {
+  font-size: 1.125rem;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+}
+
+.oe-lane p {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.oe-proof-grid {
+  display: grid;
+  gap: 1rem;
+  margin-top: 2.25rem;
+}
+
+@media (min-width: 64rem) {
+  .oe-proof-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.oe-proof {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 0.25rem);
+  background: color-mix(in oklab, var(--card) 82%, transparent);
+  padding: 1.1rem 1.2rem;
+}
+
+.oe-proof h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.95rem;
+  font-weight: 640;
+}
+
+.oe-proof p {
+  margin-top: 0.4rem;
+  color: var(--muted-foreground);
+  font-size: 0.84rem;
+  line-height: 1.65;
+}
+
+.oe-proof details {
+  margin-top: 0.65rem;
+  font-size: 0.8rem;
+}
+
+.oe-proof summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 550;
+}
+
+.oe-cost {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.oe-cost-bar {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+}
+
+.oe-cost-track {
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.oe-cost-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+.oe-cost-fill.lit {
+  background: color-mix(in oklab, var(--primary) 55%, var(--muted-foreground));
+}
+
+.oe-optin-note {
+  margin-top: 0.7rem;
+  color: var(--muted-foreground);
+  font-size: 0.76rem;
+  font-style: italic;
+}
+
+/* ── Homepage: Proof bento ───────────────────────────────────────────────── */
+
+.oe-bento {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 48rem) {
+  .oe-bento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.oe-bento .card {
+  height: 100%;
+  background: var(--card);
+}
+
+.oe-bento-link {
+  color: var(--primary);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.oe-bento-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── Mobile documentation menu ───────────────────────────────────────────── */
+
+.oe-doc-mobile-nav {
+  margin-bottom: 1.6rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 0.15rem);
+  background: var(--card);
+  padding: 0.65rem 0.85rem;
+}
+
+.oe-doc-mobile-nav > summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.oe-doc-mobile-nav nav {
+  margin-top: 0.75rem;
+}
+
+.oe-doc-mobile-nav section {
+  margin-bottom: 0.9rem;
+}
+
+.oe-doc-mobile-nav h2 {
+  margin: 0 0 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.oe-doc-mobile-nav a {
+  display: block;
+  border-radius: calc(var(--radius) - 0.3rem);
+  padding: 0.3rem 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.oe-doc-mobile-nav a[aria-current="page"] {
+  background: var(--oe-brand-soft);
+  color: var(--oe-brand);
+  font-weight: 600;
+}
+
+.oe-doc-mobile-nav details > summary {
+  cursor: pointer;
+  padding: 0.3rem 0;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+@media (min-width: 64rem) {
+  .oe-doc-mobile-nav {
+    display: none;
+  }
+}
+
+/* ── Search trigger + native modal ───────────────────────────────────────── */
+
+doc-search {
+  display: inline-flex;
+}
+
+.oe-search-trigger {
+  gap: 0.4rem;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.oe-search-trigger:hover {
+  color: var(--foreground);
+}
+
+.oe-search-dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+}
+
+.oe-search-dialog::backdrop {
+  background: rgb(8 10 24 / 45%);
+  backdrop-filter: blur(2px);
+}
+
+.oe-search-panel {
+  display: grid;
+  gap: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  padding: 1rem;
+  box-shadow: 0 24px 70px -32px rgb(8 10 24 / 60%);
+}
+
+.oe-search-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.oe-search-panel h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.oe-search-panel input[type="search"] {
+  width: 100%;
+  min-height: 2.6rem;
+  border: 1px solid var(--input);
+  border-radius: calc(var(--radius) - 0.2rem);
+  background: var(--background);
+  color: var(--foreground);
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.oe-search-panel ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  max-height: 20rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.oe-search-panel li a {
+  display: block;
+  border-radius: calc(var(--radius) - 0.35rem);
+  padding: 0.5rem 0.65rem;
+  color: var(--foreground);
+  font-size: 0.88rem;
+  text-decoration: none;
+}
+
+.oe-search-panel li a:hover,
+.oe-search-panel li a:focus-visible {
+  background: var(--muted);
+}
+
+.oe-search-hint {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+}
+
+/* ── Two-lane controls ───────────────────────────────────────────────────── */
+
+.oe-lane-element {
+  min-height: 100%;
+}
+
+.oe-lane-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+}
+
+.oe-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--primary);
+}
+
+.oe-quote-qty {
+  min-width: 2.6rem;
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.oe-quote-qty strong {
+  color: var(--foreground);
+  font-size: 1.05rem;
+}
+
+.oe-lane-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.95rem;
+  padding-top: 0.8rem;
+  border-top: 1px dashed var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+
+.oe-quote-total {
+  color: var(--foreground);
+  font-size: 1.6rem;
+  font-weight: 680;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.oe-lane-note {
+  margin-top: 0.85rem;
+  font-size: 0.74rem;
+}
+
+.oe-bento .card h2 {
+  font-size: 1.05rem;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.oe-bento .card header p {
+  margin-top: 0.35rem;
+  line-height: 1.6;
+}
+
+.oe-bento .card section p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+  line-height: 1.7;
+}
+
+.oe-bento .card section {
+  padding-bottom: 0.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

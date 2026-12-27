@@ -2,57 +2,79 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
 import { openElement } from '@openelement/router/vite';
-import { oros } from '@openelement/oros/vite';
-import { historicalText, mapSitePath, siteNavigation } from './beta3/site.ts';
+import { siteDocs } from './beta3/site-docs.ts';
 import { siteReference } from './beta3/reference.ts';
+import { measureSite, ledgerModuleSource } from './beta3/site-metrics.ts';
+import { EMPTY_SITE_METRICS } from './beta3/site-metrics-format.ts';
 
 const root = fileURLToPath(new URL('./beta3/', import.meta.url));
+
+/** Serve the Tailwind document entry in dev at the same /site.css URL the build emits. */
+function siteCssDev(): Plugin {
+  return {
+    name: 'site-css-dev',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        if (request.url?.split('?')[0] === '/site.css') request.url = '/app/styles/site.css?direct';
+        next();
+      });
+    },
+  };
+}
 mkdirSync(join(root, '.openElement'), { recursive: true });
 if (!existsSync(join(root, '.openElement/beta3-ledger.ts')))
   writeFileSync(
     join(root, '.openElement/beta3-ledger.ts'),
-    'export const homepageMetrics = { pages: 0, javascriptBytes: 0, gzipBytes: 0 };\n',
+    ledgerModuleSource(EMPTY_SITE_METRICS),
     { flag: 'wx' },
   );
 
 export default defineConfig({
   root,
+  build: {
+    rollupOptions: {
+      input: [join(root, 'app/styles/site.css')],
+      output: {
+        assetFileNames: (asset) =>
+          asset.names.some((name) => name.endsWith('site.css'))
+            ? 'site.css'
+            : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
   plugins: [
+    siteCssDev(),
+    tailwindcss(),
     openElement({
       routesDir: 'routes',
-      islandsDir: 'islands',
+      islandsDir: 'components',
       layout: false,
       tailwind: false,
       head: {
         title: 'OpenElement',
         stylesheets: ['/site.css'],
-        scripts: [{ src: '/search.js', defer: true }],
+        scripts: [{ src: '/preference.js' }, { src: '/search.js', defer: true }],
         favicon: '/favicon.svg',
       },
       adapters: [
-        oros({
-          input: [
-            join(root, 'content/**/*.md'),
-            join(root, '../content/docs/**/*.md'),
-            join(root, '../content/blog/**/*.md'),
-          ],
-          search: true,
-          reservedIds: ['page-outline'],
-          language: (path) => (path.endsWith('.zh') ? 'zh' : 'en'),
-          mapPath: (article) => mapSitePath(article.path, article.lang),
-          navigation: siteNavigation(),
-          transformText: historicalText,
-          notice: (article) =>
-            /^\/(guide|architecture)\//.test(article.path)
-              ? article.lang === 'zh'
-                ? 'Beta 2 历史文档。请先阅读 /zh/guides/migration。'
-                : 'Archived Beta 2 documentation. See /guides/migration before using these examples.'
-              : undefined,
-          title: 'OpenElement',
-        }),
+        siteDocs(),
         siteReference(),
+        {
+          name: 'site-head',
+          transformHead(head) {
+            return {
+              ...head,
+              dangerouslyHeadFragments: [
+                ...(head.dangerouslyHeadFragments ?? []),
+                '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/inter.woff2">',
+              ],
+            };
+          },
+        },
         {
           name: 'site-ledger',
           async onBuildComplete(ledger, outDir) {
@@ -71,6 +93,11 @@ export default defineConfig({
               javascriptBytes: home.javascriptBytes,
               gzipBytes: home.javascriptGzipBytes,
             };
+            const siteMetrics = await measureSite(outDir, { ...ledger, homepage: metrics });
+            await writeFile(
+              join(outDir, 'oe-site-metrics.json'),
+              JSON.stringify(siteMetrics, null, 2) + '\n',
+            );
             const urls = ledger.pages.map(
               ({ path }) =>
                 '<url><loc>https://openelement.org' +

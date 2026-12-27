@@ -2,7 +2,7 @@
 
 **Zero-JS-first static documentation site generator and offline/Agent npm package manual builder.**
 
-[![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+[![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
 [Documentation](https://openelement.org/guide/getting-started/) · [Changelog](./CHANGELOG.md)
 
@@ -59,7 +59,7 @@ Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm 
 
 ## For an existing package
 
-Use Node.js 24.2 or later. In a package with Markdown under `docs/`,
+Use Node.js 22.12 or later. In a package with Markdown under `docs/`,
 start with an empty `dist` directory. You can build the site and manual
 independently. Before generating a manual, [prepare the package manifest](#offline-task--generate-a-package-manual-without-a-site).
 
@@ -144,29 +144,37 @@ Language links preserve the current section when the heading IDs match.
 Set `alignedSections: true` only if translators keep sections in the same
 order. For outlines of equal length, unmatched IDs then map by position.
 
-## Mobile navigation
+## Responsive shell
 
-The default theme collapses chapter navigation on small screens and keeps
-search and translation controls reachable when the site title is long.
-With multiple translations, open the current language to choose another.
-Chapter and language links work without JavaScript. A custom header owns
-the sizing of its own content.
+The HTML shell uses native `<details>` for chapter and outline navigation
+and keeps search and translation controls in the header. With multiple
+translations, open the current language to choose another. Chapter and
+language links work without JavaScript. A custom header owns the sizing of
+its own content.
 
-## Customize the default theme
+## Style the site with your own theme
 
-Oros includes Vite and Tailwind CSS. Set `theme: './theme.css'` in
-`oros.config.mjs` and create that file next to the config. Vite compiles
-it after the default styles into `oros.css`. Reference the built-in tokens
-to use Tailwind utilities without installing a plugin or adding a Vite config.
+Oros ships no default stylesheet and injects no CSS unless the site asks
+for it. Set `theme: './theme.css'` in `oros.config.mjs` and create that file
+next to the config. Oros compiles the entry with Vite and Tailwind CSS into
+`oros-theme.css` and links that file only on sites that declare `theme`.
+Omit `theme` to emit semantic, unstyled HTML, or use `stylesheet` for an
+existing CSS URL that needs no processing.
+
+A theme entry is ordinary CSS: import Tailwind, design tokens, or pure-CSS
+component libraries such as Basecoat. Use semantic custom properties for
+your palette and style the shell classes (`oros-layout`, `oros-pages`,
+`oros-outline`, `sample`, and so on) or your own header. Install any imported
+package in your project first.
 
 ```css
-@reference "oros-theme";
+@import "tailwindcss";
+@import "basecoat-css/sera";
 
-:root { --accent: light-dark(#3444cc, #a8b2ff) }
-article h2 { @apply text-accent tracking-tight }
+:root { --primary: #3844cc; }
+main a { @apply underline decoration-2 underline-offset-4; }
 ```
 
-Use `stylesheet` for an existing CSS URL that needs no processing.
 Dev watches the theme entry. Restart after editing imported CSS files.
 
 ## Use Doc Kit
@@ -221,7 +229,9 @@ uses the front matter `lede`, then the first paragraph or the title.
 
 Use `assets` for a static asset directory,
 `stylesheet` for your theme URL and `header` for trusted header markup.
-The default theme includes syntax highlighting and copy buttons.
+Oros emits highlighted code blocks by default and enhances them with copy
+controls at runtime; include `@openelement/oros/highlight.css` in your theme
+for Shiki token colors and style the `oros-*` classes in your theme.
 For a custom shell, use `createCodeHighlighter(languages)` from
 `@openelement/oros/highlight`. Await the result, call `render(code, language)`
 for loaded languages and call `dispose()` after the build.

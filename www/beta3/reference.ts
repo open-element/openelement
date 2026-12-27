@@ -1,11 +1,17 @@
 import ts from 'typescript';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OpenElementAdapter } from '@openelement/router/vite';
+import { alternateSitePath, isZhLang, sectionHref, type NavItem } from './navigation.ts';
+import { renderDocShell } from './site-html.ts';
 import { siteNavigation } from './site.ts';
 import { errorCodes as elementErrors } from '@openelement/element';
 import { errorCodes as routerErrors } from '@openelement/router';
+
+const root = fileURLToPath(new URL('./', import.meta.url));
+const HTML_PAGE = join(root, 'components/html-page.tsx');
+const ORIGIN = 'https://openelement.org';
 
 const entries = new Set([
   '@openelement/element',
@@ -113,6 +119,78 @@ function readReference(): EntryRecord[] {
   return records;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function moduleSpecifier(fromFile: string, toFile: string): string {
+  const path = relative(dirname(fromFile), toFile).split(sep).join('/');
+  return path.startsWith('.') ? path : './' + path;
+}
+
+function navGroups(lang: string): { group: string; items: NavItem[] }[] {
+  const groups = new Map<string, NavItem[]>();
+  for (const item of siteNavigation()[lang] ?? []) {
+    const list = groups.get(item.group) ?? [];
+    list.push({ group: item.group, label: item.label, href: item.href });
+    groups.set(item.group, list);
+  }
+  return [...groups].map(([group, items]) => ({ group, items }));
+}
+
+function referenceHtml(selected: EntryRecord[]): string {
+  return selected
+    .map(
+      ({ entry, symbols }) =>
+        '<section><h2>' +
+        escapeHtml(entry) +
+        '</h2>' +
+        (symbols.length
+          ? '<ul class="oe-reference-list">' +
+            symbols
+              .map(
+                (symbol) =>
+                  '<li><h3>' +
+                  escapeHtml(symbol.name) +
+                  '</h3><pre><code>' +
+                  escapeHtml(symbol.signature) +
+                  '</code></pre>' +
+                  (symbol.description ? '<p>' + escapeHtml(symbol.description) + '</p>' : '') +
+                  '</li>',
+              )
+              .join('') +
+            '</ul>'
+          : '<p>No public symbols are listed.</p>') +
+        '</section>',
+    )
+    .join('');
+}
+
+function writeModule(
+  moduleId: string,
+  data: Record<string, unknown>,
+  head: Record<string, unknown>,
+): Promise<void> {
+  const { body } = data as { body: string };
+  const source = [
+    "import { trustedHtml } from '@openelement/element';",
+    'import HtmlPage from ' + JSON.stringify(moduleSpecifier(moduleId, HTML_PAGE)) + ';',
+    'export const head = ' + JSON.stringify(head) + ';',
+    'export default function ReferencePage() {',
+    '  const props = { body: trustedHtml(' + JSON.stringify(body) + ') };',
+    '  return <HtmlPage {...props} />;',
+    '}',
+    '',
+  ].join('\n');
+  return readFile(moduleId, 'utf8')
+    .then((previous) => (previous === source ? undefined : writeFile(moduleId, source)))
+    .catch(() => writeFile(moduleId, source));
+}
+
 export function siteReference(): OpenElementAdapter {
   let entries: EntryRecord[] = [];
   return {
@@ -122,98 +200,70 @@ export function siteReference(): OpenElementAdapter {
       const dir = join(ctx.root, '.openElement/site-reference');
       await mkdir(dir, { recursive: true });
       const routes = [];
-      const navigation = siteNavigation();
       for (const lang of ['en', 'zh']) {
+        const groups = navGroups(lang);
         for (const name of ['element', 'router']) {
           const selected = entries.filter(
             ({ entry }) =>
               entry === '@openelement/' + name || entry.startsWith('@openelement/' + name + '/'),
           );
-          const content = selected
-            .map(
-              ({ entry, symbols }) =>
-                '<section><h2>{' +
-                JSON.stringify(entry) +
-                '}</h2><ul>' +
-                symbols
-                  .map(
-                    (symbol) =>
-                      '<li><h3>{' +
-                      JSON.stringify(symbol.name) +
-                      '}</h3><pre><code>{' +
-                      JSON.stringify(symbol.signature) +
-                      '}</code></pre><p>{' +
-                      JSON.stringify(symbol.description) +
-                      '}</p></li>',
-                  )
-                  .join('') +
-                '</ul></section>',
-            )
-            .join('');
           const title = name === 'element' ? 'Element' : 'Router';
-          const prefix = lang === 'zh' ? '/zh' : '';
-          const alternate = (lang === 'zh' ? '' : '/zh') + '/reference/' + name;
-          const groups = Map.groupBy(navigation[lang] ?? [], (item) => item.group);
-          const nav = [...groups]
-            .map(([group, items]) => {
-              const links = items
-                .map(
-                  (item) =>
-                    '<a href={' +
-                    JSON.stringify(item.href) +
-                    '}>{' +
-                    JSON.stringify(item.label) +
-                    '}</a>',
-                )
-                .join('');
-              const heading = '{' + JSON.stringify(group) + '}';
-              return group.startsWith('Beta 2')
-                ? '<details><summary>' + heading + '</summary>' + links + '</details>'
-                : '<section><h2>' + heading + '</h2>' + links + '</section>';
-            })
-            .join('');
-          const source = [
-            'export const head = ' + JSON.stringify({ title, lang }) + ';',
-            'export default function ReferencePage() { return <div class="site-shell"><header><a href="' +
-              (prefix || '/') +
-              '">OpenElement</a><a href={' +
-              JSON.stringify(alternate) +
-              '}>{' +
-              JSON.stringify(lang === 'zh' ? 'English' : '中文') +
-              '}</a><doc-search></doc-search></header><div class="site-grid"><nav aria-label="Documentation">' +
-              nav +
-              '</nav><main data-pagefind-body=""><h1>{' +
-              JSON.stringify(title) +
-              '}</h1>' +
-              content +
-              '</main></div></div>; }',
-          ].join('\n');
-          const file = join(dir, lang + '-' + name + '.tsx');
-          if ((await readFile(file, 'utf8').catch(() => '')) !== source)
-            await writeFile(file, source);
-          routes.push({
-            path: (lang === 'zh' ? '/zh' : '') + '/reference/' + name,
-            moduleId: file,
+          const path = (lang === 'zh' ? '/zh' : '') + '/reference/' + name;
+          const alternate = alternateSitePath(path);
+          const body = renderDocShell({
+            lang,
+            path,
+            alternate,
+            title,
+            sectionLabel: isZhLang(lang) ? '参考' : 'Reference',
+            sectionHref: sectionHref('/reference/element', lang),
+            navGroups: groups,
+            html: referenceHtml(selected),
           });
+          const data = { body };
+          const head = {
+            title,
+            lang,
+            description:
+              lang === 'zh'
+                ? `${title} 公开 API 参考，由当前源码生成的类型签名。`
+                : `${title} public API reference generated from the current source.`,
+            canonical: ORIGIN + path,
+            alternates: [{ href: ORIGIN + alternate, hreflang: lang === 'zh' ? 'en' : 'zh-CN' }],
+          };
+          const file = join(dir, lang + '-' + name + '.tsx');
+          await writeModule(file, data, head);
+          routes.push({ path, moduleId: file });
         }
-        const errorFile = join(dir, lang + '-errors.tsx');
-        const errorSource = [
-          'export const head = ' + JSON.stringify({ title: 'Error codes', lang }) + ';',
-          'export default function Errors() { return <main class="home" data-pagefind-body=""><h1>{' +
-            JSON.stringify(lang === 'zh' ? '错误代码' : 'Error codes') +
-            '}</h1><ul>' +
-            [...new Set([...elementErrors, ...routerErrors])]
-              .sort()
-              .map((code) => '<li><code>{' + JSON.stringify(code) + '}</code></li>')
-              .join('') +
-            '</ul></main>; }',
-        ].join('\n');
-        if ((await readFile(errorFile, 'utf8').catch(() => '')) !== errorSource)
-          await writeFile(errorFile, errorSource);
-        routes.push({
-          path: (lang === 'zh' ? '/zh' : '') + '/reference/errors',
-          moduleId: errorFile,
+        const title = lang === 'zh' ? '错误代码' : 'Error codes';
+        const path = (lang === 'zh' ? '/zh' : '') + '/reference/errors';
+        const alternate = alternateSitePath(path);
+        const codes = [...new Set([...elementErrors, ...routerErrors])].sort();
+        const body = renderDocShell({
+          lang,
+          path,
+          alternate,
+          title,
+          sectionLabel: isZhLang(lang) ? '参考' : 'Reference',
+          sectionHref: sectionHref('/reference/element', lang),
+          navGroups: groups,
+          html:
+            '<ul>' + codes.map((code) => '<li><code>' + code + '</code></li>').join('') + '</ul>',
         });
+        const data = { body };
+        const head = {
+          title,
+          lang,
+          description:
+            lang === 'zh'
+              ? 'openElement 构建与运行时错误代码清单。'
+              : 'The openElement build and runtime error code reference.',
+          canonical: ORIGIN + path,
+          alternates: [{ href: ORIGIN + alternate, hreflang: lang === 'zh' ? 'en' : 'zh-CN' }],
+        };
+        const errorFile = join(dir, lang + '-errors.tsx');
+        await writeModule(errorFile, data, head);
+        routes.push({ path, moduleId: errorFile });
       }
       return routes;
     },

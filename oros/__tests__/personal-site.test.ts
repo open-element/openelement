@@ -109,6 +109,12 @@ test('personal-site primitives: drafts, post/list layouts, nav, RSS feed, and OG
     const newerHtml = await readFile(join(outDir, 'posts/newer.html'), 'utf8');
     const rss = await readFile(join(outDir, 'rss.xml'), 'utf8');
 
+    // No default theme: a site without `theme` gets no stylesheet link or asset.
+    expect(existsSync(join(outDir, 'oros.css'))).toBe(false);
+    expect(existsSync(join(outDir, 'oros-theme.css'))).toBe(false);
+    expect(indexHtml).not.toContain('rel="stylesheet"');
+    expect(newerHtml).not.toContain('rel="stylesheet"');
+
     // Top nav + RSS discovery link + reverse-chronological list layout.
     expect(indexHtml).toContain('class="oros-nav"');
     expect(indexHtml).toContain('type="application/rss+xml"');

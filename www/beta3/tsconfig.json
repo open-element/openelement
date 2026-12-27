@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@openelement/element",
+    "types": ["node", "@openelement/element/css-modules"]
+  },
+  "include": ["**/*.ts", "**/*.tsx", ".openElement/beta3-ledger.ts"],
+  "exclude": ["dist", "dist-public", "node_modules", ".openElement/oros", ".openElement/site-docs", ".openElement/site-reference"]
+}

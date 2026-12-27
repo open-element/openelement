@@ -61,8 +61,8 @@ The two sites import published package exports. Neither site imports the
 package source or runs its build scripts.
 
 - `src/content/` adapts Doc Kit sections, MDX and Markdoc into documents.
-- `src/renderer/` renders articles and the Element shell. The default Tailwind
-  theme lives in `src/theme/`.
+- `src/renderer/` renders articles and the Element shell. The site owns its CSS
+  entry; `src/theme/` ships only the `highlight.css` contract and build copies.
 - `src/client/` enhances the static HTML. It shares URL rules with the
   renderer through `src/paths.ts`.
 - `scripts/build.js` generates JavaScript and declarations in `dist/`.
@@ -72,25 +72,23 @@ Doc Kit Core supplies metadata. Element renders the TSX shell and API pages
 as HTML. Router enhances compatible chapter links after the page loads.
 Pagefind indexes the generated pages and supplies its search UI.
 Vite bundles the Router client at package time. At site build time Vite and
-the Tailwind plugin compile the default theme and optional site CSS in memory.
+the Tailwind plugin compile only the declared site `theme` entry in memory;
+sites without a theme receive no stylesheet.
 Oros checks file ownership before writing output. Only the static files ship
 to readers. The CLI uses Vite for dev and preview.
 
 ## Production site consumers
 
-Both site manifests depend on the registry version of `@openelement/oros`.
-The workspace lockfile pins the last published archive. After publication,
-update both sites together:
+Both site manifests consume `@openelement/oros` through workspace links in this
+repository. Build the package before the two sites:
 
 ```sh
-pnpm --filter @openelement/www --filter @openelement/oros-site update @openelement/oros
-pnpm --frozen-lockfile install
+pnpm --dir oros run build
 pnpm --dir oros-site run build
 pnpm --dir www run build
 ```
 
-Check both lockfile importers against the published version and integrity.
-Reject a workspace link. The reader site's header uses the repository's
-Element compiler at build time. The installed Oros package supplies the
-site generator. Deploy `oros-site/dist` and `www/dist-public` only after
+The Oros site's header is a plain build-time JavaScript module; no compiler is
+required. The linked Oros package supplies the site generator. Deploy
+`oros-site/dist` and `www/dist-public` only after
 checking both production outputs. Never deploy an unpublished rehearsal.

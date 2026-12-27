@@ -1,64 +1,87 @@
 ---
 name: Oros by openElement
-description: A Starlight-inspired layout for the bilingual Oros manual.
+description: A Basecoat Sera documentation shell for the bilingual Oros manual.
 colors:
-  paper: "#ffffff"
-  ink: "#191b24"
-  prose: "#343743"
-  muted: "#585e70"
-  code: "#f7f8fc"
-  accent: "#3845cf"
-  key: "#404fe2"
-  line: "#e1e4ed"
+  background: "#ffffff / #111219"
+  foreground: "#191b24 / #f7f8fc"
+  muted-foreground: "#585e70 / #aeb3c5"
+  primary: "#404fe2 / #a8b2ff"
+  accent: "#eef0ff / #252a48"
+  border: "#e1e4ed / #303340"
+  card: "#ffffff / #181a23"
 typography:
   brand:
-    fontSize: "1.44rem"
-  narrowBrand:
-    fontSize: "1.24rem"
+    fontSize: "1.0625rem"
   display:
     fontFamily: "Inter Variable, system-ui, sans-serif"
-    fontSize: "2.7rem"
-    fontWeight: 660
-    lineHeight: 1.12
-    letterSpacing: "-0.03em"
+    fontSize: "clamp(4rem, 9vw, 7.25rem)"
+    fontWeight: 680
+    lineHeight: 0.88
+    letterSpacing: "-0.055em"
+  heading:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontWeight: 650
+    letterSpacing: "-0.035em"
   body:
     fontFamily: "Inter Variable, system-ui, sans-serif"
     fontSize: "1rem"
-    lineHeight: 1.7
+    lineHeight: 1.75
   chapter:
-    fontSize: "1.88rem"
+    fontSize: "1.85rem"
   subsection:
-    fontSize: "1.35rem"
-  lead:
-    fontSize: "1.08rem"
+    fontSize: "1.175rem"
   navigation:
-    fontSize: "0.9rem"
-  attribution:
-    fontSize: "0.8rem"
+    fontSize: "0.8125rem"
   caption:
-    fontSize: "0.75rem"
-  mobileTitle:
-    fontSize: "2rem"
-  mobileChapter:
-    fontSize: "1.55rem"
+    fontSize: "0.6875rem"
   code:
     fontFamily: "JetBrains Mono Variable, monospace"
-    fontSize: "0.875rem"
-    lineHeight: 1.65
+    fontSize: "0.8125rem"
+    lineHeight: 1.7
 ---
 
 ## Overview
 
-Use [Starlight’s documentation](https://starlight.astro.build/getting-started/) as a reference for navigation density, search placement and the reading column. Retain the openElement aperture and family typography. The package owns the layout in oros.css. The site adds fonts, identity and header actions in public/theme.css.
+The site is the reference build of Oros: a 0-JS reading surface for the
+bilingual manual, wrapped in one four-file theme chain. `theme.css` imports
+Tailwind CSS v4, Basecoat's pure-CSS Sera style, the Oros prose layer,
+`@openelement/oros/highlight.css` through a local shim, and the Oros semantic
+tokens. No Basecoat JavaScript and no Lit runtime ship with the docs.
+
+Use [Starlight’s documentation](https://starlight.astro.build/getting-started/)
+as a reference for navigation density, search placement and the reading column.
+Retain the openElement aperture and family typography. Oros owns the semantic
+shell classes (`oros-layout`, `oros-pages`, `oros-outline`, `sample`,
+`heading-anchor`, `oros-copy`); the site owns the theme and the custom header.
 
 ## Colors and type
 
-Reserve indigo for the brand mark, links, focus and active navigation. White and dark ink surfaces separate reading from the cooler masthead and code captions. Keep the reader’s system preference until they make an explicit choice. Inter Variable carries the Latin body with native Chinese fallbacks. Use JetBrains Mono Variable for code. Ship both licenses.
+Basecoat semantic tokens (`--background`, `--foreground`, `--primary`,
+`--muted`, `--border`, `--ring`, `--accent`, `--sidebar-*`) are the only color
+vocabulary. `oe-tokens.css` maps the Oros palette onto them with `light-dark()`
+so the system preference works before JavaScript runs; `preference.js` mirrors
+the choice onto `data-theme` and Basecoat’s `html.dark` class. Indigo is
+reserved for the brand mark, links, focus and active navigation. White and
+dark ink surfaces separate reading from the cooler masthead and sidebar. Inter
+Variable carries Latin body copy with native Chinese fallbacks; JetBrains Mono
+Variable carries code, captions and micro-labels. Ship both licenses.
 
 ## Layout
 
-Keep the search trigger in the 64px header. The chapter rail occupies 15 to 19rem. Allow the middle column up to 53rem including its gutters. Below 70rem place the outline above the article. Below 50rem use two native disclosures for navigation and a magnifier for search. Narrow examples wrap without changing clipboard text.
+Keep the search trigger in the 64px header. The chapter rail occupies 15 to
+19rem, the reading column up to 53rem including its gutters, and the outline
+16rem on wide screens. Below 70rem place the outline above the article. Below
+50rem use native disclosures for chapter navigation and search collapses to an
+icon. Narrow examples wrap without changing clipboard text.
 
 ## Components
 
-A solid fill marks the selected chapter. A stronger accent marks the active section. Search opens a native modal with chapter shortcuts and lazy section results. Support Control or Command with K, arrow keys, Enter and Escape. The compact example caption identifies the language and carries a copy icon and localized feedback. Without JavaScript, keep all reading and navigation controls available and omit script-only actions.
+The shell is intentionally square and editorial: Sera's zero radius, hairline
+rules, uppercase mono captions and numbered home features. A solid primary fill
+marks the selected chapter; an accent rule and color mark the active section.
+Buttons, badges and compact controls use Basecoat's `.btn` / `.badge` classes
+and `data-variant` / `data-size` attributes in `header.js`. Search opens
+Pagefind's native modal with token variables mapped onto Basecoat semantics.
+The compact example caption identifies the language and carries a copy icon and
+localized feedback. Without JavaScript, keep all reading and navigation controls
+available and omit script-only actions.

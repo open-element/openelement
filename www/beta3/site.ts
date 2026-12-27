@@ -9,7 +9,11 @@ const labels = {
 };
 type Group = keyof typeof labels.en;
 
-function classification(path: string): { group: Group; destination: string; archived: boolean } {
+export function classifySitePath(path: string): {
+  group: Group;
+  destination: string;
+  archived: boolean;
+} {
   const slug = path.replace(/\.zh$/, '').replace(/^\//, '');
   const first = slug.split('/')[0];
   const groups: Record<string, Group> = {
@@ -25,7 +29,7 @@ function classification(path: string): { group: Group; destination: string; arch
 }
 
 export function mapSitePath(path: string, lang: string): string {
-  return (lang === 'zh' ? '/zh' : '') + '/' + classification(path).destination;
+  return (lang === 'zh' ? '/zh' : '') + '/' + classifySitePath(path).destination;
 }
 
 function walk(directory: string): string[] {
@@ -48,7 +52,7 @@ export function siteNavigation() {
     for (const file of walk(directory).sort()) {
       const lang = file.endsWith('.zh.md') ? 'zh' : 'en';
       const path = '/' + relative(directory, file).split(sep).join('/').replace(/\.md$/, '');
-      const { group } = classification(path);
+      const { group } = classifySitePath(path);
       const source = readFileSync(file, 'utf8');
       const title = /^title:\s*['"]?(.+?)['"]?\s*$/m.exec(source)?.[1] ?? file;
       result[lang]!.push({

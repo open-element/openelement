@@ -1,21 +1,5 @@
-import { compileServerComponentModule } from '@openelement/compiler';
 import oros from '@openelement/oros/package.json' with { type: 'json' };
-import { runnerImport } from 'vite';
-
-const {
-  module: { header },
-} = await runnerImport('./header.tsx', {
-  configFile: false,
-  plugins: [
-    {
-      name: 'site-header',
-      enforce: 'pre',
-      transform(source, id) {
-        if (id.endsWith('/header.tsx')) return compileServerComponentModule(source, id).code;
-      },
-    },
-  ],
-});
+import { header } from './header.js';
 
 const assetFiles = {};
 for (const family of ['inter', 'jetbrains-mono']) {

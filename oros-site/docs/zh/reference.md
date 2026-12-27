@@ -21,7 +21,7 @@ translationKey: reference
 | `title` | 页面布局共用的站点名称。 |
 | `origin` | 用于生成规范链接的站点源地址，需包含协议。 |
 | `assets` | 静态资源目录，其中的文件会复制到输出目录。 |
-| `theme` | 本地 CSS 文件，Vite 和 Tailwind 会将它与默认主题一起编译。 |
+| `theme` | 本地 CSS 入口，由 Vite 和 Tailwind 编译为 `oros-theme.css`。省略时页面不链接任何样式表。 |
 | `stylesheet` | 页面加载的样式表 URL。 |
 | `scripts` | 按顺序加载的本地脚本路径数组，例如 `['/library/theme.js']`。把文件放在资源目录里，路径要包含 `base`。 |
 | `header` | 接收 `lang`、`title` 和 `href` 并返回 HTML 的可信函数。 |
@@ -97,7 +97,7 @@ for (const { path, outline } of articles) {
 自定义布局时，从 `@openelement/oros/highlight` 导入 `createCodeHighlighter`。
 在一次构建中复用 `const painter = await createCodeHighlighter(['html', 'ts'])`。
 对已加载的语言调用 `painter.render(code, 'html')`，结束后调用 `painter.dispose()`。
-在布局中引入 `@openelement/oros/highlight.css`。第二个参数可设置分词超时毫秒数。
+在主题中引入 `@openelement/oros/highlight.css`。第二个参数可设置分词超时毫秒数。
 外部内容请保留默认值。仅对可信代码片段使用零来取消超时限制。
 
 ## indexSite

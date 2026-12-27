@@ -4,7 +4,7 @@ import { checkOutput, emit } from '../output.js';
 import { escapeAttr, trustedHtml, wrapInDocument } from '@openelement/element/html';
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { checkBase, cleanPath } from '../paths.js';
 import { siteLocale } from './locale.js';
 import { searchFiles } from '../search.js';
@@ -32,6 +32,8 @@ import {
   Neighbors,
   Heading,
 } from './shell.js';
+
+const THEME_ASSET = 'oros-theme.css';
 
 function canonicalUrl({ origin, cleanCanonicalUrls }, href) {
   return origin + (cleanCanonicalUrls ? cleanPath(href) : href);
@@ -89,7 +91,8 @@ function render(page, index, options, locale, datedPosts) {
         label: new Intl.DisplayNames([item.lang], { type: 'language' }).of(item.lang),
       }),
     );
-  const links = [{ rel: 'stylesheet', href: base + 'oros.css' }];
+  // A site theme is opt-in: without `theme`, Oros emits no stylesheet at all.
+  const links = options.theme ? [{ rel: 'stylesheet', href: base + THEME_ASSET }] : [];
   if (options.icon) links.push({ rel: 'icon', href: options.icon });
   if (stylesheet) links.push({ rel: 'stylesheet', href: stylesheet });
   const scripts = [
@@ -268,14 +271,14 @@ function render(page, index, options, locale, datedPosts) {
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
 }
 
-// Keep Vite in memory so the same ownership checks protect every emitted file.
+// Compile only the site-declared theme entry. Oros ships no default stylesheet.
 async function buildTheme({ base = '/', theme }) {
   const [{ build }, { default: tailwind }] = await Promise.all([
     import('vite'),
     import('@tailwindcss/vite'),
   ]);
-  const entry = join(import.meta.dirname, '../theme/oros.css');
-  const input = theme ? { base: entry, theme } : { base: entry };
+  const name = 'oros-theme';
+  const input = { [name]: resolve(theme) };
   const { output } = await build({
     base,
     configFile: false,
@@ -283,7 +286,6 @@ async function buildTheme({ base = '/', theme }) {
     envDir: false,
     logLevel: 'error',
     plugins: [tailwind()],
-    resolve: { alias: { 'oros-theme': entry } },
     build: {
       write: false,
       cssTarget: 'esnext',
@@ -291,13 +293,9 @@ async function buildTheme({ base = '/', theme }) {
       rolldownOptions: { input, output: { assetFileNames: '[name][extname]' } },
     },
   });
-  return Object.keys(input)
-    .map((name) => {
-      const css = output.find((file) => file.type === 'asset' && file.fileName === name + '.css');
-      if (!css) throw Error('Oros: Vite produced no CSS for ' + name);
-      return css.source;
-    })
-    .join('\n');
+  const css = output.find((file) => file.type === 'asset' && file.fileName === name + '.css');
+  if (!css) throw Error('Oros: Vite produced no CSS for theme ' + theme);
+  return css.source;
 }
 
 export async function writeSite(articles, options) {
@@ -308,12 +306,15 @@ export async function writeSite(articles, options) {
     assets,
     search,
     stylesheet,
+    theme,
     scripts = [],
     islands: rawIslands = [],
     feed = false,
     drafts = false,
   } = options;
   checkBase(base);
+  if (theme !== undefined && (typeof theme !== 'string' || !theme))
+    throw Error('Oros: theme must be a path to a local CSS file');
   const islands = validateIslands(rawIslands, base);
   const feedConfig = feed
     ? {
@@ -433,13 +434,13 @@ export async function writeSite(articles, options) {
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
   files.set('oros.js', await asset('../oros.js'));
-  files.set('oros.css', await buildTheme(options));
+  if (theme) files.set(THEME_ASSET, await buildTheme({ base, theme }));
   const pendingScripts = new Set(scripts);
   async function addAsset(name, source) {
     if (
       files.has(name) ||
       name === state ||
-      /^(?:oros\.css$|pagefind(?:\/|$)|agent-docs(?:\/|\.json$))/.test(name) ||
+      /^(?:oros-theme\.css$|pagefind(?:\/|$)|agent-docs(?:\/|\.json$))/.test(name) ||
       name.split('/').includes('..')
     )
       throw Error('Oros: conflicting asset ' + name);

@@ -1,0 +1,139 @@
+/*
+ * openElement design tokens.
+ *
+ * One palette serves the document, the Basecoat components, the DSD shadow
+ * tree and the Lit shadow lane: every surface reads the same `:root` custom
+ * properties (Basecoat tokens are inherited across shadow boundaries), and
+ * `.dark` mirrors every value. `preference.js` writes the class before first
+ * paint; the media query keeps no-JS system-dark readers in the same palette.
+ */
+@theme inline {
+  --font-sans:
+    "Inter", "Inter Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui,
+    sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    monospace;
+  --color-brand: var(--oe-brand);
+  --color-brand-soft: var(--oe-brand-soft);
+  --color-code: var(--oe-code-bg);
+  --color-ok: var(--oe-ok);
+  --color-warn: var(--oe-warn);
+}
+
+:root {
+  color-scheme: light;
+  --radius: 0.75rem;
+
+  --background: oklch(0.985 0.004 270);
+  --foreground: oklch(0.19 0.02 270);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.19 0.02 270);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.19 0.02 270);
+  --primary: oklch(0.47 0.21 268);
+  --primary-foreground: oklch(0.99 0.002 270);
+  --secondary: oklch(0.955 0.01 270);
+  --secondary-foreground: oklch(0.24 0.02 270);
+  --muted: oklch(0.955 0.008 270);
+  --muted-foreground: oklch(0.48 0.02 270);
+  --accent: oklch(0.94 0.02 270);
+  --accent-foreground: oklch(0.24 0.02 270);
+  --destructive: oklch(0.58 0.22 25);
+  --border: oklch(0.9 0.012 270);
+  --input: oklch(0.88 0.012 270);
+  --ring: oklch(0.55 0.2 268);
+
+  --oe-brand: oklch(0.47 0.21 268);
+  --oe-brand-soft: oklch(0.945 0.025 268);
+  --oe-code-bg: oklch(0.965 0.008 270);
+  --oe-ok: oklch(0.55 0.16 150);
+  --oe-warn: oklch(0.66 0.16 75);
+  --oe-grid-line: oklch(0.9 0.012 270);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: oklch(0.15 0.015 270);
+  --foreground: oklch(0.96 0.005 270);
+  --card: oklch(0.195 0.017 270);
+  --card-foreground: oklch(0.96 0.005 270);
+  --popover: oklch(0.195 0.017 270);
+  --popover-foreground: oklch(0.96 0.005 270);
+  --primary: oklch(0.78 0.13 268);
+  --primary-foreground: oklch(0.18 0.03 268);
+  --secondary: oklch(0.26 0.02 270);
+  --secondary-foreground: oklch(0.96 0.005 270);
+  --muted: oklch(0.24 0.018 270);
+  --muted-foreground: oklch(0.74 0.015 270);
+  --accent: oklch(0.3 0.025 270);
+  --accent-foreground: oklch(0.96 0.005 270);
+  --destructive: oklch(0.7 0.17 25);
+  --border: oklch(0.3 0.02 270);
+  --input: oklch(0.34 0.02 270);
+  --ring: oklch(0.72 0.14 268);
+
+  --oe-brand: oklch(0.78 0.13 268);
+  --oe-brand-soft: oklch(0.25 0.04 268);
+  --oe-code-bg: oklch(0.17 0.017 270);
+  --oe-ok: oklch(0.72 0.14 150);
+  --oe-warn: oklch(0.78 0.14 75);
+  --oe-grid-line: oklch(0.3 0.02 270);
+}
+
+/* No-JS fallback: follow the system when no explicit preference was written. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --background: oklch(0.15 0.015 270);
+    --foreground: oklch(0.96 0.005 270);
+    --card: oklch(0.195 0.017 270);
+    --card-foreground: oklch(0.96 0.005 270);
+    --popover: oklch(0.195 0.017 270);
+    --popover-foreground: oklch(0.96 0.005 270);
+    --primary: oklch(0.78 0.13 268);
+    --primary-foreground: oklch(0.18 0.03 268);
+    --secondary: oklch(0.26 0.02 270);
+    --secondary-foreground: oklch(0.96 0.005 270);
+    --muted: oklch(0.24 0.018 270);
+    --muted-foreground: oklch(0.74 0.015 270);
+    --accent: oklch(0.3 0.025 270);
+    --accent-foreground: oklch(0.96 0.005 270);
+    --destructive: oklch(0.7 0.17 25);
+    --border: oklch(0.3 0.02 270);
+    --input: oklch(0.34 0.02 270);
+    --ring: oklch(0.72 0.14 268);
+
+    --oe-brand: oklch(0.78 0.13 268);
+    --oe-brand-soft: oklch(0.25 0.04 268);
+    --oe-code-bg: oklch(0.17 0.017 270);
+    --oe-ok: oklch(0.72 0.14 150);
+    --oe-warn: oklch(0.78 0.14 75);
+    --oe-grid-line: oklch(0.3 0.02 270);
+  }
+}
+
+/* Chinese typography: taller leading, looser CJK tracking, calmer headings. */
+:root:lang(zh) {
+  --oe-cjk: 1;
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+
+  p,
+  li,
+  dd {
+    line-height: 1.85;
+  }
+}
+
+:root:lang(zh) .docs-prose :is(h2, h3, h4) {
+  letter-spacing: 0;
+}

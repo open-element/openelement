@@ -1,41 +1,43 @@
-import componentExample from '../examples/counter.tsx?raw';
-import routeExample from '../examples/route.tsx?raw';
-import { homepageMetrics } from '../.openElement/beta3-ledger.ts';
+import { trustedHtml } from '@openelement/element';
+import HomePage from '../components/home-page.tsx';
+import '../components/oe-hero-island.tsx';
+import '../components/oe-xray-tabs.tsx';
+import '../components/oe-quote-lane.tsx';
+import '../components/oe-lit-quote.ts';
+import { siteMetrics } from '../.openElement/beta3-ledger.ts';
+import { renderLitQuote } from '../lit/quote-widget-ssr.ts';
+import { chromeFooterHtml, chromeHeaderHtml } from '../site-html.ts';
+import {
+  INTEROP_CODE,
+  renderIslandJsHtml,
+  renderLaneCostHtml,
+  renderSnapshotHtml,
+} from '../site-metrics-format.ts';
 
-export const head = { title: 'OpenElement', lang: 'zh' };
+export const head = {
+  title: 'OpenElement — 顺应浏览器而建',
+  lang: 'zh',
+  description: '顺应浏览器而建。默认输出 0-JS HTML，仅在交互处编译为原生 Custom Element。',
+  canonical: 'https://openelement.org/zh',
+  alternates: [{ href: 'https://openelement.org/', hreflang: 'en' }],
+};
 
 export default function Home() {
-  const componentSource = componentExample;
-  const routeSource = routeExample;
-  const metrics = `Pages: ${homepageMetrics.pages} · Initial JavaScript: ${homepageMetrics.javascriptBytes} B (${homepageMetrics.gzipBytes} B gzip)`;
-  return (
-    <div>
-      <header>
-        <a href='/'>OpenElement</a>
-        <a href='/'>English</a>
-        <doc-search />
-      </header>
-      <main class='home' data-pagefind-body=''>
-        <h1>构建原生 Web 组件应用</h1>
-        <p>从静态页面开始，按需加入响应式组件和服务端路由。</p>
-        <p>
-          <a href='/zh/start/getting-started'>快速开始</a>
-        </p>
-        <section class='tabs' aria-label='Code examples'>
-          <h2>代码示例</h2>
-          <input type='radio' name='example' id='tab-component' checked />
-          <label for='tab-component'>组件</label>
-          <input type='radio' name='example' id='tab-route' />
-          <label for='tab-route'>路由</label>
-          <pre class='example component'>
-            <code>{componentSource}</code>
-          </pre>
-          <pre class='example route'>
-            <code>{routeSource}</code>
-          </pre>
-        </section>
-        <p>{metrics}</p>
-      </main>
-    </div>
-  );
+  const metrics = siteMetrics;
+  const props = {
+    lang: 'zh',
+    headerHtml: trustedHtml(chromeHeaderHtml('zh', '/zh')),
+    footerHtml: trustedHtml(chromeFooterHtml('zh')),
+    pages: metrics.homepage.pages,
+    jsBytes: metrics.homepageZh.javascriptBytes,
+    jsGzip: metrics.homepageZh.gzipBytes,
+    heroHostHtml: metrics.hero.zh.hostHtml,
+    heroDsdHtml: metrics.hero.zh.dsdHtml,
+    islandJsHtml: trustedHtml(renderIslandJsHtml(metrics, 'zh')),
+    laneCostHtml: trustedHtml(renderLaneCostHtml(metrics, 'zh')),
+    snapshotHtml: trustedHtml(renderSnapshotHtml(metrics, 'zh', metrics.hero.zh)),
+    litHtml: renderLitQuote({ quantity: 3, price: 24, lang: 'zh' }),
+    interopCode: INTEROP_CODE,
+  };
+  return <HomePage {...props} />;
 }

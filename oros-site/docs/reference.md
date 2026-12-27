@@ -21,7 +21,7 @@ Choose a package subpath for the work your build performs. Use `@openelement/oro
 | `title` | Site name for the shared page layout. |
 | `origin` | Absolute site origin for canonical links. |
 | `assets` | Directory whose contents are copied to the output. |
-| `theme` | Local CSS file compiled with the default theme by Vite and Tailwind. |
+| `theme` | Local CSS entry compiled by Vite and Tailwind into `oros-theme.css`. Omit it and no stylesheet is linked. |
 | `stylesheet` | URL of the stylesheet to load. |
 | `scripts` | Ordered local scripts such as `['/library/theme.js']`. Put the files in the assets directory and include `base` in each URL. |
 | `header` | Trusted function receiving `lang`, `title` and `href` and returning HTML. |
@@ -97,7 +97,7 @@ A `highlight(code, language, escapedBlock)` callback can return highlighted HTML
 For a custom shell, import `createCodeHighlighter` from `@openelement/oros/highlight`.
 Use `const painter = await createCodeHighlighter(['html', 'ts'])` once per build.
 Call `painter.render(code, 'html')` for a loaded language and `painter.dispose()`
-when finished. Include `@openelement/oros/highlight.css` in the shell.
+when finished. Include `@openelement/oros/highlight.css` in your theme.
 The optional second argument sets the tokenization timeout in milliseconds.
 Keep the default for external input. Zero removes the timeout for trusted snippets.
 

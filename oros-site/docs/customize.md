@@ -30,19 +30,27 @@ If your own router writes more pages after Oros runs, leave search off during th
 
 Add `layout: home` between the two `---` lines at the top of `docs/index.md`. This hides the sidebar, outline and previous and next links. Write `[Read the guide](./guide.md)` in the body so readers can enter the tutorial. Repeat for each language’s `index.md`.
 
-## Customize the default theme
+## Bring your own theme
 
-Oros includes Vite and Tailwind CSS. Create `theme.css` next to `oros.config.mjs`. Reference the default theme to use its colors and spacing. Try a thicker underline with more space below each link.
+Oros ships no default CSS. Create `theme.css` next to `oros.config.mjs` and declare it in the config. Oros compiles that entry with Vite and Tailwind CSS into `dist/oros-theme.css` and links it on every page. Without `theme`, the HTML is unstyled; use `stylesheet` for a ready-made CSS URL instead.
+
+A theme entry is ordinary CSS. Import Tailwind and a pure-CSS component library such as Basecoat, then set semantic tokens or style the shell classes (`oros-layout`, `oros-pages`, `oros-outline`, `sample`). Install any imported package in your project first.
 
 ```css
-@reference "oros-theme";
+@import "tailwindcss";
+@import "basecoat-css/sera";
 
-main a {
-  @apply decoration-2 underline-offset-4;
+:root {
+  --primary: #3844cc;
+}
+
+.oros-pages a[aria-current] {
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 ```
 
-Set the theme entry and choose a site name for each language.
+Set the theme entry, choose a site name for each language and return a header as HTML.
 
 ```js
 export default {
@@ -53,6 +61,6 @@ export default {
 };
 ```
 
-Restart the dev server. Edit and save `theme.css` to see the links change. Vite compiles the styles into `dist/oros.css`. For an existing stylesheet, set `stylesheet` to its URL. The header returns HTML, so escape any external text you insert.
+Restart the dev server after editing the config. Edit and save `theme.css` to see the compiled styles change. For an existing stylesheet, set `stylesheet` to its URL. The header returns HTML, so escape any external text you insert.
 
-See [this site’s configuration](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js) for a custom header and local fonts. Ready to [deploy](./deploy.md)?
+See [this site’s configuration](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js) for a custom header, local fonts and a Tailwind + Basecoat theme. Ready to [deploy](./deploy.md)?
