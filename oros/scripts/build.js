@@ -1,4 +1,4 @@
-import { compileServerComponentModule } from '@openelement/compiler';
+import { compileServerComponentIfAdmitted } from '@openelement/element/vite';
 import { execFileSync } from 'node:child_process';
 import { cp, rm, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,9 @@ const product = join(import.meta.dirname, '..');
 async function compile(name) {
   const file = name + '.tsx';
   const source = await readFile(join(product, 'src/renderer', file), 'utf8');
-  const { code } = compileServerComponentModule(source, file);
+  const compiled = compileServerComponentIfAdmitted(source, file);
+  if (compiled === null) throw new Error(`Oros: ${file} is not an admitted server component`);
+  const { code } = compiled;
   return (await transformWithOxc(code, name + '.ts')).code.replaceAll(
     '@openelement/element/internal/server',
     '@openelement/element/html',

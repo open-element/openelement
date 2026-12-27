@@ -322,9 +322,6 @@ importers:
         specifier: '>=8.1.7'
         version: 8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
     devDependencies:
-      '@openelement/compiler':
-        specifier: workspace:*
-        version: link:../packages/compiler
       '@openelement/router':
         specifier: workspace:*
         version: link:../packages/router

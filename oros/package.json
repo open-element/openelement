@@ -63,7 +63,6 @@
     "prepare": "node scripts/build.js"
   },
   "devDependencies": {
-    "@openelement/compiler": "workspace:*",
     "@openelement/router": "workspace:*",
     "typescript": ">=6.0.3",
     "@types/node": ">=24"
