@@ -14,11 +14,11 @@
  * Uses Node 24+ type stripping and only reads the served tree.
  *
  * Usage:
- *   node www/e2e/static-server.ts --port 4174 --dir www/dist
+ *   node e2e/static-server.ts --port 4174 --dir dist-public
  */
 
 import process from 'node:process';
-import { findPort, serveStatic } from '../../tools/lib/static-server.ts';
+import { findPort, serveStatic } from '../../../tools/lib/static-server.ts';
 
 // --key takes the next argv element verbatim (a value that itself starts
 // with `--` also registers as a key, and the last occurrence wins) — the

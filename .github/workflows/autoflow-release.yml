@@ -143,7 +143,6 @@ jobs:
       - name: Run deterministic release gate phases
         run: |
           node tools/repo/gate.ts --descriptor release --phase release-line
-          node tools/repo/gate.ts --descriptor release --phase generated-surfaces
           node tools/repo/gate.ts --descriptor release --phase boundaries
 
   release:

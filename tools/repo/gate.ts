@@ -108,7 +108,6 @@ type GateDescriptor = Readonly<Record<string, readonly string[]>>;
 const TRACKED_CHECKS = [
   '@openelement/ui#ui-manifest:check',
   '@openelement/ui#ui-cem:check',
-  'tools/repo/generate-theme-init.ts --check',
 ] as const;
 
 const routerFixtures = [
@@ -127,7 +126,6 @@ const elementBrowsers = '@openelement/element#browser:gate:full';
 
 const RELEASE = {
   'release-line': [...TRACKED_CHECKS, 'tools/repo/check-release-consistency.ts', 'site:build'],
-  'generated-surfaces': ['@openelement/www#check:content-data'],
   boundaries: [
     '@openelement/tools-repo#typecheck',
     '@openelement/www#typecheck',
@@ -143,7 +141,7 @@ const RELEASE = {
 } as const satisfies GateDescriptor;
 
 const SOURCE = {
-  generated: [...TRACKED_CHECKS, '@openelement/www#generate:content'],
+  generated: [...TRACKED_CHECKS],
   'types-and-tests': [
     '@openelement/www#typecheck',
     '@openelement/tools-repo#typecheck',
@@ -161,7 +159,6 @@ const SOURCE = {
 const COVERED_BEFORE_SOURCE = new Set<string>([
   ...TRACKED_CHECKS,
   '@openelement/tools-repo#lint:markdown',
-  '@openelement/www#generate:content',
   '@openelement/element#test',
   '@openelement/router#test',
 ]);

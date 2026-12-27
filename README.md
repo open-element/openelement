@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./www/public/favicon.svg" alt="openElement logo" width="64" height="64" />
+  <img src="./www/beta3/public/favicon.svg" alt="openElement logo" width="64" height="64" />
 </p>
 
 <h1 align="center">openElement</h1>
@@ -103,18 +103,10 @@ versions from this line.
 
 ## Measured on `openelement.org`
 
-The [official documentation site](./www) dogfoods all rendering tiers together (0-JS Router + Oros pages, Lit T0 islands, Web Awesome T2 DSD SSR components with external CSS, and Element T3 islands).
+The [official documentation site](./www) is built by the Beta 3 site implementation in [`www/beta3`](./www/beta3): Router + Oros content, Tailwind v4 and CSS-only Basecoat, compiled Element islands, and an opt-in Lit DSD SSR lane.
 
-Measured on the `1.0.0-beta.2` build under **Mobile 4G (4 Mbps / 150 ms RTT) + 4x CPU throttle**, cold cache, median of 3 runs ([`www/e2e/perf-baseline.json`](./www/e2e/perf-baseline.json)):
+Every production build measures the homepage's shipped JavaScript, island chunks and lane closures into `oe-site-metrics.json`, then fails closed if the two build passes disagree. Reproduce it with `pnpm exec vp run site:build`; the measurement lives in [`www/beta3/site-metrics.ts`](./www/beta3/site-metrics.ts) and the build driver in [`www/beta3/build.mjs`](./www/beta3/build.mjs).
 
-| Route | LCP | CLS | INP |
-| --- | --- | --- | --- |
-| `/` (Home + live island) | `1,068 ms` | `0.0028` | `112 ms` |
-| `/reference` (Package overview) | `1,048 ms` | `0` | `120 ms` |
-| `/guide/core-concepts` (Docs) | `1,084 ms` | `0` | `112 ms` |
-| `/changelog` | `1,044 ms` | `0` | `104 ms` |
-
-- Shared minified Shadow DSD component stylesheet: **18.5 KB** (strict-CSP friendly, zero inline `<style>` required).
 - For micro-benchmarking reactive DOM updates on your own machine, run the [1,000-row keyed Chromium benchmark](./benchmarks/keyed/README.md).
 
 ## How It Compares

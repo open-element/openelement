@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./www/public/favicon.svg" alt="openElement 标志" width="64" height="64" />
+  <img src="./www/beta3/public/favicon.svg" alt="openElement 标志" width="64" height="64" />
 </p>
 
 <h1 align="center">openElement</h1>
@@ -102,18 +102,10 @@ Beta 3 仅发布三个包：`@openelement/element`、`@openelement/router` 与
 
 ## 官网实测数据（`openelement.org`）
 
-[官方站点源码](./www)在生产环境同时验证了全部分层能力（0 JS Router + Oros 页面、Lit T0 轻量岛、外置样式表的 Web Awesome T2 DSD SSR 组件，以及 Element T3 状态岛）。
+[官方站点源码](./www)由 [`www/beta3`](./www/beta3) 中的 Beta 3 站点实现构建：Router + Oros 内容、Tailwind v4 与纯 CSS 的 Basecoat、编译态 Element 交互岛，以及可选的 Lit DSD SSR 通道。
 
-基于 `1.0.0-beta.2` 生产构建，在 **Mobile 4G（4 Mbps / 150 ms RTT）+ 4 倍 CPU 限速**、冷缓存、3 次取中位数条件下的实测基线（[`www/e2e/perf-baseline.json`](./www/e2e/perf-baseline.json)）：
+每次生产构建都会测量首页实际交付的 JavaScript、交互岛分块与两条通道的闭包字节数，写入 `oe-site-metrics.json`；若两轮构建结果不一致则直接失败。可通过 `pnpm exec vp run site:build` 复现；测量逻辑见 [`www/beta3/site-metrics.ts`](./www/beta3/site-metrics.ts)，构建驱动见 [`www/beta3/build.mjs`](./www/beta3/build.mjs)。
 
-| 路由 | LCP | CLS | INP |
-| --- | --- | --- | --- |
-| `/`（首页 + 实时交互岛） | `1,068 ms` | `0.0028` | `112 ms` |
-| `/reference`（API 包总览） | `1,048 ms` | `0` | `120 ms` |
-| `/guide/core-concepts`（核心概念文档） | `1,084 ms` | `0` | `112 ms` |
-| `/changelog`（更新日志） | `1,044 ms` | `0` | `104 ms` |
-
-- 共享压缩后的 Shadow DSD 组件样式表：**18.5 KB**（支持严格 CSP，无需内联 `<style>`）。
 - 如需在本机对比响应式 DOM 更新耗时，可运行 [1,000 行 Keyed Chromium 基准测试](./benchmarks/keyed/README.md)。
 
 ## 选型定位

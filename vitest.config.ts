@@ -92,12 +92,6 @@ export default defineConfig({
       },
       {
         test: {
-          name: 'www-legacy',
-          include: ['www/__tests__/**/*.test.ts', 'www/tools/**/*.test.ts'],
-        },
-      },
-      {
-        test: {
           name: 'tools',
           include: [
             'tools/repo/**/*.test.ts',

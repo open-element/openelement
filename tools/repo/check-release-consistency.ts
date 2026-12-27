@@ -13,9 +13,7 @@
  * `www/content/releases.json` is generated from release-state by
  * `tools/release/generate-releases-catalog.ts`; this checker requires that
  * tracked projection to be byte-identical too, so the catalog is never a
- * second hand-maintained ledger. `www/tools/release-line.ts` and
- * `www/__tests__/release-copy.test.ts` remain the consumer-side validation of
- * the generated data.
+ * second hand-maintained ledger.
  *
  * Every mismatch is printed with its file path; exit 0 only when all agree.
  * Usage: node tools/repo/check-release-consistency.ts [--root=<dir>]

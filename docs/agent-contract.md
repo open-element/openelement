@@ -83,7 +83,7 @@ coordinator accepts both forms and stops on the first failure.
 | Build the docs site into `www/dist` | `vp run site:build` |
 | Site verify build | `vp run site:verify` |
 | Full release precheck (local writes + network; not read-only) | `vp run release:check` |
-| Site app and Playwright typecheck (after generation) | `vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck` |
+| Site app and Playwright typecheck | `vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck` |
 | Interface snapshot (check / write) | `node tools/repo/check-public-interface-snapshot.ts` / `node tools/repo/check-public-interface-snapshot.ts --write` |
 | Workflow lint (after any `.github` touch) | `zizmor --offline .` |
 
@@ -91,16 +91,17 @@ For focused feedback, pass one or more exact repository-relative paths such as
 `tools/repo/gate.test.ts` to
 `pnpm exec vitest run "--project=!element-browser*" <paths>`; this is the same
 Node selection as `vp run --no-cache test:node`, limited to those files, and
-skips site generation and builds. Run `vp run generate:all` first for tests
-that consume generated content. Use the site build and then the www test task
-for site tests. Node tests that launch Playwright still need installed
-browsers. Element's browser-mode project has its own task.
+skips site generation and builds. Run `vp run site:build` before tests that
+read built site artifacts; the www typecheck seeds its own Git-ignored ledger.
+Use the site build and then the www test task for site tests. Node tests that
+launch Playwright still need installed browsers. Element's browser-mode
+project has its own task.
 See [Development](../CONTRIBUTING.md#development) for test selection.
 
 `release:check` runs the release checks and stages the packed gate's tarballs
 once with the npm publish dry run.
-The release gate compares the tracked artifacts before general generation,
-then checks the release ledger and Site display.
+The release gate checks the tracked UI outputs before the site build, then
+checks the release ledger, Site display and boundary guards.
 The command writes local artifacts and uses the network. Publication requires
 separate authorization.
 
@@ -108,17 +109,14 @@ separate authorization.
 
 | Generated surface | Repository state | Written only by | Checked by |
 | --- | --- | --- | --- |
-| `www/app/data/_generated-*.ts` (guide and architecture data, nav, article routes, page code, quickstart) | **Git-ignored** (`.gitignore`: `www/app/data/_generated-*.ts`); a local build input, never committed | the site content task, auto-enrolled in `vp run generate:all` | the paired `--check` tasks (byte-identical compare), wired into `gate:release` |
-| `www/app/routes/guide/*.tsx` | **Git-ignored** | Oros renders article route templates from the localized content | `oros content --check` and the route inventory tests |
-| `www/app/routes/architecture/*.tsx` | **Git-ignored** | Oros renders article route templates from the localized content | `oros content --check` and the route inventory tests |
-| `www/app/data/_generated-release-line.ts` | **Git-ignored** (same pattern) | Oros derives it from `www/content/releases.json` and the site version | `oros content --check` and the release copy tests |
-| `www/app/data/_generated-reference.ts` | **Git-ignored** | The site content stage uses `tools/repo/generate-reference.ts` for workspace dev, build and content checks. | The isolated site receives fresh records before installing its dependencies. Site tests compare the rendered reference with the package inventory. |
-| `www/content/releases.json` | **Tracked** | Registry sync records the public subset of the release ledger | The release copy tests compare the two records |
+| `www/beta3/.openElement/beta3-ledger.ts` | **Git-ignored** (`.openElement/`); a local build input, never committed | `www/beta3/build.mjs` writes the measured ledger; `www/beta3/ensure-ledger.ts` seeds the empty ledger before `typecheck` and keeps any existing file | `www/beta3/tests/site.test.ts` compares the Home metrics against the emitted chunks, and the build requires the two measurement passes to agree |
+| `www/beta3/.openElement/site-docs/**` and `www/beta3/.openElement/site-reference/**` | **Git-ignored** | `www/beta3/site-docs.ts` (Oros content adapter) and `www/beta3/reference.ts` generate article and reference route modules during dev and build | `www/beta3/tests/site.test.ts` checks generated pages, the reference index and internal links |
+| `www/beta3/.openElement/site-metrics.json` | **Git-ignored** | `www/beta3/build.mjs` stores the first pass measurement for the second pass | the build driver fails when the two measurement passes differ |
+| `www/content/releases.json` | **Tracked** | `node tools/release/generate-releases-catalog.ts` projects `docs/release/release-state.json` (also through registry sync) | `node tools/repo/check-release-consistency.ts` (in `pnpm run check` and the release gate) |
 | `docs/release/public-interface-snapshot.json` | **Tracked** (committed) | `node tools/repo/check-public-interface-snapshot.ts --write` | `node tools/repo/check-public-interface-snapshot.ts` (in `gate:source` and CI) |
 | `packages/ui/src/generated-manifest.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-manifest` | `@openelement/ui#ui-manifest:check` (in `gate:release`) |
 | `packages/ui/custom-elements.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-cem` | `@openelement/ui#ui-cem:check` (in `gate:release`) |
-| `www/public/theme-init.js` | **Tracked** (committed) | `node tools/repo/generate-theme-init.ts` (generated from `packages/ui/src/theme-contract.ts`) | `tools/repo/generate-theme-init.ts --check` (in `gate:source`, `gate:release`, the root `release:check` aggregate and PR CI, before site generation) |
-| `www/dist/**` | **Git-ignored** (build output; `.gitignore`: `dist/`) | `vp run site:build` (redirect and sitemap emitters write into it) | the site build and consumer gates that read `dist` |
+| `www/dist/**` and `www/dist-public/**` | **Git-ignored** (build output; `.gitignore`: `dist/`, `dist-public/`) | `vp run site:build` builds into `www/beta3/dist*` and copies both trees to the deployment locations | the site build (two-pass measurement assertion), `www` tests and the Playwright E2E gates |
 
 Trackedness changes what a bad edit looks like, not whether the file is
 generated. Editing a **tracked** surface either makes a paired `--check` fail
@@ -128,8 +126,8 @@ surface is overwritten by the next generator run and leaves no repository diff
 at all. Never hand-edit either class.
 
 List new generators in the root `generate:all` script. The UI manifest must
-precede CEM generation. The release gate compares the committed manifest,
-CEM and theme initializer before regeneration.
+precede CEM generation. The source and release gates compare the committed UI
+manifest and CEM before anything can regenerate them.
 
 ## Gate semantics
 
@@ -141,9 +139,11 @@ debugger — reconcile locally before pushing.
 Run `node tools/repo/gate.ts --descriptor source --print` to inspect the ordered
 steps. Substitute `release`, `verify` or `packed` for the other gates.
 
-The source and release gates check tracked inputs before generating site content.
-Release uses the site build itself to generate the modules for the subsequent
-content and type checks. Packed staging consumes the checked inputs directly.
+The source gate checks tracked inputs before any site build; the release gate
+checks the tracked UI outputs, runs release consistency and builds the site
+before its boundary and browser phases. The site build generates its own
+content modules and measured ledger. Packed staging consumes the checked inputs
+directly.
 The packed Starter walkthrough owns lint, type checks, tests and the three-engine
 browser run during release. The PR smoke job and headed Chrome job retain their own setup.
 
@@ -156,21 +156,24 @@ the stylesheet failure and repair. Full CI qualification and the Windows
 gate run it in Chromium. The private
 `@openelement/tools-repo#gate:release` task covers the preceding release checks.
 
-The Site runs `oros build`. Oros writes content modules, invokes Router,
-adds font preloads, search and the sitemap, then verifies the public snapshot. The root
-`site:build` and `pages:build` tasks delegate to it. On Cloudflare Pages,
-the verified snapshot occupies `www/dist` for the existing upload setting.
+The Beta 3 site builds through `node www/beta3/build.mjs`. Vite and Router
+invoke the Oros content adapter (`www/beta3/site-docs.ts`) and the reference
+adapter (`www/beta3/reference.ts`); the site head adapter adds the font
+preload, and the adapters write the Pagefind index, sitemap and ledger. The
+build measures its output in two passes and copies `dist` and `dist-public` to
+`www/dist` and `www/dist-public` for the existing upload setting. The root
+`site:build` and `pages:build` tasks delegate to the www `build` task.
 
 ### Local verification and hosted qualification
 
 - **Local verification** runs the source and packed gates through `verify:core`.
-  The broader `verify` checks the tracked UI manifest, custom elements manifest
-  and theme initializer before the root `test` builds the site. This preserves
-  evidence of stale files that generation could overwrite. It runs all Node
-  projects once, including Element and Router.
+  The broader `verify` checks the tracked UI manifest and custom elements
+  manifest before the root `test` builds the site. This preserves evidence of
+  stale files that generation could overwrite. It runs all Node projects once,
+  including Element and Router.
 - **Base CI** on pull requests and main pushes runs `vp run check`,
-  tracked output checks, site content generation, site and tools typechecks, the interface snapshot and
-  governance checks. The [workflow](../.github/workflows/autoflow-ci.yml)
+  tracked UI output checks, site and tools typechecks, the interface snapshot
+  and governance checks. The [workflow](../.github/workflows/autoflow-ci.yml)
   selects Element, Router, UI, Create, tools, Compiler and www tests, plus the
   web component interop fixture. It also runs the Element Chromium gate, site
   build and e2e, the Router light-probe cases on the shared `/sub/` build and
@@ -195,8 +198,9 @@ the verified snapshot occupies `www/dist` for the existing upload setting.
 ## Packed starter JavaScript budget
 
 The packed starter budget checker and its one-off release measurements were
-removed in the 2026-12-22 tooling reduction. The Site's own JavaScript budgets
-remain in `www/__tests__/build-output.test.ts`.
+removed in the 2026-12-22 tooling reduction. The Site's own JavaScript and
+island measurements remain in `www/beta3/site-metrics.ts` and are asserted in
+`www/beta3/tests/site.test.ts`.
 
 ## Tracing why a page ships JavaScript
 
@@ -211,7 +215,7 @@ installs consumer dependencies. Inspect `my-blog/dist` for this build
 [setup](../tests/e2e/starter-smoke/setup.ts)).
 
 1. Find the route in `dist/island-manifests/page-*.json` (for example,
-   `rg -l '"route": "/guide/mdx"' www/dist/island-manifests`). Read each
+   `rg -l '"route": "/core/components"' www/dist/island-manifests`). Read each
    island's `tagName`, `chunkUrl` and `strategy`. Compare the actual route HTML,
    scripts and module preloads. The manifest projects the page's islands and
    `none` disables client activation. Also inspect authored scripts and
@@ -272,9 +276,10 @@ coded failure surface.
 - Producers map their already-structured records INTO the envelope
   (`compilerDiagnosticsToEnvelopes` in the compiler, the admission scan's
   coded warnings, `errorToEnvelope` for the `OpenElementError` dialect); the
-  codes stay owned by their producers. The `/errors` page on the docs site
-  derives compiler diagnostics and framework entries from source declarations.
-  The page links to troubleshooting for internal tokens and codes without an entry.
+  codes stay owned by their producers. The `/reference/errors` page on the
+  Beta 3 docs site is generated from the public error-code exports of Element
+  and Router by `www/beta3/reference.ts`; the old source-scanning catalog was
+  retired with the Beta 2 site.
 
 Use a fresh file path per CLI invocation. Consume the report when the file
 exists and keep the CLI's exit status for the build result.

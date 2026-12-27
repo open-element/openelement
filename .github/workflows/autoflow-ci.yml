@@ -188,7 +188,7 @@ jobs:
             git status --porcelain
             exit 1
           fi
-      - name: Check committed UI and theme outputs and generate site content
+      - name: Check committed UI manifest and CEM outputs
         run: node tools/repo/gate.ts --descriptor source --phase generated
       - name: Site and Playwright typecheck (gate:source)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck
@@ -263,9 +263,6 @@ jobs:
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/ui test
           vp run --no-cache --fail-if-no-match --filter @openelement/create test
-          # The tools suites read www's generated data modules (release-line,
-          # content) — a fresh checkout carries none until this runs.
-          vp run --no-cache --fail-if-no-match --filter @openelement/www generate:content
           ./node_modules/.bin/vitest run --project tools
       - name: Compiler tests (independent suite)
         # The PR layer ran element+router+ui+create+www+tools but never the
@@ -300,11 +297,12 @@ jobs:
       - name: Build site
         run: vp run site:build
       - name: WWW unit tests (build-output invariants)
-        # The www vitest project asserts on the built site (www/dist), so it
-        # needs the Build site step above. After the #1567 redesign no CI lane
-        # ran it — only the release train's coverage step did — yet it carries
-        # the guards registered in seams.md (#1544 shared element-runtime
-        # chunk, #1552 eager-script budget, #1555 pagefind filter).
+        # The www vitest project asserts on the built site (www/dist-public),
+        # so it needs the Build site step above. After the #1567 redesign no CI
+        # lane ran it — only the release train's coverage step did — yet it
+        # carries the guards registered in seams.md (#1544 shared
+        # element-runtime chunk, #1552 eager-script budget, #1555 pagefind
+        # filter).
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www test
       - name: Site E2E (chromium only in the base layer; 3-engine runs in e2e-full)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www e2e:chromium
@@ -321,8 +319,8 @@ jobs:
         with:
           name: site-e2e-chromium-failure-artifacts
           path: |
-            www/e2e/test-results/**
-            www/e2e/playwright-report/**
+            www/test-results/**
+            www/playwright-report/**
           if-no-files-found: ignore
 
   # ── Job 4: Pack & Consumer Verification ────────────────────────────────
@@ -448,8 +446,8 @@ jobs:
         with:
           name: site-e2e-full-failure-artifacts
           path: |
-            www/e2e/test-results/**
-            www/e2e/playwright-report/**
+            www/test-results/**
+            www/playwright-report/**
           if-no-files-found: ignore
       - name: Element browser gate (full matrix, chromium+firefox+webkit)
         if: matrix.leg == 'fixture-gates'

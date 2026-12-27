@@ -13,7 +13,7 @@ export default defineConfig({
   })),
   webServer: {
     command: 'node e2e/static-server.ts --port ' + port + ' --dir dist-public',
-    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    cwd: fileURLToPath(new URL('.', import.meta.url)),
     url: 'http://127.0.0.1:' + port,
     reuseExistingServer: false,
   },

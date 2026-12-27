@@ -120,8 +120,6 @@
     "**/.nitro/",
     "**/.work/",
     "packages/element/__wtr__/",
-    "www/content/",
-    "www/app/data/",
-    "www/public/assets/vendor/"
+    "www/content/"
   ]
 }

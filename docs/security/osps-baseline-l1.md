@@ -42,7 +42,7 @@ Status values: **Met** means evidence exists in the repository or was verified t
 | OSPS-QA-02.01 | Repository lists direct dependencies | Met | [package.json](../../package.json), [pnpm-lock.yaml](../../pnpm-lock.yaml), [pnpm-workspace.yaml](../../pnpm-workspace.yaml) | None |
 | OSPS-QA-04.01 | Multi-repository projects list their codebases | Not applicable | Single repository; a pnpm monorepo with six published packages under `packages/` | None |
 | OSPS-QA-05.01 | No generated executable artifacts in version control | Met | `git ls-files` shows no executables or compiled build output; build directories are ignored ([.gitignore](../../.gitignore) lines 31-33) | None |
-| OSPS-QA-05.02 | No unreviewable binary artifacts in version control | Met | Four tracked binaries only: three test fixtures and one site image; provenance is recorded in [manifest.json](../../www/public/assets/manifest.json) | None |
+| OSPS-QA-05.02 | No unreviewable binary artifacts in version control | Met | Four tracked binaries only: three test fixtures and the self-hosted Inter font [`inter.woff2`](../../www/beta3/public/assets/inter.woff2), whose OFL 1.1 license and copyright ship beside it in [`inter-LICENSE.txt`](../../www/beta3/public/assets/inter-LICENSE.txt) | None |
 | OSPS-VM-02.01 | Security contacts in project documentation | Partial | [SECURITY.md](../../SECURITY.md) line 7 gives private vulnerability reporting and response targets (line 9); no named contact or email | Add a maintainer handle or security email to SECURITY.md |
 
 Tally: 17 Met, 6 Partial, 0 Gap, 1 Not applicable (24 controls).

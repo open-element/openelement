@@ -154,7 +154,7 @@ test('a gate argv resolves descriptor and phase forms', () => {
   expect(resolveGateArgv(['--descriptor', 'source', '--phase', 'nope'])).toBeUndefined();
 });
 
-test('generate:all runs the workspace generators and theme init', () => {
+test('generate:all runs the workspace generators and releases catalog', () => {
   const generate = [...workspaceTasks()]
     .filter(([name]) => name !== 'root')
     .flatMap(([name, tasks]) =>
@@ -168,23 +168,15 @@ test('generate:all runs the workspace generators and theme init', () => {
     steps.indexOf('@openelement/ui#generate:ui-cem'),
   );
   expect(steps.toSorted()).toEqual(
-    [
-      ...generate,
-      'tools/repo/generate-theme-init.ts',
-      'tools/release/generate-releases-catalog.ts',
-    ].sort(),
-  );
-  expect(steps.indexOf('tools/release/generate-releases-catalog.ts')).toBeLessThan(
-    steps.indexOf('@openelement/www#generate:content'),
+    [...generate, 'tools/release/generate-releases-catalog.ts'].sort(),
   );
 });
 
 test('the root verify descriptor covers tracked checks before source checks', () => {
   const tracked = ['@openelement/ui#ui-manifest:check', '@openelement/ui#ui-cem:check'];
-  expect(resolveGateArgv(['--descriptor', 'verify'])!.slice(0, 5)).toEqual([
+  expect(resolveGateArgv(['--descriptor', 'verify'])!.slice(0, 4)).toEqual([
     'check',
     ...tracked,
-    'tools/repo/generate-theme-init.ts --check',
     'test',
   ]);
   expect(
@@ -198,6 +190,15 @@ test('release gate and root check run the release consistency check', () => {
   );
   expect(scriptsAt('../../package.json').check).toContain(
     'tools/repo/check-release-consistency.ts',
+  );
+});
+
+test('release gate has no retired generated-surfaces phase', () => {
+  expect(
+    resolveGateArgv(['--descriptor', 'release', '--phase', 'generated-surfaces']),
+  ).toBeUndefined();
+  expect(resolveGateArgv(['--descriptor', 'release'])).not.toContain(
+    '@openelement/www#check:content-data',
   );
 });
 

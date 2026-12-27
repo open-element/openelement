@@ -2,24 +2,21 @@
 
 OpenElement is MIT-licensed (see [LICENSE](./LICENSE)). This file records the
 third-party components redistributed with the repository's distribution
-artifacts. The machine-readable inventory with per-file SHA-256 digests lives
-in [`www/public/assets/manifest.json`](./www/public/assets/manifest.json).
+artifacts.
 
-First-party assets (OpenElement brand SVGs and the generated dragon hero media)
-are OpenElement project content under the repository LICENSE and are listed in
-the manifest for size/provenance accounting, not as third-party works.
+First-party assets (OpenElement brand SVGs, the package-graph illustration and
+the site scripts in `www/beta3/public`) are OpenElement project content under
+the repository LICENSE, not third-party works.
 
-Code highlighting is a build-time step (Shiki, a devDependency of the docs
-site): no third-party highlighter code is redistributed or served — the pages
-carry first-party token markup only. The vendored Prism 1.29.0 runtime was
-retired under its own retirement condition (issue #1552): the
-`www/public/assets/vendor/prism/` tree, `www/public/prism-init.js`, and the
-site head script injections were deleted.
+The Beta 3 docs site adds no third-party highlighter code to its pages: its
+documentation adapter passes already-escaped code through Oros, so pages carry
+first-party markup only. The legacy vendored Prism runtime and the old site's
+Shiki integration were removed with the Beta 2 site implementation.
 
 ## License texts
 
-The manifest's first-party brand/media entries are distributed under the
-repository's MIT license; the canonical MIT text they point at follows.
+The repository's first-party brand and site assets are distributed under the
+MIT license; the canonical MIT text follows.
 
 ```text
 MIT LICENSE
@@ -53,35 +50,18 @@ if those upstream markers reappear in the tarball.
 
 ## Fonts
 
-The site self-hosts its fonts. The three fontsource packages are ordinary
-www dependencies (`www/package.json`, pinned exactly; the set, the stylesheets
-and the family names are declared in `www/openelement.config.ts`), their stylesheets
-compile into the site's one linked style bundle and the build emits each
-woff2 as a content-hashed same-origin asset beside it. No font request leaves
-the site's origin, so the manifest carries no font asset entries (nothing
-lives under `www/public/assets`) and no CDN reference.
+The Beta 3 site self-hosts one variable font: Inter (wght 100-900), served from
+[`www/beta3/public/assets/inter.woff2`](./www/beta3/public/assets/inter.woff2)
+and declared by `@font-face` in `www/beta3/app/styles/site.css`. No font
+request leaves the site's origin, and `www/package.json` carries no fontsource
+dependency. The copyright and SIL OFL 1.1 license text ship beside the asset in
+[`www/beta3/public/assets/inter-LICENSE.txt`](./www/beta3/public/assets/inter-LICENSE.txt).
 
-Why not the fontsource CDN: #1554 delivered the same faces as four
-render-blocking jsDelivr stylesheet links (with SRI on those links). On
-networks where the CDN is unreachable — the everyday case for the site's
-Chinese audience — those links stalled first paint until the browser gave up.
-The npm route serves the identical bytes (the package files match the digests
-recorded for the CDN references) without the third-party single point of
-failure. fontsource remains the source because it ships the variable faces
-the site uses (Inter wght 100-900, JetBrains Mono wght 100-800).
+| Font | Source | Copyright |
+| --- | --- | --- |
+| Inter Variable (`wght` 100-900) | `www/beta3/public/assets/inter.woff2` | Copyright 2016 The Inter Project Authors |
 
-| Font                                          | Source package (npm)                                                           | Copyright                                           |
-| --------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------- |
-| Inter 4.001 (`@fontsource-variable/inter@5.3.0`) | `wght.css` + subset woff2                                                  | Copyright 2016 The Inter Project Authors            |
-| JetBrains Mono 2.211 (`@fontsource-variable/jetbrains-mono@5.3.0`) | `wght.css` + subset woff2                              | Copyright 2020 The JetBrains Mono Project Authors   |
-| Instrument Serif 1.000 (`@fontsource/instrument-serif@5.3.0`) | `latin.css` + `latin-italic.css` + latin woff2                 | Copyright 2022 The Instrument Serif Project Authors |
-
-The Instrument Serif bytes are fontsource's build of upstream release 1.000
-(the site's earlier vendored subsets were Google Fonts' serving builds,
-gstatic service v5). Both are OFL 1.1.
-
-Each font's license and copyright are also embedded in its name table. The
-license text follows.
+The license text follows.
 
 ```text
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

@@ -1,6 +1,10 @@
 {
-  "extends": "../tsconfig.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noImplicitOverride": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
@@ -8,5 +12,12 @@
     "types": ["node", "@openelement/element/css-modules"]
   },
   "include": ["**/*.ts", "**/*.tsx", ".openElement/beta3-ledger.ts"],
-  "exclude": ["dist", "dist-public", "node_modules", ".openElement/oros", ".openElement/site-docs", ".openElement/site-reference"]
+  "exclude": [
+    "dist",
+    "dist-public",
+    "node_modules",
+    ".openElement/oros",
+    ".openElement/site-docs",
+    ".openElement/site-reference"
+  ]
 }
