@@ -1,12 +1,16 @@
 # Oros by openElement
 
-## Unreleased
+## 0.3.0
 
 - **Site-owned themes**: Oros ships no default CSS and no longer writes or
   links `oros.css`. Declare `theme` to compile that entry with Vite and
   Tailwind into `oros-theme.css`; omit it to emit semantic, unstyled HTML.
   Theme entries import Tailwind or prebuilt CSS directly—`@reference "oros-theme"`
   is gone. `@openelement/oros/highlight.css` remains for Shiki token colors.
+- **Beta 3 public API baseline**: renderer views are built through
+  `@openelement/element/vite`'s public `compileServerComponentIfAdmitted`
+  compiler bridge instead of importing the private `@openelement/compiler`
+  package. Oros now builds against the Beta 3 `@openelement/element` line.
 
 ## 0.2.1
 
