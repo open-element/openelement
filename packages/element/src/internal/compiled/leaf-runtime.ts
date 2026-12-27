@@ -120,11 +120,12 @@ export {
   openStaticSiblingDirectory,
 } from './runtime/static-sibling-ranges.ts';
 
-// The canonical marked-stylesheet-link reader (S1-05): the emitted Strict Claim
+// The canonical marked-style-delivery reader (S1-05): the emitted Strict Claim
 // prefix walk consumes the ONE shape rule instead of re-deriving
 // `nodeName === "LINK"` + marker inline; the static-sibling directory parser
-// and the style-adoption guard read the same predicate from its owner module.
-export { isMarkedStyleLinkNode } from './style-link-tags.ts';
+// reads the same predicate from its owner module (the style-adoption guard
+// keeps the link-only predicate).
+export { isMarkedStyleDeliveryNode } from './style-link-tags.ts';
 
 // List keys.
 export { encodeListKey, tryEncodeListKey } from './runtime/list-key.ts';

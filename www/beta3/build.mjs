@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { cp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { ledgerModuleSource } from './site-metrics.ts';
+import { ledgerModuleSource, refreshHeroMetrics } from './site-metrics.ts';
 import { EMPTY_SITE_METRICS } from './site-metrics-format.ts';
+import { inlineDsdStyles } from './inline-dsd-styles.ts';
 
 const root = new URL('../', import.meta.url);
 const metricsPath = new URL('./.openElement/site-metrics.json', import.meta.url);
@@ -22,6 +23,11 @@ const build = () =>
     ],
     { cwd: root, stdio: 'inherit' },
   );
+
+const finalizeHtml = async () => {
+  await inlineDsdStyles(fileURLToPath(new URL('./dist-public/', import.meta.url)));
+  await refreshHeroMetrics(fileURLToPath(new URL('./dist-public/', import.meta.url)));
+};
 
 const readMetrics = async (path) => {
   try {
@@ -43,13 +49,16 @@ const stable = (metrics) => ({
 // change between passes, so the published HTML and its ledger describe the
 // exact same build.
 const previous = await readMetrics(metricsPath);
+await mkdir(new URL('./.openElement/', import.meta.url), { recursive: true });
 await writeFile(ledgerPath, ledgerModuleSource(previous ?? EMPTY_SITE_METRICS));
 build();
+await finalizeHtml();
 const first = await readMetrics(builtMetricsPath);
 assert.ok(first, 'The first build did not write oe-site-metrics.json');
 await writeFile(metricsPath, JSON.stringify(first, null, 2) + '\n');
 await writeFile(ledgerPath, ledgerModuleSource(first));
 build();
+await finalizeHtml();
 const final = await readMetrics(builtMetricsPath);
 assert.ok(final, 'The second build did not write oe-site-metrics.json');
 assert.deepEqual(

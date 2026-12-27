@@ -118,16 +118,17 @@ interface ClaimEmission {
  *
  * ONE spelling for both cursor forms: the general cursor walk and the
  * shared-cursor owner call this emitter, and the predicate is the leaf-runtime
- * helper re-exported from the canonical marked-link owner
- * (`style-link-tags.ts` `isMarkedStyleLinkNode`), never an inline
+ * helper re-exported from the canonical marked-style-delivery owner
+ * (`style-link-tags.ts` `isMarkedStyleDeliveryNode`), never an inline
  * `nodeName === "LINK"` test with a private marker check. The claim steps over
- * borrowed server DOM; it never adopts, trusts, moves or rewrites a link.
+ * borrowed server DOM (marked external links or marked inline DSD styles); it
+ * never adopts, trusts, moves or rewrites a delivery node.
  */
 function emitMarkedStyleLinkPrefixSkip(state: EmitState, nodeVar: string): void {
-  const isMarkedStyleLinkNode = state.helpers.use('isMarkedStyleLinkNode');
+  const isMarkedStyleDeliveryNode = state.helpers.use('isMarkedStyleDeliveryNode');
   push(
     state,
-    `while (${nodeVar} !== null && ${isMarkedStyleLinkNode}(${nodeVar})) ${nodeVar} = ${nodeVar}.nextSibling;`,
+    `while (${nodeVar} !== null && ${isMarkedStyleDeliveryNode}(${nodeVar})) ${nodeVar} = ${nodeVar}.nextSibling;`,
   );
 }
 

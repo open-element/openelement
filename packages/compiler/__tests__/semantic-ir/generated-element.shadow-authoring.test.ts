@@ -187,9 +187,9 @@ describe('M09-2a generated shadow host producer', () => {
     // The claim skips exactly the canonical marked link prefix, through the ONE
     // leaf-runtime predicate re-exported from the canonical marked-link owner
     // (S1-05): no inline `nodeName === "LINK"` + marker spelling in the bytes.
-    expect(styled.code).toContain('isMarkedStyleLinkNode(__oe_');
+    expect(styled.code).toContain('isMarkedStyleDeliveryNode(__oe_');
     expect(styled.code).toMatch(
-      /import \{[^}]*isMarkedStyleLinkNode[^}]*\} from "@openelement\/element\/internal\/compiled\/leaf-runtime"/,
+      /import \{[^}]*isMarkedStyleDeliveryNode[^}]*\} from "@openelement\/element\/internal\/compiled\/leaf-runtime"/,
     );
     expect(styled.code).not.toContain('data-oe-static-styles');
     expect(styled.code).not.toContain('nodeName === "LINK"');
@@ -203,7 +203,7 @@ describe('M09-2a generated shadow host producer', () => {
       'export function Profile__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
     );
     expect(unstyled.code).toContain('...(styleLinks === undefined ? {} : { styleLinks }),');
-    expect(unstyled.code).toContain('isMarkedStyleLinkNode(__oe_');
+    expect(unstyled.code).toContain('isMarkedStyleDeliveryNode(__oe_');
     expect(unstyled.code).not.toContain('data-oe-static-styles');
     expect(unstyled.code).not.toContain('nodeName === "LINK"');
     expect(unstyled.code).not.toContain('OEIR_LEAF_MISSING_VALUE: styleLinks');
@@ -219,13 +219,13 @@ describe('M09-2a generated shadow host producer', () => {
     );
     const light = compileGeneratedElementIfAdmitted(styledLight, FILE, { site: SITE })!;
     expect(light.code).not.toContain('data-oe-static-styles');
-    expect(light.code).not.toContain('isMarkedStyleLinkNode');
+    expect(light.code).not.toContain('isMarkedStyleDeliveryNode');
     expect(light.code).not.toContain('styleLinks');
     // ... while EVERY shadow root gets the walk, candidate-free included, and
     // the walk calls the ONE shared predicate for both cursor forms.
     const plainShadow = compileGeneratedElementIfAdmitted(SHADOW, FILE, { site: SITE })!;
     expect(plainShadow.code).toMatch(
-      /let (__oe_claimStart\d+) = __oe_parent\.firstChild;\n {2}while \(\1 !== null && isMarkedStyleLinkNode\(\1\)\) \1 = \1\.nextSibling;/,
+      /let (__oe_claimStart\d+) = __oe_parent\.firstChild;\n {2}while \(\1 !== null && isMarkedStyleDeliveryNode\(\1\)\) \1 = \1\.nextSibling;/,
     );
   });
 

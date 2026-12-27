@@ -1,13 +1,20 @@
 /**
  * The canonical marked-stylesheet-link owner (M09-2e / #1803; S1-05).
  *
- * ONE spelling of `<link rel="stylesheet" data-oe-static-styles>` — the WRITER
- * for the class serializer, the public runtime and the generated-element DSD
- * producer, and the READER rule for every consumer that must recognize the
- * delivery node it wrote: the style-adoption guard, the static-sibling
- * directory parser and the emitted Strict Claim prefix walk. One shape, one
- * spelling, one predicate: a reader that re-derives `nodeName === "LINK"` (or
- * any other half of the shape) is a second rule and a second defect surface.
+ * ONE spelling of the marked style delivery node — the WRITER for the class
+ * serializer, the public runtime and the generated-element DSD producer, and
+ * the READER rule for every consumer that must recognize the delivery node it
+ * wrote: the style-adoption guard, the static-sibling directory parser and the
+ * emitted Strict Claim prefix walk. One shape, one spelling, one predicate: a
+ * reader that re-derives `nodeName === "LINK"` (or any other half of the shape)
+ * is a second rule and a second defect surface.
+ *
+ * The canonical external delivery is `<link rel="stylesheet"
+ * data-oe-static-styles>`. A site build may inline the same thin sheet as
+ * `<style data-oe-static-styles>` inside the DSD template; both forms carry the
+ * SAME marker and are the same borrowed-markup prefix for the claim walk and
+ * directory parser. Link-specific consumers (the adoption guard's href
+ * identity) keep using the link-only predicate.
  *
  * The resource-IDENTITY question ("is this href the resource the build
  * declared?") is a different rule and lives in `style-identity.ts`; the claim
@@ -67,6 +74,21 @@ export function isMarkedStyleLinkElement(element: Element): boolean {
  */
 export function isMarkedStyleLinkNode(node: Node | null): node is Element {
   return node !== null && node.nodeType === 1 && isMarkedStyleLinkElement(node as Element);
+}
+
+/**
+ * True when the node is a marked style DELIVERY node: either the canonical
+ * external link or an inline `<style data-oe-static-styles>` carrying the same
+ * site-local thin sheet. Both are borrowed server markup before authored
+ * content; the claim walk and directory parser step over them without adopting
+ * or rewriting them. A marked non-style element or an unmarked style remains a
+ * structural mismatch.
+ */
+export function isMarkedStyleDeliveryNode(node: Node | null): node is Element {
+  if (node === null || node.nodeType !== 1) return false;
+  const element = node as Element;
+  if (!element.hasAttribute(STATIC_STYLES_MARKER)) return false;
+  return element.nodeName === 'STYLE' || isMarkedStyleLinkElement(element);
 }
 
 /**

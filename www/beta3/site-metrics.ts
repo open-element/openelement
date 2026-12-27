@@ -7,7 +7,7 @@
  * host / DSD markup extracted from the emitted pages. The second build renders
  * these values; `build.mjs` asserts the two passes agree.
  */
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { BuildLedger } from '@openelement/router/vite';
@@ -49,6 +49,24 @@ function extractHero(html: string): HeroSnippet {
     if (end !== -1) dsdHtml = html.slice(start, end + '</template>'.length);
   }
   return { hostHtml, dsdHtml };
+}
+
+/** Re-read the hero host/DSD snippets after the site post-pass rewrites HTML. */
+export async function refreshHeroMetrics(outDir: string): Promise<void> {
+  const file = join(outDir, 'oe-site-metrics.json');
+  let metrics: SiteMetrics;
+  try {
+    metrics = JSON.parse(await readFile(file, 'utf8')) as SiteMetrics;
+  } catch {
+    return;
+  }
+  const enHtml = (await readOptional(join(outDir, 'index.html'))) ?? '';
+  const zhHtml = (await readOptional(join(outDir, 'zh/index.html'))) ?? '';
+  metrics.hero = {
+    en: enHtml ? extractHero(enHtml) : EMPTY_HERO,
+    zh: zhHtml ? extractHero(zhHtml) : EMPTY_HERO,
+  };
+  await writeFile(file, JSON.stringify(metrics, null, 2) + '\n');
 }
 
 async function readOptional(path: string): Promise<string | undefined> {

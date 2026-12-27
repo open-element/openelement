@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -232,27 +232,20 @@ test('hero SSR markup and DSD are the real emitted markup', () => {
 
 test('DSD carries only thin component CSS — no document Tailwind or Basecoat sheet', () => {
   const dsd = metrics.hero.en.dsdHtml;
-  expect(dsd).not.toContain('<style');
+  expect(dsd).toContain('<style data-oe-static-styles>');
   expect(dsd).not.toContain('--tw-');
   expect(dsd).not.toContain('tailwindcss');
-  const links = [...dsd.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map(
-    (match) => match[1]!,
-  );
-  expect(links.length).toBeGreaterThan(0);
-  let total = 0;
-  for (const href of links) {
-    expect(href.startsWith('/client/assets/'), href).toBe(true);
-    const file = join(output, href);
-    expect(existsSync(file), href).toBe(true);
-    const css = readFileSync(file, 'utf8');
-    const size = statSync(file).size;
-    total += size;
-    expect(size, `${href} size`).toBeLessThan(8_000);
-    expect(css, href).not.toContain('tailwindcss');
-    expect(css, href).not.toContain('basecoat');
-    expect(css, href).not.toContain('--tw-');
-  }
-  expect(total).toBeLessThan(10_000);
+  expect(dsd).not.toMatch(/<link[^>]*data-oe-static-styles/);
+  const styles = [...dsd.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]!);
+  expect(styles.length).toBeGreaterThan(0);
+  const inlineCss = styles.join('\n');
+  expect(inlineCss).toContain(':host');
+  expect(Buffer.byteLength(inlineCss)).toBeLessThan(10_000);
+  expect(inlineCss).not.toContain('tailwindcss');
+  expect(inlineCss).not.toContain('basecoat');
+  expect(inlineCss).not.toContain('--tw-');
+  // The duplicate document-level static-style links are removed after inlining.
+  expect(read('index.html')).not.toMatch(/<link[^>]*data-oe-static-styles/);
   expect(read('site.css')).toContain('tailwindcss');
   expect(read('site.css')).toContain('--oe-brand');
 });
